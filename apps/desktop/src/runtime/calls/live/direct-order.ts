@@ -3,7 +3,7 @@
 
 export type DirectOrder =
   | { kind: 'file'; name: string }
-  | { kind: 'share' | 'look'; phone: boolean; display: number }
+  | { kind: 'share' | 'look'; words?: boolean; phone: boolean; display: number }
   | { kind: 'moon'; phone: boolean; job: string }
   | { kind: 'stop' }
   | { kind: 'unshare' };
@@ -13,18 +13,24 @@ export function directOrder(text: string): DirectOrder | undefined {
     .replace(/[.!? ]+$/, '').replace(/,? (please|bitte)$/iu, '');
   if (/^(?:stop+p?|halt|cancel)(?: (?:it|moonwalk|the job|den auftrag))?$/iu.test(words)) return { kind: 'stop' };
   if (/^(stop sharing(?: (?:the |your )?screen)?|bildschirmfreigabe beenden|beende die bildschirmfreigabe)$/iu.test(words)) return { kind: 'unshare' };
-  const file = /^(?:open|öffne|öffnen|mach)(?: (?:the file|die datei|file|datei))? ["“„]?([^/\\:*?"<>|\r\n]{1,140}\.(?:txt|pdf|md|png|jpg|jpeg|webp|csv))["”]?(?: auf| öffnen)?$/iu.exec(words);
+  // Common microphone spelling ("Plan dot P D F"). Keep the match exact after normalization.
+  const filename = words.replace(/(?:\s+(?:dot|punkt)\s+|\.\s*)(p\s*d\s*f|t\s*x\s*t|m\s*d|p\s*n\s*g|j\s*p\s*e?\s*g|webp|c\s*s\s*v)$/iu,
+    (_, ext: string) => '.' + ext.replace(/\s+/g, ''));
+  const file = /^(?:open|öffne|öffnen|mach)(?: (?:the file|die datei|file|datei))? ["“„]?([^/\\:*?"<>|\r\n]{1,140}\.(?:txt|pdf|md|png|jpg|jpeg|webp|csv))["”]?(?: auf| öffnen)?$/iu.exec(filename);
   if (file) return { kind: 'file', name: file[1].trim() };
   const phone = /\b(?:phone|handy|smartphone|telefon)(?:bildschirm|screen)?\b/iu.test(words);
   const screen = /^(?:show(?: me)?|share|zeige?(?: mir)?|teile?|starte)(?: (?:your|the|my|deinen?|meinen?|den|die|desktop|pc|phone|handy|smartphone|telefon))*[ -](?:screen|display|bildschirm(?:freigabe)?|handybildschirm|monitor|desktop)(?: (?:number |nummer )?([0-9]|one|two|eins|zwei))?(?: zeigen| teilen)?$/iu.exec(words);
   const look = /^(?:what (?:do you see|is|['’]s|does it say)|what['’]s|read|look at|was (?:siehst du|steht|ist)|lies|schau)(?: (?:there|da|dort|hier|now|jetzt|on|auf|dem|den|deinem|meinem|the|your|my|phone|handy|pc|zu sehen))*[ -](?:screen|display|bildschirm|handybildschirm|monitor|desktop)(?: now| jetzt| da)?$/iu.test(words);
+  const readWords = /^(?:read (?:the )?(?:two |2 )?words(?: you (?:can )?see)? on (?:my|your|the) screen(?: now)?|lies (?:die )?(?:zwei |2 )?wörter auf (?:dem|meinem|deinem) bildschirm(?: vor)?)$/iu.test(words);
+  if (readWords) return { kind: 'look', phone, display: 0, words: true };
   if (screen || look) {
     const n = screen?.[1]?.toLowerCase();
     return { kind: screen ? 'share' : 'look', phone, display: n === 'two' || n === 'zwei' ? 1 : Math.max(0, (Number(n) || 1) - 1) };
   }
-  const job = words.replace(/^moon ?walk[,: ]+/iu, '').trim();
-  if (job && job.length <= 4000 && (job !== words || /^(?:click|tap|go to|navigate to|scroll|klicke?|tippe?|geh[e]? zu|öffne die webseite|scrolle?) .+/iu.test(job))) {
-    return { kind: 'moon', phone, job };
-  }
-  return undefined;
+  // The name is not an order. Require a positive imperative even with a Moonwalk prefix.
+  const job = words.replace(/^moon ?walk[,: ]+/iu, '').replace(/^(please|bitte)[, ]+/iu, '').trim();
+  if (job.length > 4000 || /\b(?:not|don['’]?t|never|nicht|kein(?:e|en|em|er|es)?|niemals|stop+p?|cancel)\b/iu.test(job)) return;
+  const command = /^(?:click|tap|go to|navigate to|scroll|klicke?|tippe?|gehe? zu|öffne die webseite|scrolle?) .+/iu.test(job);
+  const named = job !== words && /^(?:open|find|search|look up|show|fill|type|select|read|öffne|finde?|suche?|zeige?|füll[e]?|tippe?|wähle?|lies) .+/iu.test(job);
+  return command || named ? { kind: 'moon', phone, job } : undefined;
 }

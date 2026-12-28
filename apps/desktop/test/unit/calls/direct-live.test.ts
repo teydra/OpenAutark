@@ -9,19 +9,21 @@ import { fakeSession, liveSetup, VOICE } from './live-fixture.ts';
 import { pcRecord } from './away-stage.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
 import { directOrder } from '../../../src/runtime/calls/live/direct-order.ts';
-import { documentIn, privateMic } from '../../../src/runtime/calls/live/direct-live.ts';
+import { activePage, documentIn, privateMic } from '../../../src/runtime/calls/live/direct-live.ts';
 
 test('Live: orders, not mentions, in either language', () => {
   for (const [kind, ...lines] of [
     ['file', 'Open the file Plan.pdf.', 'Öffne die Datei Plan.pdf!'],
     ['share', 'Share your screen.', 'Show me your screen', 'Zeig mir deinen Bildschirm.', 'Teile den Bildschirm'],
-    ['look', 'What is on the screen?', 'Was siehst du auf dem Bildschirm?'],
+    ['look', 'Please read the two words you see on my screen now.', 'What is on the screen?', 'Was siehst du auf dem Bildschirm?'],
     ['moon', 'Moonwalk, find the green button', 'Click there.', 'Klick auf Weiter', 'Go to example.org'],
     ['stop', 'Stop!', 'Stopp.', 'Halt.'],
   ]) for (const line of lines) assert.equal(directOrder(line)?.kind, kind, line);
   assert.deepEqual(directOrder('Show me your screen two'), { kind: 'share', phone: false, display: 1 });
+  assert.deepEqual(directOrder('Open Plan dot P D F.'), { kind: 'file', name: 'Plan.PDF' });
   assert.equal(directOrder('Share my phone screen')?.kind, 'share');
-  for (const line of ['Moonwalk', 'I said click there', 'Do not open Plan.pdf', 'Open ../Plan.pdf',
+  for (const line of ['Moonwalk', 'Moonwalk, what is it?', 'Moonwalk, don’t click', 'Moonwalk, klicke nicht darauf',
+    'Moonwalk is a dance.', 'Moonwalk, please do not open the site', 'I said click there', 'Do not open Plan.pdf', 'Open ../Plan.pdf',
     'Open app.exe', 'Can you explain Moonwalk?', 'Show your screen later', '']) assert.equal(directOrder(line), undefined, line);
 });
 
@@ -49,7 +51,6 @@ test('Live: exact document in the workspace only', async () => {
   } finally { await rm(root, { recursive: true }); }
 });
 
-
 test('Live: the owner’s line opens its file without a turn; a guest joining before the handover blocks it', async (t) => {
   const h = liveSetup();
   const workspace = await mkdtemp(path.join(tmpdir(), 'call-owner-'));
@@ -76,7 +77,26 @@ test('Live: the owner’s line opens its file without a turn; a guest joining be
   events.heard('Open Plan.txt.', 'caller:guest');
   events.delegated('Open Plan.txt', 'now');
   assert.match(session.said.at(-1)!, /No action taken/);
+  events.heard('Stop Moonwalk.', 'person-mic');
+  events.delegated('Stop Moonwalk.', 'now');
+  assert.match(session.said.at(-1)!, /No Moonwalk job/);
+  events.heard('Please read the two words you see on my screen now.', 'person-mic');
+  events.delegated('Check the screen', 'now');
+  assert.match(session.said.at(-1)!, /no PC display/);
+  events.heard('Moonwalk, click the green button.', 'person-mic');
+  events.delegated('Click the green button', 'now');
+  assert.match(session.said.at(-1)!, /need the site/);
   await h.flush();
   assert.deepEqual(files, ['Plan.txt']);
   assert.equal(h.executor.calls.length, 0);
+});
+
+test('Live: a follow-up can only reach the still-active tab of this job', async () => {
+  const h = liveSetup();
+  const url = 'https://example.org/';
+  const tabs = [{ id: 'web-1', active: false, url }, { id: 'web-2', active: true, url }];
+  Object.assign(h.services.host, { sideBrowser: async () => ({ ok: true, tabs }) });
+  assert.equal(await activePage(h.services, 'web-1'), undefined);
+  assert.deepEqual(await activePage(h.services, 'web-2'), { id: 'web-2', url });
+  assert.equal(await activePage(h.services, 'closed'), undefined);
 });
