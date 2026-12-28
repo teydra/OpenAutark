@@ -71,7 +71,8 @@ the demonstration needs.
 - **Locked or dark phone:** a black cover hides my steps; they take it off from the notification.
 - **A phone that runs the company itself** needs no PC, and its agents keep going (Android app from the website). It works with
   API keys and with Claude, ChatGPT, GitHub Copilot, Grok and Kimi plans, and Gemini Code Assist for companies: Settings › Models on
-  the phone, where each plan's program is one download they confirm. A personal Google plan needs a PC; a Gemini API key works.
+  the phone, where each plan's program is one download they confirm; a newer one waits as **Update** with its size under Devices.
+  Models says which plans live on the phone and which on a PC, also while that PC is away. A personal Google plan needs a PC; a Gemini API key works.
 - **The switch on the phone** "Agents may work on this phone" is theirs alone; no PC can turn it on.
 - **iPhone:** chats and tasks, Lock Screen widgets, Control Center buttons, and shortcuts that put a screenshot or a
   reply into a chat as a draft. It joins with the code behind **iPhone or older Autark app** (profile menu, My ID large). I cannot operate an iPhone, the App Store app has

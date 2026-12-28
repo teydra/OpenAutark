@@ -45,7 +45,7 @@ test('a Codex account gets its own home and the official sign-in there; sign-out
   const signOut = h.calls.find((call) => call.args.join(' ') === 'logout');
   assert.equal(signOut?.options.env?.CODEX_HOME, home);
   const out = h.service.get(added.id)!;
-  assert.deepEqual([out.state, out.plan, out.limits], ['needs_login', undefined, undefined]);
+  assert.deepEqual([out.state, out.plan, out.limits], ['needs_login', 'pro', undefined], 'the row still says which plan it was');
   const marked = { id: added.id, home };
   assert.equal(signedOut.has(h.db, marked), true, 'signed out on this PC: a login from a linked PC stays out (devices/sync/logins.ts)');
 

@@ -250,7 +250,7 @@ test('the PC inside a phone says what it is', () => {
 
 test('the device in the hand is connected exactly while its page is', () => {
   assert.deepEqual(state({ kind: 'phone', lastSeenAt: 1 }, { here: true, open: true }), ['online', 'Connected now'], 'whatever the list last heard');
-  assert.deepEqual(state({ kind: 'phone', lastSeenAt: NOW }, { here: true, open: false }), ['offline', 'Not connected']);
+  assert.deepEqual(state({ kind: 'phone', lastSeenAt: NOW }, { here: true, open: false }), ['offline', 'No PC is answering']);
   assert.deepEqual([hereMark('phone'), hereMark('browser'), hereMark('pc')], ['This phone', 'This browser', 'This PC']);
 });
 

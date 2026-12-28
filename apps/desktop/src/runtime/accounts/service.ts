@@ -4,19 +4,16 @@
 // adoption (adoption.ts; removed detected logins stay dismissed until "Add again", dismissed.ts),
 // official-CLI login/logout (sign-in.ts – Copilot CLI and Kimi Code in a terminal window), limits, candidates per
 // engine and model, usage and turn-reported states. CLI launch/detection share ACP probes (acp-plans.ts); banked resets and endpoint tests are separate services.
-// Every CLI the service starts (scan, sign-ins) runs in the empty engine folder, never the process cwd;
-// Copilot CLI's sign-in window, an agent itself, in a new folder below temp each time (sign-in.ts).
+// Every CLI the service starts (scan, sign-ins) runs in the empty engine folder, never the process cwd; Copilot CLI's sign-in window, an agent itself, in a new folder below temp each time (sign-in.ts).
 // Plan readings stay current through its AccountMonitor (monitor.ts), whose serial queue runs every check.
 // AF-024 (Autark-Plus): Gemini CLI accounts have homes of their own too (GEMINI_CLI_HOME), and an agent's refused sign-in
 // is announced with its reason (account.sign_in_failed). Google Antigravity is an ACP plan with one sign-in per PC.
-// B-051: adding a Codex, Claude Code, Gemini CLI or Antigravity plan installs its missing CLI first (install.ts; a failed install creates
-// nothing); add()/login({ page }) hand back the sign-in page the CLI printed (sign-in.ts, never stored); a plan
+// B-051: adding a Codex, Claude Code, Gemini CLI or Antigravity plan installs its missing CLI first (install.ts; a failed install creates nothing); add()/login({ page }) hand back the sign-in page the CLI printed (sign-in.ts, never stored); a plan
 // that cannot run agents (Claude Free, cli.ts planBlocked) is 'error' even from a background check.
 // B-066: API connections live in settings.json's `providers` section (provider-file.ts): an entry is an account with its
 // id, the table keeps its state and limits; add, rename and remove go through the file. Plans stay detected. Its shapes and labels: service-shape.ts.
 // A plan's login files travel between the CEO's own PCs in devices/sync/kinds/logins.ts (not here); a sign-out here marks the
-// plan (cli-homes.ts signedOut), so no login from a linked PC – nor the default home's (retake) – signs it in again.
-// 07.12.2026: what a check leaves on the account is check-result.ts; a synced plan whose program is not here gets it installed (cli-installs.ts).
+// plan (cli-homes.ts signedOut), so no login from a linked PC – nor the default home's (retake) – signs it in again. 07.12.2026: what a check leaves on the account is check-result.ts; a synced plan whose program is not here gets it installed (cli-installs.ts).
 // B-091: a check that finds a working Codex/Claude Code plan signed out reports it like a turn would (failure.ts
 // reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone, cancelLogin ends it.
 // CLI homes and sign-out are shared locally (twins.ts); Remove reaches all of the person's companies and PCs (removed-logins.ts).
@@ -316,6 +313,7 @@ export class AccountServiceImpl implements AccountServiceContract {
    * Signs out through the CLI (Codex, Claude Code), or without it here (sign-in.ts); ACP plans have none Workforce could start. A home of its own is the
    * login's on this PC, so this signs it out for every company using it; it stays signed out: no login from a linked PC comes back.
    * One another person may run too, or that may be another plan's, stays signed in: only this company's account leaves it, for a home of its own.
+   * The row keeps its address and tier (28.12.2026): a nameless one stayed on every PC, and its Remove did not reach them all (removed-logins.ts note).
    */
   async logout(id: string): Promise<void> {
     let account = this.require(id);
@@ -325,7 +323,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       if (this.homes.isAnothers(account)) account = await this.homes.leave(account);
       else if (await this.signIns.logout(account) === 'window') return;
       signedOut.mark(this.deps.db, account, this.now());
-      this.save({ ...this.require(id), state: 'needs_login', limits: undefined, email: undefined, plan: undefined });
+      this.save({ ...this.require(id), state: 'needs_login', limits: undefined });
     } finally { this.signingOut.delete(id); }
   }
 
@@ -358,7 +356,8 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** AF-024 (Autark-Plus #24): answers once the CLI is there; the rescan (every CLI's status and ACP start) runs behind it. */
-  async install(provider: InstallableCli | PhoneCli): Promise<void> { await this.installs.ensure(provider); }
+  async install(provider: InstallableCli | PhoneCli, options?: { newest?: boolean }): Promise<void> { await this.installs.ensure(provider, options); }
+  newer(provider: PhoneCli): Promise<boolean> { return this.installs.newer(provider); }
 
   useReset(id: string, creditId?: string): Promise<ResetOutcome> { return this.resets.use(id, creditId); }
 

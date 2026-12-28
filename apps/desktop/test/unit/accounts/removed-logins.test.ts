@@ -98,6 +98,24 @@ test('Remove takes the plan from both companies of the person and signs it out h
   for (const company of [team, studio]) assert.deepEqual((await company.service.detect(true)).found ?? [], [], 'nothing of it is offered again');
 });
 
+test('Sign out leaves a row that still says whose plan it is, so Remove after it takes it away everywhere (28.12.2026)', async (t) => {
+  const pc = onePc(t);
+  for (const name of ['first', 'company-2']) pc.make(name);
+  const home = pc.signIn('first', 'acc_one');
+  pc.addRow('company-2', 'acc_one', home);
+  const team = pc.open('first');
+  const studio = pc.open('company-2');
+
+  await team.service.logout('acc_one');
+  const left = team.repo.list()[0]!;
+  assert.deepEqual([left.state, left.email], ['needs_login', EMAIL], 'no nameless "Sign-in needed" entry');
+  await team.service.remove('acc_one', { everywhere: true });
+  assert.deepEqual(plans(team), []);
+  assert.equal(team.service.removedPlans().length > 0, true, 'it is known which plan went');
+  await studio.service.detect(true);
+  assert.deepEqual(plans(studio), []);
+});
+
 test('a plain Remove – an agent\'s, or one that came from another PC – stays in this company', async (t) => {
   const pc = onePc(t);
   for (const name of ['first', 'company-2']) pc.make(name);
