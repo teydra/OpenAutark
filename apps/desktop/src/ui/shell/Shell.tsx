@@ -13,7 +13,7 @@
 // In full view (workspace/full-view.ts) the pane lies over the main zone's body. A chat's own tabs are its area
 // in the chat column (chat/ChatArea.tsx), not here.
 // Everything that used to pop up shows in one fixed area (lib/panel.tsx PanelHost); the palette, confirm, Mark a
-// region and the feedback form are mounted here. The phone layout
+// region, the feedback form and Who is working are mounted here. The phone layout
 // (MobileShell) is the same frame as a stack; the global tabs are a pushed sheet there instead of the pane. 19.11.2026 (D1):
 // the frame shows from the first paint, also before data and with the PC away – views show their empty states, the
 // status line says why (connection-line.ts).
@@ -48,6 +48,7 @@ import { ROW_ROOM } from '../workspace/strip-slots.ts';
 import { RegionDialog } from '../workspace/RegionDialog.tsx'; // once for both surfaces (its ask is one signal)
 import { startFeedback } from '../feedback/feedback.ts';
 import { FeedbackPanel } from '../feedback/FeedbackPanel.tsx';
+import { WhoWorksPanel } from '../team/WhoWorks.tsx';
 import { ColumnResize } from './ColumnResize.tsx';
 import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: the phone's in-call screen (its pill: MobileShell.tsx)
 import { IncomingCall } from '../calls/IncomingCall.tsx';
@@ -100,6 +101,7 @@ function Overlays() {
       <SignInSheet />
       <RegionDialog />
       <FeedbackPanel />
+      <WhoWorksPanel />
       {!iosStoreTextOnly() && <><CallLayer /><IncomingCall /></>}
     </>
   );

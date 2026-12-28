@@ -1,0 +1,57 @@
+/* "Who is working" (ui/team/WhoWorks.tsx): the one quiet line that opens it – above the phone's tab bar, at the foot of the
+   desktop's sidebar, no room taken while nobody works – and the view: a block per agent, its picture left, its lines right,
+   the times under each other, Stop as a square at a line's end. A step that changes only changes its words: every line keeps
+   its height. The dot and Stop are live-bar.css.
+   Owns: .who-*. Never: colours outside tokens.css. */
+.who-entry {
+  display: flex; flex: none; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 40px; padding: 0 12px;
+  border-top: 1px solid var(--line); background: var(--sidebar); color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-align: left;
+}
+.who-entry:hover, .who-entry:active { background: var(--hover); color: var(--text); }
+.who-entry > .icon { flex: none; color: var(--muted); }
+.mobile-shell > .who-entry { order: 1; min-height: 44px; padding: 0 16px; } /* with the tab bar at the foot (mobile.css) */
+.who-faces { display: flex; flex: none; }
+.who-faces > .avatar { box-shadow: 0 0 0 2px var(--sidebar); }
+.who-faces > .avatar + .avatar { margin-left: -5px; }
+.who-counts { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-counts > span + span::before { content: ' · '; color: var(--muted); font-weight: 400; }
+.who-counts > .needs { color: var(--warn); font-weight: 600; }
+.who-counts > .working { color: var(--text); }
+
+.who-group + .who-group { margin-top: 20px; }
+.who-group > h3 { margin: 0 0 2px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
+.who-group.needs > h3 { color: var(--warn); }
+.who-agent { display: flex; gap: 12px; padding: 10px 0; }
+.who-agent + .who-agent { border-top: 1px solid var(--line); }
+.who-agent > .avatar { flex: none; margin-top: 2px; }
+.who-lines { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
+.who-name { align-self: flex-start; max-width: 100%; overflow: hidden; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; line-height: 20px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.who-name:hover { text-decoration: underline; }
+.who-row { display: flex; align-items: center; gap: 4px; }
+.who-line {
+  display: flex; flex: 1 1 0; flex-direction: column; justify-content: center; gap: 1px; box-sizing: border-box; min-width: 0; min-height: 32px; margin-left: -8px; padding: 4px 8px;
+  border-radius: var(--r-sm); color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-align: left;
+}
+.who-lines > .who-line { flex: none; }
+button.who-line:hover { background: var(--hover); }
+.who-title { overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.who-now { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.who-now > .icon { flex: none; color: var(--muted); }
+.who-now > .who-bell { color: var(--warn); }
+.who-doing { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-since, .who-where { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.who-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-why { overflow-wrap: anywhere; }
+.who-row.needs > .who-line { background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
+.who-row.needs > .who-line:hover { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); }
+.who-row.needs .who-doing { color: var(--warn); font-weight: 600; }
+.who-row > .stop-run { justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: var(--r-sm); }
+.who-row > .stop-run > span:not(.icon) { display: none; } /* its label says the word */
+.who-under { padding: 2px 0 4px 12px; border-left: 2px solid var(--line); }
+.who-under > .stop-run { min-height: 32px; margin-left: -6px; }
+@media (pointer: coarse) {
+  .who-line { min-height: 44px; }
+  .who-name { min-height: 28px; }
+  .who-row > .stop-run { width: 44px; height: 44px; margin-right: -10px; }
+  .who-under > .stop-run { min-height: 44px; }
+}
