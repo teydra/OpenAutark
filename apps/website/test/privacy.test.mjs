@@ -22,7 +22,7 @@ test('regular static build discovers privacy source, not a one-off dist patch', 
 
 test('meeting server section names Render/Cloudflare as own controllers without region or deadline promise, and the address hand-over (04.12.2026)', () => {
   const html = privacy(release.fallback);
-  for (const term of ['as a controller in its own right', 'Cloudflare processes it under its own terms', 'no fixed deletion period', 'cannot delete them', 'passes the address it sees for a device on to the devices of the same company']) assert.ok(html.includes(term), term);
+  for (const term of ['as a controller in its own right', 'Cloudflare processes it under its own terms', 'no fixed deletion period', 'cannot delete them', 'passes the address it sees for a device to other devices of the same company and to devices that have linked to each other']) assert.ok(html.includes(term), term);
   const section = html.slice(html.indexOf('id="meeting-server"'), html.indexOf('id="calendars"'));
   assert.ok(!/Frankfurt|europe-west|EU region/i.test(section), 'no region statement until Render answers');
 });
@@ -39,7 +39,11 @@ test('both privacy pages distinguish online My ID lookup from the stored number 
     assert.match(section, /Apart from the My ID records below, the meeting server holds live connection and lookup data in memory only/);
     assert.match(section, /nine-digit number, a fingerprint of its public key and whether the number is reserved or set up in Google Cloud Firestore/);
     assert.match(section, /does not contain your name, a list of your devices, your company or your IP address/);
-    assert.doesNotMatch(section, /nothing is written to disk/);
+    assert.match(section, /register a My ID automatically.*after an update/);
+    assert.match(section, /indefinitely, even if setup stops/);
+    assert.match(section, /My ID registration and lookup still use our server/);
+    assert.match(section, /public keys and the signatures linking it to that number/);
+    assert.doesNotMatch(section, /nothing is written to disk|none of the above reaches us/i);
   }
 });
 
