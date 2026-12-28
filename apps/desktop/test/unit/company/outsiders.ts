@@ -35,9 +35,10 @@ export async function companyOf(...names: string[]): Promise<Dev[]> {
   for (const dev of devs) for (const other of devs) if (dev !== other) dev.numbers.take({ users: other.numbers.users(), devices: other.numbers.devices() });
   for (const dev of devs) for (const other of devs) assert.ok(live(dev, keyOf(other)), `${dev.name} lists ${other.name}`);
   later(HOUR, ...devs);
-  // From here a test passes every message on by hand. What a PC tells by itself goes out a real second after its list changed
-  // (company/index.ts), while the clock of the tests stands still: on a slow machine it came between two lines of a test.
-  for (const dev of devs) dev.company.broadcast = () => undefined;
+  // From here a test passes every message on by hand. What a PC tells by itself goes out by the real clock (company/index.ts), a second
+  // after its list changed, while the clock of the tests stands still. On a slow machine it came between two lines of a test and
+  // contradicted what the test had just said in that PC's name.
+  for (const dev of devs) dev.company.linkUp = async () => undefined;
   return devs;
 }
 
