@@ -12,9 +12,10 @@ import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats, REVIEW_MS } from '../moonwalk/person-end.ts';
+import { withLateWords } from '../moonwalk/person-late.ts';
 import { moonWords } from '../moonwalk/work.ts';
 import { callerOf } from './lease.ts';
-import { computerFor } from './moon-place.ts';
+import { beginsIn, computerFor } from './moon-place.ts';
 import { workPcMoon, type PcMoonComputer } from './moon-work.ts';
 
 export const PC_READING = 'looking at the window';
@@ -32,11 +33,15 @@ export function startPcMoon(services: RuntimeServices, words: string, options: M
   const live = begun ?? list.begin({ job, program: '', step: PC_READING });
   live.program('');
   live.listen(); // opening the program takes seconds: what they say meanwhile is kept for the job
-  return work(services, computer, job, live, line).catch((error: unknown) => {
+  const at: At = {};
+  return withLateWords(live, job, (order) => work(services, computer, order, at, live, line).catch((error: unknown) => {
     services.log.warn('moonwalk: the person\'s job on the PC ended early', { error: error instanceof Error ? error.message : String(error) });
     return failedEnd(services, error, { stopped: live.signal.aborted });
-  }).then(live.end);
+  })).then(live.end);
 }
+
+/** The window the last order ended in: the next one begins there. */
+interface At { window?: number }
 
 /** The hands on this PC, or why there are none now. */
 function working(services: RuntimeServices): PcMoonComputer {
@@ -45,13 +50,14 @@ function working(services: RuntimeServices): PcMoonComputer {
   return computer;
 }
 
-async function work(services: RuntimeServices, computer: PcMoonComputer, job: string, live: MoonHandle, line: MoonLineOptions): Promise<MoonwalkEnd> {
+async function work(services: RuntimeServices, computer: PcMoonComputer, job: string, at: At, live: MoonHandle, line: MoonLineOptions): Promise<MoonwalkEnd> {
   const own = services.settings.get().moonwalk; // read as each job starts: a change counts from the next one
   const worked = await workPcMoon(services, {
-    computer, caller: callerOf({ agent: { id: HUMAN_ID, name: 'Moonwalk' } }), asked: true, live,
+    computer, caller: callerOf({ agent: { id: HUMAN_ID, name: 'Moonwalk' } }), asked: true, live, window: at.window, app: beginsIn(job), // not first a look at what happens to be in front of them
     motion: MOTION[moonwalkSpeed(own)], pointer: own?.pointer,
     job: withInstructions(job, own), signal: live.signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: moonwalkLimits(own),
     onStep: live.step, review: (text) => live.review(text, REVIEW_MS), listen: live.listen, parts: true,
   }, line);
+  at.window = worked.window;
   return endOf(services, worked);
 }

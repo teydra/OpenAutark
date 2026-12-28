@@ -24,7 +24,7 @@ const told = (r: Played): string[] => r.messages.filter((m) => m.role === 'user'
 function speaking(atRest: (take: Take) => void): { o: Play; steps: string[] } {
   const steps: string[] = [];
   let take: Take = () => {};
-  return { steps, o: { job: 'Write into the name field', parts: true, listen: (t) => { take = t; }, onStep: (s) => { steps.push(s); if (s === LISTENING_STEP) atRest(take); } } };
+  return { steps, o: { job: 'Write into the name field', parts: true, listen: (t) => { if (t) take = t; }, onStep: (s) => { steps.push(s); if (s === LISTENING_STEP) atRest(take); } } };
 }
 
 test('half a sentence: the worker waits and gets the rest as part of the job', async () => {

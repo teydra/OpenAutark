@@ -142,13 +142,12 @@ export class MoonPcSide implements MoonPhoneSide {
   private async open(name: string): Promise<Answer> {
     const { computer, signal, caller } = this.deps;
     const windows = await computer.windows(signal);
-    this.known ??= new Set(windows.map((w) => w.hwnd));
+    const had = new Set(windows.map((w) => w.hwnd));
     let found = windowNamed(windows, name);
     if (found) {
       // Read and pressed by itself, a window works in the background too; only a minimized one shows nothing.
       if (found.minimized) await this.politely(() => computer.focusWindow(found!.hwnd, signal, caller));
     } else {
-      const had = new Set(windows.map((w) => w.hwnd));
       if (!(await this.deps.launch(name, signal))) throw new WorkforceError('not_found', `This PC has no program "${name}". Use the name in its start menu, or words of an open window's title.`);
       for (const until = this.time() + OPEN_MS; !found && this.time() < until;) {
         await this.pause(STEP_MS * 2);
@@ -158,6 +157,7 @@ export class MoonPcSide implements MoonPhoneSide {
       }
       if (!found) return { done: false, why: 'gone', screen: null };
     }
+    this.known ??= had; // only now: without the program a job still begins in the window in front
     this.wanted = found.hwnd;
     this.window = undefined;
     const { reading } = await this.settle(undefined, STILL_MS);
