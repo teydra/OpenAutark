@@ -11,6 +11,32 @@ export interface SpendEntry {
   createdAt: number;
 }
 
+/** One booked purchase as Settings lists it (spend.list). */
+export interface SpendRecord {
+  id: string;
+  agentId: string;
+  amount: number;
+  currency: string;
+  /** What was bought, in the words it was booked with. */
+  what: string;
+  at: number;
+  receipt?: string;
+  taskId?: string;
+  taskTitle?: string;
+  /** It comes again: a subscription, or a booking that names when it renews. */
+  repeats?: true;
+  renews?: string;
+}
+
+export interface SpendList {
+  /** The newest purchases. */
+  entries: SpendRecord[];
+  /** What all of them sum to, the older ones too. */
+  totals: Array<{ currency: string; amount: number }>;
+  /** How many older ones are not in `entries`. */
+  older: number;
+}
+
 export interface SecretInfo {
   id: string;
   /** Its purpose – what it is for, when to use it (B-044: the body of <data>/secrets/<id>.md); never the value, never a permission. */
