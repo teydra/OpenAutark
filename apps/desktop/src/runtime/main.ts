@@ -26,6 +26,7 @@ import { systemClock } from './system/clock.ts';
 import { createCore, type Core } from './compose/services.ts';
 import { createNetwork, type Network } from './compose/network.ts';
 import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts';
+import { keepPrivateChats } from './chat/agent-space.ts';
 import { firstDirect, keepArchivedDirects } from './chat/direct.ts';
 import { settleAllQuotes } from './chat/kept-quotes.ts';
 import { startOldLines } from './chat/old-lines.ts';
@@ -196,6 +197,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     if (userHomes.on) s.db.tx(seed); else seed(); // he never stays without his chat
   });
   const offDirects = begin('archived chats', () => keepArchivedDirects(s));
+  const offPrivate = begin('private chats', () => keepPrivateChats(s));
   const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer), 'logins'); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins
   begin('text feed', () => s.texts?.start()); // the text feed: what it brought is settled now, then a look 30 s after the start, every 6 h and before each session
   begin('text reviews', () => { reviewTexts(s); }); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
@@ -288,6 +290,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offCliUpdate();
       s.texts?.stop();
       offDirects();
+      offPrivate();
       loading.stop();
       offClaims?.();
       offPeerOpened();
