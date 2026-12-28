@@ -1862,6 +1862,12 @@ namespace WorkforceHelper
         const int AtOnceRows = 300;
         static readonly HashSet<long> Small = new HashSet<long>();
 
+        /// Rows scrolled out of sight are dropped by the job anyway (computer/moon-pc-screen.ts). In the save dialog's folder tree they
+        /// are most of the window, and Windows asks the program for every property of every row.
+        static readonly Condition Shown = new AndCondition(Automation.ControlViewCondition, new NotCondition(new AndCondition(
+            new PropertyCondition(AutomationElement.IsOffscreenProperty, true),
+            new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TreeItem), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)))));
+
         static bool AtOnce(IntPtr hwnd)
         {
             bool fits = Small.Contains(hwnd.ToInt64()) || ClassOf(hwnd) == "#32770";
@@ -1916,6 +1922,7 @@ namespace WorkforceHelper
             {
                 CacheRequest all = Request();
                 all.TreeScope = TreeScope.Subtree;
+                all.TreeFilter = Shown;
                 try { whole = root.GetUpdatedCache(all); } catch (Exception) { } // some programs answer only element by element
             }
             if (whole != null) WalkCached(whole, 0, maxDepth, -1, visit, full, ref cut);
