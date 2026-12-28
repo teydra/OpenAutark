@@ -1,7 +1,7 @@
 // Owns: the place for the app's number keys. A fresh entry gets fresh keys. The matching call goes through door.ts like
 // every other; the phone accepts it only for what the person just typed on its own keys. Never: a keyboard on a PC.
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { canScan, onPad, tellPad } from './door.ts';
+import { canScan, onNewPort, onPad, tellPad } from './door.ts';
 
 let pads = 0;
 
@@ -44,11 +44,12 @@ export function PhonePad(props: Keys) {
       }
       const where = { id, mode, group, instead, newNumbers, scan, busy: latest.current.busy, waits: !!latest.current.waits, viewport: innerWidth, x, y, width, height, from: top - y, to: bottom - y };
       const next = JSON.stringify(where);
-      if (last !== next) { last = next; tellPad(where); }
+      if (last !== next && tellPad(where)) last = next;
       frame = requestAnimationFrame(place);
     };
+    const offPort = onNewPort(() => { last = ''; });
     place();
-    return () => { cancelAnimationFrame(frame); off(); tellPad({ id }); };
+    return () => { cancelAnimationFrame(frame); offPort(); off(); tellPad({ id }); };
   }, [mode, group, instead, newNumbers, scan]);
   return <div data-first tabIndex={-1} ref={box} style={{ width: '100%', flexShrink: 0, height: mode === 'again' ? 52 : mode === 'enter' ? 260 : 312 }} />;
 }

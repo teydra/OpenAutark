@@ -1680,6 +1680,23 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.deepEqual(errors, []);
   });
 
+  await t.test('Android: a new port of the app hears where the keys stand, though nothing moved', async () => {
+    const { page, errors, open } = await start({ phone: true, pad: true, mine: inOne({ asking: asks() }) });
+    await open();
+    const id = await page.waitForFunction(() => {
+      const last = window.shellMessages.filter((msg) => msg.t === 'myId.pad').at(-1);
+      return last?.mode === 'enter' ? last.id : false;
+    }, undefined, { timeout: 5000 }).then((found) => found.jsonValue());
+    await page.evaluate(() => {
+      const { port1, port2 } = new MessageChannel();
+      window.onNewPort = [];
+      port1.onmessage = ({ data }) => { window.onNewPort.push(JSON.parse(data)); };
+      window.postMessage('autark-port', location.origin, [port2]);
+    });
+    await page.waitForFunction((wanted) => window.onNewPort.some((msg) => msg.t === 'myId.pad' && msg.id === wanted && msg.mode === 'enter'), id, { timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
   await t.test('Android: after a no the keys leave and the answer stays; the next request gets fresh keys', async () => {
     const [first, second] = ['a'.repeat(32), 'c'.repeat(32)];
     const request = (group) => asks({ entry: { group } });
