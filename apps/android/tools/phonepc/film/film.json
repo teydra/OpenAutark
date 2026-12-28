@@ -1,0 +1,5 @@
+{
+  "ref": "51d80aabb1b3a268c286ca8fb15f2fe19e0addae",
+  "scenarios": ["bubble", "tasks"],
+  "slow": 5
+}
