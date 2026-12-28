@@ -851,7 +851,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      *  goes behind the one that is. */
     private void deleteHere(String id) {
         if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;
-        if (!companies.shows(id)) return; // an agents' screen takes away its own company only
+        if (!companies.onPage(id)) return; // an agents' screen takes away its own company only
         String name = companies.nameOf(id);
         LeaveWishes wishes = CompanyLink.wishes(this);
         if (!OfferRows.keep(companies, wishes, id, System.currentTimeMillis())) { told(leaveNotKept(name)); return; }
@@ -1224,7 +1224,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void card(String name, String avatar, String person, String logo) { companies.setCard(name, avatar, person, logo); sendCompanies(); }
 
-    @Override public void switchCompany(String id) { if (deleting == null && (link == null || !id.equals(companies.currentId()))) switchTo(id); } // a Delete… waits for its PC first
+    @Override public void switchCompany(String id) { if (companies.onPage(id) && deleting == null && (link == null || !id.equals(companies.currentId()))) switchTo(id); } // a Delete… waits for its PC first
 
     @Override public void addCompany() {
         if (companies.screen() != null) told("Another company is added on the phone's own screen.");
@@ -1250,7 +1250,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      *  Without either it goes here all the same (leaveAlone), and the wish – on the disk before anything else – waits for a PC. */
     @Override public void leave(String id, boolean all) {
         if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;
-        if (!companies.shows(id)) return; // an agents' screen takes away its own company only
+        if (!companies.onPage(id)) return; // an agents' screen takes away its own company only
         if (!all && !PhonePc.isOwn(this, id)) { deleteHere(id); return; }
         if (!id.equals(companies.currentId())) switchTo(id);
         if (!id.equals(companies.currentId())) return; // the switch did not happen

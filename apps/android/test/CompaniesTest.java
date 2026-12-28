@@ -323,6 +323,15 @@ public final class CompaniesTest {
         users = new Companies(saved, new MapStore());
         equal(4, users.owner("c1"));
         equal(7, users.owner("c2"));
+        equal(1, users.countFor(4));
+        equal(0, users.countFor(0));
+        equal("c1", users.firstFor(4));
+        equal("c2", users.firstFor(7));
+        check(users.firstFor(0) == null && !users.onPage("c1") && users.onPage("c2"), "only the active user's companies reach the page");
+        equal(1, ((List<?>) Json.parse(users.listJson(null))).size());
+        check(!users.listJson(null).contains("\"c1\""), "the other user's card stays off this page");
+        check(users.setCurrent(users.firstFor(4)) && users.onPage("c1") && !users.onPage("c2"), "native switch changes the visible user");
+        check(users.setCurrent("c2"));
         equal(Arrays.asList(), users.users(0));
         equal(Arrays.asList("Ana"), users.users(4));
         check(users.add(first, false, 7) == null, "another user cannot replace a held company");

@@ -130,6 +130,24 @@ final class Companies {
 
     int size() { return list.size(); }
 
+    int countFor(int slot) {
+        int n = 0;
+        for (Map<String, Object> row : list) if (owner(row) == slot) n++;
+        return n;
+    }
+
+    /** Native user picker only. The company's page can switch only within the current user. */
+    String firstFor(int slot) {
+        String id = currentId();
+        if (id != null && owner(id) == slot) return id;
+        if (screen == null) for (Map<String, Object> row : list) if (owner(row) == slot) return (String) row.get("id");
+        return null;
+    }
+
+    boolean onPage(String id) {
+        return shows(id) && byId(id) != null && owner(id) == owner(currentId());
+    }
+
     /** The name the company list shows for company `id` (Stanislaus 21.12.2026: what a Delete… says), or null: no such company. */
     String nameOf(String id) {
         Map<String, Object> row = byId(id);
@@ -363,7 +381,7 @@ final class Companies {
         String shown = currentId();
         for (Map<String, Object> row : list) {
             String id = (String) row.get("id");
-            if (!shows(id)) continue;
+            if (!onPage(id)) continue;
             Map<String, Object> item = Json.map("id", id, "name", shownName(row));
             for (String field : new String[] {"avatar", "person", "logo"}) {
                 if (row.get(field) instanceof String) item.put(field, row.get(field));
