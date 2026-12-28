@@ -81,6 +81,24 @@ export function toggleLines(runIds: readonly string[]): void {
   opened.value = next;
 }
 
+/** After the focused Stop leaves, continue with the same job (if still shown), the next job,
+ *  or the last surviving job. Never take focus from somewhere the person already moved to. */
+function focusAfterStop(button: HTMLButtonElement): void {
+  const bar = button.closest('.live-bar');
+  if (!bar) return;
+  const line = button.closest('.live-bar-row')?.querySelector('.live-bar-line');
+  const controls = [...bar.querySelectorAll<HTMLButtonElement>('.live-bar-line, .live-bar-fold')];
+  const index = controls.findIndex((control) => control === line);
+  const order = [...controls.slice(Math.max(index, 0)), ...controls.slice(0, Math.max(index, 0)).reverse()];
+  const composer = bar.closest('.chat-column')?.querySelector<HTMLTextAreaElement>('.composer-input');
+  const doc = button.ownerDocument;
+  queueMicrotask(() => {
+    if (button.isConnected || doc.activeElement !== doc.body) return;
+    const target = order.find((control) => control.isConnected) ?? (composer?.isConnected && !composer.disabled ? composer : undefined);
+    target?.focus();
+  });
+}
+
 export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
   const runs = runsIn(props.chat.id);
   const now = Math.max(clock.value, dayClock.value, ...runs.map((run) => run.startedAt)); // dayClock: a to-do comes due while no bar stands
@@ -89,7 +107,7 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
   const folds = foldStands(rows, folded, now);
   const shows = rows.length > 0 || folds;
   const [kept, setKept] = useState<KeptBar>();
-  useLook(props.chat.id, runs.length > 0);
+  useLook(props.chat.id, runs);
   useEffect(() => {
     if (!shows) return;
     clock.value = Date.now();
@@ -153,7 +171,7 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
                 </> : <>{identity}<span class="live-bar-text">{text}</span></>}
                 <span class="live-bar-time tabular">{time.said && <span class="live-bar-more-time">{time.said}</span>}{time.now}{time.total && <span class="live-bar-more-time">{time.total}</span>}</span>
               </button>
-              {stops && <span class="live-bar-stop">{stop && <StopRun key={stop} runId={stop} part={part} name={[name, run.split?.title ?? title].filter(Boolean).join(': ')} shown={run.taskId ? undefined : { agentId: run.agentId, chatId: props.chat.id }} />}</span>}
+              {stops && <span class="live-bar-stop">{stop && <StopRun key={stop} runId={stop} part={part} beforeFocusLost={focusAfterStop} name={[name, run.split?.title ?? title].filter(Boolean).join(': ')} shown={run.taskId ? undefined : { agentId: run.agentId, chatId: props.chat.id }} />}</span>}
             </div>
             {isOpen && <LiveBarMore run={run} name={name} />}
           </div>

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { glanceLine, LOOK_MS, STEPS_MAX, WATCH_MS, watchChat } from '../../../src/ui/chat/glance.ts';
+import { glanceLine, liveSet, LOOK_MS, STEPS_MAX, WATCH_MS, watchChat } from '../../../src/ui/chat/glance.ts';
 import { WAITS_FOR_YOU } from '../../../src/ui/tasks/asks.ts';
 import type { AgentActivity, RunGlance } from '../../../src/shared/model/runs.ts';
 
@@ -42,15 +42,32 @@ test('no line of another chat, none over a wait or a held step', () => {
 
 function page() {
   const p = { at: 0, sits: true, shown: true, looks: 0, fails: undefined as unknown, back: () => {}, tick: () => {}, off: 0 };
+  const changes: { current?: (() => void) | undefined } = {};
   const stop = watchChat({
     now: () => p.at, here: () => p.sits, visible: () => p.shown,
     whenHere: (fn) => { p.back = fn; if (p.sits) fn(); return () => { p.off++; }; },
     every: (ms, fn) => { assert.equal(ms, LOOK_MS); p.tick = fn; return () => { p.off++; }; },
     look: async () => { p.looks++; if (p.fails) throw p.fails; },
-  });
+  }, changes);
   const pass = (ms: number) => { for (let gone = 0; gone < ms; gone += LOOK_MS) { p.at += LOOK_MS; p.tick(); } };
-  return { p, stop, pass };
+  return { p, stop, pass, changes };
 }
+
+test('a different part gets the tally without waiting for a tick; reordering or the tally itself cannot trigger a loop', () => {
+  const part = run({ done: 1, total: 3 }), next = run({}, { runId: 'run_2' });
+  assert.equal(liveSet([part, next]), liveSet([next, { ...part, glances: undefined }]));
+  assert.notEqual(liveSet([part]), liveSet([next]));
+  const { p, stop, pass, changes } = page();
+  p.sits = false;
+  changes.current?.();
+  assert.equal(p.looks, 2, 'still reading');
+  pass(WATCH_MS);
+  const before = p.looks;
+  changes.current?.();
+  assert.equal(p.looks, before, 'a new part does not bring a reader back');
+  stop();
+  assert.equal(changes.current, undefined);
+});
 
 test('somebody at the window: asked now and then; gone: a few minutes on, then never, however long it works; back: at once', () => {
   const { p, stop, pass } = page();

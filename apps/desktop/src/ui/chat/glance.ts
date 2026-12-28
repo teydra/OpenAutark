@@ -4,7 +4,7 @@
 // minutes on after their last move, and at once when they come back. A window nobody sits at asks for nothing.
 // Owns: these texts, the meter's numbers and when this page asks. Never: a number of its own, or a line over what waits for the person.
 
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import '../../shared/api/methods-chat-work.ts'; // chats.look (module augmentation)
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -54,7 +54,7 @@ export interface LookPage {
 }
 
 /** Tells the runtime that somebody looks, until the returned stop runs. */
-export function watchChat(page: LookPage): () => void {
+export function watchChat(page: LookPage, changes?: { current?: (() => void) | undefined }): () => void {
   let last = -Infinity;
   let over = false;
   const look = () => {
@@ -66,12 +66,24 @@ export function watchChat(page: LookPage): () => void {
     });
   };
   const offs = [page.whenHere(look), page.every(LOOK_MS, look)];
-  return () => { over = true; for (const off of offs) off(); };
+  if (changes) changes.current = look;
+  return () => { over = true; if (changes) changes.current = undefined; for (const off of offs) off(); };
 }
 
-/** Asks for progress lines while the person has this chat before them and `works`: something runs in it. */
-export function useLook(chatId: string, works: boolean): void {
-  const may = works && can('chats.look');
+/** Only a handoff, not a new step or a refreshed line, warrants another look before the next tick. */
+export const liveSet = (runs: readonly AgentActivity[]) =>
+  runs.filter((run) => !run.queued && !run.fold).map((run) => run.runId).sort().join(' ');
+
+/** Keep the same watcher (including its inactivity deadline) while the work changes hands. */
+export function useLook(chatId: string, runs: readonly AgentActivity[]): void {
+  const may = runs.length > 0 && can('chats.look');
+  const changes = useRef<(() => void) | undefined>(undefined);
+  const active = liveSet(runs);
+  useEffect(() => {
+    if (!may || !changes.current) return;
+    const timer = setTimeout(changes.current, 250); // coalesce parts finishing together
+    return () => clearTimeout(timer);
+  }, [chatId, may, active]);
   useEffect(() => {
     if (!may) return;
     return watchChat({
@@ -79,6 +91,6 @@ export function useLook(chatId: string, works: boolean): void {
       whenHere: (fn) => atDevice().whenHere(fn),
       every: (ms, fn) => { const timer = setInterval(fn, ms); return () => clearInterval(timer); },
       look: () => rpc.call('chats.look', { id: chatId }),
-    });
+    }, changes);
   }, [chatId, may]);
 }

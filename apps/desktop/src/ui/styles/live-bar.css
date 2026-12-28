@@ -10,9 +10,9 @@
    Feedback F20: one agent's own Stop – icon and word (chat/StopRun.tsx), at a live bar line's end and on a Work card.
    Owns: .live-bar*, .stop-run. Never: colours outside tokens.css. */
 .stop-run { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: var(--r-xs); color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); white-space: nowrap; }
-.stop-run:hover:not(:disabled) { background: var(--hover); color: var(--danger); }
+.stop-run:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover); color: var(--danger); }
 .stop-run.hold:hover:not(:disabled) { color: var(--text); } /* Pause and Resume of one job end nothing */
-.stop-run:disabled { cursor: default; opacity: .8; }
+.stop-run:is(:disabled, [aria-disabled="true"]) { cursor: default; opacity: .8; }
 .live-bar {
   --col-inset: clamp(16px, 5cqi, 24px);
   /* 25.11.2026: flex 0 1 – in a short column (a task's thread, a small window) the bar gives way and scrolls, never the composer under it */
@@ -28,6 +28,7 @@
 .live-bar-stop { display: flex; flex: none; justify-content: flex-end; width: 92px; }
 .live-bar-stop > .stop-run { height: 28px; border-radius: 8px; }
 .live-bar-line:hover { background: var(--hover); color: var(--text); }
+.live-bar :is(.live-bar-caret, .live-bar-line, .live-bar-fold, .stop-run):focus-visible { outline-offset: -2px; }
 .live-bar-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--success); animation: avatar-working 1.2s ease-in-out infinite alternate; }
 .live-bar-dot.waiting { border: 2px solid var(--muted); background: none; animation: none; } /* 2.1.189: it waits for something else, it does not work */
 .live-bar-name { flex: 0 0 auto; max-width: 40%; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; } /* 17.11.2026 (Mika): never squeezed by a long text – "Theo", not "T." – only past 40% it is cut */
@@ -92,16 +93,26 @@
   .live-bar.one-agent .live-bar-name:has(+ .live-bar-job) { display: none; }
   .live-bar.one-agent .live-bar-name + .live-bar-job::before { content: none; }
   .live-bar-row.needs .live-bar-text { min-width: 50%; }
-  /* Give the stage and its amount their own line instead of leaving them the scraps of the title row. */
+  .live-bar-line .live-bar-name { flex-shrink: 1; min-width: 0; }
+  .live-bar-line .live-bar-job { min-width: 0; }
+  /* The title stays one line. Under it, give the count its meter first; the full stage shares
+     that line when it fits, or starts a new one instead of being clipped. */
   .live-bar-line.has-progress { flex-wrap: wrap; height: auto; min-height: 42px; padding-block: 4px; row-gap: 2px; }
   .live-bar-identity { flex: 1 1 0; max-width: none; }
-  .live-bar-progress { flex: 0 0 100%; order: 1; }
-  .live-bar-progress > .live-bar-text:first-child::before { content: none; }
+  .live-bar-progress { flex: 0 0 100%; flex-wrap: wrap; order: 1; row-gap: 2px; white-space: normal; }
+  .live-bar-progress > :is(.live-bar-text, .live-bar-amount) {
+    flex: 0 0 auto; max-width: 100%; overflow-wrap: anywhere;
+  }
+  .live-bar-progress > .live-bar-text { order: 1; }
+  .live-bar-progress > .live-bar-text::before { content: none; }
   .live-bar-meter { width: 32px; gap: 1px; }
-  .live-bar-amount { max-width: min(75%, calc(100% - 38px)); }
   .live-bar-stop { width: 28px; }
   .live-bar-stop > .stop-run { justify-content: center; width: 100%; padding: 0; }
   .live-bar-stop > .stop-run > span:not(.icon) { display: none; }
   @media (pointer: coarse) { .live-bar-stop { width: 34px; } }
+}
+/* On phone-sized columns keep the title and step ahead of time; the line's title still has it. */
+@container chat-column (max-width: 400px) {
+  .live-bar-time { display: none; }
 }
 .mobile-shell .live-bar { width: auto; margin: 0 10px 6px; } /* the phone composer's side margin (mobile.css) */
