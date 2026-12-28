@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { READS_REFUSAL, type Removed } from '../../../src/runtime/company/removed.ts';
 import { broughtOf, noteBrought, type Heard } from '../../../src/runtime/company/heard.ts';
 import { followHolds, type HeldLinksDeps } from '../../../src/runtime/company/held-links.ts';
-import { heldDevice, setHolds } from '../../../src/runtime/company/rules.ts';
+import { heldDevice } from '../../../src/runtime/company/rules.ts';
 import { beginNotes } from '../../../src/runtime/company/origin.ts';
 import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { acceptDevice } from '../../../src/runtime/remote/accept.ts';
@@ -25,15 +25,15 @@ const pubOf = (keys: PhoneKeys) => keys.publicKey.export({ format: 'jwk' }).x!;
 const refusal = (by: Pc, of: Pc) => (by.dev.company as typeof by.dev.company & { removed: Pick<Removed, 'refusal'> }).removed.refusal(key(of), READS_REFUSAL);
 
 /** The CEO's PC, with two more PCs of the same person. */
-async function three(): Promise<{ world: World; a: Pc; c: Pc; t: Pc }> {
+async function three(): Promise<{ world: World; a: Pc; b: Pc; c: Pc; t: Pc }> {
   const world = new World({ realNumbers: true });
-  const { a } = await company(world);
+  const { a, b } = await company(world);
   const c = await makePc(world, 'Gamma', 'http://10.0.0.3:47812');
   const t = await makePc(world, 'Tau', 'http://10.0.0.4:47812');
   await join(c, a);
   await join(t, a);
   await level(a, c, t);
-  return { world, a, c, t };
+  return { world, a, b, c, t };
 }
 /** `by` takes `pc` out, and an hour goes by for all of these. */
 async function takesOut(by: Pc, pc: Pc, ...all: Pc[]): Promise<void> {
@@ -175,9 +175,12 @@ test('a PC that joins later holds nobody because of a removal from before it cam
 });
 
 for (const which of ['the same pairing', 'another person']) test('a new phone pairing needs more than ' + which, async () => {
-  const { a, b } = await company(new World({ realNumbers: true }));
+  const { a, b, c, t } = await three();
   const keys = phoneKeys();
   await pair(a, { keys });
+  await level(a, c);
+  await takesOut(a, t, a, c);
+  knowsBy(a.dev, pubOf(keys), key(t));
   const { db, company: here, numbers } = a.dev;
   const info = phoneInfo(keys);
   const old = numbers.deviceByKey(info.pub)!;
@@ -185,7 +188,7 @@ for (const which of ['the same pairing', 'another person']) test('a new phone pa
   assert.notEqual(old.user, other);
   assert.ok(old.ref && old.ref !== info.id);
   assert.equal(numbers.deviceByRef(info.id), undefined);
-  setHolds(numbers, new Map([[info.pub, { ref: old.ref }]]));
+  assert.deepEqual(heldDevice(numbers, info.pub), old);
   const same = which === 'the same pairing';
   if (same) info.id = old.ref;
   const check = (list: typeof numbers) => assert.rejects(acceptDevice({
