@@ -26,6 +26,7 @@ public final class PersonFirstUserTest {
         new PersonFirstUserTest().begins();
         new PersonFirstUserTest().renames();
         new PersonFirstUserTest().adopts();
+        new PersonFirstUserTest().adoptsUndated();
         new PersonFirstUserTest().adoptsLater();
         inForm();
         new PersonFirstUserTest().terms();
@@ -100,6 +101,20 @@ public final class PersonFirstUserTest {
         equal(false, user.adopt(said("Mia B", 700, null), null), "no picture any more");
         is("Mia B", null, "then none is shown");
         equal(id, new LocalUsers(disk).look().selected.id, "the same person");
+    }
+
+    private void adoptsUndated() {
+        equal(true, user.adopt(said("Mia", 1, ONE), null), "without a known time it fills the blank");
+        equal(false, user.adopt(said("Mia", 1, ONE), ONE), "and its picture");
+        user.adopt(said("Noa", 1, null), null);
+        user.adopt(said("Mia", 1, TWO), TWO);
+        user.adopt(said("Mia", 1, null), null);
+        is("Mia", ONE, "another PC without one replaces neither");
+        disk.files.remove(FirstUser.EDITED);
+        user.adopt(said("Noa", 1, TWO), TWO);
+        is("Mia", ONE, "nor in a user from before the time was kept");
+        user.adopt(said("Mia B", 2_000, null), null);
+        is("Mia B", null, "a dated change does");
     }
 
     private void adoptsLater() {

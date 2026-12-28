@@ -6,6 +6,7 @@ import type { Links } from '../links.ts';
 import type { Told } from '../talk.ts';
 import { Book, MAX_TIES } from './book.ts';
 import { isDigest, MAX_BYTES, MAX_PICTURES, said, type Here } from './rows.ts';
+import type { Card } from './profile.ts';
 import { tieOf } from './ties.ts';
 
 export type Wire = Pick<Links, 'send' | 'ask' | 'companyNonce'>;
@@ -13,6 +14,8 @@ interface Sent { n: string; rows?: string; ties?: string; theirs?: string; askin
 interface Deps {
   book: Book;
   here(): Here;
+  /** Who the person is here; their picture goes into `pictures`. */
+  card?(pictures: Map<string, string>): Card | undefined;
   /** Only the current speaking process, to a device still in this profile. */
   wire(key: string): Wire | undefined;
   keep(): void;
@@ -72,6 +75,7 @@ export class Exchange {
     const line = this.#line(from);
     if (!line?.rows || !ask || !Array.isArray(digests) || digests.length > MAX_PICTURES) return undefined;
     const { pictures } = this.#deps.here(); // not yesterday's pictures or any that came from another device
+    this.#deps.card?.(pictures);
     const answer: Record<string, string> = {};
     for (const digest of digests) {
       if (!isDigest(digest)) continue;
@@ -85,7 +89,8 @@ export class Exchange {
     const line = this.#line(key);
     if (!line) return;
     const loads = this.#deps.loads?.mine() ?? [];
-    const snapshot = { n: line.n, rows: here.rows, loads };
+    const profile = this.#deps.card?.(here.pictures);
+    const snapshot = { n: line.n, rows: here.rows, loads, ...(profile ? { profile } : {}) };
     let rows = JSON.stringify(snapshot);
     while (loads.length && Buffer.byteLength(rows) > MAX_BYTES) { loads.pop(); rows = JSON.stringify(snapshot); }
     if (line.rows !== rows) {

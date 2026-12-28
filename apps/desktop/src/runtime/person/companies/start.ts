@@ -13,6 +13,7 @@ import type { PersonStore } from '../store.ts';
 import { loadRows } from '../../remote/load-rows.ts';
 import { Book } from './book.ts';
 import { Exchange } from './exchange.ts';
+import { cardHere } from './profile.ts';
 import { belongs, companiesHere, companiesToOffer, currentHere, type App } from './rows.ts';
 import { halfTie, tieOf, type Tie } from './ties.ts';
 
@@ -49,7 +50,7 @@ export class PersonCompanies {
     this.#book = new Book(store.companies);
     const exchange = this.#exchange = new Exchange({
       ...(deps.loads ? { loads: deps.loads } : {}),
-      book: this.#book, here: () => companiesToOffer(app, person), keep: () => this.#keep(),
+      book: this.#book, here: () => companiesToOffer(app, person), card: (pictures) => cardHere(app, person, pictures), keep: () => this.#keep(),
       wire: (key) => {
         if (this.#stopped || !myId.links || !own.trusts(key) || !belongs(app, person)) return undefined;
         // The first complete snapshot can arrive before the first timer, also after a change of speaker.

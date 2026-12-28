@@ -47,10 +47,21 @@ export function profileEntries(app: App, entries: CompanyEntry[]): CompanyEntry[
   });
 }
 
-function save(dir: string, id: string, name: string, photo?: string | null, photoOf?: string): LocalProfile {
+/** When the person last gave this name; undefined: it is from before this was kept, or from their first company. */
+export function namedAt({ companies }: App, id: string): number | undefined {
+  const file = companies && profileFile(companies.dir, id);
+  const at: unknown = file && existsSync(file) ? readJson(file).namedAt : undefined;
+  return Number.isSafeInteger(at) && (at as number) > 0 ? at as number : undefined;
+}
+
+/** `before`: the name shown until now. Only another one gets a new date: every window saves a thumbnail by itself, and that
+ * must not make an old name the latest on the person's other devices (person/companies/profile.ts). */
+function save(app: App, id: string, before: string, name: string, photo?: string | null, photoOf?: string): LocalProfile {
   check(name, photo);
   const result = profile(id, name.trim(), photo, photoOf);
-  writeAtomic(profileFile(dir, id), JSON.stringify(result));
+  const last = namedAt(app, id);
+  const at = result.name === before.trim() ? last : Math.max(Date.now(), (last ?? 0) + 1);
+  writeAtomic(profileFile(app.companies!.dir, id), JSON.stringify({ ...result, ...(at ? { namedAt: at } : {}) }));
   return result;
 }
 
@@ -74,7 +85,7 @@ export function saveProfile(app: App, name: string, photo?: string | null, photo
   if (!app.companies || !own) throw new WorkforceError('unavailable', 'No profile on this PC.');
   if (own.failed) throw new WorkforceError('unavailable', NO_RECORD);
   const before = localProfile(app)!;
-  return photo === undefined ? save(app.companies.dir, own.id, name, before.photo, before.photoOf) : save(app.companies.dir, own.id, name, photo, photoOf);
+  return photo === undefined ? save(app, own.id, before.name, name, before.photo, before.photoOf) : save(app, own.id, before.name, name, photo, photoOf);
 }
 
 /**
@@ -85,7 +96,7 @@ export function saveProfile(app: App, name: string, photo?: string | null, photo
 export function renamedElsewhere(app: App, before: string | undefined, after: string): void {
   const own = localProfile(app);
   if (!app.companies || !own || !after.trim() || own.name !== before?.trim() || !existsSync(profileFile(app.companies.dir, own.id))) return;
-  save(app.companies.dir, own.id, after, own.photo, own.photoOf);
+  save(app, own.id, own.name, after, own.photo, own.photoOf);
 }
 
 /** Exactly the person the picker showed under this id (ui/shell/LocalProfile.tsx: this company first, then the first with it). */
@@ -108,8 +119,8 @@ function stillChosen({ from, shown }: Picked, seen: Seen): Owner {
 }
 
 /** The person's card, so that its name follows (followProfile). */
-function keepCard(dir: string, { id, name, photo, photoOf }: LocalProfile): void {
-  if (name.trim() && !existsSync(profileFile(dir, id))) save(dir, id, name, photo, photoOf);
+function keepCard(app: App, { id, name, photo, photoOf }: LocalProfile): void {
+  if (name.trim() && !existsSync(profileFile(app.companies!.dir, id))) save(app, id, name, name, photo, photoOf);
 }
 
 /** Whether another company here is still `id`'s, or that cannot be told. */
@@ -142,7 +153,7 @@ export function joinProfile(app: App, entries: CompanyEntry[], profileId: string
       const current = bound(app, seen);
       if (!current || current.failed || current.id !== own.id || current.storeId !== own.storeId) throw new WorkforceError('unavailable', NO_RECORD);
       if (!hasOtherCompany(app, current.id, seen)) joinUsers(db, current.id, person.id);
-      keepCard(dir, shown);
+      keepCard(app, shown);
       bind(app.dataDir, { ...current, id: person.id });
     });
   } catch { throw new WorkforceError('unavailable', NO_RECORD); }
@@ -187,7 +198,7 @@ export function createForProfile(app: App, entries: CompanyEntry[], input: Profi
   if (usersApart.on && !input.own) return createForNew(app, input, start);
   const id = randomUUID();
   const name = input.name ?? (input.own ? nameOf(app.dataDir) : undefined);
-  if (name || input.name !== undefined || !usersApart.on) save(dir, id, name ?? '', input.photo);
+  if (name || input.name !== undefined || !usersApart.on) save(app, id, input.name === undefined ? name ?? '' : '', name ?? '', input.photo);
   try { owners(app, () => {}); } catch { /* a new home stays unknown */ } // before the binding: one without a record tells of a lost one
   return place(dir, { id, storeId: id }, start);
 }
@@ -231,7 +242,7 @@ function createForPicked(app: App, picked: Picked, start: Start): string {
       const seen = seenIn(db);
       read = true;
       const person = stillChosen(picked, seen);
-      keepCard(dir, picked.shown);
+      keepCard(app, picked.shown);
       made = publish(dir, person, start);
     });
   } catch (error) {
@@ -241,7 +252,7 @@ function createForPicked(app: App, picked: Picked, start: Start): string {
   if (made) return ready(made); // the folder is there, even if closing the record failed
   // A broken record must not keep anybody from making a company; without it no window can give one away either.
   const { person: { id, storeId }, shown } = picked;
-  keepCard(dir, shown);
+  keepCard(app, shown);
   return start.reserve ? ready(publish(dir, { id, storeId }, start)) : place(dir, { id, storeId }, start);
 }
 
