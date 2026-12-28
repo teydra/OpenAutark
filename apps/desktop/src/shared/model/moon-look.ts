@@ -9,7 +9,11 @@ import type { MoonVeil } from './moon-veil.ts';
 
 declare const URL: { new (input: string): { protocol: string; origin: string; host: string; pathname: string; search: string; hash: string }; canParse(input: string): boolean };
 
-export interface EyesItem { kind: string; name: string; about: string; state: string; how?: string; to?: string; enter?: unknown }
+export interface EyesItem {
+  kind: string; name: string; about: string; state: string; how?: string; to?: string; enter?: unknown;
+  /** Tells it from its like in its number, and is never shown: "Add" beside Tea keeps its number, "Add" beside Coffee never gets it. */
+  place?: string;
+}
 /** What `__moon.read()` returns. */
 export interface EyesRead {
   binding?: MoonView['binding'];
@@ -87,7 +91,7 @@ export class MoonLooks {
     const safe = (text: string | undefined): string => this.clean(text ?? '', hidden);
     const seen = new Map<string, number>();
     const things = d.items.map((item, i): MoonThing => {
-      const base = `${item.kind}|${item.name}|${item.about}`; // the words as they are: two that differ only in a hidden value stay two
+      const base = `${item.kind}|${item.name}|${item.about}${item.place ? `|${item.place}` : ''}`; // the words as they are: two that differ only in a hidden value stay two
       const nth = (seen.get(base) ?? 0) + 1;
       seen.set(base, nth);
       const name = safe(item.name);

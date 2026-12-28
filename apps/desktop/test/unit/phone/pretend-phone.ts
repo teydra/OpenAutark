@@ -8,14 +8,20 @@ export type Row = Partial<MoonNode> & { in?: number };
 export const rowsOf = (rows: Row[]): MoonNode[] =>
   rows.map(({ in: parent = -1, ...row }, index) => ({ index, depth: 0, parent, bounds: [0, 0, 1000, 2000], ...row }));
 
-/** A row with everything inside it, as the app compares it. */
-function mark(nodes: MoonNode[], row: number): string {
+const within = (nodes: MoonNode[], row: number): Set<number> => {
   const inside = new Set([row]);
   nodes.forEach((node, i) => { if (inside.has(node.parent)) inside.add(i); });
-  return JSON.stringify([...inside].sort((a, b) => a - b).map((i) => {
+  return inside;
+};
+
+/** A row with everything inside it, as the app compares it, and in short the words closest to it. */
+function mark(nodes: MoonNode[], row: number, placed = true): string {
+  const inside = within(nodes, row);
+  const said = nodes.flatMap(({ text, desc, hint }, i) => (inside.has(i) || !(text ?? desc ?? hint) ? [] : [{ i, words: text ?? desc ?? hint }]));
+  return JSON.stringify([[...inside].map((i) => {
     const { cls, id, text, desc, checked, enabled, bounds } = nodes[i]!;
-    return [cls, id, text, desc, checked, enabled, bounds];
-  }));
+    return [cls, id, text, desc, checked, enabled, placed && bounds];
+  }), said.filter(({ i }) => i < row).slice(-2).map(({ words }) => words), said.find(({ i }) => i > row)?.words]);
 }
 
 export class PretendPhone {
@@ -77,9 +83,14 @@ export class PretendPhone {
       if (x !== undefined && y !== undefined) {
         const over = coverAt(now, x, y, row);
         if (over) return { why: 'over', over };
-        if (touched(now.nodes, x, y) !== row) return { why: 'gone' };
+        if (touched(now.nodes, x, y) !== row) return moved(row);
       }
-      return now.nodes[row] && mark(now.nodes, row) === mark(old.nodes, row) ? null : { why: 'gone' };
+      return now.nodes[row] && mark(now.nodes, row) === mark(old.nodes, row) ? null : moved(row);
+    };
+    // Only what is still there and stands elsewhere is "gone"; anything else has to be read and decided anew.
+    const moved = (row: number): { why: string } => {
+      const only = (nodes: MoonNode[]): boolean => !!old.nodes[row] && nodes.filter((_node, i) => mark(nodes, i, false) === mark(old.nodes, row, false)).length === 1;
+      return { why: only(old.nodes) && only(now.nodes) ? 'gone' : 'changed' };
     };
     if (step.act === 'scroll') return now.nodes[step.row ?? -1] ? null : { why: 'gone' };
     return same(step.row ?? -1, step.x, step.y) ?? (step.toRow === undefined ? null : same(step.toRow, step.toX, step.toY));

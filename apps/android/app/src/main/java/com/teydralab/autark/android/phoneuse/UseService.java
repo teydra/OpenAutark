@@ -2046,6 +2046,7 @@ public final class UseService extends AccessibilityService {
         @Override public CharSequence hint() { return info.getHintText(); }
         @Override public boolean showsHint() { return info.isShowingHintText(); }
         @Override public boolean heading() { return Build.VERSION.SDK_INT >= 28 && info.isHeading(); }
+        @Override public boolean lines() { return info.isMultiLine(); }
         @Override public boolean goesOn() { return MoonHands.further(info, false) != 0; }
         @Override public boolean goesBack() { return MoonHands.further(info, true) != 0; }
         @Override public boolean refresh() { return info.refresh(); }

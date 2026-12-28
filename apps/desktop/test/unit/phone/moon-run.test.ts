@@ -34,14 +34,40 @@ test('a press touches the thing that was read, and the look after it costs no se
   assert.deepEqual(phone.asked, ['tap']);
 });
 
-test('a list that moved between the reading and the touch: nothing is pressed, and the words let the loop look again', async () => {
+test('another line at the same place: nothing is pressed, and the job has to decide anew', async () => {
   const phone = new PretendPhone(INBOX);
   const { page, n } = await open(phone);
   phone.before = () => phone.show(INBOX.map((row) => (row.text === 'Anna' ? { ...row, text: 'Boss' } : row)));
-  assert.match(await page.do({ do: 'press', n: n('Anna') }) ?? '', /^\d+ is not on the page any more$/);
+  assert.match(await page.do({ do: 'press', n: n('Anna') }) ?? '', /^the screen changed/);
   assert.deepEqual(phone.did, []);
   assert.equal(await page.settle(), true);
   assert.match((await page.look()).lines.join('\n'), /Boss/);
+});
+
+test('a page that only slid: nothing is pressed, and the words let the loop press once more by itself', async () => {
+  const phone = new PretendPhone(INBOX);
+  const { page, n } = await open(phone);
+  phone.before = () => phone.show(INBOX.map((row) => (row.bounds && row.text !== 'New mail' ? { ...row, bounds: [row.bounds[0], row.bounds[1] + 40, row.bounds[2], row.bounds[3] + 40] as [number, number, number, number] } : row)));
+  assert.match(await page.do({ do: 'press', n: n('Anna') }) ?? '', /^\d+ is not on the page any more$/);
+  assert.deepEqual(phone.did, []);
+});
+
+test('a list without boxes for its lines: when two change places, the number of one never becomes the other', async () => {
+  const shop = (...names: string[]): Row[] => [{ cls: 'FrameLayout' }, ...names.flatMap((name, i): Row[] => [
+    { in: 0, cls: 'TextView', text: name, bounds: [0, i * 200, 700, i * 200 + 200] }, { in: 0, cls: 'Button', text: 'Add', clickable: true, bounds: [700, i * 200, 1000, i * 200 + 200] }])];
+  const beside = (lines: string[], name: string): number => Number(/\[(?:\w+ )?(\d{3})/.exec(lines.find((line) => line.includes(name)) ?? '')?.[1]);
+  const phone = new PretendPhone(shop('Tea', 'Coffee', 'Milk'));
+  const { page } = await open(phone);
+  const coffee = beside((await page.look()).lines, 'Coffee');
+  phone.before = () => phone.show(shop('Coffee', 'Tea', 'Milk'));
+  assert.match(await page.do({ do: 'press', n: coffee }) ?? '', /^the screen changed/);
+  assert.deepEqual(phone.did, []);
+  await page.settle();
+  const { lines } = await page.look();
+  assert.equal(beside(lines, 'Coffee'), coffee, lines.join('\n'));
+  assert.notEqual(beside(lines, 'Tea'), coffee);
+  assert.equal(await page.do({ do: 'press', n: coffee }), null);
+  assert.deepEqual(phone.did, ['tap Add']);
 });
 
 test('a window that came in front, or a keyboard over the button: nothing is pressed', async () => {

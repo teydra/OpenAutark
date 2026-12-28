@@ -8,6 +8,7 @@ import com.teydralab.autark.android.relay.Json;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -19,6 +20,9 @@ public final class MoonScreenTest {
         same();
         fields();
         around();
+        flat();
+        elsewhere();
+        dialogs();
         sharedCases();
         gestures();
         System.out.println(assertions + " Moonwalk screen assertions passed.");
@@ -103,6 +107,21 @@ public final class MoonScreenTest {
         equal(-1, twins.fieldIn(2, shot(first, second))); // moved, and nobody can tell which of the two it is
         equal(-1, twins.fieldIn(2, shot(second)));
 
+        // one of its kind, but the word that led to it is another one now
+        MoonFake tea = words("Tea", 0, 0, 1000, 80), amount = MoonFake.field("Quantity", null, 0, 100, 1000, 200);
+        MoonScreen.Shot lone = shot(tea, amount).kept();
+        tea.text = "Coffee";
+        equal(-1, lone.fieldIn(2, shot(tea, amount)));
+        // two empty ones whose lines changed places, in a list that kept its boxes and in one that lost them
+        for (boolean flat : new boolean[] { false, true }) {
+            MoonScreen.Shot order = shot(order(flat, "Coffee", "Tea")).kept(), other = shot(order(flat, "Tea", "Coffee"));
+            int coffee = row(order, "Coffee") + 1;
+            equal("Quantity", order.rows.get(coffee).get("hint"));
+            equal(coffee, order.fieldIn(coffee, shot(order(flat, "Coffee", "Tea"))));
+            int at = order.fieldIn(coffee, other);
+            check(at == -1 || at == row(other, "Coffee") + 1);
+        }
+
         MoonFake list = MoonFake.list(0, 100, 1000, 2000);
         MoonScreen.Shot lists = shot(list).kept();
         equal(1, lists.listIn(1, shot(list)));
@@ -136,8 +155,8 @@ public final class MoonScreenTest {
         delete.gone = false;
         delete.visible = false;
         check(!now.fresh(4));
-        // a big page is no neighbourhood: a button alone on it stands for itself
-        equal("", shot(MoonFake.button("Next", 0, 1800, 1000, 1900), new MoonFake("TextView", "Hello", 0, 0, 1000, 100)).around(1));
+        // a button in no box of its own has what stands closest to it
+        check(shot(MoonFake.button("Next", 0, 1800, 1000, 1900), words("Hello", 0, 0, 1000, 100)).around(1).contains("Hello"));
         // a switch that was turned meanwhile is another state, not the same thing
         MoonFake wifi = MoonFake.button("Wi-Fi", 0, 0, 1000, 100);
         wifi.checked = true;
@@ -152,6 +171,123 @@ public final class MoonScreenTest {
         check(crowd.fresh(61));
         many[59].later = "Pay";
         check(!crowd.fresh(61));
+    }
+
+    static MoonFake words(String text, int left, int top, int right, int bottom) { return new MoonFake("TextView", text, left, top, right, bottom); }
+
+    private static int row(MoonScreen.Shot shot, String text) {
+        for (int i = 0; i < shot.rows.size(); i++) if (text.equals(shot.rows.get(i).get("text"))) return i;
+        throw new AssertionError("no " + text);
+    }
+
+    private static MoonFake order(boolean flat, String... names) {
+        List<MoonFake> out = new ArrayList<>();
+        for (int i = 0; i < names.length; i++) {
+            int top = 200 + i * 200;
+            MoonFake name = words(names[i], 0, top, 600, top + 200), amount = MoonFake.field("Quantity", null, 600, top, 1000, top + 200);
+            if (flat) { out.add(name); out.add(amount); }
+            else out.add(new MoonFake("ViewGroup", null, 0, top, 1000, top + 200, name, amount));
+        }
+        return MoonFake.list(0, 200, 1000, 2000, out.toArray(new MoonFake[0]));
+    }
+
+    /** Lines without a box of their own, as Android reports them where the box only lays things out. */
+    static MoonFake[] lines(String... names) {
+        MoonFake[] out = new MoonFake[names.length * 2];
+        for (int i = 0; i < names.length; i++) {
+            out[2 * i] = words(names[i], 0, 200 + i * 200, 700, 400 + i * 200);
+            out[2 * i + 1] = MoonFake.button("Add", 700, 200 + i * 200, 1000, 400 + i * 200);
+        }
+        return out;
+    }
+
+    /** Two columns with a caption above or below, each with its button in the same column. */
+    private static MoonFake[] grid(boolean above, String... names) {
+        MoonFake[] out = new MoonFake[names.length * 2];
+        for (int i = 0; i < names.length; i++) {
+            int left = i % 2 * 500, top = 200 + i / 2 * 400;
+            out[2 * i] = words(names[i], left, above ? top : top + 200, left + 500, above ? top + 100 : top + 300);
+            out[2 * i + 1] = MoonFake.button("Add", left, above ? top + 200 : top, left + 500, above ? top + 300 : top + 100);
+        }
+        return out;
+    }
+
+    private static MoonFake stepper(int top) {
+        return new MoonFake("ViewGroup", null, 500, top, 1000, top + 100, MoonFake.button("-", 500, top, 600, top + 100), words("2", 600, top, 900, top + 100), MoonFake.button("+", 900, top, 1000, top + 100));
+    }
+
+    private static void flat() {
+        MoonScreen.Shot shop = shot(lines("Tea", "Coffee", "Milk")).kept();
+        for (int at : new int[] { 2, 4, 6 }) check(shop.thing(at, shot(lines("Tea", "Coffee", "Milk")), at));
+        MoonScreen.Shot turned = shot(lines("Coffee", "Tea", "Milk"));
+        equal(MoonScreen.mark(shop.rows, 4), MoonScreen.mark(turned.rows, 4)); // the same button at the same place
+        check(!shop.thing(2, turned, 2) && !shop.thing(4, turned, 4)); // and it adds something else now
+
+        for (boolean above : new boolean[] { true, false }) {
+            MoonScreen.Shot grid = shot(grid(above, "Tea", "Coffee", "Milk", "Salt")).kept();
+            for (int at : new int[] { 2, 4, 6, 8 }) check(grid.thing(at, shot(grid(above, "Tea", "Coffee", "Milk", "Salt")), at));
+            check(!grid.thing(2, shot(grid(above, "Coffee", "Tea", "Milk", "Salt")), 2));
+            check(!grid.thing(4, shot(grid(above, "Tea", "Salt", "Milk", "Coffee")), 4));
+            check(!grid.thing(6, shot(grid(above, "Milk", "Coffee", "Tea", "Salt")), 6));
+        }
+
+        // a card with more between the name and the button: all of it is what the button is for
+        MoonFake name = words("Tea", 0, 200, 1000, 260);
+        MoonFake[] card = { name, words("4.00 EUR", 0, 260, 1000, 320), words("In stock", 0, 320, 1000, 380), MoonFake.button("Add", 0, 400, 1000, 460) };
+        MoonScreen.Shot tea = shot(card).kept();
+        name.text = "Coffee";
+        check(!tea.thing(4, shot(card), 4));
+
+        // the box of a stepper says "2" for every line: what it counts stands outside
+        MoonFake first = words("Tea", 0, 200, 500, 300), second = words("Coffee", 0, 300, 500, 400);
+        MoonFake[] cart = { first, stepper(200), second, stepper(300) };
+        MoonScreen.Shot two = shot(cart).kept();
+        equal("+", two.rows.get(5).get("text"));
+        check(two.thing(5, shot(cart), 5));
+        first.text = "Coffee";
+        second.text = "Tea";
+        check(!two.thing(5, shot(cart), 5));
+    }
+
+    private static void elsewhere() {
+        // a clock that runs beside the only button of its kind makes it no other button
+        MoonFake clock = words("00:01", 0, 0, 500, 100), pause = MoonFake.button("Pause", 500, 0, 1000, 100);
+        MoonScreen.Shot player = shot(clock, pause).kept();
+        clock.text = "00:02";
+        check(player.thing(2, shot(clock, pause), 2));
+        clock.text = "Song two";
+        check(!player.thing(2, shot(clock, pause), 2));
+        // two alarms are told apart by nothing but their time, so there it counts
+        MoonFake seven = words("07:00", 0, 0, 500, 100), eight = words("08:00", 0, 100, 500, 200);
+        MoonFake[] alarms = { seven, MoonFake.button("Delete", 500, 0, 1000, 100), eight, MoonFake.button("Delete", 500, 100, 1000, 200) };
+        MoonScreen.Shot both = shot(alarms).kept();
+        seven.text = "08:00";
+        eight.text = "09:00";
+        check(!both.thing(2, shot(alarms), 2) && !both.moved(2, shot(alarms)));
+
+        // the page slid: the same line, 50 lower
+        MoonFake[] page = lines("Tea", "Coffee");
+        MoonScreen.Shot was = shot(page).kept();
+        for (MoonFake each : page) each.bounds = new int[] { each.bounds[0], each.bounds[1] + 50, each.bounds[2], each.bounds[3] + 50 };
+        MoonScreen.Shot now = shot(page);
+        check(!was.thing(2, now, 2) && was.moved(2, now) && was.moved(4, now));
+        // another took its place meanwhile: nothing moved, it is another screen
+        check(!was.moved(2, shot(lines("Milk", "Coffee"))) && !was.moved(2, shot()));
+        // two that nothing tells apart: nobody can say which of them moved
+        MoonFake[] same = { MoonFake.button("Add", 0, 200, 300, 300), MoonFake.button("Add", 600, 900, 900, 1000) };
+        check(!shot(same).moved(1, shot(same)));
+    }
+
+    private static void dialogs() {
+        check(MoonScreen.dialog(60, 940, 1000));
+        check(!MoonScreen.dialog(0, 1000, 1000)); // the page itself, or a sheet at the bottom
+        check(!MoonScreen.dialog(0, 500, 1000) && !MoonScreen.dialog(500, 1000, 1000)); // half of a split screen
+        check(!MoonScreen.dialog(0, 0, 1000) && !MoonScreen.dialog(400, 300, 1000));
+        MoonFake note = MoonFake.field("Note", null, 0, 0, 1000, 400);
+        note.lines = true;
+        MoonScreen.Shot shot = shot(note, MoonFake.field("Name", null, 0, 400, 1000, 500));
+        equal(true, shot.rows.get(1).get("lines"));
+        check(!shot.rows.get(2).containsKey("lines"));
     }
 
     /** The PC's test reads the same file (test/unit/phone/moon-screen.test.ts). */

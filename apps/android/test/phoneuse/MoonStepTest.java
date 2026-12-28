@@ -88,6 +88,7 @@ public final class MoonStepTest {
         reading();
         touching();
         refusing();
+        alike();
         writing();
         entering();
         scrolling();
@@ -128,7 +129,7 @@ public final class MoonStepTest {
         Phone two = new Phone(send(), MoonFake.button("Bin", 100, 300, 300, 400), new MoonFake("TextView", "Drag it there", 0, 500, 500, 600));
         equal(true, two.after(() -> { }, "act", "drag", "row", 1, "x", 200, "y", 150, "toRow", 2, "toX", 200, "toY", 350).get("done"));
         equal(List.of("drag 200,150 200,350"), two.did);
-        refused("gone", two, () -> two.page.get(1).text = "Archive", "act", "drag", "row", 1, "x", 200, "y", 150, "toRow", 2, "toX", 200, "toY", 350);
+        refused("changed", two, () -> two.page.get(1).text = "Archive", "act", "drag", "row", 1, "x", 200, "y", 150, "toRow", 2, "toX", 200, "toY", 350);
 
         Phone back = new Phone(send());
         equal(true, back.after(() -> { }, "act", "back").get("done"));
@@ -142,27 +143,55 @@ public final class MoonStepTest {
         equal(List.of(), phone.did);
     }
 
+    /** Two lines alike in all but their name, the second control at the place of the first when they change places. */
+    private static MoonFake things(boolean flat, boolean field, String... names) {
+        MoonFake[] out = new MoonFake[flat ? names.length * 2 : names.length];
+        for (int i = 0; i < names.length; i++) {
+            int top = 100 + i * 100;
+            MoonFake name = MoonScreenTest.words(names[i], 0, top, 500, top + 100);
+            MoonFake control = field ? MoonFake.field("Quantity", "", 500, top, 1000, top + 100) : MoonFake.button("Details", 500, top, 1000, top + 100);
+            if (flat) { out[2 * i] = name; out[2 * i + 1] = control; }
+            else out[i] = new MoonFake("LinearLayout", null, 0, top, 1000, top + 100, name, control);
+        }
+        return MoonFake.list(0, 0, 1000, 1900, out);
+    }
+
+    /** The step reaches the line that was read, or nothing. */
+    private static void alike() throws IOException {
+        for (boolean flat : new boolean[] {false, true}) for (boolean field : new boolean[] {false, true}) for (boolean swapped : new boolean[] {false, true}) {
+            Phone phone = new Phone(things(flat, field, "Apples", "Pears"));
+            MoonFake later = swapped ? things(flat, field, "Pears", "Apples") : things(flat, field, "Apples", "Pears");
+            Map<String, Object> reply = phone.after(() -> phone.show(later), "act", field ? "text" : "tap", "row", flat ? 3 : 4, "x", 750, "y", 150, "mode", "set", "text", "2");
+            MoonFake first = flat ? later.children.get(1) : later.children.get(0).children.get(1);
+            if (!swapped) equal(true, reply.get("done"));
+            else if (field) check(!"2".equals(first.text)); // the amount of the Pears stays as it is
+            else equal(List.of(), phone.did);
+        }
+    }
+
     private static final Object[] TAP = {"act", "tap", "row", 1, "x", 200, "y", 150};
 
     private static void refusing() throws IOException {
         // the list moved on by one line between the reading and the touch: the same button at the same place, for somebody else
         Phone list = new Phone(MoonFake.list(0, 200, 1000, 2000, MoonScreenTest.line("Summer", 200), MoonScreenTest.line("Winter", 400)));
-        refused("gone", list, () -> list.show(MoonFake.list(0, 200, 1000, 2000, MoonScreenTest.line("Winter", 200), MoonScreenTest.line("Spring", 400))),
+        refused("changed", list, () -> list.show(MoonFake.list(0, 200, 1000, 2000, MoonScreenTest.line("Winter", 200), MoonScreenTest.line("Spring", 400))),
                 "act", "tap", "row", 4, "x", 850, "y", 300);
 
         Phone moved = new Phone(send());
         refused("gone", moved, () -> moved.page.get(0).bounds = new int[] {100, 300, 300, 400}, TAP);
         Phone sheet = new Phone(send());
-        refused("gone", sheet, () -> sheet.page.add(MoonFake.button("Pay", 0, 0, 1000, 1000)), TAP); // a sheet of the page itself came over it
+        refused("changed", sheet, () -> sheet.page.add(MoonFake.button("Pay", 0, 0, 1000, 1000)), TAP); // a sheet of the page itself came over it
+        Phone shop = new Phone(MoonScreenTest.lines("Tea", "Coffee"));
+        refused("changed", shop, () -> shop.show(MoonScreenTest.lines("Coffee", "Tea")), "act", "tap", "row", 4, "x", 800, "y", 500); // the same button at the same place, for something else
         Phone asked = new Phone(send());
-        refused("gone", asked, () -> asked.page.get(0).later = "Delete", TAP); // Android's stored answer was old
+        refused("changed", asked, () -> asked.page.get(0).later = "Delete", TAP); // Android's stored answer was old
         Phone gone = new Phone(send());
-        refused("gone", gone, () -> gone.page.get(0).gone = true, TAP);
+        refused("changed", gone, () -> gone.page.get(0).gone = true, TAP);
         Phone off = new Phone(send());
         off.page.get(0).enabled = false;
         refused("off", off, () -> { }, TAP);
         refused("gone", new Phone(send()), () -> { }, "act", "tap", "row", 0, "x", 200, "y", 150); // another row than the one under the finger
-        refused("gone", new Phone(send()), () -> { }, "act", "tap", "row", 40, "x", 200, "y", 150);
+        refused("changed", new Phone(send()), () -> { }, "act", "tap", "row", 40, "x", 200, "y", 150);
         refused("gone", new Phone(send()), () -> { }, "act", "tap", "row", 1, "x", 900, "y", 900);
 
         Phone other = new Phone(send());
@@ -230,7 +259,7 @@ public final class MoonStepTest {
         equal("anna and carl", phone.page.get(0).text);
         refused("words", phone, () -> { }, "act", "text", "row", 1, "mode", "change", "old", "dora", "text", "x");
         refused("words", phone, () -> { }, "act", "text", "row", 1, "mode", "change", "old", "a", "text", "x"); // which of them?
-        refused("gone", phone, () -> phone.page.get(0).text = "typed by a person", "act", "text", "row", 1, "mode", "set", "text", "x");
+        refused("changed", phone, () -> phone.page.get(0).text = "typed by a person", "act", "text", "row", 1, "mode", "set", "text", "x");
         equal("typed by a person", phone.page.get(0).text);
 
         Phone secret = new Phone(MoonFake.field("PIN", null, 0, 0, 1000, 100));
@@ -256,12 +285,12 @@ public final class MoonStepTest {
         Phone deaf = new Phone(MoonFake.field("Date", "1 May", 0, 0, 1000, 100));
         deaf.deaf = true;
         equal("text", deaf.after(() -> { }, "act", "text", "row", 1, "mode", "set", "text", "2 May").get("why"));
-        refused("gone", new Phone(send()), () -> { }, "act", "text", "row", 1, "mode", "set", "text", "x"); // no field
+        refused("changed", new Phone(send()), () -> { }, "act", "text", "row", 1, "mode", "set", "text", "x"); // no field
     }
 
     private static void entering() throws IOException {
         Phone phone = new Phone(MoonFake.field("Search", "bread", 0, 0, 1000, 100));
-        refused("gone", phone, () -> { }, "act", "enter", "row", 1); // the cursor is not in it: Enter would go elsewhere
+        refused("changed", phone, () -> { }, "act", "enter", "row", 1); // the cursor is not in it: Enter would go elsewhere
         phone.page.get(0).focused = true;
         equal(true, phone.after(() -> { }, "act", "enter", "row", 1).get("done"));
         equal(List.of("enter Search"), phone.did);

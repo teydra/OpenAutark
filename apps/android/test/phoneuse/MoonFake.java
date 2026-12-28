@@ -10,7 +10,7 @@ final class MoonFake implements MoonScreen.Node {
     final String cls;
     String text, desc, hint, id;
     int[] bounds;
-    boolean clickable, scrollable, focused, edit, password, showsHint, down, up, enabled = true, visible = true, gone;
+    boolean clickable, scrollable, focused, edit, password, showsHint, lines, down, up, enabled = true, visible = true, gone;
     Boolean checked;
     /** What it shows once the app is asked again: Android's stored answer was older. */
     String later;
@@ -61,6 +61,7 @@ final class MoonFake implements MoonScreen.Node {
     @Override public boolean editable() { return edit; }
     @Override public boolean showsHint() { return showsHint; }
     @Override public boolean heading() { return false; }
+    @Override public boolean lines() { return lines; }
     @Override public boolean goesOn() { return down; }
     @Override public boolean goesBack() { return up; }
     @Override public boolean refresh() {

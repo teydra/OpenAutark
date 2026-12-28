@@ -98,6 +98,55 @@ test('two things of one name are told apart by the line they stand in', () => {
   assert.deepEqual(shown(at), ['Summer | <Edit ~Summer>', 'Winter | <Edit ~Winter>']);
 });
 
+/** What tells the things of this name apart, by the words beside them. */
+const places = (rows: Row[], name: string): Map<string, string> => {
+  const at = screen([{ cls: 'FrameLayout' }, ...rows]);
+  const { read } = readScreen(at);
+  return new Map(read.items.flatMap((item) => (item.name === name ? [[`${item.about}|${item.place}`, item.about]] : [])));
+};
+const text = (words: string, bounds: [number, number, number, number]): Row => ({ in: 0, cls: 'TextView', text: words, bounds });
+const press = (words: string, bounds: [number, number, number, number]): Row => ({ in: 0, cls: 'Button', text: words, clickable: true, bounds });
+const flat = (...names: string[]): Row[] => names.flatMap((name, i) => [text(name, [0, i * 200, 700, i * 200 + 200]), press('Add', [700, i * 200, 1000, i * 200 + 200])]);
+/** Two columns, each button with its caption above or below. */
+const grid = (above: boolean, ...names: string[]): Row[] => names.flatMap((name, i) => {
+  const [left, top] = [(i % 2) * 500, Math.floor(i / 2) * 400];
+  return [text(name, [left, above ? top : top + 200, left + 500, above ? top + 100 : top + 300]), press('Add', [left, above ? top + 200 : top, left + 500, above ? top + 300 : top + 100])];
+});
+
+test('a list without boxes for its lines: each button belongs to the words in its line', () => {
+  assert.deepEqual(shown(screen([{ cls: 'FrameLayout' }, ...flat('Tea', 'Coffee')])), ['Tea | <Add ~Tea>', 'Coffee | <Add ~Coffee>']);
+  const [one, other] = [places(flat('Tea', 'Coffee', 'Milk'), 'Add'), places(flat('Coffee', 'Tea', 'Milk'), 'Add')];
+  assert.equal(one.size, 3);
+  assert.deepEqual(new Set(one.keys()), new Set(other.keys()), 'each keeps its own when the lines change places');
+  // a line that says how much is in the basket changes with every press, and is no other place for the buttons above it
+  assert.deepEqual([...places([...flat('Tea', 'Coffee'), text('Basket: 1', [0, 400, 1000, 500])], 'Add').keys()], [...places([...flat('Tea', 'Coffee'), text('Basket: 2', [0, 400, 1000, 500])], 'Add').keys()]);
+});
+
+test('a caption above or below its button, in columns: no button keeps its number for another caption', () => {
+  for (const above of [true, false]) {
+    const was = places(grid(above, 'Tea', 'Coffee', 'Milk', 'Salt'), 'Add');
+    assert.equal(was.size, 4);
+    const first = [...was.keys()][0]!;
+    assert.ok(![...places(grid(above, 'Coffee', 'Tea', 'Milk', 'Salt'), 'Add').keys()].slice(0, 1).includes(first), `above: ${above}`);
+  }
+});
+
+test('lines told apart by a time or a number alone are told apart by it', () => {
+  for (const names of [['07:00', '08:00'], ['Room 1', 'Room 2']]) {
+    const one = places(flat(...names), 'Add');
+    assert.equal(one.size, 2);
+    assert.notEqual([...one.keys()][0], [...places(flat(...[...names].reverse()), 'Add').keys()][0]);
+  }
+});
+
+test('two empty fields of one name are told apart by what they are for, also when that stands in a field', () => {
+  const amount = (top: number): Row => ({ in: 0, cls: 'EditText', edit: true, hint: 'Quantity', bounds: [700, top, 1000, top + 200] });
+  const order = (...names: string[]): Row[] => names.flatMap((name, i) => [text(name, [0, i * 200, 700, i * 200 + 200]), amount(i * 200)]);
+  assert.deepEqual([...places(order('Tea', 'Coffee'), 'Quantity').keys()].reverse(), [...places(order('Coffee', 'Tea'), 'Quantity').keys()]);
+  const form = (...names: string[]): Row[] => names.flatMap((hint, i) => [{ in: 0, cls: 'EditText', edit: true, hint, bounds: [0, i * 200, 700, i * 200 + 200] } as Row, press('Clear', [700, i * 200, 1000, i * 200 + 200])]);
+  assert.deepEqual([...places(form('To', 'Subject'), 'Clear').keys()].reverse(), [...places(form('Subject', 'To'), 'Clear').keys()]);
+});
+
 test('the ground behind everything is no thing, and a longer list says how it goes on', () => {
   const at = screen([
     { cls: 'FrameLayout', clickable: true },

@@ -45,10 +45,10 @@ class Walk extends JobState {
         this.held += 1;
         this.end = { end: 'stopped', fixed: true, answer: error.message };
       } else if (error instanceof Stopped) {
-        this.end = { end: 'stopped', answer: 'The job was stopped from outside. What stands below was done before that; the rest was not.' };
+        this.end = { end: 'stopped', answer: 'The job was stopped from outside. The step under way may have gone through; what stands below was done before it, nothing after it.' };
       } else {
         const why = error instanceof Error ? error.message : String(error);
-        this.end = { end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). What stands below was done before that; the rest was not.` };
+        this.end = { end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). The step under way may have gone through; what stands below was done before it, nothing after it.` };
       }
     }
     return this.result(this.end ?? { end: 'broke', answer: 'The work ended without an answer.' });

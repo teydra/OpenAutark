@@ -10,7 +10,7 @@ import { moonActive, moonSeats, moonWords, workJob, type MoonWork, type MoonWork
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
 import { MoonPhone, type MoonPhoneSide } from './moon-run.ts';
 import { PHONE_RULES } from './moon-rules.ts';
-import { NEEDS_MOON_APP, NO_MOON, OWN_APP } from './old-app.ts';
+import { NO_MOON, OWN_APP } from './old-app.ts';
 
 export type MoonDriver = Pick<PhoneDriver, 'moon' | 'open'>;
 
@@ -29,6 +29,9 @@ const OWN = 'this is Autark itself, where the person answers: a job touches noth
 const PERMISSION = 'the phone asks here for a permission or an installation: that is not the job\'s to decide, stop with x and say what it asks';
 /** Android's own questions: what an app may do from now on, and what gets installed. */
 const PERMITS = /(?:^|\.)(?:permissioncontroller|packageinstaller)$/;
+
+/** The app's words for a screen that shows it nothing. */
+const NO_WINDOW = /no readable window/i;
 
 /** The job's hands on one phone. */
 export function phoneSide(work: Pick<PhoneMoonWork, 'phone' | 'serial' | 'only' | 'step' | 'signal'>): MoonPhoneSide {
@@ -59,9 +62,10 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
   moonSeats(services);
   const side = phoneSide(work);
   if (app) {
-    // A phone or an app that can't do this says so before anything opens. Whatever else is wrong with the screen now, a game that
-    // shows nothing to read for one, may be over once the app is open.
-    await side.step({}).catch((error) => { if (error instanceof Error && (error.message === NO_MOON || error.message === NEEDS_MOON_APP)) throw error; });
+    // Whoever can't or may not do this says so before anything opens: an old app, a person who paused it, a phone that is away. Only a
+    // screen with nothing to read, a game for one, may be over once the app is open.
+    await side.step({}).catch((error) => { if (!(error instanceof Error && NO_WINDOW.test(error.message))) throw error; });
+    moonActive(work.signal);
     await side.open?.(app);
   }
   const page = new MoonTabPage(new MoonPhone(side).run, { apps: true, signal: work.signal });

@@ -58,7 +58,7 @@ const words = (value: unknown, max: number): string => (typeof value === 'string
 
 function nodeOf(value: unknown, index: number): MoonNode {
   const raw = object(value);
-  const on = (['edit', 'filled', 'heading', 'down', 'up'] as const).filter((key) => raw[key] === true);
+  const on = (['edit', 'lines', 'filled', 'heading', 'down', 'up'] as const).filter((key) => raw[key] === true);
   const hint = words(raw.hint, 300);
   return { ...safeNode(value, index), ...(hint ? { hint } : {}), ...Object.fromEntries(on.map((key) => [key, true])) };
 }
@@ -67,7 +67,7 @@ function nodeOf(value: unknown, index: number): MoonNode {
 export function screenOf(value: unknown): MoonScreen | null {
   const raw = object(value);
   if (!Array.isArray(raw.nodes) || !whole(raw.width) || !whole(raw.height)) return null;
-  const covers = (Array.isArray(raw.covers) ? raw.covers : []).slice(0, 20).flatMap((cover) => {
+  const covers = (Array.isArray(raw.covers) ? raw.covers : []).slice(0, 100).flatMap((cover) => {
     const { bounds, name, from } = object(cover);
     return Array.isArray(bounds) && bounds.length === 4
       ? [{ bounds: bounds.map(whole) as [number, number, number, number], name: words(name, 80), ...(typeof from === 'number' ? { from: whole(from) } : {}) }] : [];
@@ -249,7 +249,7 @@ export class MoonPhone {
       case 'text': return `${it} did not take the text`;
       case 'enter': return 'this phone has no Enter for a field: press the button beside it';
       case 'end': return NO_MORE;
-      case 'person': return 'the person used the phone just now, so nothing was done: look where it stands now';
+      case 'person': return 'Android broke the touch off, perhaps because the person touched the phone too: it may have had an effect, so look where it stands now';
       case 'locked': return 'the phone is locked, only the person can open it: stop with x';
       default: return CHANGED;
     }

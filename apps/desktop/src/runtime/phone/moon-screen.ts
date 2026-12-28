@@ -10,6 +10,8 @@ import type { PhoneNode } from './uiautomator.ts';
 export interface MoonNode extends PhoneNode {
   /** It takes text. */
   edit?: boolean;
+  /** Text of several lines: only there a line break is one. */
+  lines?: boolean;
   /** What stands in the field while it is empty. */
   hint?: string;
   /** A secret field that holds something; what it holds never leaves the phone. */
@@ -50,11 +52,17 @@ export interface ScreenRead {
 type Kind = 'press' | 'field' | 'box' | 'pick';
 type Box = [number, number, number, number];
 interface Piece { box: Box; parts: (string | number)[] }
+/** Words on the screen, and the row they stand in. */
+interface Said { row: number; box: Box; text: string }
 
 const NAME_MAX = 140;
 const ABOUT_MAX = 40;
 const VALUE_MAX = 300;
 const LINE_PARTS = 40;
+/** So many words on each side tell a thing from its like: a card can have a price and a line or two between the name and the button. */
+const NEAR = 4;
+/** Prices, counts and times: they can be the same in two lines and change in one. */
+const AMOUNTS = /\p{Sc}?\s*\d[\d.,:]*\s*(?:\p{L}{1,3}(?!\p{L})|%|\p{Sc})?/gu;
 /** A press area this large that holds other things is the ground they stand on, not a thing of its own. */
 const GROUND = 0.6;
 const SEARCHES = /(?<!\p{L})(?:search|such(?:e|en|begriff)|durchsuchen|find|finden|filter|query)(?!\p{L})/iu;
@@ -263,7 +271,33 @@ class Reader {
         const words = alone.length ? this.words(alone[alone.length - 1] ?? -1, true).filter((text) => text !== item?.name) : [];
         if (item) item.about = clip(words.join(' '), ABOUT_MAX);
       });
+      const alike = new Map<string, number[]>();
+      for (const at of group) { const about = this.items[at]?.about ?? ''; alike.set(about, [...(alike.get(about) ?? []), at]); }
+      for (const twins of alike.values()) if (twins.length > 1) this.placeTwins(twins);
     }
+  }
+
+  /** Android drops the boxes that only lay things out, so a list can come as "Tea, Add, Coffee, Add" without its lines. Then the words
+   *  around each one tell them apart, and go into its number: when the list moves, "Add" beside Coffee is not the one beside Tea. */
+  private placeTwins(twins: number[]): void {
+    const rows = twins.map((at) => this.rows[at] ?? -1);
+    const within = new Set(rows);
+    this.nodes.forEach((node, i) => { if (within.has(node.parent)) within.add(i); });
+    const texts = this.nodes.flatMap((node, i): Said[] => { const text = this.own(i) || (node.edit ? tidy(node.hint) : ''); return text && node.bounds && !within.has(i) ? [{ row: i, box: node.bounds, text }] : []; });
+    const around = rows.map((row) => { const up = new Set(this.path(row)); return beside(this.nodes[row]?.bounds ?? [0, 0, 0, 0], row, texts.filter((said) => !up.has(said.row))); });
+    // The line alone names each of them when it says more than an amount, and no words between two of them stand elsewhere.
+    const labels = around.map(({ line }) => line.map(({ text }) => text.replace(AMOUNTS, ' ')).join(' ').trim());
+    const lined = new Set(around.flatMap(({ line }) => line.map(({ row }) => row)));
+    const told = labels.every(Boolean) && new Set(labels).size === labels.length
+      && texts.every(({ row }) => lined.has(row) || row < Math.min(...rows) || row > Math.max(...rows));
+    twins.forEach((at, k) => {
+      const item = this.items[at];
+      const { line, near } = around[k]!;
+      if (!item) return;
+      const say = (said: Said[]): string => said.map(({ text }) => text).join('\u0001');
+      item.place = [this.words(rows[k] ?? -1, true).join('\u0001'), say(line), ...(told ? [] : near.map(say))].join('\u0002');
+      if (told && !item.about) item.about = clip(line.filter(({ row }) => !this.kinds[row] && this.owner(row) < 0).map(({ text }) => text).join(' '), ABOUT_MAX);
+    });
   }
 
   /** The row itself and all around it, from the inside out. */
@@ -316,6 +350,25 @@ class Reader {
 
 /** What stands in the fields and boxes, as a stamp: a change between the check and the press is seen, the words stay here. */
 const stamp = (items: EyesItem[]): string => createHash('sha256').update(JSON.stringify(items.filter((item) => item.kind).map((item) => [item.kind, item.name, item.about, item.state]))).digest('base64url');
+
+/** The middle of each lies beside the other. */
+const level = (a: Box, b: Box): boolean => { const [ma, mb] = [(a[1] + a[3]) / 2, (b[1] + b[3]) / 2]; return ma > b[1] && ma < b[3] && mb > a[1] && mb < a[3]; };
+
+/** The words in the line of a box, and those closest to it: above, below, before and after it. A caption can stand on any side. */
+function beside(box: Box, row: number, texts: Said[]): { line: Said[]; near: Said[][] } {
+  const line = texts.filter((said) => level(said.box, box));
+  const rest = texts.filter((said) => !line.includes(said));
+  const middle = (at: Box): number => (at[1] + at[3]) / 2;
+  const column = rest.filter((said) => said.box[0] < box[2] && said.box[2] > box[0]);
+  const closest = (from: Said[]): Said[] => from.sort((a, b) => Math.abs(middle(a.box) - middle(box)) - Math.abs(middle(b.box) - middle(box))).slice(0, NEAR);
+  return {
+    line,
+    near: [
+      closest(column.filter((said) => middle(said.box) < middle(box))), closest(column.filter((said) => middle(said.box) >= middle(box))),
+      texts.filter((said) => said.row < row).slice(-NEAR), texts.filter((said) => said.row > row).slice(0, NEAR),
+    ],
+  };
+}
 
 /** What stands beside each other on the screen stands in one line. */
 function sideBySide(pieces: Piece[]): (string | number)[][] {

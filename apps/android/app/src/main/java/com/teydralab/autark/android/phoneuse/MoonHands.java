@@ -42,7 +42,9 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
         String pkg = UseService.str(root.getPackageName());
         MoonScreen.Shot shot = new MoonScreen.Shot(READINGS.incrementAndGet(), mine.getId(), pkg, UseService.str(mine.getTitle()), size[0], size[1]);
         shot.read(new UseService.Wrapped(root));
-        Rect at = place(mine);
+        Rect at = place(mine), own = new Rect();
+        root.getBoundsInScreen(own); // since Android 13 the window of a dialog says where it takes a finger, and that is everywhere
+        shot.front = mine.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && MoonScreen.dialog(own.left, own.right, size[0]);
         for (AccessibilityWindowInfo window : service.getWindows()) {
             if (window.getLayer() > mine.getLayer()) over(shot, window);
             else if (window.getLayer() < mine.getLayer() && window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
@@ -114,7 +116,7 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
 
     @Override public boolean tap(int x, int y) throws UseService.UseError {
         int[] screen = service.screen();
-        return through(Gestures.tap(x, y, screen[0], screen[1], service.random));
+        return through(Gestures.hold(x, y, 50 + service.random.nextInt(70), screen[0], screen[1])); // exactly there: the thing at this point was compared, not the one beside it
     }
 
     @Override public boolean hold(int x, int y) throws UseService.UseError {

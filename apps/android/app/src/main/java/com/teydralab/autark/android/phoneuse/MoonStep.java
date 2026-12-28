@@ -1,8 +1,9 @@
 // Owns: the order of one step of Moonwalk (op `moon`, desktop src/runtime/phone/moon-run.ts): read the screen anew, compare it
 // with the reading the PC decided on, touch once, wait until the screen stands, read again – all in one request, so nothing
-// slides in between on the way over the network. A refusal has touched nothing and says why in one word: changed, gone, off,
-// over (with what lies there), locked, words, text, enter, end – or person: Android broke the touch off, it may have had an
-// effect. Pure Java over Hands, which MoonHands is on the phone (test/phoneuse/MoonStepTest.java).
+// slides in between on the way over the network. A refusal has touched nothing and says why in one word: gone (the same thing
+// stands elsewhere now, so the PC may try once more), changed (anything else is different: it has to decide anew), off, over
+// (with what lies there), locked, words, text, enter, end – or person: Android broke the touch off, it may have had an effect.
+// Pure Java over Hands, which MoonHands is on the phone (test/phoneuse/MoonStepTest.java).
 // Never: decides what may be pressed (the PC's guard does), touches a second time by itself, writes into a password field.
 package com.teydralab.autark.android.phoneuse;
 
@@ -139,7 +140,7 @@ final class MoonStep<E extends Exception> {
             case "enter": {
                 int at = field();
                 if (at < 0) return false;
-                if (!is(at, "focused")) return no("gone");
+                if (!is(at, "focused")) return no("changed");
                 return still() && (hands.enter(now.node(at)) || no("enter"));
             }
             case "scroll": return scroll(Boolean.TRUE.equals(args.get("up")));
@@ -162,19 +163,20 @@ final class MoonStep<E extends Exception> {
         int row = MoonScreen.whole(args, key), at = MoonScreen.touched(now.rows, x, y);
         MoonScreen.Cover cover = now.coverAt(x, y, at);
         if (cover != null) { over = cover.name; no("over"); return -1; }
-        if (row < 0 || row >= last.rows.size() || at < 0 || !last.thing(row, now, at)) { no("gone"); return -1; }
+        if (row < 0 || row >= last.rows.size()) { no("changed"); return -1; }
+        if (at < 0 || !last.thing(row, now, at)) { no(last.moved(row, now) ? "gone" : "changed"); return -1; }
         if (off(at)) { no("off"); return -1; }
-        if (!now.fresh(at)) { no("gone"); return -1; }
+        if (!now.fresh(at)) { no("changed"); return -1; }
         return at;
     }
 
     /** The field of the reading where it stands now; -1 with the reason. */
     private int field() {
         int row = MoonScreen.whole(args, "row"), at = row < 0 || row >= last.rows.size() ? -1 : last.fieldIn(row, now);
-        if (at < 0 || !is(at, "edit")) { no("gone"); return -1; }
+        if (at < 0 || !is(at, "edit")) { no("changed"); return -1; }
         if (is(at, "password")) { no("text"); return -1; }
         if (off(at)) { no("off"); return -1; }
-        if (!now.fresh(at)) { no("gone"); return -1; }
+        if (!now.fresh(at)) { no("changed"); return -1; }
         return at;
     }
 
@@ -188,10 +190,10 @@ final class MoonStep<E extends Exception> {
             int x = b == null ? -1 : (b[0] + b[2]) / 2, y = b == null ? -1 : (b[1] + b[3]) / 2;
             MoonScreen.Cover cover = now.coverAt(x, y, at);
             if (cover != null) { over = cover.name; return no("over"); }
-            if (MoonScreen.touched(now.rows, x, y) != at) return no("gone");
+            if (MoonScreen.touched(now.rows, x, y) != at) return no("changed");
             if (!hands.tap(x, y)) return no("person");
             hands.sleep(EVERY);
-            if (!field.refresh()) return no("gone");
+            if (!field.refresh()) return no("changed");
         }
         String text = Json.str(args, "text") == null ? "" : Json.str(args, "text"), old = Json.str(args, "old"), mode = Json.str(args, "mode");
         boolean add = "add".equals(mode);
