@@ -130,7 +130,7 @@ test('Remove of a plugin that asks for something says that it goes too; a key th
   await at.click('Remove Weather');
   assert.match(at.text(), /and what it saved is deleted, with what you filled in for it\. A key stays in Settings › Secrets when you chose it there or something else may still use it\. What it wrote/);
   await at.click('Remove');
-  assert.deepEqual(at.sent('toast'), [{ title: 'Weather is removed', body: 'Weather token stays in Settings › Secrets: something else may still use it.', route: '#/settings/secrets' }]);
+  assert.deepEqual(at.sent('toast'), [{ title: 'Weather is removed', body: 'Weather token stays in Settings › Secrets: something else may still use it.', route: '#/settings/secrets', ms: 15_000 }]);
   const two = await page({ list: [plugin('dice', { code })], kept: ['One', 'Two'] });
   await two.click('Remove Dice');
   assert.match(two.text(), /what it saved is deleted\. A key stays in/, 'its code can have saved one by itself');

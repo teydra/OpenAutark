@@ -83,8 +83,9 @@ export interface Methods {
   'system.restartRuntime': { params: void; result: { ok: true } }; // MM7: the host restarts the runtime; 'unavailable' headless. Owner scope.
 
   // ----------------------------------------------------------------- org
-  'spaces.list': { params: void; result: Space[] };
+  'spaces.list': { params: { includeArchived?: boolean } | void; result: Space[] };
   'spaces.save': { params: Partial<Space> & { name: string }; result: Space };
+  'spaces.archive': { params: { id: string }; result: { ok: true } };
   'agents.list': { params: { includeArchived?: boolean } | void; result: Agent[] };
   'agents.get': { params: { id: string }; result: Agent };
   /** The agent's instructions: its SYSTEM.md as it is now ('' without one) – the agent page reads them here, no list carries them. */
@@ -93,7 +94,7 @@ export interface Methods {
   'agents.context': { params: { id: string; summary?: boolean }; result: { parts: ContextPart[] } };
   'agents.templates': { params: void; result: AgentTemplate[] };
   'agents.create': { params: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; home?: string }; result: Agent };
-  'agents.update': { params: { id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'mode' | 'skills' | 'modelPolicy' | 'spaceId' | 'team' | 'deviceId' | 'voice'>> & { /** The whole new SYSTEM.md. */ instructions?: string; /** null: no manager (the top of the org). */ managerId?: string | null; /** Pause ('paused') or Resume ('idle') – the runtime's own statuses are refused. */ status?: 'paused' | 'idle' }; /** Wave 3: the instructions an editor started from – changed meanwhile (SYSTEM.md, another edit) = 'conflict'. */ base?: { instructions: string } }; result: Agent };
+  'agents.update': { params: { id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'mode' | 'skills' | 'modelPolicy' | 'team' | 'deviceId' | 'voice'>> & { /** The whole new SYSTEM.md. */ instructions?: string; /** null: in no space. */ spaceId?: string | null; /** null: no manager (the top of the org). */ managerId?: string | null; /** Pause ('paused') or Resume ('idle') – the runtime's own statuses are refused. */ status?: 'paused' | 'idle' }; /** Wave 3: the instructions an editor started from – changed meanwhile (SYSTEM.md, another edit) = 'conflict'. */ base?: { instructions: string } }; result: Agent };
   /** 3.4.24: asks the agent for a new portrait – one task for it (the skill page team/portrait), made now, a fresh one at every call. */
   'agents.newPortrait': { params: { id: string }; result: { taskId: string } };
   'agents.archive': { params: { id: string }; result: { ok: true } };

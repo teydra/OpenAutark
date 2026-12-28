@@ -11,7 +11,17 @@ dist=$PWD/dist
 asset=autark-runtime-linux-x64.tar.gz
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/runtime-tarball.XXXXXX")
 pids=()
-cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; rm -rf "$work"; }
+# A runtime told to stop still writes its data folder for a moment: wait for it, then delete. What stays behind after that
+# is only a throwaway folder; it never turns a passed check into a failed one, nor a failed one into a passed one.
+cleanup() {
+  for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
+  for p in "${pids[@]}"; do
+    for _ in $(seq 40); do kill -0 "$p" 2>/dev/null || break; sleep 0.5; done
+    kill -9 "$p" 2>/dev/null || true
+  done
+  for _ in $(seq 5); do rm -rf "$work" 2>/dev/null && return 0; sleep 1; done
+  echo "note: $work could not be deleted" >&2
+}
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 

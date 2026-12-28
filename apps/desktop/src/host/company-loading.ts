@@ -218,7 +218,7 @@ export function commitStop(dir: string, nonce: unknown): boolean {
   return stopDecided(dir, nonce) || (ownsStop(dir, nonce) && decideStop(dir, nonce));
 }
 
-function ownsStop(dir: string, nonce: unknown): boolean {
+export function ownsStop(dir: string, nonce: unknown): boolean {
   const mark = followMarkAt(dir);
   return typeof nonce === 'string' && !!mark?.operation && nonce.startsWith(mark.operation) && mark.stop?.nonce === nonce;
 }

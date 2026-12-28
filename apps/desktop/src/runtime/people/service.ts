@@ -322,7 +322,8 @@ export class PeopleService {
   private checkScopes(scopes: PersonScopes): PersonScopes {
     const clean = cleanScopes(scopes);
     if (clean.spaces !== 'all') {
-      const known = new Set(this.deps.services()?.org.spaces().map((space) => space.id) ?? []);
+      // An archived space a person already names stays valid: their other settings can still be saved.
+      const known = new Set(this.deps.services()?.org.spaces(true).map((space) => space.id) ?? []);
       const unknown = clean.spaces.find((id) => !known.has(id));
       if (unknown) throw new WorkforceError('not_found', 'This space no longer exists.', { details: { spaceId: unknown } });
     }

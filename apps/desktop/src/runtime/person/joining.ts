@@ -142,6 +142,8 @@ export class Joining {
 
   get asking(): ReturnType<Desk['state']> { return this.#desk?.state(); }
   get entry() { return this.#desk?.entry; }
+  /** No digits stand on this window, and no typed ones wait or are tried here: another process of this PC would know of neither. */
+  get free(): boolean { const { run, entry } = this; return !run.busy && !entry?.waiting && !entry?.checking; }
   cancelEntry(waiting: string): void { this.#desk?.cancelEntry(waiting); }
   get quiet(): boolean { return this.#desk?.quiet ?? false; }
   async enter(digits: string): Promise<Entered> {

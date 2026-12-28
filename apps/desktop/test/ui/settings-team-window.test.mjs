@@ -103,7 +103,19 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await page.keyboard.press('Escape');
     await personWindow.waitFor({ state: 'detached' });
 
+    // The settings search leads here for the Company ID: the row that shows it stands, not "Nobody found".
     await button('Search settings').click();
+    for (const words of ['Company ID', 'add a colleague']) {
+      await page.locator('.frame-header-search').fill(words);
+      await row('Test Orchard').waitFor({ state: 'detached' });
+      await add.waitFor();
+      assert.equal(await page.locator('.team-nav:visible').getByText('Nobody found', { exact: true }).count(), 0, words);
+    }
+    await add.click();
+    await personWindow.getByText('Company ID', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await personWindow.waitFor({ state: 'detached' });
+    if (!await page.locator('.frame-header-search').count()) await button('Search settings').click();
     await page.locator('.frame-header-search').fill('Test Orchard');
     await row('Test Orchard').waitFor();
     assert.equal(await row('Test Meadow').count(), 0, 'Settings search filters the directory');

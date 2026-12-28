@@ -10,6 +10,7 @@ import type { Db } from '../db/database.ts';
 import { toErrorData } from '../../shared/errors.ts';
 import type { ToolDef, ToolOutput } from './types.ts';
 import { outputText, preview, safeRedact } from './outputs.ts';
+import type { StepKind } from '../../shared/text/step-label.ts';
 import { waitPieces } from '../../shared/text/wait-words.ts';
 
 type RunItem = Parameters<RuntimeServices['runs']['item']>[1];
@@ -32,6 +33,13 @@ export function waitingStep(services: RuntimeServices, id: string): (line: strin
   return (line) => {
     const [verb, active, target] = line === undefined ? [] : waitPieces(safeRedact(services.secrets, line));
     safeUpdate(services, id, { data: { step: line === undefined ? undefined : { kind: 'wait', verb, active, target } } });
+  };
+}
+
+/** ctx.doing for a journaled call: its row's step is what the tool does at this moment, in its own words and masked like every step, then its own again. */
+export function doingStep(services: RuntimeServices, id: string, kind: StepKind): (line: string | undefined) => void {
+  return (line) => {
+    safeUpdate(services, id, { data: { step: line === undefined ? undefined : { kind, verb: '', active: '', target: safeRedact(services.secrets, line) } } });
   };
 }
 

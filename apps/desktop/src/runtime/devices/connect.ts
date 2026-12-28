@@ -17,6 +17,7 @@ import { nudgesMeeting } from './connect-signals.ts';
 import { startJoinNotices } from './join-notices.ts';
 import { localGone, watchNetwork } from './net-change.ts';
 import { phoneNets } from './phone-nets.ts';
+import { realTimers } from '../flow/timers.ts';
 import { cutSockets } from '../http/keepalive.ts';
 import { createCompany, createLeaving } from '../company/compose.ts';
 import type { Leaving } from '../company/leaving.ts';
@@ -185,7 +186,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   let peer: PeerServer | undefined;
   const post = (address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }) =>
     address.startsWith(RELAY_PREFIX) && meeting ? meeting.post(address, body, options) : postPair(address, body, options);
-  const joinNotices = startJoinNotices(s, { online: (id) => mesh.online(id), mine }); // 11.1.30: a request rings on every device that shows it
+  const joinNotices = startJoinNotices(s, { online: (id) => mesh.online(id), mine, timers: realTimers }); // 11.1.30: a request rings on every device that shows it
   // One that left is ended here: its access, its push address, its link (devices/removals.ts)
   const endHere = (record: { id: string; kind: string }) => { if (record.kind === 'pc') mesh.revoke(record.id); else void pwa.revoke(record.id); };
   const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); }, mergedAway: (key) => entries.marks.mergedAway(key) });
@@ -353,7 +354,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   });
   // 2.1.74: a recording in Android's own prompt, where Android keeps the Autark app out of it.
   const phone = Object.assign(screens.phone, { overPrompt: promptOverAdb({ phones: screens.phone, app: appPhones, adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log }) });
-  s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
+  s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }), fullAccessPipe: async (deviceId, command) => { const to = await shell.open(deviceId); return to.serial ? { lease: await adbPhone.shellPipe(to.serial, command) } : { why: to.why }; }, relayed: (deviceId) => shell.relayed(deviceId) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
   const removal = { list: () => s.devices.list(), keyOf: (id: string) => devicesRepo.get(id)?.publicKey, everywhere: (key: string) => company.remove(key), phone: (id: string) => pwa.revoke(id), pc: (id: string) => mesh.revoke(id) };
   const elsewhere = new RemoveElsewhere({ here: () => ({ app: s.host.app, db: s.db, numbers: s.numbers }), selfKey: company.selfKey, log: s.log, mark: (key) => entries.marks.saidBy(key), marked: (key) => entries.marks.marked(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key), away: async () => (await offers.forThisPc()).map(({ name }) => name), removal: { ...removal, everywhere: (key) => ownRemovals.remove(key) } });
   for (const tool of deviceTools({ computer: input.computer, browser: input.browser, phone, link: { remote, meeting: meet }, removal })) s.tools.register(tool);

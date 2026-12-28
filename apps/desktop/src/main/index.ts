@@ -27,7 +27,7 @@ import { existsSync } from 'node:fs';
 import { BrowserWindow, Menu, Notification, app, protocol, screen } from 'electron';
 import { launchFlags, secondStart, shouldFailStart } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
-import { companiesDir, companyArgs, companyDir, companyFlag, isRemoved, newCompanyFolder, spawnApp, startingCompany, wakeCompanies, wakeWhenUp } from './companies.ts';
+import { companiesDir, companyArgs, companyDir, companyFlag, launchCompany, spawnApp, wakeCompanies, wakeWhenUp } from './companies.ts';
 import { returnedCompanies } from './company-remove.ts';
 import type { Desktop } from './desktop.ts';
 import { askInWindow, failStart, tellInWindow } from './box-in-window.ts';
@@ -58,16 +58,15 @@ const firstData = app.getPath('userData');
 // The broker's elevated start picks no company either: it takes no lock and ends (above).
 const here = { first: firstData, dir: companiesDir(firstData) };
 if (!brokerRun && !testData) returnedCompanies(here);
-let picked = brokerRun ? undefined : testData ? null : startingCompany(companyFlag(process.argv), here, flags.restOnly);
+let picked: string | null | undefined;
 // The company folder must be openable before anything starts (D2 20.12.2026: data this version cannot open is no longer set
 // aside here as a whole folder – the runtime keeps the tables it cannot carry in quarantine, runtime/db/quarantine.ts).
 let profileFailed = false;
-if (picked !== undefined) {
+if (!brokerRun) {
   try {
-    // 22.12.2026: every company of this PC was removed: the person's start opens a new one, a launcher's nothing
-    if (picked === null && !testData && isRemoved(firstData)) picked = flags.launcher || flags.restOnly ? undefined : newCompanyFolder(here.dir);
+    picked = testData ? null : launchCompany(companyFlag(process.argv), here, flags);
     if (picked) app.setPath('userData', companyDir(firstData, picked));
-    startupOwnership(app.getPath('userData')).close();
+    if (picked !== undefined) startupOwnership(app.getPath('userData')).close();
   } catch (error) {
     // Leave dismissal and exit to failStart. Never start the launcher, run state or tray.
     profileFailed = true;

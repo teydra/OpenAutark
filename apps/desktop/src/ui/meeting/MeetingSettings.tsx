@@ -25,13 +25,13 @@ import { lengthOptions, meetingTimeText, timeDraft, whenFromInput } from './meet
 import { canInvite, inviteTo, meetingName, openMeeting, runningMeeting } from './open-meeting.ts';
 import { RoomControls } from './RoomControls.tsx';
 
-export function MeetingSettings(props: { conversationId: string }) {
+export function MeetingSettings(props: { conversationId: string; raiseOn?: object }) {
   const { conversationId } = props;
   const chat = conversationMap.value.get(conversationId);
   const missing = !chat;
   useEffect(() => { if (missing) void ensureConversation(conversationId).catch(() => undefined); }, [conversationId, missing]);
   return (
-    <Panel open onClose={closeMeetingSettings} title="Meeting settings" class="meeting-settings">
+    <Panel open raiseOn={props.raiseOn} onClose={closeMeetingSettings} title="Meeting settings" class="meeting-settings">
       {chat && isMeeting(chat.settings) ? <Rows chat={chat} /> : <p class="muted">This meeting is not available</p>}
     </Panel>
   );

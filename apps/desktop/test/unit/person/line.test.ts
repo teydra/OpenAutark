@@ -7,6 +7,7 @@ import { digestOf, entryId, Line, MAX_WAITING, type LineDeps } from '../../../sr
 import { Notes } from '../../../src/runtime/person/notes.ts';
 import type { SecureChannel } from '../../../src/runtime/devices/channel.ts';
 import { fromB64url } from '../../../src/runtime/devices/keys.ts';
+import { noticeFor } from '../../../src/shared/person/index.ts';
 import { comesIn, home, press } from './homes.ts';
 
 type Given = ReturnType<LineDeps['speaker']['give']>;
@@ -25,11 +26,11 @@ async function three(t: TestContext) {
     let hear: (message: unknown) => void = () => undefined;
     let closed = false;
     const channel = { peerPub: fromB64url(key), onMessage: (next: typeof hear) => { hear = next; }, onClose: () => undefined, send: (message: { t: string }) => { sent.push(message); }, close: () => { closed = true; } } as unknown as SecureChannel;
-    new Line(channel, {
+    const line = new Line(channel, {
       store, notes, clock: { now: () => 1_000 } as LineDeps['clock'], card: () => ({ name: 'Tablet', kind: 'pc' }), changed: () => undefined, noted: () => undefined,
       speaker: { give: () => given, take: () => ({ news: 0, refused, useless: 0 }), hear: () => undefined, trusts: () => true } as unknown as LineDeps['speaker'],
     }, { may: () => true, spend: () => true }, turn);
-    return { says: (message: object) => hear(message), sent, closed: () => closed };
+    return { line, says: (message: object) => hear(message), sent, closed: () => closed };
   };
   return { office: office.pc.me, laptop: laptop.pc.me, tablet, me: tablet.pc.me, notes, from, list: () => store.look().list ?? [] };
 }
@@ -92,6 +93,31 @@ test('"heard" counts from a device that is out, and one that is in cannot make t
   assert.deepEqual([notes.read().told[laptop], outside.closed()], [1_000, true]);
 });
 
+for (const queued of [false, true]) test(`out by a removal it heard elsewhere, this line answers that same removal once and nothing else${queued ? ', also when it waited for its turn' : ''}`, async (t) => {
+  const { office, laptop, tablet, list } = await three(t);
+  await tablet.service.remove({ key: laptop, asked: [], mine: [] }, press());
+  const notice = JSON.parse(JSON.stringify(noticeFor(list(), laptop))) as { chain: unknown; removal: object };
+  const { removal } = noticeFor(list(), laptop)!;
+  const [sent, turns]: [object[], (() => void)[]] = [[], []];
+  let [paid, closed] = [0, false];
+  let hear: (message: unknown) => void = () => undefined;
+  const channel = { peerPub: fromB64url(office), onMessage: (next: typeof hear) => { hear = next; }, onClose: () => undefined, send: (message: object) => { sent.push(message); }, close: () => { closed = true; } } as unknown as SecureChannel;
+  const nobody = new Proxy({}, { get: (_, name) => { throw new Error(`nothing asks for ${String(name)}`); } });
+  const line = new Line(channel, { store: nobody, speaker: nobody, notes: nobody, further: undefined } as unknown as LineDeps, { may: () => { throw new Error('no signature is checked'); }, spend: () => { paid++; return true; } }, (work) => { turns.push(work); });
+  if (!queued) { line.removed(removal); line.tell(); assert.equal(line.say({ t: 'more' }), false); }
+  const said = (given: unknown) => ({ t: 'notice', v: 1, notice: given });
+  const others = [null, { ...said(notice), t: 'list' }, said(false), said({ removal: { ...notice.removal, sig: 'A'.repeat(86) } }), said({ removal: { ...notice.removal, extra: true } })];
+  for (const message of others) hear(message);
+  assert.deepEqual(sent, []);
+  hear(said(notice));
+  if (queued) { assert.deepEqual(sent, [], 'still waiting'); line.removed(removal); }
+  hear(said(notice));
+  line.tell();
+  for (const turn of turns) turn();
+  assert.deepEqual([sent, line.last, closed], [[{ t: 'heard', v: 1 }], true, false], 'one answer in all, and the other side closes the line');
+  assert.equal(paid, others.length + 2, 'each message is paid for once');
+});
+
 test('a list is answered once, and words this version does not know are left alone', async (t) => {
   const { laptop, from, list } = await three(t);
   const known = from(laptop, { given: { list: list() } as Given });
@@ -99,6 +125,25 @@ test('a list is answered once, and words this version does not know are left alo
   assert.deepEqual(known.sent.map(({ t: kind }) => kind), ['have']);
   for (const odd of [undefined, null, 'list', 7, [], {}, { t: 'pair' }, { t: 'sign', data: 'x' }]) known.says(odd as object);
   assert.equal(known.sent.length, 1);
+});
+
+test('a second notice, already waiting when the turns end or still on its way: the same removal is answered once', async (t) => {
+  const { laptop, office, tablet, from, list } = await three(t);
+  await tablet.service.remove({ key: laptop, asked: [], mine: [] }, press());
+  const removal = list().find((entry) => entry.t === 'remove')!;
+  const notice = { t: 'notice', v: 1, notice: { removal } };
+  for (const queued of [true, false]) {
+    const other = from(office, { turn: () => undefined });
+    if (!queued) other.line.removed(removal);
+    other.says({ t: 'list', v: 1, list: list() });
+    other.says({ t: 'notice', v: 1, notice: { removal: { ...removal, sig: '' } } });
+    assert.deepEqual(other.sent, []);
+    other.says(notice);
+    if (queued) other.line.removed(removal);
+    assert.deepEqual(other.sent, [{ t: 'heard', v: 1 }]);
+    other.says(notice);
+    assert.equal(other.sent.length, 1);
+  }
 });
 
 test('what waits for its turn has an end: with one more the line closes, and nothing of what waited is heard', async (t) => {

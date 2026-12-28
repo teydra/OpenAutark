@@ -16,6 +16,7 @@
 import { companyOwnership, REPLACING } from '../../host/company-ownership.ts';
 import { STOPPING } from '../../host/stop-mark.ts';
 import { USER_HOME_FILE } from '../../host/user-home.ts';
+import { START_FILE } from '../onboarding/start-attempt.ts';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -47,6 +48,7 @@ const NOT_COPIED = new Set([DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, `${DB_F
   'restore-from.json', 'restore-from.json.part', 'restore-failed.json', 'restore-result.json', REMOVED_FILE, // a removal mark never travels into another company
   RUNTIME_FILE, // the running runtime's port and owner token: never in an export, never another company's address
   USER_HOME_FILE, // the mark of a folder that is not set up yet: a copy of a company is never one
+  START_FILE, // a Start that broke off is made up for in its own folder alone
   LOCAL_PROFILE_FILE, MACHINE_KEY_FILE]); // this PC's own key (host-node.ts): another PC's key would make its carried-over identity unreadable
 /**
  * The temp file of an atomic write, at any depth: <name>.tmp (next-due.json.tmp; device sync's <file>.<uuid>.tmp in

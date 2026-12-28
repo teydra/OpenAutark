@@ -195,6 +195,7 @@ test('fingerprints hold what a step does, not its free text', () => {
 const INTERNAL: ReadonlySet<string> = new Set([
   'agents.split_merge', // merges an agent's own parts
   'calendar.save', // a new entry nobody is invited to stays the person's own; everything else needs message (tested below)
+  'call.apps', // its default action only reads; set needs setup (below)
   'call.incoming', // default reads only; each button needs message (below)
   'call.phone', // its default action only reads; set needs setup (calls/phone-policy.test.ts)
   'call.show', // without a source it only goes back to my own look; a source needs message with computer or read (tool-needs.test.ts beside this)
@@ -256,6 +257,13 @@ test('call.phone reads by default, sets with setup and speaks to a caller with m
   assert.deepEqual(need({}), []);
   assert.deepEqual(need({ action: 'set', ringSeconds: 15 }), [['setup', null]]);
   assert.deepEqual(need({ action: 'reply', request: 'call/1', text: 'At ten.' }), [['message', null]]);
+});
+
+test('call.apps reads by default and switches app calls with setup', () => {
+  const tool = realTool('call.apps');
+  const need = (args: Record<string, unknown>) => caps(needsOf(tool, args, action(), ctx()));
+  assert.deepEqual(need({}), []);
+  assert.deepEqual(need({ action: 'set', calls: 'agent' }), [['setup', null]]);
 });
 
 test('call.incoming reads by default but every call button needs message', () => {

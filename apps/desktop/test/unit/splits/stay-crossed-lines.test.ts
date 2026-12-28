@@ -10,6 +10,7 @@ import { steerOther, steerTurn } from '../../../src/runtime/agents/dispatch-stee
 import { ringHeld } from '../../../src/runtime/agents/held-chat.ts';
 import type { TurnControl } from '../../../src/runtime/agents/turn-types.ts';
 import { openOrders } from '../../../src/runtime/context/orders.ts';
+import { LINES } from '../../../src/runtime/splits/stay-move.ts';
 import { due, keepStay, stayOf, turnRead } from '../../../src/runtime/splits/stays.ts';
 import { agent } from '../chat/harness.ts';
 import { beats, TOM } from './stay-mail-rig.ts';
@@ -169,6 +170,106 @@ test('for the answered line alone the part does not start', async (t) => {
   await two.settle();
   assert.deepEqual([by(two, 'And one more.'), by(two, ANSWERED)], [['b part'], []]);
 });
+
+const seqOf = (pc: TwoPc, chat: string, body: string) => Number(pc.w.db.get<{ seq: number }>('SELECT seq FROM messages WHERE conversation_id = ? AND body = ?', [chat, body])!.seq);
+
+/** The agent moves from a to b, where UNREAD stands before more lines than a place has room to name, all read by the part on a. `then`: what a gets before the move. */
+async function many(t: TestContext, then: (two: Two, chat: string) => Promise<void>) {
+  const two = twoPcs(t);
+  const { a, b } = two;
+  const [chat, aside] = ['Daily', 'Aside'].map((title) => a.w.chats.create({ agentIds: [TOM], createdBy: 'human', title }).id) as [string, string];
+  await two.settle();
+  const part = await begun(two, a, chat);
+  await two.link(false);
+  for (let n = 0; n < LINES + 20; n++) a.w.says(chat, `Report ${n}.`, { silent: true });
+  const { seq: last } = a.w.says(chat, ANSWERED, { silent: true });
+  keepStay(a.w.services, { ...stayOf(a.w.db, part)!, seen: last, rung: last });
+  await then(two, chat);
+  two.think(done);
+  two.clear();
+  return { two, a, b, chat, aside, part };
+}
+/** `says` on b, where a's lines are not yet, and the link up again; `known`: a gets it before the agent moves. */
+const before = (known: boolean, options: { silent?: true }) => async (two: Two, chat: string) => {
+  two.b.w.says(chat, UNREAD, options);
+  await two.settle();
+  two.think(async () => ({ hang: true })); // the move cuts a turn that was given it
+  two.net.up = true;
+  if (!known) return;
+  two.a.core.online('dev_b'); two.b.core.online('dev_a');
+  await beats(400);
+};
+
+for (const [name, known, options, who] of [
+  ['it rang for the part, and the move cut that turn: the part gets it', true, {}, 'b part'],
+  ['a quiet one that the part had not read yet: the main part is told of it', true, { silent: true }, 'b main'],
+  ['one the old PC never had: the main part is told of it', false, { silent: true }, 'b main'],
+] as const) {
+  test(`an unread line stands before more read ones than the place names; ${name}, once, and nobody gets the read ones`, async (t) => {
+    const { two, b, chat, aside } = await many(t, before(known, options));
+    two.move(b);
+    await two.settle();
+    assert.ok(seqOf(b, chat, UNREAD) < seqOf(b, chat, 'Report 0.'));
+    b.w.says(aside, 'Something else.');
+    await two.settle();
+    b.w.says(chat, 'And one more.');
+    await two.settle();
+    assert.deepEqual([by(two, UNREAD), by(two, 'And one more.')], [[who], ['b part']]);
+    assert.deepEqual([by(two, 'Report '), by(two, ANSWERED)], [[], []]);
+  });
+}
+
+test('it moves on while such a line is unread: the part gets it at the next PC, and of the read ones only those the place has no room to name', async (t) => {
+  const { two, a, b, chat, part } = await many(t, before(true, {}));
+  const tom = (deviceId: string) => agent(TOM, 'Tom', { deviceId, status: 'paused' });
+  two.wire.change = (answer) => { (b.w.org as { add(a: unknown): unknown }).add(tom('dev_b')); return answer; };
+  two.move(b);
+  await two.settle();
+  assert.deepEqual([by(two, UNREAD), stayOf(b.w.db, part)!.came!.length > LINES], [[], true]);
+  two.wire.change = undefined;
+  // On the next PC that line stands before the read ones as well.
+  a.w.db.run('UPDATE messages SET seq = -seq WHERE conversation_id = ?', [chat]);
+  const order = b.w.db.all<{ id: string }>('SELECT id FROM messages WHERE conversation_id = ? ORDER BY seq', [chat]).map((one) => one.id);
+  order.forEach((id, n) => a.w.db.run('UPDATE messages SET seq = ? WHERE id = ?', [n + 1, id]));
+  b.w.clock.advance(60_000); // the parts that come are newer than those that stood here
+  two.move(a);
+  await two.settle();
+  a.w.says(chat, 'And one more.');
+  await two.settle();
+  assert.deepEqual([by(two, UNREAD), by(two, 'And one more.'), by(two, ANSWERED)], [['a part'], ['a part'], []]);
+  // Kept by name are the reports and ANSWERED, LINES + 21; LINES - 1 of them travel. The oldest 22 come again, rather than an unread one never.
+  assert.deepEqual([0, 21, 22, LINES + 19].map((n) => by(two, `Report ${n}.`)), [['a part'], ['a part'], [], []]);
+});
+
+for (const late of [false, true]) {
+  test(`an unread line stands before hundreds kept by name, and the place comes ${late ? 'late' : 'in time'}: the main part is told of it, once`, async (t) => {
+    const two = twoPcs(t, done, !late);
+    const { a, b } = two;
+    const [chat, aside] = ['Daily', 'Aside'].map((title) => a.w.chats.create({ agentIds: [TOM], createdBy: 'human', title }).id) as [string, string];
+    await two.settle();
+    const part = await begun(two, a, chat);
+    await two.link(false);
+    a.w.says(chat, ANSWERED);
+    await two.settle();
+    (late ? a : b).w.says(chat, UNREAD, { silent: true });
+    if (!late) await two.link(true);
+    // As an earlier move leaves it: what came after that line has been read, and only its names say so.
+    const came = Array.from({ length: LINES - 1 }, (_, n) => a.w.says(chat, `Report ${n}.`, { silent: true }).id);
+    keepStay(a.w.services, { ...stayOf(a.w.db, part)!, came });
+    await two.link(true);
+    if (late) await two.link(false);
+    two.clear();
+    two.move(b, b);
+    await two.settle();
+    if (late) await two.link(true);
+    b.w.says(aside, 'Something else.');
+    await two.settle();
+    b.w.says(chat, 'And one more.');
+    await two.settle();
+    assert.deepEqual([by(two, UNREAD), by(two, 'And one more.')], [['b main'], ['b part']]);
+    assert.deepEqual([by(two, 'Report '), by(two, ANSWERED)], [[], []]);
+  });
+}
 
 test('a line the main part still owes stands before one that was read there: the main part gets it, once, and the part never', async (t) => {
   const two = twoPcs(t);

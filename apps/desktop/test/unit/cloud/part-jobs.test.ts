@@ -19,8 +19,8 @@ test('a part at work reads the end of its cloud job at its next step, once; the 
   const offered = hears(a);
   const { id, text } = await a.start(one);
   assert.match(text, /When it ends I read how it ended and the end of its output at my next step/);
-  assert.match(text, /If nothing else is left to do, I end my turn: I wait for it then/);
-  assert.doesNotMatch(text, /I am woken/);
+  assert.match(text, /plain text "Not finished yet: waiting for the result\."/);
+  assert.doesNotMatch(text, /I am woken|shell\.exec/);
   await a.end();
   assert.deepEqual(wakes(a), [], 'nobody else hears of it');
   assert.equal(offered.length, 1);

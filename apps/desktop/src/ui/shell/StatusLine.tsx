@@ -4,7 +4,8 @@
 // emergency stop (Resume), an agent's ringing call (Accept, Decline) and a call on another device (Join –
 // chat/call/call-notices.ts), running voice conversations (Open/Talk, End) and realtime voice (Open, End) – B-085: a call
 // in the open chat shows on its call card (chat/call/CallCard.tsx) instead, a voice line stays only while it needs Talk –,
-// an agent using the computer (Watch – computer-notice.ts) and the toasts (lib/toasts.ts, newest first; most expire by
+// an agent using the computer (Watch – computer-notice.ts), the person's own Moonwalk job while its strip is closed
+// (Show, Stop – moon-notice.ts) and the toasts (lib/toasts.ts, newest first; most expire by
 // themselves – an important message after 20 s –, those for to-dos and blockers stay until Open, Dismiss or until their
 // chat or the Tasks page is open; Open on a to-do's toast opens that to-do, on a toast of several due to-dos the page);
 // other areas may register more
@@ -32,11 +33,13 @@ import { watchRoomTopics } from '../meeting/room-topics.ts';
 import { guestNotices } from '../meeting/MeetingGuests.tsx';
 import { recordingNotices } from '../meeting/MeetingRecording.tsx';
 import { registerAiNotice } from '../onboarding/ai-notice.ts';
+import { registerWaitingNotice } from '../onboarding/waiting-notice.ts';
 import { replaceKey } from '../settings/account-actions.ts';
 import { registerSpeechPullNotice } from '../settings/speech-models.ts';
 import { deleteCompanyHere } from './company-here.ts';
 import { registerComputerNotice } from './computer-notice.ts';
 import { registerMacRightsNotice } from './mac-rights-notice.ts';
+import { registerMoonNotice } from './moon-notice.ts';
 import { registerRemovedNotice } from './removed-notice.ts';
 import { NOTICE_PRIORITY, connectionNotice, registerNotice, visibleNotices } from './notices.ts';
 import type { Notice, NoticeAction } from './notices.ts';
@@ -113,11 +116,13 @@ export function registerShellNotices(): () => void {
     registerNotice(voiceNotices),
     registerNotice(realtimeNotice),
     registerComputerNotice(),
+    registerMoonNotice(),
     registerMacRightsNotice(),
     registerRemovedNotice(deleteCompanyHere),
     registerNotice(toastNotices),
     registerAiNotice((account) => void replaceKey(account)),
     registerSpeechPullNotice(),
+    registerWaitingNotice(),
   ];
   return () => off.forEach((unregister) => unregister());
 }

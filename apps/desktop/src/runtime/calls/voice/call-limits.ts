@@ -16,6 +16,11 @@ export const IDLE_NOTE = 'Nobody spoke for 6 minutes – the call ended.';
 export const MEETING_IDLE_NOTE = `Nobody spoke for ${MEETING_IDLE_MS / 60_000} minutes – the call ended.`;
 export const PAID_NOTE = 'A call on a paid voice ends after 60 minutes – the call ended. Call again to go on.';
 
+/** The same where ending the voice's call leaves the call itself on (the owner's AI on a phone app call). */
+export const LEAVE_LINE = 'Still there? I leave the call in a minute.';
+export const LEAVE_NOTE = 'Nobody spoke for 6 minutes – your AI left the call.';
+export const LEAVE_PAID_NOTE = 'A paid voice stays on a call for 60 minutes – your AI left the call.';
+
 /** Which limit ends a call. */
 export type Limit = 'idle' | 'paid';
 
@@ -25,6 +30,8 @@ export interface MeetingSeat { soon(): void; ended(limit: Limit): void; goodbye(
 export interface Limited {
   /** The voice runs on an API key. */
   paid: boolean;
+  /** Only the voice goes: the call it spoke on stays. */
+  leaves?: boolean;
   /** Set for a seat's call: nothing is said into the meeting. */
   seat?: MeetingSeat;
   say(line: string): void;
@@ -54,8 +61,8 @@ export class CallLimits {
     const arm = () => {
       this.timers.clear(idle);
       idle = seat ? this.timers.set(() => end('idle', MEETING_IDLE_NOTE), MEETING_IDLE_MS) : this.timers.set(() => {
-        idle = this.timers.set(() => end('idle', IDLE_NOTE), IDLE_GRACE_MS);
-        call.say(IDLE_LINE);
+        idle = this.timers.set(() => end('idle', call.leaves ? LEAVE_NOTE : IDLE_NOTE), IDLE_GRACE_MS);
+        call.say(call.leaves ? LEAVE_LINE : IDLE_LINE);
       }, IDLE_MS);
     };
     arm();
@@ -63,7 +70,7 @@ export class CallLimits {
       const since = this.paidSince.get(callId) ?? this.now();
       this.paidSince.set(callId, since);
       const left = Math.max(0, since + PAID_MAX_MS - this.now());
-      longest = this.timers.set(() => end('paid', PAID_NOTE), left);
+      longest = this.timers.set(() => end('paid', call.leaves ? LEAVE_PAID_NOTE : PAID_NOTE), left);
       if (seat && !this.warned.has(callId)) soon = this.timers.set(() => { this.warned.add(callId); seat.soon(); }, Math.max(0, left - PAID_SOON_MS));
     }
     return {

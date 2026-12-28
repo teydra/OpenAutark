@@ -1,10 +1,16 @@
 // Incoming phone and app calls in Meetings: the report a linked phone sends, the person's switch per app and what can be done
-// with such a call from its meeting. The sound of
-// such a call stays on the phone – Android gives an app no access to it, so nothing here carries audio.
+// with such a call from its meeting. The sound of such a call stays on the phone – Android gives an ordinary app no access to
+// it. The one exception is the owner's AI talking on it through a shell-rights helper (Full access); nothing here carries audio.
 // Owns: these shapes and their limits. Never: behaviour.
 
 export const APP_CALL_MODES = ['off', 'private', 'company', 'agent'] as const;
 export type AppCallMode = (typeof APP_CALL_MODES)[number];
+
+/** The one choice for incoming calls: 'off', 'me' (only the person), or the id of the agent that takes them. */
+export type AppCallChoice = 'off' | 'me' | (string & {});
+
+/** The person's word about one caller, by the name their phone shows. It never lets in an app that is off. */
+export interface AppCallCaller { name: string; mode: AppCallMode }
 
 export const APP_CALL_STATES = ['ringing', 'active', 'ended'] as const;
 export type AppCallState = (typeof APP_CALL_STATES)[number];
@@ -13,8 +19,12 @@ export type AppCallState = (typeof APP_CALL_STATES)[number];
 export const APP_CALL_ACTIONS = ['answer', 'decline', 'hangup'] as const;
 export type AppCallAction = (typeof APP_CALL_ACTIONS)[number];
 
-/** Lengths in characters; `apps`: how many apps are remembered per person. */
-export const APP_CALL_MAX = { key: 200, call: 64, app: 200, label: 80, caller: 120, title: 120, apps: 50 } as const;
+/** On an answered call whose meeting has the owner's chosen agent: let that AI talk on it, or talk oneself again. */
+export const APP_CALL_TALK = ['talk', 'myself'] as const;
+export type AppCallTalkAction = (typeof APP_CALL_TALK)[number];
+
+/** Lengths in characters; `apps`, `callers`: how many are remembered per person. */
+export const APP_CALL_MAX = { key: 200, call: 64, app: 200, label: 80, caller: 120, title: 120, apps: 50, callers: 50 } as const;
 
 /** How a call's id begins when the phone app can answer about its buttons (PhoneStep 'call'). An older app knows no such step,
  *  and asking it would look to it like an agent's step, so it is never asked. */
@@ -50,4 +60,4 @@ export interface AppCallRule {
 export interface AppCallResult { shown: boolean; meetingId?: string; wantsCaller?: true }
 
 /** Where a meeting's call comes from (ConversationSettings.source). */
-export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other' | 'forwarded'; label?: string; can?: AppCallAction[] }
+export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other' | 'forwarded'; label?: string; can?: AppCallAction[]; talk?: 'ready' | 'connecting' | 'talking' }

@@ -21,7 +21,7 @@ const stubs: Record<string, string> = {
   'lib/router.ts': 'export const go = {};',
   'lib/toasts.ts': 'export const toastError = () => {};',
   'lib/ui.tsx': 'export const Icon = () => null;',
-  'chat/call/call-view.ts': 'export const callShare = { value: undefined }; export const canShare = () => false, toggleShare = async () => {};',
+  'chat/call/call-view.ts': 'export const callShare = { value: undefined }; export const callShares = { value: [] }, shareReady = () => true, canShare = () => false, toggleShare = async () => {};',
   'chat/call/media-leg.ts': `import { rememberAudio } from './chat/call/audio-devices.ts';
     export const setInput = async (input) => { rememberAudio({ input }); }, setOutput = async (output) => { rememberAudio({ output }); };`,
   'calls/call-live-store.ts': 'export const runtimeNote = String;',

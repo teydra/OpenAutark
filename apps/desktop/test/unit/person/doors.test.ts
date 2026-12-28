@@ -123,7 +123,7 @@ test('reading is for this device\'s person too: a phone, a linked PC, another pe
 });
 
 test('none of these ways is in the table\'s own rule for people and linked devices', () => {
-  for (const method of ['myId.load', 'myId.stopLoad', 'myId.mine', 'myId.remove', 'myId.first', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
+  for (const method of ['myId.load', 'myId.stopLoad', 'myId.mine', 'myId.remove', 'myId.first', 'myId.newUser', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
     const { rule } = table.get(method)!;
     for (const scope of [{ kind: 'peer', deviceId: 'd' }, { kind: 'agent', agentId: 'a', runId: 'r' }, { kind: 'person', personId: 'p', deviceId: 'd', secure: true, role: 'ceo' }] as ClientScope[]) {
       assert.notEqual(scopeDenial(rule, scope), undefined, `${method} ${scope.kind}`);
@@ -194,7 +194,7 @@ const KNOWN = [
   'remote/other-pcs.ts', // gives own-plans.ts the one door, ownDevices(services)
   'remote/own-plans.ts', // only the type of that door: devices, trusts, ask, on, changed, for plan.offers and plan.removed
   'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
-  'rpc/handlers/companies.ts', // myId.stopLoad checks the screen only, without keeping the press
+  'rpc/handlers/companies.ts', // myId.stopLoad and, with My ID on, profiles.join check the screen only, without keeping the press; companiesOfPerson reads the names on this PC, no key
   'rpc/handlers/messages.ts', // SAYS: a line in a chat
   'rpc/handlers/my-id.ts', // the menu's calls: every signing one asks for the press
   'rpc/handlers/remote.ts', // lends the line to another company of this PC, by a ticket that works once, for local runtimes only (scope owner): no key, no signing
@@ -223,6 +223,9 @@ test('no other part of the runtime reaches the person\'s service or key: a new o
   const companies = readFileSync(path.join(src, 'rpc/handlers/companies.ts'), 'utf8').split(/\r?\n/);
   assert.deepEqual(companies.filter((line) => reaches.test(line) || line.includes('requireOwnScreen')), [
     "import { requireOwnScreen } from '../../person/own-screen.ts';",
+    "import { companiesOfPerson } from '../../person/companies.ts';",
+    '    if (ctx.services.myId) requireOwnScreen(ctx.scope);',
+    '    const choices = ctx.services.myId ? companiesOfPerson(app) : seen(ctx, true);',
     '    requireOwnScreen(ctx.scope);',
   ]);
   for (const name of SAYS) {

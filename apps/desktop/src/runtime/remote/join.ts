@@ -18,8 +18,7 @@
 // another folder on this PC (already-here.ts, CEO 21.12.2026) is refused once they prove its key, before anything is sent.
 // A join code (2.1.87, 21.12.2026 – shared/company/invite.ts): only the device its bind names is found (find.ts), remote1
 // names the code by its public id, and after remote2 the secret goes sealed under the session key (remoteInvite). Nothing
-// shows: the device that made the code accepts at once, and the wait collects the grant as always. The secret stays in
-// memory for that one step and in no view or log.
+// shows: the device that made the code accepts at once, and the wait collects the grant. The secret stays in memory, in no view or log.
 // Owns: the outgoing request and its waiting chain. Never: applies a grant that did not open with the session key or is of
 // another company than the one asked, or waits without a request in flight (no timer polling).
 
@@ -64,6 +63,7 @@ export class RemoteJoiner {
 
   /** The request this device made (open or its last outcome), for the Devices page. */
   outgoing(): RemoteOutgoing | undefined { return this.current?.view ?? this.last; }
+  joining(): boolean { return this.starting || this.current !== undefined; } // also while it still looks for the company: outgoing() says nothing of it yet
 
   async connect(input: ConnectInput): Promise<RemoteOutgoing> {
     if (this.starting) throw new WorkforceError('conflict', 'A request is starting already. Try again in a moment.');

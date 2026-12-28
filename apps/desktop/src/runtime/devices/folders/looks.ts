@@ -21,10 +21,34 @@ export class Looks {
   at = Infinity;
   rested = 0;
   private readonly settle: number;
+  private listedMs = 0;
+  private usual = 0;
+  private last = 0;
+  private missed = false;
+  private extra = 0;
 
   constructor(settle: number) { this.settle = settle; }
 
+  get regular(): number { return 60 * Math.max(this.usual, this.missed ? 0 : this.extra); }
+
+  /** One slow list may just be a phone changing networks. Keep the short rest for changes separate. */
+  listed(ms: number): number {
+    this.listedMs = ms;
+    this.usual = Math.min(ms, 2 * this.usual + 100);
+    return now() + 5 * this.usual;
+  }
+
+  /** With a working watch, two expensive whole looks justify pacing the regular check straight away.
+   *  Count the records too, not hashing or repairs. Cap the new delay at half an hour; a slow listing itself can already give more. */
+  compared(ms: number, watching: boolean): void {
+    const cost = watching ? this.listedMs + ms : 0;
+    this.extra = Math.min(this.last, cost, 30_000);
+    this.last = cost;
+  }
+
   reset(): void {
+    this.extra = this.last = 0;
+    this.missed = false;
     this.touched.clear();
     this.asked.clear();
     this.pending.clear();
@@ -34,7 +58,10 @@ export class Looks {
   /** Overflow: a rename or an unknown path needs a whole look. Read echoes wait for the regular look. */
   touch(rel?: string, named = false): boolean {
     if (!rel) return false;
-    if (this.touched.size >= LIMIT && !this.touched.has(rel)) return !named;
+    if (this.touched.size >= LIMIT && !this.touched.has(rel)) {
+      this.missed = true; // even a read echo could have been an edit: no extra rest before the next whole look
+      return !named;
+    }
     this.touched.set(rel, named || !!this.touched.get(rel));
     this.at = Math.min(this.at, now() + 500);
     return true;
@@ -44,7 +71,7 @@ export class Looks {
   take(before?: Listing): Touched | undefined {
     this.at = Infinity;
     this.asked.clear();
-    if (!before) { this.touched.clear(); return undefined; }
+    if (!before) { this.missed = false; this.touched.clear(); return undefined; }
     const paths = new Map<string, boolean>();
     const time = now();
     for (const [rel, one] of this.pending) {
@@ -92,6 +119,8 @@ export class Looks {
 
   /** Fold a partial answer into the last list. What stopped waiting may now be placed, as may a path no longer hidden. */
   compare(before: Listing | undefined, list: Listing, mine: Mine, notes: ReadonlyMap<string, unknown>) {
+    // A folder we could not open may have become readable without any hint. Only a whole look can clear that.
+    if (list.unread.some((rel) => !list.problems.has(rel))) this.missed = true;
     const old = new Map<string, Change>();
     let changed = false;
     if (list.at) {

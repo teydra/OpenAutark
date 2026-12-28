@@ -67,7 +67,7 @@ export function storedPerson(dir: string): string | undefined {
  * by its runtime; `unreadable`: its database could not be read now, so what it holds is unknown.
  */
 export function keysHere(app: App, current: string | undefined, read: (dir: string) => KeyRead = heldKey): Array<{ folder: string; key?: string; unreadable?: true }> {
-  return listCompanies(app).map((entry) => {
+  return listCompanies(app).filter((entry) => !entry.home).map((entry) => {
     const key = entry.current ? current : read(companyFolder(app, entry.id)!);
     return { folder: entry.folder, ...(key ? { key } : key === null ? { unreadable: true as const } : {}) };
   });

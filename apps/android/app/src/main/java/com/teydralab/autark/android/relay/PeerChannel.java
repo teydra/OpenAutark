@@ -249,6 +249,9 @@ public final class PeerChannel implements Pipe.Listener {
 
     public boolean isClosed() { return closed; }
 
+    /** Not a route for the page, even while the link is still telling another tunnel it ended. */
+    boolean lost() { return closed || tunnel.linkDown(); }
+
     /** identity-sync P8: the PC's link protocol from its welcome – below PROTOCOL it speaks no frames (an older Autark). */
     public int peerProtocol() { return peerProtocol; }
 

@@ -9,7 +9,7 @@ import { CEO_SCOPES } from '../../shared/model/people.ts';
 import { Button, Icon, Select, Spinner } from '../lib/ui.tsx';
 import { personLabel } from '../lib/chat-naming.ts';
 import { AddPanel } from '../settings/AddPanel.tsx';
-import { useNumberShown } from '../shell/my-id/state.ts';
+import { myIdHere } from '../shell/my-id/door.ts';
 import { ADD_DEVICE_ROW } from '../settings/connect-text.ts';
 import { Header, backCell } from '../lib/header.tsx';
 import { confirm } from '../lib/dialog.tsx';
@@ -51,10 +51,10 @@ export function PersonView({ personId }: { personId: string }) {
 }
 
 /** On your own entry: "+" opens the small window with My ID and its QR for another device of yours (settings/AddPanel.tsx).
- *  Gone once the profile menu shows the new My ID, which has its own "Add a device". */
+ *  Gone where My ID stands in the profile menu, which has its own "Add a device". */
 function AddDevice() {
   const [open, setOpen] = useState(false);
-  if (useNumberShown()) return null;
+  if (myIdHere()) return null;
   return (
     <div class="profile-divider">
       <div class="profile-row profile-field">
@@ -79,7 +79,7 @@ function PersonSettings({ person }: { person: Person }) {
   // "Works with your agents" is every space or none; "private" keeps them to the shared ones (owner 18.11.2026).
   const withAgents = scopes.spaces === 'all' || scopes.spaces.length > 0;
   const privateIds = spaces.value.filter((space) => space.kind === 'private').map((space) => space.id);
-  const sharedIds = spaces.value.filter((space) => space.kind !== 'private' && space.archivedAt === undefined).map((space) => space.id);
+  const sharedIds = spaces.value.filter((space) => space.kind !== 'private').map((space) => space.id);
   const withPrivate = scopes.spaces === 'all' || privateIds.some((id) => scopes.spaces.includes(id));
   const checks: Array<{ label: string; checked: boolean; off?: boolean; set: (on: boolean) => PersonScopes }> = [
     { label: 'Works with your agents', checked: withAgents, set: (on) => ({ ...scopes, spaces: on ? 'all' : [] }) },

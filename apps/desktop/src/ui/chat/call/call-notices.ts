@@ -27,7 +27,7 @@ import { isTaken, takeRing } from '../../calls/accepted-call.ts';
 import { onNative } from '../../pwa/native-port.ts';
 import { callLinkLost } from './call-link.ts';
 import { watchPeopleAudio } from './people-call.ts';
-import { callShare, stopShare } from './call-view.ts';
+import { callShare, callShares, stopShare } from './call-view.ts';
 import { playRing, stopRing } from './ring-tone.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
 
@@ -48,7 +48,7 @@ const ringClock = signal(0);
 const nativeRings = signal<ReadonlySet<string>>(new Set());
 onNative('call.native', (msg) => { nativeRings.value = new Set(Array.isArray(msg.ids) ? msg.ids.filter((id): id is string => typeof id === 'string') : []); });
 
-export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string; room?(call: LiveCall): Notice | undefined; sharing?: { callId: string; kind: 'screen' | 'camera' } }
+export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string; room?(call: LiveCall): Notice | undefined; sharing?: { callId: string; kind: 'screen' | 'camera' | 'both' } }
 export interface CallNoticeActions { answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void; stop(conversationId: string): void }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -100,7 +100,7 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
     const text = `${where}${last}`;
     // A seat in a meeting on another PC has no in-call pill: away from the meeting, this line says what is shared.
     if (context.sharing?.callId === call.callId) return {
-      id: `call-on:${call.callId}`, tone: 'warn', text: `Your ${context.sharing.kind} is shared · ${where}`, priority: NOTICE_PRIORITY.call,
+      id: `call-on:${call.callId}`, tone: 'warn', text: `Your ${context.sharing.kind === 'both' ? 'screen is shared · Camera on' : context.sharing.kind + ' is shared'} · ${where}`, priority: NOTICE_PRIORITY.call,
       actions: [{ label: 'Stop', primary: true, run: () => actions.stop(call.conversationId) }, { label: 'Open', run: () => actions.open(call.conversationId) }],
     };
     const room = context.room?.(call);
@@ -151,7 +151,7 @@ export function registerCallNotices(header: { answer: CallNoticeActions['answer'
   const offNotice = registerNotice(() => {
     void ringClock.value;
     const at = route.value, share = callShare.value;
-    return callNotices(offeredCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, room: header.room, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}), ...(share?.seat ? { sharing: { callId: share.callId, kind: share.kind } } : {}) }, actions);
+    return callNotices(offeredCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, room: header.room, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}), ...(share?.seat ? { sharing: { callId: share.callId, kind: callShares.value.length > 1 ? 'both' : share.kind } } : {}) }, actions);
   });
   return () => { offRemoved(); offNotice(); };
 }

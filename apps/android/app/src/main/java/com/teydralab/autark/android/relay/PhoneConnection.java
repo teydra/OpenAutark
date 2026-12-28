@@ -197,10 +197,11 @@ public final class PhoneConnection {
     private final Leaving leaving = new Leaving(pageLink);
     private Thread worker;
     private volatile RelayLink link;
-    private final PcLinks<PeerChannel> links = new PcLinks<>(PeerChannel::isClosed);
-    /** The page's channel and PC the loop announced last (loop thread). */
+    private final PcLinks<PeerChannel> links = new PcLinks<>(PeerChannel::lost);
+    /** The page's channel and PC last announced, and whether the loop owes the app a linked notice (pageGate). */
     private PeerChannel shown;
     private String shownPc;
+    private boolean linkedDue;
     /** The app is in front: the pauses between tries stay short. */
     private volatile boolean front = true;
     private volatile boolean stopped;
@@ -317,7 +318,7 @@ public final class PhoneConnection {
         String fp = fingerprintOf(deviceId);
         if (fp == null) return false;
         links.wantFor(fp, PIN_MS);
-        synchronized (pageGate) { if (shown != null && !shown.isClosed() && fp.equals(shownPc)) return true; }
+        synchronized (pageGate) { if (shown != null && !shown.lost() && fp.equals(shownPc)) return true; }
         nudge();
         return false;
     }
@@ -488,7 +489,7 @@ public final class PhoneConnection {
                 String failure = null;
                 for (String fp : links.toOpen(order, current::online, System.currentTimeMillis())) {
                     if (stopped || portFirst || door.keeps()) break; // the others open in the round that gives the kept tunnel to the page (keptBack), or in the next when a port is dialed first
-                    if (links.used() == null) say("Connecting to " + nameOf(fp) + "…", false);
+                    whenUnlinked("Connecting to " + nameOf(fp) + "…");
                     try { openChannel(fp, false); }
                     catch (IOException | RuntimeException error) {
                         links.failed(fp, System.currentTimeMillis(), front);
@@ -514,7 +515,7 @@ public final class PhoneConnection {
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
                 String here = OnThisPhone.waiting(order());
-                if (!pageCarried() && !openDirect(true)) say(here != null ? here : error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
+                if (!pageCarried() && !openDirect(true)) whenUnlinked(here != null ? here : error.getMessage() == null ? "Connection failed." : error.getMessage());
                 pause(backoff(attempt++, front));
             }
         }
@@ -553,46 +554,63 @@ public final class PhoneConnection {
         }
         if (!off || links.used() != null) return;
         if (links.live() > 0) settle(order(), link, null);
-        else say("Reaching the meeting server…", false); // ensureLink() says it too, but not when the change came just after it looked
+        else whenUnlinked("Reaching the meeting server…"); // ensureLink() says it too, but not when the change came just after it looked
     }
 
     /** The page's PC after this round. A move to another PC, or its own PC back after its channel ended, tells the page's
      *  frames (PageLink: the page reconnects) and the listener. A better way to the same PC only moves the frames. */
     private void settle(List<String> order, RelayLink current, String failure) {
         Runnable after;
-        synchronized (pageGate) { after = settleGated(order, current, failure); } // the channel's choice and what the page hears of it: one step
-        if (after != null) after.run(); // the app's own listener runs outside the gate
+        PeerChannel announced;
+        synchronized (pageGate) {
+            settleGated(order, current, failure);
+            announced = shown;
+            after = linkedDue ? linked : null;
+            linkedDue = false;
+        }
+        // Also after a handover on a reader thread: the app's own listener stays on the loop, outside the gate.
+        if (after != null && !stopped && announced == links.used()) after.run();
     }
 
-    private Runnable settleGated(List<String> order, RelayLink current, String failure) {
+    private void settleGated(List<String> order, RelayLink current, String failure) {
         PeerChannel next;
         String pc;
         synchronized (lock) { next = links.pick(order); pc = links.usedPc(); lock.notifyAll(); }
-        if (stopped) return null; // a stopped connection (company switch, forget) never speaks to the page: the next one owns it
+        if (stopped) return; // a stopped connection (company switch, forget) never speaks to the page: the next one owns it
         if (next != null && pc != null) {
             if (current != null && current.isUp()) attempt = 0; // a channel that needs no meeting server leaves the pauses towards it as they are
             PhoneFloor said = floor;
             if (said != null && !pc.equals(said.fingerprint)) floor = null; // another PC carries the page now
             boolean otherPc = !pc.equals(shownPc);
-            boolean back = next != shown && (shown == null || shown.isClosed() || shown.late()); // late: what the PC said on it may be lost, as on one that ended
+            boolean back = next != shown && (shown == null || shown.lost() || shown.late()); // late: what the PC said on it may be lost, as on one that ended
             boolean moved = next != shown;
             shown = next;
             shownPc = pc;
             int others = links.live() - 1;
             if (next.direct()) sawLimit(0); // before the line below, which the page reads together with it
             say("Connected to " + nameOf(pc) + (next.direct() ? " directly" : "") + (others > 0 ? " (+" + others + ")" : "") + ".", true);
+            if (otherPc || back) linkedDue = true;
             if (moved || otherPc) pageLink.linked(next, nameOf(pc), otherPc || back); // P8: the page's frames take it
-            Runnable listener = linked;
-            return (otherPc || back) && listener != null ? () -> { if (!stopped) listener.run(); } : null;
+            return;
         }
-        if (shown != null) pageLink.unlinked();
-        shown = null;
         boolean any = false;
         for (String fp : order) any |= online(current, fp);
         String here = OnThisPhone.waiting(order);
-        if (!any) say(here != null ? here : "No device of the company is online. Autark has to be running on at least one of them.", false);
-        else if (failure != null) say(failure, false); // else: an online PC waits its retry, the last line stays
-        return null;
+        if (!any) failure = here != null ? here : "No device of the company is online. Autark has to be running on at least one of them.";
+        unlinkedGated(failure);
+    }
+
+    private void unlinkedGated(String failure) {
+        if (shown != null) pageLink.unlinked();
+        shown = null;
+        linkedDue = false;
+        if (failure != null) say(failure, false);
+        else if (lastConnected) say("Reconnecting…", false);
+    }
+
+    /** The reader may already have moved the page since the loop decided to try another PC. */
+    private void whenUnlinked(String text) {
+        synchronized (pageGate) { if (links.used() == null) say(text, false); }
     }
 
     /**
@@ -610,8 +628,7 @@ public final class PhoneConnection {
             synchronized (pageGate) {
                 if (stopped) return true;
                 if (links.live() > 0) { settleGated(order, link, null); return true; } // one came in meanwhile: it carries the page
-                if (shown != null) pageLink.unlinked();
-                shown = null;
+                unlinkedGated(null);
             }
         } catch (RuntimeException ignored) { /* the failure that brought us here is what the loop reports */ }
         return false;
@@ -634,7 +651,7 @@ public final class PhoneConnection {
         standIns(order, current, up);
         for (String fp : links.toOpen(order, fp -> knownPcs.due(fp, addressesOf(fp), up, up && current.online(fp), late), System.currentTimeMillis())) {
             if (stopped) return true;
-            if (!up && links.used() == null && Known.near(addressesOf(fp))) say("Connecting to " + nameOf(fp) + "…", false);
+            if (!up && links.used() == null && Known.near(addressesOf(fp))) whenUnlinked("Connecting to " + nameOf(fp) + "…");
             knownPcs.begin(fp);
             try { openKnown(fp, up || late); }
             catch (IOException | RuntimeException error) {
@@ -748,10 +765,12 @@ public final class PhoneConnection {
     /** 08.12.2026: while the page rides the tunnel to a PC with addresses, it is tried directly on DirectAgain's steps –
      *  not only after a resume or a network change. One without an address is asked for a port on the same steps (Door). */
     private void upgrade(List<String> order, RelayLink current) {
-        PeerChannel used = links.used();
-        String fp = links.usedPc();
-        boolean asks = used != null && asks(fp);
-        if (used == null || used.direct() || (!asks && addressesOf(fp).isEmpty())) { directAgain.reset(); return; }
+        String fp;
+        PeerChannel used;
+        synchronized (links) { fp = links.usedPc(); used = links.used(); } // the reader can move the page between the two
+        if (fp == null || used == null || used.direct()) { directAgain.reset(); return; }
+        boolean asks = asks(fp);
+        if (!asks && addressesOf(fp).isEmpty()) { directAgain.reset(); return; }
         directAgain.onTunnel(Door.nowMs());
         boolean due = directAgain.begin(Door.nowMs());
         if (asks) {
@@ -793,8 +812,9 @@ public final class PhoneConnection {
      *  page's frames move (P8: the PC answers on its newest channel), then the tunnel leaves, and closes once no call runs on it
      *  (Leaving) – closed first, it reads as a lost channel and the page reconnects and reloads. */
     private boolean tryDirect(List<String> order, RelayLink current) {
-        String fp = links.usedPc();
-        PeerChannel used = links.used();
+        String fp;
+        PeerChannel used;
+        synchronized (links) { fp = links.usedPc(); used = links.used(); }
         if (fp == null || used == null || used.direct() || addressesOf(fp).isEmpty()) return false;
         try { openChannel(fp, true); } catch (IOException | RuntimeException error) { return false; } // it stays on the tunnel
         settle(order, current, null);
@@ -830,7 +850,7 @@ public final class PhoneConnection {
             @Override public void limit(long at) { sawLimit(at); }
             @Override public void limited(String why) { status.log("a tunnel opens as a limited one, for small messages only (" + why + ")"); }
         });
-        if (links.used() == null) say("Reaching the meeting server…", false); // a page that a direct channel carries stays connected
+        whenUnlinked("Reaching the meeting server…"); // a page that a direct channel carries stays connected
         if (!reach(next, old, with)) return serves(old);
         upAt[0] = System.currentTimeMillis();
         boolean borrowed = lent, current;
@@ -1022,8 +1042,12 @@ public final class PhoneConnection {
         if (channel != null) links.ended(fp, channel, System.currentTimeMillis()); // one that dies within 5 s of opening waits (PcLinks)
         if (channel != null) pageLink.channelClosed(channel);
         if (channel != null && knownPcs.ended(fp, channel.direct(), System.currentTimeMillis() - openedAt)) directAgain.stood();
-        synchronized (pageGate) { // task_avfwcb0x: the page's last channel is gone – the page and the bubble's call hear it now, not when the loop gets round to it
-            if (!stopped && links.live() == 0) pageLink.unlinked(); // counted inside the gate: a channel taken over a moment ago keeps the page up
+        synchronized (pageGate) {
+            // The loop may be waiting for another PC's welcome. Move the page now, but never undo a newer choice.
+            if (!stopped && shown != null && shown.lost()) {
+                if (links.live() > 0) settleGated(order(), link, null);
+                else unlinkedGated(null);
+            }
         }
         nudge();
     }

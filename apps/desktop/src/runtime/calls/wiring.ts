@@ -22,6 +22,8 @@ import { watchRooms } from './topics/room.ts';
 import { registerMeetingStart } from './meeting-start.ts';
 import { registerCallPeer } from './call-peer.ts';
 import { registerPresencePeer } from './topics/presence-peer.ts';
+import { registerPeerLook } from './linked-look.ts';
+import { watchStarts } from './start-notice.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { RealtimeCalls } from './realtime/session.ts';
@@ -35,7 +37,8 @@ import { endPhoneCall, stopPhone, wirePhone } from './phone-wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopStandIn } from './spoken-stand-in.ts';
 import { appCallsOf, stopAppCalls } from './app/meetings.ts';
-import { stopLive, wireLive } from './live/live-wiring.ts';
+import { AppCallTalk } from './app/talk.ts';
+import { liveHubOf, stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
 
 /** A ws client socket to the provider (no redirects, bounded frames). */
@@ -52,8 +55,10 @@ export interface CallParts { log: CallLog; realtime: RealtimeCalls; rings: Rings
 
 export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; fetch?: PushFetch } = {}): CallParts {
   const log = new CallLog(() => services, options.timers ?? realTimers);
-  const empty = watchEmpty(services, log, options.timers ?? realTimers), rooms = watchRooms(services, log);
-  watches.set(services, () => { empty(); rooms(); }); // 5.1.33: a call whose last device is on a PC that is gone
+  const emptied = watchEmpty(services, log, options.timers ?? realTimers); // 5.1.33: a call whose last device is on a PC that is gone
+  const started = watchStarts(services, options.timers ?? realTimers); // the silent "Meeting started" notice
+  const rooms = watchRooms(services, log);
+  watches.set(services, () => { emptied(); rooms(); started(); });
   const realtime = new RealtimeCalls({ services: () => services, log, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
   registerAgentLeave(services);
   registerRoomPeer(services);
@@ -61,6 +66,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   registerMeetingStart(services, log);
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
   registerPresencePeer(services, log);
+  registerPeerLook(services, log); // call.look at a linked member's camera or screen
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
   log.listed = (conversationId) => ring.current(conversationId); // call-door.ts: one running call per chat
   log.chatOf = (callId) => ring.chatOf(callId); // a phone hangs up a call another PC holds (CallLog.hangUp)
@@ -83,7 +89,8 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   wireMeetingRelay(services, { log, rings: ring }); // 22.12.2026: a PC of the company passes a meeting's sound and pictures on
   wirePictures(services, parts); // 22.12.2026: what an agent shows of itself in the call (call.show)
   wirePhone(services, options.connect ?? wsConnect); // 3.1.161: the AI answers the person's phone calls (phone-wiring.ts)
-  appCallsOf(services, options.timers ?? realTimers); // calls a phone reports, as meetings (app/): closes those left open
+  appCallsOf(services, options.timers ?? realTimers) // calls a phone reports, as meetings (app/): closes those left open
+    .talkThrough(new AppCallTalk({ services: () => services, log, realtime, voice: () => voiceCallsOf(services), seat: (callId, agentId) => liveHubOf(services)?.setRole(callId, agentId, 'in', 'start') })); // the owner's AI on one of them
   return parts;
 }
 

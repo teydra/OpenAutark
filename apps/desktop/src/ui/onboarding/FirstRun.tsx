@@ -11,6 +11,8 @@
 // (shell/views.ts tabTitle), so the layer draws its header row on the desktop only.
 // Owns: the layer's frame and the card switch. Never: a card's choices (the cards), the step rules
 // (first-run-model.ts) or the tour itself (ui/tour).
+// A device whose user has no company yet (home.ts) asks first who uses it, and then shows the user's menu in this place;
+// "New company" there leads to the same two cards, with Back to the menu.
 // 23.12.2026: a company made by "Add to this device" shows the waiting card (AddingCard.tsx) until it is here.
 
 import { signal } from '@preact/signals';
@@ -28,6 +30,11 @@ import { AddingCard, useAdding } from './AddingCard.tsx';
 import { AiCard } from './AiCard.tsx';
 import { ChoiceCard } from './ChoiceCard.tsx';
 import { ConnectCard } from './ConnectCard.tsx';
+import { askAgain, myId } from '../shell/my-id/state.ts';
+import { CreateCard, DeviceCard, HoldCard, WhoCard } from './HomeCards.tsx';
+import { HomeMenu } from './HomeMenu.tsx';
+import { useHome } from './home.ts';
+import { isHome, isUnknown, type HomeStage } from './home-model.ts';
 
 /** The Connect card is open over the choice (outlives a remount across the phone layout). */
 const connecting = signal(false);
@@ -48,22 +55,34 @@ function readPreset(): void {
   }, () => undefined);
 }
 
+/** A home's own screens; undefined where today's cards stand (also the two of "New company"). */
+function homeCard(stage: HomeStage, step: string, connect?: () => void) {
+  if (stage === 'who') return <WhoCard key="who" />;
+  if (stage === 'create') return <CreateCard key="create" />;
+  if (stage === 'connect') return myId.value && <DeviceCard key="device" state={myId.value} />;
+  if (stage !== 'home' || step !== TOUR_STEP) return undefined;
+  return connect && connecting.value ? <ConnectCard key="connect" onClose={() => { connecting.value = false; }} /> : <HomeMenu key="home" onConnect={() => connect?.()} />;
+}
+
 export function FirstRun() {
+  const home = useHome();
   const step = settings.value?.onboarding.step ?? 'ai';
-  useEffect(readPreset, []);
+  useEffect(() => { if (home === 'today') readPreset(); }, [home]);
   const scroll = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [step, connecting.value]);
+  useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [step, home, connecting.value]);
   const connect = platform === 'desktop' && can('remote.connect') ? () => { connecting.value = true; } : undefined;
   const adding = useAdding();
-  const card = adding ? <AddingCard key="adding" /> : step === TOUR_STEP
+  if (isUnknown(home) && !adding) return <HoldCard failed={home === 'away'} again={askAgain} />;
+  const own = adding ? undefined : homeCard(home, step, connect);
+  const card = adding ? <AddingCard key="adding" /> : own ? own : step === TOUR_STEP
     ? (connect && connecting.value ? <ConnectCard key="connect" onClose={() => { connecting.value = false; }} /> : <ChoiceCard key="choice" onConnect={connect} />)
     : step === 'ai' ? <AiCard key="ai" /> : <AboutCard key="about" />;
   return (
     <div class="first-run-view">
-      {!isMobile.value && <Header zone="main" class="first-run-header" title={FIRST_RUN_TITLE} />}
+      {!isMobile.value && <Header zone="main" class="first-run-header" title={own ? 'Autark' : FIRST_RUN_TITLE} />}
       <div class="first-run-scroll" ref={scroll}>
         <div class="first-run-column">
-          <p class="first-run-step" aria-live="polite">{adding ? '' : stepText(step)}</p>
+          <p class="first-run-step" aria-live="polite">{adding || (isHome(home) && own) ? '' : stepText(step)}</p>
           {card}
         </div>
       </div>

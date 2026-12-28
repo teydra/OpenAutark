@@ -28,6 +28,7 @@ import type { Timers } from '../../flow/timers.ts';
 import { unwritten } from '../../agents/held-chat.ts';
 import { saveRepairNotes } from '../../agents/turn-finish.ts';
 import { isDirect } from '../../chat/direct.ts';
+import { isPrivatePhoneCall } from '../../../shared/text/chat-names.ts';
 import { stayIn, type Stay } from '../../splits/stays.ts';
 import { waitIn } from '../../tasks/transitions.ts';
 import { clockSeconds, profileZone } from '../../context/time.ts';
@@ -188,8 +189,8 @@ export class Bridge {
    * The "## Live call" section of an agent's turn: '' when it is in no call here. Moves its cursor; built again for the same
    * turn (the prompt is built up to three times as a turn starts) it shows the same lines – without a running turn, within 30 s.
    */
-  section(agentId: string): string {
-    const entry = this.deps.hub.callsOf(agentId).find((item) => !stayIn(this.s.db, agentId, item.state.conversationId));
+  section(agentId: string, conversationId?: string): string {
+    const entry = this.deps.hub.callsOf(agentId).find((item) => !stayIn(this.s.db, agentId, item.state.conversationId) && this.heardFrom(item.state.conversationId, conversationId));
     if (!entry) return '';
     const key = `${entry.state.callId} ${agentId}`;
     const now = this.s.clock.now();
@@ -211,6 +212,11 @@ export class Bridge {
     });
   }
 
+  /** A private phone call's words reach only turns in its own meeting. */
+  private heardFrom(callChat: string, turnChat: string | undefined): boolean {
+    return callChat === turnChat || !isPrivatePhoneCall(this.s.chats.get(callChat)?.settings);
+  }
+
   /** The call ended: every agent of its chat gets the lines after its cursor (the hand-over). */
   end(entry: LiveEntry, handOver: boolean): void {
     const callId = entry.state.callId;
@@ -226,7 +232,7 @@ export class Bridge {
       if (block && handOver) notes.set(agent.agentId, quiet(() => this.endNote(entry, agent.agentId, lines, block), { thread: MAIN_THREAD, block }));
     }
     for (const map of [this.cursors, this.sections, this.given]) for (const key of [...map.keys()]) if (key.startsWith(`${callId} `)) map.delete(key);
-    if (!handOver) return;
+    if (!handOver || isPrivatePhoneCall(this.s.chats.get(entry.state.conversationId)?.settings)) return; // no note outside its meeting
     for (const [agentId, { thread, block }] of notes) {
       if (block) { try { saveRepairNotes(this.s, agentId, thread, [block]); } catch (error) { this.s.log.warn('call block not kept', { agentId, error: String(error) }); } }
     }
@@ -300,7 +306,9 @@ export class Bridge {
     const had = entry.closing && handOver ? this.given.get(`${entry.state.callId} ${agentId}`)?.requests : undefined;
     const view = { ...this.view(entry, agentId), chatTitle: this.title(entry), ...(entry.closing ? { over: true as const } : {}), ...(had ? { had } : {}) };
     const here = whileHere(s.db);
-    if (run) {
+    if (run && !this.heardFrom(callChat, run.conversationId)) {
+      if (!handOver && !wake) return; // a turn elsewhere hears nothing of it; its next turn in the meeting does
+    } else if (run) {
       // A hand-over (or the person addressing it) makes this chat its next one; a plain delta does not.
       const relayed = await Promise.resolve(s.dispatcher.relay?.(agentId, callChat, renderSteer(delta, view), mode, { pick: handOver || wake })).catch(() => false);
       if (relayed) {

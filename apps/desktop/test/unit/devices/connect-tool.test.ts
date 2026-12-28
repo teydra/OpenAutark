@@ -1,5 +1,5 @@
 // Linking devices from an agent (devices/connect-tool.ts, list-tool.ts; identity-sync P5): devices.connect exists where
-// pairing is wired and asks through the same remote.connect as Settings › Devices "Enter a code" – a 9-digit Company ID or
+// pairing is wired and asks through the same remote.connect as the window's "Connect to an existing company" – a 9-digit Company ID or
 // My ID; a caller that is not this company's own agent in Trust AI mode (here: no verified turn) flags it as an agent's
 // request, so it stops at 'confirm' until the person says yes (requests-tool.test.ts has the trusted side); its description
 // says what happens in my own words, its refusal reaches the agent as is; devices.list adds the company's ID, my own ID and
@@ -73,7 +73,9 @@ test('devices.connect only where pairing is wired; one code; it says what happen
   const held = rig();
   held.answer({ id: 'ro_1', typed: '482913076', kind: 'company', company: 'Dojo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '', status: 'confirm', expiresAt: 1 });
   const confirm = (await held.tools.get('devices.connect')!.run({ code: '482913076' }, held.ctx)).structured as Record<string, string>;
-  assert.match(confirm.next, /^This device would join Dojo as a device of a person of that company\. The person here says yes in Settings › Devices \(or cancels\); then this device shows a code, and a person there – or their agent in Trust AI mode, with devices\.decide – accepts by typing it\.$/);
+  assert.match(confirm.next, /^This device would join Dojo as a device of a person of that company\. The person here says yes under “Connect to an existing company” on this device's start screen \(or cancels\); then this device shows a code, and a person there – or their agent in Trust AI mode, with devices\.decide – accepts by typing it\. On a device that is set up already the person enters the code themselves: “\+” in the profile menu, “Connect to an existing company”\.$/);
+  const where = (tool.inputSchema as { properties: { code: { description: string } } }).properties.code.description;
+  assert.match(where, /My ID in the profile menu, the Company ID in Settings › Team › Add a person; before 0\.3\.77 both in Settings › Devices\.$/, 'and where a person finds each code, now and before');
   assert.equal('code' in confirm, false, 'no code before the yes');
   const link = (await held.tools.get('devices.connect')!.run({ code: LINK }, held.ctx)).structured as Record<string, string>;
   assert.match(link.next, /\(or cancels\); then this device shows a code, and a person there/, 'nothing to type here');
@@ -96,7 +98,7 @@ test('review H1: a My ID request says whose device this becomes, and the tool ne
   answer({ id: 'ro_2', typed: '123456782', kind: 'personal', person: 'Momo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '', status: 'confirm', expiresAt: 1 });
   const result = (await tools.get('devices.connect')!.run({ code: '123456782' }, ctx)).structured as Record<string, string>;
   assert.deepEqual([result.status, result.kind, result.person], ['confirm', 'personal', 'Momo']);
-  assert.match(result.next, /^This device would join that company as one of Momo's devices\. The person here says yes in Settings › Devices/);
+  assert.match(result.next, /^This device would join that company as one of Momo's devices\. The person here says yes under “Connect to an existing company”/);
   // DeviceLink.remote is Pick<RemoteService, 'ids' | 'connect' | 'state' | 'decide' | 'invite' | 'invites' | 'revokeInvite'> – no confirm: the tool has no way to say yes for this side.
 });
 
@@ -110,8 +112,8 @@ test('2.1.87: a join code given to devices.connect shows in no summary', () => {
 
 test('devices.connect passes the refusal through: the agent reads why', async () => {
   const { tools, ctx, refuse } = rig();
-  refuse(new WorkforceError('not_found', 'No device of that company is online. Open Autark on one – Settings › Devices shows its Company ID.'));
-  await assert.rejects(tools.get('devices.connect')!.run({ code: '482913076' }, ctx), (error: unknown) => error instanceof WorkforceError && /Settings › Devices shows its Company ID/.test(error.message));
+  refuse(new WorkforceError('not_found', 'No device of that company is online. Open Autark on one of its devices.'));
+  await assert.rejects(tools.get('devices.connect')!.run({ code: '482913076' }, ctx), (error: unknown) => error instanceof WorkforceError && /Open Autark on one of its devices/.test(error.message));
 });
 
 test('devices.list: the company ID, my own ID and the meeting server in one word, and its description says so', async () => {

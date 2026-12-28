@@ -2,8 +2,6 @@
 // Owns: the current page view, history, sign-in and handover. Never: calling the worker or parsing commands.
 
 import { costOf, isFinal, ruling } from './guard.ts';
-import { watch } from './job-again.ts';
-import type { Pressed } from './job-again.ts';
 import { loginView, rememberLinks } from './job-fresh.ts';
 import { Looks } from './job-looks.ts';
 import type { MoonNote } from './job-looks.ts';
@@ -11,12 +9,15 @@ import { nameOf, nameOnly, weigh } from './job-press.ts';
 import type { Press, Read, Stand } from './job-press.ts';
 import type { MoonEnd, MoonLeft, MoonResult } from './job-result.ts';
 import type { Seen } from './job-shown.ts';
+import { signingInStep } from './job-steps.ts';
 import { asksLogin, readable, siteOf, sitesIn, wordsOf } from './job-text.ts';
 import { loginsFor, passwordField, signInForm } from './logins.ts';
 import type { LoginsOf } from './logins.ts';
 import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonPage } from './types.ts';
 import { bare, web } from './words.ts';
 import type { MoonLine } from './words.ts';
+import { quote } from '../../shared/model/moon-look.ts';
+import type { MoonPermit } from '../../shared/model/moon-permit.ts';
 
 export interface MoonJob {
   /** What to do, in words: the way, what exactly is ordered, and what to bring back. */
@@ -32,14 +33,16 @@ export interface MoonJob {
   /** So many presses of a page are looked at while the model still thinks. */
   guesses?: number;
   /**
-   * Moonwalk itself presses what can't be taken back, when the job orders it. Without this it prepares everything and leaves
-   * that press to the agent. Money is never pressed either way.
+   * The one press that can't be taken back which the agent allows: this button, with this content, to this recipient. Every
+   * other one is prepared and left to the agent. Money is never pressed either way.
    */
-  pressFinal?: boolean;
+  send?: MoonPermit | null;
   /** The agent's stop: nothing is pressed after it, and the result comes at once. */
   signal?: AbortSignal;
   /** What happens, line by line, for a log: names and numbers, never a stored value. */
   log?: (entry: MoonNote & { t: number }) => void;
+  /** What it is doing right now, in a few words for a person: names on the page, never what is written or stored. */
+  onStep?: (step: string) => void;
 }
 
 /** The agent stopped the job. */
@@ -50,11 +53,16 @@ export class JobState {
   readonly page: MoonPage;
   readonly ask: MoonAsk;
   readonly logins: MoonLogins | null;
-  readonly pressFinal: boolean;
+  /** The allowed final press, until it is used: job-once.ts takes it before the press goes. */
+  send: MoonPermit | null;
+  /** The button whose permission is spent although its press did not go. */
+  unpressed: string | null = null;
   protected readonly start: string | null;
   protected readonly words: string[];
   protected readonly limits: { calls: number; dollars: number; seconds: number };
   private readonly log: MoonJob['log'];
+  private readonly onStep: MoonJob['onStep'];
+  private lastStep = '';
   protected readonly t0 = performance.now();
 
   // ---- the end of the job, from outside or by itself ----
@@ -73,7 +81,6 @@ export class JobState {
   readonly looks: Looks;
   end: MoonEnd | null = null;
   held = 0;
-  readonly pressed: Pressed[] = [];
   /** What was held back once already. */
   readonly again = new Set<string>();
   /** Trouble the pages told and still show. */
@@ -98,12 +105,13 @@ export class JobState {
   lastOne: MoonLine | null = null;
   protected told = false;
 
-  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, pressFinal = false, signal, log }: MoonJob) {
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, send = null, signal, log, onStep }: MoonJob) {
     this.job = job;
     this.page = page;
     this.logins = logins;
-    this.pressFinal = pressFinal;
+    this.send = send;
     this.log = log;
+    this.onStep = onStep;
     this.start = url ? web(url) : null;
     this.words = wordsOf(job);
     this.limits = { calls: limits.calls ?? 14, dollars: limits.dollars ?? 0.1, seconds: limits.seconds ?? 90 };
@@ -136,6 +144,18 @@ export class JobState {
     this.log?.({ t: Math.round(performance.now() - this.t0), ...x });
   }
 
+  /** Tells whoever watches what happens now. The job never waits for it, and a watcher that fails does not end the job. */
+  step(what: string): void {
+    const step = this.page.safe(what);
+    if (!this.onStep || step === this.lastStep) return;
+    this.lastStep = step;
+    try {
+      this.onStep(step);
+    } catch (error) {
+      this.note({ watcher: String(error) });
+    }
+  }
+
   host(): string {
     return siteOf(this.page.url ?? '');
   }
@@ -153,6 +173,16 @@ export class JobState {
     if (this.over.signal.aborted) throw new Stopped('stopped');
   }
 
+  /** How many milliseconds the job still has. */
+  rest(): number {
+    return Math.max(0, this.limits.seconds * 1000 - (performance.now() - this.t0));
+  }
+
+  /** Is the time of the job over? */
+  late(): boolean {
+    return this.rest() === 0;
+  }
+
   /** The names of the logins for this site. They are looked up beside the first step already, so that they are there when a login page comes. */
   protected loginsHere(): Promise<string[]> {
     return loginsFor(this.host(), this.loginsOf);
@@ -166,8 +196,7 @@ export class JobState {
     void this.loginsHere();
     at.fill.clear();
     rememberLinks(at);
-    this.seen.push({ url: read.url, text: bare(`${read.head} ${read.lines.join(' ')}`), lines: read.lines });
-    for (const p of this.pressed) watch(at, p);
+    this.seen.push({ url: read.url, text: bare(`${read.head} ${read.lines.join(' ')}`), head: read.head, lines: read.lines });
     at.typed.clear();
     if (early) this.looks.search(at);
     return at.last;
@@ -215,6 +244,7 @@ export class JobState {
     const [user, password] = await this.wait(Promise.all([logins.value(`@${name}.user`, host), logins.value(`@${name}.password`, host)]));
     if ('why' in user || 'why' in password) return;
     this.tried.add(host);
+    this.step(signingInStep(host));
     const unchanged = async (): Promise<boolean> => {
       await this.look(false);
       return view === loginView(at, form.user, pass, form.go);
@@ -223,7 +253,7 @@ export class JobState {
     const press = weigh(at, { do: 'press', n: form.go });
     if (press) {
       const said = await this.wait(this.looks.at(press));
-      if (ruling(press.floor, said) !== 'press' || (!this.pressFinal && isFinal(press.floor, said))) return; // then the model decides on the page itself
+      if (ruling(press.floor, said) !== 'press' || isFinal(press.floor, said)) return; // then the model decides on the page itself
     }
     const before = at.last;
     const steps: MoonCommand[] = [
@@ -259,24 +289,26 @@ export class JobState {
   // ---- handing back: a press the agent makes itself ----
 
   /** Money stays with the agent: everything is prepared, only this press is left. */
-  handOver(n: number, text = ''): void {
+  handOver(n: number, claim?: string): void {
     const { page, at } = this;
     const button = nameOnly(page, n);
     const cost = costOf(button, at.last.lines.map(readable));
-    const says = `I left "${nameOf(page, n)}" unpressed. ${cost || 'The page does not say clearly what it costs'}. Take a fresh snapshot before acting.`;
-    this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: `${says}${text ? ` ${text}` : ''}` };
+    const says = `I left ${quote(nameOf(page, n))} unpressed. ${cost || 'The page does not say clearly what it costs'}. Take a fresh snapshot before acting.`;
+    this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: says, claim,
+      plain: `Everything is ready. Press ${quote(button)} yourself: ${cost || 'the page does not say clearly what it costs'}.` };
   }
 
-  /** What can't be taken back stays with the agent too, unless whoever runs the job allowed it. */
-  async leave(c: MoonLine, press: Press): Promise<void> {
+  /** What can't be taken back stays with the agent too. `why`: the reason why the permission it gave for this press was not used. */
+  async leave(c: MoonLine, press: Press, why = ''): Promise<void> {
     const n = /^(?:press|double)$/.test(c.do) ? c.n : undefined;
     const button = String(press.press.button);
-    const question = this.page.ask ? ` of the question "${this.page.dialog?.text ?? ''}"` : '';
-    const label = n === undefined ? `"${button}" (${String(press.press.kind)})` : `"${nameOf(this.page, n)}"${question}`;
+    const question = this.page.ask ? ` of the question ${quote(this.page.dialog?.text)}` : '';
+    const label = n === undefined ? `${quote(button)} (${String(press.press.kind)})` : `${quote(nameOf(this.page, n))}${question}`;
     await this.fresh();
     this.end = {
       end: 'ready', fixed: true, ...(n === undefined ? {} : { ref: n }), button,
-      answer: `I left ${label} undone: it can't be taken back, so this step and any that follow are still yours. Take a fresh snapshot and check what is filled in before acting.${this.page.ask ? ' If the question is gone, check the outcome before considering another press.' : ''}`,
+      answer: `I left ${label} undone: ${why ? `your permission was not used (${why})` : 'it can\'t be taken back'}, so this step and any that follow are still yours. Take a fresh snapshot and check what is filled in before acting.${this.page.ask ? ' If the question is gone, check the outcome before considering another press.' : ''}`,
+      plain: `Everything is ready up to ${label}. It can't be taken back, so I left it to you.`,
     };
   }
 
@@ -287,7 +319,8 @@ export class JobState {
     const action = n === undefined ? 'do' : 'press';
     this.end = {
       end: 'stopped', fixed: true, ...(n === undefined ? {} : { ref: n }),
-      answer: `I did not ${action} "${label}": ${why}. Take a fresh snapshot before acting.`,
+      answer: `I did not ${action} ${quote(label)}: ${why}. Take a fresh snapshot before acting.`,
+      plain: `I did not ${action} ${quote(label)}: ${why}.`,
     };
   }
 

@@ -4,7 +4,7 @@
 import type { VNode } from 'preact';
 import { AudioPicker } from '../calls/AudioPicker.tsx';
 import { audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRoute } from '../calls/phone-route.ts';
-import { callShare, canShare, flipCamera, toggleShare } from '../chat/call/call-view.ts';
+import { callShares, canShare, flipCamera, shareReady, toggleShare } from '../chat/call/call-view.ts';
 import { setCallMuted } from '../chat/call/mute.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { look } from './MeetingTiles.tsx';
@@ -16,7 +16,10 @@ export function Control(props: ButtonProps<IconName>): VNode {
 
 export function Controls(props: { conversationId: string; phone: boolean; record?: VNode | false; muted: boolean; chatOpen: boolean; unread: number; onChat(): void; onLeave(): void }) {
   const { conversationId, muted } = props;
-  const share = callShare.value?.conversationId === conversationId ? callShare.value.kind : undefined;
+  const shares = callShares.value.filter((one) => one.conversationId === conversationId);
+  const camera = shares.some((one) => one.kind === 'camera'), screen = shares.some((one) => one.kind === 'screen');
+  const ready = shareReady(conversationId);
+  const waitCamera = !ready && !camera, waitScreen = !ready && !screen;
   const routes = phoneRoutes.value;
   const next = nextRoute(routes); // the Android app: one tap to the phone's next sound route
   return (
@@ -27,14 +30,17 @@ export function Controls(props: { conversationId: string; phone: boolean; record
       </span>
       {canShare('camera') && (
         <Control
-          icon={share === 'camera' ? 'video-camera' : 'video-camera-slash'} label={share === 'camera' ? 'Turn camera off' : 'Turn camera on'} word="Camera" on={share === 'camera'}
+          icon={camera ? 'video-camera' : 'video-camera-slash'}
+          disabled={waitCamera} label={waitCamera ? 'Camera waiting for connection' : camera ? 'Turn camera off' : 'Turn camera on'}
+          word="Camera" on={camera}
           onClick={() => void toggleShare(conversationId, 'camera')}
         />
       )}
-      {props.phone && share === 'camera' && <Control icon="camera-rotate" label="Switch between front and back camera" word="Flip" onClick={() => void flipCamera(conversationId)} />}
+      {props.phone && camera && <Control icon="camera-rotate" disabled={!ready} label="Switch between front and back camera" word="Flip" onClick={() => void flipCamera(conversationId)} />}
       {canShare('screen') && (
         <Control
-          icon="monitor-arrow-up" label={share === 'screen' ? 'Stop sharing' : 'Share screen'} word="Share" on={share === 'screen'}
+          icon="monitor-arrow-up" disabled={waitScreen} label={waitScreen ? 'Screen sharing waiting for connection' : screen ? 'Stop sharing' : 'Share screen'}
+          word="Share" on={screen}
           onClick={() => void toggleShare(conversationId, 'screen')}
         />
       )}

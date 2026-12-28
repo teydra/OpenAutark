@@ -77,6 +77,10 @@ export interface OnboardingApi {
   reset(): void;
   /** B-044: the first-run cards are through – step 'done' and the app's start text as the person's line in the Manager's first chat. */
   start(): { conversationId: string };
+  /** The PCs whose agents this one still waits for; none once an agent is here. */
+  waiting(): { pcs: string[] };
+  /** Waits no longer: a Manager of this PC's own, in his first chat. */
+  startWithout(): { conversationId: string };
 }
 
 export interface SystemApi {
@@ -145,6 +149,8 @@ export interface RemoteApi {
   /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
   joinAs(name: string): Promise<RemoteOutgoing>;
   cancel(): void;
+  /** This device's own request to join a company is open, or still looks for it. */
+  joining(): boolean;
   /** A phone of this account, vouched for by a sibling company here; `later`: the person tapped it there, without an Accept. */
   linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, about?: import('../../shared/company/index.ts').About): Promise<Record<string, unknown> | undefined>;
   /** A new folder on the person's other PC, vouched for by a sibling company here (remote/profile-pc.ts). */

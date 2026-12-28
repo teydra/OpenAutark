@@ -38,12 +38,12 @@ import { dayZone } from '../day/clock.ts';
 import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
 import { bareOrder, beforeOrders, onlyReply, orderAlone, closes, tasksAtEnd, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
-import { callsLater, inContext, moreOnCall, newMessage, reported } from './spoken-context.ts';
+import { callsLater, inContext, moreOnCall, newMessage, reported, rungFirst } from './spoken-context.ts';
 import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
-import { byPlaceOrNumber } from './spoken-names.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withoutWakeName } from './spoken-words.ts';
+import { byPlaceOrNumber, namesIn, shows } from './spoken-names.ts';
+import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -241,7 +241,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (!reading || !(reading.want === 'tell' || reading.want === 'add') || reading.place?.kind === 'task') return undefined;
     const heard = heardNames(plain(text), all).map((hit) => hit.target);
     const whom = reading.place ? all.filter((one) => one.id === reading.place?.id) : heard.length ? heard : all.filter((one) => unwritten(one, all, text)); // "do Thomasa"
-    const found = whom.map((one) => ({ target: one, held: unwritten(one, all, text) }));
+    const found = whom.map((one) => ({ target: one, held: unwritten(one, all, text) ?? unwritten(one, all, withCall(text, reading.called)) }));
     const { target, held } = found.find((one) => one.held && one.held.among.length > 1) ?? found[0] ?? {};
     if (!target || !held || found.some((one) => !one.held)) return undefined;
     if (!held.whom || input.amid || !(short || input.final || held.among.length > 1)) return {};
@@ -369,6 +369,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (input.draft || input.amid || reading.at !== undefined || reading.want !== 'task' || !moonwalk(words)) return rest;
     return sure && (input.final || reading.done) ? { ...placed('note', words, reading), tasks: true } : goesOn(reading);
   }
+  const first = /^(task|note|stop|tell)$/.test(reading.want) && reading.at === undefined && input.places && !input.amid ? rungFirst(words, all, reading) : [];
+  if (first.length) return ask(kindOf(first[0], 'call'), first, words); // a question costs a yes, a silent note costs the call
   switch (reading.want) {
     case 'call':
     case 'join': {
@@ -388,8 +390,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
       return ask('tell', [reading.place, ...(others.length ? others : reading.second ? [reading.second] : [])], words);
     }
     case 'add':
-    case 'note':
-      return placed('note', words, reading);
+    case 'note': return placed('note', words, reading);
     case 'task':
       return whole.length <= TASK_WORDS && reading.sure >= VERY_SURE ? placed('note', words, reading) : goesOn(reading);
     case 'stop': // a longer dictation is not gone on the model's word: it goes back, and the phone keeps it as a draft
@@ -399,8 +400,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
       const request = sure ? nearlyEnded(words) : undefined;
       return request ? sending(request, await read(request, true)) : rest;
     }
-    default: // talk near the phone, or the sentence goes on
-      return rest;
+    default: return rest; // talk near the phone, or the sentence goes on
   }
 }
 
@@ -419,9 +419,10 @@ async function answered(input: SpokenInput, asked: SpokenAsk, among: CallTarget[
   if (picked && 'pick' in picked) return done(picked.pick);
   if (picked) return (picked.more ? byModel : (command: SpokenCommand) => command)(ask(action, picked.again.length ? picked.again : among, about)); // two have that number, or nobody has: asked again, and nothing goes out
   if (among.length === 1 && YES.test(said[0] ?? '') && only(named, false)) return done(among[0]);
+  if (among.length > 1 && YES.test(said[0] ?? '') && only([], false)) return input.final ? ask(action, among, about) : { kind: 'more' }; // a yes does not say which of two
   if (said.length === 1 && NO.test(said[0])) return { kind: 'stop' };
   for (const targets of [among, all]) {
-    const hits = heardNames(said, targets);
+    const hits = namesIn(said, targets);
     if (!hits.length || !only(wordsOf(hits), !hits.some((hit) => among.includes(hit.target)))) continue;
     if (hits.length === 1) return done(hits[0].target);
     if (!among.length) return ask(action, hits.map((hit) => hit.target), about); // "Call whom?" – "Anna Meyer": one of two
@@ -435,13 +436,12 @@ async function answered(input: SpokenInput, asked: SpokenAsk, among: CallTarget[
     const news = action === 'tell' && about && target && !rings ? newMessage(input.words.trim(), about, target, among, all, !!input.locked) : undefined;
     if (action !== 'tell' && !rings && !about && OWN.has(reading.want)) return undefined;
     const instead = action === 'tell' && rings, kept = news?.text ?? (target && (wait || (instead && moreOnCall(said, target, all))) ? [about, input.words.trim()].filter(Boolean).join(' ') : about); // "no, call Thomas instead": he is called, and the phone keeps the message, with what more was said
-    // of those it was asked about, the words must not name several still; anyone else as with a first wish
-    const still = heardNames(said, among).map((hit) => hit.target);
+    const still = heardNames(said, among).map((hit) => hit.target); // of those it was asked about, the words must not name several still; anyone else as with a first wish
     const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 || (still.length && !said.some((word) => word === 'not' || word === 'nicht')) ? still.filter((one) => one !== target) : [];
-    // one of those it was asked about need not be named ("the second one"); anybody else, a name with a "no" behind it, and what is no yes to them, is asked about once more
+    // one of those it was asked about is asked about alone when the words do not show it is them ("the one with the taxes"); anybody else, a name with a "no" behind it, and what is no yes to them, is asked about once more
     const whom = target && (unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] }) ?? refused(target, among, all, input.words, { yes: YES.test(said[0] ?? ''), instead }));
     if (target && whom) return byModel(ask(instead ? kindOf(target) : action, beside(whom, target), kept));
-    if (news?.clean && !others.length) return news.answer; else if (target && !others.length && !news && !wait) return instead && only([...wordsOf(heardNames(said, [target])), ...said.filter((word) => RINGS.has(word) || /^(instead|stattdessen|lieber|one|first|second|third|erste[nrs]?|zweite[nrs]?|him|ihn)$/.test(word))], true) ? act(kindOf(target), target, about) : byModel(instead ? act(kindOf(target), target, kept) : done(target));
+    if (news?.clean && !others.length) return news.answer; else if (target && !others.length && !news && !wait && shows(said, target, among)) return instead && only([...wordsOf(heardNames(said, [target])), ...said.filter((word) => RINGS.has(word) || /^(instead|stattdessen|lieber|one|first|second|third|erste[nrs]?|zweite[nrs]?|him|ihn)$/.test(word))], true) ? act(kindOf(target), target, about) : byModel(instead ? act(kindOf(target), target, kept) : done(target));
     if (target && (instead || !among.length || input.final)) return byModel(ask(instead ? kindOf(target) : action, [...new Set([target, ...others, ...(news?.among ?? [])])], kept));
     if (reading.want === 'stop') return { kind: 'stop' };
   }

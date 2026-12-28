@@ -10,7 +10,7 @@ import { fileSize, listTime } from '../lib/format.ts';
 import { lookAgain } from '../lib/look-again.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { folderHint, keepWords, memberNote, memberState, moreConflicts, versionsHint } from './connect-text.ts';
+import { folderHint, keepWords, memberNote, memberState, moreConflicts, versionsHint } from './folder-text.ts';
 import { Group, Row, useAsync, useInline } from './controls.tsx';
 
 /** How long after an answer the open page looks again: files arrive and conflicts are settled on other devices too. */

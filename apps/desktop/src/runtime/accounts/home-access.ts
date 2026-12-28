@@ -7,9 +7,12 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
-import { companyFolder, listCompanies, loginsFolder } from '../root/companies.ts';
+import { userOfFolder } from '../../host/home-folder.ts';
+import { localProfile } from '../root/profiles.ts';
+import { ROOT_SETTINGS } from '../root/layout.ts';
+import { allFolders, companyFolder, loginsFolder } from '../root/companies.ts';
 import { addUser, homesIn, lostIn, withdrawUse, type HomeRecord } from '../root/home-owners.ts';
-import { bound, owners, recorded, used, type App } from '../root/person.ts';
+import { bound, nameOf, owners, recorded, used, type App } from '../root/person.ts';
 import { defaultKey, homeKey, homesOf, otherCompanies, usedByAnotherCompany } from './company-homes.ts';
 
 const onlyHers = (kept: HomeRecord | undefined, me: string): boolean => kept?.users.size === 1 && kept.users.has(me);
@@ -39,8 +42,12 @@ export function ownsDefault(app: App | undefined, provider: ProviderId): boolean
     const { homes, lost } = recorded(app, (db) => ({ homes: homesIn(db), lost: lostIn(db) }));
     const kept = homes.get(defaultKey(provider));
     if (kept) return onlyHers(kept, me);
-    return !lost && [...homes.values()].every(({ users }) => [...users.keys()].every((id) => id === me)) && listCompanies(app).every(({ id }) => {
+    return !lost && [...homes.values()].every(({ users }) => [...users.keys()].every((id) => id === me)) && allFolders(app).every(({ id, home }) => {
       const dataDir = companyFolder(app, id)!;
+      // An empty first screen is not a second person. A registration or an unreadable card still counts.
+      if (home && userOfFolder(app.companies!.dir, dataDir) === ''
+        && (!existsSync(path.join(dataDir, ROOT_SETTINGS)) || nameOf(dataDir) === '')
+        && localProfile({ ...app, dataDir })?.name === '') return true;
       const other = used(dataDir) ? bound({ ...app, dataDir }) : undefined;
       return !other || (other.id === me && !other.failed);
     });

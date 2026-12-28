@@ -65,9 +65,10 @@ export function showStart(info: StartedPc & { notice?: { id: string; text: strin
  *  over the page said the list's rows again – for any to-do its For-you list shows. The route and the list default to
  *  the store's. An open task shows its room's chat: a line there is seen. */
 export function atToastTarget(
-  item: { conversationId?: string; taskId?: string }, at: Route = route.peek(), list: ReadonlyArray<Pick<TaskView, 'id'>> = todos.peek(),
+  item: { conversationId?: string; taskId?: string; tag?: string }, at: Route = route.peek(), list: ReadonlyArray<Pick<TaskView, 'id'>> = todos.peek(),
 ): boolean {
   if (at.view === 'chat') return item.conversationId === at.id || (item.taskId !== undefined && taskViews.peek().get(item.taskId)?.ledger?.askedIn === at.id); // a held step's to-do: its card stands in this chat (chat/HeldStep.tsx)
+  if (at.view === 'meeting') return item.conversationId === at.chat && item.tag?.startsWith('call-start:') === true; // "Meeting started · Join": the Join is on this screen
   if (at.view !== 'tasks') return false;
   if (at.task && item.conversationId !== undefined) {
     const task = taskViews.peek().get(at.task);

@@ -134,6 +134,7 @@ public final class LinkDownTest {
         endedChannelIsReportedAtOnce(handshake);
         loopReportsWhenItFailsBeforeSettle(handshake);
         anotherChannelCarriesThePage(handshake);
+        removedTogether(handshake);
         stoppedConnectionStaysSilent(handshake);
         lateEndOfAIsNotBsDown(handshake);
         stopDuringEnsureLinkStaysSilentWhenItFails(handshake);
@@ -235,13 +236,26 @@ public final class LinkDownTest {
         rig.connection.settleNow();
         check(rig.page.last().equals("true:PC A"), "the page rides PC A: " + rig.page.states);
         rig.pipes.get(0).drop();
-        check(rig.down.get() == 0, "PC B still carries the page: nothing reported down");
+        check(rig.down.get() == 0 && rig.page.last().equals("true:PC B"), "PC B already carries the page before the loop resumes: " + rig.page.states);
         rig.connection.settleNow();
         check(rig.down.get() == 0 && rig.page.last().equals("true:PC B"), "the page moved to PC B: " + rig.page.states);
         List<String> moved = rig.page.states.subList(rig.page.states.indexOf("true:PC A") + 1, rig.page.states.size());
         check(moved.equals(Arrays.asList("false:null", "true:PC B")), "the page hears down, then PC B up – else it keeps showing PC A: " + rig.page.states);
         rig.pipes.get(1).drop();
         check(rig.down.get() == 1, "PC B's end was the last channel: reported once");
+    }
+
+    /** Both PCs are removed together. A closes first: a pending ring cannot take the page to B before B closes too. */
+    private static void removedTogether(Map<String, Object> h) throws Exception {
+        Rig rig = new Rig(h, "ws://127.0.0.1:1/relay");
+        rig.channelA(true);
+        rig.channelB();
+        rig.connection.settleNow();
+        check(!rig.connection.pageTo("dev_b"), "a ring wants B, but the page is still on A");
+        byte[] key = Crypto.ed25519Public(Crypto.newSeed());
+        rig.connection.updatePcs(Arrays.asList(new PhoneConnection.Pc(Crypto.fingerprint(key), Crypto.b64url(key), "PC C", "dev_c")));
+        check(rig.page.states.equals(Arrays.asList("false:null", "true:PC A", "false:null")) && rig.down.get() == 1,
+                "no handover to a PC removed in the same update: " + rig.page.states);
     }
 
     /** (4): stop() (a company switch, forget) ends the channels, but the next connection owns the page's state then. */

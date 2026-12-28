@@ -42,7 +42,7 @@ import { pcFits } from './pc-floor.ts';
 import { bridge, electronWindow, platform } from './platform.ts';
 import { RefusalMemory, type Refusal } from './refusal.ts';
 import { Listeners, pageSide, type Listener, type TopicCall } from './rpc-listeners.ts';
-import { CallQueue } from './rpc-queue.ts';
+import { CallQueue, liveChoice } from './rpc-queue.ts';
 import { LOST_TEXT as LOST, NOT_SENT_DESKTOP, NOT_SENT_PHONE, RpcError } from './rpc-error.ts';
 import { resetSessionLink, session, sessionConfirmed, sessionDisconnected } from './session.ts';
 import { readToken } from './rpc-token.ts';
@@ -383,11 +383,11 @@ function ask<M extends MethodName>(method: M, params?: ParamsOf<M>, page?: true)
   const id = nextId++;
   const request: RpcRequest = { id, method, ...(params === undefined ? {} : { params }), ...(page ? { page } : {}) };
   return new Promise<ResultOf<M>>((resolve, reject) => {
-    // Never replay a bound write on a different link: queued requests precede its session.info.
-    if (params && typeof params === 'object' && 'chatRef' in params
-      && (!transport || status.value !== 'open' || !sessionConfirmed() || !session.peek()?.chatRefs)) {
-      reject(new RpcError({ code: 'unavailable', message: NOT_SENT }));
-      return;
+    // Never replay a bound write on a different link: queued requests precede its session.info. Nor a press of My ID on a new port.
+    if ((params && typeof params === 'object' && 'chatRef' in params
+      && (!transport || status.value !== 'open' || !sessionConfirmed() || !session.peek()?.chatRefs))
+      || (desktopPort && liveChoice(method) && (!desktopPort.peek() || !transport || status.peek() !== 'open'))) {
+      return reject(new RpcError({ code: 'unavailable', message: NOT_SENT }));
     }
     pending.set(id, { resolve: resolve as (value: unknown) => void, reject, method });
     if (transport && status.value === 'open') {

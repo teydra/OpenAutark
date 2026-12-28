@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkStop, bindWorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import { ComputerActivity, bindComputerActivity } from '../../../src/runtime/computer/activity.ts';
 import type { HelperClient } from '../../../src/runtime/computer/helper.ts';
 import type { HelperOp } from '../../../src/runtime/computer/protocol.ts';
@@ -62,6 +63,17 @@ test('a typing op that ignores the abort ends at the stop: its helper process en
   assert.deepEqual(r.stubborn.calls, ['type', 'release'], 'then a fresh helper lets go of what the cut op held');
   assert.equal(r.activity.stopped, false, 'the computer-use latch is its own');
   assert.ok(r.log.entries.some((entry) => /running computer input cut/.test(entry.message)));
+});
+
+test('the stop also ends a Moonwalk job the person started: no agent run holds it, so nothing else would', () => {
+  const r = rig();
+  const job = moonLiveOf(r.services).begin({ job: 'Find the opening hours', step: 'opening shop.test' });
+  assert.equal(job.signal.aborted, false);
+  r.work.stop();
+  assert.equal(job.signal.aborted, true);
+  const next = moonLiveOf(r.services).begin({ job: 'Find the phone number', step: 'opening shop.test' });
+  assert.equal(r.work.stop().stopped, true);
+  assert.equal(next.signal.aborted, true, 'one they start while agents stand still ends with the next press');
 });
 
 test('nothing is cut while no input op runs; a runtime without computer use stops as before', async () => {

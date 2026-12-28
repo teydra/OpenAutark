@@ -27,6 +27,19 @@
 .team-add-hint { margin: 0; padding: 2px 12px 8px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-wrap: pretty; }
 @media (pointer: coarse) { .team-row { min-height: 56px; } .team-archived-toggle { min-height: 44px; } }
 
+/* ---------------------------------------------------------------- spaces (Spaces.tsx) */
+/* the person's spaces as chips above the list; the form of the tapped one opens under them */
+.team-spaces { display: flex; flex-direction: column; flex: none; margin-bottom: 6px; padding: 0 12px 10px; border-bottom: 1px solid var(--line); }
+.team-spaces-title { margin: 0; padding: 4px 0 8px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
+.team-spaces-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.team-space { border: 1px solid var(--line); }
+.team-space[aria-expanded=true] { border-color: var(--text); color: var(--text); }
+.team-spaces .set-form { padding: 12px 0 0; border: 0; }
+.team-spaces .set-input { box-sizing: border-box; width: 100%; }
+.team-space-note { margin: 8px 0 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; text-wrap: pretty; }
+.team-space-archive { color: var(--danger); }
+@media (pointer: coarse) { .team-space { min-height: 40px; } }
+
 /* ---------------------------------------------------------------- agent and person pages */
 .team-view, .agent-view { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--surface); }
 .agent-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }

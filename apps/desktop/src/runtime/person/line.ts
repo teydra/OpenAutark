@@ -8,6 +8,7 @@
 // - {t:'notice', v:1, notice}  to a device that is out: its one removal and nothing else, then the line closes.
 // - {t:'heard', v:1}  the answer to it, so that nobody has to say it again. It is the last word of the device that is out: whoever
 //   gets it closes the line, and until then the line stands (`last`; links.ts, `end`). Closed at once it could be lost on the way.
+//   Every other device that is in may be about to say the same removal: each of them gets this answer too (`removed`).
 // - {t:'ping', v:1, n, h}  asks for news: `h` is the digest of what the sender holds, `n` is new each time. The answer is
 //   {t:'pong', v:1, n, h} with the same `n`. When the two digests differ, both tell their list, the answering side before its pong.
 // - {t:'answer', v:1, id, b} or {t:'answer', v:1, id, no}  the answer to an ask of a further kind (talk.ts).
@@ -21,7 +22,8 @@
 // Owns: these messages. Never: who is in (shared/person decides, through the Speaker), who dials whom (links.ts).
 
 import { createHash, randomBytes } from 'node:crypto';
-import { idOf, standingOf, type Entries, type Entry } from '../../shared/person/index.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { idOf, standingOf, type Entries, type Entry, type Remove } from '../../shared/person/index.ts';
 import type { SecureChannel } from '../../shared/link/index.ts';
 import type { Clock } from '../contracts.ts';
 import { b64url } from '../devices/keys.ts';
@@ -92,6 +94,8 @@ export class Line {
   #told = '';
   #again = 0;
   #noticed = false;
+  /** This device is out by this removal and heard it on another line: here it only answers it. */
+  #removal: Remove | undefined;
   /** The `n` of the last ping, until its pong is here. */
   #pinged: string | undefined;
   #met = false;
@@ -100,7 +104,7 @@ export class Line {
 
   /** This side's challenge for adding a company. Never carried across a reconnect, not even to the same device. */
   companyNonce(): string | undefined {
-    if (!this.#met || !this.#introduced || this.last || this.#over) return undefined;
+    if (!this.#met || !this.#introduced || this.last || this.#removal || this.#over) return undefined;
     return this.#nonce ??= randomBytes(16).toString('base64url');
   }
 
@@ -112,10 +116,13 @@ export class Line {
     this.peer = b64url(channel.peerPub);
     channel.onMessage((message) => {
       if (this.#over) return;
-      if (!purse.spend({}) || this.#waits.push(message) > MAX_WAITING) { this.close(); return; }
+      if (!purse.spend({})) { this.close(); return; }
+      if (this.last) return;
+      if (this.#removal) { this.#repeat(message); return; }
+      if (this.#waits.push(message) > MAX_WAITING) { this.close(); return; }
       const heard = deps.further?.came(this);
       turn(() => {
-        if (this.#over) return;
+        if (this.#over || this.#removal) return;
         let cost: Cost;
         try {
           const { open, ...rest } = this.#hear(this.#waits.shift());
@@ -130,10 +137,26 @@ export class Line {
   close(): void { this.#over = true; this.#waits.length = 0; this.#channel.close(); }
   onClose(listener: () => void): void { this.#channel.onClose(() => listener()); }
 
+  /** This device is out by `removal`. Nothing counts here any more but that same removal, and the answer to it is the last word.
+   *  What waits for its turn is looked at now, because no turn comes any more (links.ts, `end`). */
+  removed(removal: Remove): void {
+    if (this.#over || this.last) return;
+    this.#removal = removal;
+    for (const message of this.#waits.splice(0)) this.#repeat(message);
+  }
+
+  #repeat(message: unknown): void {
+    if (this.#over || this.last || !isRecord(message) || message.t !== 'notice' || !isRecord(message.notice)) return;
+    if (isDeepStrictEqual(message.notice.removal, this.#removal)) this.#known();
+  }
+
+  /** The last word of a device that is out. */
+  #known(): void { this.#say({ t: 'heard', v: 1 }); this.last = true; }
+
   /** Says what this device knows: the list to one that is in, its own removal to one that is out, to one that left by itself only
    *  that this is known here, nothing to anybody else. */
   tell(): void {
-    if (this.last) return;
+    if (this.last || this.#removal) return;
     const given = this.#deps.speaker.give(this.peer);
     if (!given || 'notice' in given) {
       const look = this.#deps.store.look();
@@ -161,7 +184,7 @@ export class Line {
 
   /** Everything beside the list goes out here, and only to a device that is in at this moment. False: it did not go. */
   say(message: object): boolean {
-    if (this.#over || this.last || !this.#deps.speaker.trusts(this.peer)) return false;
+    if (this.#over || this.last || this.#removal || !this.#deps.speaker.trusts(this.peer)) return false;
     this.#say(message);
     return !this.#over;
   }
@@ -279,7 +302,7 @@ export class Line {
     if (this.#noticed) return {};
     this.#noticed = true;
     const { holds, news, useless, stopped } = this.#deps.speaker.hear(this.peer, notice);
-    if (holds) { this.#say({ t: 'heard', v: 1 }); this.last = true; }
+    if (holds) this.#known();
     if (holds || news > 0) this.#deps.changed();
     const warned = holds ? 0 : this.#deps.warn?.(this.peer, [(notice as { removal?: unknown } | null)?.removal]) ?? 0;
     return { useless: useless + warned, ...(stopped ? { how: 'stopped' } : {}) };

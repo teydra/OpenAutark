@@ -119,6 +119,16 @@ export function shutMeeting(db: Db, chatId: string, agentId = ''): boolean {
     AND NOT EXISTS (SELECT 1 FROM members m WHERE m.conversation_id IN (held.id, held.meeting) AND m.member_id = ? AND m.left_at IS NULL)`, [chatId, agentId]) !== undefined;
 }
 
+/** SQL: the ids of the private spaces an agent is not in (`?`: its id). */
+const SHUT_SPACE_IDS = "SELECT id FROM spaces WHERE kind = 'private' AND id IS NOT (SELECT space_id FROM agents WHERE id = ?)";
+/** SQL over `conversations c`: a chat of a private space the agent is neither in nor a member of – its name and its lines
+ * are not for it. Two `?`: the agent's id. */
+export const SHUT_SPACE_CHAT = `COALESCE(c.space_id, '') IN (${SHUT_SPACE_IDS})
+  AND NOT EXISTS (SELECT 1 FROM members sm WHERE sm.conversation_id = c.id AND sm.member_id = ? AND sm.left_at IS NULL)`;
+export function shutSpaceChat(db: Db, chatId: string, agentId: string): boolean {
+  return db.get(`SELECT 1 FROM conversations c WHERE c.id = ? AND ${SHUT_SPACE_CHAT}`, [chatId, agentId, agentId]) !== undefined;
+}
+
 /** The columns of a run (table `runs`) that say whose it is. */
 export interface RunPlace { agent_id: string; conversation_id: string | null; task_id: string | null; split_id: string | null }
 
@@ -142,8 +152,7 @@ export function runReach(db: Db, agentId: string): (run: RunPlace) => string | u
 /** For another agent's turn, check every place it came from. The activity log and saved runs differ on whose turns
  * they offer, not on whether the places are private. Reuse this check for one page or search only. */
 export function openRunPlace(db: Db, agentId: string) {
-  const mySpace = db.get<{ space_id: string | null }>('SELECT space_id FROM agents WHERE id = ?', [agentId])?.space_id;
-  const shut = new Set(db.all<{ id: string }>("SELECT id FROM spaces WHERE kind = 'private'").map((row) => row.id).filter((id) => id !== mySpace));
+  const shut = new Set(db.all<{ id: string }>(SHUT_SPACE_IDS, [agentId]).map((row) => row.id));
   const held = fromMeetings(db); // read once: a search asks about many chats and tasks
   const uninvited = (id: string) => held.has(id) && shutMeeting(db, id, agentId);
   const known = new Map<string, boolean>();

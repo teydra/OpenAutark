@@ -210,3 +210,13 @@ export function writeChat(db: Db, row: State, existed: boolean, put: (chat: Stat
   }
   return Boolean(later);
 }
+
+/** A private space's mark stays: a PC that never made it (an older release, or away through a move) sends the row without.
+ * `space_id` is set when the chat is made, and marked by each PC for itself when its agent moves into a private space
+ * (chat/agent-space.ts) – a mark is no edit and must not outrank a rename or an archive made elsewhere (tables.ts `soft`). */
+export function privateKept(db: Db, chat: Record<string, unknown>): Record<string, unknown> {
+  const isPrivate = "SELECT 1 FROM spaces WHERE kind = 'private' AND id = ?";
+  const here = db.get<{ space: string | null }>('SELECT space_id AS space FROM conversations WHERE id = ?', [String(chat.id)])?.space;
+  if (!here || !db.get(isPrivate, [here]) || (chat.space_id && db.get(isPrivate, [String(chat.space_id)]))) return chat;
+  return { ...chat, space_id: here };
+}

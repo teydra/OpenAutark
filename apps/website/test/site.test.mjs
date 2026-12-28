@@ -28,6 +28,21 @@ test('About keeps historical names without old Meta Jarvis links', async () => {
   assert.equal(maker.umbrellaUrl, undefined);
   assert.equal(maker.telecodingUrl, undefined);
 });
+test('My ID is in the profile menu and the Company ID under Team; the older place stands beside both', async () => {
+  const { faq } = await import('../src/data/faq.mjs');
+  const said = (words) => faq.find(({ q }) => q === words).a;
+  const older = /before version 0\.3\.77[^)]*Settings › Devices/;
+  assert.match(said('Can I use it from my phone?'), /open the profile menu: My ID stands under your name/);
+  assert.match(said('Can I use it from my phone?'), older);
+  assert.match(said('Can colleagues join my company?'), /Company ID on their own device\. You find it in Settings › Team under Add a person/);
+  assert.match(said('Can colleagues join my company?'), older);
+  for (const kind of ['android', 'iphone']) {
+    const text = installSteps[kind]('Download').replace(/<[^>]+>/g, '');
+    assert.match(text, /profile menu/, kind);
+    assert.match(text, /before version 0\.3\.77: Settings [›→] Devices/, kind);
+    assert.match(text, /Back on the (computer|PC), open Settings [›→] Devices, type the full code/, kind);
+  }
+});
 const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 
 test('Search Console: every built page of the site carries the one verification tag in its <head>', () => {

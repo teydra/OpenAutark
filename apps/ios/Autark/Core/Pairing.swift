@@ -201,7 +201,7 @@ public final class Pairing {
 public typealias CodeHandler = (_ code: String?, _ pcName: String, _ joining: String, _ there: Bool) -> Void
 
 public enum PhonePairing {
-    public static let notFound = "No device with this code is online. Open Autark on a device of that company – its Devices page shows the Company ID and My ID."
+    public static let notFound = "No device with this code is online. Open Autark on a device of that company and check the code there."
 
     /// Pairs a new phone key with the company `typed` names (a Company ID or My ID): the code shows through `codes`, then a person types it on a device of the company.
     /// `company`: the company's key, from its link or from this phone itself; without it (`digitsAlone`) the code has eight digits, and with an older device the person types its code here first (Pairing.typed).

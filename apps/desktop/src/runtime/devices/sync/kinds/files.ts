@@ -29,6 +29,7 @@ import { keyedQueue } from '../../../../shared/serial.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { indexedBlobs, NoteIds } from '../../../knowledge/memory-blobs.ts';
 import { securityTopics, topicOfRel } from '../../../security/topics.ts';
+import { entryKey } from '../../../root/layout.ts';
 import { DevicesRepo } from '../../repo.ts';
 import { Guard, MAX_FILES, ROOTS, look, pieceAsk, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Piece, type Seen } from '../../files/index.ts';
 import { allowanceOf } from '../../folders/allowance.ts';
@@ -48,8 +49,9 @@ const FAR_PIECE = 128 * 1024;
 /** A write that waits longer for its path is answered as failed and comes again: the lines behind it in its run go on. */
 const TURN_MS = 5_000;
 
-/** An owner's watcher tap (RootWatcher.tap when it exists): `name` the data folder entry, `parts` below it. */
-export type WatcherTap = (listener: (name: string, parts?: readonly string[]) => void) => () => void;
+/** An owner's watcher tap (RootWatcher.tap when it exists): `name` the data folder entry, `parts` below it.
+ * The live tap says whether it saw a rename. A tap without that detail may still name a moved folder. */
+export type WatcherTap = (listener: (name: string, parts?: readonly string[], renamed?: boolean) => void) => () => void;
 export interface FileOptions {
   tap?: WatcherTap;
   /** The rename that puts a pulled file in place (tests make it refuse; default the writer's). */
@@ -114,16 +116,16 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   // A full scan can reach this path before the watcher's own pass. Keep the time and the
   // clock of the last named notification by path. Moving a whole folder can name
   // just that folder, leaving even the change times of the files inside untouched.
-  type Notice = { rel: string; at: number; changed: Changed };
+  type Stamp = { rel: string; at: number; changed: Changed; renamed?: boolean };
+  type Notice = Stamp & { folder?: Stamp };
   const notices = new Map<string, Notice>();
-  const noticeFor = (rel: string): Notice | undefined => {
+  const noticeFor = (key: string): Stamp | undefined => {
     if (!notices.size) return;
-    for (;;) {
-      const match = notices.get(rel);
-      if (match) return match; // a file's own save before a notice of its folder
-      const end = rel.lastIndexOf('/');
-      if (end < 0) return;
-      rel = rel.slice(0, end);
+    const exact = notices.get(key);
+    if (exact) return exact;
+    for (let end = key.lastIndexOf('/'); end > 0; end = key.lastIndexOf('/', end - 1)) {
+      const folder = notices.get(key.slice(0, end))?.folder;
+      if (folder) return folder;
     }
   };
   type Local = Seen & { heard?: number; moved?: number };
@@ -163,7 +165,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
       if (!folders.has(dir)) {
         const file = path.join(guardOf(dir).root, ...dir.split('/'));
         const info = await lstat(file).catch((e) => (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'gone' as const : undefined);
-        folders.set(dir, info === 'gone' ? info : info?.isDirectory() ? info.ctimeMs : undefined);
+        folders.set(dir, info === 'gone' ? info : info?.isDirectory() && info.ctimeMs > info.mtimeMs ? info.ctimeMs : undefined);
       }
       return folders.get(dir);
     };
@@ -195,22 +197,24 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
    */
   const check = async (rel: string, pass = guards(), changed?: Changed): Promise<boolean> => {
     if (!DATA.carries(rel)) return false;
-    let notice = noticeFor(rel);
+    const key = entryKey(rel);
+    let notice = noticeFor(key);
     const old = kv.get<Seen>(NS, rel);
     const now = await lookAt(rel, old, pass.guardOf(rel));
     if (now === undefined || now === 'skip') return false;
-    if (notice && notices.get(rel) === notice) notices.delete(rel); // not a folder shared by its other files
+    if (notice && notices.get(key) === notice) notices.delete(key); // not a folder shared by its other files
     if (now === 'gone' && !old?.sha) return false;
     if (now !== 'gone' && old?.sha === now.sha && old.size === now.size && old.mtime === now.mtime && old.ctime === now.ctime) return false;
     let moved: number | undefined;
-    if (notice && notice.rel !== rel) {
-      // A sibling can also set off a folder notice. Never date a missing file
-      // by that notice unless the named folder itself has disappeared.
+    if (notice && entryKey(notice.rel) !== key) {
+      // A rename can replace a folder outright. For a tap without the event type
+      // a missing file still needs confirmation that the folder went away.
       if (now !== 'gone') moved = notice.at;
-      else if (await pass.folder(notice.rel) !== 'gone') notice = undefined;
+      else if (!notice.renamed && await pass.folder(notice.rel) !== 'gone') notice = undefined;
     } else if (!notice && now !== 'gone' && old?.sha && old.sha !== now.sha && old.ctime && now.ctime && now.ctime <= old.ctime && rel.includes('/')) {
       // No watcher while closed. Different bytes with no newer change time can
-      // have come in with the folder. Never use a sibling's time for an ordinary edit.
+      // have come in with the folder. Only use a change time later than its last
+      // directory edit: creating a sibling advances the modification time as well.
       const at = await pass.folder(rel.slice(0, rel.lastIndexOf('/')));
       if (typeof at === 'number') moved = at;
     }
@@ -338,12 +342,19 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
       let queued = new Map<string, Notice | undefined>();
       let timer: ReturnType<typeof setTimeout> | undefined;
       let batch: Changed | undefined;
-      const soon = (rel: string, named = false) => {
+      const soon = (rel: string, named = false, renamed?: boolean) => {
         if (!DATA.above(rel)) return;
         // The debounce and the queue behind a full scan can both outlive the scan's clock.
         const heard = batch ??= atEvent?.() ?? changed;
-        if (named) notices.set(rel, { rel, at: s.clock.now(), changed: heard });
-        queued.set(rel, notices.get(rel));
+        const key = entryKey(rel);
+        if (named) {
+          const stamp = { rel, at: s.clock.now(), changed: heard, renamed };
+          // An edit of a sibling reports a change of its folder too. It must
+          // neither date other files nor move an earlier rename forward in time.
+          const folder = renamed === false ? notices.get(key)?.folder : stamp;
+          notices.set(key, { ...stamp, folder });
+        }
+        queued.set(rel, notices.get(key));
         if (timer) return;
         timer = setTimeout(() => {
           const pass = queued;
@@ -352,7 +363,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
           batch = undefined;
           const clear = () => {
             // Folders and paths without an entry need not have reached check().
-            for (const [rel, notice] of pass) if (notice && notices.get(rel) === notice) notices.delete(rel);
+            for (const [rel, notice] of pass) if (notice && notices.get(entryKey(rel)) === notice) notices.delete(entryKey(rel));
           };
           void scanRoots([...pass.keys()], heard).then(clear, clear);
         }, 1000);
@@ -366,7 +377,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         bus.on('skills.changed', () => soon('skills')),
         bus.on('agent.upserted', (agent) => soon(`agents/${agent.id}`)),
       ];
-      if (options.tap) offs.push(options.tap((name, parts) => soon([name, ...(parts ?? [])].join('/'), parts !== undefined)));
+      if (options.tap) offs.push(options.tap((name, parts, renamed) => soon([name, ...(parts ?? [])].join('/'), parts !== undefined, renamed)));
       return () => { ended = true; notices.clear(); for (const off of offs) off(); if (timer) clearTimeout(timer); };
     },
   };

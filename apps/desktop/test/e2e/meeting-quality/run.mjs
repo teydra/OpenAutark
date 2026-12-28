@@ -90,7 +90,7 @@ async function autark(folder) {
     await host.locator('.app-frame').waitFor();
     await host.waitForFunction(() => !location.hash.includes('token=')); // else the next line can take the token away before the page read it
     await host.evaluate(() => { location.hash = '#/calls'; });
-    await host.locator('.meeting-invite').first().click();
+    await host.getByRole('button', { name: 'Invite guests to Company room', exact: true }).click();
     const field = host.getByLabel('Guest link', { exact: true });
     const link = await until('the link', () => field.inputValue(), (value) => value.startsWith('https://'));
     await host.getByRole('button', { name: 'Close', exact: true }).first().click();

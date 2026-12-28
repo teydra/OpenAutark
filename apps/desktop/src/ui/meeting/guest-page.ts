@@ -7,7 +7,7 @@
 import { h, render, type ComponentChild } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { loaderMarkup } from '../../shared/brand/loader.ts';
-import { AI_VOICE_NOTICE, recordingNotice, seenNotice } from '../../shared/model/call.ts';
+import { AI_VOICE_NOTICE, recordingNotice } from '../../shared/model/call.ts';
 import { avatarInitials, avatarPaletteIndex } from '../../shared/text/avatar-looks.ts';
 import { guestInvitation, MAX_GUEST_TEXT, type GuestGone } from './guest-link.ts';
 import { browserMedia, GuestRoom } from './guest-room.ts';
@@ -64,8 +64,8 @@ function Volume({ room }: { room: GuestRoom }): ComponentChild {
 /** Microphone, speaker and camera, on the join page and in the meeting alike. */
 function Switches(props: { room: GuestRoom }): ComponentChild {
   const { room } = props;
-  const { muted, picture, volume } = room.state;
-  const camera = picture?.kind === 'camera';
+  const { muted, volume } = room.state;
+  const camera = !!room.state.camera;
   return [
     h(RoundButton<Icon>, { key: 'mic', look, icon: muted ? 'microphone-slash' : 'microphone', label: muted ? 'Unmute' : 'Mute', on: muted, tone: muted ? 'off' : undefined, onClick: () => void room.toggleMute() }),
     h(RoundButton<Icon>, {
@@ -79,7 +79,7 @@ function Switches(props: { room: GuestRoom }): ComponentChild {
 /** Before the meeting: the name and how one comes in; while the host is asked, the same picture with one calm line. */
 function Entry(props: { room: GuestRoom; name: string; setName(name: string): void; join(): void }): ComponentChild {
   const { room, name } = props;
-  const { phase, picture, problem, asksMic } = room.state;
+  const { phase, camera, problem, asksMic } = room.state;
   const mic = phase === 'joining' && asksMic;
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!matchMedia(PHONE).matches) field.current?.focus(); }, []);
@@ -88,7 +88,7 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
   return h('div', { class: 'guest-entry' },
     h('div', { class: 'guest-preview' },
       h('div', { class: 'meeting-tile' },
-        picture ? h(Video, { stream: picture.stream, mirrored: picture.kind === 'camera' }) : h('span', { class: 'meeting-face' }, face(name.trim() || 'You', 'human', 96))),
+        camera ? h(Video, { stream: camera, mirrored: true }) : h('span', { class: 'meeting-face' }, face(name.trim() || 'You', 'human', 96))),
       h(Volume, { room }),
       h('div', { class: 'meeting-controls' }, h(Switches, { room }))),
     asking
@@ -111,12 +111,12 @@ function OwnScreen(props: { tile: StageTile }): ComponentChild {
 
 function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
   const { room, phone } = props;
-  const { lines, legacy, people, picture, problem, recording } = room.state;
+  const { lines, legacy, people, screen, problem, recording } = room.state;
   const [chat, setChat] = useState(legacy);
   const [seen, setSeen] = useState(0);
   useEffect(() => { if (chat) setSeen(lines.length ? Number(lines[lines.length - 1].key) : 0); }, [chat, lines]);
   const scene = room.scene();
-  const sharing = picture?.kind === 'screen';
+  const sharing = !!screen;
   const seenBy = room.seenBy();
   const unread = !chat && lines.some((line) => Number(line.key) > seen && !line.own);
   const notice = problem ?? (legacy ? OLD_HOST : people.some((person) => person.agent) ? AI_VOICE_NOTICE : '');
@@ -124,7 +124,10 @@ function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
     h('section', { class: 'meeting-stage', 'aria-label': 'Meeting' },
       h('div', { class: 'meeting-top' }, h('p', { class: 'meeting-notice', role: 'status' }, notice), h(About, null)),
       recording && h('p', { class: 'meeting-notice recording', role: 'status' }, recordingNotice(recording)),
-      picture && seenBy.length > 0 && h('p', { class: 'meeting-notice', role: 'status' }, seenNotice(seenBy, picture.kind)),
+      // A member reports the names, not which source each agent sees.
+      seenBy.length > 0 && h('p', {
+        class: 'meeting-notice watching', role: 'status',
+      }, `Your video is visible to ${seenBy.join(' and ')}`),
       scene.stage
         ? h(SharedStage<Icon>, { look, tiles: scene.tiles, screen: scene.stage.self ? h(OwnScreen, { tile: scene.stage }) : h(BigScreen, { tile: scene.stage }) })
         : h(TileGrid<Icon>, { look, phone, tiles: scene.tiles }),

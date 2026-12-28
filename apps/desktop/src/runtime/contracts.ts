@@ -80,7 +80,8 @@ export interface SettingsService {
 }
 
 export interface OrgService {
-  spaces(): Space[];
+  /** includeArchived: archived spaces too – their agents and person scopes keep the id. */
+  spaces(includeArchived?: boolean): Space[];
   saveSpace(input: Partial<Space> & { name: string }): Space;
   /** includeArchived: with the archived agents that left a trace; untouched (06.12.2026) also those that left none. */
   list(options?: { includeArchived?: boolean; untouched?: boolean }): Agent[];
@@ -325,7 +326,7 @@ export interface ContextService {
   /** Addition (R3-C): extracts text of unseen text/PDF attachments so the next delta() can
    * include it (delta() is synchronous; a PDF never extracted before is otherwise only named). `model`: the turn's model –
    * one that cannot hear audio waits for a recording's tagged hearing-again (voice/retake.ts file()); absent: no wait. */
-  prepare?(input: { agentId: string; conversationId: string; sinceSeq: number; until?: number; model?: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'> }): Promise<void>;
+  prepare?(input: { agentId: string; conversationId: string; sinceSeq: number; until?: number; came?: readonly string[]; model?: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'> }): Promise<void>;
 }
 
 /** Everything a tool or module may reach. Filled by the composition root. */

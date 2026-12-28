@@ -1,5 +1,6 @@
 // A meeting on another person's PC has no local calls.state. Its row in calls.live is visible even before joining.
-// Only a fresh calls.peers reply with another member proves this window has its own live leg (call-peer.ts).
+// A fresh calls.peers reply proves this window has its own live leg (call-peer.ts): its audio is live, or another member
+// is listed. Alone with the agents it keeps its seat, so they still can look (runtime/calls/linked-look.ts).
 // Owns: that proof through refreshes of one seat. Never: grants an agent a look or opens a device.
 
 import { signal } from '@preact/signals';
@@ -26,8 +27,8 @@ export function leaveSeat(callId: string): void {
 /** Capture the link and chat before asking. Only the newest request of a still active watcher may answer. */
 export function checkingSeat(conversationId: string, callId: string) {
   const link = sessionConnection(), author = recordKey(conversationId), scope = pickedScope();
-  return (me: string, peers: readonly CallPeer[]) => {
-    if (!me || !author || !scope || !peers.some((peer) => !peer.agent && peer.id && peer.id !== me)
+  return (me: string, peers: readonly CallPeer[], audio?: boolean) => {
+    if (!me || !author || !scope || !(audio || peers.some((peer) => !peer.agent && peer.id && peer.id !== me))
       || link !== sessionConnection() || author !== recordKey(conversationId) || scope !== pickedScope()) {
       leaveSeat(callId);
       return;
@@ -37,6 +38,9 @@ export function checkingSeat(conversationId: string, callId: string) {
     seats.value = new Map(seats.peek()).set(callId, { conversationId, callId, link, author, scope, me });
   };
 }
+
+/** The seat this window holds in the call, whatever chat is open: only its window can show something there. */
+export const seatOf = (callId: string): Seat | undefined => seats.peek().get(callId);
 
 /** Object identity matters: leaving and rejoining the very same call cannot revive a permission prompt. */
 export function memberSeat(conversationId: string, callId: string): Seat | undefined {

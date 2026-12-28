@@ -16,5 +16,5 @@
 .settings-body > .settings-content { flex: none; min-height: auto; max-width: 680px; padding: 0; overflow: visible; }
 
 @media (max-width: 719px) {
-  .settings-body { padding: 20px 16px max(32px, env(safe-area-inset-bottom)); }
+  .settings-body { --settings-top: 20px; padding: var(--settings-top) 16px max(32px, env(safe-area-inset-bottom)); }
 }

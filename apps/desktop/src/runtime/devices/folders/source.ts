@@ -85,6 +85,8 @@ export interface Source {
   copy(rel: string, sha: string): Promise<boolean>;
   /** Throws away arrived contents nobody waits for and the oldest trash. */
   tidy(wanted: ReadonlySet<string>): Promise<void>;
+  /** Whether the local watch is dependable enough to space out two costly whole looks. */
+  canPace?(): boolean;
   /** Tells of changes as they happen, where it can; the returned function ends it. */
   watch(changed: (rel?: string, named?: boolean) => void): () => void;
 }

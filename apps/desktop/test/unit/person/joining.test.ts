@@ -27,6 +27,21 @@ test('the number typed on the phone, two digits typed on the PC: it is in, and b
   assert.equal((await office.get()).asking, undefined);
 });
 
+test('an existing My ID still works when another profile cannot be checked, but this one must be clear', async (t) => {
+  const server = await meetingServer(t, { limits: LIMITS });
+  const office = await firstHome(t, 'Office', server);
+  let incomplete: 'current' | 'other' = 'current';
+  const laptop = await newcomer(t, 'Laptop', server, { profiles: () => ({ incomplete }) });
+  const number = await numberOf(office);
+  await assert.rejects(laptop.service.join({ number }, {}, press()), { code: 'unavailable' });
+  assert.equal(laptop.pc.is, 'none');
+  incomplete = 'other';
+  await typed(laptop, office);
+  await online(laptop, 'Office');
+  assert.equal(await numberOf(laptop), number);
+  assert.equal(server.records.size, 1);
+});
+
 test('neither number, digits nor the value of a code stand in any log, on no device and not at the server', async (t) => {
   const server = await meetingServer(t, { limits: LIMITS });
   const office = await firstHome(t, 'Office', server);
