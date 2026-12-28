@@ -3,8 +3,9 @@
 // settings in the place of everything below (AccountView.tsx) – no pop-up. The line under the bar dips around a small
 // plus: another company. Then the companies and under them, as tiles, those that lie only on my other devices
 // (CompanyTiles.tsx), and on the PC Settings (the phone has its plans and its gear in the top row, MobileShell.tsx).
-// Stanislaus 23.12.2026, once My ID is on (shared/model/my-id.ts): its number stands under the name, its QR code before the
-// gear, and its views take the place of the rows as the account view does (my-id/menu.tsx).
+// 26.12.2026: under the name stands My ID, a small QR code with the number under it; a press shows both large in
+// the place of the rows, as the account view does (my-id/menu.tsx). Today it is the open company's code for this person; once
+// My ID is on (shared/model/my-id.ts), the one number of the person.
 // Only where the companies come from differs. PC window: the ones on this PC (B-072; one picked opens its window beside this
 // one – 07.12.2026: side by side – and every company's agents keep working); the plus offers a new company, the place to enter
 // another company's code, or an import (B-078). Inside the Android app or the native iPhone app (B-084, 02.12.2026): the ones
@@ -231,14 +232,16 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const [joining, setJoining] = useState(false); // this company goes to another profile of the person
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
+  const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
+  const current = phoneCompanies.value.find((company) => company.current);
+  const entry = platform === 'desktop' ? companies.value.find((company) => company.current) : undefined;
   const my = useMyIdMenu({ // the account view and My ID's, in the place of the companies
-    open, gear, show: () => { loadCompanies(); setOpen(true); }, close: () => close(), settings: () => go.settings(), openCompany: (id) => openCompany({ id }),
+    open, gear, show: () => { loadCompanies(); setOpen(true); }, close: () => close(), settings: () => go.settings(), devices: () => go.settings('devices'), openCompany: (id) => openCompany({ id }),
+    company: phone ? current && companyMenuName(current.name) : entry && companyMenuName(entry.label, entry.folder),
     nameOf: (id) => { const company = companies.value.find((entry) => entry.id === id); return company && companyMenuName(company.label, company.folder); },
   });
   const account = my.top === 'account';
   if (phoneActing || account) usePhonePc(); // the app answers before Delete… or Remove asks
-  const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
-  const current = phoneCompanies.value.find((company) => company.current);
   // Stanislaus 21.12.2026: in the app the picture the phone keeps of this company's person is there at once, also right
   // after a switch – no stand-in while this page loads the picture itself.
   const face = (size: number) => phone && current?.avatar ? <Badge name={current.person || name} photo={current.avatar} size={size} /> : <OwnFace size={size} />;
@@ -278,6 +281,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         label={my.label ?? 'Profile'}
         header={<>
           <UserBar face={face(40)} name={name} account={account} gear={gear} onProfile={() => { close(); go.person(HUMAN_ID); }} onGear={() => my.toggle('account')} title={my.title} line={my.line} qr={my.qr} />
+          {my.small}
           {my.notice}
           <BarLine onAdd={my.top ? undefined : add} />
         </>}

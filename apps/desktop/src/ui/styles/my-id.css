@@ -1,4 +1,4 @@
-/* My ID in the profile menu (shell/my-id): the QR code in the bar, and the views in the place of the menu's rows.
+/* My ID in the profile menu (shell/my-id): the QR code in the bar or under it, and the views in the place of the menu's rows.
    Owns: what is only there. Never: the menu, its bar and its rows (shell.css), a device's row (shell.css .own-device). */
 
 /* ---- the bar ---- */
@@ -6,6 +6,14 @@
 .my-id-qr:hover, .my-id-qr:focus-visible { background: var(--hover); }
 .my-id-qr[aria-expanded=true] { background: var(--selected); }
 .my-id-qr > img { display: block; border-radius: 3px; }
+/* Under the bar: the small code and the number below it, one button. */
+.my-id-show { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 44px; margin-bottom: 6px; padding: 6px 14px 6px 60px; border-radius: var(--r-md); text-align: start; }
+.my-id-show:hover, .my-id-show:focus-visible { background: var(--hover); }
+.my-id-show.coded { flex-direction: column; justify-content: center; padding: 8px 10px 10px; }
+.my-id-small-code { box-sizing: border-box; flex: none; width: 88px; height: 88px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--qr-bg); }
+.my-id-small-code > img { display: block; width: 100%; height: 100%; }
+.my-id-line-number { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
+.my-id-show.coded > .my-id-line-number { justify-content: center; }
 .profile-company.my-id-under { white-space: normal; } /* beside a long name the number goes below "My ID", never shortened */
 .my-id-title { white-space: normal; overflow-wrap: anywhere; font-size: calc(15px * var(--ui-text, 1)); line-height: 1.3; }
 
@@ -37,7 +45,11 @@
 .my-id-code > p:empty { display: none; }
 .my-id-code:has(> p:not(:empty)) { background: none; } /* a sentence, no code: the white is only for the code */
 .my-id-copy { display: flex; flex-wrap: wrap; align-items: center; align-self: stretch; gap: 4px 8px; min-height: 44px; padding: 0 6px 0 12px; border-radius: var(--r-md); background: var(--hover); color: var(--secondary); }
-.my-id-number { margin-inline-start: auto; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.my-id-copy > .my-id-number { margin-inline-start: auto; }
+.my-id-large { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; margin-inline: -8px; padding: 8px 0; border-radius: var(--r-md); background: var(--hover); color: var(--secondary); }
+.my-id-large > span:first-child { flex: 1 0 100%; text-align: center; }
+.my-id-number { color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.my-id-large > .my-id-number { font-size: calc(24px * var(--ui-text, 1)); line-height: 1.3; }
 
 /* The two digits: one real field lies invisible over the two boxes, so that typing, pasting and a screen reader have one. */
 .my-id-digits { position: relative; display: flex; align-self: center; justify-content: center; gap: 12px; padding: 2px 0; }
