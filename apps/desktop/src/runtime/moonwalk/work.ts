@@ -16,6 +16,7 @@ import { moonwalk } from './job.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonResult } from './job-result.ts';
 import type { MoonJob } from './job-state.ts';
+import { stepTimes } from './job-times.ts';
 import type { MoonPage } from './types.ts';
 
 export interface MoonWork {
@@ -92,7 +93,7 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     moonActive(signal);
     work.opened?.();
     const result = await moonwalk({
-      job, url, page, signal,
+      job, url, page, signal, log: stepTimes(services.log, page),
       ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(listen ? { listen, parts } : {}),
       ...(onAsk ? { onAsk: (text: string | null) => onAsk(text === null ? null : moonSafe(services, text)) } : {}),
       ...(onStep ? { onStep: (step: string) => onStep(moonSafe(services, step)) } : {}),

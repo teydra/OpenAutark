@@ -44,6 +44,8 @@ const SCENERY = new Set(['textinputhost', 'shellexperiencehost', 'startmenuexper
 
 const STEP_MS = 120;
 const STILL_MS = 2500;
+/** So long after a step showed what it did and then stood still, that reading is the screen: the next look takes it as it is. */
+const FRESH_MS = 300;
 /** A program that starts shows its window late, and its content later still. */
 const OPEN_MS = 12_000;
 /** The person's hand on the mouse mostly rests again soon; a job waits so long before it says so. */
@@ -95,6 +97,8 @@ export class MoonPcSide implements MoonPhoneSide {
   private wanted: number | undefined;
   /** The windows that stood there before the job or that it has seen: a new one in front belongs to what it just did. */
   private known: Set<number> | undefined;
+  /** When the newest reading was seen to stand still. */
+  private calm = -Infinity;
 
   constructor(deps: PcSideDeps) { this.deps = deps; this.wanted = deps.window; }
 
@@ -118,9 +122,12 @@ export class MoonPcSide implements MoonPhoneSide {
   async step(step: MoonPhoneStep): Promise<Answer> {
     this.deps.signal.throwIfAborted();
     if (!step.act) {
-      const { reading, changed } = await this.settle(this.readings.get(this.count), step.still ? STILL_MS : 0);
+      const last = this.readings.get(this.count);
+      if (last && this.time() - this.calm <= FRESH_MS) return { done: true, changed: false, screen: last.screen };
+      const { reading, changed } = await this.settle(last, step.still ? STILL_MS : 0);
       return { done: true, changed, screen: reading.screen };
     }
+    this.calm = -Infinity;
     if (step.act === 'open') return this.open(step.app ?? '');
     const before = this.readings.get(step.seen ?? -1);
     if (!before) return { done: false, why: 'changed', screen: null };
@@ -134,6 +141,7 @@ export class MoonPcSide implements MoonPhoneSide {
       if (why !== 'late') return { done: false, why, ...(why === 'over' ? { over: 'another window' } : {}), screen: null };
     }
     const { reading, changed } = await this.settle(before, STILL_MS);
+    if (!changed) this.calm = -Infinity; // what it did may still be on its way, a dialog above all
     return { done: true, changed, screen: reading.screen };
   }
 
@@ -161,6 +169,7 @@ export class MoonPcSide implements MoonPhoneSide {
     this.wanted = found.hwnd;
     this.window = undefined;
     const { reading } = await this.settle(undefined, STILL_MS);
+    this.calm = -Infinity; // a program fills its window late
     return { done: true, changed: true, screen: reading.screen };
   }
 
@@ -214,13 +223,16 @@ export class MoonPcSide implements MoonPhoneSide {
   private async settle(before: PcReading | undefined, max: number): Promise<{ reading: PcReading; changed: boolean }> {
     const until = this.time() + max;
     if (max) await this.pause(STEP_MS / 2);
+    let from = this.time();
     let reading = await this.read();
     for (let mark = pcMark(reading); this.time() < until;) {
-      await this.pause(STEP_MS);
+      // From look to look: a window that takes long to read needs no pause on top.
+      await this.pause(Math.max(0, STEP_MS - (this.time() - from)));
+      from = this.time();
       const next = await this.read();
       const now = pcMark(next);
       reading = next;
-      if (now === mark && next.screen.nodes.length) break;
+      if (now === mark && next.screen.nodes.length) { this.calm = this.time(); break; }
       mark = now;
     }
     return { reading, changed: !before || pcMark(before) !== pcMark(reading) };
