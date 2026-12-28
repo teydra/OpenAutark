@@ -305,7 +305,7 @@ export const MOON_EYES = String.raw`(() => {
     else { const was = el.value; el.value = text; if (text && !el.value) { el.value = was; return { wrong: { date: '2026-12-31', time: '18:30', 'datetime-local': '2026-12-31T18:30', month: '2026-12', week: '2026-W52', color: '#ff8800' }[el.type] ?? 'something else' }; } }
     el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return { had: 1 };
   }
-  const kind = (i) => { const el = items[i]?.el; return !el?.isConnected ? { gone: true } : other(items[i]) ? { changed: true } : { tag: el.tagName, type: el.type ?? '' }; };
+  const kind = (i) => { const el = i === null ? lookedAt : items[i]?.el; return !el?.isConnected ? { gone: true } : i !== null && other(items[i]) ? { changed: true } : { tag: el.tagName, type: el.type ?? '' }; };
   /** Scrolls thing i, or the page, by most of its height; a list that loads more on the way does so. */
   function scroll(i, dir) { let el = i === null ? null : items[i]?.el; while (el && !(el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement; const t = el ?? document.scrollingElement; const was = t.scrollTop; t.scrollBy({ top: dir * t.clientHeight * 0.85, behavior: 'instant' }); return { moved: t.scrollTop !== was }; }
   /** Shows the line with these words and gives its place. */
