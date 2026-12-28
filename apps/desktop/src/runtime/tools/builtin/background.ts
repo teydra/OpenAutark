@@ -86,7 +86,7 @@ function stopRuns(which: (run: Pick<Running, 'agentId' | 'taskId' | 'drop' | 'db
 }
 
 /** What a part does while something it started still runs: a command here, a cloud job (cloud/tools.ts). */
-export const PART_WAITS = 'If nothing else is left to do, I end my turn: I wait for it then and go on with it, also after "Not finished yet". Only last words that open with "Finished", or agents.split_tell with end, end me at once; it runs on and my origin reads how it ended.';
+export const PART_WAITS = 'If it still runs and I have nothing else to do, I end this turn with the plain text "Not finished yet: waiting for the result." That frees my place until news brings me back. To end my part and leave the result to my origin, I start with "Finished" or use agents.split_tell with end.';
 
 const WAIT_SECONDS = 120;
 /** It waits for memory and has not started (agents/heavy-queue.ts). */
@@ -297,7 +297,7 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   }
   void done.then((out) => ended(out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')));
   const then = run.part
-    ? `When it ends I read its exit code and last lines at my next step – no need to check on it. ${PART_WAITS}`
+    ? `When it ends I read its exit code and last lines at my next step. A long shell.exec with wait would keep my turn open. ${PART_WAITS}`
     : `When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it.`;
   return { content: [{ type: 'text', text: `${queued(run) ? `Not started yet: this PC is short of memory, and heavy commands run one after another until it is back.${aheadText(run.ahead)} It starts by itself in the background as ${id}` : `${how} in the background as ${id}`}; its output goes to ${file} (files.read follows it). ${unread}${then} shell.exec with stop: "${id}" ends it.` }] };
 }
