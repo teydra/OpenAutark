@@ -18,7 +18,10 @@ export interface MoonPermit {
 export const MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 /** The keys a button names behind its own name: "Send (Ctrl+Enter)". */
 export const KEYS = /[\s(]+(?:(?:ctrl|strg|cmd|command|alt|shift|umschalt|enter|eingabe|return|[⌘⌥⇧⌃↵⏎])[\s+-]*)+\)?$/i;
-export const SENDS = /^(?:send(?: (?:it|now|message|e-?mail|mail|reply|text|sms|request|inquiry|enquiry|feedback|form))?|submit(?: (?:form|message|request|feedback))?|(?:(?:nachricht|e-?mail|mail|antwort|anfrage|feedback|formular|sms|jetzt) )?(?:ab)?(?:senden|schicken))$/i;
+/** "Submit" is none of them: it closes an order or an account as well as a letter, and its name does not say which. */
+export const SENDS = /^(?:send(?: (?:it|now|message|e-?mail|mail|reply|text|sms|request|inquiry|enquiry|feedback|form))?|(?:(?:nachricht|e-?mail|mail|antwort|anfrage|feedback|formular|sms|jetzt) )?(?:ab)?(?:senden|schicken))$/i;
+/** Words for something else than a message. Where a form says one of them, its "Send" stays with the agent. */
+export const OTHER = /(?<![a-zäöüß])(?:delet(?:e|ion)|eras(?:e|ure)|remov(?:e|al)|cancel(?:lation)?|unsubscribe|terminat(?:e|ion)|(?:close|deactivate) (?:my |your |the )?account|publish|post publicly|public (?:reviews?|comments?|posts?)|pay|payments?|buy|purchase|checkout|(?:place|confirm) (?:my |your |the |an )?order|order now|transfer|donat(?:e|ion)|withdraw|(?:log|sign)[ _-]?(?:out|off)|(?:konto |account )?löschen|löschung|loeschen|entfernen|kündigen|kündigung|kuendigen|kuendigung|storn(?:o|ieren|ierung)|widerruf(?:en)?|abbestellen|veröffentlichen|veroeffentlichen|(?:be)?zahlen|zahlung|(?:zahlungs|kosten)pflichtig|(?:ein)?kaufen|kauf|kasse|bestellen|überweisen|überweisung|ueberweisen|ueberweisung|spenden?|abmelden|ausloggen)(?![a-zäöüß])/i;
 
 export const bareName = (name: string) => name.replace(MARKS, '').replace(/\s+/g, ' ').trim();
 /** Does a button with this name do nothing but send? "Send money", "Send to all" and "Delete" are none. */

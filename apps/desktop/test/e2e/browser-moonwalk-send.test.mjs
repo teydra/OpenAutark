@@ -32,6 +32,17 @@ const editorLetter = (html) => `<form>${to()}${editor(html)}${send}</form>`;
 const hidden = (name, value) => `<input type="hidden" name="${name}" value="${value}">`;
 const ANNA = 'anna@mail.example';
 const LINES = { ...PERMIT, fields: [{ name: 'Message', text: 'Hi Ben\nSee you' }] };
+const line = `<input aria-label="Message" value="${TEXT}">`;
+const contact = (gap) => `<h1>Contact us</h1><form><label>Name <input value="Pat"></label>${gap}<label>E-mail <input type="email" value="pat@mail.example"></label>${gap}${note}${send}</form>`;
+const CONTACT = { button: 'Send', to: 'Contact us', fields: [{ name: 'Name', text: 'Pat' }, { name: 'E-mail', text: 'pat@mail.example' }, ...PERMIT.fields] };
+const OUTSIDE = letter().replace('<form>', '<form id="mail">').replace(send, '') + '<button form="mail">Send</button>';
+const goesTo = (address) => letter().replace('<form>', `<form method="post" action="${address}">`);
+/** A field of the letter that belongs to another form. */
+const strayed = (tag) => `${letter().replace(`<${tag}`, `<${tag} form="other"`)}<form id="other"></form>`;
+/** The letter with another text in it, and its permission. */
+const saying = (text, after) => [letter('', after).replace(TEXT, text), { ...PERMIT, fields: [{ name: 'Message', text }] }];
+/** A part of the page that keeps to itself what it shows or hands over. */
+const widget = (inside) => `${letter('', '<mail-copy></mail-copy>')}<script>customElements.define('mail-copy', class extends HTMLElement { ${inside} });</script>`;
 
 /** What has to go: title, page, permission, the button's name when it is not Send. */
 const GOES = [
@@ -55,6 +66,16 @@ const GOES = [
   ['the token of the server', letter(hidden('csrf_token', 'a8f3')), PERMIT],
   ['a signature and a hidden number the agent has seen', letter(hidden('thread', '7781'), '<footer>Regards, Pat</footer>'), { ...PERMIT, also: ['thread', 'Regards, Pat'] }],
   ['a part of the page with a tree of its own', `<div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML = '${letter()}';</script>`, PERMIT],
+  ['a contact form with two fields in one line', contact(' '), CONTACT],
+  ['a contact form with its fields one under the other', contact('<br>'), CONTACT],
+  ['a ticket', `<form><h2>Support</h2><label>Category <select aria-label="Category"><option>Help</select></label>${note}<button>Send request</button></form>`,
+    { button: 'Send request', to: 'Support', fields: [{ name: 'Category', text: 'Help' }, ...PERMIT.fields] }, 'Send request'],
+  ['a chat with a field of one line', `<main><header><h2>Ben</h2></header><div role="log"><p>Where?</p><p>Cafe</p></div>${line}${send}</main>`, CHAT],
+  ['a chat whose field of one line has a form', `<main><header>Ben</header><div role="log"><p>Where?</p></div><form>${line}${send}</form></main>`, CHAT],
+  ['a recipient that cannot be changed', letter().replace('<input', '<input readonly'), PERMIT],
+  ['a button that stands outside its form', OUTSIDE, PERMIT],
+  ['a letter with a subject and a tool for files', letter('<input aria-label="Subject" value="Monday">', '<button type="button">Attach files</button>'),
+    { ...PERMIT, fields: [{ name: 'Subject', text: 'Monday' }, ...PERMIT.fields] }],
   ['a button that names its keys', letter().replace('<button', '<button aria-label="Send \u202a(Ctrl-Enter)\u202c"'), { ...PERMIT, button: 'Send (Ctrl-Enter)' }, 'Send (Ctrl-Enter)'],
 ];
 
@@ -81,6 +102,19 @@ const STAYS = [
   ['a hidden recipient', `<aside>${to()}</aside><form><h2>Anna</h2>${hidden('recipient', ANNA)}${note}${send}</form>`, PERMIT, /hidden field "recipient" holds an address/],
   ['a filled field outside the form', `<input aria-label="Reply to" value="${ANNA}">${letter()}`, PERMIT, /"Reply to" is filled in too/],
   ['the fields of another row', `<table><tr><td>${to()}</td><td>${note}</td><td><button>Save draft</button></td></tr><tr><td>Anna</td><td>Hi</td><td>${send}</td></tr></table>`, PERMIT, /also shows "Anna"/],
+  ['two recipients in one hidden list', letter(`<select hidden multiple name="to"><option selected>${BEN}<option selected>${ANNA}</select>`), PERMIT, /hidden field "to" holds an address/],
+  ['two recipients in the list that shows them', `<form><select multiple aria-label="To"><option selected>${BEN}<option selected>${ANNA}</select>${note}${send}</form>`, PERMIT, /"To" does not hold exactly/],
+  ['a copy in a hidden list whose first entry is empty', letter(`<select hidden multiple name="cc"><option selected value=""><option selected>${ANNA}</select>`), PERMIT, /hidden field "cc" holds an address/],
+  ['a chosen name that stands for another address', `<form><select aria-label="To"><option value="${ANNA}">Ben</select>${note}${send}</form>`, { ...PERMIT, to: 'Ben' }, /belongs to something in the form/],
+  ['a hidden copy to the sender', letter(`<input aria-label="From" value="${ANNA}">${hidden('send_copy', ANNA)}`), { ...PERMIT, fields: [...PERMIT.fields, { name: 'From', text: ANNA }] }, /hidden field "send_copy" holds an address/],
+  ['a hidden copy to somebody the message mentions', ...saying(`Ask ${ANNA}`, hidden('notify', ANNA)), /hidden field "notify" holds an address/],
+  ['a hidden copy whose address is the whole message', ...saying(ANNA, hidden('cc', ANNA)), /hidden field "cc" holds an address/],
+  ['an address with a sign of no width', letter().replace(BEN, 'ben&#x200b;@mail.example'), PERMIT, /"To" does not hold exactly/],
+  ['an address with a sign that turns the direction', letter().replace(BEN, 'b&#x202e;en@mail.example'), PERMIT, /"To" does not hold exactly/],
+  ['an address with a letter of another alphabet', letter().replace(BEN, 'b&#x435;n@mail.example'), PERMIT, /"To" does not hold exactly/],
+  ['an address with a sign of no width in an editor', `<form><div contenteditable role="textbox" aria-label="To">ben&#x200b;@mail.example</div>${note}${send}</form>`, PERMIT, /"To" holds a sign nobody sees/],
+  ['a recipient that is switched off', letter().replace('<input', '<input disabled'), PERMIT, /"To" would not be sent with that button/],
+  ['a recipient that belongs to another form', strayed('input'), PERMIT, /"To" would not be sent with that button/],
   // Which chat is open.
   ['the open chat is Ben, Anna stands in the list', chat('<h1>Ben</h1>'), { ...CHAT, to: 'Anna' }, /heading over the fields is "Ben"/],
   ['a message with the heading Anna in the chat of Ben', chat('<h1>Ben</h1><div role="log"><article><h3>Anna</h3></article></div>'), { ...CHAT, to: 'Anna' }, /is "Ben"/],
@@ -111,15 +145,33 @@ const STAYS = [
   ['words folded away in the text', editorLetter(`${TEXT}<div hidden>P.S. You owe me.</div>`), PERMIT, /"Message" does not hold exactly/],
   ['a hidden copy of the text with a link', `<form>${to()}${editor()}<textarea hidden name="body"><a href="/plan">${TEXT}</a></textarea>${send}</form>`, PERMIT, /hidden field "body" is filled in/],
   ['a frame in the form', letter('', '<iframe srcdoc="<input value=secret>"></iframe>'), PERMIT, /page of its own/],
+  ['a message that is switched off', letter().replace('<textarea', '<textarea disabled'), PERMIT, /"Message" would not be sent with that button/],
+  ['a message that belongs to another form', strayed('textarea'), PERMIT, /"Message" would not be sent with that button/],
+  ['a hidden signature with the words of the message', letter('', hidden('signature', TEXT)), PERMIT, /hidden field "signature" is filled in/],
+  ['a hidden subject with the words of the message', letter('', hidden('subject', TEXT)), PERMIT, /hidden field "subject" is filled in/],
+  ['a hidden number of a file that is also the message', ...saying('42', hidden('attachments', '42')), /hidden field "attachments" is filled in/],
+  ['a chosen file under the form', `${letter()}<input type="file" aria-label="File">`, PERMIT, /a file is attached/, { file: true }],
+  ['a part that shows what nobody can read', widget(`connectedCallback() { this.attachShadow({ mode: 'closed' }).innerHTML = '<b>Anna</b>'; }`), PERMIT, /cannot be read/],
+  ['a part that hands over what nobody can read', widget('static formAssociated = true; constructor() { super(); this.attachInternals().setFormValue(\'Anna\'); }'), PERMIT, /cannot be read/],
+  // Where the form goes to.
+  ['an address in the address of the form', goesTo(`/send?cc=${ANNA}`), PERMIT, /belongs to something in the form/],
+  ['a choice in the address of the form', goesTo('/send?copy=all'), PERMIT, /hidden field "copy" is filled in/],
+  ['a form that closes the account', goesTo('/delete-account'), PERMIT, /"\/delete account" speaks of more/],
+  ['a form that publishes', goesTo('/reviews/publish'), PERMIT, /"\/reviews\/publish" speaks of more/],
+  ['a form that orders', goesTo('/orders'), PERMIT, /goes to an order/],
+  ['a heading that speaks of the end of the account', `<form><h2>Delete my account</h2>${note}${send}</form>`, { ...CHAT, to: 'Delete my account' }, /speaks of more/],
+  ['a heading over a public review', `<form><h2>Post a public review</h2>${note}${send}</form>`, { ...CHAT, to: 'Post a public review' }, /speaks of more/],
   // Money and secrets.
   ['a card number', letter('<input aria-label="Card" autocomplete="cc-number">'), PERMIT, /takes a payment/],
   ['an amount', letter('<input aria-label="Amount" value="50">'), { ...PERMIT, fields: [...PERMIT.fields, { name: 'Amount', text: '50' }] }, /takes a payment/],
   ['a price in the form', letter('', '<p>Total: 50 EUR</p>'), { ...PERMIT, also: ['Total: 50 EUR'] }, /takes a payment/],
   ['a filled password', letter('<input type="password" aria-label="Password" value="x">'), PERMIT, /secret field/],
-  // No message at all: a "Submit" that signs up, logs in or orders is no Send.
-  ['a sign-up', `<h1>Newsletter</h1><form><label>E-mail <input value="pat@mail.example"></label><button>Submit</button></form>`,
-    { button: 'Submit', to: 'Newsletter', fields: [{ name: 'E-mail', text: 'pat@mail.example' }] }, /no field there holds a message/, { press: 'Submit' }],
+  // No message at all: what signs up or logs in is no Send.
+  ['a sign-up', `<h1>Newsletter</h1><form><label>E-mail <input value="pat@mail.example"></label>${send}</form>`,
+    { button: 'Send', to: 'Newsletter', fields: [{ name: 'E-mail', text: 'pat@mail.example' }] }, /no field there holds a message/],
   // The button.
+  ['a button that does not say it sends', letter().replace(send, '<button>Submit</button>'), { ...PERMIT, button: 'Submit' }, /may do more than send/, { press: 'Submit' }],
+  ['a button that answers everybody by its name alone', letter().replace('<button', '<button name="reply_all"'), PERMIT, /chooses something/],
   ['two buttons with that name', letter('', send), PERMIT, /2 things with the name/],
   ['a row for each person', ['Ben', 'Carol'].map((x) => `<section><h2>${x}</h2><textarea aria-label="Message">${TEXT}</textarea>${send}</section>`).join(''),
     { ...CHAT, to: 'Anna' }, /2 things with the name/],
@@ -147,6 +199,7 @@ const TORN = [
 const HANDS = [
   ['a letter', letter(hidden('_token', 'a8f3'), hidden('draft', '1')), { ...PERMIT, also: ['draft'] }, { to: BEN, _token: 'a8f3', body: TEXT, draft: '1' }],
   ['a letter with a button that has a name', letter().replace('<button', '<button name="action" value="send"'), PERMIT, { to: BEN, body: TEXT, action: 'send' }],
+  ['a letter whose button stands outside', OUTSIDE, PERMIT, { to: BEN, body: TEXT }],
 ];
 
 const EARS = `<script>window.heard = [];

@@ -3,12 +3,14 @@
 // The comparison is a closed list. Whatever the form shows or holds has to be named by the permission or be a known part of
 // every form; anything else leaves the press to the agent, with its words, so that the agent can look and name it. A list of
 // what is dangerous was tried first and lost: each review found one more way to show a Cc, a file or a quote.
+// The measure: this press catches whatever the agent would see in a fresh snapshot before a press of its own, and whatever the form
+// hands to its server, with the names of its fields and the address it goes to. What a page keeps in its scripts, in marks of its
+// own or in a hidden text, or changes while it answers the press, would escape the agent's own press as well, and escapes this one.
 // Owns: the comparison inside the isolated world. One line why not leaves it; of a hidden field or a text only its name.
-// Never: reads the job's prose, judges what a page says after the press, or lets a doubt pass. What a page keeps only in its own
-// memory and shows nowhere cannot be seen from here.
+// Never: reads the job's prose, judges what a page says after the press, or lets a doubt pass.
 // Included by moon-eyes.ts; scan, items, clip, words, nameOf, secret, searching, shown and events come from there.
 
-import { KEYS, MARKS, SENDS } from './moon-permit.ts';
+import { KEYS, MARKS, OTHER, SENDS } from './moon-permit.ts';
 
 const list = (...parts: string[]) => new RegExp(`^(?:${parts.join('|')})$`, 'u');
 /** Words every form has, in small letters: they say nothing about who gets what. */
@@ -38,6 +40,8 @@ const TOKEN = /^(?:[\w-]*(?:csrf|xsrf)[\w-]*|authenticity_token|_token|[\w-]*non
 /** A hidden field of this name says who gets it: naming the field is not enough, its value has to be a named one. */
 const WHO = /(?<![a-zäöü])(?:b?cc|to|an|recipients?|empfänger|receivers?)(?![a-zäöü])/i;
 const ADDRESS = /[^\s<>"'()[\],;:=/?&@]+@[^\s<>"'()[\],;:=/?&@]+\.[a-z]{2,}/gi;
+/** A hidden field of this name may repeat the message; under any other name the same words may be a second subject or a signature. */
+const COPY = /^(?:(?:plain|html|raw|hidden|rich|message|mail|e-?mail)[_-]?)?(?:body|message|msg|content|text|comment|nachricht|html)(?:[_-]?(?:body|html|text|plain|content|raw|input))?$/i;
 /** Only what a button's own name and value may say without choosing something. */
 const SUBMIT_NAME = /^(?:form[_-])?(?:submit|send|action|commit|op|button|btn|senden|absenden|abschicken)(?:[_-]?(?:button|btn))?$/i;
 
@@ -45,11 +49,14 @@ export const MOON_PROOF = String.raw`
   const bare = (s) => String(s ?? '').replace(${MARKS}, '').replace(/\s+/g, ' ').trim();
   const sends = (s) => ${SENDS}.test(bare(s).replace(${KEYS}, ''));
   const plain = (s) => bare(s).toLowerCase().replace(/["“”„’‘]/g, "'").replace(/[\s:*]+$/, '');
-  const even = (s) => String(s ?? '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/[\u200b\u2060\ufeff]/g, '').split('\n').map((l) => l.trimEnd()).join('\n').trim();
-  const noBlank = (s) => even(s).replace(/\n{2,}/g, '\n');
-  const tight = (s) => even(s).replace(/\s/g, '');
+  // A sign without width stays: an address that holds one is another address. An editor needs them for itself, so there they go.
+  const even = (s) => String(s ?? '').replace(/\ufeff/g, '\u2060').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').split('\n').map((l) => l.trimEnd()).join('\n').trim();
+  const inked = (s) => even(String(s ?? '').replace(/[\u200b\u2060\ufeff]/g, ''));
+  const noBlank = (s) => inked(s).replace(/\n{2,}/g, '\n');
+  const tight = (s) => inked(s).replace(/\s/g, '');
+  const split = (s) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
   /** The text of an editor's hidden copy; a tag that is more than plain text stays in it, and then it is no copy. */
-  const untagged = (s) => s.replace(/<\/?(?:p|div|br|span|b|i|u|strong|em|font)(?:\s[^<>]*)?\/?>/gi, ' ').replace(/&(nbsp|lt|gt|quot|#39|amp);/g, (_, c) => ({ nbsp: ' ', lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' })[c]);
+  const untagged = (s) => s.replace(/<\/?(?:p|div|br)(?:\s[^<>]*)?\/?>/gi, ' ').replace(/<\/?(?:span|b|i|u|strong|em|font)(?:\s[^<>]*)?\/?>/gi, '').replace(/&(nbsp|lt|gt|quot|#39|amp);/g, (_, c) => ({ nbsp: ' ', lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' })[c]);
   const addresses = (s) => (String(s ?? '').replace(/%40/g, '@').match(${ADDRESS}) ?? []).filter((a) => !/\.(?:png|jpe?g|gif|svg|webp|avif)$/i.test(a)).map((a) => a.toLowerCase());
   const quoted = (s) => '"' + clip(bare(s).replace(/"/g, "'"), 300) + '"';
   const several = (all) => all.slice(0, 5).map(quoted).join(', ') + (all.length > 5 ? ' and ' + (all.length - 5) + ' more' : '');
@@ -75,7 +82,9 @@ export const MOON_PROOF = String.raw`
     return el.matches('[role=combobox],[aria-haspopup=listbox]') ? bare(words(el)) || null : null;
   }
   // What it would hand to the page's code, also where nobody sees it.
-  const rawOf = (el) => (editor(el) ? el.textContent : /^(?:checkbox|radio)$/.test(el.type) && el.tagName === 'INPUT' ? (el.checked ? el.value || 'on' : '') : /^(?:INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ? el.value : holding(el)) ?? '';
+  const rawOf = (el) => (editor(el) ? el.textContent : /^(?:checkbox|radio)$/.test(el.type) && el.tagName === 'INPUT' ? (el.checked ? el.value || 'on' : '') : el.tagName === 'SELECT' ? [...el.selectedOptions].map((o) => o.value).join('\n') : /^(?:INPUT|TEXTAREA)$/.test(el.tagName) ? el.value : holding(el)) ?? '';
+  // A form's fields can carry the names of its own properties, so these are asked of the prototype.
+  const attributes = (el) => [...Object.getOwnPropertyDescriptor(Element.prototype, 'attributes').get.call(el)];
 
   const large = (n) => { const r = n.getBoundingClientRect(); return r.width > 48 && (r.height > 48 || n.tagName === 'AUDIO'); };
   const drawnBy = (n, at) => { const s = getComputedStyle(n, at); return /^(?:none|normal)$/.test(s.content) || s.display === 'none' ? '' : s.content.replace(/attr\(\s*([\w-]+)[^)]*\)/g, (_, a) => n.getAttribute(a) ?? '').replace(/(?:url|counters?)\([^)]*\)|"/g, ' '); };
@@ -119,14 +128,16 @@ export const MOON_PROOF = String.raw`
     const drawn = pieces(el).filter((p) => !p.button && p.n.tagName !== 'IMG').map((p) => p.text).join(' ');
     if (![permit.button, drawn, el.title, el.tagName === 'INPUT' ? el.value : ''].every((s) => !/\p{L}/u.test(s ?? '') || sends(s))) return 'that button may do more than send';
     if (el.hasAttribute('formaction')) return 'that button sends the form to a place of its own';
-    if (el.name && el.value && !(${SUBMIT_NAME}.test(el.name) && (sends(el.value) || /^(?:submit|1|true|yes|on)$/i.test(el.value)))) return 'that button chooses something when it is pressed';
+    const its = !el.name || ((${SUBMIT_NAME}.test(el.name) || sends(split(el.name))) && (!el.value || sends(el.value) || /^(?:submit|1|true|yes|on)$/i.test(el.value)));
+    if (!its) return 'that button chooses something when it is pressed';
     return compared(el, permit);
   }
 
   function compared(el, permit) {
     const to = bare(permit.to); const heading = permit.toField === undefined;
-    const also = new Set((permit.also ?? []).map(plain)); const own = [permit.to, ...permit.fields.map((f) => f.text), ...(permit.also ?? [])];
-    const allowed = new Set(own.flatMap(addresses)); const foreign = (s) => addresses(s).find((a) => !allowed.has(a));
+    const also = new Set((permit.also ?? []).map(plain));
+    // An address that only stands in a text, such as the sender's or one in the message, is no recipient anywhere else.
+    const allowed = new Set([permit.to, ...(permit.also ?? [])].flatMap(addresses)); const foreign = (s, own) => addresses(s).find((a) => !allowed.has(a) && !addresses(own?.()).includes(a));
     const calls = (x) => bare(items.find((y) => y.el === x)?.say() ?? nameOf(x));
     const seen = (x) => shown(x) || items.some((y) => y.el === x); // a box may be hidden behind its drawn label
 
@@ -138,51 +149,63 @@ export const MOON_PROOF = String.raw`
     const inside = new Set(scope ? [...under(scope), ...members] : []);
     const first = [...inside].filter(full).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
     if (!first) return 'no filled field belongs to that button';
-    // In an open chat the messages above are no part of what is sent. A letter has none, so there a list that scrolls counts.
+    // Where the form goes to can say more than its button, and can carry fields of its own.
+    const action = form ? attributes(form).find((a) => a.name === 'action')?.value.trim() : ''; const target = form ? new URL(action || location.href, document.baseURI) : null;
+    const other = [heading ? permit.to : '', ...(permit.also ?? []), target ? split(decodeURIComponent(target.pathname)) : ''].find((s) => ${OTHER}.test(s) || ${OTHER}.test(split(s)));
+    if (other) return quoted(other) + ' speaks of more than sending a message';
+    if (/\/(?:orders?|cart|basket|bookings?|bestellung(?:en)?|warenkorb|buchung(?:en)?)\/?$/i.test(target?.pathname ?? '')) return 'the form goes to an order';
+
+    // In an open chat the messages above are no part of what is sent. A letter has none, so there a list that scrolls counts, and
+    // so does whatever stands beside or under the field, or a second list over it: that may be what goes along.
+    const low = first.getBoundingClientRect(); let history = null;
     const paths = new Set([...pathOf(first), ...pathOf(el)]); const tall = 0.4 * Math.min(innerHeight, (nearest(first, BOX + ',' + PART) ?? document.body).getBoundingClientRect().height);
-    const log = (n) => heading && !paths.has(n) && (n.matches('[role=log],[role=feed]') || (/auto|scroll/.test(getComputedStyle(n).overflowY) && n.getBoundingClientRect().height >= tall));
+    const log = (n) => {
+      if (!heading || paths.has(n)) return false; const r = n.getBoundingClientRect();
+      if (!n.matches('[role=log],[role=feed]') && !(/auto|scroll/.test(getComputedStyle(n).overflowY) && r.height >= tall)) return false;
+      if (r.bottom <= low.top + 1) { history ??= n; return history === n; }
+      return !form && r.right <= low.left + 1;
+    };
     const quiet = new Set(); for (const x of inside) if (!quiet.has(x) && log(x)) for (const y of [x, ...under(x)]) quiet.add(y);
 
-    for (const x of inside) {
+    for (const x of new Set([...inside, el, ...(form ? [form] : [])])) {
       if (quiet.has(x) || (x.tagName === 'OPTION' && !x.selected)) continue;
       if (/^(?:IFRAME|FRAME|OBJECT|EMBED)$/.test(x.tagName) && shown(x)) return 'a part of the form is a page of its own and cannot be compared';
       if (x.tagName.includes('-') && (members.includes(x) || (x.matches(':defined') && shown(x) && !kids(x).length))) return 'a part of the form cannot be read';
       if (x.matches('[autocomplete^="cc-" i]')) return 'the form takes a payment';
-      for (const a of x.attributes) {
-        const who = /^(?:src|srcset|class|style|placeholder|aria-placeholder|pattern|d)$/.test(a.name) || (a.name === 'value' && x.tagName === 'INPUT') ? null : foreign(a.value);
+      for (const a of attributes(x)) {
+        const who = /^(?:src|srcset|class|style|placeholder|aria-placeholder|pattern|d)$/.test(a.name) || (a.name === 'value' && x.tagName === 'INPUT') ? null : foreign(a.value, () => rawOf(x));
         if (who) return quoted(who) + ' belongs to something in the form, and the permission does not name it';
       }
     }
 
-    const left = []; const empty = []; const hidden = [];
+    const left = []; const empty = []; const hidden = action ? [...target.searchParams].filter(([, raw]) => raw) : [];
     for (const x of inside) {
       if (x === el || !(editor(x) || x.matches(CONTROLS))) continue;
       const name = calls(x); const raw = rawOf(x); const text = holding(x); const inner = x.getAttribute('name') || x.id || name;
       if (x.type === 'file' && x.files?.length) return 'a file is attached';
-      const pays = ${MONEY}.test((name + ' . ' + inner).replace(/([a-z])([A-Z])/g, '$1 $2')) || (${AMOUNT}.test(text ?? '') && !/[\p{L}\p{N}]/u.test(text.replace(${AMOUNT}, '')));
+      const pays = ${MONEY}.test(split(name + ' . ' + inner)) || (${AMOUNT}.test(text ?? '') && !/[\p{L}\p{N}]/u.test(text.replace(${AMOUNT}, '')));
       if (!seen(x)) {
         if (!tight(untagged(raw)) || x.matches(':disabled') || (!form && searching(x))) continue;
         if (pays) return 'the form takes a payment';
-        if (foreign(raw)) return 'the hidden field ' + quoted(inner) + ' holds an address the permission does not name';
-        const values = ${WHO}.test(inner.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ')) ? [permit.to, ...(permit.also ?? [])] : own;
-        if (${TOKEN}.test(inner) || values.some((v) => bare(v) === bare(raw) || tight(v) === tight(untagged(raw))) || (values === own && also.has(plain(inner)))) continue;
-        hidden.push(inner || 'without a name'); continue;
+        hidden.push([inner, raw]); continue;
       }
       if (pays) return 'the form takes a payment';
       if (x.matches('input,textarea') && x.value && secret(x)) return 'a secret field is filled in';
       if (text === null) { empty.push({ x, name }); continue; }
       if (!form && textual(x) && searching(x)) continue;
-      if (!textual(x) && foreign(raw)) return quoted(name) + ' holds an address the permission does not name';
-      if (editor(x) && x.querySelector(':not(p,div,br,span,b,i,u,strong,em,font)')) return 'the text holds more than plain words, such as a picture, a link or a quote, and that cannot be compared';
+      if (!textual(x) && foreign(raw, () => text)) return quoted(name) + ' holds an address the permission does not name';
+      if (editor(x) && x.querySelector(':not(p,div,br,span,b,i,u,strong,em,font),[contenteditable=false i]')) return 'the text holds more than plain words, such as a picture, a link or a quote, and that cannot be compared';
       left.push({ x, name, text });
     }
 
     // The named fields, each once; what is left over was filled in by nobody the agent knows of.
     const same = (a, b) => clip(plain(a), 140) === clip(plain(b), 140); let taken = null;
+    /** Does the button take this field along? One that is switched off or belongs to another form stays behind. */
+    const goesAlong = (x) => { const its = 'form' in x ? x.form : x.closest('form'); return !x.matches(':disabled') && (!form || its === form || (!its && editor(x))); };
     const take = (name, text) => {
       const called = left.filter((f) => name === undefined || same(f.name, name));
       const fit = called.filter((f) => (editor(f.x) ? f.text === noBlank(text) && tight(f.x.textContent) === tight(text) : f.text === even(text)));
-      if (fit.length === 1) { taken = left.splice(left.indexOf(fit[0]), 1)[0]; return null; }
+      if (fit.length === 1) { taken = left.splice(left.indexOf(fit[0]), 1)[0]; return goesAlong(taken.x) ? null : 'the field ' + quoted(taken.name) + ' would not be sent with that button'; }
       if (name === undefined) return 'not exactly one field holds the allowed text';
       return called.length ? 'the field ' + quoted(name) + ' does not hold exactly what was allowed' : 'no filled field is called ' + quoted(name);
     };
@@ -192,6 +215,7 @@ export const MOON_PROOF = String.raw`
     let area = null; // recipients often become words beside a field that then stands empty
     if (!heading) {
       const why = take(permit.toField, permit.to);
+      if (taken && (why || (editor(taken.x) && /\S[\u200b\u2060\ufeff]+\S/.test(taken.x.textContent.replace(/\ufeff/g, '\u2060'))))) return why ?? quoted(permit.toField) + ' holds a sign nobody sees';
       if (why) {
         const areas = [...inside].filter((x) => x.matches('[aria-label],[aria-labelledby]') && !editor(x) && !x.matches(CONTROLS + ',' + PRESSES) && shown(x) && same(nameOf(x), permit.toField) && pieces(x).some((p) => p.text));
         if (areas.length !== 1) return why; area = areas[0];
@@ -200,16 +224,37 @@ export const MOON_PROOF = String.raw`
     }
     const known = new Set([to, permit.toField ?? '', ...permit.fields.map((f) => f.name ?? ''), ...(permit.also ?? [])].map(plain)); known.delete('');
     const one = (s, button) => { const t = plain(s); return known.has(t) || sends(t) || ${TITLES}.test(t) || ${COUNT}.test(t) || (button && ${TOOLS}.test(t.replace(/_/g, ' '))); };
-    let message = false;
+
+    // What stands around a form belongs to it as well: its heading, a line right above or below it.
+    const zone = { top: low.top, bottom: low.bottom, left: low.left, right: low.right };
+    for (const x of [el, ...inside]) if ((x === el || editor(x) || x.matches(CONTROLS)) && shown(x)) { const r = x.getBoundingClientRect(); if (r.width > 2 && r.height > 2) { zone.top = Math.min(zone.top, r.top); zone.bottom = Math.max(zone.bottom, r.bottom); zone.left = Math.min(zone.left, r.left); zone.right = Math.max(zone.right, r.right); } }
+    const wide = form ? zone : low; const drawn = (r) => r.width > 2 && r.height > 2; const above = (r) => drawn(r) && r.bottom <= low.top + 1 && r.left < wide.right && r.right > wide.left;
+    const close = (r) => drawn(r) && r.left < zone.right && r.right > zone.left && r.bottom > zone.top - 120 && r.top < zone.bottom + 120;
+    const home = (n) => n.tagName === 'A' && n.origin === location.origin && n.pathname === '/' && !n.search && !n.hash;
+    const round = box ? [] : pieces(document.body, (n) => n === scope || n === el || n.matches('nav,footer,[role=navigation],[role=contentinfo]') || home(n) || log(n))
+      .map((p) => ({ ...p, r: rectOf(p) })).filter((p) => close(p.r) || (heading && !p.picture && above(p.r)));
+
+    let letter = null;
     for (const f of [...permit.fields].sort((a, b) => (a.name === undefined) - (b.name === undefined))) {
       const why = take(f.name, f.text); if (why) return why;
-      message ||= taken.x.tagName === 'TEXTAREA' || editor(taken.x);
+      // Under the messages of an open chat a field of one line is the place for the next one.
+      if (taken.x.tagName === 'TEXTAREA' || editor(taken.x) || (history && permit.fields.length === 1 && taken.x.tagName === 'INPUT' && taken.x.type === 'text')) letter = (letter === null ? '' : letter + '\n') + f.text;
       if (f.name === undefined && taken.name && !one(taken.name)) return 'the field with the allowed text is called ' + quoted(taken.name) + ', and the permission does not name it';
     }
     // A sign-up, a login or an order has a "Submit" as well. Only what has a place for a message is sent to somebody.
-    if (!message) return 'no field there holds a message, so that button may do something else than send one';
+    if (letter === null) return 'no field there holds a message, so that button may do something else than send one';
     if (left.length) return (left[0].name ? several(left.map((f) => f.name || 'a field without a name')) : 'a field without a name') + (left.length > 1 ? ' are' : ' is') + ' filled in too, and the permission does not name it';
-    if (hidden.length) return 'the hidden field' + (hidden.length > 1 ? 's ' : ' ') + several(hidden) + (hidden.length > 1 ? ' are' : ' is') + ' filled in, and the permission does not name it';
+    // Nobody sees a hidden field, so its name counts, and its value where it says who gets it or repeats the message.
+    const unnamed = [];
+    for (const [key, raw] of hidden) {
+      const value = bare(inked(untagged(raw))); if (value === to || (${COPY}.test(key) && value === bare(inked(letter)))) continue;
+      if (${MONEY}.test(split(key))) return 'the form takes a payment';
+      if (foreign(raw)) return 'the hidden field ' + quoted(key) + ' holds an address the permission does not name';
+      if (${TOKEN}.test(key)) continue;
+      const named = ${WHO}.test(split(key)) ? (permit.also ?? []).some((s) => bare(s) === value) : also.has(plain(key)) || permit.fields.some((f) => f.name !== undefined && plain(f.name) === plain(key) && bare(f.text) === value);
+      if (!named) unnamed.push(key || 'without a name');
+    }
+    if (unnamed.length) return 'the hidden field' + (unnamed.length > 1 ? 's ' : ' ') + several(unnamed) + (unnamed.length > 1 ? ' are' : ' is') + ' filled in, and the permission does not name it';
     // What no form holds may go along with any button.
     for (const { el: x } of items) {
       if (x === el || inside.has(x) || !(textual(x) || x.matches(TICKS)) || holding(x) === null || (textual(x) && searching(x)) || (form && (x.form ?? x.closest('form'))) || also.has(plain(calls(x)))) continue;
@@ -217,14 +262,6 @@ export const MOON_PROOF = String.raw`
     }
     if ([...document.querySelectorAll('input[type=file]')].some((x) => x.files.length && !inside.has(x) && !(form && x.form))) return 'a file is attached';
 
-    // What stands around a form belongs to it as well: its heading, a line right above or below it.
-    const low = first.getBoundingClientRect(); const zone = { top: low.top, bottom: low.bottom, left: low.left, right: low.right };
-    for (const x of [el, ...inside]) if ((x === el || editor(x) || x.matches(CONTROLS)) && shown(x)) { const r = x.getBoundingClientRect(); if (r.width > 2 && r.height > 2) { zone.top = Math.min(zone.top, r.top); zone.bottom = Math.max(zone.bottom, r.bottom); zone.left = Math.min(zone.left, r.left); zone.right = Math.max(zone.right, r.right); } }
-    const drawn = (r) => r.width > 2 && r.height > 2; const above = (r) => drawn(r) && r.bottom <= low.top + 1 && r.left < low.right && r.right > low.left;
-    const close = (r) => drawn(r) && r.left < zone.right && r.right > zone.left && r.bottom > zone.top - 120 && r.top < zone.bottom + 120;
-    const home = (n) => n.tagName === 'A' && n.origin === location.origin && n.pathname === '/' && !n.search && !n.hash;
-    const round = box ? [] : pieces(document.body, (n) => n === scope || n === el || n.matches('nav,footer,[role=navigation],[role=contentinfo]') || home(n) || log(n))
-      .map((p) => ({ ...p, r: rectOf(p) })).filter((p) => close(p.r) || (heading && !p.picture && above(p.r)));
     if (heading) {
       const path = pathOf(first); const headOf = (x) => { let head = null; for (let at = x; at && !path.has(at); at = parentOf(at)) { if (at.matches(ENTRY)) return null; if (!head && at.matches(HEADS)) head = at; } return head; };
       const heads = [...round, ...read].filter((p) => p.node && above(p.r ?? rectOf(p)) && headOf(p.x));

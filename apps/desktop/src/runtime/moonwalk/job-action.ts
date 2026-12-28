@@ -52,14 +52,21 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
   const { page, send } = walk;
   const said = await walk.wait(walk.looks.at(press));
   const does = ruling(press.floor, said);
+  const named = send !== null && bareName(press.name) === bareName(send.button);
+  const byKey = !!c.enter || c.do === 'key';
+  // A doubt about the button the agent named is not asked away by a second try: it goes back to the agent. The same holds for
+  // Enter where nobody can tell which button it presses, because it may be that one.
+  const meant = named || (send !== null && byKey && /^Enter(?:$|, beside the buttons )/.test(press.name));
   if (does === 'hand back') {
-    await costs(walk, c, press);
+    if (meant && byKey) {
+      walk.held += 1;
+      await walk.giveBack(c, press, 'it costs money');
+    } else await costs(walk, c, press);
     return null;
   }
   if (does === 'unclear') {
     const field = `enter ${c.n}`;
-    // A doubt about the button the agent named is not asked away by a second try: it goes back to the agent.
-    if (c.enter && !walk.again.has(field) && !(send && bareName(press.name) === bareName(send.button))) {
+    if (c.enter && !walk.again.has(field) && !meant) {
       walk.again.add(field);
       walk.refuse(line, `Enter in ${c.n} "${nameOf(page, c.n)}" may do something that can't be taken back: write with t and press the right button itself, or leave the field with k tab`);
       return null;
@@ -75,7 +82,7 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
     const why = `${money ? 'it costs money' : 'it can\'t be taken back'} and the job does not order it`;
     const name = nameOf(page, c.n);
     if (/^(?:press|double)$/.test(c.do) && c.n !== undefined && !walk.left.some((l) => l.ref === c.n && l.name === name)) walk.left.push({ ref: c.n, name, why });
-    if (walk.again.has(key)) {
+    if (meant || walk.again.has(key)) {
       walk.held += 1;
       await walk.giveBack(c, press, why);
       return null;
@@ -85,14 +92,14 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
     return null;
   }
   // The named button takes the way of the permission or none, also when the looks call it harmless.
-  if (send && bareName(press.name) === bareName(send.button)) {
+  if (send && named) {
     if (isSendName(send.button)) return 'once';
     walk.held += 1;
     await walk.leave(c, press, 'Moonwalk presses only a button that does nothing but send');
     return null;
   }
   if (!isFinal(press.floor, said)) return 'go';
-  if (send && (c.enter || c.do === 'key') && !walk.again.has('once')) {
+  if (send && byKey && !walk.again.has('once')) {
     walk.again.add('once');
     walk.refuse(line, `Enter may send this, and only a press on "${send.button}" is allowed: press that button itself`);
     return null;

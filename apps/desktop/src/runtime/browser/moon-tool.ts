@@ -39,7 +39,7 @@ function start(args: Job, ctx: ToolContext): string | undefined {
     }
   }
   if (send && !isSendName(send.button)) {
-    throw new WorkforceError('bad_request', `Moonwalk presses only a button that does nothing but send, such as Send, Submit or Absenden. "${send.button}" stays with you: leave send out, and it prepares everything up to that press.`);
+    throw new WorkforceError('bad_request', `Moonwalk presses only a button that does nothing but send, such as Send, Send message or Absenden. "${send.button}" stays with you: leave send out, and it prepares everything up to that press.`);
   }
   if (args.url === undefined) return undefined;
   let url: URL;

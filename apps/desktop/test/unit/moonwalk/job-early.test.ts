@@ -23,8 +23,8 @@ const words = {
   English: {
     job: 'Press Continue and tell me what stands there then.', go: 'Continue', other: 'Home',
     free: 'This is free.', costs: 'From now on every click takes one coin.', field: 'Quantity',
-    delJob: 'Delete the entry of Anna Berg.', list: 'To the list', send: 'Submit',
-    sendJob: 'Go to the list and press Submit there.', gift: 'Free parcel', paid: 'Paid parcel',
+    delJob: 'Delete the entry of Anna Berg.', list: 'To the list', send: 'Send',
+    sendJob: 'Go to the list and press Send there.', gift: 'Free parcel', paid: 'Paid parcel',
     fill: ['One', 'Two', 'Three', 'Four'], ask: 'Really delete the entry of Anna?', pay: 'Pay now',
     payJob: 'Buy the lamp and pay for it.', login: 'Go on',
   },
