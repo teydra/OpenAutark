@@ -433,6 +433,11 @@ public final class ShellWiringTest {
 
         check(main.contains("if (myId != null) optional(() -> Start.hold(") && main.contains("if (myId != null && !isChangingConfigurations()) optional(() -> Start.let(Start.PAGE));"), "with My ID off the page neither holds it nor lets go of it");
 
+        String notice = source("MyIdNotice.java"), heard = between(screen, "void heard(", "public Object set(");
+        check(between(notice, "static void seen(", "static Consumer<String> at(").contains("notices.cancel(TAG, ID)")
+                && heard.contains("if (asks()) MyIdNotice.seen(activity);") && heard.indexOf("pad.place(word)") < heard.indexOf("MyIdNotice.seen")
+                && front.contains("if (asks()) MyIdNotice.seen(activity);"), "a request's banner goes once its keypad is open, also when it rang first");
+
         String keys = source("MyIdPad.java");
         check(keys.contains("if (from < to && pad.getContentDescription() == null) explain(pad)")
                 && keys.contains("keys.setContentDescription(help)") && keys.contains("pad == keys && keys.isShown() && screen.reader()")

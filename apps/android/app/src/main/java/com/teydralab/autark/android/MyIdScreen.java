@@ -81,6 +81,7 @@ final class MyIdScreen implements PersonPage.Here, Timers {
         Start.onChanged(change);
         returned.run();
         status.run();
+        if (asks()) MyIdNotice.seen(activity);
     }
 
     void away() {
@@ -95,8 +96,9 @@ final class MyIdScreen implements PersonPage.Here, Timers {
 
     void heard(JSONObject word, String text) {
         if (web == null || AgentScreen.aside(activity)) return;
-        if ("myId.pad".equals(word.optString("t"))) pad.place(word);
-        else page.heard(text);
+        if (!"myId.pad".equals(word.optString("t"))) { page.heard(text); return; }
+        pad.place(word);
+        if (asks()) MyIdNotice.seen(activity);
     }
 
     @Override public Object set(Runnable work, long ms) { main.postDelayed(work, ms); return work; }
