@@ -30,7 +30,7 @@ const { toErrorData } = await desktop('src/shared/errors.ts');
 const { RUNTIME_FILE } = await desktop('src/shared/model/companies.ts');
 const { DB_FILE } = await desktop('src/runtime/portability/backup.ts');
 
-const timers = { set: (run, ms) => setTimeout(run, ms < 10_000 ? Math.min(ms, 60) : ms).unref(), clear: (timer) => clearTimeout(timer) };
+const timers = { set: (run, ms) => setTimeout(run, ms).unref(), clear: (timer) => clearTimeout(timer) };
 
 /** A PC of the person with one company on it, as its app has them. `older`: an Autark that knows My ID and nothing of loading. */
 async function pcWith(t, at, name, company, { older = false } = {}) {
