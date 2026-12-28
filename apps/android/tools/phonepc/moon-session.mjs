@@ -153,7 +153,7 @@ async function main() {
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: relay.port });
   cleanup.push(() => phone.close());
   let inPhone; // the methods of the phone's own runtime, with --here
-  const keepPhoneLog = async () => writeFileSync(path.join(out, 'phone-runtime.log'), await look(`cat ${PRIVATE}/home/.autark/logs/runtime.log`, 10_000));
+  const keepPhoneLog = async () => writeFileSync(path.join(out, 'phone-runtime.log'), await look(`cat ${PRIVATE}/logs/runtime.log`, 10_000));
   const line = new PhoneSound();
   cleanup.push(() => line.close());
 
@@ -191,14 +191,15 @@ async function main() {
     await until(() => pc.phonePc(), (d) => d?.status === 'online', "the phone's own runtime online in the company", 120_000);
     inPhone = await phone.rpc(0);
     // moonwalk.* is the person's there, never a script's: so this reads what the runtime's own choice of a model rests on (ask-seats.ts)
-    await until(async () => ({
-      accounts: (await inPhone('accounts.list')).map((one) => [one.provider, one.label, one.state, one.enabled]),
+    const USABLE = ['ok', 'unknown', 'cooling']; // the app's own rule (plan-roles.ts accountUsable): a key not checked yet is tried
+    const ready = await until(async () => ({
+      accounts: (await inPhone('accounts.list')).map((one) => [one.provider, one.label, one.state, one.enabled, one.checkedAt ? 'checked' : 'not checked', one.checkMessage ?? '']),
       worker: (await inPhone('models.list')).filter((one) => one.provider === 'anthropic' && /^claude-sonnet-5-6/.test(one.model)).map((one) => [one.id, one.available]),
       paid: (await inPhone('settings.get')).routing?.allowPaidFallback,
-    }), (said) => said?.paid === true && said.accounts.some(([provider, , state]) => provider === 'anthropic' && state === 'ok') && said.worker.some(([, available]) => available !== false),
+    }), (said) => said?.paid === true && said.accounts.some(([provider, , state]) => provider === 'anthropic' && USABLE.includes(state)) && said.worker.some(([, available]) => available !== false),
     'an account that can work in the phone', 180_000).catch(async (error) => { await keepPhoneLog().catch(() => undefined); throw error; });
     await until(() => inPhone('devices.list'), (list) => list.some?.((d) => d.self && d.caps?.appPhones?.length === 1), "the phone's screen at its own runtime", 120_000);
-    fact("The phone's own runtime is on, has a usable account and holds the phone's screen.");
+    fact(`The phone's own runtime is on, has a usable account and holds the phone's screen. Its accounts: ${JSON.stringify(ready.accounts)}`);
     await phone.home();
     await line.open(path.join(kit, 'sound.jar'));
   }, true);
@@ -210,7 +211,7 @@ async function main() {
     // with --here: what the phone's own runtime told the app about its jobs, read in the app
     const jobs = async () => HERE ? JSON.parse(await phone.tell('moon-jobs')).here : (await pc.call('moonwalk.state')).jobs;
     const onPc = async () => (await pc.call('moonwalk.state')).jobs;
-    const phoneLog = async () => (await look(`cat ${PRIVATE}/home/.autark/logs/runtime.log`, 10_000)).split('\n').filter((one) => /moonwalk/i.test(one));
+    const phoneLog = async () => (await look(`cat ${PRIVATE}/logs/runtime.log`, 10_000)).split('\n').filter((one) => /moonwalk/i.test(one));
     const presses = async () => ((await look('logcat -d -v brief -s PROBE:I')).match(/shop .+/g) ?? []).map((one) => one.trim()).filter((one) => !['shop create', 'shop touch'].includes(one));
     await shell(`settings put system show_touches 1; am start -W -n ${SHOP}/com.autark.probe.Shop`);
     await until(front, inShop, 'the shop in front');
