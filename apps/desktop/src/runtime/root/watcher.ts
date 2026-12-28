@@ -40,6 +40,9 @@ export interface RootEvent {
   parts?: readonly string[];
 }
 
+/** Only a rename of a directory can date the files that moved with it. Ordinary edits can report the parent too. */
+type Tap = (name: string, parts: readonly string[] | undefined, renamed: boolean) => void;
+
 type RootOwner = (event: RootEvent) => void;
 
 interface RootWatcherOptions {
@@ -58,7 +61,7 @@ interface RootWatcherOptions {
   recursive?: boolean;
 }
 
-interface Pending { key: string; segment: string; parts?: string[]; forced: boolean; timer?: NodeJS.Timeout; deadline?: NodeJS.Timeout }
+interface Pending { key: string; segment: string; parts?: string[]; forced: boolean; renamed: boolean; timer?: NodeJS.Timeout; deadline?: NodeJS.Timeout }
 interface Owner { name: string; run: RootOwner }
 
 export class RootWatcher implements OwnWrites {
@@ -74,7 +77,7 @@ export class RootWatcher implements OwnWrites {
   private readonly owners = new Map<string, Owner>();
   private readonly pending = new Map<string, Pending>();
   private readonly marks = new OwnMarks();
-  private readonly taps = new Set<(name: string, parts?: readonly string[]) => void>();
+  private readonly taps = new Set<Tap>();
 
   constructor(options: RootWatcherOptions) {
     this.options = options;
@@ -101,7 +104,7 @@ export class RootWatcher implements OwnWrites {
   }
 
   /** Hears every path an owner hears – also the app's own writes – after the debounce (devices/sync/kinds/files.ts); returns the off switch. */
-  tap(listener: (name: string, parts?: readonly string[]) => void): () => void {
+  tap(listener: Tap): () => void {
     this.taps.add(listener);
     return () => { this.taps.delete(listener); };
   }
@@ -177,7 +180,7 @@ export class RootWatcher implements OwnWrites {
 
   private arm(): boolean {
     try {
-      this.watcher = this.open(this.root, this.recursive, (handle) => this.watcher === handle, (name) => this.event(name));
+      this.watcher = this.open(this.root, this.recursive, (handle) => this.watcher === handle, (name, renamed) => this.event(name, renamed));
     } catch (error) {
       this.options.log?.warn('data folder not watched', { error: String(error) });
       return false;
@@ -193,19 +196,19 @@ export class RootWatcher implements OwnWrites {
     const dir = path.join(this.root, owner.name);
     try { if (!lstatSync(dir).isDirectory()) return; } catch { return; }
     try {
-      this.folders.set(key, this.open(dir, true, (handle) => this.folders.get(key) === handle, (name) => this.event(name === null ? null : `${owner.name}/${name}`)));
+      this.folders.set(key, this.open(dir, true, (handle) => this.folders.get(key) === handle, (name, renamed) => this.event(name === null ? null : `${owner.name}/${name}`, renamed)));
     } catch (error) {
       this.options.log?.warn('data folder entry not watched', { entry: owner.name, error: String(error) });
     }
   }
 
   /** One watch handle: it reports, and its error closes the watcher, only while `live` says it is the current one. */
-  private open(target: string, recursive: boolean, live: (handle: FSWatcher) => boolean, report: (name: string | null) => void): FSWatcher {
+  private open(target: string, recursive: boolean, live: (handle: FSWatcher) => boolean, report: (name: string | null, renamed: boolean) => void): FSWatcher {
     const watch = this.options.watch || (fsWatch as unknown as WatchFn);
     // Events while the handle is being created (Node's own walk naming what is there already) are no changes.
     let handle: FSWatcher | undefined;
-    handle = watch(target, { recursive, persistent: false }, (_event, name) => {
-      if (handle && live(handle)) report(name === null || name === undefined ? null : String(name));
+    handle = watch(target, { recursive, persistent: false }, (event, name) => {
+      if (handle && live(handle)) report(name === null || name === undefined ? null : String(name), event === 'rename');
     });
     const opened = handle;
     opened.on('error', (error) => {
@@ -230,7 +233,7 @@ export class RootWatcher implements OwnWrites {
     try { handle.close(); } catch { /* already closed */ }
   }
 
-  private event(name: string | null): void {
+  private event(name: string | null, renamed: boolean): void {
     if (name === null) { this.unknown(); return; }
     const [first = '', ...parts] = splitRel(name);
     const key = entryKey(first, this.platform);
@@ -238,7 +241,7 @@ export class RootWatcher implements OwnWrites {
     if (!parts.length && !this.recursive) { this.closeFolder(key); this.armFolder(key); } // the entry came, went or was replaced
     const last = parts[parts.length - 1] ?? first;
     if (last.endsWith('.tmp') || isRejectedName(last)) return; // an atomic write in progress, a kept copy
-    this.queue(key, parts, false);
+    this.queue(key, parts, false, renamed);
   }
 
   /** Every owner: check everything (no file name, or armed again). */
@@ -246,15 +249,16 @@ export class RootWatcher implements OwnWrites {
     for (const key of this.owners.keys()) this.queue(key, undefined, false);
   }
 
-  private queue(segment: string, parts: string[] | undefined, forced: boolean): void {
+  private queue(segment: string, parts: string[] | undefined, forced: boolean, renamed = false): void {
     const key = parts === undefined ? `${segment}\u0000` : entryKey([segment, ...parts].join('/'), this.platform);
     let entry = this.pending.get(key);
     if (!entry) {
-      entry = { key, segment, parts, forced };
+      entry = { key, segment, parts, forced, renamed };
       this.pending.set(key, entry);
       entry.deadline = unref(setTimeout(() => this.fire(key), this.options.maxWaitMs ?? MAX_WAIT_MS));
     }
     entry.forced ||= forced;
+    entry.renamed ||= renamed; // a later change or nudge in this debounce must not hide a move
     if (entry.timer) clearTimeout(entry.timer);
     entry.timer = unref(setTimeout(() => this.fire(key), this.options.debounceMs ?? DEBOUNCE_MS));
   }
@@ -265,7 +269,7 @@ export class RootWatcher implements OwnWrites {
     this.drop(entry);
     const owner = this.owners.get(entry.segment);
     if (!owner) return;
-    for (const tap of this.taps) { try { tap(owner.name, entry.parts); } catch { /* a tap never stops an owner */ } }
+    for (const tap of this.taps) { try { tap(owner.name, entry.parts, entry.renamed); } catch { /* a tap never stops an owner */ } }
     if (entry.parts && !entry.forced && this.marks.holds(entry.key, path.join(this.root, owner.name, ...entry.parts))) return;
     try {
       owner.run(entry.parts ? { parts: entry.parts } : {});
