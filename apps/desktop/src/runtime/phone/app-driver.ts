@@ -402,7 +402,13 @@ export class AppPhones implements PhoneDriver {
   private idleSoon(job: string): void {
     this.unidle(job);
     if ([...this.moonJobs.values()].some((one) => one.job === job) || this.steps.waiting().some(({ meta }) => meta.job === job)) return;
-    this.idle.set(job, (this.deps.timers ?? realTimers).set(() => { this.idle.delete(job); this.finished(job); }, this.deps.idleMs ?? PHONE_IDLE_MS));
+    this.idle.set(job, (this.deps.timers ?? realTimers).set(() => {
+      this.idle.delete(job);
+      // A personal job reaches idle only after release and its last bubble line. No run.upserted will end its relock hold.
+      const personal = job.startsWith('moonwalk:');
+      if (personal) this.inputs.finished(job);
+      this.finished(job, personal);
+    }, this.deps.idleMs ?? PHONE_IDLE_MS));
   }
 
   private answer(reply: PhoneUseReply & { deviceId: string }): void {
