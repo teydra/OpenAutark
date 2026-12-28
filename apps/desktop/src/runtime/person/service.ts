@@ -1,10 +1,6 @@
-// My ID while Autark runs (23.12.2026): takes the lock when this device has a key, keeps the connection and the lines to the
-// person's other devices, and does what the person presses. One process speaks. Another can ask for the lock; the holder
-// lets go of it but never signs on the other process's word.
-// - No key: no lock, no connection. A device that is alone in every company begins by itself (alone.ts); others are asked.
-// - `sealed`: tried again when the menu opens or the PC wakes. A new key instead of a silent one is only the person's press.
-// Owns: when this device speaks, and the order of leaving and beginning. Never: who may press (own-screen.ts), the words of
-// the menu (view.ts), how joining goes (joining.ts, join/*), how the lock is taken and changes hands (holder.ts, hand-over.ts).
+// My ID: one process speaks. Another can ask it to release the lock, never to sign for it.
+// A device alone in every company begins automatically (alone.ts); replacing an unreadable key takes a press.
+// Owns: when to speak, leave or begin. Joining, lock handover, access checks and menu text live separately.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MyId, MyIdFalls } from '../../shared/model/my-id.ts';
