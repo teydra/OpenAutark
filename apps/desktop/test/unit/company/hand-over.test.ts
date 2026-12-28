@@ -17,7 +17,7 @@ const list: Entries = [
 const row: DeviceEntry = { n: 1, user: 2, key: 'holder', kind: 'pc', name: 'Desk', ref: 'desk', commOnly: false, addedAt: 1 };
 const removed = { ...row, key: 'old', ref: 'old', removedAt: 2 };
 const tie = { ...ask.tie, device: removed.key, ref: removed.ref };
-const paused = { ...row, key: 'old', ref: 'old' }; // 	ie is its tie, too
+const paused = { ...row, key: 'old', ref: 'old' }; // `tie` is its tie, too
 const held = (one: DeviceEntry) => one.key === paused.key;
 const check: Check = {
   ask, peer: person, me: holder, company, n, list, allowed: true, connected: true, setup: true, gone: false, loading: false, claim: false, full: false,
