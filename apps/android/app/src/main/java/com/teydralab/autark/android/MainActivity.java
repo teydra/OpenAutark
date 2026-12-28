@@ -540,7 +540,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 if (LinkRule.opens(rows, journal(app), leaving, deleting, false)) MAIN.postDelayed(AGAIN, pause + 1_000); // only the crash holds it
                 return;
             }
-            try { link = CompanyLink.open(app, rows.currentId(), rows.current(), rows.port(), CompanyLink.gate(pairing), EVENTS); }
+            try { link = CompanyLink.open(app, rows.currentId(), rows.current(), rows.port(), CompanyLink.gate(pairing), EVENTS, rows.owner(rows.currentId())); }
             catch (IOException | IllegalArgumentException error) { Log.w("Autark", "no link without a screen: " + error.getClass().getName()); return; }
             link.connection.front(false);
         }
@@ -568,7 +568,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String gate = CompanyLink.gate(preferences);
         if (link == null || !link.company.equals(companies.currentId())) {
             teardown();
-            try { link = CompanyLink.open(this, companies.currentId(), paired, companies.port(), gate, EVENTS); }
+            try { link = CompanyLink.open(this, companies.currentId(), paired, companies.port(), gate, EVENTS, companies.owner(companies.currentId())); }
             catch (IOException error) { entranceClosed(error.getMessage()); return; }
             catch (IllegalArgumentException error) { showPair(null, false); PairScreens.status("This phone's stored pairing could not be read; pair it once more."); return; }
         }
@@ -684,7 +684,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private boolean atHome() { return home != null && home.stands(origin); }
 
     @Override public boolean linked() { return link != null; }
-    @Override public void pairFromHome(String code) { showPair(code, companies.size() > 0, () -> openHome(null)); }
+    @Override public void pairFromHome(String code) { showPair(code, true, () -> openHome(null)); }
     @Override public void homeSilent(String code) { showPair(code, companies.size() > 0); }
     @Override public void chooseFromHome(int slot) {
         if (!atHome() || companies.screen() != null) return;
