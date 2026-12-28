@@ -13,11 +13,14 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { defaultSettings } from '../../src/runtime/settings/defaults.ts';
+import { validRemoteId } from '../../src/shared/model/remote.ts';
 import { isPersonNumber } from '../../src/shared/person/proof.ts';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : '';
 const NUMBER = [...'0123456789'].map((last) => `48291307${last}`).find((one) => isPersonNumber(one));
+/** A number that can be a company's and is nobody's My ID. */
+const COMPANY_ID = Array.from({ length: 200 }, (_, more) => String(482913000 + more)).find((one) => validRemoteId(one) && !isPersonNumber(one));
 const base = { devices: [], companies: 0, news: [] };
 const nobody = (home = {}) => ({ ...base, is: 'ask', home });
 const alex = { ...base, is: 'in', number: NUMBER, home: { name: 'Alex Berger' }, devices: [{ key: 'k-here', name: 'New PC', kind: 'pc', here: true }] };
@@ -27,6 +30,8 @@ function setUp() {
   window.workforce = { connect() {}, platform: 'win32', files: { pickFolder: async () => undefined } };
   window.rpcCalls = [];
   window.refuse = {}; // method → the error it answers with, once
+  window.down = []; // methods that fail until they are taken out
+  window.held = {}; // method → let the waiting call go on; put there as true, it waits
 }
 
 test('the first start asks for the user, then shows the menu without a company', { timeout: 300_000 }, async (t) => {
@@ -52,6 +57,8 @@ test('the first start asks for the user, then shows the menu without a company',
     rpc.call = async (method, params) => {
       window.rpcCalls.push({ method, params: copy(params) });
       if (window.refuse[method]) { const error = window.refuse[method]; delete window.refuse[method]; throw new Error(error); }
+      if (window.down.includes(method)) throw new Error('no answer');
+      if (window.held[method]) await new Promise((done) => { window.held[method] = () => { delete window.held[method]; done(); }; });
       switch (method) {
         case 'terms.state': return { accepted: window.accepted };
         case 'terms.accept': window.accepted = true; return { accepted: true };
@@ -79,7 +86,7 @@ test('the first start asks for the user, then shows the menu without a company',
     window.asks = (out) => { window.outgoing = out; say('remote.updated', remoteState()); };
     window.app = { navigate, route, settings };
     window.show = (given) => {
-      Object.assign(window, { mine: given.mine, after: given.after, accepted: given.accepted });
+      Object.assign(window, { mine: given.mine, after: given.after, accepted: given.accepted, down: given.down, held: Object.fromEntries(given.held.map((method) => [method, true])) });
       userHomes.on = given.on;
       myIdOn.value = given.on;
       isMobile.value = given.narrow;
@@ -96,7 +103,7 @@ test('the first start asks for the user, then shows the menu without a company',
   t.after(() => browser.close());
   if (shots) await mkdir(shots, { recursive: true });
 
-  const start = async (test, { mine = nobody(), on = true, accepted = true, name = '', step = 'tour', width = 1100, height = 760 } = {}) => {
+  const start = async (test, { mine = nobody(), on = true, accepted = true, name = '', step = 'tour', width = 1100, height = 760, down = [], held = [] } = {}) => {
     const context = await browser.newContext({ viewport: { width, height } });
     test.after(() => context.close());
     const page = await context.newPage();
@@ -113,7 +120,7 @@ test('the first start asks for the user, then shows the menu without a company',
     const settings = defaultSettings();
     settings.profile = { ...settings.profile, name, company: '' };
     settings.onboarding = { ...settings.onboarding, step };
-    await page.evaluate((given) => { document.documentElement.dataset.theme = 'light'; window.show(given); }, { mine, after: alex, on, accepted, settings, narrow: width < 700 });
+    await page.evaluate((given) => { document.documentElement.dataset.theme = 'light'; window.show(given); }, { mine, after: alex, on, accepted, settings, narrow: width < 700, down, held });
     /** Waits for it; when it does not come, the message says what the page shows and which errors it had. */
     const shows = (wanted) => wanted.waitFor({ timeout: 10_000 }).catch(async (error) => {
       const text = await page.evaluate(() => document.body.innerText.slice(0, 600));
@@ -126,6 +133,7 @@ test('the first start asks for the user, then shows the menu without a company',
       item: (label) => page.getByRole('menuitem', { name: label }),
       title: (words) => shows(page.getByRole('heading', { name: words, exact: true })),
       menu: () => shows(page.locator('.home-menu')),
+      works: () => page.evaluate(() => { window.down = []; }),
       calls: (method) => page.evaluate((wanted) => window.rpcCalls.filter((one) => one.method === wanted).map((one) => one.params), method),
       /** Nothing of a company stands beside the screen, and nothing runs past the window. */
       alone: async (what) => {
@@ -213,8 +221,63 @@ test('the first start asks for the user, then shows the menu without a company',
     await page.getByLabel('Your two numbers').waitFor({ timeout: 5000 });
     await page.evaluate(() => window.put({ joining: { proved: true } }));
     await page.getByText('Connected. Your name and devices are on their way. This can take a moment.').waitFor({ timeout: 5000 });
+    assert.equal(await button('Back').count(), 0, 'a proved connection cannot be taken back');
     await page.evaluate((state) => window.put({ ...state, joining: undefined }), alex);
     await menu();
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('a cancel that failed says so and can be tried again; a Company ID is not a My ID', async (test) => {
+    const { page, errors, button, title, calls, works } = await start(test);
+    await title('Who uses this device?');
+    await button('Connect to my other device').click();
+    await page.getByText('On your other device, open your profile and find My ID.').waitFor({ timeout: 5000 });
+    const field = page.getByRole('textbox', { name: 'Type My ID' });
+    await field.fill(COMPANY_ID);
+    await page.getByText('To join a company, create a user first.').waitFor({ timeout: 5000 });
+    assert.equal(await button('Connect').last().isDisabled(), true);
+    await field.fill(NUMBER);
+    await button('Connect').last().click();
+    await page.getByLabel('Your two numbers').waitFor({ timeout: 5000 });
+    await page.evaluate(() => { window.down = ['myId.cancel']; });
+    await button('Back').click();
+    await title('Who uses this device?');
+    const failed = page.getByText('Could not cancel. Your request to connect may still be open.');
+    await failed.waitFor({ timeout: 5000 });
+    await works();
+    await button('Try again').click();
+    await failed.waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal((await calls('myId.cancel')).length, 2);
+    assert.deepEqual(errors, []);
+  });
+
+  for (const [method, words] of [['myId.get', 'who uses the device'], ['terms.state', 'whether the terms are accepted']]) {
+    await t.test(`without an answer to ${words} nothing is asked, and Try again asks for it`, async (test) => {
+      const { page, errors, button, title, alone, works } = await start(test, { down: [method] });
+      await title('Autark could not start here yet');
+      await alone('the held start');
+      assert.equal(await page.getByText('Who uses this device?').count(), 0);
+      await page.keyboard.press('Control+,');
+      await title('Autark could not start here yet');
+      assert.equal(await page.getByRole('navigation', { name: 'Settings pages' }).count(), 0);
+      await works();
+      await button('Try again').click();
+      await title('Who uses this device?');
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  await t.test('slow terms come before the question, and there are no settings before there is a user', async (test) => {
+    const { page, errors, title } = await start(test, { accepted: false, held: ['terms.state'] });
+    await page.locator('.first-run-hold').waitFor({ timeout: 10_000 });
+    assert.equal(await page.getByText('Who uses this device?').count(), 0);
+    await page.evaluate(() => window.held['terms.state']());
+    await title('Before you use Autark');
+    await page.getByRole('button', { name: 'Accept and continue' }).click();
+    await title('Who uses this device?');
+    await page.keyboard.press('Control+,');
+    await title('Who uses this device?');
+    assert.equal(await page.getByRole('navigation', { name: 'Settings pages' }).count(), 0);
     assert.deepEqual(errors, []);
   });
 
@@ -291,6 +354,36 @@ test('the first start asks for the user, then shows the menu without a company',
     assert.equal((await calls('remote.cancel')).length, 1);
     await item(/New company/).click();
     await title('AI');
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('each state of a request to join a company holds "New company" in its own words', async (test) => {
+    const { page, errors, item, button, title, menu, works } = await start(test, { mine: alex, name: 'Alex Berger', down: ['remote.state'] });
+    const says = (words) => page.locator('.home-menu').getByText(words).waitFor({ timeout: 5000 });
+    await menu();
+    await says('Autark could not check whether this device is joining a company.');
+    assert.equal(await item(/New company/).count(), 0, 'not known yet, so none is begun');
+    await works();
+    await button('Try again').click();
+    await item(/New company/).waitFor({ timeout: 5000 });
+    await item(/Connect to an existing company/).click();
+    await title('Connect to an existing company');
+    await page.getByText('On a device of that company: Company ID under Team, +. Enter it here.').waitFor({ timeout: 5000 });
+    await page.evaluate(() => { window.held['remote.connect'] = true; });
+    await page.getByRole('textbox', { name: 'Code' }).fill(COMPANY_ID);
+    await button('Join').click();
+    await button('Back').click();
+    await says('Looking for the company');
+    await item(/New company/).click();
+    await says('Autark is still looking for the company you want to join.');
+    assert.equal(await button('Cancel').count(), 0, 'nothing to cancel yet');
+    await page.evaluate(() => { window.asks({ status: 'confirm' }); window.held['remote.connect'](); });
+    await says('Waiting for your yes');
+    await says('You asked to join a company. Cancel that first.');
+    await page.evaluate(() => window.asks({ status: 'accepted' }));
+    await says('This device is joining the company. It opens in a moment.');
+    assert.equal(await button('Cancel').count(), 0);
+    assert.equal(await item(/New company/).count(), 0);
     assert.deepEqual(errors, []);
   });
 
