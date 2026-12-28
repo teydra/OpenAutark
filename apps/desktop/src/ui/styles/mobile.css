@@ -146,7 +146,6 @@
 .mobile-main .settings-nav-item { min-height: 48px; }
 /* a flat row first: its own air above the label is the inset */
 .mobile-main > .chat-list { padding-top: 0; }
-.mobile-main .create-buttons { padding-top: 8px; } /* buttons bring no air of their own */
 .mobile-main .chat-row { min-height: calc(var(--row-h) + 6px); padding-inline: 16px; }
 .mobile-main .search-hits > .search-hit { padding-right: 16px; } /* a message hit's time ends where a chat row's does */
 .mobile-main .section-toggle { min-height: 44px; } /* Entwurf 2: "Older" is a thumb target */
@@ -211,7 +210,6 @@ body:has(.mobile-shell) .model-list { max-height: 45dvh; }
 /* ---------------------------------------------------------------- 44 px touch targets */
 .mobile-shell .icon-button:not(.small) { width: 40px; height: 40px; }
 .mobile-shell :is(.chip:not(.small), .button) { min-height: 40px; }
-.mobile-shell .create-buttons .button { min-height: 44px; }
 .mobile-shell .pane-foot:has(.button) { height: 48px; } /* else the button is taller than its line and loses its lower edge */
 .mobile-shell .pane-file .pane-foot-action { height: 40px; } /* the Reload button's box (file-tab.css), as high as the button is here */
 .mobile-shell :is(.w-option, .segmented button, .b-segmented button) { min-height: 44px; }

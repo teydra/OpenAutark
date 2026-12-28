@@ -72,6 +72,6 @@ test('the palette opens the list of keyboard shortcuts, and Escape gives the key
   await page.keyboard.press('Escape');
   await page.evaluate(() => { location.hash = '#/chats'; });
   await page.locator('.mobile-shell .chat-list .chat-rows').first().waitFor();
-  assert.equal(await page.locator('.mobile-shell').getByRole('button', { name: 'New chat', exact: true }).count(), 1);
+  assert.equal(await page.locator('.mobile-shell').getByRole('button', { name: 'New chat' }).count(), 0);
   assert.equal(held, true, `the keyboard is back in the message field (after Escape it was in ${focused})`);
 });
