@@ -10,6 +10,7 @@ import type { PressShown } from './check.ts';
 import { amountsIn, floor, floorOf, gate, isBin, isDoing, isNotice } from './guard.ts';
 import type { Floor, Gate } from './guard.ts';
 import { flat, isFront, readable, siteOf } from './job-text.ts';
+import { typesText } from './job-steps.ts';
 import type { MoonLook, MoonPage } from './types.ts';
 import type { MoonLine } from './words.ts';
 
@@ -304,5 +305,6 @@ export function weigh(at: Stand, c: MoonLine): Press | null {
  */
 export function shownOf(page: MoonPage, c: MoonLine, press: Press): string {
   const entry = c.n !== undefined && page.kinds[c.n] === 'choice' && /^(?:type|change|add)$/.test(c.do);
-  return entry || /^(?:upload|write)$/.test(c.do) ? nameOnly(page, press.at) : press.name;
+  const typed = /^(?:upload|write)$/.test(c.do) || (c.do === 'key' && typesText(c.keys));
+  return entry || typed ? nameOnly(page, press.at) : press.name;
 }
