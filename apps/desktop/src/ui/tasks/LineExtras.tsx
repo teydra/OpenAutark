@@ -57,12 +57,12 @@ function ChipIcon({ file }: { file: Attachment }) {
   return url ? <img src={url} alt="" width={18} height={18} style={{ objectFit: 'cover' }} /> : <Icon name="paperclip" size={12} />;
 }
 
-export function FileChip(props: { file: Attachment; onRemove: () => void; onAgain?: () => void }) {
+export function FileChip(props: { file: Attachment; disabled?: boolean; onRemove: () => void; onAgain?: () => void }) {
   return (
     <span class="task-chip file" title={props.file.name}>
       <ChipIcon file={props.file} /><span class="task-chip-text">{props.file.name ?? 'File'}</span>
       {props.onAgain && <button type="button" class="task-chip-x" aria-label="Transcribe again" title="Transcribe again" onClick={props.onAgain}><Icon name="microphone" size={12} /></button>}
-      <button type="button" class="task-chip-x" aria-label={`Remove ${props.file.name ?? 'the file'}`} title="Remove" onClick={props.onRemove}>×</button>
+      <button type="button" class="task-chip-x" aria-label={`Remove ${props.file.name ?? 'the file'}`} title="Remove" disabled={props.disabled} onClick={props.onRemove}>×</button>
     </span>
   );
 }

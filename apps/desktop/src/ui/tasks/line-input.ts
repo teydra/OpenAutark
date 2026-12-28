@@ -2,7 +2,7 @@
 // starts a new one; giving a task keeps the bytes and the outgoing task before clearing the field.
 // Owns: moving the line into the queue, editing, removing and handing off entries. Never: the PC rounds (line-engine.ts).
 
-import { batch } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { choiceAfterEdit, NO_CHOICE } from '../../shared/model/task-line.ts';
 import { withPickedLock } from '../lib/local-file-store.ts';
@@ -23,10 +23,13 @@ export abstract class LineInput extends LineOnDevice {
   protected handingOff = false;
   protected ready = false;
   protected splitting: Promise<void> | undefined;
+  /** Reserve the row before preparing sound or taking the snapshot for storage. */
+  readonly moving = signal(false);
 
   /** He writes in the field while the row still is the line: the row becomes an entry, and the line is what he writes. */
   protected split(): void {
-    if (this.splitting || !this.ready || !this.d.line.aside.peek() || blank(this.field())) return;
+    if (this.moving.peek() || !this.ready || !this.d.line.aside.peek() || blank(this.field())) return;
+    this.moving.value = true;
     this.splitting = (async () => {
       await this.writing;
       try { await this.asideToEntry(); } catch {
@@ -38,6 +41,7 @@ export abstract class LineInput extends LineOnDevice {
       }
     })().finally(() => {
       this.splitting = undefined;
+      this.moving.value = false;
       if (this.stopped) return;
       this.tell();
       this.checkQueue = true;
@@ -54,33 +58,50 @@ export abstract class LineInput extends LineOnDevice {
 
   /** The person's steps on the row that still is the line. Without words and files it goes once he leaves it (doneAside). */
   editAside(text: string): void {
+    if (this.moving.peek() || this.stopped) return;
     const row = this.d.line.aside.peek();
     if (row) this.d.line.aside.value = { ...row, text, choice: choiceAfterEdit(row.text, text, row.choice, Date.now(), this.d.zone()) };
   }
   doneAside(): void {
+    if (this.moving.peek() || this.stopped) return;
     const row = this.d.line.aside.peek();
     if (row && blank(row)) this.d.line.aside.value = undefined;
   }
   removeAside(): void {
+    if (this.moving.peek() || this.stopped) return;
     if (!this.d.line.aside.peek()) return;
     this.d.line.aside.value = undefined;
     this.rest();
   }
   dropAsideFile(fileId: string): void {
+    if (this.moving.peek() || this.stopped) return;
     const row = this.d.line.aside.peek();
     if (row) this.d.line.aside.value = { ...row, attachments: row.attachments.filter((file) => file.fileId !== fileId) };
     this.doneAside();
   }
-  async sendAside(sound: PendingLine['sound']): Promise<void> {
-    this.handingOff = true;
-    try {
-      if (this.splitting) await this.splitting;
+  async sendAside(prepare: PendingLine['sound'] | (() => Promise<PendingLine['sound']>)): Promise<boolean> {
+    const row = this.d.line.aside.peek();
+    if (this.stopped || !row || this.moving.peek()) return false;
+    this.moving.value = true;
+    let sent = false;
+    const commit = async () => {
+      const sound = typeof prepare === 'function' ? await prepare() : prepare;
       await this.writing;
+      if (this.stopped || row !== this.d.line.aside.peek()) return;
       await this.asideToEntry({ sound });
+      sent = !this.d.line.aside.peek();
       await this.keep();
       this.tell();
+    };
+    try {
+      const sending = commit();
+      this.splitting = sending.catch(() => undefined); // a new Give or a reload waits for this row
+      await sending;
+      return sent;
     } finally {
-      this.handingOff = false;
+      this.splitting = undefined;
+      this.moving.value = false;
+      this.split(); // if preparation failed while the person began a new task
       this.checkQueue = true;
       void this.round();
     }
@@ -189,10 +210,10 @@ export abstract class LineInput extends LineOnDevice {
     if (!this.ready) return;
     if (this.splitting) await this.splitting;
     await Promise.all([...this.localIds()].map(saveLocalFile));
-    if (!this.dirty()) return;
+    // Even an undo back to the PC's words must replace the older local copy before restarting.
     await this.keep();
     if (this.storage.stored) return;
     await this.round();
-    if (this.dirty()) throw new Error('The unsent task line is not saved.');
+    if (this.dirty() || (!this.storage.stored && this.d.box.hasCopy)) throw new Error('The unsent task line is not saved.');
   }
 }

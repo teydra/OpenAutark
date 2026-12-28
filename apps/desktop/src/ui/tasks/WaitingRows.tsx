@@ -71,19 +71,14 @@ function UnsentRow({ task, first }: { task: UnsentTask; first: boolean }) {
 /** Still shared with the bubble and other windows until he writes in the new field. */
 function DraftRow({ row }: { row: AsideLine }) {
   const field = useRef<HTMLTextAreaElement>(null);
-  const [busy, setBusy] = useState(false);
   const sync = activeLineSync();
+  const busy = !sync || sync.moving.value;
   useLayoutEffect(() => { if (field.current) fitHeight(field.current, 160); }, [row.text]);
   const send = async () => {
-    if (!sync || busy) return;
-    setBusy(true);
+    if (!sync || sync !== activeLineSync() || row !== lineOf('main').aside.peek()) return;
     try {
-      const sound = await lineSounds(row.text);
-      if (sync !== activeLineSync() || row !== lineOf('main').aside.peek()) return;
-      await sync.sendAside(sound);
-      dropLineTakes(row.text);
+      if (await sync.sendAside(() => lineSounds(row.text))) dropLineTakes(row.text);
     } catch (error) { toastError(error, 'Could not send this draft'); }
-    finally { setBusy(false); }
   };
   return (
     <li class="todo-row waiting" data-entry="draft">
@@ -92,12 +87,12 @@ function DraftRow({ row }: { row: AsideLine }) {
         <textarea ref={field} class="todo-entry" rows={1} value={row.text} maxLength={LINE_TEXT_MAX} readOnly={busy} aria-label="Unsent task"
           onInput={(event) => sync?.editAside(event.currentTarget.value)} onBlur={() => sync?.doneAside()} />
         <div class="task-input-chips">
-          {row.attachments.map((file) => <FileChip key={file.fileId} file={file} onRemove={() => sync?.dropAsideFile(file.fileId)} />)}
+          {row.attachments.map((file) => <FileChip key={file.fileId} file={file} disabled={busy} onRemove={() => sync?.dropAsideFile(file.fileId)} />)}
         </div>
         <div class="wcard-actions">
           <button type="button" class="wcard-btn primary" disabled={busy || (!row.text.trim() && !row.attachments.length)} onClick={() => void send()}>Send</button>
           <button type="button" class="wcard-btn" aria-label="Delete unsent task" title="Delete" disabled={busy}
-            onClick={() => { dropLineTakes(row.text); sync?.removeAside(); }}><Icon name="x" size={16} /></button>
+            onClick={() => { if (sync && !sync.moving.peek()) { dropLineTakes(row.text); sync.removeAside(); } }}><Icon name="x" size={16} /></button>
         </div>
       </div>
     </li>
