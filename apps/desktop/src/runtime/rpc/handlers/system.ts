@@ -274,6 +274,7 @@ export function register(table: HandlerTable): void {
       day: { type: ['object', 'null'] },
       calendar: { type: ['object', 'null'] },
       lifecycle: { type: ['object', 'null'] },
+      ai: { type: ['object', 'null'] },
     },
   } }, (params, ctx) => updateSettings(params, ctx));
   table.add('settings.securityLog', { agent: 'open', params: {

@@ -95,6 +95,8 @@ function groupFields(o: Obj): SecretGroupFieldInput[] | undefined {
 export function register(table: HandlerTable): void {
   registerChatCapture(table);
   // ---------------------------------------------------------------- secrets (metadata only)
+  // What agents bought (spend/ledger.ts): the company's money, so of a person only a CEO reads it.
+  table.add('spend.list', { agent: 'person', secure: true, person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.spend.list());
   table.add('secrets.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.list().map((info) => publicSecret(info, held)); });
   table.add('secrets.save', { agent: 'accounts', secure: true, params: {
     type: 'object',

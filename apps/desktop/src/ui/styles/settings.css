@@ -139,6 +139,8 @@
   background: var(--surface); color: var(--text); font-size: calc(13px * var(--ui-text, 1));
 }
 .set-input.wide { width: 320px; }
+/* Settings > Models > Spending (ui/settings/SpendGroup.tsx) */
+.spend-amount { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 21.11.2026 the px fields of Labels/Text size (controls.tsx PxField): − [ 13 ] px +, one fixed width, no native spinner */
 .set-px { display: inline-flex; align-items: center; gap: 6px; }
 .set-px-step { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--text); font-size: calc(16px * var(--ui-text, 1)); }

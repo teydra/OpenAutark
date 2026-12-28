@@ -38,7 +38,7 @@ function rig(tools: unknown, answer: () => Promise<McpCallResult> = async () => 
   const h = setup();
   const services = h.services as RuntimeServices;
   const booked: Array<Parameters<SpendLedger['record']>[0]> = [];
-  services.spend = { record: (input) => { booked.push(input); return undefined; } };
+  services.spend = { record: (input) => { booked.push(input); return undefined; }, list: () => ({ entries: [], totals: [], older: 0 }) };
   const data = path.join(WORKSPACE, '..', 'cost-data');
   services.paths = { data, workspace: WORKSPACE, resources: path.join(WORKSPACE, '..', 'res'), temp: path.join(data, 'tmp') } as RuntimeServices['paths'];
   h.settings.update({ security: securityDefaults('trust') } as never);

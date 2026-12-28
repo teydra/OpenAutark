@@ -42,7 +42,7 @@ const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' } as 
 
 export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
   general: {
-    title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone; your own theme, Enter key, notification sound and ringtone (your name and picture are changed in the profile menu)',
+    title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone; your own theme, Enter key, notification sound, ringtone, what notifies and quiet hours (your name and picture are changed in the profile menu)',
     file: SETTINGS_FILE, keys: ['profile', 'preferences.theme', 'preferences.enterSends', 'preferences.navOrder', 'notifications'],
     screen: true, methods: ['screen.settings', 'profiles.save'],
   },
@@ -92,12 +92,12 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     file: SETTINGS_FILE, keys: ['profile.company', 'profile.logoFileId'], methods: ['companies.list'],
   },
   models: {
-    title: 'Models', scope: 'company', about: 'plans, API keys and local servers, which model does what, voice and calls, how the AI works',
+    title: 'Models', scope: 'company', about: 'plans, API keys and local servers, what agents spent and the limit per task, which model does what, voice and calls, how the AI works',
     file: SETTINGS_FILE, keys: ['routing', 'providers', 'voice', 'calls', 'ai', 'preferences.declinedLogins'],
     methods: [
       'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.login', 'accounts.loginCode', 'accounts.loginReturn', 'accounts.pendingLogin', 'accounts.cancelLogin', 'accounts.add', 'accounts.test',
       'accounts.update', 'accounts.useReset', 'accounts.logout', 'accounts.remove', 'accounts.running', 'accounts.install', 'privacy.purgeProviderHistory',
-      'models.uses', 'models.setUse', 'abilities.status',
+      'models.uses', 'models.setUse', 'abilities.status', 'spend.list',
     ],
   },
   skills: {
@@ -128,7 +128,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
       'plugins.devices', 'plugins.order', 'plugins.cancel', 'plugins.bar', 'plugins.answer'],
   },
   about: {
-    title: 'About', about: 'update, beta versions, restart, backup and restore, chat export, data retention',
+    title: 'About', about: 'update, beta versions, restart, backup and restore, chat export, how long agents\' steps are kept',
     file: SETTINGS_FILE, keys: ['lifecycle', 'feedback', 'onboarding', 'preferences.betaVersions'],
     methods: ['system.update', 'system.install', 'system.restartRuntime', 'system.backup', 'system.restore', 'system.restoreStatus', 'chats.export'],
   },

@@ -38,7 +38,7 @@ export function setup() {
   services.secrets = { redact: (text: string) => text.replace(/sk-[a-z0-9]+/g, 'secret://sec_1') } as unknown as RuntimeServices['secrets'];
   services.devices = { self: () => ({ id: 'dev_self' }) } as unknown as RuntimeServices['devices'];
   services.runs = { item: (_runId: string, item: (typeof runItems)[number]) => { runItems.push(item); return { id: 'ri_1' }; } } as unknown as RuntimeServices['runs'];
-  services.spend = { record: () => undefined };
+  services.spend = { record: () => undefined, list: () => ({ entries: [], totals: [], older: 0 }) };
   const org = Object.assign(h.org, {
     update: (id: string, patch: Partial<Agent>): Agent => {
       const next = { ...h.org.require(id), ...patch };

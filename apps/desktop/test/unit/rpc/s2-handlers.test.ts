@@ -145,6 +145,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'secrets.browserSources', 'secrets.browserImport', // 15.12.2026: browser login stores found on this PC, counted read-only, and their import, Trust AI mode only (secrets/browser-import.test.ts)
     'secrets.fillChoices', 'secrets.fillLogin', // B-078 (D20): Fill login in this PC's own browser (owner)
     'secrets.inputLog', // 06.12.2026: an input recording's log (phone/input-tools.test.ts)
+    'spend.list', // 28.12.2026: what agents bought, on Settings > Models (spend/list.test.ts)
     'devices.list', 'devices.rename', 'devices.revoke', 'devices.keep', 'devices.elsewhere', 'devices.commOnly', 'devices.setSecurity', 'devices.give', 'devices.giveBack', 'devices.given', 'devices.bye', 'devices.wake', 'devices.waiting', 'folders.list', 'folders.settle', 'folders.end', // 2.1.83: a member's PC's mode; P5: communication only; 19.11.2026: the goodbye (main) and the start of a closed Autark
     'pwa.state', 'pwa.enable', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
@@ -162,7 +163,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'routing.preview', 'computer.activity', 'computer.agentInput', 'computer.stop', 'computer.resume', 'voice.transcribe',
     'voice.retranscribe', 'voice.best', 'voice.localModels']);
   for (const method of expected) {
-    const want = method === 'theme.get' ? { person: 'member' } : method === 'devices.list' || method === 'devices.revoke' ? { secure: true, person: 'member', personSecure: true } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
+    const want = method === 'theme.get' ? { person: 'member' } : method === 'devices.list' || method === 'devices.revoke' ? { secure: true, person: 'member', personSecure: true } : PLAIN.has(method) ? {} : method === 'spend.list' ? { secure: true, person: 'ceo' } : { secure: true }; // theme.get: also an employee's device
     assert.deepEqual(table.get(method)!.rule, want, method);
   }
 });
@@ -179,6 +180,17 @@ test('computer.agentInput: an input at the time of an agent\'s step is the agent
   assert.equal(await agents(-12_000), false);
   await rejectsCode(call('computer.agentInput', { at: 'now' }), 'bad_request');
   useInjectedFile(path.join(data, 'none.json'));
+});
+
+test('spend.list: the company money is for the owner and a CEO over a secure transport, not for an employee', () => {
+  const { table } = setup();
+  const rule = table.get('spend.list')!.rule;
+  const person = (role: 'member' | 'ceo'): ClientScope => ({ kind: 'person', personId: 'per_1', deviceId: 'dev_person000001', secure: true, role });
+  assert.equal(allowedScope(rule, OWNER), true);
+  assert.equal(allowedScope(rule, person('ceo')), true);
+  assert.equal(allowedScope(rule, person('member')), false);
+  assert.equal(allowedScope(rule, FULL_LAN), false);
+  assert.equal(allowedScope(rule, PHONE), false);
 });
 
 test('a phone on plain LAN http reaches the plain methods; secrets and accounts need a secure transport', async () => {

@@ -1,7 +1,8 @@
 // Settings › About: the version with the real update state and its one action (shell/update-control.ts) – updates download
 // by themselves –, the data folder and settings.json (Open: the pane's file tab, a right click the system's own app –
 // most things are set there, best by asking the AI), Back up and Restore (a backup folder → the row asks → system.restore
-// opens it as a new company; in that company the hint says which backup it came from), and the chat export. The owner's phone has the
+// opens it as a new company; in that company the hint says which backup it came from), the chat export, and how long the
+// steps of finished runs are kept (settings lifecycle.retention.traceDays; fewer days ask before they take effect). The owner's phone has the
 // same rows; it has no updater of its own, so a waiting update's line says what the PC does with it. When this start's
 // install did not land, that line is the hint beside the button. Below it "Beta versions" (lib/beta.ts), the person's one
 // switch for all their companies and devices, where this device takes betas.
@@ -11,15 +12,16 @@ import { useEffect, useState } from 'preact/hooks';
 import type { RestoreStatus } from '../../shared/model/restore.ts';
 import type { UpdateState } from '../../shared/model/system.ts';
 import { isBeta } from '../../shared/model/autark-releases.ts';
+import { retentionOf } from '../../shared/model/lifecycle.ts';
 import { showsBetaSwitch } from '../lib/beta.ts';
 import { fileSize, time } from '../lib/format.ts';
 import { bridge } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
+import { can, canEditOwnerSettings } from '../lib/session.ts';
 import { conversations, settings, systemInfo, updateSettings, updateState } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { aboutUpdateAction, autoDownloadApplies, installingText } from '../shell/update-control.ts';
-import { act, Group, Row, Toggle, useAsync, useBusy, useInline } from './controls.tsx';
+import { act, Group, Row, Select, Toggle, useAsync, useBusy, useInline } from './controls.tsx';
 import { plural } from './company-actions.ts';
 import { lastRestoreText } from './feedback-text.ts';
 import { openInData, openInTab, openPathHere } from './open-file.ts';
@@ -154,6 +156,30 @@ function BetaRow() {
   );
 }
 
+const KEPT = [7, 30, 90, 365, 0];
+const span = (days: number) => (days === 0 ? 'Keep all' : days === 365 ? '1 year' : plural(days, 'day'));
+
+/** How long the steps of finished runs stay (0: all of them). Fewer days delete for good, so the row asks first. */
+function HistoryRow() {
+  const inline = useInline();
+  const days = retentionOf(settings.value ?? undefined).traceDays;
+  const choices = KEPT.includes(days) ? KEPT : [days, ...KEPT];
+  const keep = (next: number) => updateSettings({ lifecycle: { retention: { traceDays: next } } });
+  const choose = (next: number) => {
+    if (next === days) return;
+    if (next === 0 || (days !== 0 && next > days)) { void inline.run(() => keep(next)); return; }
+    const title = next === 365 ? 'Delete steps older than 1 year?' : `Delete steps older than ${span(next)}?`;
+    inline.ask({ title, body: 'They are gone for good. Answers, results and costs stay.', yes: 'Delete them', run: () => keep(next) });
+  };
+  return (
+    <Row label="Agents' steps" inline={inline} hint={days === 0 ? 'What finished work did, step by step. All of it is kept.'
+      : 'What finished work did, step by step. Older steps are deleted, sooner when Autark’s data grows large. Answers, results and costs stay.'}>
+      <Select label="Keep agents' steps" value={String(days)} disabled={!canEditOwnerSettings() || inline.busy}
+        options={choices.map((value) => ({ value: String(value), label: span(value) }))} onChange={(value) => choose(Number(value))} />
+    </Row>
+  );
+}
+
 export function AboutPage() {
   const update = updateState.value;
   const updates = bridge?.updates;
@@ -168,6 +194,7 @@ export function AboutPage() {
       </Row>
       {showsBetaSwitch() && settings.value && <BetaRow />}
       {can('system.root') && <FolderRows />}
+      {can('settings.update') && settings.value && <HistoryRow />}
       {can('system.backup') && <BackupRows />}
       {can('chats.export') && <ChatExportRow />}
     </Group>
