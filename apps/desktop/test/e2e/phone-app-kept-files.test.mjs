@@ -173,6 +173,7 @@ test('phone app: pictures and voice messages of a chat are there after a start w
   });
   await blank.close();
   const picture = await owner.call('files.upload', { name: 'plan.png', mime: 'image/png', dataBase64: png });
+  const note = await owner.call('files.upload', { name: 'plan.md', mime: 'text/markdown', dataBase64: Buffer.from('Plant the tomatoes').toString('base64') });
   const recording = async (name, seconds, pitch) => {
     const file = path.join(workspace, name);
     await writeFile(file, tone(seconds, pitch));
@@ -251,6 +252,16 @@ test('phone app: pictures and voice messages of a chat are there after a start w
   await playerIn(page, first).getByRole('button', { name: 'Play voice message' }).tap();
   assert.equal(await heard(playerIn(page, first)), true, 'the tap that loads it plays it');
   await until('the played voice message is kept', async () => (await keptKeys(page)).includes(`file:${short.id}`));
+  const closeArea = async () => {
+    await page.locator('.chat-header [data-cell="workspace"] button').tap(LONG);
+    await page.locator('.chat-area').waitFor({ state: 'detached', ...LONG });
+  };
+  const notes = () => page.locator('.chat-view .file-chip-open').filter({ hasText: 'plan.md' });
+  await say('Planting notes', note);
+  await notes().tap(LONG);
+  await page.locator('.pane-media-doc').getByText('Plant the tomatoes').waitFor(LONG);
+  await until('the open document is kept', async () => (await keptKeys(page)).includes('file:' + note.id));
+  await closeArea();
   await page.close();
 
   // The PC is out of reach and the app starts again.
@@ -265,6 +276,61 @@ test('phone app: pictures and voice messages of a chat are there after a start w
   assert.equal(await heard(playerIn(page, first)), true, 'the voice message plays from the phone');
   assert.equal(await page.evaluate(() => window.spinners), 0, 'no loading sign on what the phone has');
 
+  // A chat must not give up its room to an empty viewer, even for one frame. Check each
+  // opening from a closed area, and the actual decoded picture or words, not just the tab title.
+  for (const [kind, button] of [['picture', page.locator('.chat-view .attachment-image')], ['document', notes()], ['slow document', notes()]]) {
+    await page.evaluate(({ kind, id }) => {
+      const chatTop = () => document.querySelector('.chat-view .message-scroller').getBoundingClientRect().top;
+      const before = chatTop();
+      const probe = window.firstFile = { empty: 0, ready: 0, loading: 0 };
+      // On a slow phone the first loading sign can go away while the second read is still
+      // waiting. Delay delivery of just these two local reads, not the browser or its frames.
+      if (kind === 'slow document') {
+        const get = IDBObjectStore.prototype.get;
+        window.restoreReads = () => { IDBObjectStore.prototype.get = get; };
+        IDBObjectStore.prototype.get = function (key) {
+          const request = get.call(this, key);
+          if (key === 'file-ref:' + id || key === 'file:' + id) {
+            request.addEventListener('success', (event) => {
+              event.stopImmediatePropagation();
+              setTimeout(() => request.onsuccess(event), 400);
+            }, { once: true });
+          }
+          return request;
+        };
+      }
+      const frame = () => {
+        if (probe !== window.firstFile) return;
+        const stage = document.querySelector('.chat-area .pane-stage');
+        const visible = (el) => el?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getBoundingClientRect().height > 0;
+        if (visible(stage)) {
+          const image = stage.querySelector('img'), words = stage.querySelector('.pane-media-doc');
+          const ready = kind === 'picture' ? visible(image) && image.complete && image.naturalWidth === 640
+            : visible(words) && words.textContent.includes('Plant the tomatoes');
+          if (ready) probe.ready++;
+          else if (visible(document.querySelector('.chat-area > .spinner')) || visible(stage.querySelector('.spinner'))) probe.loading++;
+          else probe.empty++;
+        } else if (stage && chatTop() > before + 1) {
+          probe.empty++; // hiding a panel that still pushes the messages down leaves a gap too
+        }
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }, { kind, id: note.id });
+    await button.tap(LONG);
+    await page.waitForFunction(() => window.firstFile.ready >= 3, undefined, LONG);
+    const result = await page.evaluate(() => {
+      const probe = window.firstFile;
+      window.restoreReads?.();
+      delete window.restoreReads;
+      delete window.firstFile;
+      return probe;
+    });
+    assert.equal(result.empty, 0, kind + ': no empty frame');
+    if (kind === 'slow document') assert.ok(result.loading > 0, 'a long read shows the Autark sign');
+    await closeArea();
+  }
+
   // One that was never played: where it is, in plain words, and it comes with the connection.
   await playerIn(page, second).getByRole('button', { name: 'Play voice message' }).tap();
   await playerIn(page, second).getByText(ON_PC).waitFor(LONG);
@@ -275,7 +341,7 @@ test('phone app: pictures and voice messages of a chat are there after a start w
   await page.waitForTimeout(500);
   assert.equal(await playerIn(page, second).locator('audio').evaluate((el) => el.paused && el.currentTime === 0), true, 'minutes later it does not start to sound by itself');
   assert.equal(piecesOf(long), 3, 'in pieces, each once');
-  assert.equal(piecesOf(picture) + piecesOf(short), 0, 'what the phone has is not asked for again');
+  assert.equal(piecesOf(picture) + piecesOf(short) + piecesOf(note), 0, 'what the phone has is not asked for again');
   await shot(page, '4-connected-again');
   await page.close();
 
