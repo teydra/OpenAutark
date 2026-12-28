@@ -1,5 +1,4 @@
-// Reviewed download mapping. Windows, macOS and Linux serve 0.3.76; both macOS downloads contain the notarized 0.3.76 app.
-// Android stays on 0.3.75 until 24 hours after the 0.3.76 release, so that PCs update first.
+// Reviewed download mapping. Every platform serves 0.3.76; both macOS downloads contain the notarized 0.3.76 app.
 export default {
   "windows": {
     "key": "v0.3.76/autark-windows-x64.exe",
@@ -27,22 +26,22 @@ export default {
     "bytes": 133718852
   },
   "android": {
-    "key": "v0.3.75/autark-android-lite.apk",
+    "key": "v0.3.76/autark-android-lite.apk",
     "name": "autark-android-lite.apk",
-    "bytes": 6735741
+    "bytes": 15979418
   },
   "android-lite": {
-    "key": "v0.3.75/autark-android-lite.apk",
+    "key": "v0.3.76/autark-android-lite.apk",
     "name": "autark-android-lite.apk",
-    "bytes": 6735741
+    "bytes": 15979418
   },
   "android-full": {
-    "key": "v0.3.75/autark-android.apk",
+    "key": "v0.3.76/autark-android.apk",
     "name": "autark-android.apk",
-    "bytes": 6735741
+    "bytes": 15979418
   },
   "checksums": {
-    "key": "v0.3.76/SHA256SUMS-6516a27f82e7e09e-filename-v3.txt",
+    "key": "v0.3.76/SHA256SUMS-7dd659a9d72330ae-filename-v3.txt",
     "name": "SHA256SUMS.txt",
     "bytes": 652
   }
