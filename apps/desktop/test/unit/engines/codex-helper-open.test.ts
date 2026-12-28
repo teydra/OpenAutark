@@ -73,7 +73,7 @@ async function unopened(input: unknown): Promise<EngineTurnResult> {
 /** What recordAccountFailure does to the account: [failure, cooled]. */
 function recorded(result: EngineTurnResult): [string | undefined, boolean] {
   let cooled = false;
-  const accounts = { get: () => undefined, markLimited: () => { cooled = true; }, markUnavailable: () => { cooled = true; return true; } };
+  const accounts = { get: () => account('acc_codex', 'codex'), markLimited: () => { cooled = true; }, markUnavailable: () => { cooled = true; return true; } };
   const failure = recordAccountFailure({ accounts: accounts as never, clock: { now: () => 0 } as never }, account('acc_codex', 'codex'), 'gpt-6.1-sol', result);
   return [failure, cooled];
 }

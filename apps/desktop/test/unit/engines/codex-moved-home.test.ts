@@ -11,6 +11,7 @@ function movedPlan(t: TestContext) {
   const { db, store } = managedStore();
   const a = codexHome([]), b = codexHome([]);
   const old = account({ home: a.dir }), moved = { ...old, home: b.dir };
+  const sources: (string | undefined)[] = [];
   const writes: string[] = [], deletes: string[] = [];
   let finish: (() => void) | undefined;
   const { spawn, calls } = fakeSpawn(({ child, options }) => {
@@ -39,13 +40,14 @@ function movedPlan(t: TestContext) {
   });
   const engine = new CodexEngine({
     supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/engine-cwd',
+    onLimits: (_id, _limits, source) => sources.push(source.home),
     version: '0.2.0', realpath: async (dir) => dir, managed: store,
   });
   t.after(async () => { await engine.dispose(); db.close(); a.cleanup(); b.cleanup(); });
   const turn = turnInput({ account: old });
   const first = engine.run(turn.input);
   const mark = (ref: string) => store.transcript({ engine: 'codex', account: old.id, ref });
-  return { a, b, old, moved, engine, first, calls, writes, deletes, events: turn.events as { type: string }[], mark,
+  return { a, b, old, moved, engine, first, calls, writes, deletes, sources, events: turn.events as { type: string }[], mark,
     started: () => untilSeen(() => !!finish, 'old turn'), finish: () => finish!() };
 }
 
@@ -61,6 +63,7 @@ test('a plan moves: finish in the original home, write and seal the next session
   w.finish();
   assert.deepEqual([(await w.first).stop, second.stop], ['done', 'done']);
   assert.equal(w.events.filter((e) => e.type === 'limits').length, 1, 'the old turn gets only its own server’s push');
+  assert.deepEqual(w.sources, [w.a.dir, w.b.dir], 'account-wide pushes identify the home of the reporting server');
   assert.deepEqual(w.writes, [w.a.dir, w.b.dir]);
   await w.engine.dispose();
   assert.deepEqual([w.mark('thr_1'), w.mark('thr_2')], [w.a.file('thr_1'), w.b.file('thr_2')]);

@@ -85,7 +85,7 @@ export function planLine(s: RuntimeServices): PlanLine {
           if (event.type === 'text') {
             size += event.delta.length;
             if (size > most) full.abort();
-          } else if (event.type === 'limits') s.accounts.updateLimits(seat.account.id, event.limits);
+          } else if (event.type === 'limits') s.accounts.updateLimits(seat.account.id, event.limits, seat.account);
         },
         ...(kept ? { keep: true as const } : {}),
         ...(one ? { session: one.session } : {}),

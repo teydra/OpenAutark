@@ -176,7 +176,7 @@ export async function askLean(s: LeanServices, account: Account, model: ModelInf
       },
     });
     const limits = leanLimits(response.headers, s.clock.now());
-    if (limits) { try { s.accounts.updateLimits(account.id, limits); } catch { /* bookkeeping only */ } }
+    if (limits) { try { s.accounts.updateLimits(account.id, limits, account); } catch { /* bookkeeping only */ } }
     if (response.status === 401 && attempt === 0 && await (deps.refresh ?? refreshPlanLogin)(s as RuntimeServices, account)) continue;
     const text = await response.text();
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${redactSecrets(text, [login.token, login.accountId]).slice(0, 200)}`);

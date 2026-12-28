@@ -49,7 +49,7 @@ export interface CodexEngineDeps {
   now?: () => number;
   idleMs?: number;
   /** Account-level limit pushes (also outside turns) → AccountService.updateLimits. */
-  onLimits?: (accountId: string, limits: AccountLimits) => void;
+  onLimits?: (accountId: string, limits: AccountLimits, source: Pick<Account, 'provider' | 'home'>) => void;
   env?: NodeJS.ProcessEnv;
   log?: (message: string, data: Record<string, unknown>) => void; // a warning for the runtime log (CodexServer: why a connection closed)
   /** The real path of a thread's cwd (one more spelling to mark untrusted); default fs.realpath. */
@@ -120,16 +120,16 @@ export class CodexEngine implements Engine {
     const rpc = this.servers.get(serverKey(account))?.current;
     return !rpc || !this.noInjection.has(rpc);
   }
-
   /** The account's server; B-057: made before any await, so concurrent first calls share it and a cold account never gets two app-servers. */
   private server(account: Account): CodexServer {
     const key = serverKey(account);
     let server = this.servers.get(key);
     if (!server) {
+      const source = { id: account.id, provider: account.provider, home: account.home };
       server = new CodexServer({
         key: account.id, home: account.home, finder: this.deps.finder, supervisor: this.deps.supervisor, cwd: this.deps.cwd,
         version: this.deps.version, idleMs: this.deps.idleMs, env: this.deps.env,
-        onLimits: (params) => this.limitsPushed(account.id, key, params),
+        onLimits: (params) => this.limitsPushed(source, key, params),
         onExit: () => { this.loaded.delete(key); },
         log: this.deps.log, tempDir: this.deps.tempDir,
       });
@@ -145,11 +145,11 @@ export class CodexEngine implements Engine {
     return threads;
   }
 
-  private limitsPushed(accountId: string, key: string, params: Record<string, unknown>): void {
+  private limitsPushed(account: Pick<Account, 'id' | 'provider' | 'home'>, key: string, params: Record<string, unknown>): void {
     this.lastLimits.set(key, params.rateLimits);
     const limits = normalizeCodexLimits(params, this.now());
     if (!limits) return;
-    this.deps.onLimits?.(accountId, limits);
+    this.deps.onLimits?.(account.id, limits, account);
     for (const watcher of this.watchers.get(key) ?? []) watcher(limits, params.rateLimits);
   }
 
