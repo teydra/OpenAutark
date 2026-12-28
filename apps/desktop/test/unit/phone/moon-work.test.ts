@@ -224,6 +224,21 @@ test('with a game in front that shows nothing to read, the app opens all the sam
   assert.equal(phone.asked[0], 'still');
 });
 
+test('two lines change places while the model thinks: it sees that nothing was done, and only its next answer presses', async () => {
+  const shop = (...names: string[]): Row[] => [{ cls: 'FrameLayout' }, ...names.flatMap((name, i): Row[] => [
+    { in: 0, cls: 'LinearLayout', bounds: [0, i * 200, 1000, i * 200 + 200] }, { in: 1 + 3 * i, cls: 'TextView', text: name, bounds: [0, i * 200, 700, i * 200 + 200] },
+    { in: 1 + 3 * i, cls: 'Button', text: `Add ${name}`, clickable: true, bounds: [700, i * 200, 1000, i * 200 + 200] }])];
+  const phone = new PretendPhone(shop('Coffee', 'Tea'));
+  const { all } = await services();
+  const seen: string[][] = [];
+  const press = (sent: Sent): string => { seen.push([...phone.did]); return numberOf(sent, 'Add Tea'); };
+  const mock = models([(sent) => { phone.before = () => phone.show(shop('Tea', 'Coffee')); return press(sent); }, press, '= "One Tea is in." "Tea"']);
+  await workPhoneMoon(all, { job: 'Put one Tea into the basket.', phone: asDriver(driverOf(phone)), signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1' }, { fetch: mock.fetch, pause: noPause });
+  assert.deepEqual(seen, [[], []]);
+  assert.match(JSON.stringify(mock.work[1]!.body.messages), /NOT DONE/);
+  assert.deepEqual(phone.did, ['tap Add Tea']);
+});
+
 test('a stop in the middle: nothing more is touched, and the report says that a step may have taken effect', async () => {
   const phone = new PretendPhone(INBOX);
   const { all } = await services();

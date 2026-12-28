@@ -7,7 +7,7 @@ import { entered } from '../models/harness.ts';
 import { answered, company, noPause, provider, type Sent } from '../moonwalk/ask-company.ts';
 import { PretendPhone, type Row } from './pretend-phone.ts';
 
-type Aim = (name: string) => string;
+export type Aim = (name: string) => string;
 type Line = string | ((n: Aim) => string);
 
 /** A name as the worker is shown it: without signs nobody sees. */

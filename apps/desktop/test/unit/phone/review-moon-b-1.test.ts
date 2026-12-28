@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import type { MoonScreen } from '../../../src/runtime/phone/moon-screen.ts';
 import { cleanupB055 } from '../browser/b055-fakes.ts';
-import { button, field, icon, made, ROOT, words, work } from './moon-job.ts';
+import { button, field, icon, made, ROOT, words, work, type Aim } from './moon-job.ts';
 import type { Row } from './pretend-phone.ts';
 
 after(cleanupB055);

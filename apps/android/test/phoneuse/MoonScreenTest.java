@@ -263,19 +263,20 @@ public final class MoonScreenTest {
         MoonScreen.Shot both = shot(alarms).kept();
         seven.text = "08:00";
         eight.text = "09:00";
-        check(!both.thing(2, shot(alarms), 2) && !both.moved(2, shot(alarms)));
+        check(!both.thing(2, shot(alarms), 2) && !both.slid(2, shot(alarms)));
 
         // the page slid: the same line, 50 lower
         MoonFake[] page = lines("Tea", "Coffee");
         MoonScreen.Shot was = shot(page).kept();
         for (MoonFake each : page) each.bounds = new int[] { each.bounds[0], each.bounds[1] + 50, each.bounds[2], each.bounds[3] + 50 };
         MoonScreen.Shot now = shot(page);
-        check(!was.thing(2, now, 2) && was.moved(2, now) && was.moved(4, now));
-        // another took its place meanwhile: nothing moved, it is another screen
-        check(!was.moved(2, shot(lines("Milk", "Coffee"))) && !was.moved(2, shot()));
+        check(!was.thing(2, now, 2) && was.slid(2, now) && was.slid(4, now));
+        // another took its place, came on top, or the two changed places: that is no sliding
+        check(!was.slid(2, shot(lines("Milk", "Coffee"))) && !was.slid(2, shot()));
+        check(!was.slid(2, shot(lines("Milk", "Tea", "Coffee"))) && !was.slid(2, shot(lines("Coffee", "Tea"))));
         // two that nothing tells apart: nobody can say which of them moved
         MoonFake[] same = { MoonFake.button("Add", 0, 200, 300, 300), MoonFake.button("Add", 600, 900, 900, 1000) };
-        check(!shot(same).moved(1, shot(same)));
+        check(!shot(same).slid(1, shot(same)));
     }
 
     private static void dialogs() {

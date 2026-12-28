@@ -210,13 +210,13 @@ final class MoonScreen {
             return out;
         }
 
-        /** It is still there and only stands elsewhere: nothing in either reading could be taken for it. */
-        boolean moved(int row, Shot now) { return only(row, this) && only(row, now); }
-        private boolean only(int row, Shot in) {
-            String mark = unplaced(rows, row), around = around(row);
-            int found = 0;
-            for (int i = 0; i < in.rows.size(); i++) if (mark.equals(unplaced(in.rows, i)) && around.equals(in.around(i))) found++;
-            return found == 1;
+        /** The page only slid: the same things in the same order, each with its words and state. Where one came, went or changed places
+         *  the thing may have been chosen by its place, such as the newest mail: that has to be decided anew. So has one of several
+         *  that nothing tells apart, such as pictures without a name: a list of them looks the same after moving on by a line. */
+        boolean slid(int row, Shot now) {
+            if (rows.size() != now.rows.size() || alike(row, steady(around(row))) != 1) return false;
+            for (int i = 0; i < rows.size(); i++) if (!state(rows.get(i)).equals(state(now.rows.get(i)))) return false;
+            return true;
         }
 
         /** Asks the app once more whether the thing and the words around it are what was just read. */
@@ -360,13 +360,6 @@ final class MoonScreen {
     static String mark(List<Map<String, Object>> rows, int row) {
         StringBuilder out = new StringBuilder();
         for (int i = row, last = end(rows, row); i < last; i++) out.append(line(rows.get(i))).append('\u0003');
-        return out.toString();
-    }
-
-    /** The same without the place it stands at. */
-    private static String unplaced(List<Map<String, Object>> rows, int row) {
-        StringBuilder out = new StringBuilder();
-        for (int i = row, last = end(rows, row); i < last; i++) out.append(state(rows.get(i))).append('\u0003');
         return out.toString();
     }
 

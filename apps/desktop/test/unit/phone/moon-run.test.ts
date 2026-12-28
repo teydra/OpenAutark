@@ -52,6 +52,18 @@ test('a page that only slid: nothing is pressed, and the words let the loop pres
   assert.deepEqual(phone.did, []);
 });
 
+test('a line came on top or two changed places: the thing still stands there, but the job decides anew', async () => {
+  const mails = (...names: string[]): Row[] => [{ cls: 'FrameLayout' }, ...names.flatMap((name, i): Row[] => [
+    { in: 0, cls: 'LinearLayout', clickable: true, bounds: [0, i * 200, 1000, i * 200 + 200] }, { in: 1 + 2 * i, cls: 'TextView', text: name, bounds: [0, i * 200, 500, i * 200 + 200] }])];
+  for (const later of [['Carla', 'Anna', 'Ben'], ['Ben', 'Anna']]) {
+    const phone = new PretendPhone(mails('Anna', 'Ben'));
+    const { page, n } = await open(phone);
+    phone.before = () => phone.show(mails(...later));
+    assert.match(await page.do({ do: 'press', n: n('Anna') }) ?? '', /^the screen changed/, later.join());
+    assert.deepEqual(phone.did, []);
+  }
+});
+
 test('a list without boxes for its lines: when two change places, the number of one never becomes the other', async () => {
   const shop = (...names: string[]): Row[] => [{ cls: 'FrameLayout' }, ...names.flatMap((name, i): Row[] => [
     { in: 0, cls: 'TextView', text: name, bounds: [0, i * 200, 700, i * 200 + 200] }, { in: 0, cls: 'Button', text: 'Add', clickable: true, bounds: [700, i * 200, 1000, i * 200 + 200] }])];

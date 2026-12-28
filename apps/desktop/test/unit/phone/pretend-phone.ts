@@ -87,10 +87,11 @@ export class PretendPhone {
       }
       return now.nodes[row] && mark(now.nodes, row) === mark(old.nodes, row) ? null : moved(row);
     };
-    // Only what is still there and stands elsewhere is "gone"; anything else has to be read and decided anew.
+    // Only on a page that slid is it "gone"; where a thing came, went or changed places, or has a twin, it has to be decided anew.
     const moved = (row: number): { why: string } => {
-      const only = (nodes: MoonNode[]): boolean => !!old.nodes[row] && nodes.filter((_node, i) => mark(nodes, i, false) === mark(old.nodes, row, false)).length === 1;
-      return { why: only(old.nodes) && only(now.nodes) ? 'gone' : 'changed' };
+      const twins = old.nodes[row] ? old.nodes.filter((_node, i) => mark(old.nodes, i, false) === mark(old.nodes, row, false)).length : 0;
+      const states = (nodes: MoonNode[]): string => JSON.stringify(nodes.map(({ cls, id, text, desc, hint, checked, enabled }) => [cls, id, text, desc, hint, checked, enabled]));
+      return { why: twins === 1 && states(old.nodes) === states(now.nodes) ? 'gone' : 'changed' };
     };
     if (step.act === 'scroll') return now.nodes[step.row ?? -1] ? null : { why: 'gone' };
     return same(step.row ?? -1, step.x, step.y) ?? (step.toRow === undefined ? null : same(step.toRow, step.toX, step.toY));

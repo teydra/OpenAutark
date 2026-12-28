@@ -179,6 +179,16 @@ public final class MoonStepTest {
 
         Phone moved = new Phone(send());
         refused("gone", moved, () -> moved.page.get(0).bounds = new int[] {100, 300, 300, 400}, TAP);
+        // a new mail came on top: Anna's button only stands lower, but the one on top may have been what was meant
+        Phone newest = new Phone(MoonFake.list(0, 200, 1000, 2000, MoonScreenTest.line("Anna", 200), MoonScreenTest.line("Ben", 400)));
+        refused("changed", newest, () -> newest.show(MoonFake.list(0, 200, 1000, 2000, MoonScreenTest.line("Carla", 200), MoonScreenTest.line("Anna", 400), MoonScreenTest.line("Ben", 600))),
+                "act", "tap", "row", 4, "x", 850, "y", 300);
+        Phone order = new Phone(MoonFake.list(0, 200, 1000, 2000, MoonScreenTest.line("Anna", 200), MoonScreenTest.line("Ben", 400)));
+        refused("changed", order, () -> order.show(MoonFake.list(0, 200, 1000, 2000, MoonScreenTest.line("Ben", 200), MoonScreenTest.line("Anna", 400))),
+                "act", "tap", "row", 4, "x", 850, "y", 300);
+        Phone slid = new Phone(MoonFake.list(0, 200, 1000, 2000, MoonScreenTest.line("Anna", 200), MoonScreenTest.line("Ben", 400)));
+        refused("gone", slid, () -> slid.show(MoonFake.list(0, 200, 1000, 2000, MoonScreenTest.line("Anna", 400), MoonScreenTest.line("Ben", 600))),
+                "act", "tap", "row", 4, "x", 850, "y", 300);
         Phone sheet = new Phone(send());
         refused("changed", sheet, () -> sheet.page.add(MoonFake.button("Pay", 0, 0, 1000, 1000)), TAP); // a sheet of the page itself came over it
         Phone shop = new Phone(MoonScreenTest.lines("Tea", "Coffee"));

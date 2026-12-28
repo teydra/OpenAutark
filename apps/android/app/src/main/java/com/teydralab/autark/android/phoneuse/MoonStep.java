@@ -1,7 +1,7 @@
 // Owns: the order of one step of Moonwalk (op `moon`, desktop src/runtime/phone/moon-run.ts): read the screen anew, compare it
 // with the reading the PC decided on, touch once, wait until the screen stands, read again – all in one request, so nothing
-// slides in between on the way over the network. A refusal has touched nothing and says why in one word: gone (the same thing
-// stands elsewhere now, so the PC may try once more), changed (anything else is different: it has to decide anew), off, over
+// slides in between on the way over the network. A refusal has touched nothing and says why in one word: gone (the page only
+// slid, so the PC may try once more), changed (anything else is different: it has to decide anew), off, over
 // (with what lies there), locked, words, text, enter, end – or person: Android broke the touch off, it may have had an effect.
 // Pure Java over Hands, which MoonHands is on the phone (test/phoneuse/MoonStepTest.java).
 // Never: decides what may be pressed (the PC's guard does), touches a second time by itself, writes into a password field.
@@ -164,7 +164,7 @@ final class MoonStep<E extends Exception> {
         MoonScreen.Cover cover = now.coverAt(x, y, at);
         if (cover != null) { over = cover.name; no("over"); return -1; }
         if (row < 0 || row >= last.rows.size()) { no("changed"); return -1; }
-        if (at < 0 || !last.thing(row, now, at)) { no(last.moved(row, now) ? "gone" : "changed"); return -1; }
+        if (at < 0 || !last.thing(row, now, at)) { no(last.slid(row, now) ? "gone" : "changed"); return -1; }
         if (off(at)) { no("off"); return -1; }
         if (!now.fresh(at)) { no("changed"); return -1; }
         return at;
