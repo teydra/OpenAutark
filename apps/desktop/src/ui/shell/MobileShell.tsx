@@ -78,7 +78,7 @@ function TopRow(props: { view: PhoneView }) {
   // screen's own cell beside the Browser one (Calls) leaves the plans out
   const crowded = !!nav?.cells?.length && (desktop || !!phonePane());
   const plans = lead || crowded ? [] : planCells();
-  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), ...feedbackCells(), ...plans, ...(lead ? [] : [SETTINGS]), PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells (Calls: New call) after its search
+  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), ...feedbackCells(), ...plans, ...(lead ? [] : [SETTINGS]), PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells after its search
   return <Header zone="phone" class="mobile-top" lead={lead} title={view.title} search={nav?.search} cells={cells} />;
 }
 

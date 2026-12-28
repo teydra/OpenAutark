@@ -7,7 +7,7 @@
 .plan-ring-arc.stale { opacity: .55; }
 /* the narrowest phones (large display size): the title keeps the room, the plans stay under Settings › Models */
 @media (max-width: 299px) { .mobile-shell [data-cell=plans] { display: none; } }
-/* a phone's row can hold six cells beside its title (a screen's own one as Meetings' New call, the Browser cell, the plans):
+/* a phone's row can hold six cells beside its title (a screen's own one, the Browser cell, the plans):
    below 400 px the cells have the size of their buttons, so "Meetings" and a dashboard's name stay whole. In every tab and
    with fewer cells too: the plans and the Browser cell come while the app runs, and nothing beside them may change size. */
 @media (max-width: 399px) {
