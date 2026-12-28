@@ -15,6 +15,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 - If a video won’t play and your phone app can’t save a file that large, Autark tells you how to open it instead of pointing to a missing Save button. Nothing to repair.
 - A device may be on hold right after the update. Update the other PCs first. If it stays on hold, open Settings › Devices and choose Keep if you recognise it, or Remove if you don’t.
 - When two PCs gave different devices the same number, one device could be missing on one PC. Update both PCs and compare Settings › Devices. If a device is missing, keep the PC that lists it online and restart Autark on the other PC. Check the list again after the PCs reconnect.
+- On a phone, opening a saved picture or document above the chat now leaves the messages in place while the phone reads the file. Nothing to repair.
 
 ## 0.3.77-beta.1
 - On the same Wi-Fi the iPhone app now tries a known PC directly, even if the meeting server is slow, is off or does not list the PC. This also works after restarting the app if it has kept a reachable address for the PC. Once the chat is connected directly, the daily meeting server limit no longer shows for that connection. First pairing still needs the meeting server. Nothing to repair. If a paired iPhone cannot reach its PC at home, check that Autark may use the local network in Settings > Privacy & Security > Local Network.
