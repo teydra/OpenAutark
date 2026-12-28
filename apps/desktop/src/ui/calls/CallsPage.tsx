@@ -1,5 +1,5 @@
 // Owns: the Meetings list, history and header. Never: stores calls or starts audio itself.
-// Meetings: the upcoming ones with their times, company meetings, invite-only ones below, then Create meeting. A meeting opens its screen, or the outside link it has. A history entry opens its chat at the newest call. 1.1.33: Edit above
+// Meetings: the upcoming ones with their times, company meetings, invite-only ones below, then Create meeting and New call. A meeting opens its screen, or the outside link it has. A history entry opens its chat at the newest call. 1.1.33: Edit above
 // the history takes entries out of it (calls-list-delete.ts); a right click or a long press on an entry does the same.
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
@@ -44,7 +44,7 @@ import { acceptRing } from './IncomingCall.tsx';
 const search = signal({ open: false, query: '' });
 const newCall = signal(false);
 
-/** The Calls header: "Calls", the search and New call (the side zone's row on a computer, the top row on a phone). */
+/** The Meetings header: its name and the search (the side zone's row on a computer, the top row on a phone). New call stands in the page. */
 export function callsListHeader(): HeaderProps {
   const state = search.value;
   return {
@@ -54,9 +54,6 @@ export function callsListHeader(): HeaderProps {
       onQuery: (query) => { search.value = { ...search.peek(), query }; },
       onOpenChange: (open) => { search.value = { ...search.peek(), open, ...(open ? {} : { query: '' }) }; },
     },
-    cells: [
-      { id: 'new-call', icon: 'phone-plus', label: 'New call', class: 'calls-new', onClick: () => { newCall.value = true; } },
-    ],
   };
 }
 
@@ -296,7 +293,10 @@ export function CallsPage() {
                 : <p class="muted calls-note">{group.none}</p>}
             </div>
           ))}
-          <button type="button" class="button secondary meeting-new" onClick={() => { newMeeting.value = true; }}>Create meeting</button>
+          <div class="meeting-actions">
+            <button type="button" class="button secondary meeting-new" onClick={() => { newMeeting.value = true; }}>Create meeting</button>
+            <button type="button" class="button secondary calls-new" onClick={() => { newCall.value = true; }}>New call</button>
+          </div>
         </section>
         {empty && (query ? <p class="muted calls-note">No calls with “{query}”</p> : (
           <div class="calls-empty">

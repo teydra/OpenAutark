@@ -146,8 +146,9 @@
 
 /* ---------------------------------------------------------------- the Meetings page */
 /* creating sits below the meetings, as wide as a card */
-.meeting-new { display: flex; width: calc(100% - 20px); min-height: 44px; margin: 8px 10px 4px; cursor: pointer; }
-.meeting-new:hover { background: var(--hover); }
+.meeting-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 10px 4px; }
+.meeting-actions > .button { display: flex; flex: 1 1 auto; min-height: 44px; white-space: nowrap; cursor: pointer; }
+.meeting-actions > .button:hover { background: var(--hover); }
 .new-meeting-form > * + .field-label { margin-top: 14px; }
 .new-meeting-form .dialog-choices { margin: 0; }
 .new-meeting-people { display: grid; gap: 6px; margin-top: 8px; }
