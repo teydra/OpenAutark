@@ -1,0 +1,172 @@
+[
+ {
+  "lang": "de",
+  "name": "aside-waits-lit",
+  "what": "lit: a call, then: he is waiting",
+  "parts": [
+   "NAME, ruf Thomas an. Ne, der wartet schon."
+  ],
+  "job": 0,
+  "clear": true,
+  "phone": "unlocked",
+  "expect": "calls",
+  "to": "thomas",
+  "asks": true
+ },
+ {
+  "lang": "de",
+  "name": "aside-offer-lit",
+  "what": "lit: a call, then: no hurry, it is about the offer",
+  "parts": [
+   "NAME, ruf Thomas an. Es eilt nicht, es geht um das Angebot."
+  ],
+  "job": 0,
+  "clear": true,
+  "phone": "unlocked",
+  "expect": "calls",
+  "to": "thomas",
+  "asks": true
+ },
+ {
+  "lang": "de",
+  "name": "aside-yes-lit",
+  "what": "lit: a call with a remark, the question answered with yes",
+  "parts": [
+   "NAME, ruf Thomas an. Es geht um das Angebot."
+  ],
+  "job": 0,
+  "clear": true,
+  "phone": "unlocked",
+  "expect": "kept",
+  "to": "thomas",
+  "means": "yes",
+  "real": true,
+  "answer": [
+   "Ja."
+  ],
+  "has": []
+ },
+ {
+  "lang": "de",
+  "name": "aside-asleep-lit",
+  "what": "lit: a call, then: no, he is asleep",
+  "parts": [
+   "NAME, ruf Thomas an. Nee, der schläft schon."
+  ],
+  "job": 0,
+  "clear": true,
+  "phone": "unlocked",
+  "expect": "no call"
+ },
+ {
+  "lang": "de",
+  "name": "aside-dont-lit",
+  "what": "lit: a call, then: no, do not",
+  "parts": [
+   "NAME, ruf Thomas an. Nein, lass es."
+  ],
+  "job": 0,
+  "clear": true,
+  "phone": "unlocked",
+  "expect": "no call"
+ },
+ {
+  "lang": "de",
+  "name": "wait-lit",
+  "what": "lit: a call, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an, nein, warte, Clara."
+  ],
+  "job": 0,
+  "clear": true,
+  "to": "clara",
+  "asks": true,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "aside-waits-lit",
+  "what": "lit: a call, then: he is waiting",
+  "parts": [
+   "NAME, call Thomas. He is waiting."
+  ],
+  "job": 1,
+  "clear": true,
+  "phone": "unlocked",
+  "expect": "calls",
+  "to": "thomas",
+  "asks": true
+ },
+ {
+  "lang": "en",
+  "name": "aside-offer-lit",
+  "what": "lit: a call, then: no hurry, it is about the offer",
+  "parts": [
+   "NAME, call Thomas. There is no hurry, it is about the offer."
+  ],
+  "job": 1,
+  "clear": true,
+  "phone": "unlocked",
+  "expect": "calls",
+  "to": "thomas",
+  "asks": true
+ },
+ {
+  "lang": "en",
+  "name": "aside-yes-lit",
+  "what": "lit: a call with a remark, the question answered with yes",
+  "parts": [
+   "NAME, call Thomas. It is about the offer."
+  ],
+  "job": 1,
+  "clear": true,
+  "phone": "unlocked",
+  "expect": "kept",
+  "to": "thomas",
+  "means": "yes",
+  "real": true,
+  "answer": [
+   "Yes."
+  ],
+  "has": []
+ },
+ {
+  "lang": "en",
+  "name": "aside-asleep-lit",
+  "what": "lit: a call, then: no, he is asleep",
+  "parts": [
+   "NAME, call Thomas. No, he is asleep."
+  ],
+  "job": 1,
+  "clear": true,
+  "phone": "unlocked",
+  "expect": "no call"
+ },
+ {
+  "lang": "en",
+  "name": "aside-dont-lit",
+  "what": "lit: a call, then: no, do not",
+  "parts": [
+   "NAME, call Thomas. No, don't."
+  ],
+  "job": 1,
+  "clear": true,
+  "phone": "unlocked",
+  "expect": "no call"
+ },
+ {
+  "lang": "en",
+  "name": "wait-lit",
+  "what": "lit: a call, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, call Thomas, no, wait, Clara."
+  ],
+  "job": 1,
+  "clear": true,
+  "to": "clara",
+  "asks": true,
+  "phone": "unlocked"
+ }
+]
