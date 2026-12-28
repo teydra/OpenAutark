@@ -127,6 +127,8 @@ import { withMediaHook } from '../media/hook.ts';
 import { createDecisionHub } from './decisions.ts';
 import { dialPeer } from './peer-dial.ts';
 import { Transcriber } from '../voice/transcribe.ts';
+import { ClaudeEar } from '../voice/claude/ear.ts';
+import { ClaudeHearing } from '../voice/claude/hearing.ts';
 import { LocalSpeech } from '../voice/local/service.ts';
 import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
@@ -360,7 +362,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   securityTopics(s); // Sicher-Runde: the topic files' watcher entry exists before the first turn (security/topics.ts)
   knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher, chats get tagged; stop step 'memory'
   const localSpeech = new LocalSpeech({ services });
-  s.stt = new Transcriber({ services, local: localSpeech }); // dictation (RPC voice) and agents hearing recordings; B-047 D14: local speech models
+  const claudeCode = options.fakeEngine || process.env.WORKFORCE_TEST_DATA ? { find: async () => null } : finder; // a test never starts the real one
+  const claude = new ClaudeHearing({ services, kv: new KvRepo(db), onPhone: host.noScreen, ear: new ClaudeEar({ supervisor, executables: claudeCode, tempDir: paths.temp, log }) }).follow();
+  s.stt = new Transcriber({ services, local: localSpeech, claude }); // dictation (RPC voice) and agents hearing recordings; B-047 D14: local speech models
 
   const tools = new Registry({
     services,

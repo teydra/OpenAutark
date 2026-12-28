@@ -42,6 +42,7 @@
 
 import type { RuntimeServices, SpeechToText, SpeechToTextState } from '../contracts.ts';
 import type { VoiceApi } from '../rpc/extras.ts';
+import type { ClaudeHearing } from './claude/hearing.ts';
 import { NO_TRANSCRIPTION, type Account } from '../../shared/model/providers.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
@@ -100,6 +101,8 @@ export interface TranscriberDeps {
   pieceMs?: number;
   /** B-088: the plan's transcription (default: plan-transcribe.ts, when a plan login is here; tests). */
   plan?: PlanTranscription;
+  /** Claude Code at this PC's microphone: no way of this chain, only carried for its own RPC methods and the settings. */
+  claude?: ClaudeHearing;
 }
 
 /** voice.transcribe's input (B-082: `before` – text heard earlier in this take, context; `live` – a spoken conversation line). */
@@ -416,9 +419,10 @@ export class Transcriber implements VoiceApi, SpeechToText {
 
   canHearRoom(): boolean { return canHearRoom(this.deps); }
   hearRoom(bytes: Uint8Array, signal: AbortSignal): Promise<string> { return hearRoom(this.deps, bytes, signal); }
+  get claude(): ClaudeHearing | undefined { return this.deps.claude; }
   localModels(): LocalSpeechModels {
-    const state = this.state();
-    return { ...this.localSpeech().models(), hears: state === 'missing' && hearerRests(this.deps.services()) ? 'ready' : state };
+    const state = this.state(), claude = this.claude?.state();
+    return { ...this.localSpeech().models(), hears: state === 'missing' && hearerRests(this.deps.services()) ? 'ready' : state, ...(claude ? { claude } : {}) };
   }
   hearLocal(bytes: Uint8Array): Promise<string> { return this.localSpeech().hearWav(bytes); }
   /**

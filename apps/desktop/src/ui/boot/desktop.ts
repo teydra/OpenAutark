@@ -34,6 +34,7 @@ import { pushToast } from '../lib/toasts.ts';
 import { openTask } from '../tasks/jump.ts';
 import { saveLineNow } from '../tasks/line-sync.ts';
 import { fetchTask } from '../tasks/task-cache.ts';
+import { askForMoon } from '../settings/hear-choice.ts';
 import { startSignInBack } from '../settings/sign-in-back.ts';
 import { showMyIdRequest, startMyIdRequests } from '../shell/my-id/state.ts';
 import { noticeOpens, openMeetingNotice } from '../shell/toast-open.ts';
@@ -49,6 +50,7 @@ import { follow, reportToApp, voiceSignals } from './voice-live.ts';
 export async function openTarget(request: NavigateRequest): Promise<void> {
   if (request.moonTab) { switchToTab(request.moonTab); return; }
   if (request.moonSettings) { navigate({ view: 'settings', section: 'moonwalk' }); return; }
+  if (request.hear) { await askForMoon(); return; }
   if (request.view === 'tasks' || request.view === 'chats') { navigate({ view: request.view }); return; }
   if (request.view === 'my-id') { showMyIdRequest(); return; }
   if (request.meeting && request.conversationId) { await openMeetingNotice(request.conversationId); return; }

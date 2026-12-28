@@ -110,6 +110,8 @@ export interface VoiceApi {
   canHearRoom?(): boolean;
   hearRoom?(bytes: Uint8Array, signal: AbortSignal): Promise<string>;
   pullLocal(id: string): Promise<{ ok: true }>;
+  /** Claude Code at this PC's microphone (voice/claude/hearing.ts; absent: this runtime has none). */
+  readonly claude?: import('../voice/claude/hearing.ts').ClaudeHearing | undefined;
 }
 
 export interface PolicyApi {

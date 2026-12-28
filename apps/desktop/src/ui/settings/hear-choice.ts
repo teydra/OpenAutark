@@ -11,7 +11,7 @@ import { errorText } from '../lib/rpc-error.ts';
 import { rpc } from '../lib/rpc.ts';
 import { blockedNote, can } from '../lib/session.ts';
 import { accounts, loaded, settings, shownConversationId } from '../lib/store.ts';
-import { thePc } from './place.ts';
+import { PLACE, thePc } from './place.ts';
 import { localModels, readLocalModels, watchSpeechPulls } from './speech-models.ts';
 import { languagesText, progressText, running } from './speech-models-text.ts';
 
@@ -25,6 +25,10 @@ export interface HearAsk {
   chat: string | null;
   /** The field it is for: once that is gone there is nowhere to put the words (dropHearAsk). */
   field: string;
+  /** What hears was chosen, but did not work just now: one sentence. */
+  why?: string;
+  /** Moonwalk's panel asked: nothing to start here, it listens in its own window. */
+  moon?: true;
 }
 /** The open question, or null. */
 export const hearAsk = signal<HearAsk | null>(null);
@@ -33,14 +37,37 @@ export const hearPull = signal<{ busy: boolean; error?: string }>({ busy: false 
 
 let through = false; // the start running right now was let through
 let recordOnly = false; // "Only record": this window asks no more until it is opened again
+let claudeOut = false; // Claude Code did not listen in this window, and something else hears
 let waiting: HearAsk | null = null; // a tap whose answer is being read again
 const ANSWER_MS = 2_000;
 
+/** Claude Code hears what is dictated in this window: chosen and accepted on this PC, and this window is on it (claude-ear.ts). */
+export const claudeHears = (): boolean => PLACE === 'pc' && !claudeOut && localModels.peek()?.claude?.on === true;
+export function restClaude(rests = true): void { claudeOut = rests; }
+export const onlyRecords = (): boolean => recordOnly;
+
+export const hearAskOf = (start: () => Promise<void>, keeps: boolean, field: string): HearAsk => ({ start, keeps, author: localAuthor(), chat: shownConversationId.peek(), field });
+export function openHearAsk(ask: HearAsk): void {
+  hearPull.value = { busy: hearPull.peek().busy };
+  hearAsk.value = ask;
+}
+
 /** The question instead of `start`, or undefined: start as ever (also with the link down: nobody could be asked now). */
 export function hearFirst(start: () => Promise<void>, keeps: boolean, field: string): Promise<void> | undefined {
-  if (through || (recordOnly && keeps) || localModels.peek()?.hears !== 'missing' || rpc.status.peek() !== 'open') return undefined;
+  if (through || claudeHears() || (recordOnly && keeps) || localModels.peek()?.hears !== 'missing' || rpc.status.peek() !== 'open') return undefined;
   if (blockedNote('voice.transcribe') ?? blockedNote('files.upload') ?? dictationProblem()) return undefined; // the start says so itself
-  return waiting ? Promise.resolve() : askOrStart({ start, keeps, author: localAuthor(), chat: shownConversationId.peek(), field });
+  if (waiting) return Promise.resolve();
+  const why = PLACE !== 'pc' && localModels.peek()?.claude?.on ? 'Claude Code only listens at the PC itself.' : undefined;
+  return askOrStart({ ...hearAskOf(start, keeps, field), ...(why ? { why } : {}) });
+}
+
+/** Moonwalk's panel could read nothing because nothing hears (main/moon-hears.ts): the same question in the app's window. */
+export async function askForMoon(): Promise<void> {
+  await readLocalModels();
+  const found = localModels.peek();
+  if (hearAsk.peek() || (found && found.hears !== 'missing')) return;
+  openHearAsk({ ...hearAskOf(async () => undefined, false, 'moonwalk'), moon: true, why: found?.claude?.on
+    ? 'Moonwalk can’t hear you yet: Claude Code only hears what you dictate in the app itself.' : 'Moonwalk can’t hear you yet.' });
 }
 
 /** What was kept may be old: asked again before anybody is stopped. No answer, or none soon, is no reason to stop. */
@@ -51,14 +78,16 @@ async function askOrStart(ask: HearAsk): Promise<void> {
     if (now) localModels.value = now;
     if (waiting !== ask || !stillHere(ask)) return;
     if (now?.hears !== 'missing') { await run(ask); return; }
-    hearPull.value = { busy: hearPull.peek().busy };
-    hearAsk.value = ask;
+    openHearAsk(ask);
   } finally { if (waiting === ask) waiting = null; }
 }
 
+/** The tap is over before its answer came (let go, a call began): it starts nothing any more. An open question stays. */
+export function dropHearLookup(field?: string): void { if (field === undefined || waiting?.field === field) waiting = null; }
+
 /** `field` is gone: neither its question nor its dictation comes any more. */
 export function dropHearAsk(field: string): void {
-  if (waiting?.field === field) waiting = null;
+  dropHearLookup(field);
   if (hearAsk.peek()?.field === field) closeHearAsk();
 }
 
@@ -76,6 +105,7 @@ export function dictateNow(only = false): void {
   const ask = hearAsk.peek();
   closeHearAsk();
   if (!ask || !stillHere(ask)) return;
+  if (ask.why) claudeOut = true; // something else hears now: Claude Code is not tried again before it is chosen again
   if (only) recordOnly = true;
   void run(ask);
 }

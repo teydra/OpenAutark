@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BubbleCall } from '../shared/api/desktop.ts';
 import { upload } from './float-upload.ts';
+import { askToHear } from './moon-hears.ts';
 import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import { SpokenTakes } from './float-spoken.ts';
@@ -371,7 +372,9 @@ export class FloatBar {
   async moonWords(wav: string, take: { before: string; live: boolean }): Promise<string> {
     const data = Buffer.from(wav, 'base64');
     const fileId = await upload(this.deps.rpc, 'moonwalk.wav', 'audio/wav', data);
-    return (await this.deps.rpc.call('voice.transcribe', { fileId, ...(take.before ? { before: take.before } : {}), ...(take.live ? { live: true } : {}) }, 120_000)).text.trim();
+    try {
+      return (await this.deps.rpc.call('voice.transcribe', { fileId, ...(take.before ? { before: take.before } : {}), ...(take.live ? { live: true } : {}) }, 120_000)).text.trim();
+    } catch (error) { await askToHear(this.deps); throw error; }
   }
 
   private async transcribe(data: Uint8Array): Promise<string> {

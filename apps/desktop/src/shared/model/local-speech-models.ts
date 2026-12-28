@@ -262,9 +262,13 @@ export function fitLocalSpeech(hardware: SpeechHardware, language = 'en', instal
   return rows;
 }
 
+/** Claude Code as the ear of this PC (runtime/voice/claude/hearing.ts): a Claude login is here (`can`), the person chose it and said yes (`on`),
+ *  they had said yes before and turned it off since (`again`: the notice comes once more). */
+export interface ClaudeHears { can: boolean; on: boolean; again: boolean }
+
 /** voice.localModels: the rows, whether the local speech engine runs on this PC at all (`error`: why not), and whether anything set up – a login,
  *  a service, a model here or another PC of the person – turns speech into text now (`hears`; SpeechToText.state). */
-export interface LocalSpeechModels { models: LocalSpeechOffer[]; engine: { ready: boolean; error?: string }; hears?: 'ready' | 'off' | 'missing' }
+export interface LocalSpeechModels { models: LocalSpeechOffer[]; engine: { ready: boolean; error?: string }; hears?: 'ready' | 'off' | 'missing'; claude?: ClaudeHears }
 
 /** Progress of one voice.pullLocal (event 'voice.pull'): bytes so far and in all, then 'done' or 'failed'. */
 export interface LocalSpeechPull {

@@ -14,7 +14,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Ability, AbilityAction, AbilityId } from '../../shared/model/abilities.ts';
 import { accountCharge, LOCAL_PROVIDER_IDS } from '../../shared/model/charge.ts';
-import { callsOnThisPc, isProviderChoice, loginChoice, MODEL_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, planHears, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseNow, LOGIN_CHOICES, loginName, modelsFor, OFFABLE_USES, voiceDefault, WORK_PLAN_PROVIDERS, type UseChoice } from '../../shared/model/models-uses.ts';
+import { callsOnThisPc, HEAR_CLAUDE, HEAR_CLAUDE_NAME, isProviderChoice, loginChoice, MODEL_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, planHears, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseNow, LOGIN_CHOICES, loginName, modelsFor, OFFABLE_USES, voiceDefault, WORK_PLAN_PROVIDERS, type UseChoice } from '../../shared/model/models-uses.ts';
 import { planAccount } from '../voice/plan-transcribe.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { RouteDecision, Account, ModelInfo } from '../../shared/model/providers.ts';
@@ -96,7 +96,14 @@ function voiceUse(s: RuntimeServices, stored: string): Resolved {
 /** A Codex login this PC found that is no account here yet (accounts/adoption.ts: only offered until "Use"). */
 const FOUND_CODEX = 'Codex is signed in on this PC – Use it under the plans above and dictation goes through the ChatGPT plan';
 
+/** Speech to text; Claude Code only while its yes stands – else what hears instead, with the choice named as not serving. */
 function sttUse(s: RuntimeServices, stored: string, facts: ReturnType<typeof abilityFacts>): Resolved {
+  if (stored !== HEAR_CLAUDE) return sttHeard(s, stored, facts);
+  if (quiet(() => s.stt.localModels().claude?.on, false)) return { kind: 'plan', modelId: HEAR_CLAUDE, name: HEAR_CLAUDE_NAME, thisPc: facts.engine };
+  return { ...sttHeard(s, stored, facts), gone: HEAR_CLAUDE_NAME };
+}
+
+function sttHeard(s: RuntimeServices, stored: string, facts: ReturnType<typeof abilityFacts>): Resolved {
   const thisPc = facts.engine;
   // the order transcribe.ts hears in: the plan's dictation first while nothing or the plan is picked, then this PC's model
   const plan = planHears({ stt: stored }) ? quiet(() => planAccount(s), undefined) : undefined;
@@ -234,7 +241,8 @@ function modelChoice(model: ModelInfo, accounts: readonly Account[], totalMb: nu
 export function useChoices(s: RuntimeServices, now: readonly UseNow[], totalMb = Math.round(os.totalmem() / 1_048_576)): Record<ModelUse, UseChoice[]> {
   const models = quiet(() => s.catalog.list(), [] as ModelInfo[]);
   const accounts = quiet(() => s.accounts.list(), [] as Account[]);
-  const offers = quiet(() => s.stt.localModels().models, [] as LocalSpeechOffer[]);
+  const speech = quiet(() => s.stt.localModels(), undefined);
+  const offers = speech?.models ?? ([] as LocalSpeechOffer[]);
   const entries = quiet(() => s.settings.get().providers, undefined);
   const plans = accounts.filter((account) => account.enabled && account.auth === 'cli' && accountCharge(account) === 'plan');
   const dictation = quiet(() => planAccount(s), undefined);
@@ -252,6 +260,7 @@ export function useChoices(s: RuntimeServices, now: readonly UseNow[], totalMb =
       if (plans.some((entry) => entry.provider === login.value)) list.push({ value: login.value, label: loginName(login) });
     }
     if (use === 'stt' && dictation) list.push({ value: PLAN_DICTATION, label: PLAN_DICTATION_NAME, note: dictation.label });
+    if (use === 'stt' && (speech?.claude?.can || runs?.stored === HEAR_CLAUDE)) list.push({ value: HEAR_CLAUDE, label: HEAR_CLAUDE_NAME, note: 'On your Claude plan · unofficial' });
     if (use === 'stt') list.push(...offers.map(offerChoice));
     if (use === 'voice') list.push({ value: USE_LOCAL, label: 'This PC: hears with Speech to text, speaks with Text to speech' });
     const served = modelsFor(use, models);

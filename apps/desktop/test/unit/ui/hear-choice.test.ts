@@ -7,9 +7,11 @@ import assert from 'node:assert/strict';
 import { dictation, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import * as voice from '../../../src/ui/chat/composer/voice.ts';
 import { draftFor, updateDraft } from '../../../src/ui/chat/composer/draft.ts';
+import { keepTakes } from '../../../src/ui/chat/composer/field-words.ts';
+import { conversations } from '../../../src/ui/lib/chat-map.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { closeHearAsk, dictateNow, downloadChoice, dropHearAsk, hearAsk, hearPull, pullToHear } from '../../../src/ui/settings/hear-choice.ts';
+import { askForMoon, closeHearAsk, dictateNow, downloadChoice, dropHearAsk, hearAsk, hearPull, pullToHear } from '../../../src/ui/settings/hear-choice.ts';
 import { localModels } from '../../../src/ui/settings/speech-models.ts';
 import type { LocalSpeechModels } from '../../../src/shared/model/local-speech-models.ts';
 
@@ -171,6 +173,43 @@ test('the download\'s line: the recommended model, its progress, or why there is
   assert.deepEqual(downloadChoice(found('missing'), 'Only the owner', false, undefined), { text: 'Only the owner' });
   assert.equal(downloadChoice(found('missing', { engine: { ready: false } }), undefined, false, undefined).id, undefined);
   assert.equal(downloadChoice(found('missing', { models: [offer('a', { fit: 'too-big' })] }), undefined, false, undefined).id, undefined);
+});
+
+test('a field whose line keeps recordings counts as one that keeps them', async () => {
+  const key = page('line', found('missing'));
+  keepTakes(key, {} as never);
+  await voice.startDictation(key, select, { attach: false });
+  assert.equal(hearAsk.peek()?.keeps, true);
+});
+
+test('a call begins while what hears is looked up: no microphone opens beside it', async () => {
+  const gate = Promise.withResolvers<unknown>();
+  const key = page('call', found('missing'), () => gate.promise);
+  conversations.value = [{ id: 'c1', chatRef: '1.1.9' }] as never;
+  const start = voice.startDictation(key, select);
+  void voice.startVoice('c1').catch(() => undefined);
+  gate.resolve(found('ready'));
+  await start;
+  assert.equal(voice.dictating.peek(), null);
+  assert.equal(hearAsk.peek(), null);
+});
+
+test('Moonwalk could not hear: the same question, once, and only where nothing hears', async () => {
+  page('moon', undefined, async () => found('missing'));
+  session.value = { kind: 'owner', secure: true, allowedMethods: ['voice.localModels'] } as never;
+  await askForMoon();
+  const ask = hearAsk.peek();
+  assert.deepEqual([ask?.moon, ask?.why], [true, 'Moonwalk can’t hear you yet.']);
+  await askForMoon();
+  assert.equal(hearAsk.peek(), ask);
+  closeHearAsk();
+  answer = async () => found('missing', { claude: { can: true, on: true, again: false } });
+  await askForMoon();
+  assert.match(hearAsk.peek()?.why ?? '', /Claude Code only hears what you dictate in the app itself/);
+  closeHearAsk();
+  answer = async () => found('ready');
+  await askForMoon();
+  assert.equal(hearAsk.peek(), null);
 });
 
 // Last: from here on this window asks no more in a field that keeps recordings.

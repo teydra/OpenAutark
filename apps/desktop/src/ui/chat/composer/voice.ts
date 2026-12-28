@@ -27,7 +27,8 @@ import { pushToast, toastError } from '../../lib/toasts.ts';
 import { checkAuthor, localAuthor } from '../../lib/draft-author.ts';
 import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote, recordingProblem } from '../../lib/dictation.ts';
 import { heldKey } from '../../lib/take-store.ts';
-import { hearFirst } from '../../settings/hear-choice.ts';
+import { claudeLive } from '../../settings/claude-ear.ts';
+import { dropHearLookup, hearFirst } from '../../settings/hear-choice.ts';
 import type { MarkedText } from '../../../shared/voice/marks.ts';
 import { draftFor, draftsSeeded, draftTarget, isBlank, updateDraft } from './draft.ts';
 import { markDictated } from './draft-speech.ts';
@@ -38,7 +39,7 @@ import { placeOf, targets } from './take-targets.ts';
 import { primeSpeech } from './conversation-audio.ts';
 import { keepOf } from './field-words.ts';
 import { flushHeld, forgetUploads, restoreHeld, swapOffers, uploadedChip } from './held-takes.ts';
-import { dropChip, dropRecording, endedEarly, keptOutcome, recordingChip, recordingOnly, sayNothingHeard, type DictationOutcome } from './take-outcome.ts';
+import { dropChip, dropRecording, endedEarly, keptOutcome, recordingChip, recordingOnly, sayNothingHeard, type DictationOutcome, type StopDictationOptions } from './take-outcome.ts';
 import { awaited, dictating, dictationStarting, setTranscribing, settleIn, stay, takes, track, transcribing, waitFor } from './take-wait.ts';
 import { notStarted } from '../call/lost-pc.ts';
 import { cannotSpeak } from './device-speech.ts';
@@ -74,6 +75,7 @@ export async function startVoice(conversationId: string, callId?: string, goesOn
   const target = chatTarget(conversationId), author = localAuthor();
   if (!target || (chatRef !== undefined && target.chatRef !== chatRef)) return false;
   primeSpeech();
+  dropHearLookup(); // a tap on the mic still looking up what hears opens none beside the call
   if (dictating.peek() || dictationStarting.peek()) await cancelDictation(); // one microphone at a time
   if (!voiceSessions.peek().length) cannotSpeak.value = false; // 3.1.96: a new call starts without the last one's "can't speak" (Mute: call-start.ts begun)
   try {
@@ -179,7 +181,9 @@ export async function startDictation(conversationId: string, at?: DictationTarge
   settleAuthor();
   // A take of this chat still being transcribed comes first: its text lands in the draft before a new one (the iPhone Store build has no dictation).
   if (iosStoreTextOnly() || dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
-  const asked = hearFirst(() => startDictation(conversationId, at, options), options.attach !== false, conversationId); if (asked) return asked; // nothing hears: what to use?
+  const again = () => startDictation(conversationId, at, options), keeps = options.attach !== false || !!keepOf(conversationId);
+  const asked = hearFirst(again, keeps, conversationId); if (asked) return asked; // nothing hears: what to use?
+  const live = claudeLive(again, keeps, conversationId);
   const mine = Symbol(conversationId); // this start: a cancelled one's late end touches neither the spinner nor the next start's target
   const chatRef = options.attach !== false ? draftTarget(conversationId)?.chatRef : undefined;
   if (options.attach !== false && !chatRef && !conversationId.startsWith('local:')) return;
@@ -208,9 +212,9 @@ export async function startDictation(conversationId: string, at?: DictationTarge
       if (options.onLost) options.onLost();
       else void dictateIntoDraft();
     };
-    const kind = dictationNote() ? 'recording' : 'take';
+    const kind = dictationNote() && !live ? 'recording' : 'take';
     // The address is for local controls only. The held recording follows its original author and reference.
-    await dictation.start(ended, { language: navigator.language, chatId: conversationId, chatRef, author: stay.author, hear: kind === 'take', ...(options.attach === false && !keepOf(conversationId) ? {} : { owner: conversationId }) }, lost);
+    await dictation.start(ended, { language: navigator.language, chatId: conversationId, chatRef, author: stay.author, hear: kind === 'take', ...(live ? { live } : {}), ...(options.attach === false && !keepOf(conversationId) ? {} : { owner: conversationId }) }, lost);
     settleAuthor();
     if (startTicket !== mine) return; // cancelled, or its author left, while the microphone opened
     started = true;
@@ -251,15 +255,6 @@ export function cancelTranscribing(conversationId: string): void {
   setTranscribing(conversationId, false);
   takes.get(conversationId)?.cut(); // a Send waiting for this take is over now (false: it sends nothing); the next one asks again
   takes.delete(conversationId);
-}
-
-export interface StopDictationOptions {
-  /** false: the field cannot take an attachment – unheard pieces come back in `kept` for a toast, not as chips. */
-  attach?: boolean;
-  /** The take goes out as a voice message: `recording` holds all of it, when every word was heard (`sound` otherwise). */
-  voiceMessage?: boolean;
-  /** 2.1.114: the caller keeps the take's sound (`sound`) although it takes no attachment: the Tasks line. */
-  sound?: boolean;
 }
 
 /** Stops dictation: the transcript text, unheard pieces as audio chips, or a failure; {} when nothing was heard (and a toast says so). */
