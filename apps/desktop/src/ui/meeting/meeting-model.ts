@@ -13,13 +13,14 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isOutsideLeg, type CallJoin, type CallMember } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { needsPerson, type MeetingPhase } from '../../shared/model/outside-meeting.ts';
 import type { CallAgentState, CallLiveState } from '../../shared/model/call-live.ts';
 import { digestLine } from '../calls/digest-line.ts';
 
 export type PictureKind = 'camera' | 'screen';
 
 /** One picture somebody shows: another person's (peopleVideo), an agent's (agentPictures, `personId` its id in `members`, `shown` what it is) or this device's own (callShare, personId HUMAN_ID). */
-export interface Picture<S = unknown> { personId: string; kind: PictureKind; stream: S; shown?: string }
+export interface Picture<S = unknown> { personId: string; kind: PictureKind; stream: S; shown?: string; /** The picture of the call's outside meeting, by the name of its service. */ outside?: string }
 
 export interface MeetingTile<S = unknown> {
   key: string;
@@ -172,10 +173,12 @@ export function meetingScene<S>(input: MeetingInput<S>): MeetingScene<S> {
     }
     const self = picture.personId === HUMAN_ID;
     const owner = persons.find((person) => person.id === picture.personId);
-    screens.push({
-      key, kind: 'screen', id: picture.personId, name: self ? 'Your screen' : `${owner?.name ?? 'Someone'}'s screen`, self, speaking: false, muted: false, listening: false,
+    const tile: MeetingTile<S> = {
+      key, kind: 'screen', id: picture.personId, name: picture.outside ?? (self ? 'Your screen' : `${owner?.name ?? 'Someone'}'s screen`), self, speaking: false, muted: false, listening: false,
       ...(owner?.guest ? { guest: true as const } : {}), stream: picture.stream,
-    });
+    };
+    if (picture.outside) screens.unshift(tile); // the outside meeting is always there: a screen somebody shares here goes before it
+    else screens.push(tile);
   }
   const stage = screens.pop() ?? shows.pop(); // the newest takes the stage, a person's before an agent's
   for (const agent of agents) if (stage && agent.stream === stage.stream) delete agent.stream; // one picture, one place
@@ -260,15 +263,20 @@ export function invitedLine(names: readonly string[]): string {
 
 /**
  * What the call's seat in an outside meeting said last (runtime calls/outside/bridge.ts): at its door, or why it is not there.
- * Nothing once it came in or left. `open`: it is not there and will not be by itself, so the person gets the link.
+ * Nothing once it came in or left. `open`: it is not there and will not be by itself, so the person gets the link and
+ * `act`, what the button beside it does (calls.outsideJoin).
  */
-export function outsideLine(lines: ReadonlyArray<Pick<Message, 'meta'>>, callId: string | undefined, service?: string): { text: string; open: boolean } | undefined {
+export function outsideLine(lines: ReadonlyArray<Pick<Message, 'meta'>>, callId: string | undefined, service?: string): { text: string; open: boolean; act?: 'Finish joining' | 'Try again' } | undefined {
   for (let i = lines.length - 1; callId && i >= 0; i--) {
     const status = lines[i].meta?.status;
-    const details = status?.details as { callId?: string; outside?: string; service?: string; device?: CallJoin } | undefined;
+    const details = status?.details as { callId?: string; outside?: MeetingPhase; service?: string; device?: CallJoin } | undefined;
     if (details?.callId !== callId) continue;
     if (details.outside && details.service && details.service !== service) return undefined;
-    if (details.outside) return status?.text ? { text: status.text, open: details.outside !== 'waiting' } : undefined;
+    if (details.outside) {
+      if (!status?.text) return undefined;
+      const open = details.outside !== 'waiting' && details.outside !== 'joining';
+      return { text: status.text, open, ...(open ? { act: needsPerson(details.outside) ? 'Finish joining' as const : 'Try again' as const } : {}) };
+    }
     if (details.device && isOutsideLeg(details.device)) return undefined;
   }
   return undefined;

@@ -14,7 +14,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { keyFitsPlan, PLAN_KEY_SERVICE } from '../../shared/model/providers-connect.ts';
-import { envKeyProvider, PHONE_CLI_DOWNLOADS, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
+import { envKeyProvider, isPhoneCli, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
 import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
@@ -35,7 +35,7 @@ import { ActionButton, Note, Row, useBusy } from './controls.tsx';
 import type { FormKind } from './endpoint.ts';
 import { foundText } from './extra-usage.ts';
 import { awayAsk } from './away-sign-in.ts';
-import { watchCliInstalls } from './phone-clis.ts';
+import { getCli, watchCliInstalls } from './phone-clis.ts';
 import { CLAUDE_HOOKS_NOTICE, detectedView, groupAccounts, needsSignIn, PC_CLIS, planTileConnected, planTitle, providerGroup, runningFirst, stateLabel } from './providers.ts';
 
 type Cli = DetectionReport['clis'][number];
@@ -127,7 +127,7 @@ export function ModelSetup(props: { connections?: boolean }) {
   const scan = async (force = false) => {
     try {
       setReport(await rpc.call('accounts.detect', force ? { force: true } : undefined));
-      accounts.value = await rpc.call('accounts.list'); // the local servers the scan adopted (a plan login is only offered: `found`)
+      accounts.value = await rpc.call('accounts.list'); // the local servers the scan adopted and the user's plans a new company starts with (another plan login is only offered: `found`)
       void loadModels(force);
     } catch { /* the rows still show; the tiles say what is missing */ } finally { setScanned(true); }
   };
@@ -146,10 +146,17 @@ export function ModelSetup(props: { connections?: boolean }) {
   const cliOf = (provider: string) => report?.clis.find((entry) => entry.provider === provider);
   const tileName = (provider: Cli['provider']) => (props.connections ? planTitle(provider) : undefined) ?? PROVIDER_NAMES[provider] ?? provider;
 
-  /** The plan program's own sign-in (install, another profile – the runtime decides); `detected`: the login it found and the person removed. */
+  /**
+   * The plan program's own sign-in (install, another profile – the runtime decides); `detected`: the login it found and the person removed.
+   * On a phone a missing program is asked for with its size and fetched first (accounts.add never fetches one there).
+   */
   const addCli = (provider: Cli['provider'], detected = false) => {
     setPending(provider);
+    const { path, download } = cliOf(provider) ?? {};
     void run(async () => {
+      if (download && !path && isPhoneCli(provider)) {
+        try { if (!(await getCli(provider, download, setNote))) return; } finally { setNote(null); }
+      }
       const added = await rpc.call('accounts.add', { provider, ...(detected ? { detected: true } : {}), ...awayAsk() });
       if (needsSignIn(added)) signInStarted(added.id, added.provider, added);
       else pushToast({ title: `${PROVIDER_NAMES[provider] ?? provider}: ${stateLabel(added)}` });
@@ -161,13 +168,13 @@ export function ModelSetup(props: { connections?: boolean }) {
     setNote(null);
     if (tile === 'api' || tile === 'local') { setEditor(editor?.kind === tile && !editor.plan && !editor.again ? null : { kind: tile }); return; }
     if (isPlan(tile)) { signInPlan(tile); return; }
-    if (tile === 'copilot' && report && !cliOf(tile)?.path) { setNote(COPILOT_MISSING); return; } // no installer: Autark cannot install it
+    if (tile === 'copilot' && report && !report.phone && !cliOf(tile)?.path) { setNote(COPILOT_MISSING); return; } // no installer: Autark cannot install it
     addCli(tile);
   };
 
   const flow = planFlow.value;
   const all = accounts.value;
-  const programs = report?.phone ? PC_CLIS.filter((provider) => PHONE_CLI_DOWNLOADS[provider]) : PC_CLIS;
+  const programs = report?.phone ? PC_CLIS.filter(isPhoneCli) : PC_CLIS;
   const plans = PC_CLIS.map((provider) => ({ provider, list: groupAccounts(all.filter((account) => account.provider === provider && account.auth === 'cli'))[0]?.accounts ?? [] }));
   const shown = new Map(plans.flatMap(({ list }) => list.map((account) => [account.id, account] as const)));
   const keys = all.filter((account) => account.auth !== 'cli' && providerGroup(account.provider) !== 'plans');

@@ -23,6 +23,7 @@ import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
 import { relayLogin } from '../../calls/relay/relay-wiring.ts';
+import { bridgesOf } from '../../calls/outside/wiring.ts';
 import { voiceOffer, voiceReached } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, recordingsOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
@@ -429,6 +430,18 @@ export function register(table: HandlerTable): void {
     const conversationId = id(o, 'conversationId');
     mayCall(ctx, conversationId);
     return { sent: await sendSignal(ctx.services, conversationId, text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data, callLog(ctx)) };
+  });
+  table.add('calls.outsideJoin', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'The person finishes joining the outside meeting of this call: its window comes to the screen of the PC that holds the call, or a try that ended starts again.',
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    const conversationId = id(o, 'conversationId');
+    mayCall(ctx, conversationId);
+    const done = await bridgesOf(ctx.services)?.finish(conversationId, text(o, 'callId', { max: 64 }));
+    return done ?? Promise.reject(new WorkforceError('unavailable', 'Another PC holds this call. Finish joining there.'));
   });
   registerPersonVoice(table); // F-52: people's utterance upload and transcription
 }

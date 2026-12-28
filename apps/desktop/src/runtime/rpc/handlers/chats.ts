@@ -22,7 +22,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, type ConversationSettings, type ConversationSummary, type KeepTime } from '../../../shared/model/chat.ts';
 import { OUTSIDE_LINK_HELP, OUTSIDE_LINK_MAX, outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
-import { meetingLink } from '../../../shared/model/outside-meeting.ts';
+import { seatLink } from '../../../shared/model/outside-meeting.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
 import { isMeeting, isRestricted, whenOf, type MeetingWhen } from '../../../shared/model/meeting.ts';
 import { canMatchRoom } from '../../../shared/model/room-topics.ts';
@@ -66,7 +66,7 @@ function checkDeviceSettings(ctx: HandlerContext, settings: Partial<Conversation
 function outsideLink(value: unknown, param = 'settings.outsideLink'): string | undefined {
   if (typeof value === 'string' && !value.trim()) return undefined;
   const link = typeof value === 'string' ? outsideLinkOf(value) : undefined;
-  if (!link || !meetingLink(link)) throw new WorkforceError('bad_request', OUTSIDE_LINK_HELP, { details: { param } });
+  if (!link || !seatLink(link)) throw new WorkforceError('bad_request', OUTSIDE_LINK_HELP, { details: { param } });
   return link;
 }
 

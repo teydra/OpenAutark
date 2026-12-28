@@ -86,8 +86,7 @@ public final class ShellWiringTest {
                 && downloads.contains("PartFiles.begin(part);") && downloads.contains("PartFiles.end(part);") && downloads.contains("PartFiles.end(done);"), "the first download of a process sweeps before it creates a part; a running part is registered until it ends");
         // 24.12.2026: captures, bubble files and parts of shared files went only when the same thing was used again; now once after
         // the start too, away from the main thread – and nothing of the running process ever goes (it may wait in a draft).
-        int tidy = opened.indexOf("private static void tidy(Context app)");
-        String tidying = tidy < 0 ? "" : opened.substring(tidy, opened.indexOf("\n    }\n", tidy));
+        String tidying = between(opened, "private static void tidy(Context app)", "\n    }\n");
         check(opened.indexOf("optional(() -> tidy(app));", appStart) > appStart && opened.indexOf("optional(() -> tidy(app));", appStart) < opened.indexOf("createWebView();", appStart)
                 && tidying.contains("if (tidied) return;") && tidying.contains("new Thread(") && tidying.contains("TIDY_AFTER_MS")
                 && tidying.contains("CaptureFiles.sweep(app)") && tidying.contains("BubblePick.sweep(app)") && tidying.contains("SharedFiles.sweep(app)"), "the start clears old leftovers late and off the main thread");
@@ -470,7 +469,7 @@ public final class ShellWiringTest {
     }
 
     private static String source(String name) throws Exception {
-        return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android", name)), StandardCharsets.UTF_8);
+        return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android", name)), StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
     private static String shell(String name) throws Exception {

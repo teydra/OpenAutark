@@ -5,12 +5,12 @@
 // Owns: param checks and who is asking. Never: decides what a call becomes (calls/app/).
 
 import '../../../shared/api/methods-app-calls.ts';
-import { APP_CALL_ACTIONS, APP_CALL_MAX, APP_CALL_MODES, APP_CALL_STATES, APP_CALL_TALK } from '../../../shared/model/app-calls.ts';
+import { APP_CALL_ACTIONS, APP_CALL_MAX, APP_CALL_MODES, APP_CALL_STATES, APP_CALL_TALK, type AppCallRule } from '../../../shared/model/app-calls.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { callChoice, callHelper, helperSettings, setChoice, setHelper } from '../../calls/app/helper.ts';
+import { callChoice, callHelper, helperChoices, helperSettings, othersChoice, setChoice, setHelper, setOthers } from '../../calls/app/helper.ts';
 import { appCallsOf } from '../../calls/app/meetings.ts';
-import { callExceptions, listRules, sawWatch, setRule } from '../../calls/app/rules.ts';
+import { appSound, callExceptions, DIALERS, listRules, sawWatch, switchApp } from '../../calls/app/rules.ts';
 import { DevicesRepo } from '../../devices/repo.ts';
 import { personOf } from '../../devices/phones/whose.ts';
 import { actorOf } from '../actor.ts';
@@ -38,6 +38,11 @@ function phoneOf(ctx: HandlerContext): string {
   if (!record?.publicKey || record.revokedAt || record.kind !== 'phone') throw new WorkforceError('forbidden', 'Only the phone app reports calls.');
   return record.id;
 }
+
+/** The apps as the settings show them. */
+const appsOf = (ctx: HandlerContext, person: string, helperId: string | undefined): AppCallRule[] => listRules(ctx.services, person, helperId).map((rule) => ({
+  ...rule, ...(DIALERS.has(rule.app) ? { phone: true as const } : {}), ...(appSound(ctx.services, person, rule.app) === false ? { unheard: true as const } : {}),
+}));
 
 const KEYS = ['key', 'call', 'app', 'label', 'caller', 'state', 'incoming'] as const;
 /** How many calls one phone can say it shows at once. */
@@ -84,7 +89,9 @@ export function register(table: HandlerTable): void {
       throw new WorkforceError('bad_request', `keys must be a list of at most ${HERE_MAX} texts.`);
     }
     sawWatch(ctx.services, phone);
-    appCallsOf(ctx.services).here(phone, keys as string[]);
+    const calls = appCallsOf(ctx.services);
+    calls.here(phone, keys as string[]);
+    calls.installed(askerOf(ctx), phone);
   });
 
   table.add('appCalls.list', {
@@ -94,19 +101,20 @@ export function register(table: HandlerTable): void {
     const person = askerOf(ctx);
     const settings = helperSettings(ctx.services, person);
     const choice = callChoice(ctx.services, person);
-    return { apps: listRules(ctx.services, person, settings.helperId), ...settings, choice, exceptions: callExceptions(ctx.services, person, choice, settings.helperId) };
+    return { apps: appsOf(ctx, person, settings.helperId), ...settings, choice, others: othersChoice(ctx.services, person), exceptions: callExceptions(ctx.services, person, choice, settings.helperId) };
   });
 
   table.add('appCalls.choose', {
     agent: 'person', person: 'member',
-    params: { type: 'object', properties: { choice: { type: 'string' } }, required: ['choice'], additionalProperties: false },
+    params: { type: 'object', properties: { choice: { type: 'string' }, others: { type: 'boolean' } }, required: ['choice'], additionalProperties: false },
   }, (params, ctx) => {
     const person = askerOf(ctx);
     const o = input(params);
-    onlyKeys(o, ['choice']);
+    onlyKeys(o, ['choice', 'others']);
     const choice = text(o, 'choice', { max: 128 });
     if (choice !== 'off' && choice !== 'me' && !ctx.secure) throw new WorkforceError('forbidden', 'Choose an agent on a secure connection.');
-    setChoice(ctx.services, person, choice);
+    if (optBool(o, 'others') && (choice === 'off' || choice === 'me')) setOthers(ctx.services, person, choice);
+    else setChoice(ctx.services, person, choice);
     appCallsOf(ctx.services).settingsChanged(person);
   });
 
@@ -127,21 +135,24 @@ export function register(table: HandlerTable): void {
     agent: 'person', person: 'member',
     params: {
       type: 'object',
-      properties: { app: { type: 'string' }, mode: { type: 'string', enum: [...APP_CALL_MODES] }, title: { type: 'string' } },
+      properties: { app: { type: 'string' }, mode: { type: 'string', enum: [...APP_CALL_MODES] }, title: { type: 'string' }, agentId: { type: 'string' }, company: { type: 'boolean' } },
       required: ['app', 'mode'], additionalProperties: false,
     },
   }, (params, ctx) => {
     const person = askerOf(ctx);
     const o = input(params);
-    onlyKeys(o, ['app', 'mode', 'title']);
+    onlyKeys(o, ['app', 'mode', 'title', 'agentId', 'company']);
     const helperId = callHelper(ctx.services, person);
     const mode = oneOf(o, 'mode', APP_CALL_MODES);
-    if (mode === 'agent' && (!ctx.secure || !helperId)) {
+    const app = text(o, 'app', { max: APP_CALL_MAX.app });
+    const agentId = mode === 'agent' ? optText(o, 'agentId', { max: 128 }) : undefined;
+    if (mode === 'agent' && (!ctx.secure || !(agentId ? helperChoices(ctx.services, person)?.some((one) => one.id === agentId) : helperId))) {
       throw new WorkforceError('forbidden', 'Choose a call agent on a secure connection first.');
     }
-    setRule(ctx.services, person, text(o, 'app', { max: APP_CALL_MAX.app }), mode, optText(o, 'title', { max: APP_CALL_MAX.title, allowEmpty: true }));
+    if (agentId && DIALERS.has(app)) throw new WorkforceError('bad_request', 'An agent cannot talk on ordinary phone calls.');
+    switchApp(ctx.services, person, app, mode, optText(o, 'title', { max: APP_CALL_MAX.title, allowEmpty: true }), agentId ? { agentId, company: !!optBool(o, 'company') } : undefined);
     appCallsOf(ctx.services).settingsChanged(person);
-    return { apps: listRules(ctx.services, person, helperId) };
+    return { apps: appsOf(ctx, person, helperId) };
   });
 
   table.add('appCalls.act', {

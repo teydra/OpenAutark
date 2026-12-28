@@ -342,7 +342,7 @@ export interface UsageSummary {
   limits?: AccountLimits;
 }
 
-export { PHONE_CLI_DOWNLOADS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type NotMyPc } from './detection.ts';
+export { isPhoneCli, PHONE_CLI_DOWNLOADS, PHONE_CLIS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type NotMyPc, type PhoneCli } from './detection.ts';
 
 // ------------------------------------------------------------------ provider keys in the environment (PR5)
 

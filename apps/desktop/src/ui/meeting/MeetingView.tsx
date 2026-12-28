@@ -12,8 +12,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
-import { meetingLink } from '../../shared/model/outside-meeting.ts';
+import { AI_VOICE_NOTICE, OUTSIDE_LEG } from '../../shared/model/call.ts';
+import { seatLink } from '../../shared/model/outside-meeting.ts';
 import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { roomMatching } from '../../shared/model/room-topics.ts';
 import { AddSheet } from '../calls/AddSheet.tsx';
@@ -56,7 +56,7 @@ import { Control, Controls } from './MeetingControls.tsx';
 import { guestRoom, hasGuest, removeGuest } from './guest-host.ts';
 import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
 import { RecordControl, RecordingSign, RecordSheet } from './MeetingRecording.tsx';
-import { OutsideLink } from './OutsideLink.tsx';
+import { OutsideJoin, OutsideLink } from './OutsideLink.tsx';
 import { MeetingSettings } from './MeetingSettings.tsx';
 import { look, ScreenTile } from './MeetingTiles.tsx';
 import { CameraWatch } from '../calls/ShareStrip.tsx';
@@ -152,7 +152,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');
-  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId, meetingLink(chat.settings.outsideLink)?.service) : undefined;
+  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId, seatLink(chat.settings.outsideLink)?.service) : undefined;
   // not joined: whom this device hears, Join, the chat to read or write before, and the meeting's outside link
   const notIn = joined ? undefined : notInLine(scene.count, heard.map((one) => one.name), peopleHeard.value.filter((one) => one.callId !== callId).map((one) => {
     const other = conversationMap.value.get(one.conversationId);
@@ -197,7 +197,12 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           {joined && callId && <RoomEnd key={`end:${callId}`} conversationId={conversationId} callId={callId} />}
           <CameraWatch conversationId={conversationId} />
           {outside && <p class="meeting-notice outside" role="status">{outside.text}</p>}
-          {outside?.open && chat && <OutsideLink chat={chat} />}
+          {outside?.open && chat && callId && (
+            <div class="meeting-outside-row">
+              {outside.act && <OutsideJoin label={outside.act} conversationId={conversationId} callId={callId} />}
+              <OutsideLink chat={chat} />
+            </div>
+          )}
           {scene.count === 0 && !scene.stage ? (
             <div class="meeting-empty">
               {chat && <ChatFace chat={chat} size={72} />}
@@ -284,7 +289,7 @@ function usePictures(conversationId: string, callId: string | undefined, joined:
   const own = callShares.value.filter((one) => one.conversationId === conversationId && one.callId === callId);
   return [
     ...(joined ? own.map(({ kind, stream }) => ({ personId: HUMAN_ID, kind, stream })) : []),
-    ...(joined ? [...peopleVideo.value, ...(fake?.pictures ?? [])].filter((picture) => picture.callId === callId) : []),
+    ...(joined ? [...peopleVideo.value.map((one) => (one.from.endsWith(`/device:${OUTSIDE_LEG}`) ? { ...one, outside: one.name } : one)), ...(fake?.pictures ?? [])].filter((picture) => picture.callId === callId) : []),
     ...(joined ? agentPictures.value.filter((one) => one.callId === callId).map(({ agentId, stream, shown }) => ({ personId: agentId, kind: 'screen' as const, stream, shown })) : []),
   ];
 }

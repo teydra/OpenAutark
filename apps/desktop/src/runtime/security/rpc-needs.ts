@@ -15,7 +15,7 @@
 // Owns: the vocabulary and resolveNeed. Never: decides open/ask (policy.ts), asks or refuses (rpc-guard.ts).
 
 import type { SecuritySwitch } from '../../shared/model/security-settings.ts';
-import { MEETING_NAMES, meetingLink } from '../../shared/model/outside-meeting.ts';
+import { meetingName, seatLink } from '../../shared/model/outside-meeting.ts';
 import { outsideLinkOf } from '../../shared/model/meeting-addresses.ts';
 import { isGitHubGit } from '../../shared/model/github.ts';
 import type { AskAbout } from '../../shared/text/permission-words.ts';
@@ -63,8 +63,8 @@ export const chatNeed: RpcNeed = (params) => {
   const link = params.outsideLink || settings?.outsideLink;
   if (!link) return OPEN;
   const text = typeof link === 'string' ? link.trim() : '';
-  const meeting = text ? meetingLink(outsideLinkOf(text) ?? text) : null;
-  return { kind: 'switch', capability: 'message', ask: { verb: 'link', ...(meeting ? { text: MEETING_NAMES[meeting.service] } : {}), ...(text ? { detail: `The chat's meeting link: ${text}` } : {}) } };
+  const meeting = text ? seatLink(outsideLinkOf(text) ?? text) : null;
+  return { kind: 'switch', capability: 'message', ask: { verb: 'link', ...(meeting ? { text: meetingName(meeting) } : {}), ...(text ? { detail: `The chat's meeting link: ${text}` } : {}) } };
 };
 
 /** A method on one agent: open when it is the calling agent itself (its own instructions, home), else `other`. */

@@ -2,6 +2,7 @@
 // Teams, Meet or Zoom meeting their chat links to). While this PC holds a call of such a meeting, one hidden seat sits there
 // for everyone: the people outside hear the call and see its names as the seat's picture; inside, the meeting is one more
 // leg of the call, so the windows reach it like any other (calls.peers, calls.signal).
+// Where only a person gets on (Zoom, a sign-in, a passcode), the seat holds and its window comes to their screen (finish).
 // Owns: one bridge per call – its start, its end, the link it follows and what the call is told about it. Never: sound (the
 // bridge's window mixes it, ui/meeting/bridge-page.ts), the guest link, the call's hold, a second try nobody asked for, or
 // what people say outside (no agent hears it through here).
@@ -11,7 +12,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { isOutsideLeg, OUTSIDE_LEG, recordingNotice } from '../../../shared/model/call.ts';
 import { accessOf } from '../../../shared/model/meeting.ts';
-import { MEETING_NAMES, ZOOM_PERSON, meetingLink, type BridgePeople, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
+import { meetingName, needsPerson, seatLink, type BridgePeople, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { rtcStun } from '../../devices/rendezvous/rtc.ts';
 import { callPeers, sendSignal } from '../call-peer.ts';
@@ -44,16 +45,17 @@ export interface BridgeDeps extends DoorDeps {
 
 /** What the people in the call read. */
 export function bridgeText(service: string, phase: MeetingPhase, words?: string, why?: string): string {
-  if (service === MEETING_NAMES.zoom && phase === 'refused') return 'This call is not in Zoom. ' + ZOOM_PERSON;
   const said = why ? ` (${why.replace(/\.$/, '')})` : words ? ` ${service} says: "${words}".` : '';
   const no = `This call is not in ${service}: the people there do not hear it.`;
+  const finish = 'Press "Finish joining" and do this step in the window that opens.';
   switch (phase) {
     case 'joining': return `Autark is bringing this call into ${service}.`;
     case 'waiting': return `Autark waits at the door of ${service}: someone there has to let this call in.`;
-    case 'in': return `This call is in the ${service} meeting now: both sides hear each other.`;
-    case 'signin': return `${no} It lets only signed-in accounts in; the host there can allow guests.${said}`;
-    case 'passcode': return `${no} It asks for a passcode: the meeting link in the settings needs to carry it.${said}`;
-    case 'robot': return `${no} It checks whether a person is joining, and Autark's meeting seat cannot pass such a check.${said}`;
+    case 'in': return `This call is in the ${service} meeting now: both sides hear and see each other.`;
+    case 'signin': return `This call is not in ${service} yet: it lets only signed-in accounts in. ${finish} Or the host there allows guests.${said}`;
+    case 'passcode': return `This call is not in ${service} yet: it asks for a passcode. ${finish}${said}`;
+    case 'robot': return `This call is not in ${service} yet: it checks whether a person is joining. ${finish}${said}`;
+    case 'person': return `This call is not in ${service} yet: a person has to join there. Press "Finish joining", then join in the window that opens, with its audio and camera on: they carry this call.${said}`;
     case 'refused': return why ? `${no}${said}` : `${no} It did not let Autark in.${said}`;
     case 'ended': return why ? `${no} The connection was lost.${said}` : `The ${service} meeting is over for this call.${said}`;
   }
@@ -88,11 +90,26 @@ export class Bridges {
   /** The bridge of a call – with `url`: to exactly this meeting –, else undefined. `again`: one that failed or fell out tries once more. */
   state(callId: string, url?: string, again = false): BridgeState | undefined {
     const last = this.bridges.get(callId);
-    if (again && last?.over && last.meeting.service !== 'zoom' && last.meeting.url === url) { this.bridges.delete(callId); this.follow(last.conversationId, callId); }
+    if (again && last?.over && last.meeting.url === url) { this.bridges.delete(callId); this.follow(last.conversationId, callId); }
     const bridge = this.bridges.get(callId);
     if (!bridge || (url !== undefined && bridge.meeting.url !== url)) return undefined;
-    const service = MEETING_NAMES[bridge.meeting.service];
+    const service = meetingName(bridge.meeting);
     return { service, phase: bridge.phase, text: bridgeText(service, bridge.phase, bridge.words, bridge.why), ...(bridge.sharing ? { sharing: bridge.sharing } : {}) };
+  }
+
+  /** A person goes on themselves: the seat's window comes to their screen, or a seat that is over tries once more. */
+  async finish(conversationId: string, callId: string): Promise<{ shown: boolean } | undefined> {
+    const bridge = this.bridges.get(callId);
+    if (bridge?.conversationId !== conversationId) return undefined;
+    if (bridge.over) {
+      this.state(callId, bridge.meeting.url, true);
+      const next = this.bridges.get(callId);
+      if (next && next !== bridge) this.tell(next); // the line of the failed try no longer stands
+      return { shown: false };
+    }
+    await this.deps.meeting({ seat: bridge.id, do: 'show' });
+    bridge.shown = true;
+    return { shown: true };
   }
 
   /** The meeting the call's seat is in (its link, for the gate: a yes to share there is for that meeting only). */
@@ -126,7 +143,7 @@ export class Bridges {
   private follow(conversationId: string, callId: string): void {
     const settings = quiet(() => this.s.chats.get(conversationId)?.settings, undefined);
     // Never a restricted meeting: the bridge would bring in whoever the other service admitted, with nobody inside letting them in.
-    const meeting = settings && accessOf(settings) === 'company' && settings.outsideLink ? meetingLink(settings.outsideLink) : null;
+    const meeting = settings && accessOf(settings) === 'company' && settings.outsideLink ? seatLink(settings.outsideLink) : null;
     const last = this.bridges.get(callId);
     if (last?.meeting.url === meeting?.url) return; // also one that failed: it is not tried again by itself
     if (!meeting || !this.deps.log.running().some((call) => call.callId === callId)) return this.drop(callId);
@@ -134,12 +151,6 @@ export class Bridges {
     const bridge: Bridge = { id: randomUUID(), name: seatName(names), meeting, phase: 'joining', over: false, callId, conversationId, me: this.deps.log.who(OUTSIDE_LEG), inside: false, names, peers: [], inbox: [], abort: new AbortController() };
     this.bridges.set(callId, bridge); // taken before the last one goes: its leg's leaving is news of this chat and leads here again
     if (last) this.close(last);
-    if (meeting.service === 'zoom') {
-      bridge.over = true; // keep the reason and the link without opening a window, even on a retry
-      bridge.phase = 'refused';
-      this.tell(bridge);
-      return;
-    }
     this.deps.alone(callId, meeting.url);
     void this.run(bridge);
   }
@@ -155,9 +166,9 @@ export class Bridges {
   private look(bridge: Bridge): void {
     if (bridge.phase === 'in' && !bridge.inside) {
       bridge.inside = true;
-      this.deps.log.joinDevice(bridge.conversationId, bridge.callId, { key: OUTSIDE_LEG, name: MEETING_NAMES[bridge.meeting.service] }, bridge.abort.signal);
+      this.deps.log.joinDevice(bridge.conversationId, bridge.callId, { key: OUTSIDE_LEG, name: meetingName(bridge.meeting) }, bridge.abort.signal);
     }
-    if (bridge.phase === 'waiting') this.tell(bridge); // once in, the call says that this leg joined
+    if (bridge.phase === 'waiting' || needsPerson(bridge.phase)) this.tell(bridge); // once in, the call says that this leg joined
     const recording = quiet(() => this.deps.log.record(bridge.conversationId, bridge.callId)?.recording, undefined);
     bridge.names = [...(recording ? [`● ${recordingNotice(recording.name)}`] : []), ...this.names(bridge.conversationId, bridge.callId)]; // the card is all the people outside see of this call
     bridge.peers = callPeers(this.s, bridge.conversationId, bridge.callId, OUTSIDE_LEG, this.deps.log).peers.map(({ id, name }) => ({ id, name }));
@@ -201,9 +212,9 @@ export class Bridges {
 
   /** Each turn once, as a line of the call: at the door, over, or why not. */
   private tell(bridge: Bridge): void {
-    if (bridge.told === bridge.phase) return;
+    if (bridge.told === bridge.phase || (bridge.told && needsPerson(bridge.told) && needsPerson(bridge.phase))) return; // one step of theirs, however many pages it has
     bridge.told = bridge.phase;
-    const text = bridgeText(MEETING_NAMES[bridge.meeting.service], bridge.phase, bridge.words, bridge.why);
+    const text = bridgeText(meetingName(bridge.meeting), bridge.phase, bridge.words, bridge.why);
     try {
       this.s.chats.send({ conversationId: bridge.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId: bridge.callId, outside: bridge.phase, service: bridge.meeting.service } } } });
     } catch (error) { this.deps.warn('outside bridge: not told', { callId: bridge.callId, error: reason(error) }); }

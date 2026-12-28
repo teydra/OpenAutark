@@ -14,8 +14,14 @@ a written record afterwards. They live on the Meetings page.
 ## Show these
 
 - **A meeting room of their own.** A named room for everyone in the company or only for the people and agents they
-  pick, on request with a Meet, Teams or Zoom link. Try: Meetings › "New" beside "Company" or
+  pick, on request with a Meet, Teams, Zoom or Riverside link. Try: Meetings › "New" beside "Company" or
   "Yours". Sending a link to anyone stays their move.
+- **Our meeting inside theirs.** With such a link in the meeting's settings ("Outside meeting"), the whole call joins the
+  outside meeting as one guest named after everyone in it: both sides hear and see each other, cameras and shared
+  screens too. When the service wants a person (always in Zoom, or for a sign-in, a passcode or a check for humans), "Finish joining" opens
+  the window on the PC that holds the call, and they join there with audio and camera on. Say first that the people
+  outside then see and hear this call. A service or a host may still turn guests away; "Try again" is there. An invite-only
+  meeting does not join. Needs: a PC with a screen.
 - **Who could help with this topic?** In the Company Room, show "Use my words for invitations". Each speaker
   chooses for themselves. With no Live agent, short microphone clips may go to ChatGPT for transcription.
   A plan model compares recent words with names and roles. It can suggest the room privately to a colleague
@@ -28,8 +34,8 @@ a written record afterwards. They live on the Meetings page.
   for guests too, and a video plays with its sound. Try: "Show my open tasks." I: `call.show` – nothing private on it.
 - **I look at what others show.** Their screens and cameras, guests' too; everyone sees that I am looking. I:
   `call.look`.
-- **I join their Zoom, Teams or Google Meet.** As a guest under my own name, I speak and hear there and can share a
-  screen or window. It happens in a browser window nobody sees. I: `call.outside`. It goes to a meeting they name,
+- **I join their Teams or Google Meet myself.** As a guest under my own name, I speak and hear there and can share a
+  screen or window. Not Zoom: there I come along only inside a call of ours. It happens in a browser window nobody sees. I: `call.outside`. It goes to a meeting they name,
   because others there see and hear me. Needs: a PC with a screen.
 - **Recorded, with a summary.** Their Record button saves the sound and who said what, with a transcript and a summary
   in the meeting's chat; they can say what it should focus on. Everyone sees the sign, so nobody is recorded secretly.

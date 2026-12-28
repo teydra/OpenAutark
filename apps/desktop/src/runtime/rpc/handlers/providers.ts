@@ -33,7 +33,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { keyWaits } from '../../../shared/model/charge.ts';
-import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
+import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, PHONE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import { isPageOrPlugin } from '../../security/page-calls.ts';
@@ -56,6 +56,8 @@ import { setUse } from '../../models/set-use.ts';
 import { runnableNow } from '../../routing/pool.ts';
 
 
+/** The plan programs Autark installs: on a PC, on a phone, or on both (accounts/cli-installs.ts). */
+const ANY_CLI = [...new Set([...INSTALLABLE_CLIS, ...PHONE_CLIS])];
 const PROVIDERS: readonly ProviderId[] = [
   'codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek',
   'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible',
@@ -312,9 +314,9 @@ export function register(table: HandlerTable): void {
     await ctx.services.accounts.remove(id(o), everywhere ? { everywhere } : {});
     return { ok: true };
   });
-  table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: [...INSTALLABLE_CLIS, null] } } } }, async (params, ctx) => {
-    const provider = oneOf(input(params), 'provider', INSTALLABLE_CLIS);
-    if (ctx.services.host.noScreen) personOnly(ctx, 'Fetching a program of about 160 MB on this phone'); // task 2.1.101: their data plan
+  table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: [...ANY_CLI, null] } } } }, async (params, ctx) => {
+    const provider = oneOf(input(params), 'provider', ANY_CLI);
+    if (ctx.services.host.noScreen) personOnly(ctx, 'Fetching a program of up to 180 MB on this phone'); // task 2.1.101: their data plan
     await ctx.services.accounts.install(provider);
     return { ok: true };
   });
