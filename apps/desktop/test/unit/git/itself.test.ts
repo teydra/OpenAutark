@@ -158,7 +158,11 @@ test('a hook, an alias, ssh, a login helper and the settings are the same as thr
     assert.equal(call(itself, ['init', '-q', repo]).code, 0);
     for (const [key, value] of [['user.name', 'Ada'], ['user.email', 'ada@example.invalid']]) call(itself, ['-C', repo, 'config', key, value]);
     writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'), NOTE(path.join(root, `${name}.txt`)), { mode: 0o755 });
-    return Promise.resolve(commit(repo)).then(() => seen(readFileSync(path.join(root, `${name}.txt`), 'utf8').replaceAll(new RegExp(`[\\\\/]${name}`, 'g'), '/repo')));
+    // Normalize only this fixture's directory, never branch names such as konrad/direct40.
+    const folderName = path.basename(root);
+    return Promise.resolve(commit(repo)).then(() => seen(readFileSync(path.join(root, `${name}.txt`), 'utf8')
+      .replaceAll(`${folderName}/${name}`, `${folderName}/repo`)
+      .replaceAll(`${folderName}\\${name}`, `${folderName}/repo`)));
   };
   const commit = ['commit', '-q', '--allow-empty', '-m', 'x'];
   const before = await hookOf('through-wrapper', (repo) => call(wrapper, ['-C', repo, ...commit]));
