@@ -1,6 +1,6 @@
 // Settings › Moonwalk: start here, find the other ways in, set the length and pace.
 // Owns: the person's settings and links. Never: changes the switches that grant access to a device.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import { MOON_KEYS } from '../../shared/api/desktop.ts';
 import { usePhoneAgents } from '../lib/agents-phone.ts';
 import { bridge, os } from '../lib/platform.ts';
@@ -11,9 +11,25 @@ import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { openMoonwalk } from '../workspace/moonwalk.ts';
 import { phonePane } from '../workspace/phone-tabs.ts';
 import { settingsSearch } from './SettingsNav.tsx';
-import { MOONWALK_MINUTES } from '../../shared/model/moonwalk.ts';
+import { MOONWALK_INSTRUCTIONS_MAX, MOONWALK_MINUTES, moonwalkSpeed, type MoonwalkSettings as Own, type MoonwalkSpeed } from '../../shared/model/moonwalk.ts';
 import { settings, updateSettings } from '../lib/store.ts';
-import { Group, Row, Select, Toggle, act } from './controls.tsx';
+import { Group, Row, Segmented, Select, act } from './controls.tsx';
+
+const SPEEDS: Array<{ value: MoonwalkSpeed; label: string }> = [{ value: 'deliberate', label: 'Deliberate' }, { value: 'balanced', label: 'Balanced' }, { value: 'fast', label: 'Fast' }];
+const PLACES: Array<{ value: NonNullable<Own['panel']>; label: string }> = [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }];
+const save = (moonwalk: Own) => void act(() => updateSettings({ moonwalk }), 'Could not save');
+
+/** What the person always wants, in their own words. Saved when they leave the field. */
+function Instructions(props: { value: string }) {
+  const [draft, setDraft] = useState(props.value);
+  useLayoutEffect(() => setDraft(props.value), [props.value]);
+  return (
+    <textarea class="set-textarea" style={{ marginTop: '12px' }} aria-label="Instructions for Moonwalk" rows={4} maxLength={MOONWALK_INSTRUCTIONS_MAX} spellcheck value={draft}
+      placeholder="For example: Compare prices with shipping. Answer in two sentences."
+      onInput={(event) => setDraft(event.currentTarget.value)}
+      onBlur={(event) => { const typed = event.currentTarget.value.trim(); if (typed !== props.value) save({ instructions: typed }); }} />
+  );
+}
 
 const OFFERED: number[] = [2, MOONWALK_MINUTES.default, 10, 20];
 
@@ -82,10 +98,15 @@ export function MoonwalkSettings() {
         <Select label="Time limit per job" value={String(minutes)} options={options}
           onChange={(value) => void act(() => updateSettings({ moonwalk: { minutes: Number(value) } }), 'Could not save')} />
       </Row>
-      <Row label="Slow enough to follow" hint="In the browser only, Moonwalk moves the pointer and types at a person's pace">
-        <Toggle label="Moonwalk slow enough to follow" checked={own?.slow ?? false}
-          onChange={(value) => void act(() => updateSettings({ moonwalk: { slow: value } }), 'Could not save')} />
+      <Row label="Speed" hint="Deliberate moves the pointer and types at a person's pace, so you can follow. In the browser, Balanced and Fast work alike.">
+        <Segmented label="Moonwalk speed" value={moonwalkSpeed(own)} options={SPEEDS} onChange={(speed) => save({ speed })} />
       </Row>
+      {!!bridge && <Row label="Panel opens" hint="At the top of the screen. You can also drag it there.">
+        <Segmented label="Where Moonwalk's panel opens" value={own?.panel ?? 'center'} options={PLACES} onChange={(panel) => save({ panel })} />
+      </Row>}
+    </Group>
+    <Group title="Your instructions" hint="Moonwalk keeps to these in every job you give it.">
+      <Instructions value={own?.instructions ?? ''} />
     </Group>
     </>
   );

@@ -23,11 +23,15 @@ export interface MoonHandle {
   tab(id: string): void;
   /** The name of the phone, once it is known: no job waits for it. */
   phone(name: string): void;
+  /** Shows what comes next and holds: comes back after `ms` or once the person says go, throws at their Stop. */
+  review(text: string, ms: number): Promise<void>;
+  /** From now on the person can add words while the job runs; each reaches `take`. */
+  listen(take: (text: string) => void): void;
   /** The job is over. The person's own keeps its end; an agent's leaves the list, the agent tells what came of it. */
   end(end?: MoonwalkEnd): void;
 }
 
-interface Entry { job: MoonwalkJob; stop: AbortController }
+interface Entry { job: MoonwalkJob; stop: AbortController; go?: () => void; take?: (text: string) => void }
 
 export class MoonLive {
   private readonly entries = new Map<string, Entry>();
@@ -77,8 +81,17 @@ export class MoonLive {
         entry.job.phone = name;
         this.schedule();
       },
+      review: (text, ms) => this.review(entry, running, text, ms),
+      listen: (take) => {
+        if (!running()) return;
+        entry.take = take;
+        entry.job.hears = true;
+        this.schedule();
+      },
       end: (end) => {
         if (!running()) return;
+        delete entry.job.review;
+        delete entry.job.hears;
         if (end && !entry.job.agentId) entry.job.end = end;
         else this.entries.delete(id);
         this.emitNow();
@@ -91,6 +104,38 @@ export class MoonLive {
     const running = [...this.entries.values()].filter(({ job }) => !job.end && (id === undefined || job.id === id));
     for (const { stop } of running) stop.abort(new WorkforceError('cancelled', MOON_STOPPED));
     return running.length > 0;
+  }
+
+  /** The person says go: the job `id` holds no longer. */
+  go(id: string): void { this.entries.get(id)?.go?.(); }
+
+  /** Words the person adds to the job `id`. Whether it took them. */
+  say(id: string, text: string): boolean {
+    const entry = this.entries.get(id);
+    if (!entry?.take || entry.job.end) return false;
+    entry.take(text);
+    return true;
+  }
+
+  private review(entry: Entry, running: () => boolean, text: string, ms: number): Promise<void> {
+    const { signal } = entry.stop;
+    if (signal.aborted) return Promise.reject(signal.reason);
+    if (!running()) return Promise.resolve();
+    entry.job.review = { text, until: this.deps.now() + ms };
+    this.emitNow();
+    return new Promise((done, fail) => {
+      const over = (): void => {
+        this.timers.clear(timer);
+        signal.removeEventListener('abort', stopped);
+        entry.go = undefined;
+        if (entry.job.review) { delete entry.job.review; this.emitNow(); }
+      };
+      const go = (): void => { over(); done(); };
+      const stopped = (): void => { over(); fail(signal.reason); };
+      const timer = this.timers.set(go, ms);
+      entry.go = go;
+      signal.addEventListener('abort', stopped, { once: true });
+    });
   }
 
   /** The person has read how their job ended. */

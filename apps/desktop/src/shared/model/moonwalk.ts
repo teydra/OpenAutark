@@ -6,9 +6,23 @@
 export interface MoonwalkSettings {
   /** How long one job of the person may take. */
   minutes?: number;
-  /** The pointer travels and the keys come at a person's pace, so that they can follow with their eyes. */
+  /** How fast it acts. Deliberate: the pointer travels and the keys come at a person's pace, so that they can follow with their eyes. */
+  speed?: MoonwalkSpeed;
+  /** Before `speed` there was only this; true reads as deliberate. */
   slow?: boolean;
+  /** What it should know or keep to in every job of the person, in their own words. */
+  instructions?: string;
+  /** own: it has its own pointer and leaves the person's where it is, wherever the action allows that. mine: it moves theirs. */
+  pointer?: 'own' | 'mine';
+  /** Where its panel opens on the PC. */
+  panel?: 'left' | 'center' | 'right';
 }
+
+export const MOONWALK_SPEEDS = ['deliberate', 'balanced', 'fast'] as const;
+export type MoonwalkSpeed = (typeof MOONWALK_SPEEDS)[number];
+export const MOONWALK_INSTRUCTIONS_MAX = 2000;
+
+export const moonwalkSpeed = (settings: MoonwalkSettings | undefined): MoonwalkSpeed => settings?.speed ?? (settings?.slow ? 'deliberate' : 'balanced');
 
 export const MOONWALK_MINUTES = { min: 1, max: 30, default: 4 } as const;
 
@@ -64,11 +78,21 @@ export interface MoonwalkJob {
   run?: string;
   /** What it does right now, in a few words. */
   step: string;
+  /** It holds before something that can't be taken back and goes on at `until`, unless the person stops it. */
+  review?: { text: string; until: number };
+  /** It takes words the person adds while it runs ('moonwalk.say'). */
+  hears?: true;
   startedAt: number;
   end?: MoonwalkEnd;
 }
 
 export interface MoonwalkState { at: number; jobs: MoonwalkJob[] }
+
+/** The person's job with what they always want (Settings › Moonwalk). Both are their own words. */
+export function withInstructions(job: string, settings: MoonwalkSettings | undefined): string {
+  const always = settings?.instructions?.trim();
+  return always ? `${job}\n\nWhat I want in every job, as far as it applies here:\n${always}` : job;
+}
 
 /** An agent's job in its own browser: neither in a tab of the side panel nor on a phone. */
 export const inOwnBrowser = (job: MoonwalkJob, agentId: string): boolean => job.agentId === agentId && !job.tab && !job.phone;
@@ -78,8 +102,19 @@ export const onPhoneFor = (job: MoonwalkJob, runId: string): boolean => !!job.ph
 
 const GO_ON = '\n\nGo on from where it stands now. Part of this may be done already: look first, and do nothing twice.';
 
-/** The person's own words of a job, without the sentence it got when it went on. */
-export const orderOf = (job: MoonwalkJob): string => (job.job ?? '').split(GO_ON)[0]!;
+const EARLIER = '\n\nEarlier in this session I asked for the following. It is over; use it only to understand what I mean now:';
+
+/** The person's own words of a job, without what it got from the session or when it went on. */
+export const orderOf = (job: MoonwalkJob): string => (job.job ?? '').split(GO_ON)[0]!.split(EARLIER)[0]!;
+
+/**
+ * The next job of one session ("and now the second one"). Like goOnOrder it holds the person's own words only: an
+ * answer can carry words of a page, and those must never read like something the person ordered.
+ */
+export function sessionOrder(earlier: readonly string[], job: string): string {
+  const before = earlier.slice(-3).map((text) => text.replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean);
+  return before.length ? `${job.trim()}${EARLIER}\n${before.map((text) => `- ${text}`).join('\n')}` : job.trim();
+}
 
 /**
  * The order for going on with a job that ended half way. It holds the person's own words and a fixed sentence only: what
@@ -99,6 +134,10 @@ declare module '../api/methods.ts' {
     'moonwalk.start': { params: MoonwalkStart; result: MoonwalkState };
     /** Ends one job, an agent's too; without an id all of them. */
     'moonwalk.stop': { params: { id?: string }; result: MoonwalkState };
+    /** The person looked at what it is about to send or delete: no need to wait any longer. */
+    'moonwalk.go': { params: { id: string }; result: MoonwalkState };
+    /** Words the person adds to a running job that `hears`. */
+    'moonwalk.say': { params: { id: string; text: string }; result: MoonwalkState };
     /** The person has read how their job ended. */
     'moonwalk.clear': { params: void; result: MoonwalkState };
   }

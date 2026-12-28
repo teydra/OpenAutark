@@ -230,7 +230,8 @@ final class UseBubble {
         said = null;
         stack.clear();
         main.removeCallbacks(hide);
-        if (outcome == EndSignal.Outcome.GONE) { remove(); return; }
+        // The person's own Moonwalk job: its answer comes as a notification at this very place.
+        if (outcome == EndSignal.Outcome.GONE || "Moonwalk".equals(by)) { remove(); return; }
         look = Look.DONE;
         render();
         touchable(false);

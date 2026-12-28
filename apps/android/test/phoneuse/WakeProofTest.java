@@ -169,6 +169,15 @@ public final class WakeProofTest {
             WakeProof.Answer answer = look(new Said(1_600, 6_000), tune);
             check(tune.judged() && ("no".equals(meant) ? answer == WakeProof.NONE : "yes".equals(meant) ? answer.call && answer.known : doubt(answer, "Nie auf.", "Nie oft.", "Nie oft.", "Nie oft.")), "the tune of the words and nothing else: " + meant + " " + tune.did);
         }
+        Asked unclear = new Asked("Hey Ottawa.", "", "");
+        Said ongoing = new Said(6_000, 6_000);
+        check(doubt(look(ongoing, unclear), "", "Hey Ottawa.", "Hey Ottawa.", "Hey Ottawa.") && ongoing.waited() == WakeProof.MOST_MS,
+                "a blank hearing while speaking keeps a repeated near-name in doubt, never confirmed");
+        unclear = new Asked("Hey Ottawa.", "", "");
+        check(look(new Said(1_600, 6_000), unclear) == WakeProof.NONE, "no command behind a guess");
+        unclear = new Asked(null, "", "");
+        unclear.each = new String[] { "", "Hey Ottawa.", "" };
+        check(look(new Said(6_000, 6_000), unclear) == WakeProof.NONE, "one guessed greeting is not enough");
         Asked talk = new Asked("Nie oft.", "Nie auf dem", "Nie auf dem Berg war er allein");
         talk.meant = "unsure";
         check(look(new Said(3_500, 6_000), talk) == WakeProof.NONE, "with a sentence behind it it is talk: " + talk.did);
@@ -204,7 +213,15 @@ public final class WakeProofTest {
         check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN, "without a PC nobody would end a doubt: the take checks itself");
         Asked cut = new Asked(null, null, null); // no plan, no PC
         cut.reachable = false;
-        check(look(new Said(0, 0), cut) == WakeProof.OPEN && cut.did.isEmpty(), "a cut without a voice is nobody's answer: " + cut.did);
+        check(look(new Said(0, 0), cut) == WakeProof.NONE && cut.did.isEmpty(), "offline silence must not wake the phone");
+        Said puff = new Said(0, 0);
+        java.util.Random noise = new java.util.Random(23);
+        for (int i = Said.HIT - SpokenAudio.samples(100); i < Said.HIT; i++) puff.pcm[i] = (short) (noise.nextInt(4096) - 2048);
+        Asked noiseAsName = new Asked("Hey Autark.", "Hey Autark.", "Hey Autark.");
+        check(look(puff, noiseAsName) == WakeProof.NONE && noiseAsName.did.isEmpty(), "short air noise never goes for transcription");
+        check(look(puff, cut) == WakeProof.NONE && cut.did.isEmpty(), "short air noise while offline");
+        check(new WakeProof(() -> null).look(puff) == WakeProof.NONE, "short air noise as the link disappears");
+        check(new WakeProof(() -> null).look(new Said(1_600, 60)) == WakeProof.OPEN, "a soft voice still wakes without a link");
         Asked talk = new Asked("Wir ernähren", "Wir ernähren uns", "Wir ernähren uns hauptsächlich von Gemüse");
         talk.refuses = true;
         check(look(new Said(3_500, 6_000), talk) == WakeProof.NONE, "talk far from them is none without the PC");

@@ -246,6 +246,7 @@ export function startFloatBar(
   },
   deps: {
     followMoon?: MoonWindowDeps['follow'];
+    moonSettings?: MoonWindowDeps['settings'];
     rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot' | 'indexOf'>; file: string; oldFile: string; log(line: string): void;
     window: { show(): void; load(): void; onPageGone(listener: () => void): void };
     renderer: { send(channel: string, ...args: unknown[]): void; sendWhenLoaded(channel: string, ...args: unknown[]): void };
@@ -285,6 +286,8 @@ export function startFloatBar(
     const moon = opened.moon = moonWindow(electron, {
       rpc: deps.rpc, follow: deps.followMoon, hear: wav => opened.bar.moonWords(wav),
       show(tab) { window.show(); renderer.sendWhenLoaded(IPC.navigate, { moonTab: tab } satisfies NavigateRequest); },
+      settings: () => deps.moonSettings?.(),
+      setup() { window.show(); renderer.sendWhenLoaded(IPC.navigate, { moonSettings: true } satisfies NavigateRequest); },
       log: deps.log,
     });
     moonKeys = moon.keyed;
