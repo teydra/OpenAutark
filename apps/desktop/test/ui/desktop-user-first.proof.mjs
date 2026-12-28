@@ -248,18 +248,21 @@ test('first PC user, selected company owner, restart and switch without mixing',
   assert.equal(main.state, 'running');
   assert.notEqual(main.pid, firstPid, 'the picker launched a separate Electron');
   assert.notEqual(main.pid, started.pid, 'the runtime is a separate utility process');
-  // The actual child and its runtime are named by the two fresh files in our
-  // private folder. Check both parent links, plus the exact company argument.
-  // Electron can make /proc/environ and /proc/exe unreadable after startup.
+  // Check the picker → Electron → runtime tree, then read the launch result
+  // from that runtime. Chromium can rewrite argv as well as hide environ.
   const parentOf = pid => {
     assert.ok(Number.isSafeInteger(pid) && pid > 1);
     return Number(/^PPid:\s+(\d+)$/m.exec(readFileSync('/proc/' + pid + '/status', 'utf8'))?.[1]);
   };
   assert.equal(parentOf(main.pid), firstPid, 'second Electron was started by the picker');
   assert.equal(parentOf(started.pid), main.pid, 'second runtime belongs to its Electron');
-  const args = readFileSync('/proc/' + main.pid + '/cmdline', 'utf8').split('\0');
-  assert.ok(args.includes('--company=' + id) && args.includes('--start=new') && args.includes(root),
-    'the new company was launched from this checkout');
+  const launched = await connect(started.port, started.token);
+  try {
+    const { profile } = await launched.call('settings.get');
+    assert.equal(profile.name, blair, 'new company opened for the selected user');
+    assert.equal(profile.company, south, 'picker saved the chosen company');
+  } finally { launched.close(); }
+  assert.equal(parentOf(main.pid), firstPid, 'still our child');
   process.kill(main.pid, 'SIGTERM');
   await eventually('the first start of the second company ended', () =>
     ![main.pid, started.pid].some(pid => existsSync('/proc/' + pid)), 30_000);
