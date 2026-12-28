@@ -34,12 +34,25 @@ function setUp() {
   window.held = {}; // method → let the waiting call go on; put there as true, it waits
 }
 
+/** The test page runs on http, not on the Electron app's origin: the My ID door gets the claimed port it would have there. */
+const port = {
+  name: 'port',
+  setup(esbuild) {
+    esbuild.onResolve({ filter: /\/lib\/rpc\.ts$/ }, ({ importer }) => (/my-id[\\/]door\.ts$/.test(importer) ? { path: 'port', namespace: 'port' } : undefined));
+    esbuild.onLoad({ filter: /.*/, namespace: 'port' }, () => ({ resolveDir: root, contents: `
+      import { signal } from '@preact/signals';
+      export { rpc } from './src/ui/lib/rpc.ts';
+      export const desktopPort = window.testPort = signal(Symbol());
+    ` }));
+  },
+};
+
 test('the first start asks for the user, then shows the menu without a company', { timeout: 300_000 }, async (t) => {
   const bundle = (options) => build({
     bundle: true, write: false, jsx: 'automatic', jsxImportSource: 'preact', loader: { '.svg': 'text', '.woff2': 'dataurl' },
     define: { __APP_VERSION__: '"0.0.0-test"', __FEEDBACK_RECEIVER__: '""' }, ...options,
   });
-  const { outputFiles: [script] } = await bundle({ stdin: { resolveDir: root, contents: `
+  const { outputFiles: [script] } = await bundle({ plugins: [port], stdin: { resolveDir: root, contents: `
     import { h, render } from 'preact';
     import { userHomes } from './src/shared/model/my-id.ts';
     import { isMobile } from './src/ui/lib/platform.ts';
