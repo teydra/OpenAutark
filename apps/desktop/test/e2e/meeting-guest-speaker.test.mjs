@@ -59,7 +59,7 @@ test('a guest can turn off incoming sound before admission and adjust it during 
   t.after(async () => { await browser.close(); await relay.close(); });
   const seen = { asked: [], errors: [] };
   // The host needs a real WebRTC stack too. Run the same guest-link module in a third context.
-  const host = await openGuest(browser, relay, 'https://openautark.com/meet/', {}, seen, [watch]);
+  const host = await openGuest(browser, relay, 'https://openautark.com/meet/2/', {}, seen, [watch]);
   const url = await host.evaluate(async () => {
     const { hostGuests } = await import('./ui/meeting/guest-link.js');
     const link = Promise.withResolvers();

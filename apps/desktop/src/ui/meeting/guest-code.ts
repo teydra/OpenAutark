@@ -54,11 +54,17 @@ export function readGuestCode(code: string): GuestCode | undefined {
   return { number: where + luhnDigit(where), who, token: b64url(Uint8Array.from(may.match(/../g)!, (byte) => parseInt(byte, 16))) };
 }
 
+const DIRECT = '2-';
+
+/** The address a guest opens. The mark before the code tells openautark.com/meet that this host connects directly only; a link
+ *  without it, from an older host, opens the older page there. */
+export const guestLink = (code: string): string => `https://openautark.com/meet/#${DIRECT}${code}`;
+
 type Invitation = GuestCode | { host: string; boxKey: string; token: string };
 
 /** Older fragments pin both the full fingerprint and the box. Never shorten either pin. */
 export function guestInvitation(fragment: string): Invitation | undefined {
-  if (!fragment.includes('.')) return readGuestCode(fragment);
+  if (!fragment.includes('.')) return readGuestCode(fragment.startsWith(DIRECT) ? fragment.slice(DIRECT.length) : fragment);
   const match = /^([a-f0-9]{64})\.([\w-]{43})\.([\w-]{43})$/.exec(fragment);
   if (!match) return undefined;
   const [, host, boxKey, token] = match;

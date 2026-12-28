@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -327,29 +328,45 @@ test('the build keeps the site\'s hosting headers: no camera or microphone anywh
   assert.ok(!readFileSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'sitemap.xml'), 'utf8').includes('/app/'));
 });
 
-test('the guest page is whole: every module, style and icon it names is there, and nothing comes from elsewhere', () => {
+test('both guest pages are whole: every module, style and icon they name is there, and nothing comes from elsewhere', () => {
   execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
-  const meet = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'meet');
-  const html = readFileSync(join(meet, 'index.html'), 'utf8');
-  const named = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(named, ['./app.css', './ui/meeting/guest-page.js']);
-  const seen = new Set();
-  const walk = (file) => {
-    if (seen.has(file)) return;
-    seen.add(file);
-    const code = readFileSync(file, 'utf8');
-    for (const [, , spec] of code.matchAll(/(^import\s*|\bfrom\s*)['"]([^'"]+)['"]/gm)) {
-      assert.match(spec, /^\.{1,2}\/.+\.js$/, file + ' loads ' + spec);
-      walk(join(file, '..', spec));
+  const old = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'meet');
+  // start.js sends a marked link to 2/ and opens the older hosts' page for every other
+  assert.match(readFileSync(join(old, 'start.js'), 'utf8'), /startsWith\('#2-'\)\) location\.replace\('\.\/2\/' \+ location\.hash\);\nelse void import\('\.\/ui\/meeting\/guest-page\.js'\);/);
+  for (const [meet, script] of [[old, './start.js'], [join(old, '2'), './ui/meeting/guest-page.js']]) {
+    const html = readFileSync(join(meet, 'index.html'), 'utf8');
+    const named = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
+    assert.deepEqual(named, ['./app.css', script]);
+    const seen = new Set();
+    const walk = (file) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      const code = readFileSync(file, 'utf8');
+      for (const [, , spec] of code.matchAll(/(^import\s*|\bfrom\s*)['"]([^'"]+)['"]/gm)) {
+        assert.match(spec, /^\.{1,2}\/.+\.js$/, file + ' loads ' + spec);
+        walk(join(file, '..', spec));
+      }
+    };
+    walk(join(meet, 'ui/meeting/guest-page.js'));
+    assert.ok(seen.size > 20, 'walked ' + seen.size);
+    const code = readFileSync(join(meet, 'ui/meeting/guest-page.js'), 'utf8') + readFileSync(join(meet, 'ui/meeting/stage.js'), 'utf8');
+    for (const icon of ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
+      assert.ok(code.includes("'" + icon + "'") && existsSync(join(meet, 'icons', icon + '.svg')), icon);
     }
-  };
-  walk(join(meet, 'ui/meeting/guest-page.js'));
-  assert.ok(seen.size > 20, 'walked ' + seen.size);
-  const code = readFileSync(join(meet, 'ui/meeting/guest-page.js'), 'utf8') + readFileSync(join(meet, 'ui/meeting/stage.js'), 'utf8');
-  for (const icon of ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
-    assert.ok(code.includes("'" + icon + "'") && existsSync(join(meet, 'icons', icon + '.svg')), icon);
+    assert.doesNotMatch(readFileSync(join(meet, 'app.css'), 'utf8'), /@import|url\((?!["']?(?:data:|#))/, 'the style loads nothing');
   }
-  assert.doesNotMatch(readFileSync(join(meet, 'app.css'), 'utf8'), /@import|url\((?!["']?(?:data:|#))/, 'the style loads nothing');
+});
+
+test('the page for hosts older than 0.3.77-beta.6 is byte for byte the one that was online with 0.3.77-beta.5', () => {
+  const meet = join(root, 'public', 'meet');
+  const files = readdirSync(meet, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name).slice(meet.length + 1).replaceAll('\\', '/')).filter((file) => file !== 'start.js' && !file.startsWith('2/')).sort();
+  const sum = createHash('sha256');
+  for (const file of files) {
+    const text = readFileSync(join(meet, file), 'utf8').replaceAll('\r\n', '\n');
+    sum.update(file + '\n' + (file === 'index.html' ? text.replace('./start.js', './ui/meeting/guest-page.js') : text));
+  }
+  assert.deepEqual([files.length, sum.digest('hex')], [49, '49da7a895c5023cdea349da42c3667036328c0c13e4216bfc4f56537ddb91e84']);
 });
 
 // A version switch once left the version beside the home button and on /compare/ behind: every built text names the

@@ -31,13 +31,14 @@ export const bridge = (relay) => (page) => {
 
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
 const assets = await guestAssets(website);
-/** The website's /meet folder as its build makes it. */
+/** The website's /meet folder as its build makes it: the older hosts' page as it lies there, the current one under 2/. */
 function guestFile(name) {
-  const file = name || 'index.html';
+  const file = !name || name.endsWith('/') ? name + 'index.html' : name;
   const contentType = TYPES[file.split('.').pop()];
-  if (file === 'index.html') return { contentType, body: readFileSync(path.join(website, 'public/meet/index.html'), 'utf8') };
-  if (assets[file]) return { contentType, body: assets[file] };
-  const module = file.replace(/\.js$/, '');
+  if (!file.startsWith('2/') || file === '2/index.html') return { contentType, body: readFileSync(path.join(website, 'public/meet', file), 'utf8') };
+  const own = file.slice(2);
+  if (assets[own]) return { contentType, body: assets[own] };
+  const module = own.replace(/\.js$/, '');
   return { contentType, body: guestModule(readFileSync(path.join(src, module + '.ts'), 'utf8'), module) };
 }
 
