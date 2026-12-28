@@ -33,6 +33,16 @@ export function trimFirstRanges(db: Db, agentId: string, chatId: string, through
   } else kv.delete(MARKS_NS, key);
 }
 
+/** Whether a line that a first run brings was written before this PC and `from` were in one company: only that is history. The
+ * run can last long, or break and go on days later, and what somebody writes meanwhile is as new as after it. By this PC's clock
+ * where it knows it (paired_at); the line's own time is the other PC's. A PC without either time: all of it is history. */
+export function beforeLink(db: Db, from: string | undefined, writtenAt: number): boolean {
+  const at = db.get<{ at: number | null }>(
+    `SELECT max(COALESCE(it.paired_at, it.added_at), COALESCE(me.paired_at, me.added_at, 0)) AS at
+      FROM devices it LEFT JOIN devices me ON me.self = 1 WHERE it.id = ?`, [from ?? ''])?.at;
+  return at === undefined || at === null || writtenAt <= Number(at);
+}
+
 /** In the same sync transaction as the insert. Only a member caught up just before this line advances.
  * Usually no agent is waiting; even during a move a whole run of first-sync lines takes one pair. */
 export function advanceFirstReads(db: Db, chatId: string, seq: number, at: number, skip = ''): void {
