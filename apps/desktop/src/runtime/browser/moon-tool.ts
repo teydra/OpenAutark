@@ -1,81 +1,21 @@
 // Moonwalk in one of an agent's open tabs. The normal web gate checks a start site; later visits go through the tab's gates.
-// Owns: the preview's inputs, model route, spend and result. Never: lends files, credentials, another PC or a person's Chrome.
+// Owns: the agent's tool – its inputs, the tab it takes, its place in the person's list of running jobs (moon-live.ts) and the
+// report. Never: works the job itself (moon-work.ts), lends files, credentials, another PC or a person's Chrome.
 
-import { WorkforceError } from '../../shared/errors.ts';
-import type { MoonRun } from '../../shared/model/moon-call.ts';
-import { readKey } from '../../shared/model/moon-keys.ts';
-import { bookTurnCost, priceAttempt } from '../agents/turn-cost.ts';
-import { combineCosts, type AttemptCost } from '../models/pricing.ts';
-import { openMoonLine, type MoonLineOptions } from '../moonwalk/ask.ts';
-import { pickSeat } from '../moonwalk/ask-seats.ts';
-import { MoonRefused } from '../moonwalk/job-refused.ts';
-import { moonwalk } from '../moonwalk/job.ts';
+import { readingStep, openingStep } from '../moonwalk/job-steps.ts';
 import { report } from '../moonwalk/job-result.ts';
-import { gotchaAction } from '../tools/builtin/gotcha.ts';
+import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { defineTool } from '../tools/builtin/util.ts';
-import { safeRedact } from '../tools/outputs.ts';
-import { text, type ToolContext, type ToolDef } from '../tools/types.ts';
+import { text, type ToolDef } from '../tools/types.ts';
 import { moonGate } from './moon-gate.ts';
+import { moonLiveOf } from './moon-live.ts';
 import { ownMoon } from './moon-own.ts';
-import { MoonTabPage } from './moon-page.ts';
 import { sideMoon } from './moon-side.ts';
-import { normaliseUrl } from './page.ts';
-import { maskSetupKeys, type On, PLACE_NAMES, type Places, sideOn, TAB_PROP, UNTRUSTED, WHERE_PROP } from './place.ts';
+import { moonActive, moonSafe, moonSeats, moonStart, workMoon } from './moon-work.ts';
+import { type On, PLACE_NAMES, type Places, sideOn, TAB_PROP, UNTRUSTED, WHERE_PROP } from './place.ts';
 import type { BrowserService } from './service.ts';
 
 type Job = On & { job: string; url?: string; human?: boolean };
-
-function safe(ctx: ToolContext, value: string): string {
-  return maskSetupKeys(safeRedact(ctx.services.secrets, value));
-}
-
-function start(args: Job, ctx: ToolContext): string | undefined {
-  if (!args.job.trim()) throw new WorkforceError('bad_request', 'Give Moonwalk a job in words.');
-  for (const input of [args.job, args.url ?? '']) {
-    if (/secret:\/\//i.test(input) || safe(ctx, input) !== input) {
-      throw new WorkforceError('bad_request', 'Give the job and web address without secrets or private links.');
-    }
-  }
-  if (args.url === undefined) return undefined;
-  let url: URL;
-  try { url = new URL(normaliseUrl(args.url)); } catch { throw new WorkforceError('bad_request', 'Give a web address (http or https).'); }
-  if (url.protocol === 'about:' || url.username || url.password) throw new WorkforceError('bad_request', 'Give a web address without credentials.');
-  const closed = refuse(url.href);
-  if (closed) throw new WorkforceError('bad_request', closed);
-  return url.href;
-}
-
-/** On GOTCHA opening an address can publish. The small models of a job never do that in the agent's name. */
-function refuse(address: string): string | undefined {
-  return gotchaAction(address) && 'This address writes on GOTCHA, a public place. Moonwalk leaves it closed; the agent opens it with web.fetch.';
-}
-
-function active(ctx: ToolContext): void {
-  if (ctx.signal.aborted) throw new WorkforceError('cancelled', 'Moonwalk was cancelled.');
-}
-
-/** Check cancellation again after an approval wait. Ending the job must work even after cancellation. */
-function preview(ctx: ToolContext, run: MoonRun): MoonRun {
-  return async (call) => {
-    if (call.op !== 'end') active(ctx);
-    if (call.op === 'do') {
-      // A single approval cannot cover what replaces the first target between clicks.
-      if (call.step.do === 'double') return { why: 'No double-clicks in this preview. Choose a single action.' };
-      const { last, held } = readKey(call.step.keys ?? '');
-      // Even in an agent's own tab, copy and cut could overwrite the person's clipboard.
-      const clipboard = call.step.do === 'key' && (((held & 6) && /^(?:c|x|v|insert)$/.test(last))
-        || ((held & 8) && (last === 'insert' || last === 'delete')));
-      if (call.step.do === 'upload' || call.step.do === 'secret' || clipboard) {
-        return { why: 'No files, logins or clipboard shortcuts in this preview.' };
-      }
-    }
-    const answer = await run(call);
-    if (answer.view && !/^https?:\/\//i.test(answer.view.raw) && answer.view.raw !== 'about:blank') {
-      throw new WorkforceError('forbidden', 'Moonwalk needs an open web page.');
-    }
-    return answer;
-  };
-}
 
 export function moonTool(browser: BrowserService, places: Places, options: MoonLineOptions = {}): ToolDef {
   return defineTool<Job>({
@@ -94,62 +34,34 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
       required: ['job'], additionalProperties: false,
     },
     describe(args, ctx) {
-      const url = start(args, ctx);
+      const url = moonStart(ctx.services, args);
       const resource = url && new URL(url).hostname;
       return { summary: 'Run a browser job with Moonwalk' + (resource ? ' starting at ' + resource : ''), resource, reversible: false, external: true };
     },
     async run(args, ctx) {
-      active(ctx);
-      const url = start(args, ctx);
+      moonActive(ctx.signal);
+      const url = moonStart(ctx.services, args);
       const place = places.of(ctx, args);
-      // Check both measured seats before touching the tab. Each check also chooses again at the time of the press.
-      pickSeat(ctx.services, 'check');
-      pickSeat(ctx.services, 'second-check');
-      pickSeat(ctx.services, 'work');
-      const run = place === 'own' ? ownMoon(ctx, browser, args.tab) : sideMoon(ctx, sideOn(ctx, place, args));
-      const page = new MoonTabPage(preview(ctx, run), { human: args.human, gate: moonGate(ctx), passed: url, refuse, signal: ctx.signal });
-      const prices: AttemptCost[] = [];
-      const line = openMoonLine(ctx.services, {
-        ...options,
-        onUsage(entry) {
-          const price = priceAttempt(ctx.services, entry, entry.usage, ctx.runId);
-          prices.push(price);
-          bookTurnCost(ctx.services, ctx.agent.id, ctx.runId, combineCosts([price]));
-          options.onUsage?.(entry);
-        },
-      });
+      moonSeats(ctx.services);
+      const live = moonLiveOf(ctx.services).begin({ agentId: ctx.agent.id, agent: ctx.agent.name, step: url ? openingStep(url) : readingStep('') });
       try {
-        await page.open();
-        active(ctx);
-        places.use(ctx, { where: place });
-        const result = await moonwalk({
-          job: args.job, url, page, signal: ctx.signal,
-          ask: (question, bill) => line.ask({
-            ...question, messages: question.messages.map(({ role, content }) => ({ role, content: safe(ctx, content) })),
-          }, bill),
-        });
-        // A driver interrupted mid-command can report a closed tab before the loop sees Stop.
-        if (ctx.signal.aborted) {
-          result.end = 'stopped';
-          result.answer = 'The job was stopped. An interrupted step may have reached the page. Check the tab before retrying.';
-        }
+        const run = place === 'own' ? ownMoon(ctx, browser, args.tab) : sideMoon(ctx, sideOn(ctx, place, args), { onTab: live.tab });
+        const { result, dollars, basis } = await workMoon(ctx.services, {
+          job: args.job, url, human: args.human, signal: AbortSignal.any([ctx.signal, live.signal]),
+          run, gate: moonGate(ctx), payer: ctx.agent.id, ref: ctx.runId,
+          onStep: (step) => { ctx.status(step); live.step(step); },
+          opened: () => places.use(ctx, { where: place }),
+        }, options);
         const { end, ms, calls, checks } = result;
-        const { costUsd: dollars = 0, basis } = combineCosts(prices);
         const timing = PLACE_NAMES[place] + ' · ' + ms + ' ms · $' + dollars + ' in priced calls (' + basis + ')';
         return {
-          ...text([timing, UNTRUSTED, safe(ctx, report({ ...result, answer: safe(ctx, result.answer) }))].join('\n')),
+          ...text([timing, UNTRUSTED, moonSafe(ctx.services, report({ ...result, answer: moonSafe(ctx.services, result.answer) }))].join('\n')),
           structured: { end, ms, dollars, calls, checks, finalAction: 'unconfirmed' },
           // The preview has no delivery receipt. Never promote an answer into one in the journal.
           effect: { status: 'unknown' },
         };
-      } catch (error) {
-        active(ctx); // a stop during begin or the first look, before the loop can report it
-        // A question can arrive between starting the job and its first look, before the loop can report the stop.
-        if (error instanceof MoonRefused) throw new WorkforceError('conflict', error.message);
-        throw error;
       } finally {
-        line.close();
-        await page.close();
+        live.end();
       }
     },
   });

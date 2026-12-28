@@ -1,0 +1,69 @@
+// The RPC moonwalk.* (src/runtime/rpc/handlers/moonwalk.ts): the person starts, watches, stops and closes a job. The owner and
+// their phone on a secure transport reach it; an agent never does, in any mode, because these calls skip its own gates.
+// Owns: these assertions only. Never: a job's work (browser/moon-person.test.ts) or the list's rules (browser/moon-live.test.ts).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from '../../../src/runtime/rpc/handlers/moonwalk.ts';
+import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import type { MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
+
+const METHODS = ['moonwalk.clear', 'moonwalk.start', 'moonwalk.state', 'moonwalk.stop'];
+const OWNER: ClientScope = { kind: 'owner', person: true };
+const AGENT: ClientScope = { kind: 'owner', agentId: 'ag_bo' };
+const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
+
+function rig() {
+  const table = new HandlerTable();
+  register(table);
+  const services = { bus: { emit() {} }, clock: { now: () => 1000 } } as unknown as RuntimeServices;
+  const run = async (method: string, params: unknown, scope: ClientScope = OWNER): Promise<MoonwalkState> => {
+    const ctx = { scope, services, extras: {} as never, topics: new Set(), signal: new AbortController().signal, secure: true } as unknown as HandlerContext;
+    return await table.get(method)!.handler(params as never, ctx) as MoonwalkState;
+  };
+  return { table, run, live: moonLiveOf(services) };
+}
+
+test('the owner and their phone on a secure line reach every method, nobody else does', async () => {
+  const { table, run } = rig();
+  assert.deepEqual(table.methods(), METHODS);
+  for (const method of METHODS) {
+    const { rule } = table.get(method)!;
+    assert.equal(table.needOf(method), 'person', method);
+    assert.equal(scopeDenial(rule, OWNER), undefined, method);
+    assert.equal(scopeDenial(rule, PHONE), undefined, method);
+    assert.equal(scopeDenial(rule, { kind: 'device', deviceId: 'dev_phone' }), 'insecure', method);
+    for (const other of [{ kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true }, { kind: 'peer', deviceId: 'pc' }, { kind: 'agent', agentId: 'a', runId: 'r' }] as ClientScope[]) {
+      assert.equal(scopeDenial(rule, other), 'scope', `${method}: ${other.kind}`);
+    }
+    await assert.rejects(run(method, method === 'moonwalk.start' ? { job: 'x' } : {}, AGENT), { code: 'forbidden' }, `${method}: an agent on the owner's line`);
+  }
+});
+
+test('the list, a stop for one job or all, and the end that is closed', async () => {
+  const { run, live } = rig();
+  const agents = live.begin({ agentId: 'ag_ada', agent: 'Ada', step: 'reading a.example' });
+  const mine = live.begin({ job: 'How many?', step: 'reading b.example' });
+  assert.deepEqual((await run('moonwalk.state', undefined)).jobs.map((x) => x.id), [agents.id, mine.id]);
+  await run('moonwalk.stop', { id: mine.id }, PHONE);
+  assert.deepEqual([agents.signal.aborted, mine.signal.aborted], [false, true]);
+  await run('moonwalk.stop', undefined);
+  assert.equal(agents.signal.aborted, true);
+  agents.end();
+  mine.end({ kind: 'stopped', text: 'You stopped it.', did: [], ms: 5 });
+  assert.equal((await run('moonwalk.state', {})).jobs[0]!.end!.text, 'You stopped it.');
+  assert.deepEqual((await run('moonwalk.clear', {})).jobs, []);
+});
+
+test('a start is checked before anything runs, and one job of theirs runs at a time', async () => {
+  const { run, live } = rig();
+  for (const params of [{}, { job: 5 }, { job: 'x', where: 'chat' }, { job: 'x', tab: 7 }, { job: 'x'.repeat(4001) }]) {
+    await assert.rejects(run('moonwalk.start', params), { code: 'bad_request' }, JSON.stringify(params).slice(0, 60));
+  }
+  live.begin({ job: 'How many?', step: 'reading b.example' });
+  await assert.rejects(run('moonwalk.start', { job: 'Another', tab: 'web-1' }), { code: 'conflict' });
+  assert.equal(live.state().jobs.length, 1);
+});

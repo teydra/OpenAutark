@@ -1,0 +1,94 @@
+// Moonwalk as this window knows it: the jobs that run now (the person's own and the agents'), whether the strip under
+// the page is open, the text being written there, and the four things a person can do – start, go on, stop, clear.
+// The jobs come from the runtime (moonwalk.state, then its event), so the PC and the phone show the same.
+// Owns: the live state, which strip is open, the draft and which tab a job is for. Never: works a page or words a step (runtime/browser/moon-*.ts).
+
+import { signal } from '@preact/signals';
+import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
+import type { MoonwalkJob, MoonwalkState } from '../../shared/model/moonwalk.ts';
+import { rpc } from '../lib/rpc.ts';
+import { can } from '../lib/session.ts';
+import { liveState } from '../shell/live-state.ts';
+import type { TabEntry } from './browser-model.ts';
+import { browserPages, openSurface, phoneDevice, selectPage, shownEntry, switchToTab, tabsOf } from './pages.ts';
+
+const live = liveState<MoonwalkState>({
+  allowed: () => can('moonwalk.state'),
+  read: () => rpc.call('moonwalk.state'),
+  follow: (take) => { rpc.on('moonwalk.state', take); },
+});
+
+export const watchMoonwalk = live.watch;
+
+/** What is written for the next job; one text for all strips, so changing the tab loses nothing. */
+export const moonDraft = signal('');
+
+/** The space whose strip a person opened on a page; `ask` counts the requests to focus its field. */
+export const moonOpen = signal<{ space: string; ask: number } | null>(null);
+
+export function openMoon(space: string): void {
+  moonOpen.value = { space, ask: (moonOpen.peek()?.ask ?? 0) + 1 };
+}
+
+export function closeMoon(): void {
+  moonOpen.value = null;
+}
+
+/** The browser tab a job started here works in: this PC's website, or on the phone the one its PC shows. */
+export function moonTabOf(entry: TabEntry | undefined): string | undefined {
+  if (entry?.kind === 'website') return entry.id;
+  return entry?.kind === 'remote' && entry.device === phoneDevice() ? entry.tab : undefined;
+}
+
+/** From anywhere: the person's pane with the field ready, on a blank tab where the shown one can't take a job. */
+export function openMoonwalk(): void {
+  openSurface(GLOBAL_SPACE, moonTabOf(shownEntry(GLOBAL_SPACE)) === undefined);
+  openMoon(GLOBAL_SPACE);
+}
+
+/** The space that holds a job's tab, and with it the one surface the person's own job shows in. */
+export function moonHome(job: MoonwalkJob | undefined): string {
+  return browserPages.value.find((page) => page.id === job?.tab)?.space ?? GLOBAL_SPACE;
+}
+
+/** Shows the tab a job works in: here its own, on the phone the PC's. */
+export function showMoonTab(job: MoonwalkJob): void {
+  const there = tabsOf(GLOBAL_SPACE).find((entry) => entry.kind === 'remote' && entry.tab === job.tab);
+  if (there) { selectPage(there.id, GLOBAL_SPACE); openSurface(GLOBAL_SPACE, false); }
+  else if (job.tab && browserPages.peek().some((page) => page.id === job.tab)) switchToTab(job.tab);
+  else openSurface(GLOBAL_SPACE, false); // no tab yet, or it was closed: its answer stands in the person's pane
+}
+
+/** The person's own job: running, or ended and not cleared yet. */
+export function myMoonJob(): MoonwalkJob | undefined {
+  return live.state.value?.jobs.find((job) => !job.agentId);
+}
+
+/** An agent's job in this tab of the side panel. */
+export function moonJobOn(tab: string | undefined): MoonwalkJob | undefined {
+  return tab ? live.state.value?.jobs.find((job) => job.agentId && job.tab === tab) : undefined;
+}
+
+/** An agent's job in its own browser. */
+export function moonJobOf(agentId: string): MoonwalkJob | undefined {
+  return live.state.value?.jobs.find((job) => job.agentId === agentId && !job.tab);
+}
+
+/** Starts a job, in `tab` or in a tab of its own; false when it did not start (the reason is a toast). */
+export async function startMoonwalk(job: string, tab?: string): Promise<boolean> {
+  let started = false;
+  await live.send(async () => {
+    const state = await rpc.call('moonwalk.start', { job, ...(tab ? { tab } : {}) });
+    started = true;
+    return state;
+  }, 'Moonwalk could not start');
+  return started;
+}
+
+export function stopMoonwalk(id: string): Promise<void> {
+  return live.send(() => rpc.call('moonwalk.stop', { id }), 'Moonwalk could not be stopped');
+}
+
+export function clearMoonwalk(): Promise<void> {
+  return live.send(() => rpc.call('moonwalk.clear'), 'That could not be cleared');
+}

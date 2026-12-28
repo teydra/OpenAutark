@@ -4,6 +4,8 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { MoonView } from '../../../src/shared/model/moon-call.ts';
+import type { MoonwalkJob } from '../../../src/shared/model/moonwalk.ts';
+import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import { moonTool } from '../../../src/runtime/browser/moon-tool.ts';
 import { Places } from '../../../src/runtime/browser/place.ts';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
@@ -50,8 +52,13 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
     host: t.services.host, secrets: { redact: (s: string) => s.replaceAll('test-marker', '[masked]') },
     spend: { record: ({ amount }: { amount: number }) => spend.push(amount) },
   });
-  const ctx = { ...t.ctx, services: h.services };
-  const mock = provider(() => answered('= "Three orders. test-marker" "3 orders are open"'));
+  const told: string[] = [];
+  const ctx = { ...t.ctx, services: h.services, status: (note: string) => { told.push(note); } };
+  const running: MoonwalkJob[][] = [];
+  const mock = provider(() => {
+    running.push(moonLiveOf(h.services).state().jobs);
+    return answered('= "Three orders. test-marker" "3 orders are open"');
+  });
   const own = scriptBrowser();
   const places = new Places();
   const tool = moonTool(own.browser, places, { fetch: mock.fetch, pause: noPause });
@@ -77,6 +84,27 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
   assert.equal(info.calls, 1);
   assert.ok(info.ms >= 0);
   assert.equal(info.dollars, spend[0] ?? 0);
+  // The person sees which agent works, where and at what step; the agent's order and answer stay out of that list.
+  assert.deepEqual(told, ['opening shop.test', 'reading shop.test']);
+  const [{ startedAt, id, ...seen }] = running[0]!;
+  assert.deepEqual(seen, { agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.test' });
+  assert.deepEqual(moonLiveOf(h.services).state().jobs, []);
+  assert.doesNotMatch(JSON.stringify(h.events), /orders are open|Three orders/);
+});
+
+test('the person stops an agent\'s job from the window: nothing more is pressed and the agent hears who it was', async () => {
+  const t = toolCtx({ side: async ({ moon }) => ({ ok: true, moon: moon!.call.op === 'look' ? { view: page } : {} }) });
+  const h = await company([entered('acc_key', 'anthropic')]);
+  const ctx = { ...t.ctx, services: Object.assign(h.services, { host: t.services.host, secrets: t.services.secrets }) };
+  const mock = provider(() => {
+    moonLiveOf(h.services).stop();
+    return answered('k Tab\n= "Finished."');
+  });
+  const out = await moonTool(scriptBrowser().browser, new Places(), { fetch: mock.fetch, pause: noPause }).run({ job, where: 'chat' }, ctx);
+  assert.match(textOf(out), /STOPPED: The person stopped this job\./);
+  assert.ok(t.sideCalls.every((c) => c.moon!.call.op !== 'do'));
+  assert.equal(t.sideCalls.at(-1)?.moon!.call.op, 'end');
+  assert.deepEqual(moonLiveOf(h.services).state().jobs, []);
 });
 
 test('a shared tab asks to leave: keep the question open without passing it to a worker', async () => {

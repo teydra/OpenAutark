@@ -100,6 +100,9 @@ export function linkPhone(link: PhoneLink): void {
   phone = link;
 }
 
+/** The PC whose tabs this phone shows; undefined in the desktop app and before the link stands. */
+export const phoneDevice = (): string | undefined => phone?.device;
+
 let keptApps = '';
 effect(() => { // the desktop: main keeps them in its file; the phone: its PC does, else this device
   const now = spaces.value;
@@ -164,6 +167,12 @@ function blankPage(space: string, focus: boolean): void {
 /** A new, blank tab with its address field focused. */
 export function addPage(space = GLOBAL_SPACE): void {
   blankPage(space, true);
+}
+
+/** Opens a space's surface with no address field focused: on the tab it shows, or with `blank` on a blank one. */
+export function openSurface(space: string, blank: boolean): void {
+  if (blank) blankPage(space, false);
+  opener(space);
 }
 
 /** A surface never has no tab: once main's list is in, an empty space gets a blank one. */
