@@ -105,6 +105,19 @@ test('a phone hears of its own user\'s PCs; a PC the lists name no user of stays
   for (const numbers of [undefined, unknown]) assert.deepEqual(listed(numbers), ['dev_maxpc', 'dev_notebook', 'dev_pc']);
 });
 
+test('a phone pins an own PC with its addresses unless that PC is on hold here', () => {
+  const { db, numbers } = pcOf(1, [LENA, OTHER]);
+  const key = device(db, 'dev_notebook', 'pc');
+  numbers.give(key, 1);
+  const repo = new DevicesRepo(db);
+  const addresses = ['http://192.0.2.1:8000'];
+  repo.upsert({ ...repo.get('dev_notebook')!, addresses });
+  const pins = () => myPcs({ db, numbers });
+  assert.deepEqual(pins().find((pin) => pin.publicKey === key)?.addresses, addresses);
+  Object.assign(numbers, { held: (row: { key?: string }) => row.key === key });
+  assert.deepEqual(pins().map((pin) => pin.deviceId), ['dev_pc']);
+});
+
 test('a company with one CEO: a phone whose row names no user is still theirs; with several CEOs it is nobody\'s', () => {
   const unnamed = (pc: ReturnType<typeof pcOf>) => pc.db.run('UPDATE devices SET user_n = NULL WHERE id = ?', ['dev_phone1']);
   const one = pcOf(1, [LENA, MEMBER]);

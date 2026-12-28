@@ -15,6 +15,7 @@ import type { Numbers } from '../../../src/runtime/numbers/types.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { device, quiet, rowsOf, World, type Device } from '../devices/switch-rig.ts';
 import { company, first, second, SEED, T } from '../numbers/rig.ts';
+import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { lost } from './give-rig.ts';
 
 const ANNA = 'per_anna0001';
@@ -91,6 +92,16 @@ test('each refusal names its reason and changes nothing', (t) => {
   refused({ devices: [annas], to: 'human' }, 'conflict', /Anna would have no device left/);
   refused({ devices: [first], to: ANNA }, 'conflict', /no longer be a CEO's/);
   refused({ devices: [pixel], to: ANNA, name: 'Kim' }, 'bad_request', /the one in the profile/);
+});
+
+test('a device that is held here is none to be left with, and its line is told anew with the others', (t) => {
+  const pc = one(t);
+  const [pixel, galaxy] = [idOf(pc, 'Pixel'), idOf(pc, 'Galaxy')];
+  const held = pc.numbers.deviceByRef(galaxy)!;
+  setHolds(pc.numbers, new Map([[held.key, { ref: galaxy }]]));
+  assert.equal(pc.numbers.held!(held), true);
+  assert.throws(() => give(pc.deps, { devices: [first, second, pixel], to: ANNA, ceo: true }), { code: 'conflict', message: /would have no device left/ });
+  assert.ok(give(pc.deps, { devices: [pixel], to: ANNA }).includes(galaxy));
 });
 
 test('a member\'s device changes nothing, gives nothing back and is told of nothing', (t) => {

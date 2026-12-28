@@ -127,7 +127,14 @@ export class PeerSlots {
         const track = kind === 'camera' ? camera : screen;
         const slot = this[kind];
         if (this.sent[kind] !== track && slot) {
-          await slot.sender.replaceTrack?.(track);
+          try { await slot.sender.replaceTrack?.(track); }
+          catch (error) {
+            // A stopped capture can leave its last frame on a connected peer. A still picture may be
+            // the last change we get: try it once more, only while this peer should send that track.
+            if (kind !== 'screen' || !track || this.closed || track.readyState === 'ended' ||
+                this.out.video?.kind !== 'screen' || this.out.video.track !== track) throw error;
+            await slot.sender.replaceTrack?.(track);
+          }
           this.sent[kind] = track;
           if (kind === 'camera') this.sendingLarge = undefined; // even the same cap may need a different scale
         }

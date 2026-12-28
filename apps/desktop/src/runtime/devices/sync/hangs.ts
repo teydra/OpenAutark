@@ -34,7 +34,15 @@ export function letGo(sync: DeviceSync, task: string, ctx: Ctx): void {
 /**
  * A row came, from a member's PC or the company's other one: when the to-do it names is not here (private on a member's PC),
  * it hangs on it once that comes; else the word of who changed it counts. A member's row that names none is no word on a
- * to-do of someone else's (`others`): it was let go here, so their PC does not have it either.
+ * to-do of someone else's (`others`): it was let go here, so their PC does not have it either. The note stays too when nobody
+ * here knows who changed the row (apply.ts).
+ *
+ * Two rare orders of events still hang a step on it again that someone took out, and it has to be taken out once more:
+ * - A company's PC was away since before the to-do was shared again, and someone else took their step out meanwhile. The row
+ *   that PC gets is the same when they only renamed the step and the PC passing it on never knew where it hung. Read as
+ *   taken out, that step would leave the to-do though nobody took it out.
+ * - She takes her step out while the company changes it later without having heard of that. The later row counts as a whole,
+ *   as it does for a to-do that was shared all along.
  */
 export function waits(s: RuntimeServices, wire: Wire, others: (task: string) => boolean): void {
   const link = LINK[wire.k];

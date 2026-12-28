@@ -52,6 +52,7 @@ const LAZY = /^workspace\/file-view\/(.*\/)?\w+Views?\.tsx$/;
 
 const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `import { h } from 'preact'; import { useLinkFile } from './blocks/ui/media-link.tsx';
+    export { CantShow } from './blocks/ui/media-link.tsx'; export { adoptPort } from './pwa/native-port.ts';
     export function BlockPicture({ fileId }) { const { url, note } = useLinkFile(fileId, 'image'); return url ? h('img', { src: url }) : note; }
     export { h, render } from 'preact'; export { PhonePicture, PhoneRecording, pictureBox } from './chat/PhoneFiles.tsx';
     export { fileFacts, loadRuns, readStored, uploadFile } from './lib/files.ts'; export { FileStage } from './workspace/file-view/FileStage.tsx'; export { stageFile, uploadLocalFile } from './lib/local-files.ts'; export { loadSession } from './lib/session.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
@@ -180,6 +181,7 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
     voice: (attachment: object = voice) => draw('PhoneRecording', { attachment, voice: true }),
     recording: (attachment: object = voice) => draw('PhoneRecording', { attachment }),
     picture: (attachment: object = picture) => draw('PhonePicture', { attachment, alone: true, onOpen: () => undefined }),
+    broken: (originalSize: number) => draw('CantShow', { kind: 'video', fileId: 'original', originalSize }),
     block: (fileId: string) => draw('BlockPicture', { fileId }),
     file: (file: object) => draw('FileStage', { file, way: 'Save it to your phone to open it.' }),
     connect: () => { lab.online = true; lab.opens(); for (const go of queue.splice(0)) go(); },
@@ -193,6 +195,22 @@ function hold(app: ReturnType<typeof start>): () => void {
   return () => { app.lab.hold = undefined; answer(); };
 }
 const kept = (idb: ReturnType<typeof memoryIdb>, id: string) => until(`${id} is on the phone`, () => idb.rows.has(`file:${id}`));
+
+test('when playback fails, offer Save only if this app can save the original', (t) => {
+  memoryIdb();
+  const app = start(t);
+  const port = { onmessage: null as ((event: { data: string }) => void) | null };
+  app.page.adoptPort(port);
+  const mb = 1024 * 1024;
+  port.onmessage!({ data: JSON.stringify({ t: 'status', saveMax: 100 * mb }) });
+  const small = app.broken(100 * mb);
+  assert.match(small.text(), /Save it to your phone/);
+  assert.equal(small.root.all('save').length, 1);
+  const large = app.broken(101 * mb);
+  assert.match(large.text(), /can't be played here.*101\.0 MB, over the 100 MB limit.*Update the Autark app, or open it on your PC/s);
+  assert.doesNotMatch(large.text(), /Save it to your phone/);
+  assert.equal(large.root.all('save').length, 0);
+});
 
 test('a voice message stands there with its length and is not loaded for it; one tap loads it and plays it once', async (t) => {
   memoryIdb();

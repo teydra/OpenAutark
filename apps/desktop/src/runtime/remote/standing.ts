@@ -45,6 +45,7 @@ export function standingOf(deps: Known & Pick<RemoteDeps, 'company' | 'ownRemova
   const entries = entriesOf(deps, person, device);
   if (!numbers || !user || !entries || mayAccept(numbers, deps.company.selfKey, user)) return undefined;
   const { rows, known } = entries;
+  if (known.some((row) => row.removedAt === undefined && numbers.held?.(row))) return undefined; // Keep is decided here, not by a tap in another company
   if (known.some((row) => row.removedAt === undefined)) return { as: 'tap' };
   const last = known.sort((a, b) => b.removedAt! - a.removedAt!)[0];
   const maybe = (row: DeviceEntry) => row === last || ((last || device.mark !== undefined ? sameName(row.name) === sameName(device.name) : true) && row.removedAt! >= (last?.removedAt ?? 0));

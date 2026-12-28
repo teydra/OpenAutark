@@ -5,6 +5,7 @@
 // who left loses their access (people/service.ts revoke), whom this PC could not tell is written down (parcels.ts).
 // 23.12.2026: a PC that was removed hears it, over its link or as its dial's refusal (removed.ts); the PC a phone is connected
 // to is removed by another one, which it asks (remove-self.ts).
+// A device that is held here: its link (held-links.ts), what the page says of it (held-view.ts) and its notice (held-notice.ts).
 // Owns: this wiring. Never: business logic.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -17,6 +18,9 @@ import type { DeviceMesh } from '../devices/mesh.ts';
 import { removedHere } from '../devices/removed-here.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { deviceKey, givenAt } from '../devices/sync/kinds/assigned.ts';
+import { followHolds } from './held-links.ts';
+import { noticeHolds } from './held-notice.ts';
+import { holdOf } from './held-view.ts';
 import { Company } from './index.ts';
 import { interrupted } from '../../host/follow-legacy.ts';
 import { commitStop, loadingOf, readMark } from '../../host/company-loading.ts';
@@ -27,6 +31,7 @@ import type { Gone, Leave } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
 import { Leaving, type LeftHere } from './leaving.ts';
 import { Removed } from './removed.ts';
+import { heldDevice } from './rules.ts';
 import { RemoveSelf } from './remove-self.ts';
 import { dropParcel, isGone, makeParcel, parcelName, parcelsDir, readParcels, writeParcel, type ParcelTarget, type Parting } from './parcels.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
@@ -36,7 +41,7 @@ import { explicitCompanyName } from '../../shared/model/companies.ts';
 export interface CompanyInput {
   s: RuntimeServices;
   identity: DeviceIdentity;
-  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit' | 'unlink'>;
+  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit' | 'unlink' | 'linked'>;
   /** This folder is a company (its first run is done). */
   setUp(): boolean;
   /** A removed phone or browser: its tokens and row go (pwa/service.ts revoke). */
@@ -106,10 +111,16 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     refusal: (key, app) => removed.refusal(key, app),
     refused: (said) => removed.hear(said).catch((error: unknown) => { s.log.warn('a refusal was not read', { error: String((error as Error)?.message ?? error) }); return false; }),
     removed: () => removedHere(s.db) !== undefined,
+    held: (key) => s.numbers !== undefined && heldDevice(s.numbers, key) !== undefined,
+    hold: (key) => holdOf(s.numbers, company.selfKey, key),
   });
+  const numbers = () => s.numbers; // both before the start, which works out who is held
+  const endLinks = followHolds({ bus: s.bus, numbers, mesh });
+  const notices = noticeHolds({ db: s.db, clock: s.clock, bus: s.bus, numbers, selfKey: company.selfKey, notify: (note) => s.notifications.notify(note), warn: (message, facts) => s.log.warn(message, facts) });
   void company.start().catch((error: unknown) => s.log.warn('company island not started', { error: String((error as Error)?.message ?? error) }));
   const self = new RemoveSelf({ s, company, mesh });
-  return Object.assign(company, { removed, removeSelf: () => self.ask() });
+  const stop = company.stop.bind(company);
+  return Object.assign(company, { removed, removeSelf: () => self.ask(), stop: () => { endLinks(); notices.stop(); stop(); } });
 }
 
 /** This company off this PC, as companies.remove takes it; 'kept' where no desktop app runs it. */

@@ -77,6 +77,8 @@ async function meetingWithGuest(t, access) {
     await page.routeWebSocket(DEFAULT_RELAY, bridge(relay));
     await page.routeWebSocket(`ws://localhost:${runtime.port}/ws`, asWindow(runtime));
     await page.goto(ownPageUrl(runtime));
+    // The frame can appear before the socket opens. Let the page read its token before we replace the hash.
+    await page.waitForFunction(() => !location.hash.includes('token='));
     pages.push(page);
     return page;
   }

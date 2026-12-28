@@ -11,10 +11,11 @@
 
 import { KvRepo } from '../store/kv.ts';
 import type { Db } from '../db/database.ts';
-import type { Logger } from '../contracts.ts';
+import type { Clock, Logger } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { certOk, rowOk, type RowDevice, type RowUser } from '../../shared/company/index.ts';
 import type { Company } from '../company/index.ts';
+import { restoreHolds, writeJoined } from '../company/heard.ts';
 import { joinCompany } from '../company/joined.ts';
 import { deviceEntryOf, settleRows, userEntryOf } from '../company/rows.ts';
 import type { Numbers } from '../numbers/types.ts';
@@ -27,6 +28,7 @@ import { termsRecord } from '../root/terms.ts';
 export interface GrantDeps {
   db: Db;
   rejoined?(company: string): void;
+  clock: Pick<Clock, 'now'>;
   log: Logger;
   company: Pick<Company, 'keys' | 'state' | 'selfKey' | 'changed'>;
   numbers(): Numbers | undefined;
@@ -106,10 +108,12 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
     writeKey?.();
     clearRemovedHere(deps.db); // never in a replay: the PC may since have been taken out again
     deps.company.state.keepRow(row); // a replay must not replace a more recent row
+    writeJoined(deps.db, numbers, holder.pub, valid.map((device) => device.key), deps.clock.now());
     const kv = new KvRepo(deps.db);
     kv.delete('company', 'after-rejoin'); // a new admission supersedes even the leaves made since the last one
     kv.set('company', 'joining', rest, Date.now());
   });
+  restoreHolds(deps.db, numbers); // after the commit: it ends and makes links. After a crash the start does it (company/index.ts)
   await finishGrant(deps);
   const repo = new DevicesRepo(deps.db);
   for (const device of valid) {

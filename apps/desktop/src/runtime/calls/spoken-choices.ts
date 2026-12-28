@@ -14,7 +14,7 @@ export const beside = (others: readonly CallTarget[], picked: CallTarget): CallT
   const first = plain(picked.name)[0], among = [...new Set([...others.filter((one) => one !== picked && plain(one.name)[0] === first), ...others, picked])];
   return among.indexOf(picked) < ASK_NAMES ? among : [...among.slice(0, ASK_NAMES - 1), picked];
 };
-export const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id' | 'name' | 'chatRef'>[], about = ''): SpokenCommand =>
+export const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id' | 'name' | 'chatRef'>[], about = ''): Extract<SpokenCommand, { kind: 'ask' }> =>
   ({ kind: 'ask', action, among: targets.slice(0, ASK_NAMES).map(({ id, name, chatRef }) => ({ conversationId: id, name, ...(chatRef ? { chatRef } : {}) })), ...(about ? { text: about } : {}) });
 export const toOf = ({ kind, id, name, people, chatRef, taskCreatedAt }: SpokenTo): SpokenTo => ({
   kind, id, name, ...(people ? { people } : {}), ...(chatRef ? { chatRef } : {}), ...(taskCreatedAt !== undefined ? { taskCreatedAt } : {}),

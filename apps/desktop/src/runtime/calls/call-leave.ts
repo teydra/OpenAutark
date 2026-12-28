@@ -7,6 +7,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { soundLeg } from '../../shared/model/call-audio.ts';
 import { callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isNobodysLeg, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { isRestricted } from '../../shared/model/meeting.ts';
 import { samePhone } from '../../shared/model/same-phone.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { heldBy } from './call-attach.ts';
@@ -53,6 +54,21 @@ export function leaveBeside(ways: LeaveWays, call: OpenCall, deviceKey: string, 
   call.joined = call.joined.filter((member) => member !== out);
   if (dropped) lose(ways, call, out.device.key); else ways.out(call.id, out.device);
   ways.left(call.conversationId, call.id, joinOf(ways.s, dropped ? unstayed(out.device) : out.device), !dropped, out.device.says); // the row's one judge is the note (noted): it ends a call of two and takes a quiet holder along
+}
+
+const puttingOut = new Set<string>();
+
+/** Someone lost an invite-only meeting while it runs here: their PC can no longer tell their leave (the chat is gone there, and it would be refused), so the PC holding the call writes it. */
+export function putOut(ways: LeaveWays, calls: Iterable<OpenCall>, conversationId: string): void {
+  const chat = quiet(() => ways.s.chats.get(conversationId), undefined);
+  if (!chat || !isRestricted(chat.settings) || puttingOut.has(conversationId)) return; // its own notes tell the chat again
+  puttingOut.add(conversationId);
+  try {
+    for (const call of calls) {
+      if (call.conversationId !== conversationId) continue;
+      for (const device of ways.record(conversationId, call.id)?.joined ?? []) if (device.pc && !takesPart(ways.s, conversationId, device.pc)) ways.left(conversationId, call.id, device, true);
+    }
+  } finally { puttingOut.delete(conversationId); }
 }
 
 /** Devices of this PC leave a call another PC holds (no device: all of them), each with its note for the holder PC. */
