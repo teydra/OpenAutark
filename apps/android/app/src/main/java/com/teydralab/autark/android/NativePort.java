@@ -148,7 +148,7 @@ final class NativePort {
         /** The person wants the whole version in place of the website's Lite app (Settings › Devices). */
         void fullVersion();
         /** The person tapped "Add to this phone" on the company with this public key. */
-        void offerAdd(String key);
+        void offerAdd(String key, String join);
         /** The person closed the page's feedback form: a pairing parked behind the page shows again. */
         void feedbackClosed();
         /** The PC refused the page (4401): the page goes to the next PC of the company that has not refused. */
@@ -676,7 +676,7 @@ final class NativePort {
             case "leave": { String id = text(in, "id"); if (id != null) listener.leave(id, in.optBoolean("all", false)); break; }
             case "offers": listener.offers(); break;
             case "fullVersion": listener.fullVersion(); break;
-            case "offerAdd": { String key = text(in, "key"); if (key != null) listener.offerAdd(key); break; }
+            case "offerAdd": { String key = text(in, "key"); if (key != null) listener.offerAdd(key, text(in, "join")); break; }
             case "refused": listener.refused(); break;
             case "feedback.closed": listener.feedbackClosed(); break;
             case "wake": { String id = text(in, "id"); if (id != null) listener.wake(id, text(in, "key"), text(in, "name")); break; }

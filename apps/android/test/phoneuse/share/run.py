@@ -346,12 +346,12 @@ stubs = {
         public void down() { used = null; link.unlinked(); }
     """,
     # My ID runs beside a held link; how is PersonRunningTest's matter.
-    package + ".CompanyLink": "public static java.util.List<String> companies(android.content.Context app) { return java.util.Collections.emptyList(); }",
     package + ".person.Start": """
         public static final String KEEP = "keep";
-        public static void hold(android.content.Context context, String who, java.util.function.ToIntFunction<android.content.Context> companies, java.util.function.Consumer<String> rings) {}
+        public static void hold(android.content.Context context, String who, com.teydralab.autark.android.LoadedCompanies companies, java.util.function.Consumer<String> rings) {}
         public static void let(String who) {}
     """,
+    package + ".LoadedCompanies": "",
     package + ".person.Parts": "public static final boolean ON = false;",
     package + ".MyIdNotice": "static java.util.function.Consumer<String> at(android.content.Context app) { return kind -> {}; }",
     package + ".MyIdScreen": "void close() {}",

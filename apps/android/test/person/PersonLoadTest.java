@@ -1,0 +1,428 @@
+package com.teydralab.autark.android.person;
+
+import static com.teydralab.autark.android.person.People.check;
+import static com.teydralab.autark.android.person.People.equal;
+
+import com.teydralab.autark.android.relay.Crypto;
+import com.teydralab.autark.android.relay.Json;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * "Add to this device" on this phone, played with a clock over the devices that have the company: whom it asks and when, that no company
+ * gets this phone twice, and what the page hears. The bytes of the ask: LoadVectorsTest. Against the desktop's own code: with-pc-load.mjs.
+ */
+public final class PersonLoadTest {
+    private static final String STAR = People.pub("company star"), SHOP = People.pub("company shop"), ROOT = People.pub("root"), ME = People.pub("this phone");
+    private static final long SECOND = 1000, MINUTE = 60 * SECOND;
+
+    public static void main(String[] args) {
+        oneTap();
+        aSecondTapJoinsTheFirst();
+        aLongLoadIsAskedForAgain();
+        aSilentDeviceAndTheNext();
+        aGrantAfterTheEnd();
+        aLineThatBreaks();
+        theAppWasKilled();
+        sevenMinutesAtMost();
+        aClearNo();
+        whoIsOutAndMayComeAgain();
+        busyIsAskedAgain();
+        offline();
+        nothingThatCouldNotBeKept();
+        whoIsThere();
+        System.out.println("person load: " + People.assertions + " checks");
+    }
+
+    /** Another device of the person: its line, and what this phone said on it. */
+    private static final class Other {
+        final String key, name;
+        Object line;
+        final List<Map<?, ?>> heard = new ArrayList<>();
+        Other(String name) { this.key = People.pub(name); this.name = name; }
+
+        /** Everything of one kind that this phone said to it. */
+        List<Map<?, ?>> heard(String kind) {
+            List<Map<?, ?>> found = new ArrayList<>();
+            for (Map<?, ?> one : heard) if (kind.equals(one.get("t"))) found.add((Map<?, ?>) one.get("b"));
+            return found;
+        }
+        Map<?, ?> ask() { List<Map<?, ?>> asks = heard("load"); return asks.get(asks.size() - 1); }
+    }
+
+    private static final class Play implements TheirCompanies.Lines, TheirCompanies.Here {
+        final Time time;
+        final Phone phone;
+        final Map<String, Other> others = new LinkedHashMap<>();
+        /** The companies on this phone, with the key each was added with. */
+        final Map<String, String> held = new HashMap<>();
+        boolean noRoom;
+        TheirCompanies companies;
+
+        Play(Other... others) { this(new Time(1_800_000_000_000L), new Phone(), others); }
+        Play(Time time, Phone phone, Other... others) {
+            this.time = time;
+            this.phone = phone;
+            for (Other one : others) this.others.put(one.key, one);
+            companies = new TheirCompanies(new LoadBook(phone.disk, phone.seal), this, time, () -> time.at);
+            companies.lines(this);
+        }
+
+        // the lines
+        @Override public String root() { return ROOT; }
+        @Override public String me() { return ME; }
+        @Override public Collection<String> others() { return new ArrayList<>(others.keySet()); }
+        @Override public Object line(String peer) { return others.get(peer) == null ? null : others.get(peer).line; }
+        @Override public boolean say(Object line, Map<String, Object> message) {
+            for (Other one : others.values()) if (one.line == line) return one.heard.add(Json.object(Json.write(message)));
+            return false;
+        }
+        @Override public void close(String peer) { others.get(peer).line = null; }
+        @Override public String name(String peer) { return others.get(peer).name; }
+        @Override public String sign(byte[] text) { return Crypto.b64url(Crypto.sha256(text)); }
+
+        // this phone
+        @Override public Collection<String> held() { return held.keySet(); }
+        @Override public String name() { return "Pocket Phone"; }
+        @Override public void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) {
+            time.post(() -> {
+                if (noRoom) { stored.accept(null); return; }
+                check(held.put(company, Crypto.b64url(Crypto.ed25519Public(seed))) == null, "a company is stored once");
+                stored.accept("c-" + grant);
+            });
+        }
+        @Override public void changed() {}
+
+        // what happens
+        void later(long ms) { time.until(time.at + ms); }
+        /** A new line to it, and what it has. */
+        void comes(Other other, String... keys) {
+            other.line = new Object();
+            companies.look();
+            has(other, keys);
+        }
+        void has(Other other, String... keys) {
+            List<Object> rows = new ArrayList<>();
+            for (String key : keys) rows.add(Json.map("key", key, "name", key.equals(STAR) ? "North Star" : "Side Shop", "state", "here"));
+            says(other, "companies", Json.map("n", Crypto.b64url(Crypto.random(16)), "rows", rows, "loads", new ArrayList<>()));
+        }
+        void goes(Other other) { other.line = null; companies.look(); }
+        void says(Other other, String kind, Map<String, Object> body) {
+            companies.hears(other.key, other.line, Json.object(Json.write(Json.map("t", kind, "v", 1, "b", body))));
+            time.settle();
+        }
+        void waits(Other other) { says(other, "wait", Json.map("id", other.ask().get("id"))); }
+        void gives(Other other) { says(other, "loaded", Json.map("id", other.ask().get("id"), "grant", "star", "holder", other.key)); }
+        void refuses(Other other, String reason, Object... more) {
+            Map<String, Object> body = Json.map(more);
+            body.put("id", other.ask().get("id"));
+            body.put("reason", reason);
+            says(other, "no", body);
+        }
+        Said tap(String company) { Said said = new Said(); companies.load(company, said); time.settle(); return said; }
+        Said follow(String company) { Said said = new Said(); companies.loading(company, said); time.settle(); return said; }
+        List<?> rows() { return (List<?>) companies.companies().get("rows"); }
+        Map<?, ?> row() { return (Map<?, ?>) rows().get(0); }
+    }
+
+    /** What the page hears, once. */
+    private static final class Said implements MyIdService.Answer {
+        Object got;
+        @Override public void is(Map<String, Object> answer) { equal(null, got, "one answer"); got = answer; }
+        @Override public void no(PersonError why) { equal(null, got, "one answer"); got = why.getMessage(); }
+        void failed(String what) { check(got instanceof String && ((String) got).contains("This company could not be added now. Try again in a moment."), what + ": " + got); }
+    }
+
+    private static Map<String, Object> ok() { return Json.map("ok", true, "id", "c-star"); }
+
+    private static void oneTap() {
+        Other office = new Other("Office PC"), kitchen = new Other("Kitchen PC");
+        Play play = new Play(office, kitchen);
+        play.comes(office, STAR, SHOP);
+        play.comes(kitchen, STAR);
+        equal(2, play.rows().size(), "a company on two devices is one row");
+        equal(Json.map("key", STAR, "name", "North Star", "on", "Office PC", "also", Collections.singletonList("Kitchen PC")), play.row(), "and says where it is");
+        Said said = play.tap(STAR);
+        equal(1, office.heard("load").size(), "it asks the first");
+        equal(0, kitchen.heard("load").size(), "and nobody else");
+        equal("phone", office.ask().get("kind"), "as a phone");
+        equal(null, said.got, "no answer yet");
+        play.gives(office);
+        equal(ok(), said.got, "it is here");
+        equal(office.ask().get("device"), play.held.get(STAR), "under the key that was asked for");
+        equal(office.ask().get("id"), office.heard("load.taken").get(0).get("id"), "the device that gave it hears so");
+        equal(1, play.rows().size(), "what is on this phone is offered no more");
+        Said again = play.tap(STAR);
+        again.failed("a company that is here is not asked for");
+        equal(1, office.heard("load").size(), "not at all");
+    }
+
+    private static void aSecondTapJoinsTheFirst() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office, STAR, SHOP);
+        Said first = play.tap(STAR), second = play.tap(STAR);
+        equal(1, office.heard("load").size(), "one ask");
+        play.gives(office);
+        equal(ok(), first.got, "both hear it");
+        equal(ok(), second.got, "both hear it");
+    }
+
+    private static void aLongLoadIsAskedForAgain() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office, STAR);
+        Said said = play.tap(STAR);
+        for (int i = 0; i < 2; i++) { play.later(15 * SECOND); play.waits(office); }
+        equal(Json.map("going", true), said.got, "the page never waits longer than it can");
+        equal(30 * SECOND, play.row().get("adding"), "the row says since when, also to a page that was loaded again");
+        Said next = play.follow(STAR);
+        for (int i = 0; i < 12; i++) { play.later(15 * SECOND); play.waits(office); }
+        equal(Json.map("going", true), next.got, "and so on");
+        equal(1, office.heard("load").size(), "a device that still works at it is not asked twice");
+        play.gives(office);
+        equal(ok(), play.follow(STAR).got, "an end that nobody waited for is kept for the next look");
+        play.follow(STAR).failed("once");
+    }
+
+    private static void aSilentDeviceAndTheNext() {
+        Other office = new Other("Office PC"), kitchen = new Other("Kitchen PC");
+        Play play = new Play(office, kitchen);
+        play.comes(office, STAR);
+        play.comes(kitchen, STAR);
+        play.tap(STAR);
+        Map<?, ?> first = office.ask();
+        play.later(44 * SECOND);
+        equal(0, kitchen.heard("load").size(), "a silence of 44 seconds is still work");
+        play.later(2 * SECOND);
+        equal(1, kitchen.heard("load").size(), "then the next one");
+        check(!first.get("device").equals(kitchen.ask().get("device")) && !tie(first).get("ref").equals(tie(kitchen.ask()).get("ref")), "with another key: otherwise the company had this phone twice");
+        equal(null, office.line, "and the line to the first is closed, so it can give nothing any more");
+        play.comes(office, STAR);
+        play.says(office, "loaded", Json.map("id", first.get("id"), "grant", "star", "holder", office.key));
+        check(play.held.isEmpty(), "a late one from it is not taken");
+        Said said = play.follow(STAR);
+        play.gives(kitchen);
+        equal(ok(), said.got, "the second gave it");
+        equal(kitchen.ask().get("device"), play.held.get(STAR), "with its own key");
+    }
+
+    private static Map<?, ?> tie(Map<?, ?> ask) { return (Map<?, ?>) ask.get("tie"); }
+
+    private static void aGrantAfterTheEnd() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office, STAR);
+        play.tap(STAR);
+        Said said = play.follow(STAR);
+        play.later(19 * SECOND);
+        said = play.follow(STAR);
+        play.later(27 * SECOND);
+        equal(Json.map("going", true), said.got, "still on its way for the page");
+        play.follow(STAR).failed("a silence ends the tap");
+        equal(null, play.row().get("adding"), "the button is back");
+        play.gives(office);
+        equal(office.ask().get("device"), play.held.get(STAR), "what comes after all is taken");
+        equal(0, play.rows().size(), "and is offered no more");
+        equal(1, office.heard("load.taken").size(), "the device hears it");
+    }
+
+    private static void aLineThatBreaks() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office, STAR);
+        Said said = play.tap(STAR);
+        Map<?, ?> first = office.ask();
+        play.goes(office);
+        play.later(10 * SECOND);
+        equal(null, said.got, "a broken line is not the end");
+        equal(true, play.row().get("off"), "the row says that it is offline");
+        play.comes(office, STAR);
+        equal(2, office.heard("load").size(), "asked again on the new line");
+        equal(first.get("device"), office.ask().get("device"), "with the same key, so that it is one device there");
+        check(!first.get("n").equals(office.ask().get("n")) && !first.get("id").equals(office.ask().get("id")), "and as an ask of this line");
+        play.says(office, "loaded", Json.map("id", first.get("id"), "grant", "star", "holder", office.key));
+        equal(null, said.got, "an answer to the old line counts for nothing");
+        play.gives(office);
+        equal(ok(), said.got, "it is here");
+    }
+
+    private static void theAppWasKilled() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office, STAR);
+        play.tap(STAR);
+        Map<?, ?> first = office.ask();
+
+        office.line = null;
+        Play next = new Play(new Time(play.time.at + MINUTE), play.phone, office);
+        equal(MINUTE, next.row().get("adding"), "the row is there before any device is, and says that it is on its way");
+        next.comes(office, STAR);
+        equal(first.get("device"), office.ask().get("device"), "it goes on by itself, with the same key");
+        equal(2, office.heard("load").size(), "one more ask");
+        Said said = next.follow(STAR);
+        next.gives(office);
+        equal(ok(), said.got, "the page that came later hears it");
+
+        play = new Play(office);
+        play.comes(office, STAR);
+        play.tap(STAR);
+        office.line = null;
+        office.heard.clear();
+        next = new Play(new Time(play.time.at + LoadTap.TAP_MS), play.phone, office);
+        next.comes(office, STAR);
+        equal(null, next.row().get("adding"), "after seven minutes nobody waits for it any more");
+        equal(0, office.heard("load").size(), "and nothing is asked without a new press");
+
+        // Killed right after the first device was told, and another one that has it too is back first.
+        office = new Other("Office PC");
+        Other kitchen = new Other("Kitchen PC");
+        play = new Play(office, kitchen);
+        play.comes(office, STAR);
+        play.comes(kitchen, STAR);
+        play.tap(STAR);
+        first = office.ask();
+        office.line = kitchen.line = null;
+        next = new Play(new Time(play.time.at + SECOND), play.phone, office, kitchen);
+        next.comes(kitchen, STAR);
+        next.later(MINUTE);
+        equal(1, kitchen.heard("load").size(), "the second is asked once the first stays away");
+        check(!first.get("device").equals(kitchen.ask().get("device")), "with another key: the first may have let this phone in already");
+    }
+
+    private static void sevenMinutesAtMost() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office, STAR);
+        play.tap(STAR);
+        for (long gone = 0; gone < LoadTap.TAP_MS; gone += 15 * SECOND) { equal(gone, play.row().get("adding"), "it is on its way"); play.later(15 * SECOND); play.waits(office); }
+        equal(null, play.row().get("adding"), "a device that only ever says wait does not hold the button for good");
+        play.follow(STAR).failed("and the page hears the end");
+
+        play = new Play(office);
+        play.comes(office, STAR);
+        play.tap(STAR);
+        office.line = null;
+        office.heard.clear();
+        Play next = new Play(new Time(play.time.at - MINUTE), play.phone, office);
+        next.comes(office, STAR);
+        equal(0, office.heard("load").size(), "a tap from a time that has not come yet is none: the clock of the phone was set back");
+    }
+
+    private static void aClearNo() {
+        for (String reason : Arrays.asList("gone", "rights", "loading")) {
+            Other office = new Other("Office PC"), kitchen = new Other("Kitchen PC");
+            Play play = new Play(office, kitchen);
+            play.comes(office, STAR);
+            play.comes(kitchen, STAR);
+            Said said = play.tap(STAR);
+            play.refuses(office, reason);
+            equal(1, kitchen.heard("load").size(), reason + ": the next one at once");
+            check(office.line != null, "and the line stays");
+            play.refuses(kitchen, reason, "code", "other company");
+            equal(Json.map("reason", reason, "on", "Kitchen PC"), said.got, reason + ": the last one's word, and no code of another company");
+            play.tap(STAR);
+            equal(2, office.heard("load").size(), "a new press begins anew");
+        }
+    }
+
+    private static void whoIsOutAndMayComeAgain() {
+        for (String reason : Arrays.asList("removed", "below", "accept", "claim", "late")) {
+            Other office = new Other("Office PC"), kitchen = new Other("Kitchen PC");
+            Play play = new Play(office, kitchen);
+            play.comes(office, STAR);
+            play.comes(kitchen, STAR);
+            Said said = play.tap(STAR);
+            play.refuses(office, reason, "code", STAR, "at", 5, "above", "Laptop");
+            equal(Json.map("reason", reason, "on", "Office PC", "code", STAR, "at", 5L, "above", "Laptop"), said.got, reason + ": the page has what it needs to ask");
+            equal(0, kitchen.heard("load").size(), reason + ": no other device is asked behind its back");
+            Object key = office.ask().get("device");
+            play.tap(STAR);
+            equal("removed".equals(reason), !key.equals(office.ask().get("device")), reason + ": only a key that was put out is given up");
+        }
+    }
+
+    private static void busyIsAskedAgain() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office, STAR);
+        Said said = play.tap(STAR);
+        play.refuses(office, "busy");
+        equal(null, said.got, "it does something else for this phone just now");
+        play.later(6 * SECOND);
+        equal(2, office.heard("load").size(), "so it is asked again");
+        play.gives(office);
+        equal(ok(), said.got, "and gives");
+    }
+
+    private static void offline() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office, STAR);
+        play.goes(office);
+        equal(true, play.row().get("off"), "the row stays while its device is offline");
+        Said said = play.tap(STAR);
+        play.later(15 * SECOND);
+        equal(null, said.got, "a phone that just woke gives its lines a moment");
+        play.comes(office, STAR);
+        play.gives(office);
+        equal(ok(), said.got, "it came back in time");
+
+        play = new Play(office);
+        play.comes(office, STAR);
+        play.goes(office);
+        play.tap(STAR);
+        play.later(26 * SECOND);
+        play.follow(STAR).failed("nobody came");
+        equal(null, play.row().get("adding"), "and the button is back");
+    }
+
+    private static void nothingThatCouldNotBeKept() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.noRoom = true;
+        play.comes(office, STAR);
+        Said said = play.tap(STAR);
+        play.gives(office);
+        said.failed("a company that could not be kept is not here");
+        equal(0, office.heard("load.taken").size(), "and nobody is told that it is");
+        equal(1, play.rows().size(), "it is offered again");
+    }
+
+    private static void whoIsThere() {
+        Other office = new Other("Office PC"), old = new Other("Attic PC");
+        Play play = new Play(office, old);
+        play.comes(office, STAR);
+        old.line = new Object();
+        play.companies.look();
+        equal(Collections.emptyList(), play.companies.companies().get("older"), "nobody is old at once");
+        play.later(9 * SECOND);
+        equal(Collections.singletonList("Attic PC"), play.companies.companies().get("older"), "a device that says nothing of companies has an older Autark");
+        equal(Collections.emptyList(), office.heard("companies").get(0).get("rows"), "this phone hands nothing over yet, and says so");
+        equal(1, office.heard("companies").size(), "once per line");
+        play.says(office, "companies", Json.map("n", "short", "rows", new ArrayList<>(), "loads", new ArrayList<>()));
+        equal(1, play.rows().size(), "what is not in form changes nothing");
+        play.others.remove(office.key);
+        play.companies.look();
+        equal(0, play.rows().size(), "a device that was removed takes its rows along");
+        office.line = null;
+        play.others.put(office.key, office);
+        play.companies.look();
+        equal(0, play.rows().size(), "and when it joins again it says anew what it has");
+        play.others.remove(office.key);
+
+        play.comes(old, SHOP);
+        Said said = play.tap(SHOP);
+        play.companies.end();
+        said.failed("this phone left its My ID");
+        check(!play.phone.disk.files.containsKey(LoadBook.FILE), "and keeps nothing of the others");
+        equal(0, play.rows().size(), "nothing is offered");
+    }
+}
