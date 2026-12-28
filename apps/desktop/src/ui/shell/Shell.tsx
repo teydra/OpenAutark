@@ -137,7 +137,7 @@ function DesktopShell({ bare }: { bare: boolean }) {
   const main: typeof views.main = termsAsked.value ? { key: 'terms', body: <TermsCard /> } : views.main; // 19.12.2026 (#115): before anything else, on every route
   return (
     <div class="app">
-      <div class="shell">
+      <div class={bare ? 'shell bare' : 'shell'}>
         {!bare && <Rail />}
         <div
           class={`app-frame${sidebarShown ? '' : ' sidebar-closed'}${showPane || (panelOpen.value && !bare) ? ' with-pane' : ''}${showPane && fullView.value === GLOBAL_SPACE ? ' pane-full' : ''}${stripInRow.value ? ' strip-in-row' : ''}`}

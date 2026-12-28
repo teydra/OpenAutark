@@ -38,7 +38,7 @@ test('the first start asks for the user, then shows the menu without a company',
     import { h, render } from 'preact';
     import { userHomes } from './src/shared/model/my-id.ts';
     import { isMobile } from './src/ui/lib/platform.ts';
-    import { navigate, route } from './src/ui/lib/router.ts';
+    import { navigate, route, startRouter } from './src/ui/lib/router.ts';
     import { rpc } from './src/ui/lib/rpc.ts';
     import { loaded, settings } from './src/ui/lib/store.ts';
     import { Shell } from './src/ui/shell/Shell.tsx';
@@ -48,6 +48,7 @@ test('the first start asks for the user, then shows the menu without a company',
     const merged = (one, two) => (two && typeof two === 'object' && !Array.isArray(two) ? { ...one, ...Object.fromEntries(Object.entries(two).map(([key, value]) => [key, merged(one?.[key], value)])) } : two);
     const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
     rpc.on = (event, fn) => { (heard[event] ??= new Set()).add(fn); return () => heard[event].delete(fn); };
+    const remoteState = () => ({ self: { ceo: true }, hosts: [], incoming: [], ...(window.outgoing ? { outgoing: window.outgoing } : {}) });
     rpc.call = async (method, params) => {
       window.rpcCalls.push({ method, params: copy(params) });
       if (window.refuse[method]) { const error = window.refuse[method]; delete window.refuse[method]; throw new Error(error); }
@@ -58,8 +59,8 @@ test('the first start asks for the user, then shows the menu without a company',
         case 'settings.update': return merged(copy(settings.peek()), params);
         case 'companies.list': return { companies: [{ id: null, label: '', folder: 'workspace', current: true, role: 'owner', linkedPcs: [], profile: { id: 'p-me', name: settings.peek().profile.name } }] };
         case 'companies.offers': return { offers: [] };
-        case 'remote.state': return { self: { ceo: true }, hosts: [], incoming: [], ...(window.outgoing ? { outgoing: window.outgoing } : {}) };
-        case 'remote.cancel': window.outgoing = undefined; say('remote.updated', {}); return { ok: true };
+        case 'remote.state': return remoteState();
+        case 'remote.cancel': window.outgoing = undefined; say('remote.updated', remoteState()); return { ok: true };
         case 'remote.relay': return { status: 'connected' };
         case 'accounts.detect': return { clis: ['codex', 'claude'].map((provider) => ({ provider })), localServers: [], envKeys: [] };
         case 'myId.get': return copy(window.mine);
@@ -74,7 +75,7 @@ test('the first start asks for the user, then shows the menu without a company',
       }
     };
     window.put = (patch) => { window.mine = { ...window.mine, ...patch }; say('myId.updated', { at: Date.now() }); };
-    window.asks = (out) => { window.outgoing = out; say('remote.updated', {}); };
+    window.asks = (out) => { window.outgoing = out; say('remote.updated', remoteState()); };
     window.app = { navigate, route, settings };
     window.show = (given) => {
       Object.assign(window, { mine: given.mine, after: given.after, accepted: given.accepted });
@@ -84,8 +85,9 @@ test('the first start asks for the user, then shows the menu without a company',
       settings.value = given.settings;
       loaded.value = true;
       rpc.status.value = 'open';
+      startRouter();
       navigate({ view: 'tasks' });
-      render(h(Shell, {}), document.getElementById('root'));
+      render(h(Shell, {}), document.getElementById('app'));
     };
   ` } });
   const { outputFiles: [style] } = await bundle({ entryPoints: [path.join(root, 'src/ui/styles/index.css')], outdir: 'out' });
@@ -99,7 +101,7 @@ test('the first start asks for the user, then shows the menu without a company',
     const page = await context.newPage();
     await page.route('**/*', (route) => {
       const icon = /\/icons\/([\w-]+\.svg)$/.exec(route.request().url())?.[1];
-      return route.fulfill(icon ? { contentType: 'image/svg+xml', path: path.join(root, 'assets/icons', icon) } : { contentType: 'text/html', body: '<!doctype html><body><div id="root"></div></body>' });
+      return route.fulfill(icon ? { contentType: 'image/svg+xml', path: path.join(root, 'assets/icons', icon) } : { contentType: 'text/html', body: '<!doctype html><body><div id="app"></div></body>' });
     });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -124,8 +126,15 @@ test('the first start asks for the user, then shows the menu without a company',
         const seen = await page.evaluate(() => ({
           beside: ['.rail', '.sidebar', '.global-pane', '.mobile-shell', '[data-cell="workspace"]'].filter((one) => document.querySelector(one)),
           past: document.documentElement.scrollWidth > innerWidth,
+          narrow: document.querySelector('.app-frame').getBoundingClientRect().width < innerWidth - 2,
+          // each button that shows answers a press in its middle: nothing lies over it
+          covered: [...document.querySelectorAll('.first-run-column button')].filter((one) => {
+            const { left, top, width, height } = one.getBoundingClientRect();
+            const [x, y] = [left + width / 2, top + height / 2];
+            return width && y > 0 && y < innerHeight && !one.contains(document.elementFromPoint(x, y));
+          }).map((one) => one.textContent),
         }));
-        assert.deepEqual(seen, { beside: [], past: false }, what);
+        assert.deepEqual(seen, { beside: [], past: false, narrow: false, covered: [] }, what);
       },
       shoot: async (file) => {
         if (!shots) return;
@@ -151,7 +160,7 @@ test('the first start asks for the user, then shows the menu without a company',
     await button('Create a new user').click();
     await title('Create a new user');
     const name = page.getByRole('textbox', { name: 'Name' });
-    assert.equal(await name.evaluate((field) => field === document.activeElement), true, 'the name can be typed at once');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('autocomplete') === 'name', undefined, { timeout: 5000 }); // the name can be typed at once
     assert.equal(await button('Create user').isDisabled(), true, 'no user without a name');
     await name.fill('Alex');
     await button('Back').click();

@@ -13,7 +13,8 @@ import { settings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Icon, MenuRows } from '../lib/ui.tsx';
 import type { MenuSection } from '../lib/ui.tsx';
-import { offerRows, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
+import { loadNews } from '../settings/company-load.ts';
+import { offerRows, offersFailed, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
 import { useConnectState } from '../settings/connect-rows.tsx';
 import { companyList } from '../settings/settings-lists.ts';
 import { AccountView } from '../shell/AccountView.tsx';
@@ -61,10 +62,13 @@ export function HomeMenu(props: { onConnect: () => void }) {
   };
 
   const mine = companyItems(all.filter((entry) => !entry.current && !!me && entry.profile?.id === me));
-  const tiles = offered && offerRows.value?.length ? <CompanyTiles rows={offerRows.value} close={nothing} /> : undefined;
+  // "No company yet" only once both lists have said so; until then, and when the look failed, the tiles say how it stands.
+  const noneOffered = !offered || (offerRows.value?.length === 0 && !offersFailed.value && !loadNews.value.older?.length);
+  const tiles = noneOffered ? undefined : <CompanyTiles rows={offerRows.value} close={nothing} />;
+  const none = noneOffered && !mine.length && companyList.loaded.value;
   const sections: MenuSection[] = [
     ...(my.request ? [{ above: my.request, items: [] }] : []),
-    { items: mine, ...(tiles ? { below: tiles } : mine.length ? {} : { above: <p class="home-none">No company yet</p> }) },
+    { items: mine, ...(tiles ? { below: tiles } : none ? { above: <p class="home-none">No company yet</p> } : {}) },
     ...my.sections,
     {
       above: pressed && waits

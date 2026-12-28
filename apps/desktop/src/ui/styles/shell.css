@@ -28,6 +28,9 @@
 /* ---------------------------------------------------------------- frame */
 .app { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); height: 100%; background: var(--chrome); }
 .shell { position: relative; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); min-height: 0; }
+/* A user without a company: no rail, so the frame is the one column and there is no corner button to keep free. */
+.shell.bare { grid-template-columns: minmax(0, 1fr); }
+.shell.bare::after { content: none; }
 /* With window controls on the left (macOS) the rail's corner button stands beside them, over the first zone's header. Drag
    regions add up in document order, whatever z-index says: that later header swallowed the button's clicks, drags and
    hover (1.1.30). This hole comes after the frame and hands the button's place back to it. */
