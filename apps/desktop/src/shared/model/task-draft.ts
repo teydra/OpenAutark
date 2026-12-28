@@ -36,16 +36,16 @@ export interface SaveTaskDraft extends DraftState {
   attachments: Array<{ fileId: string; name?: string; durationMs?: number }>;
   /** This save's own id. */
   save: string;
-  /** It brings words or files over from the company's line on another PC. What was sent or deleted here before then goes again at
-   *  once (runtime/tasks/draft-gone.ts). Only for a PC that `recalls`: an older one refuses the save. */
-  carried?: true;
+  /** Only on a PC that recalls: which rows (r:0, r:1, …) and files (f:id) came from another PC.
+   *  A new row next to them is never subject to that PC's deletion history. */
+  carried?: string[];
 }
 
 /**
  * Saved (`missing`: files this PC does not have – left out, upload them again), or the line changed since that state: then
  * it is as it was, and comes back for the caller to merge and save again.
  */
-export type SaveTaskDraftResult = (DraftState & { saved: true; missing?: string[] }) | (TaskDraft & { saved: false });
+export type SaveTaskDraftResult = (DraftState & { saved: true; missing?: string[]; corrected?: TaskDraft }) | (TaskDraft & { saved: false });
 
 declare module '../api/methods.ts' {
   interface Methods {

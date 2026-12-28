@@ -1,7 +1,7 @@
 // What left the owner's unsent task line on this PC, sent or deleted. A company's line stands on each of its PCs, and a page or
 // phone that never heard of the deletion carries the old words over from another one: on 28.12.2026 a line deleted the evening
 // before stood in the Tasks field again. A save says when it brings such words along (SaveTaskDraft.carried); what is named here
-// then leaves the line right after, as a change of its own, so every side lets go of it by the merge it knows.
+// is taken out before the write; the saver gets the corrected line back.
 // Owns: that memory ('ui'/'taskDraftGone': fingerprints of rows and file ids, no words) and what of a line is in it.
 // Never: the line's own row (draft.ts), or a word somebody wrote just now: the same words written anew are new.
 
@@ -45,13 +45,14 @@ export function rememberGone(s: Db, before: Body, after: Body): void {
 }
 
 /** `line` without what left it before; undefined: it brings nothing back. `now`: what stands there already is no news. */
-export function withoutGone(s: Db, line: Body, now: Body): Body | undefined {
+export function withoutGone(s: Db, line: Body, now: Body, carried: string[]): Body | undefined {
+  const keys = new Set(carried);
   const gone = new Set(read(s));
   const here = new Set([...rowsOf(now.text).map(keyOf), ...now.attachments.map((file) => file.fileId)]);
   const back = (key: string) => gone.has(key) && !here.has(key);
   const rows = line.text.split('\n');
-  const text = rows.filter((row) => !row.trim() || !back(keyOf(row.trim())));
-  const attachments = line.attachments.filter((file) => !back(file.fileId));
+  const text = rows.filter((row, i) => !keys.has('r:' + i) || !row.trim() || !back(keyOf(row.trim())));
+  const attachments = line.attachments.filter((file) => !keys.has('f:' + file.fileId) || !back(file.fileId));
   if (text.length === rows.length && attachments.length === line.attachments.length) return undefined;
   return { text: text.some((row) => row.trim()) ? text.join('\n') : '', attachments };
 }

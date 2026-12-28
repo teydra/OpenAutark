@@ -20,7 +20,7 @@ function setup() {
   return { ...f, pc: new TestClient(f.server, OWNER), phone: new TestClient(f.server, TODO_ONLY) };
 }
 
-const save = (client: TestClient, from: { store: string; rev: number }, text: string, files: string[] = [], id = `s-${text}`) =>
+const save = (client: TestClient, from: { store: string; rev: number }, text: string, files: string[] = [], id = `s-${text.replace(/\n/g, "-")}`) =>
   client.call<SaveTaskDraftResult>('tasks.saveDraft', { store: from.store, rev: from.rev, save: id, text, attachments: files.map((fileId) => ({ fileId })) });
 const read = (client: TestClient) => client.call<TaskDraft>('tasks.draft');
 const upload = (client: TestClient, name: string) => client.call<{ id: string }>('files.upload', { name, mime: 'audio/wav', dataBase64: Buffer.from(`RIFF\x24\0\0\0WAVEfmt ${name}`).toString('base64') });
@@ -88,15 +88,55 @@ test('a stale copy carried from another PC cannot bring deleted rows and files b
   const a = await upload(f.pc, 'old.wav');
   const b = await upload(f.pc, 'new.wav');
   const old = 'Earlier idea\nSecond line';
-  const first = await save(f.pc, await read(f.pc), old, [a.id]);
+  const first = await save(f.pc, await read(f.pc), old + '\nNew idea', [a.id, b.id]);
   const empty = await save(f.phone, first, '');
   const late = await f.pc.call<SaveTaskDraftResult>('tasks.saveDraft', {
-    store: empty.store, rev: empty.rev, carried: true, save: 'late', text: old + '\nNew idea\n' + old,
+    store: empty.store, rev: empty.rev, carried: ['r:0', 'r:1', 'r:3', 'r:4', 'f:' + a.id], save: 'late', text: old + '\nNew idea\n' + old,
     attachments: [{ fileId: a.id }, { fileId: b.id }],
   });
   const now = await read(f.phone);
-  assert.ok(now.rev > late.rev);
+  assert.ok(late.saved);
+  assert.equal(now.rev, empty.rev + 1);
+  assert.equal(late.corrected?.text, now.text);
   assert.deepEqual([now.text, now.attachments.map((file) => file.fileId)], ['New idea', [b.id]]);
   await save(f.phone, now, old, [a.id]);
   assert.equal((await read(f.pc)).text, old, 'these same words deliberately typed again are new');
+});
+
+test('a page that never heard the deletion carries an old draft from a different PC, also with a lost reply', async (t) => {
+  const { pc, side, storage } = await import('../tasks-page/line-rig.ts');
+  const { saveTaskDraft, taskDraft } = await import('../../../src/runtime/tasks/draft.ts');
+  const f = setup();
+  t.after(f.cleanup);
+  const old = 'Earlier idea\nSecond line';
+  const first = await save(f.pc, await read(f.pc), old);
+  await save(f.phone, first, '');
+  const other = pc();
+  other.save({ store: '', rev: 0, save: 'earlier', text: old, attachments: [] });
+  const here = {
+    ...pc(),
+    get line() { return { ...taskDraft(f.services), recalls: true as const }; },
+    save(draft: import('../../../src/shared/model/task-draft.ts').SaveTaskDraft) {
+      return saveTaskDraft(f.services, { ...draft, attachments: [] });
+    },
+  };
+  for (const loseAnswers of [0, 1]) {
+    const kv = storage();
+    const away = side(other, kv);
+    await away.sync.begin();
+    await away.sync.settle();
+    assert.equal(away.row(), old);
+    away.crash();
+    const back = side(here, kv);
+    back.state.loseAnswers = loseAnswers;
+    await back.sync.begin();
+    assert.equal(here.line.text, '');
+    if (!loseAnswers) assert.equal(back.row(), undefined);
+    await back.sync.settle();
+    back.crash();
+    const again = side(here, kv);
+    await again.sync.begin();
+    assert.deepEqual([again.row(), again.field.text.peek(), await again.entries()], [undefined, '', []]);
+    again.crash();
+  }
 });

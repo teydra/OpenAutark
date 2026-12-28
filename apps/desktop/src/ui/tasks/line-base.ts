@@ -62,15 +62,17 @@ export const uncleared = (base: Agreed, theirs: Body): Body => mergeDraft({ text
 export const toSave = (base: Agreed, line: Body): Body => (base.cleared ? { ...line, text: '' } : line);
 
 const rowsOf = (text: string): string[] => text.split('\n').map((row) => row.trim()).filter(Boolean);
-/** Whether `line` holds a row or a file of another PC's line that this PC's does not have. */
-export function carriedOver(base: Agreed, others: readonly Agreed[], line: Body): boolean {
-  const here = new Set(rowsOf(base.body.text));
-  const rows = rowsOf(line.text).filter((row) => !here.has(row));
-  const files = line.attachments.filter((file) => !base.body.attachments.some((one) => one.fileId === file.fileId));
-  return others.some(({ body }) => {
-    const there = new Set(rowsOf(body.text));
-    return rows.some((row) => there.has(row)) || files.some((file) => body.attachments.some((one) => one.fileId === file.fileId));
-  });
+/** Exactly which rows and files of the save came over from another PC. */
+export function carriedOver(base: Agreed, others: readonly Agreed[], line: Body): string[] | undefined {
+  if (!others.length) return undefined;
+  const rows = new Set(others.flatMap(({ body }) => rowsOf(body.text)));
+  const files = new Set(others.flatMap(({ body }) => body.attachments.map((file) => file.fileId)));
+  for (const row of rowsOf(base.body.text)) rows.delete(row);
+  for (const file of base.body.attachments) files.delete(file.fileId);
+  const keys: string[] = [];
+  line.text.split('\n').forEach((row, i) => { if (rows.has(row.trim())) keys.push('r:' + i); });
+  for (const file of line.attachments) if (files.has(file.fileId)) keys.push('f:' + file.fileId);
+  return keys.length ? keys : undefined;
 }
 
 /** The line from both sides. After its agreed words went out, what stands here is new and what they add to those words is, too. */
