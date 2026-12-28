@@ -16,6 +16,7 @@ import { KEY_GONE, foundHere, PROVIDER_NAMES, type Account, type DetectionReport
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import path from 'node:path';
+import type { Logger } from '../contracts.ts';
 import type { AccountRepo } from './repo.ts';
 import { homeLoginKey, loginKey, serverKey, whoseKey, type DismissedLogins } from './dismissed.ts';
 import { envKey } from './env-keys.ts';
@@ -42,6 +43,7 @@ export interface AdoptionDeps {
   ownsDefault(provider: ProviderId): boolean;
   /** The person said "Use" to the login in this home (none: the CLI's default one): recorded as theirs (home-access.ts). */
   taken(login: Pick<Account, 'provider' | 'home'>): void;
+  log?: Logger;
   /** Whose login a home holds (cli-homes.ts whoseLogin), and the address and workspace of a CLI's default one (defaultLogin). */
   whose(provider: ProviderId, home: string): string | undefined;
   defaultLogin(provider: ProviderId): { email?: string; who?: string };
@@ -268,9 +270,10 @@ export class Adoption {
       throw new WorkforceError('not_found', 'That sign-in is not offered any more.');
     }
     const { offer, login, who } = item;
+    const added = login ? this.takeShared(login) : this.takeDefault(offer.provider);
     for (const alias of item.keys) this.deps.dismissed.delete(alias);
     if (offer.email) this.deps.dismissed.deleteLogin(offer.provider, offer.email, who);
-    return login ? this.takeShared(login) : this.takeDefault(offer.provider);
+    return added;
   }
 
   /** "Not here": the offered login is dismissed in this company, on all its PCs (it stays on the PC; "Add again" or a later "Use" brings it back). */
@@ -295,12 +298,20 @@ export class Adoption {
     }
   }
 
+  /** Whose login it is gets recorded before its account exists. When that fails nothing is added, and the person hears what to do. */
+  private record(login: Pick<Account, 'provider' | 'home'>): void {
+    try { this.deps.taken(login); } catch (error) {
+      this.deps.log?.warn('found sign-in not recorded', { provider: login.provider, error: String(error) });
+      throw new WorkforceError('unavailable', `The ${PROVIDER_NAMES[login.provider]} sign-in was not added, because Autark could not save on this PC whose it is. Try again in a moment. If it happens again, check that the disk has free space and restart Autark.`, { cause: error });
+    }
+  }
+
   /** The default-home login as an account (the Codex one on a copy in a home of its own); the one that exists when there is one. */
   private takeDefault(provider: ProviderId): Account {
     const own = this.deps.repo.list().find((a) => a.provider === provider && foundHere(a));
     if (own) return own;
     if (!this.deps.ownsDefault(provider)) throw new WorkforceError('not_found', `The ${PROVIDER_NAMES[provider]} sign-in on this PC may be another person's. Add the plan and sign in to it yourself.`);
-    this.deps.taken({ provider });
+    this.record({ provider });
     const adopted = this.deps.save(this.deps.found(this.deps.blank(provider, { auth: 'cli', state: 'ok', detected: true })));
     if (isPlanProvider(provider)) this.deps.checkOnce(adopted.id);
     return adopted;
@@ -313,7 +324,7 @@ export class Adoption {
     if (existing) return existing;
     const same = rows.filter((a) => a.provider === login.provider).length;
     const label = PROVIDER_NAMES[login.provider]!;
-    this.deps.taken(login);
+    this.record(login);
     const adopted = this.deps.save({ ...this.deps.blank(login.provider, { auth: 'cli', state: 'unknown', home: login.home, label: same ? `${label} ${same + 1}` : label, ...(login.email ? { email: login.email } : {}) }), id: login.id });
     this.deps.checkOnce(adopted.id);
     return adopted;
@@ -322,12 +333,13 @@ export class Adoption {
   /** "Add again": the dismissed default-home login becomes an account again if this PC still has it (the person's click). */
   async addAgain(provider: ProviderId, label: string): Promise<Account> {
     if (!CLI_PROVIDERS.has(provider)) throw new WorkforceError('bad_request', 'Only a sign-in found on this PC can be added again.');
-    this.deps.dismissed.delete(loginKey(provider));
     const { email, who } = this.deps.defaultLogin(provider);
-    if (email) this.deps.dismissed.deleteLogin(provider, email, who);
     const signedIn = (report: DetectionReport | undefined) => report?.clis.some((cli) => cli.provider === provider && cli.loggedIn) === true;
     const report = signedIn(this.report) ? this.report! : await this.detect(true);
     if (!signedIn(report)) throw new WorkforceError('not_found', `No ${label} sign-in was found on this PC.`);
-    return this.takeDefault(provider);
+    const added = this.takeDefault(provider);
+    this.deps.dismissed.delete(loginKey(provider));
+    if (email) this.deps.dismissed.deleteLogin(provider, email, who);
+    return added;
   }
 }

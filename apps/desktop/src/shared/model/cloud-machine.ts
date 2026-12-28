@@ -64,6 +64,8 @@ export interface CloudJob {
   state: JobState;
   /** When the hand-over began, then the last send of its script that may have arrived, then when it was seen to run. */
   sentAt?: number;
+  /** When this PC learned the outcome. Missing on records from before the recent jobs list. */
+  endedAt?: number;
   /** With `sent`: its script has not gone out yet, so nothing of it can run there. Absent there, nobody here knows. */
   unsent?: true;
   exit?: number;

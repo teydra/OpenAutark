@@ -53,6 +53,7 @@ import { sql as pendingEffects } from './migrations/157-pending-effects.ts';
 import { sql as chatRef } from './migrations/159-chat-ref.ts';
 import { sql as planOnlyFor } from './migrations/158-plan-only-for.ts';
 import { sql as toolOutputs } from './migrations/160-tool-outputs.ts';
+import { sql as spendTask } from './migrations/161-spend-task.ts';
 import { sql as feed } from './migrations/142-feed.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
 import { sql as runInitiatorSource } from './migrations/140-run-initiator-source.ts';
@@ -137,6 +138,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 158, name: 'plan-only-for', sql: planOnlyFor }, // 24.12.2026 (5.1.25): whose alone a plan login is among several CEOs (accounts/only-me.ts)
   { version: 159, name: 'chat-ref', sql: chatRef }, // Keep pending work with its chat when numbers move.
   { version: 160, name: 'tool-outputs', sql: toolOutputs }, // 24.12.2026 (16.1.16): which stored files are tool outputs (files/tool-outputs.ts)
+  { version: 161, name: 'spend-task', sql: spendTask }, // 28.12.2026: the task a purchase was booked for (spend/ledger.ts)
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

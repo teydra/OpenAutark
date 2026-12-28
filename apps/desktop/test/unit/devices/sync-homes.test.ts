@@ -13,6 +13,8 @@ import path from 'node:path';
 import { profileHooks } from '../../../src/runtime/browser/sessions.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
+import { Folders } from '../../../src/runtime/devices/sync/kinds/home-folder.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { Net, link, unitCalls } from './sync-net.ts';
 import { MARA, calm, cookie, homePc, profile, sessionOf, until, type HomePc } from './home-rig.ts';
 
@@ -107,6 +109,36 @@ test('a project folder that goes deletes nothing on the other home; Mara hears i
   b.sync.core.online('A'); // the next look (a link-up, a change of the agent or the rules) finds a folder there again
   await until(async () => await b.read('a.txt') === 'one, later' && await b.read('docs/b.txt') === 'two', 'the folder filled again');
   assert.equal(await a.read('docs/b.txt'), 'two');
+});
+
+test('a fresh look that loses its folder row during the walk tells no file under the old id', async () => {
+  const { net, a, b } = await mirrored({ 'a.txt': 'one' });
+  net.part(a, b);
+  b.detach();
+  const kv = new KvRepo(b.h.db);
+  const key = `${MARA}:a.txt`;
+  kv.delete('sync.home.folder', MARA);
+  kv.delete('sync.home', key);
+  const seen: string[] = [];
+  const look = b.sync.core.kinds.get('home')!.refresh!((_, id) => { seen.push(id); });
+  await Promise.resolve();
+  assert.ok(kv.has('sync.home.folder', MARA));
+  kv.delete('sync.home.folder', MARA);
+  await look;
+  assert.equal(kv.has('sync.home', key), false);
+  assert.ok(!seen.includes(key));
+});
+
+test('a folder is alive only at the id that now owns its row', async () => {
+  const { b } = await mirrored({ 'a.txt': 'one' });
+  const folders = new Folders(b.h.services, b.sync.core.numbers, (home) => path.join(b.disk, path.basename(home)));
+  const folder = folders.evaluate(MARA);
+  assert.deepEqual([folder.mode, folders.alive(folder)], ['on', true]);
+  const kv = new KvRepo(b.h.db);
+  kv.set('sync.home.folder', 'ag_mara_moved', kv.get('sync.home.folder', MARA), b.h.clock.now()); // what numbers/restamp.ts does to the row
+  kv.delete('sync.home.folder', MARA);
+  assert.equal(folders.alive(folder), false);
+  assert.equal(folders.alive({ ...folder, agentId: 'ag_mara_moved' }), true);
 });
 
 test('a project folder replaced by another one starts fresh: nothing is deleted, a file that differs stays beside, both get everything', async () => {

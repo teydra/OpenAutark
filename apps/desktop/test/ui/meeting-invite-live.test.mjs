@@ -87,7 +87,7 @@ async function launch(t, discovery) {
   return { page, client, errors };
 }
 
-for (const order of ['organizer-first', 'together', 'member-first']) test(`one meeting, even after removing a linked member: ${order}`, { timeout: 420_000 }, async (t) => {
+for (const order of ['organizer-first', 'together', 'member-first', 'ask']) test(`one meeting, even after removing a linked member: ${order}`, { timeout: 420_000 }, async (t) => {
   const kim = await launch(t, '127.0.0.6,127.0.0.5');
   const lenas = await launch(t, '127.0.0.5,127.0.0.6');
   const host = kim.client;
@@ -117,7 +117,7 @@ for (const order of ['organizer-first', 'together', 'member-first']) test(`one m
     await page.reload();
     await page.waitForSelector('.shell', { timeout: minute });
   }
-  const { id } = await host.call('chats.create', { title: 'Design review', access: 'restricted', people: [lena.id] });
+  const { id } = await host.call('chats.create', { title: 'Design review', access: 'restricted', people: [lena.id], ...(order === 'ask' ? {} : { roomEntry: 'open' }) });
   await until('the meeting on the invited PC', () => guest.call('chats.get', { id }).then(() => true, () => false), Boolean, 40_000);
 
   const both = [['Kim', kim.page], ['Lena', lenas.page]];
@@ -138,6 +138,15 @@ for (const order of ['organizer-first', 'together', 'member-first']) test(`one m
     await join(member ? lenas.page : kim.page);
     [first] = await until('the other PC sees the first call', () => running(member ? host : guest), (calls) => calls.length === 1, minute);
     if (member) assert.deepEqual(await capturing(kim.page), [], 'a reservation is not an open microphone');
+    if (order === 'ask') {
+      const button = (text) => lenas.page.locator('.meeting-view .meeting-join').filter({ hasText: text });
+      await button('Request').click({ timeout: minute });
+      await button('Pending').waitFor({ timeout: minute });
+      const knock = kim.page.locator('.meeting-view .call-knock').filter({ hasText: 'wants to join' });
+      await knock.getByRole('button', { name: 'Let in' }).click({ timeout: minute });
+      await button('Join').waitFor({ timeout: minute });
+      assert.deepEqual(await capturing(lenas.page), [], 'approval alone does not open the microphone');
+    }
     await join(member ? kim.page : lenas.page);
   }
   const [callId] = await until('one call on the company PC', () => running(host), (calls) => calls.length === 1, minute);

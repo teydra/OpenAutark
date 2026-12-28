@@ -255,6 +255,21 @@ test('a request to allow something keeps it awake until it is answered, a day at
   assert.ok(!c.busy().includes('approval'), 'answered');
 });
 
+test('held files keep both linked PCs awake through replay even after acknowledgement', (t) => {
+  const c = stillCompany(t);
+  const { id, n } = c.tower();
+  c.kv.set('sync.pos', id, { after: 1, scan: [0, 1] }, c.now());
+  assert.deepEqual(c.busy(), ['sync']);
+  c.online.delete(id);
+  assert.deepEqual(c.busy(), [], 'the held keys will survive a rest while the other PC is off');
+  c.online.add(id);
+  c.kv.delete('sync.pos', id);
+  c.kv.set(HAS_NS, String(n), { after: 1000, holding: true }, c.now());
+  assert.deepEqual(c.busy(), ['sync']);
+  c.kv.set(HAS_NS, String(n), { after: 1000 }, c.now());
+  assert.deepEqual(c.busy(), []);
+});
+
 test('on the way to a rest an older request ends here, and the other PC hears so first', async (t) => {
   const c = stillCompany(t);
   const feed = new Feed(c.f.db, c.now);

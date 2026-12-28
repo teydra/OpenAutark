@@ -42,7 +42,8 @@ const ADD_PERSON_WORDS = ['company id', 'add a person', 'new person', 'add a col
 export const asksToAddPerson = (text: string): boolean => text.toLowerCase().split(/\s+/).filter(Boolean).every((word) => ADD_PERSON_WORDS.some((words) => words.includes(word)));
 const APPEARANCE_WORDS = ['appearance', 'text size', 'labels'];
 /** The person's own rows on General (PersonPrefs.tsx), in the PC window too. */
-const PREFERENCE_WORDS = ['theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications', 'ringtone', 'ring tone', 'ring'];
+const PREFERENCE_WORDS = ['theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications', 'ringtone', 'ring tone', 'ring',
+  'notify me', 'push', 'replies', 'finished work', 'quiet hours', 'do not disturb', 'night', 'mute'];
 
 /** Icon, gates and search words of every page; what it is and holds says shared/model/settings-pages.ts. */
 const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywords'>> = [
@@ -88,6 +89,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     // B-078: the Voice page joined Models
     'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary',
+    'money', 'spending', 'spent', 'purchases', 'bought', 'subscriptions', 'budget', 'limit per task', 'spending limit',
   ] },
   { id: 'skills', icon: 'folder', requires: ['skills.list'], keywords: [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'public library', 'share', 'open folder', 'modes', 'mode',
@@ -102,7 +104,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'plugins', 'plugin', 'dashboard', 'dashboards', 'extension', 'extensions', 'add-on', 'widget', 'discover', 'store', 'install', 'download', 'find', 'stars', 'new version', 'own page', 'import', 'pause', 'plus icon', 'tools for agents', 'code',
   ] },
   { id: 'about', icon: 'info', requires: [], keywords: ['beta',
-    'version', 'update', 'download', 'restart', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',
+    'version', 'update', 'download', 'restart', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export', 'history', "agents' steps", 'keep', 'delete old', 'retention',
   ] },
 ];
 

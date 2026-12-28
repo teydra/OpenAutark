@@ -3,7 +3,8 @@
 // it into the profile before the next page there – on top of what that profile holds, what it changed since staying; the
 // same state does not travel twice; at home on one device nothing is read, kept or sent (a
 // row that names no homes is at home on all own PCs); a state that cannot be put in is
-// dropped after three tries and the profile's own state goes then; a home that was off hears a sign-out; a leave sends the
+// dropped after three tries and the profile's own state goes then; a home that was off hears a sign-out; a sign-in kept as
+// Autark quit stands against an older state that comes after the next start; a leave sends the
 // open profile's state; a piece goes only to one of the agent's homes; nothing of it reaches a log or a unit; a browser that
 // never answers does not hold back the states that come; a late answer does not overtake a close.
 
@@ -15,7 +16,7 @@ import path from 'node:path';
 import type { ContextLike, StorageStateLike } from '../../../src/runtime/browser/page.ts';
 import { BrowserSessions, profileHooks } from '../../../src/runtime/browser/sessions.ts';
 import { browserKind, digestOf } from '../../../src/runtime/devices/sync/kinds/browser.ts';
-import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
+import { filesKind, servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { homesNow } from '../../../src/runtime/devices/sync/kinds/homes.ts';
 import { Net, gate, link, unitCalls } from './sync-net.ts';
 import { MARA, calm, cookie, homePc, profile, sessionOf, tmp, until, type HomePc } from './home-rig.ts';
@@ -143,6 +144,35 @@ test('a home that was off for several states still hears the sign-out', async ()
   await arrived(c, 'the latest state on C', 2);
   await hooks(c).opened(sessionOf(onC));
   assert.deepEqual(onC.state.cookies, [cookie('a', '2')]);
+});
+
+test('a sign-in kept after the sync had stopped (Autark quits) stands against an older state of the other home, also while the look through the files lasts', async () => {
+  const { net, a, b } = await pair();
+  const came = (pc: HomePc) => pc.logged.filter((line) => line.includes('browser state came')).length;
+  const onA = profile(state(cookie('sid', 'one')));
+  const onB = profile(state());
+  await hooks(a).closing(sessionOf(onA));
+  await arrived(b, 'the state on B');
+  await hooks(b).opened(sessionOf(onB));
+  await calm();
+  const before = [came(a), came(b)];
+  net.part(a, b);
+  a.detach(); // the sync ends first, then the browser closes
+  onB.state = state(cookie('sid', 'two, on B'));
+  await hooks(b).closing(sessionOf(onB));
+  for (const pc of [a, b]) pc.h.clock.advance(60_000);
+  onA.state = state(cookie('sid', 'three, signed in on A'));
+  await hooks(a).closing(sessionOf(onA));
+  const end = gate();
+  a.restart(undefined, [{ ...filesKind(a.h.services, { tap: () => () => {} }), refresh: () => end.passed }]);
+  net.together(a, b);
+  a.sync.core.online('B'); b.sync.core.online('A');
+  await until(() => came(a) > before[0] || came(b) > before[1], 'a state on its way');
+  end.open();
+  await calm();
+  await hooks(a).opened(sessionOf(onA));
+  await hooks(b).opened(sessionOf(onB));
+  assert.deepEqual([onA.state.cookies, onB.state.cookies], [[cookie('sid', 'three, signed in on A')], [cookie('sid', 'three, signed in on A')]]);
 });
 
 test('a leave sends the open browser\'s state now; a piece goes only to one of the agent\'s homes', async () => {

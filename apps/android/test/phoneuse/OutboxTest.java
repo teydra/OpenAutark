@@ -124,6 +124,7 @@ public final class OutboxTest {
             agreement(new File(root, "agreement"));
             identity(new File(root, "identity"));
             movedChat(new File(root, "moved-chat"));
+            audience(new File(root, "audience"));
             toChat(new File(root, "chat"));
             toChatFiles(new File(root, "chat-files"));
         spokenInChat(new File(root, "chat-spoken"));
@@ -436,6 +437,32 @@ public final class OutboxTest {
         pc.current = "1.2.5";
         check(new Outbox(folder).round(pc, HERE).sent.size() == 1 && pc.sends == 2 && box.isEmpty(),
                 "the receipt settles the same line at its new address");
+    }
+
+    private static void audience(File folder) throws Exception {
+        for (boolean published : new boolean[] { false, true }) {
+            File dir = new File(folder, published ? "shared" : "private");
+            Map<String, Object> selected = Json.map("kind", "chat", "id", "1.2.3", "chatRef", "room", "title", "Review");
+            if (published) selected.put("roomPublished", "shown");
+            BubbleNow.Row row = BubbleNow.rows(Json.map("rows", List.of(selected))).get(0);
+            new Outbox(dir).put(HERE, "My note", List.of(new Outbox.Part("plan.pdf", "application/pdf", new byte[]{1})),
+                    123, BubbleNow.to(row));
+            int[] tries = { 0 };
+            Outbox.Round result = new Outbox(dir).round((method, params) -> {
+                if ("session.info".equals(method)) return Json.map("chatRefs", true);
+                if ("files.uploadChunk".equals(method)) return Json.map("file", Json.map("id", "plan"));
+                if ("chats.list".equals(method)) return List.of(Json.map("id", "1.2.4", "chatRef", "room",
+                        "settings", Json.map("roomPublished", "shown")));
+                check("messages.send".equals(method) && params.containsKey("attachments"), "send the queued file");
+                check(published ? "shown".equals(params.get("roomPublished")) : !params.containsKey("roomPublished"),
+                        "the new address never supplies the original audience");
+                if (++tries[0] == 1) throw new Outbox.Refused("Moved", "unavailable");
+                if (!published) throw new Outbox.Refused("Audience changed", "conflict");
+                return Json.map("id", "sent");
+            }, HERE);
+            check(tries[0] == 2 && (published ? result.sent.size() == 1 : result.held.size() == 1),
+                    "only an entry written for the company can arrive after sharing");
+        }
     }
 
     private static void toChat(File folder) throws Exception {

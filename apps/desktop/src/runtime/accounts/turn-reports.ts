@@ -3,7 +3,15 @@
 // Owns: which of these reports changes the account's state. Never: checks an account itself (service.ts check) or signs one out.
 
 import type { Account, AccountHold, AccountLimits } from '../../shared/model/providers.ts';
+import { sameFolder } from '../engines/shared.ts';
 import { mergeLimits } from './limits.ts';
+
+/** A Codex server stays with the folder it started in. After a move its reports still belong to its own turns, not to the new login. */
+export function movedCodexHome(source: Partial<Pick<Account, 'provider' | 'home'>>, current: Account): boolean {
+  if (source.provider !== 'codex') return false;
+  if (current.provider !== source.provider) return true;
+  return source.home && current.home ? !sameFolder(source.home, current.home) : source.home !== current.home;
+}
 
 export interface TurnReportsDeps {
   get(id: string): Account | undefined;
@@ -50,9 +58,9 @@ export class TurnReports {
     return true;
   }
 
-  limits(id: string, limits: AccountLimits): void {
+  limits(id: string, limits: AccountLimits, source?: Pick<Account, 'provider' | 'home'>): void {
     const account = this.deps.get(id);
-    if (!account) return;
+    if (!account || (source && movedCodexHome(source, account))) return;
     const next: Account = { ...account, limits: mergeLimits(account.limits, limits) };
     if (account.state === 'cooling' && (account.coolingUntil ?? 0) <= this.deps.now()) { next.state = 'ok'; next.coolingUntil = undefined; }
     this.deps.save(next);

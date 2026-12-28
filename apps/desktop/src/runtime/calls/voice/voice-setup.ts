@@ -38,8 +38,8 @@ export function candidatesNow(s: RuntimeServices, held: Held[]): EngineCandidate
 }
 
 /** The agent whose voice speaks in a chat's call. */
-export function voiceAgentOf(s: RuntimeServices, conversationId: string, caller?: string): string {
-  return realtimeAgent(s, conversationId, caller, 'No agent in this chat can speak in a call.');
+export function voiceAgentOf(s: RuntimeServices, conversationId: string, caller?: string, callId?: string): string {
+  return realtimeAgent(s, conversationId, caller, 'No agent in this chat can speak in a call.', callId);
 }
 
 /**
@@ -88,7 +88,7 @@ export function logSend(s: RuntimeServices, callId: string, what: string, chars:
 }
 
 /** `shared`: for an agent's own mouth, the Live voice the call's shared voice speaks with. */
-export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conversationId: string, agentId: string, source: AudioSource, shared?: string): LiveVoiceConfig {
+export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conversationId: string, callId: string, agentId: string, source: AudioSource, shared?: string): LiveVoiceConfig {
   const own = s.org.get(agentId)?.voice;
   const voice = shared === undefined ? own?.name : mouthVoice(own?.name, agentId, shared, candidate.offer.id === 'codex-live' ? 'codex' : 'public');
   // Owner 20.12.2026: the transcript names who speaks, from the live model itself – today only OpenAI Realtime can say it
@@ -98,8 +98,8 @@ export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conv
   const base = { engine: candidate.offer.id, model: candidate.model, voice, speed: own?.speed, context: '', tools: false, ...speakers };
   // someone else is on the line: nothing of the person's – no SYSTEM.md, history or word list
   if (!personSource(source)) return { ...base, instructions: outsideInstructions(s, agentId), history: [] };
-  joinVoiceAgent(s, conversationId, agentId); // before the voice reads the room's lines (realtime/setup.ts)
-  const others = TRANSPORT[base.engine] === 'socket' ? otherAgents(s, conversationId, agentId) : undefined;
+  joinVoiceAgent(s, conversationId, agentId, callId); // before the voice reads the room's lines (realtime/setup.ts)
+  const others = TRANSPORT[base.engine] === 'socket' ? otherAgents(s, conversationId, agentId, callId) : undefined;
   return {
     ...base, instructions: realtimeInstructions(s, agentId, conversationId, others),
     history: realtimeHistory(s, conversationId, agentId), vocabulary: realtimeVocabulary(s),

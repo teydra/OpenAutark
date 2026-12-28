@@ -13,6 +13,7 @@
 // ids in their view; starts chats and changes members by their own rules (people/rpc-chats.ts); opens a task's room only
 // when they read the task. A meeting's own link (settings.outsideLink) can be given when it is made.
 // A meeting's time (when) is set here; meetings.upcoming lists the ones ahead that the caller reads.
+// People choose live room entry and topic matching, independently of who sees the chat.
 // Never: business logic – it delegates to the chat service.
 
 import '../../../shared/api/methods-chat-work.ts'; // chats.look (module augmentation)
@@ -24,6 +25,7 @@ import { OUTSIDE_LINK_HELP, OUTSIDE_LINK_MAX, outsideLinkOf } from '../../../sha
 import { meetingLink } from '../../../shared/model/outside-meeting.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
 import { isMeeting, isRestricted, whenOf, type MeetingWhen } from '../../../shared/model/meeting.ts';
+import { canMatchRoom } from '../../../shared/model/room-topics.ts';
 import { timedMeetings } from '../../calendar/meetings.ts';
 import { INVITED_ADD } from '../../chat/members-change.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
@@ -39,7 +41,7 @@ import { chatNeed } from '../../security/rpc-needs.ts';
 import { threadNews, threadOf } from '../../tasks/thread.ts';
 import { sidebarChat } from '../../../shared/text/chat-sections.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
-import { id, ids, input, isIdLike, num, onlyKeys, optBool, optId, optIds, optMemberIds, optNum, optOneOf, optText, text } from '../params.ts';
+import { bad, id, ids, input, isIdLike, num, oneOf, onlyKeys, optBool, optId, optIds, optMemberIds, optNum, optOneOf, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf, readerDevice, type Actor } from '../actor.ts';
 import { personChats, personMembers, personNewChat } from '../../people/rpc-chats.ts';
@@ -68,10 +70,30 @@ function outsideLink(value: unknown, param = 'settings.outsideLink'): string | u
   return link;
 }
 
+/** Only on a person's own screen. A member can choose at creation, not change settings later through chats.update. */
+function roomOptions(ctx: HandlerContext, o: Record<string, unknown>, patch: ConversationSettings, conversationId?: string): void {
+  if (!('roomEntry' in o || 'roomMatching' in o)) return;
+  const creator = conversationId === undefined && ctx.scope.kind === 'person'; // personNewChat already checked startChats
+  if (asideScope(ctx.scope) || (!creator && !isPersonScope(ctx.scope))) {
+    throw new WorkforceError('forbidden', 'Only a person chooses meeting entry or topic matching.');
+  }
+  const chat = conversationId === undefined ? undefined : ctx.services.chats.get(conversationId);
+  const next = { ...chat?.settings, ...patch }; // an outside link may change in this same update
+  if (!isMeeting(next) || next.temporary || next.source || next.direct || chat?.archivedAt !== undefined) {
+    bad('roomEntry' in o ? 'roomEntry' : 'roomMatching', 'an active meeting, not a temporary or app call');
+  }
+  if ('roomEntry' in o) patch.roomEntry = oneOf(o, 'roomEntry', ['open', 'ask'] as const);
+  if ('roomMatching' in o) {
+    if (!canMatchRoom(next)) bad('roomMatching', 'a company room without an outside link');
+    if (typeof o.roomMatching !== 'boolean') bad('roomMatching', 'true or false');
+    patch.roomMatching = o.roomMatching;
+  }
+}
+
 function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
   if (value === undefined || value === null) return undefined;
   const o = input(value);
-  onlyKeys(o, SETTINGS_KEYS, 'settings');
+  onlyKeys(o, [...SETTINGS_KEYS, 'roomMatching', 'roomEntry'], 'settings'); // roomOptions reads the two choices: null cannot clear them
   const out: Record<string, unknown> = {};
   // null clears a key (JSON has no undefined).
   for (const key of SETTINGS_KEYS) if (key in o) out[key] = o[key] === null ? undefined : o[key];
@@ -169,6 +191,8 @@ export function register(table: HandlerTable): void {
     properties: {
       title: { type: ['string', 'null'], maxLength: 120 },
       room: { type: 'boolean', enum: [true] },
+      roomMatching: { type: 'boolean' },
+      roomEntry: { type: 'string', enum: ['open', 'ask'] },
       access: { type: 'string', enum: ['company', 'restricted'] },
       when: { type: ['object', 'null'] },
       outsideLink: { type: ['string', 'null'], maxLength: OUTSIDE_LINK_MAX },
@@ -197,12 +221,14 @@ export function register(table: HandlerTable): void {
     if (restricted && !title?.trim()) throw new WorkforceError('bad_request', 'An invite-only meeting needs a title.', { details: { param: 'title' } });
     const everyone = access === 'company'; // chat/everyone.ts: each person is in it and lists it, also who joins later
     const marks: Partial<ConversationSettings> = { ...(room ? { room: true } : {}), ...(everyone ? { everyone } : {}), ...(restricted ? { meeting: 'restricted' } : {}), ...(link ? { outsideLink: link } : {}), ...(when ? { when } : {}) };
+    roomOptions(ctx, o, marks);
     const conversation = chats.create({ title, ...members, createdBy: who.id, ...(meeting ? { settings: marks } : {}) });
     const first = optText(o, 'firstMessage', { max: MAX_BODY, allowEmpty: true, multiline: true });
     if (first?.trim()) saidHere(ctx.services, ctx.scope, chats.send({ conversationId: conversation.id, body: first, authorId: who.id, authorKind: 'human', readOn: readerDevice(ctx) }));
     rememberConversation(ctx, conversation.id);
     if (!first?.trim() && isPersonScope(ctx.scope)) offerMoment(ctx.services); // a new, still empty chat: a quiet moment for one offer (3.1.176)
     const made = chats.get(conversation.id) ?? conversation;
+    if (who.person && meeting && made.settings.roomEntry) marks.roomEntry = made.settings.roomEntry; // include the saved default too
     return who.person ? { ...made, createdBy: HUMAN_ID, settings: meeting ? marks : {} } : made; // theirs, in their view, none of the owner's settings
   });
   table.add('chats.update', { agent: chatNeed, params: {
@@ -223,6 +249,7 @@ export function register(table: HandlerTable): void {
     const conversationId = id(o);
     checkChatTarget(ctx.services, conversationId, o.chatRef);
     actorOf(ctx).mayAct(conversationId);
+    if (settings) roomOptions(ctx, input(o.settings), settings, conversationId);
     // An invite-only meeting: who else comes in is a person's decision, never an agent's (chat/members-change.ts holds the members).
     if (settings && ['guests', 'outsideLink', 'outsideAgents'].some((key) => key in settings) && !isPersonScope(ctx.scope) && isRestricted(ctx.services.chats.get(conversationId)?.settings ?? {})) {
       throw new WorkforceError('forbidden', 'Only a person changes who can come into an invite-only meeting.', { details: { conversationId } });

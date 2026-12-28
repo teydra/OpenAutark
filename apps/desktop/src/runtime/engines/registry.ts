@@ -78,7 +78,7 @@ export const PHONE_IDLE_MS = 2 * 60_000;
 export function createEngineRegistry(deps: {
   supervisor: Supervisor; finder: ExecutableFinder; paths: { temp: string; data: string; accounts?: string }; version: string;
   apiKey: (account: Account, running?: boolean) => Promise<string | undefined>;
-  onLimits?: (accountId: string, limits: AccountLimits) => void;
+  onLimits?: (accountId: string, limits: AccountLimits, source: Pick<Account, 'provider' | 'home'>) => void;
   /** A warning for the runtime log (Codex: why a connection closed; HTTP: a model list that was cut). */
   warn?: (message: string, data: Record<string, unknown>) => void;
   lifecycle?: (message: string, data: Record<string, unknown>) => void;

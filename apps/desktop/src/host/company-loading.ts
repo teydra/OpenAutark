@@ -122,8 +122,8 @@ function stageOf(dir: string, db: DatabaseSync, mark: FollowMark, waitForSetup =
       const link = JSON.parse(String(allow || '{}')) as { personId?: string; joinedAs?: string };
       if (link.personId || link.joinedAs === 'employee' || link.joinedAs === 'colleague') continue;
     }
-    const position = JSON.parse(String(value)) as { first?: boolean; retry?: unknown[] } | null;
-    if (position?.first === false && (!position.retry?.length || Number(rounds?.value) >= 3)) return undefined;
+    const position = JSON.parse(String(value)) as { first?: boolean; retry?: unknown[]; partial?: boolean; scan?: unknown } | null;
+    if (position?.first === false && !position.partial && !position.scan && (!position.retry?.length || Number(rounds?.value) >= 3)) return undefined;
   }
   return 'filling';
 }

@@ -28,10 +28,15 @@ import { CodexRecording } from './recording.ts';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { loginFiles } from '../../accounts/cli-homes.ts';
-import { idleShutdown, letGo, str } from '../shared.ts';
+import { folderKey, idleShutdown, letGo, str } from '../shared.ts';
 import type { IdleStop } from '../../../shared/flow/lazy.ts';
 import { pwshDir, withTools } from '../wf-shim.ts';
-import { ENV_KEY_PROVIDERS } from '../../../shared/model/providers.ts';
+import { ENV_KEY_PROVIDERS, type Account } from '../../../shared/model/providers.ts';
+
+// A plan may change login folder without changing id (accounts/address-home.ts). Let work in the old
+// home finish and idle out normally, but never borrow its process, loaded threads or trust for the new home.
+// Only an in-memory key: leases, marks and reports keep the real account id.
+export function serverKey(account: Account): string { return account.home ? `${account.id}\0${folderKey(account.home)}` : account.id; }
 
 export interface ThreadHandler {
   onNotification(note: RpcNote): void;

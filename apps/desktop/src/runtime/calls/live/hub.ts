@@ -1,7 +1,7 @@
 // The live hub of calls: one CallLiveState per call this PC holds – the one source for the screens (event calls.state,
 // RPC calls.state), the agents' "## Live call" section, the Bridge, the Gate and the voice's context. Opened on the call
 // log's start with the default roles (the lead in: the ringing agent, else the chat's voice agent, else its lead, else its
-// first agent; the agents it brought in too; the chat's other agents listening; in a room all listen), dropped on its end,
+// first agent; the agents it brought in too; the chat's other agents listening; in a room only admitted agents listen), dropped on its end,
 // where it has the call's summary written on the call row. A call of people only has its entry too (no lead until an agent
 // comes); while a call runs its roster follows the chat's members (roster.ts).
 // Keeps the call's final lines and the caption; emits calls.state at most every 250 ms, at once on a role or voice
@@ -23,11 +23,13 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
+import { joinedVoiceSeat } from '../voice/hang-up.ts';
 import { drained } from '../voice/last-words.ts';
-import { chatAgents } from './calls-chat.ts';
+import { agentAdmitted } from '../topics/admission.ts';
+import { chatAgents, requireVoiceAdmission, voiceEligible } from './calls-chat.ts';
 import { callPeople, ownerHere, writePresent } from './call-people.ts';
 import { CallMouths } from './mouths.ts';
-import { followChats, voiceAgent, writeCallSummary } from './roster.ts';
+import { followChats, seatedLead, voiceAgent, writeCallSummary } from './roster.ts';
 import { openingSeats } from './start-scope.ts';
 import { voiceSink } from './voice-events.ts';
 
@@ -129,9 +131,7 @@ export class CallLive implements CallLiveHub {
     for (const entry of this.entries.values()) { this.deps.timers.clear(entry.emitTimer); this.floor?.end(entry); }
     this.entries.clear();
   }
-
   // ------------------------------------------------------------------ reading
-
   entry(callId: string): LiveEntry | undefined { return this.entries.get(callId); }
   recordOf(entry: LiveEntry): CallRecord | undefined { return quiet(() => this.deps.log.record(entry.state.conversationId, entry.state.callId), undefined); } // its row (ring, lines), read at its source
   /** The running calls – one that waits for its voice's last words is over for the chat, its agents and the screens. */
@@ -148,9 +148,9 @@ export class CallLive implements CallLiveHub {
    * Undefined while the call has no agent: its empty lead is no agent to hand work to (no wake, no roster entry for '').
    */
   speaker(entry: LiveEntry): string | undefined {
-    const own = voiceAgent(entry); if (own) return own; // not one that left the chat (roster.ts)
+    const own = voiceAgent(entry); if (own) return own; // not one that left the call (roster.ts)
     const ins = this.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId));
-    return (ins.find((agent) => agent.speaking) ?? ins.find((agent) => agent.agentId === entry.state.floor?.next?.agentId) ?? ins.find((agent) => agent.agentId === entry.state.lead) ?? ins[0])?.agentId ?? (entry.state.lead || undefined);
+    return (ins.find((agent) => agent.speaking) ?? ins.find((agent) => agent.agentId === entry.state.floor?.next?.agentId) ?? ins.find((agent) => agent.agentId === entry.state.lead) ?? ins[0])?.agentId ?? seatedLead(entry);
   }
   /** The calls an agent is in or listens to. */
   callsOf(agentId: string): LiveEntry[] {
@@ -168,16 +168,15 @@ export class CallLive implements CallLiveHub {
     const ids = agents.map((agent) => agent.id);
     const s = this.s;
     // a call of people only: no lead until an agent comes in (applyRole)
-    const { lead, ins: seated } = openingSeats(s, conversationId, record, ids); // a room: every member agent listens
+    const { lead, ins, listened } = openingSeats(s, conversationId, callId, record, ids);
     const now = this.nowMs();
-    const ins = new Set(seated);
     const state: CallLiveState = {
       callId, conversationId, scope: 'chat', state: record ? callState(record, now) : 'running', startedAt: record?.startedAt ?? now, lead,
-      agents: agents.map((agent) => ({ agentId: agent.id, name: agent.name, role: ins.has(agent.id) ? 'in' : 'listening', by: 'start', since: now })),
+      agents: agents.map((agent) => ({ agentId: agent.id, name: agent.name, role: ins.has(agent.id) ? 'in' : listened.has(agent.id) ? 'listening' : 'out', by: 'start', since: now })),
       people: [], caption: [], media: { leg: 'device', holder: record ? callHolder(record) : '', transport: 'device-speech' }, seq: 0,
     };
     const entry: LiveEntry = {
-      state, lines: [], nextSeq: 0, voices: new Map(), get session() { return this.ear === undefined ? undefined : this.voices.get(this.ear); }, inEver: new Set(ins), listened: new Set(ids.filter((id) => !ins.has(id))), members: new Set(ids), seen: new Set(), lastEmit: 0,
+      state, lines: [], nextSeq: 0, voices: new Map(), get session() { return this.ear === undefined ? undefined : this.voices.get(this.ear); }, inEver: ins, listened, members: new Set(ids), seen: new Set(), lastEmit: 0,
     };
     if (record) this.refresh(entry, record);
     this.entries.set(callId, entry);
@@ -228,14 +227,14 @@ export class CallLive implements CallLiveHub {
     const rung = entry.state.people.filter((other) => !legs.has(other.id) && !other.id.startsWith(LEG_PERSON) && other.id !== HUMAN_ID && !names.has(other.name));
     entry.state = { ...entry.state, state: callState(record, this.nowMs()), people: [...people, ...rung], media: { ...entry.state.media, holder: callHolder(record) } };
   }
-
   // ------------------------------------------------------------------ the hub's API (CallLiveHub)
 
   configure(callId: string, init: { scope: CallScope['kind']; lead?: string; roles?: Record<string, CallRole>; why?: string }): CallLiveState {
     const entry = this.require(callId);
-    entry.state = { ...entry.state, scope: init.scope, ...(init.lead ? { lead: init.lead } : {}) };
+    const lead = init.lead && agentAdmitted(this.s, entry.state.conversationId, callId, init.lead) ? init.lead : undefined;
+    entry.state = { ...entry.state, scope: init.scope, ...(lead ? { lead } : {}) };
     for (const [agentId, role] of Object.entries(init.roles ?? {})) this.applyRole(entry, agentId, role, 'start', init.why);
-    if (init.lead) this.applyRole(entry, init.lead, 'in', 'start', init.why);
+    if (lead) this.applyRole(entry, lead, 'in', 'start', init.why);
     writePresent(this.s, entry.state);
     this.floor?.sync(entry);
     this.touch(entry, true);
@@ -245,6 +244,12 @@ export class CallLive implements CallLiveHub {
   setRole(callId: string, agentId: string, role: CallRole, by: CallRoleBy, why?: string): CallLiveState {
     const entry = this.require(callId);
     if (this.applyRole(entry, agentId, role, by, why)) {
+      if (role === 'out' && by === `agent:${agentId}`) {
+        const { agents, lead, voice } = entry.state;
+        const next = agents.find((one) => one.role === 'in' && !entry.voices.has(one.agentId)) ?? agents.find((one) => one.role === 'in');
+        entry.state = { ...entry.state, lead: lead === agentId && next ? next.agentId : lead, ...(voice?.agentId === agentId ? { voice: { ...voice, agentId: undefined } } : {}) };
+        this.mouths.left(entry, agentId);
+      }
       writePresent(this.s, entry.state);
       this.floor?.sync(entry);
       this.touch(entry, true);
@@ -282,6 +287,8 @@ export class CallLive implements CallLiveHub {
 
   attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents {
     const entry = this.require(callId);
+    if (mouth) requireVoiceAdmission(this.s, entry.state.conversationId, callId, mouth.agentId, entry.state);
+    if (voice.agentId) requireVoiceAdmission(this.s, entry.state.conversationId, callId, voice.agentId, entry.state);
     const key = mouth?.agentId ?? SHARED_VOICE;
     entry.voices.set(key, session); // the same key again: that voice's new session (a reconnect)
     // the shared voice is the call's ear; a mouth only when asked, and the first ear stays until it closes
@@ -292,7 +299,6 @@ export class CallLive implements CallLiveHub {
     if (mouth) this.mouthChanged(entry);
     return voiceSink(this, entry, key, session);
   }
-
   hasVoice(callId: string): boolean { return Boolean(this.entries.get(callId)?.voices.size); }
 
   /** A mouth came or went (F3): every voice gets its rules again – not in a call that is ending. */
@@ -302,13 +308,12 @@ export class CallLive implements CallLiveHub {
 
   brief(callId: string, agentId?: string, as?: string): Array<{ name: string; text: string }> | undefined {
     const entry = this.entries.get(callId);
+    if (entry && [agentId, as].some((id) => id && !voiceEligible(this.s, entry.state.conversationId, callId, entry.state)(id))) return undefined;
     return entry && this.parts?.brief(entry, agentId ?? SHARED_VOICE, as);
   }
-
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void {
     return listen(this.utterances, listener);
   }
-
   onAnswerDone(listener: (callId: string, agentId: string) => void): () => void {
     return listen(this.answers, listener);
   }
@@ -317,7 +322,6 @@ export class CallLive implements CallLiveHub {
   answerDone(entry: LiveEntry, agentId: string): void {
     for (const listener of this.answers) { try { listener(entry.state.callId, agentId); } catch { /* a listener's own failure */ } }
   }
-
   onChange(listener: (state: CallLiveState) => void): () => void {
     return listen(this.changes, listener);
   }
@@ -363,16 +367,17 @@ export class CallLive implements CallLiveHub {
     }) };
     this.touch(entry);
   }
-
   // ------------------------------------------------------------------ helpers
-
   /** Sets a role; false when nothing changed. Unknown agents join the roster; no agent ('') never does. */
   applyRole(entry: LiveEntry, agentId: string, role: CallRole, by: CallRoleBy, why?: string): boolean {
     if (!agentId) return false;
+    if ((role === 'in' || role === 'listening') && !agentAdmitted(this.s, entry.state.conversationId, entry.state.callId, agentId)) return false;
     const now = this.nowMs();
     const agents = [...entry.state.agents];
     const at = agents.findIndex((agent) => agent.agentId === agentId);
     if (at >= 0 && agents[at].role === role && (why === undefined || agents[at].why === why)) return false;
+    const prior = agents[at]?.role;
+    if ((role === 'in' || role === 'listening') && prior !== 'in' && prior !== 'listening') joinedVoiceSeat(entry.voices.values(), agentId);
     const before = at >= 0 ? agents[at] : { agentId, name: quiet(() => this.s.org.get(agentId)?.name, undefined) ?? agentId, since: now };
     const next: CallAgentState = { ...before, role, by, since: now, ...(why ? { why: why.slice(0, 200) } : {}) };
     if (role !== 'in') delete next.speaking;

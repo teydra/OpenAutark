@@ -242,7 +242,7 @@ test('P3-9: in the "Calls" chat the voice is told this call\'s lines only, not a
   say(room, 'this call is about the release', 'call_now');
   say(room, 'typed during this call');
   const hub = { services: () => f.services, withRole: () => [], person: () => 'Pat', nameOf: () => 'Ava' } as unknown as CallLive;
-  const pack = (conversationId: string) => briefText(voiceBrief(hub, { state: { callId: 'call_now', conversationId, startedAt }, voices: new Map() } as unknown as LiveEntry));
+  const pack = (conversationId: string) => briefText(voiceBrief(hub, { state: { callId: 'call_now', conversationId, startedAt, agents: [] }, voices: new Map() } as unknown as LiveEntry));
   assert.match(pack(room), /about the release[\s\S]*typed during this call/);
   assert.doesNotMatch(pack(room), /invoice|older call/);
   assert.match(pack(f.chat.id), /an earlier line of a normal chat/, 'a normal chat keeps its last lines');

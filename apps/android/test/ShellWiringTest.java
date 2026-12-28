@@ -209,12 +209,12 @@ public final class ShellWiringTest {
         String notices = source("AppNotices.java"), reply = source("NoticeReply.java");
         check(notices.contains("Boolean.TRUE.equals(data.get(\"clear\"))") && notices.contains("cancel(context, PhoneRoutes.tag(null, Json.str(data, \"conversationId\"), Json.str(data, \"taskId\")));"), "a clear cancels that chat's or to-do's notice");
         check(notices.indexOf("data.get(\"clear\")") < notices.indexOf("PhoneRoutes.forNotice("), "a clear never shows a notice");
-        check(notices.contains("builder.addAction(NoticeReply.action(app, chat, chatRef, tag, instance));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
+        check(notices.contains("builder.addAction(NoticeReply.action(app, chat, chatRef, tag, instance, roomPublished));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
         check(reply.contains("addRemoteInput(") && reply.contains("FLAG_MUTABLE") && reply.contains("NoticeLine.send(link.pinned(),")
                 && reply.contains("AppNotices.replied(app, tag, instance, end == NoticeLine.End.SENT ? null :"), "the typed text goes as a chat line over the link; the notice goes once the PC took it");
-        check(reply.contains("link.pinned(), intent.getStringExtra(REF), text.toString()") && notices.contains("chat != null && chatRef != null") && notices.contains("Json.str(data, \"chatRef\")")
-                && reply.contains("(end == NoticeLine.End.NOT_SENT ? \"Not sent: \" : \"Maybe not sent: \") + text)")
-                && notices.contains("setRemoteInputHistory("), "it goes with the chat's reference; not taken, the notice stays and shows the typed words");
+        check(reply.contains("link.pinned(), intent.getStringExtra(REF), intent.getStringExtra(PUBLISHED), text.toString()") && notices.contains("chat != null && chatRef != null")
+                && notices.contains("Json.str(data, \"chatRef\"), Json.str(data, \"roomPublished\")") && reply.contains(".putExtra(PUBLISHED, roomPublished)")
+                && reply.contains("(end == NoticeLine.End.NOT_SENT ? \"Not sent: \" : \"Maybe not sent: \") + text)") && notices.contains("setRemoteInputHistory("), "it goes with the displayed chat and audience; not taken, the notice stays and shows the typed words");
         check(reply.contains("setAction(\"autark.reply.\" + instance)") && notices.contains("builder.getExtras().putString(NoticeReply.INSTANCE, instance)")
                 && notices.contains("!instance.equals(shown.getNotification().extras.getString(NoticeReply.INSTANCE))")
                 && notices.contains("manager.notify(UUID.randomUUID().toString(), FAILED_REPLY,"),

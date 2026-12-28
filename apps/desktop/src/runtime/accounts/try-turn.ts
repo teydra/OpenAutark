@@ -125,7 +125,7 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
   const onEvent = (event: EngineEvent) => {
     if (event.type !== 'limits') return;
     overPaid ??= paidSince(undefined, now(), event.limits, { now: deps.clock.now(), model: target.model });
-    try { deps.accounts.updateLimits(account.id, event.limits); } catch { /* bookkeeping only */ }
+    try { deps.accounts.updateLimits(account.id, event.limits, account); } catch { /* bookkeeping only */ }
     if (overPaid) cut.abort();
   };
   const started = deps.clock.now();

@@ -28,6 +28,7 @@ const STUBS: Record<string, string> = {
     export const navDrag = () => ({}); export const navMenu = () => []; export const onNavKey = () => {};`,
   'shell/UpdateButton.tsx': 'export const UpdateButton = () => null;',
   'shell/QuotaRail.tsx': 'export const QuotaRail = () => null;',
+  'team/WhoWorks.tsx': 'export const WhoWorksEntry = () => null;',
   'plugins/BarIcon.tsx': 'export const RailDashboards = () => null;',
   'shell/ProfileMenu.tsx': 'export const ProfileButton = () => null;',
   'calls/calls-list-store.ts': 'export const missedBadge = { value: 0 }; export const watchCalls = () => {};',

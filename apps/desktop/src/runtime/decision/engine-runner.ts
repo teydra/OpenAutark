@@ -196,7 +196,7 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
       try { onModel?.(route.modelId); } catch { /* a note for the caller only */ }
       const onEvent = (event: EngineEvent) => {
         if (event.type !== 'limits') return;
-        try { deps.accounts.updateLimits(account.id, event.limits); } catch { /* bookkeeping only */ }
+        try { deps.accounts.updateLimits(account.id, event.limits, account); } catch { /* bookkeeping only */ }
       };
       const ask = async (attached: TurnInputItem[]) => {
         const said = await runOnce(lock, route.engine, { account, model: model.model, effort: route.effort }, { system, input: [{ type: 'text', text: prompt }, ...attached], schema, signal: cut, onEvent, temperature });
@@ -349,7 +349,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
         if (event.type === 'commentary' || event.type === 'tool_start') other[event.type] = (other[event.type] ?? 0) + 1;
         if (event.type === 'text') { firstMs ??= Date.now() - began; try { line.onText?.(event.delta); } catch { /* the reader's own business */ } return; }
         if (event.type !== 'limits') return;
-        try { deps.accounts.updateLimits(on.account.id, event.limits); } catch { /* bookkeeping only */ }
+        try { deps.accounts.updateLimits(on.account.id, event.limits, on.account); } catch { /* bookkeeping only */ }
       };
       const result = await runOnce(lock, on.route.engine, { account: on.account, model: on.model, effort: on.route.effort },
         { system, input: [...before, { type: 'text', text: line.input }], signal: cut, onEvent, keep: true, ...(schema ? { schema } : {}), ...(on.session ? { session: on.session } : {}) });

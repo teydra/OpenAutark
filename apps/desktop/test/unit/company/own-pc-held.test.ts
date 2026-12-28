@@ -13,7 +13,7 @@ test('a PC on hold is not the person\'s own until it is let go, whatever was pro
   const addedAt = clock.now();
   numbers.put({ list: 'devices', entry: { key, ref, n: 2, user: numbers.self()!.user, name: 'Laptop', kind: 'pc', commOnly: false, addedAt } });
   const here = { app: { dataDir: '' }, db, numbers };
-  const linked = { kind: 'pc', publicKey: key, status: 'paired' } as const;
+  const linked = { kind: 'pc', publicKey: key, status: 'online' } as const;
   const all = () => [listedAsOwn(here, linked)?.name, ownPc(here, linked)?.name, provenPc(here, linked)?.name];
   keepHand(db, { kind: 'pc', key, addedAt }, true);
   assert.deepEqual(all(), ['Laptop', 'Laptop', 'Laptop']);

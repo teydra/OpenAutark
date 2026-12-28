@@ -69,10 +69,10 @@ export function ownLine(row: OfferRow, now: OfferStep | undefined, slow: boolean
   if (load?.stage === 'filling' || load?.stage === 'busy') return;
   if (now?.at === 'busy' || row.adding !== undefined) {
     if (!slow || !on) return 'Adding it to this device…';
-    return 'Still adding it. ' + on + ' is opening ' + name + '. This can take a few minutes.';
+    return `Still adding it. ${on} is opening ${name}. This can take a few minutes.`;
   }
   if (off && on) return row.also?.length ? holders(row) + ' are offline. Turn on one of them to add ' + name + '.'
     : on + ' is offline. Turn it on to add ' + name + '.';
-  if (row.again) return 'You deleted it from this device.';
+  if (row.again) return 'You deleted it from this device';
   return;
 }

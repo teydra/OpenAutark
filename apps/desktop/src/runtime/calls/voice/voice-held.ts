@@ -121,6 +121,8 @@ export interface Held {
   heardAt?: number;
   /** It said that it hangs up, and the answer it is in (hang-up.ts). */
   goodbye?: Goodbye;
+  /** The tool removed the last active agent: its voice is only playing the farewell. */
+  lastAgent?: string;
   speaking?: Speaking;
   /** How loud the person's own sound was in the last seconds (mic-level.ts). */
   levels?: Level[];

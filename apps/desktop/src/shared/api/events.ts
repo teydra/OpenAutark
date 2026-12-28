@@ -68,6 +68,8 @@ export interface EventMap {
   'apps.changed': { id: string };
   /** 2.1.107: a cloud machine's record or one of its jobs changed – read them with cloud.list (topic 'system'; an id only). */
   'cloud.changed': { id: string };
+  /** A command changed state. No job data here: the person's view reads jobs.list over a secure link. */
+  'jobs.changed': Record<string, never>;
   /** A skill was saved or deleted (skills are plain SKILL.md folders); topic 'system' (owner). */
   'skills.changed': { name?: string };
   // org
@@ -130,6 +132,7 @@ export interface EventMap {
     kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info' | 'call'; title: string; body: string; conversationId?: string; taskId?: string; toast?: boolean;
     /** The lasting reference of `conversationId` (shared/model/chat-ref.ts): a reply from the notice names it (messages.send). */
     chatRef?: string;
+    roomPublished?: string;
     /** A ring (B-081); Calls rebuilt (DESIGN 07.12.2026 §5.7): alert – how loud a phone `devices` cannot place may ring (the agent's wish capped by the night, ring.ts); devices – the devices it rings, each with its loudness (absent: every device); with – the other agents in the ring. */
     call?: PhoneRing; route?: string; tag?: string; closeAfterMs?: number;
     /** A one-tap ask's answers: the Android app shows them as buttons, a tap answers the to-do (tasks.finish). */

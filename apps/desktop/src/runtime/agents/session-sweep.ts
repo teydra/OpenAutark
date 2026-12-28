@@ -149,6 +149,7 @@ export class SessionSweep {
     let why: unknown;
     const began = this.d.clock.now();
     const isClaude = engineId === 'claude';
+    const rollouts = isClaude ? undefined : { directories: new Map<string, string[]>(), remaining: 16_384 };
     const random = this.d.random ?? Math.random;
     const previous = engineId === 'codex' && only ? this.unanswered.get(only) : undefined;
     if (previous && only) this.unanswered.delete(only);
@@ -166,7 +167,11 @@ export class SessionSweep {
         const row = rows[next++]!;
         const account = accounts.get(row.account_id);
         if (!account) continue;
-        const stale: StaleSession = { before, folders, worktrees, free: () => !this.stopped && this.free(engineId, row, before) };
+        // A plan can move while Codex cleans its background commands. Check ownership again before deletion.
+        const home = account.home;
+        const free = () => !this.stopped && this.free(engineId, row, before) && (isClaude
+          || this.d.accounts().some((a) => a.id === row.account_id && a.provider === engineId && a.home === home));
+        const stale: StaleSession = { before, folders, worktrees, rollouts, free };
         try {
           if (await remove(account, row.session_ref, stale) !== 'deleted') continue;
           done.deleted++;
