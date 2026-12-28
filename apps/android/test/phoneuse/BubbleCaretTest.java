@@ -24,7 +24,9 @@ public final class BubbleCaretTest {
         check(over.contains("onAttachedToWindow()") && over.contains("ScreenShare.privateWindow(this, true);")
                 && over.contains("onDetachedFromWindow()") && over.contains("ScreenShare.privateWindow(this, false);"),
                 "the draft is private before the keyboard and through the last frame of the fold");
-        check(button.contains("busy && field != null && dest == field.getText()") && button.contains("if (field != null) field.setEnabled(!busy)"), "no late IME mutation during send");
+        int live = button.indexOf("if (field == null || dest != field.getText()) return null;");
+        check(live > 0 && button.indexOf("if (busy) return dest.subSequence(first, last);") > live
+                && button.contains("if (field != null) field.setEnabled(!busy)"), "no late IME mutation during send");
         check(typing.contains("if (!protectEditor())") && typing.indexOf("if (!protectEditor())") < typing.indexOf("owner.attach(this)") && typing.contains("session = session.attached()"), "protect both editors before attachment");
         check(reply.indexOf("if (!person.mayWrite())") > 0 && reply.indexOf("if (!person.mayWrite())") < reply.indexOf("stack.sent(words)"), "lock check before consuming reply");
         String manifest = source("app/src/main/AndroidManifest.xml");

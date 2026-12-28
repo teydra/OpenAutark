@@ -85,8 +85,11 @@ public final class AgentsRuleTest {
     private static void wired() throws Exception {
         Path source = Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java");
         String link = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
-        int gate = link.indexOf("if (!AgentsHere.allowed(context))");
-        check(gate > 0 && gate < link.indexOf("sharedFiles.request(") && gate < link.indexOf("RecordSession.busy()") && gate < link.indexOf("steps.post(() -> {"), "files, recordings and steps ask the switch first");
+        int start = link.indexOf("private void received("), end = link.indexOf("\n    }", start);
+        check(start >= 0 && end > start, "the incoming step handler");
+        String received = link.substring(start, end);
+        int gate = received.indexOf("if (!AgentsHere.allowed(context))");
+        check(gate > 0 && gate < received.indexOf("sharedFiles.request(") && gate < received.indexOf("RecordSession.busy()") && gate < received.indexOf("steps.post(() -> {"), "files, recordings and steps ask the switch first");
         int run = link.indexOf("private Object runStep(");
         check(run > 0 && link.indexOf("AgentsHere.screen(context)", run) < link.indexOf("service.beginStep(", run), "a step that waited asks again before it runs");
         check(link.contains("AgentsHere.link(onService)") && link.contains("AgentsHere.unlink(onService)"), "every company's PC hears of a change");
