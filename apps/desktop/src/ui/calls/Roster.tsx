@@ -15,6 +15,8 @@ import { Popover } from '../lib/popover.tsx';
 import { go } from '../lib/router.ts';
 import { knownAgentMap } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
+import { callStops } from './call-stops.ts';
+import { StopRun } from '../chat/StopRun.tsx';
 import { setRole } from './call-live-store.ts';
 import { digestLine, gateLine, inAgents, listeningAgents, listeningLine, whyLine } from './in-call-model.ts';
 
@@ -23,6 +25,17 @@ export function Face(props: { agentId: string; name: string; size: number; worki
   return knownAgentMap.value.has(props.agentId) || peopleMap.value.has(props.agentId)
     ? <AgentAvatar agentId={props.agentId} size={props.size} working={props.working} />
     : <Avatar name={props.name} seed={props.agentId} size={props.size} working={props.working} agent />;
+}
+
+function CallStops({ agent, chatId }: { agent: CallAgentState; chatId: string }) {
+  const stops = callStops(agent, chatId);
+  if (!stops.length) return null;
+  return <div class="call-stops">{stops.map((stop) => (
+    <div key={stop.runId}>
+      {stop.label && <span>{stop.label}</span>}
+      <StopRun runId={stop.runId} name={stop.name} shown={stop.shown} />
+    </div>
+  ))}</div>;
 }
 
 function InFace(props: { state: CallLiveState; agent: CallAgentState; size: number }) {
@@ -39,6 +52,7 @@ function InFace(props: { state: CallLiveState; agent: CallAgentState; size: numb
       <span class="call-in-face"><Face agentId={agent.agentId} name={agent.name} size={props.size} working={agent.working} /></span>
       <span class="call-in-name">{agent.name}{agent.agentId === state.lead && <span class="call-lead" title="Picks up first"> · lead</span>}</span>
       <button type="button" class="call-in-doing" title={`What ${agent.name} does now – open the work`} onClick={() => go.work(agent.agentId)}>{line}</button>
+      <CallStops agent={agent} chatId={state.conversationId} />
       {why && <span class="call-in-why">{why}</span>}
     </li>
   );
@@ -81,6 +95,7 @@ function ListeningLine(props: { state: CallLiveState; text: string }) {
               <Face agentId={agent.agentId} name={agent.name} size={28} />
               <span class="call-listening-name">{agent.name}<span class="muted"> · {digestLine(agent)}</span></span>
               <button type="button" class="button secondary small" onClick={() => setRole(props.state.callId, agent.agentId, 'in')}>Bring in</button>
+              <CallStops agent={agent} chatId={props.state.conversationId} />
             </li>
           ))}
         </ul>
