@@ -12,7 +12,7 @@
 import type { Db } from '../db/database.ts';
 import type { DeviceEntry } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
-import type { Brought } from './heard.ts';
+import type { Brought } from './brought.ts';
 
 const NS = 'company';
 /** So long after a removal was heard here a device whose way cannot be told is held when it comes. One that comes later is let in. */

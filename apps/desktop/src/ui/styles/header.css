@@ -141,6 +141,9 @@
 .status-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* a line that has to be read whole (why a call ended): it wraps */
 .status-note.whole .status-text { padding-block: 3px; white-space: normal; overflow-wrap: anywhere; }
+/* with two buttons beside it hardly a word fits a line: they stand under it */
+.status-note.whole:has(> .status-action + .status-action) { flex-wrap: wrap; justify-content: flex-end; }
+.status-note.whole:has(> .status-action + .status-action) > .status-text { flex-basis: 100%; }
 .status-action.button { position: relative; flex: none; min-height: 24px; padding: 2px 10px; font-size: calc(12px * var(--ui-text, 1)); }
 .status-action.button[aria-busy=true] { color: transparent; }
 .status-action-spin { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text); }

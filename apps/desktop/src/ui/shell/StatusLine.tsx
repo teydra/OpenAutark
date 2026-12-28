@@ -118,7 +118,7 @@ export function registerShellNotices(): () => void {
     registerComputerNotice(),
     registerMoonNotice(),
     registerMacRightsNotice(),
-    registerRemovedNotice(deleteCompanyHere),
+    registerRemovedNotice(deleteCompanyHere, () => navigate({ view: 'settings', section: 'devices' })),
     registerNotice(toastNotices),
     registerAiNotice((account) => void replaceKey(account)),
     registerSpeechPullNotice(),

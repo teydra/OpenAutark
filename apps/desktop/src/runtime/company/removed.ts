@@ -14,7 +14,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
-import { REMOVED_REASON, removedHere, setRemovedHere } from '../devices/removed-here.ts';
+import { clearRemovedHere, REMOVED_REASON, removedHere, setRemovedHere } from '../devices/removed-here.ts';
 import { versionOrder } from '../system/update-note.ts';
 import type { Removal } from '../../shared/company/index.ts';
 import type { Company } from './index.ts';
@@ -29,7 +29,7 @@ export const KEEP_MS = 30 * 86_400_000;
 export interface RemovedDeps {
   s: Pick<RuntimeServices, 'db' | 'numbers' | 'log' | 'clock' | 'bus'>;
   company: Company;
-  mesh: Pick<DeviceMesh, 'unlink'>;
+  mesh: Pick<DeviceMesh, 'unlink' | 'reconnect'>;
   /** Everything that works for this company here ends (agents/work-stop.ts endWork), and every call (calls/end-here.ts). */
   endWork(reason: string): void;
   /** Whether that row went because another entry of the same device took its place (devices/marks.ts). */
@@ -77,8 +77,10 @@ export class Removed {
     if (!numbers || removedHere(s.db) || mayRemove(numbers, company.selfKey)) return [];
     const now = s.clock.now();
     return this.kept()
-      .filter((entry) => Math.abs(now - entry.at) < KEEP_MS && !listedDevice(numbers, entry.key))
-      .map((entry) => ({ fp: fingerprintOf(fromB64url(entry.key)), pub: entry.key, until: entry.at + KEEP_MS }));
+      .flatMap((entry) => {
+        const heard = company.state.heardAt(entry); // it can have come long after it was signed
+        return Math.abs(now - heard) < KEEP_MS && !listedDevice(numbers, entry.key) ? [{ fp: fingerprintOf(fromB64url(entry.key)), pub: entry.key, until: heard + KEEP_MS }] : [];
+      });
   }
 
   /**
@@ -94,15 +96,32 @@ export class Removed {
   }
 
   /** This device was removed: its work stops and its links end; its data stays until the person deletes it. */
-  here(removal: Removal): void {
+  here(removal: Removal, first = removal.by): void {
     const { s, company, mesh } = this.deps;
     if (removedHere(s.db)) return;
-    setRemovedHere(s.db, removal, s.clock.now());
+    setRemovedHere(s.db, { key: removal.key, at: removal.at, by: removal.by, first, heard: s.clock.now() }, s.clock.now());
     s.log.info('this device was removed from the company', { at: removal.at });
     this.deps.endWork(REMOVED_REASON);
     mesh.unlink();
-    const n = s.numbers?.self()?.device;
-    if (n !== undefined) s.bus.emit('numbers.changed', { list: 'devices', n }); // the dispatcher and the clients read it again
+    this.moved();
     company.changed();
+  }
+
+  /** A person at this device said that it was not removed (asks.ts): its agents may work again and it dials the others. */
+  back(): void {
+    const { s, company, mesh } = this.deps;
+    if (!removedHere(s.db)) return;
+    clearRemovedHere(s.db);
+    s.log.info('this device stays in the company: a person here said its removal was false');
+    this.moved();
+    company.changed();
+    mesh.reconnect();
+  }
+
+  /** The dispatcher and the clients read this device again. */
+  private moved(): void {
+    const { s } = this.deps;
+    const n = s.numbers?.self()?.device;
+    if (n !== undefined) s.bus.emit('numbers.changed', { list: 'devices', n });
   }
 }

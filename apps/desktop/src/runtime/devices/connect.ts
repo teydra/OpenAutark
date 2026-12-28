@@ -169,7 +169,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   let vapid: Promise<VapidKeys> | undefined;
   const mine = (deviceId: string): boolean => ownDevice({ db: s.db, numbers: () => s.numbers }, deviceId);
   const push = new PushService({
-    db: s.db, clock: s.clock, log: s.log, mine,
+    db: s.db, clock: s.clock, log: s.log, mine, held: (deviceId) => phoneHeld({ db: s.db, numbers: () => s.numbers }, deviceId),
     vapid: () => (vapid ??= VapidKeys.load({ db: s.db, host: s.host, clock: s.clock, log: s.log }).catch((error: unknown) => {
       s.log.warn('web-push key unavailable');
       throw error;
@@ -205,7 +205,12 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
     handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },
     alreadyHere: (key) => alreadyHere(s.host.app, key), // CEO 21.12.2026: a company once per PC
     adding: () => addingHere(s.host.app), byHand: () => useByHand(s.host.app), // 23.12.2026: a folder "Add to this device" made
-    removed: () => { const mark = removedHere(s.db), company = mark && explicitCompanyName(s.settings.get().profile?.company); return mark && { at: mark.at, ...(company ? { company } : {}) }; },
+    removed: () => {
+      const mark = removedHere(s.db);
+      if (!mark) return undefined;
+      const name = explicitCompanyName(s.settings.get().profile?.company), pair = company.holdOf(company.selfKey)?.pair, id = pair && s.numbers?.deviceByKey(company.selfKey)?.ref;
+      return { at: mark.at, ...(name ? { company: name } : {}), ...(id ? { ask: { id, ...pair } } : {}) };
+    },
     addPhone: (phone) => entries.paired(phone.publicKey, pwa.pairPhone(phone)), endPhones: entries.end, twins: (name) => pwa.twinsOf(name),
     mark: (key, mark) => entries.marks.says(key, mark), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key), ownRemoval: (row) => ownRemovals.by(row),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),

@@ -19,6 +19,17 @@ test('a removed device says so, with the company\'s name and one way on', () => 
   assert.equal(asked, 1);
 });
 
+test('taken out by a device that was removed itself: it asks, and Keep opens the page with the question', () => {
+  const pressed: string[] = [];
+  const state = { at: 1, company: 'Side Shop', ask: { id: 'dev_here', by: 'Beta', other: 'Delta', out: 'Beta' } };
+  const notice = removedNotice(state, () => { pressed.push('delete'); }, () => { pressed.push('answer'); });
+  assert.equal(notice?.text, 'This device was removed from Side Shop by Beta. Delta removed Beta. Is it still yours?');
+  assert.deepEqual(notice?.actions?.map(({ label, primary }) => [label, primary === true]), [['Keep…', true], ['Delete from this device', false]]);
+  notice?.actions?.[0].run();
+  assert.deepEqual(pressed, ['answer']);
+  assert.equal(removedNotice(state, () => undefined)?.text, 'This device was removed from Side Shop by Beta. Delta removed Beta. Its agents have stopped.', 'nobody here can answer');
+});
+
 test('no line on a device that is in its company; without a name or the right to delete it still reads', () => {
   assert.equal(removedNotice(undefined, () => undefined), null);
   const notice = removedNotice({ at: 1 });

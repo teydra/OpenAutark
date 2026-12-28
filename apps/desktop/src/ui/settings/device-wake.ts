@@ -20,9 +20,9 @@ import { idbGet, idbSet } from '../pwa/idb.ts';
 import { inNativeApp } from '../pwa/native.ts';
 import { hasNativePort, onNative, sendNative } from '../pwa/native-port.ts';
 
-/** The list as shown: without removed or pairing rows; PCs first, then by name. The PC that answers has no place of its own: a kept list knows none, and the order stays when the connection goes. */
-export function shownDevices<T extends Pick<Device, 'kind' | 'name' | 'status'>>(list: readonly T[]): T[] {
-  return list.filter((device) => device.status !== 'revoked' && device.status !== 'pairing')
+/** The list as shown: without removed or pairing rows, but with a removed one its person is asked about (Device.held pair); PCs first, then by name. The PC that answers has no place of its own: a kept list knows none, and the order stays when the connection goes. */
+export function shownDevices<T extends Pick<Device, 'kind' | 'name' | 'status' | 'held'>>(list: readonly T[]): T[] {
+  return list.filter((device) => (device.status !== 'revoked' || device.held?.pair !== undefined) && device.status !== 'pairing')
     .sort((a, b) => Number(b.kind === 'pc') - Number(a.kind === 'pc') || a.name.localeCompare(b.name));
 }
 

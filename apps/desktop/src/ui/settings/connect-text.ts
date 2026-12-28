@@ -22,6 +22,7 @@ import type { RelayState } from '../../shared/model/relay.ts';
 import { isNewCompanyId, pairText, readPairCode } from '../../shared/company/codes.ts';
 import { fileSize } from '../lib/format.ts';
 import type { PushStatus } from '../pwa/install.ts';
+import { heldState } from './held-text.ts';
 import { pcTitle } from './place.ts';
 
 /** How long after its last request a paired phone still counts as in use (its dot is green). */
@@ -293,8 +294,7 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
   // Round 16: a link that looks fine while its data lags (devices/sync/health.ts behindSince) says so
   const behind = device.behindSince ? ` · Not up to date since ${time(device.behindSince)}` : '';
   const connected: DeviceState = { dot: 'online', text: `Connected now${behind}` };
-  if (device.self) return { dot: 'online', text: 'Connected now' };
-  if (device.held) return { dot: 'offline', text: `On hold since ${device.held.of ?? 'another device'} was removed` };
+  if (device.held || device.self) return heldState(device) ?? { dot: 'online', text: 'Connected now' };
   if (page.here) return page.open === false ? { dot: 'offline', text: 'No PC is answering' } : connected; // 28.12.2026: the device itself is fine
   if (device.kind !== 'pc') {
     const seen = contactAt(device);
@@ -347,8 +347,9 @@ export function insideGoes(device: Pick<Device, 'id' | 'kind' | 'user'>, all: re
 }
 
 /** What Remove says will happen, also for the PC this page is connected to (5.1.20); comesBack goes on. app: a phone's app, which finds the next PC by itself. */
-export function removeBody(device: Pick<Device, 'id' | 'kind' | 'user' | 'self'>, all: readonly Named[], app: boolean): string {
+export function removeBody(device: Pick<Device, 'id' | 'kind' | 'user' | 'self'> & Partial<Pick<Device, 'status'>>, all: readonly Named[], app: boolean): string {
   const stops = device.self ? `Its agents stop. Nothing on it is deleted. ${app ? 'This phone goes on with another PC. ' : ''}` : '';
+  if (device.status === 'revoked') return 'It stays out of the company, on every device.'; // its removal was in doubt (Device.held pair)
   return `${insideGoes(device, all)}It leaves the company on every device at once. ${stops}`.trim();
 }
 

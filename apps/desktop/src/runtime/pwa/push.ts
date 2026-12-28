@@ -134,14 +134,17 @@ export class PushService {
   private readonly vapid: () => Promise<VapidKeys>;
   private readonly fetch: PushFetch;
   private readonly mine: (deviceId: string) => boolean;
+  private readonly held: (deviceId: string) => boolean;
 
-  constructor(deps: { db: Db; clock: Clock; log: Logger; vapid: () => Promise<VapidKeys>; fetch?: PushFetch; mine?(deviceId: string): boolean }) {
+  /** `held`: the device is on hold here (company/heard.ts), so nothing goes to it. */
+  constructor(deps: { db: Db; clock: Clock; log: Logger; vapid: () => Promise<VapidKeys>; fetch?: PushFetch; mine?(deviceId: string): boolean; held?(deviceId: string): boolean }) {
     this.db = deps.db;
     this.clock = deps.clock;
     this.log = deps.log;
     this.vapid = deps.vapid;
     this.fetch = deps.fetch ?? (globalThis.fetch as unknown as PushFetch);
     this.mine = (deviceId) => deps.mine?.(deviceId) ?? true;
+    this.held = (deviceId) => deps.held?.(deviceId) ?? false;
   }
 
   subscribe(subscription: unknown, deviceId?: string): void {
@@ -220,7 +223,7 @@ export class PushService {
 
   /**
    * F-52 (pwa/person-push.ts decides when): sends to the subscriptions of one person's devices that still
-   * hold a live person token – never to the owner's or anyone else's. Returns delivered count.
+   * hold a live person token – never to the owner's or anyone else's, nor to one that is on hold. Returns delivered count.
    */
   async sendToPerson(personId: string, message: PushMessage, options: { silent?: boolean } = {}): Promise<number> {
     const rows = this.db.all<SubscriptionRow>(
@@ -229,7 +232,7 @@ export class PushService {
          AND t.revoked_at IS NULL AND json_extract(t.scope, '$.personId') = ?)`,
       [personId],
     );
-    return this.post(rows.filter((row) => !message.notDevice || row.device_id !== message.notDevice).map((row) => ({ row, chat: true })), message, options.silent === true);
+    return this.post(rows.filter((row) => row.device_id !== null && row.device_id !== message.notDevice && !this.held(row.device_id)).map((row) => ({ row, chat: true })), message, options.silent === true);
   }
 
   /**

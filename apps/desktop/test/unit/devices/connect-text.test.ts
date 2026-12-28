@@ -14,6 +14,7 @@ import {
   ADD_OWN_HINT, ADD_PERSON_HINT, COMPANY_ID_HINT, ENTER_CODE_HINT, FIND_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, OWN_PHONE_HINT, PHONE_IN_USE_MS, TEAM_ADD_HELP, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import { folderHint, keepWords, memberNote, memberState, moreConflicts, versionsHint } from '../../../src/ui/settings/folder-text.ts';
+import { heldState } from '../../../src/ui/settings/held-text.ts';
 import { NOT_ACCEPTED } from '../../../src/runtime/remote/join-parts.ts';
 import { dayMonth, listTime, seenTime } from '../../../src/ui/lib/format.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -222,6 +223,23 @@ test('a device on hold: after whose removal it came, who can still settle it or 
   assert.equal(heldHint(row({ ...held([], false), userName: 'Jon' })), 'Jon can keep it on one of their own devices');
   assert.equal(heldHint(row(held([], false))), 'Its person can keep it on one of their own devices');
   assert.equal(keepBody(row(held())), 'It came into the company after Notebook was removed, maybe through it. Keep it only if you know it: it then works like every other device of the company.');
+});
+
+test('a device whose removal is in doubt: who took it out, who took that one out, and what goes when it is kept', () => {
+  const held = (keep = true, pair: { by?: string; other?: string; out?: string } = { by: 'Beta', other: 'Delta', out: 'Beta' }) => ({ held: { waits: [], keep, pair } });
+  const line = (extra: Partial<Device>) => heldState(row(extra))?.text;
+  assert.equal(line({ ...held(), status: 'revoked' }), 'Removed by Beta. Still yours?');
+  assert.equal(line({ ...held(), self: true }), 'Removed by Beta. Still yours?', 'this PC itself');
+  assert.equal(line(held()), 'On hold: removed by Beta. Still yours?', 'one that waits, in the company');
+  assert.equal(line(held(false)), 'On hold: removed by Beta', 'nobody here can answer');
+  assert.equal(line({ ...held(true, {}), status: 'revoked' }), 'Removed. Still yours?');
+  assert.equal(line({ held: { waits: [], keep: true }, self: true }), undefined);
+  assert.equal(heldHint(row(held())), 'Delta removed Beta');
+  assert.equal(heldHint(row(held(true, { by: 'Beta' }))), '');
+  const { name } = row();
+  assert.equal(keepBody(row({ ...held(), status: 'revoked' })), `This takes Beta out of the company and brings ${name} back. Press Keep only if ${name} is still yours.`, 'the one that goes first');
+  assert.equal(keepBody(row({ ...held(true, { by: 'Beta' }), status: 'revoked' })), `It comes back into the company and works like every other device of the company. Press Keep only if ${name} is still yours.`);
+  assert.equal(keepBody(row(held(true, { by: 'Beta' }))), `It is not removed and works like every other device of the company. Press Keep only if ${name} is still yours.`);
 });
 
 test('a phone is connected while it signs in or answers over its connection; one never in contact says so', () => {
