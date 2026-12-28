@@ -26,8 +26,9 @@ export interface PhoneFloor { side: 'app' | 'pc'; pc: string; app?: string }
 /**
  * `limit` (Konrad #1425): the meeting server's daily limit holds for this phone until then at the latest (ms; absent: none).
  * `removed` (2.1.199): the company let this phone go; the app keeps that until a PC serves the phone or it is added again.
+ * `termsAccepted`: the version of the terms accepted on this phone before it had a company (pwa/phone-terms.ts).
  */
-export interface PhoneStatus { pc?: string; connected: boolean; limit?: number; floor?: PhoneFloor; removed?: true }
+export interface PhoneStatus { pc?: string; connected: boolean; limit?: number; floor?: PhoneFloor; removed?: true; termsAccepted?: number }
 
 /** The companies this phone is paired with (empty outside the Android app). */
 export const phoneCompanies = signal<PhoneCompany[]>([]);
@@ -66,7 +67,8 @@ export function parseStatus(msg: Record<string, unknown>): PhoneStatus {
   const floorApp = text(msg.floorApp, 40);
   const side = msg.floor === 'app' ? 'app' : msg.floor === 'pc' ? 'pc' : undefined;
   const floor: PhoneFloor | undefined = side && floorPc ? { side, pc: floorPc, ...(floorApp && side === 'app' ? { app: floorApp } : {}) } : undefined;
-  return { connected: msg.connected === true, ...(pc ? { pc } : {}), ...(limit ? { limit } : {}), ...(floor ? { floor } : {}), ...(msg.removed === true ? { removed: true } : {}) };
+  const terms = typeof msg.termsAccepted === 'number' && Number.isSafeInteger(msg.termsAccepted) && msg.termsAccepted > 0 ? msg.termsAccepted : undefined;
+  return { connected: msg.connected === true, ...(pc ? { pc } : {}), ...(limit ? { limit } : {}), ...(floor ? { floor } : {}), ...(msg.removed === true ? { removed: true } : {}), ...(terms ? { termsAccepted: terms } : {}) };
 }
 
 /** The app's word on the link. Removed is what a browser hears as 4403: the page shows its screen for it (App.tsx) and drops its

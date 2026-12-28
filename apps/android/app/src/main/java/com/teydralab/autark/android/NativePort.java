@@ -229,9 +229,12 @@ final class NativePort {
     private final Runnable phonePc = this::sendPhonePc, agents = this::sendAgents;
 
     private final MyIdScreen myId;
+    /** The page of a phone without a company; null while it is switched off. */
+    private final HomePage home;
 
-    NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener, MyIdScreen myId) {
+    NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener, MyIdScreen myId, HomePage home) {
         this.myId = myId;
+        this.home = home;
         this.activity = activity;
         this.origin = origin;
         this.connection = connection;
@@ -264,6 +267,7 @@ final class NativePort {
             myId.open(loaded, text -> { if (port == mine) mine.postMessage(new WebMessage(text)); }, this::myIdStatus);
             capability();
         }
+        if (atHome()) { send(status); sendUsage(); return; } // no company: no calls, no link, no agents on it
         if (companies != null) send(companies);
         if (status != null) send(status);
         sendUsage();
@@ -524,9 +528,19 @@ final class NativePort {
             if (floor != null && floor.app != null) status.put("floorApp", floor.app);
             if (removed) status.put("removed", true);
             if (PhoneUseUpgrade.offered(activity)) status.put("fullVersion", true);
+            if (home != null && home.accepted() > 0) status.put("termsAccepted", home.accepted()); // before the first company: its PC need not ask again
         } catch (JSONException error) { return; }
         capability();
         send(status);
+    }
+
+    private boolean atHome() { return home != null && home.stands(origin.get()); }
+
+    /** The home opens: from here 'status' says so, and nothing of a company before it is told again. */
+    void home() {
+        companies = null;
+        try { status = home.status(); } catch (JSONException ignored) { return; /* only booleans */ }
+        capability();
     }
 
     private void myIdStatus() { if (capability()) send(status); }
@@ -653,11 +667,19 @@ final class NativePort {
         downloads.cancel();
     }
 
+    /** What a message calls itself, short enough and plain enough for a log. */
+    private static String kind(JSONObject in) {
+        String kind = in.optString("t").replaceAll("[^A-Za-z.\\-]", "");
+        return kind.length() > 24 ? kind.substring(0, 24) : kind;
+    }
+
     private void receive(String data) {
-        if (data != null && data.startsWith("{\"t\":\"link\"")) { linkFrame(data); return; } // P8: the page's frames, parsed once
+        if (!atHome() && data != null && data.startsWith("{\"t\":\"link\"")) { linkFrame(data); return; } // P8: the page's frames, parsed once
         JSONObject in;
         try { in = new JSONObject(data == null ? "" : data); } catch (JSONException error) { Log.w(TAG, "not JSON"); return; }
+        if (atHome() && !HomeRule.takes(in.optString("t"))) { Log.w(TAG, "home: not taken: " + kind(in)); return; }
         switch (in.optString("t")) {
+            case "home": if (atHome()) home.heard(in, origin.get(), this::send); else if (home != null) HomePage.refuse(in, this::send); break;
             case "myId": case "myId.pad": if (myId != null) myId.heard(in, data); break;
             case "link": linkFrame(data); break;
             case "sync.ready": syncReady(in.optInt("probe", 0)); break;

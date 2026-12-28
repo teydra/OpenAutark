@@ -54,14 +54,16 @@ export function views(dump) {
   return top.children;
 }
 
-/** The keys of My ID's number pad (MyIdPad): a line with what stands there, then four rows of three. Undefined while none is on the screen. */
+/** The keys of My ID's number pad (MyIdPad): a line with what stands there, then four rows of three. `action`: the key under them, where
+ *  the pad has one (Scan, or Connect once a number stands there). Undefined while no pad is on the screen. */
 export function padKeys(roots) {
   const isPad = ({ children: [line, ...rows] }) => line?.kind === 'TextView' && rows.length >= 4 && rows.slice(0, 4).every((row) => row.children.length === 3 && row.children.every((key) => key.kind === 'TextView'));
   const find = (view) => { if (!view.seen || !view.width || !view.height) return undefined; return isPad(view) ? view : view.children.map(find).find(Boolean); };
   const pad = roots.map(find).find(Boolean);
   if (!pad) return undefined;
-  const keys = pad.children.slice(1, 5).flatMap((row) => row.children);
-  return Object.fromEntries([...'123456789 0<'].map((name, no) => [name, { x: keys[no].x + keys[no].width / 2, y: keys[no].y + keys[no].height / 2 }]));
+  const keys = pad.children.slice(1, 5).flatMap((row) => row.children), middle = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
+  const under = pad.children[5], action = under?.children.at(-1) ?? under;
+  return { ...Object.fromEntries([...'123456789 0<'].map((name, no) => [name, middle(keys[no])])), ...(action?.seen && action.width ? { action: middle(action) } : {}) };
 }
 
 export class Glass {
@@ -122,4 +124,9 @@ export class Glass {
     }
   }
   async keys() { return padKeys(views(await shell(`dumpsys activity ${this.activity}`))); }
+  /** Whether a view of that class stands on the screen; undefined when Android told nothing of its views. */
+  async shows(kind) {
+    const roots = views(await shell(`dumpsys activity ${this.activity}`)), has = (view) => view.seen && (view.kind === kind || view.children.some(has));
+    return roots.length ? roots.some(has) : undefined;
+  }
 }

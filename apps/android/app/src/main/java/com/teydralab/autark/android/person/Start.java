@@ -40,6 +40,8 @@ public final class Start {
         Collection<String> held(Context app);
         /** A company another device gave, `seed` being this phone's key for it and `ref` its place there. Answers its id here, null: not stored. */
         void store(Context app, Object grant, String company, byte[] seed, String ref, Consumer<String> stored);
+        /** Who the person is, as another of their devices says; true: the picture of its digest is wanted (MyIdService.Host). */
+        default boolean person(Context app, Profile said, String picture) { return false; }
     }
 
     /** A page that comes back finds connections that may have slept. */
@@ -82,6 +84,7 @@ public final class Start {
             @Override public int companies() { return companies.count(app); }
             @Override public Collection<String> held() { return companies.held(app); }
             @Override public void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { companies.store(app, grant, company, seed, ref, stored); }
+            @Override public boolean person(Profile said, String picture) { return companies.person(app, said, picture); }
             @Override public void changed() { changed.run(); }
             @Override public void ring(String kind) { notice.accept(kind); }
         };

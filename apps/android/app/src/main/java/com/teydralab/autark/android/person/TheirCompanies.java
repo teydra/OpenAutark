@@ -4,6 +4,7 @@
 //   from here yet. A PC that said nothing after OLDER_MS has an Autark that does not know this.
 // - What a device says counts for itself alone: its rows, its pictures, what it gave away. The first nonce of a line holds for that line.
 // - Rows stay while their device is offline, and go with the device.
+// - Beside its companies a device says who the person is (Profile). Their picture is asked for like those of the companies, and first.
 // - The press comes from this phone's own screen. A tap that a killed app left goes on at the next start while its time runs.
 // Owns: those rows for the page, and the taps. Never: a line's rules (Line), whom to ask (LoadTap), the companies on this phone (Host).
 package com.teydralab.autark.android.person;
@@ -53,6 +54,8 @@ final class TheirCompanies {
         /** `stored` hears the company's id here, or null when the grant is not one for this key, or it could not be kept. */
         void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored);
         void changed();
+        /** Who the person is, as another device says. `picture`: the one of its digest, or null. True: that picture is wanted. */
+        default boolean person(Profile said, String picture) { return false; }
     }
 
     private static final class Talk {
@@ -62,6 +65,8 @@ final class TheirCompanies {
         /** The nonce it said, and the pictures it was asked for on this line. */
         String theirs, pictures;
         final Set<String> asked = new HashSet<>();
+        /** Whose picture is still wanted here. */
+        Profile person;
         Talk(Object line, long since) { this.line = line; this.since = since; }
     }
 
@@ -172,6 +177,7 @@ final class TheirCompanies {
         if (given.isEmpty()) book.given.remove(peer); else book.given.put(peer, given);
         book.write();
         talk.asked.clear();
+        talk.person = said.profile != null && here.person(said.profile, book.pictures.get(said.profile.digest)) ? said.profile : null;
         ask(peer, talk);
         for (LoadTap tap : new ArrayList<>(taps.values())) tap.step();
         here.changed();
@@ -181,6 +187,7 @@ final class TheirCompanies {
     private void ask(String peer, Talk talk) {
         if (talk.pictures != null) return;
         List<Object> digests = new ArrayList<>();
+        if (talk.person != null && talk.asked.add(talk.person.digest)) digests.add(talk.person.digest);
         for (LoadBook.Row row : book.rows.getOrDefault(peer, Collections.emptyList()))
             if (row.digest != null && digests.size() < MAX_PICTURES && !book.pictures.containsKey(row.digest) && talk.asked.add(row.digest)) digests.add(row.digest);
         if (digests.isEmpty()) return;
@@ -199,6 +206,8 @@ final class TheirCompanies {
             book.pictures.put((String) one.getKey(), (String) one.getValue());
             news = true;
         }
+        String face = talk.person == null ? null : book.pictures.get(talk.person.digest);
+        if (face != null) { here.person(talk.person, face); talk.person = null; }
         ask(peer, talk);
         if (news) here.changed();
     }

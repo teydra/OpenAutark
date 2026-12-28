@@ -17,7 +17,7 @@
 export const MY_ID_ON: boolean = true;
 
 /** The user comes before the company: a device asks first who is there, and a user without a company has a home (host/user-home.ts). */
-const HOME_ON: boolean = false;
+const HOME_ON: boolean = true;
 /** The one place that says whether HOME_ON counts: only together with MY_ID_ON. Tests name what they turn on. */
 export const homeOn = ({ home = HOME_ON, myId = MY_ID_ON }: { home?: boolean; myId?: boolean } = {}): boolean => home && myId;
 

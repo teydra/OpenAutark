@@ -18,7 +18,7 @@ function phone() {
   let open: () => void = () => {};
   let front: () => void = () => {};
   const rig = {
-    kept, reads: 0, said: [] as number[], pc: new Error('offline') as TermsState | Error, away: false,
+    kept, reads: 0, said: [] as number[], pc: new Error('offline') as TermsState | Error, away: false, here: 0,
     /** The page starts anew, as after closing the app or its update. */
     start() {
       page?.stop();
@@ -32,7 +32,7 @@ function phone() {
         },
         onOpen: (fn) => { open = fn; return () => { open = () => {}; }; },
         front: { on: (fn) => { front = fn; return () => { front = () => {}; }; } },
-        storage,
+        storage, here: () => rig.here,
       });
     },
     async connect() { open(); await settle(); },
@@ -143,4 +143,32 @@ test('a broken note is none; with blocked storage the phone still asks and accep
   page.accept();
   assert.equal(termsAsked.value, false);
   page.stop();
+});
+
+test('accepted on the phone before it had a company: its first company never asks and hears it once', async () => {
+  const one = phone();
+  one.here = TERMS_VERSION;
+  one.pc = { accepted: false, person: 'per_lena' };
+  one.start();
+  await one.connect();
+  assert.equal(termsAsked.value, false);
+  assert.deepEqual(one.said, [TERMS_VERSION]);
+  await one.connect();
+  one.start();
+  await one.connect();
+  assert.deepEqual(one.said, [TERMS_VERSION], 'not at every connection');
+});
+
+test('accepted there, and the PC goes before it heard so: the next connection tells it', async () => {
+  const one = phone();
+  one.here = TERMS_VERSION;
+  one.pc = { accepted: false, person: 'per_lena' };
+  one.away = true;
+  one.start();
+  await one.connect();
+  assert.equal(termsAsked.value, false);
+  assert.deepEqual(one.said, []);
+  one.away = false;
+  await one.connect();
+  assert.deepEqual(one.said, [TERMS_VERSION]);
 });

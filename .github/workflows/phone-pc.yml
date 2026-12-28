@@ -8,16 +8,16 @@
 # And what starts a call on the phone: the app's own ways, not an address (calls.mjs); and an agent's own code in the app, allowed by the
 # person and kept from the app's files and parts (code.mjs). A device that asks to join the person's company rings on their phone,
 # whichever of their PCs holds the request (asks.mjs), and a PC joins the person's own devices by the phone's number or its QR code, under
-# their finger alone (my-id.mjs). The plan bubble in the app's top row is drawn as the page means it, read from the
-# points of the WebView's own picture (bubble.mjs). And the voice with the office PC switched off: dictation, a call that is answered
-# aloud, and "Hey Autark" to the locked phone (voice.mjs), the call also over a ChatGPT login, whose sound goes by WebRTC
+# their finger alone (my-id.mjs). The plan bubble in the app's top row is drawn as the page means it, read from the points of the
+# WebView's own picture (bubble.mjs). And the voice with the office PC switched off: dictation, a call that is
+# answered aloud, and "Hey Autark" to the locked phone (voice.mjs), the call also over a ChatGPT login, whose sound goes by WebRTC
 # (voice.mjs --live). Beside it, on both processors a phone can have, the gate that keeps the app's files from that code is attacked
 # (native/code/test.sh).
 # The model and ChatGPT are stand-ins, so no key and no account takes part.
 # When: a pull request that touches the phone's own part, the plan bubble or a file that decides what is in the runtime's archive and
 # how it starts.
 # The rest of apps/desktop/src/runtime changes in most pull requests, and build.gradle in every release; for those, and for what Alpine
-# puts into its branch without any change here, the nightly run on main is the check – eighteen jobs a day instead of eighteen per change.
+# puts into its branch without any change here, the nightly run on main is the check – nineteen jobs a day instead of nineteen per change.
 # Never: uses a secret, signs with a release key, or publishes; the APK stays a short-lived run artifact.
 name: Phone as a PC
 
@@ -193,11 +193,11 @@ jobs:
   # turns: agents inside the app, without a company. join: "Run agents on this phone", from the first tap to Remove. switch: the one
   # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. screen: a second screen for that
   # company's agents (Android 14 and newer). calls: what starts a call. code: an agent's own code in the app (phone.script), with the
-  # person's yes. asks: a device asks to join, and the phone rings. my-id: a PC joins the person's own devices. bubble: the plan bubble,
-  # read from its picture. voice: a joined phone is spoken to and listened to with its PC off, once over a voice service with a key and
-  # once over the ChatGPT login (--live, WebRTC).
-  # These nine run on Android 16 alone: switch, own, screen, calls, asks, my-id, bubble and voice need the page, own and screen from the
-  # first questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
+  # person's yes. asks: a device asks to join, and the phone rings. my-id: a PC joins the person's own devices, the
+  # phone's camera reads a PC's code, and a company of another device comes onto the phone. bubble: the plan bubble, read from its picture.
+  # voice: a joined phone is spoken to and listened to with its PC off, once over a voice service with a key and once over the ChatGPT login
+  # (--live, WebRTC). These nine run on Android 16 alone: switch, own, screen, calls, asks, my-id, bubble and voice need the page, own and screen
+  # from the first questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
   emulator:
     needs: build
     runs-on: ubuntu-24.04
@@ -207,7 +207,7 @@ jobs:
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: my-id }, { api: 36, proof: bubble }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: my-id }, { api: 36, proof: first-start }, { api: 36, proof: bubble }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -227,7 +227,9 @@ jobs:
           echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
           printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\nhw.gps=yes\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini" # code.mjs gives it a position
           # not -gpu swiftshader: that OpenGL renderer ended the emulator itself (SIGSEGV) in 8 of 11 runs of Android 16, when the page drew a chat (22.12.2026)
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          # my-id: the picture its console hangs on this wall stands straight before the lens, half a metre wide
+          [ "${{ matrix.proof }}" != my-id ] || printf 'poster wall\nsize 0.5 0.5\nposition 0 0 -0.8\nrotation 0 0 0\ndefault poster.png\n' >"$ANDROID_HOME/emulator/resources/Toren1BD.posters"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle ${{ matrix.proof == 'my-id' && '-camera-back virtualscene' || '' }} >"$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
       - name: Agent turns inside the app
@@ -256,7 +258,7 @@ jobs:
         if: matrix.proof != 'turns'
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
-          [ "${{ matrix.proof }}" != my-id ] || npm ci --prefix apps/desktop --ignore-scripts --no-fund --no-audit # its PCs are the desktop's own code
+          [[ "${{ matrix.proof }}" != my-id && "${{ matrix.proof }}" != first-start ]] || npm ci --prefix apps/desktop --ignore-scripts --no-fund --no-audit # its PCs are the desktop's own code
           mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
           node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "${LIVE:-$RUNNER_TEMP/pc}/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "${LIVE:-$RUNNER_TEMP/phonepc}/phonepc.apk" ${{ matrix.more }}
       - name: What the emulator itself says

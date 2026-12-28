@@ -51,6 +51,8 @@ public final class MyIdService {
         default Collection<String> held() { return Collections.emptyList(); }
         /** Another device gave this company for the key of `seed` and the number `ref`: checks the grant and stores it beside the others. `stored` hears its id here, or null, once and on any thread. */
         default void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { stored.accept(null); }
+        /** Who the person is, as another of their devices says. `picture`: the one of its digest, or null while it is not here. True: it is wanted. */
+        default boolean person(Profile said, String picture) { return false; }
     }
 
     /** One notification for all requests. Its words must still fit if either device withdraws. */
@@ -506,6 +508,7 @@ public final class MyIdService {
         @Override public String name() { return host.card().name; }
         @Override public void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { host.store(grant, company, seed, ref, id -> timers.set(() -> stored.accept(id), 0)); }
         @Override public void changed() { host.changed(); }
+        @Override public boolean person(Profile said, String picture) { return host.person(said, picture); }
     }
 
     /** What is on this person's other devices: {rows, older, loads}. */

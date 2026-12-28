@@ -110,9 +110,9 @@ export function under(rootPid) {
 }
 
 /** The real headless runtime; `says` gets every JSON line it prints, anything else goes to its log. `ready` is its first one, or why there was none. */
-export function startRuntime({ appRoot, data, cwd, args = [], env = {}, stdin = 'ignore', says = () => {} }) {
-  const child = spawn(process.execPath, [path.join(appRoot, 'app', 'runtime-cli.mjs'), '--data', data, '--resources', path.join(appRoot, 'resources'), '--port', '0', ...args],
-    { cwd, stdio: [stdin, 'pipe', 'pipe'], env: { ...process.env, AUTARK_NO_COUNT: '1', ...env } });
+export function startRuntime({ appRoot, data, cwd, args = [], env = {}, stdin = 'ignore', says = () => {}, script = path.join(appRoot, 'app', 'runtime-cli.mjs'), channel = false }) {
+  const child = spawn(process.execPath, [script, '--data', data, '--resources', path.join(appRoot, 'resources'), '--port', '0', ...args],
+    { cwd, stdio: [stdin, 'pipe', 'pipe', ...(channel ? ['ipc'] : [])], env: { ...process.env, AUTARK_NO_COUNT: '1', ...env } });
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-60_000); });
   const ready = new Promise((resolve, reject) => {
@@ -142,6 +142,19 @@ export function rpcTo(port, token) {
     const res = await fetch(`http://127.0.0.1:${port}/rpc`, { method: 'POST', headers: { authorization: `Bearer ${token}`, connection: 'close' }, body: JSON.stringify({ id: ++id, method, params }) });
     const answer = await res.json();
     if (answer.error) throw new Error(`${method}: ${answer.error.code ?? ''} ${answer.error.message ?? JSON.stringify(answer.error)}`);
+    return answer.result;
+  };
+}
+
+/** The same methods over the channel to a runtime of company-of-many.mjs, which takes it for the PC's own window: what only its person may do there. */
+export function windowOf(child) {
+  const open = new Map();
+  let id = 0;
+  child.on('message', (answer) => { open.get(answer?.id)?.(answer); open.delete(answer?.id); });
+  child.once('exit', () => { for (const [, done] of open) done({ error: { message: 'the runtime ended' } }); open.clear(); });
+  return async (method, params = {}) => {
+    const answer = await new Promise((done) => { open.set(++id, done); child.send({ id, method, params }, (error) => { if (error) done({ error }); }); });
+    if (answer.error) throw new Error(`${method}: ${answer.error.code ?? ''} ${answer.error.message ?? ''}`);
     return answer.result;
   };
 }

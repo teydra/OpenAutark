@@ -60,19 +60,21 @@ final class LoadBook {
         Tap(String company, String name) { this.company = company; this.name = name; }
     }
 
-    /** What another device said it has: its nonce for this line, its companies, and what it gave. Null: not in form, and all of it falls. */
+    /** What another device said it has: its nonce for this line, its companies, what it gave, and the person (or null). Null: not in form, and all
+     *  of it falls. */
     static final class Said {
         final String n;
         final List<Row> rows;
         final Object loads;
-        private Said(String n, List<Row> rows, Object loads) { this.n = n; this.rows = rows; this.loads = loads; }
+        final Profile profile;
+        private Said(String n, List<Row> rows, Object loads, Profile profile) { this.n = n; this.rows = rows; this.loads = loads; this.profile = profile; }
 
         static Said of(Object value) {
             if (!(value instanceof Map)) return null;
             Map<?, ?> said = (Map<?, ?>) value;
             if (!is(said.get("n"), SHORT) || Json.write(value).getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) return null;
             List<Row> rows = rowsOf(said.get("rows"));
-            return rows == null ? null : new Said((String) said.get("n"), rows, said.get("loads"));
+            return rows == null ? null : new Said((String) said.get("n"), rows, said.get("loads"), Profile.of(said.get("profile")));
         }
     }
 

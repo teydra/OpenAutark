@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,6 +45,10 @@ public final class PersonPage {
         String picture(String text);
         /** Whether two digits stand on the page, for somebody who types them elsewhere. */
         void digits(boolean shown);
+        /** The page of a phone without a company: {name?} of the person who uses it. Null: the page is a company's. */
+        Map<String, Object> home();
+        /** Sets up the person who uses this phone, on such a page alone. Null: done. Otherwise why not. */
+        String newUser(String name, String picture);
     }
 
     /** The page waits 30 seconds, and ten minutes for the camera (door.ts). */
@@ -59,6 +64,8 @@ public final class PersonPage {
     static final String CAMERA_OPEN = "The camera is open already.";
     static final String COMPANY_CODE = "This code belongs to a company. Open My ID on your other device and scan the code there.";
     static final String OTHER_CODE = "This is not the QR code of a My ID.";
+    /** A company's page asked for what only the page without a company may. */
+    static final String NOT_HERE = "not here";
 
     private static final Map<String, List<String>> TAKES = new HashMap<>();
     static {
@@ -74,12 +81,13 @@ public final class PersonPage {
         TAKES.put("enter", Arrays.asList("digits", "group"));
         TAKES.put("decline", Collections.emptyList());
         TAKES.put("scan", Collections.singletonList("instead"));
+        TAKES.put("newUser", Arrays.asList("name", "picture"));
         TAKES.put("companies", Collections.emptyList());
         TAKES.put("load", Collections.singletonList("key"));
         TAKES.put("loading", Collections.singletonList("key"));
     }
-    private static final Set<String> MAY_MISS = new HashSet<>(Arrays.asList("instead", "waiting"));
-    private static final Set<String> PRESSED = new HashSet<>(Arrays.asList("first", "connect", "again", "remove", "enter", "decline", "scan", "load"));
+    private static final Set<String> MAY_MISS = new HashSet<>(Arrays.asList("instead", "waiting", "picture"));
+    private static final Set<String> PRESSED = new HashSet<>(Arrays.asList("first", "connect", "again", "remove", "enter", "decline", "scan", "newUser", "load"));
 
     /** The person's presses; whoever sees the touches tells it. */
     public final OwnPress press = new OwnPress();
@@ -99,6 +107,8 @@ public final class PersonPage {
         final Map<String, Call> calls = new HashMap<>();
         /** The page shows the QR code. */
         boolean code;
+        /** This page's own My ID was begun, or is about to be: once for each page, whatever came of it. */
+        volatile boolean begun;
         Open(Consumer<String> send) { this.send = send; }
         void send(Map<String, Object> message) { send.accept(Json.write(message)); }
     }
@@ -185,6 +195,8 @@ public final class PersonPage {
             case "digits": return text(value, 10);
             case "group": case "waiting": return text(value, 64);
             case "key": return text(value, 100);
+            case "name": return text(value, 80);
+            case "picture": return value instanceof String && FirstUser.isPicture((String) value);
             default:
                 if (!(value instanceof List) || ((List<?>) value).size() > 512) return false;
                 for (Object key : (List<?>) value) if (!text(key, 100)) return false;
@@ -196,6 +208,7 @@ public final class PersonPage {
 
     /** Why this may not be done now; null: it may. "Cancel" the page also says by itself, so it needs no press; it lets nobody in. */
     private String refusal(String call, Map<String, Object> params) {
+        if ("newUser".equals(call) && here.home() == null) return NOT_HERE;
         long now = here.now(), acted = here.acted();
         if ("cancel".equals(call)) return OwnPress.agent(now, acted, here.aside()) ? AGENT : null;
         if (!PRESSED.contains(call)) return null;
@@ -209,7 +222,12 @@ public final class PersonPage {
         boolean digits = !here.aside(), instead = Boolean.TRUE.equals(params.get("instead"));
         String key = Json.str(params, "key");
         switch (name) {
-            case "get": ask(call, my -> my.get(digits, call)); break;
+            case "get": look(digits, call); break;
+            case "newUser": {
+                String no = runs() ? here.newUser(Json.str(params, "name"), Json.str(params, "picture")) : OFF;
+                if (no == null) look(digits, call); else call.end("error", no);
+                break;
+            }
             case "first": ask(call, my -> my.first(instead, call)); break;
             case "connect": ask(call, my -> my.join(Json.str(params, "number"), null, instead, then(my, digits, call))); break;
             case "again": ask(call, my -> my.joinAgain(then(my, digits, call))); break;
@@ -240,6 +258,35 @@ public final class PersonPage {
                 scan = null;
                 call.end("error", no);
         }
+    }
+
+    /** What stands. A person who uses this phone without a company gets a My ID of their own with it, so that another device can ask to join. */
+    private void look(boolean digits, Call call) {
+        Open page = open;
+        Map<String, Object> home = here.home();
+        boolean named = home != null && home.containsKey("name");
+        ask(call, my -> my.get(digits, !named || page.begun ? call : new MyIdService.Answer() {
+            @Override public void is(Map<String, Object> view) {
+                if (page.begun || !"ask".equals(view.get("is")) || view.get("joining") != null) { call.is(view); return; }
+                page.begun = true;
+                my.first(false, new MyIdService.Answer() {
+                    @Override public void is(Map<String, Object> done) { my.get(digits, call); }
+                    @Override public void no(PersonError why) { my.get(digits, call); } // the person stays; the page's My ID says what is missing
+                });
+            }
+            @Override public void no(PersonError why) { call.no(why); }
+        }));
+    }
+
+    /** What stands, with who uses this phone where no company does. */
+    private Object withHome(Object answer) {
+        if (!(answer instanceof Map) || !((Map<?, ?>) answer).containsKey("is")) return answer;
+        Map<String, Object> home = here.home();
+        if (home == null) return answer;
+        Map<String, Object> all = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> one : ((Map<?, ?>) answer).entrySet()) all.put((String) one.getKey(), one.getValue());
+        all.put("home", home);
+        return all;
     }
 
     private Map<String, Object> code(MyIdService my) {
@@ -305,7 +352,7 @@ public final class PersonPage {
             timers.clear(timer);
             page.calls.remove(id);
             if (what == null) return;
-            page.send(Json.map("t", "myId", "id", id, what, answer));
+            page.send(Json.map("t", "myId", "id", id, what, withHome(answer)));
             if (answer instanceof Map && ((Map<?, ?>) answer).containsKey("is")) {
                 Object joining = ((Map<?, ?>) answer).get("joining");
                 here.digits(joining instanceof Map && ((Map<?, ?>) joining).get("digits") != null);

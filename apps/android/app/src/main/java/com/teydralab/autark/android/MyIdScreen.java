@@ -31,6 +31,8 @@ import org.json.JSONObject;
 
 final class MyIdScreen implements PersonPage.Here, Timers {
     private final MainActivity activity;
+    /** The page of a phone without a company; null while it is switched off. */
+    private final HomePage home;
     private final Handler main = new Handler(Looper.getMainLooper());
     final PersonPage page = new PersonPage(this, Start::with, main::post, this);
     private final OwnInput input = new OwnInput();
@@ -40,7 +42,10 @@ final class MyIdScreen implements PersonPage.Here, Timers {
     private Runnable status, returned;
     private final Runnable change = page::updated;
 
-    MyIdScreen(MainActivity activity) { this.activity = activity; }
+    MyIdScreen(MainActivity activity, HomePage home) { this.activity = activity; this.home = home; }
+
+    @Override public Map<String, Object> home() { return home == null ? null : home.person(); }
+    @Override public String newUser(String name, String picture) { return home.newUser(name, picture); }
 
     void open(WebView view, Consumer<String> send, Runnable status) {
         web = view;

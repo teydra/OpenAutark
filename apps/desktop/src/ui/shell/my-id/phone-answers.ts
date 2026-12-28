@@ -4,7 +4,7 @@
 // Owns: reading one answer. Never: a guess – what has not its shape is no answer.
 
 import type { Methods } from '../../../shared/api/methods.ts';
-import type { JoinStop, MyCompany, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, MyIdFalls, MyIdIs, MyIdJoining, MyIdNews, MyIdQr, MyLoad, MyLoadNo } from '../../../shared/model/my-id.ts';
+import type { JoinStop, MyCompany, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, MyIdFalls, MyIdHome, MyIdIs, MyIdJoining, MyIdNews, MyIdQr, MyLoad, MyLoadNo } from '../../../shared/model/my-id.ts';
 import { picture } from '../../pwa/phone-companies.ts';
 import type { MyIdMethod } from './door.ts';
 
@@ -67,6 +67,9 @@ const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoini
   stop: STOPS.find((stop) => stop === row.stop), soon: row.soon === true || undefined, again: count(row.again),
 });
 
+/** A phone without a company: its user, once there is one. */
+const home = (row?: Fields): MyIdHome | undefined => row && kept<MyIdHome>({ begin: undefined, name: text(row.name) });
+
 export function readMyId(value: unknown): MyId | undefined {
   const row = fields(value);
   const is = IS.find((known) => known === row?.is);
@@ -75,7 +78,7 @@ export function readMyId(value: unknown): MyId | undefined {
   return kept<MyId>({
     is, number: nine(row.number), waits: row.waits === 'offline' || row.waits === 'soon' ? row.waits : undefined,
     devices: each(row.devices, device), companies: count(row.companies) ?? 0, outBy: text(row.outBy), asking: asking(fields(row.asking)),
-    quiet: row.quiet === true || undefined, joining: joining(fields(row.joining)), news: each(row.news, news),
+    quiet: row.quiet === true || undefined, joining: joining(fields(row.joining)), home: home(fields(row.home)), news: each(row.news, news),
     elsewhere: undefined, // a phone has one place that speaks for its key
   });
 }

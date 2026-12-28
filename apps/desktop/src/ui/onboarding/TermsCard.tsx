@@ -4,6 +4,7 @@
 // Owns: the card, and reading the state in a computer's window. Never: the words (shared/model/terms.ts), when a window
 // reads again (terms-asked.ts), when a phone asks (pwa/phone-terms.ts) or the stored answer (runtime/people/terms.ts).
 
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { userHomes } from '../../shared/model/my-id.ts';
 import { TERMS, TERMS_PRIVACY_URL, TERMS_URL, TERMS_VERSION } from '../../shared/model/terms.ts';
@@ -36,6 +37,22 @@ function Page(props: { url: string; children: string }) {
   return <a href={props.url} onClick={(event) => { event.preventDefault(); openExternal(props.url); }}>{props.children}</a>;
 }
 
+/** The words and the button, the same wherever they are asked. `children`: what else stands above the button. */
+export function TermsWords(props: { accept: () => void; busy: boolean; children?: ComponentChildren }) {
+  return (
+    <Card id="terms" title="Before you use Autark" busy={props.busy} actions={<Button variant="primary" busy={props.busy} onClick={props.accept}>Accept and continue</Button>}>
+      {TERMS.map((part) => (
+        <div key={part.title}>
+          <h3 class="terms-part">{part.title}</h3>
+          <p class="first-run-lead">{part.text}</p>
+        </div>
+      ))}
+      <p class="first-run-note">In full: <Page url={TERMS_URL}>Terms</Page> and <Page url={TERMS_PRIVACY_URL}>Privacy</Page></p>
+      {props.children}
+    </Card>
+  );
+}
+
 export function TermsCard() {
   const [busy, setBusy] = useState(false);
   if (termsReading.value) return inHome() ? <HoldCard failed={false} again={readTerms} /> : <div class="first-run-view" />;
@@ -51,15 +68,7 @@ export function TermsCard() {
       {(platform === 'desktop' || !isMobile.value) && <Header zone="main" class="first-run-header" title="Terms of use" />}
       <div class="first-run-scroll">
         <div class="first-run-column">
-          <Card id="terms" title="Before you use Autark" busy={busy} actions={<Button variant="primary" busy={busy} onClick={accept}>Accept and continue</Button>}>
-            {TERMS.map((part) => (
-              <div key={part.title}>
-                <h3 class="terms-part">{part.title}</h3>
-                <p class="first-run-lead">{part.text}</p>
-              </div>
-            ))}
-            <p class="first-run-note">In full: <Page url={TERMS_URL}>Terms</Page> and <Page url={TERMS_PRIVACY_URL}>Privacy</Page></p>
-          </Card>
+          <TermsWords accept={accept} busy={busy} />
         </div>
       </div>
     </div>

@@ -44,6 +44,7 @@ public final class PersonLoadTest {
         aTapFromAnOlderVersion();
         theFirstWordOfALineHolds();
         whoIsThere();
+        whoThePersonIs();
         System.out.println("person load: " + People.assertions + " checks");
     }
 
@@ -62,6 +63,12 @@ public final class PersonLoadTest {
             for (Map<?, ?> one : heard) if (kind.equals(one.get("t"))) found.add((Map<?, ?>) one.get("b"));
             return found;
         }
+        /** Its questions for pictures, whole. */
+        List<Map<?, ?>> asked() {
+            List<Map<?, ?>> found = new ArrayList<>();
+            for (Map<?, ?> one : heard) if ("pictures".equals(one.get("t"))) found.add(one);
+            return found;
+        }
         Map<?, ?> ask() { List<Map<?, ?>> asks = heard("load"); return asks.get(asks.size() - 1); }
     }
 
@@ -72,6 +79,8 @@ public final class PersonLoadTest {
         /** The companies on this phone, with the key each was added with. */
         final Map<String, String> held = new HashMap<>();
         boolean noRoom;
+        /** Who the person is, as the others said it, each with the picture that came along. */
+        final List<String> person = new ArrayList<>();
         TheirCompanies companies;
 
         Play(Other... others) { this(new Time(1_800_000_000_000L), new Phone(), others); }
@@ -107,6 +116,10 @@ public final class PersonLoadTest {
             });
         }
         @Override public void changed() {}
+        @Override public boolean person(Profile said, String picture) {
+            person.add(said.name + " " + said.at + " " + (picture == null ? "-" : picture));
+            return said.digest != null && picture == null;
+        }
 
         // what happens
         void later(long ms) { time.until(time.at + ms); }
@@ -556,6 +569,32 @@ public final class PersonLoadTest {
         equal(1, office.heard("load").size(), "one ask");
         play.gives(office);
         equal(ok(), said.got, "and the grant is taken");
+    }
+
+    private static void whoThePersonIs() {
+        String face = "data:image/jpeg;base64,RkFDRQ==", digest = Crypto.hex(Crypto.sha256(Crypto.utf8(face)));
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office, STAR);
+        equal(Collections.emptyList(), play.person, "an older Autark says nothing of the person");
+        String n = Crypto.b64url(Crypto.random(16));
+        office.line = new Object();
+        play.companies.look();
+        play.says(office, "companies", Json.map("n", n, "rows", new ArrayList<>(), "loads", new ArrayList<>(), "profile", Json.map("name", " Mia", "at", 5)));
+        equal(Collections.emptyList(), play.person, "not in form");
+        equal(0, play.rows().size(), "and the companies count all the same");
+        play.says(office, "companies", Json.map("n", n, "rows", new ArrayList<>(), "loads", new ArrayList<>(), "profile", Json.map("name", "Mia", "at", 5, "digest", digest)));
+        equal(Collections.singletonList("Mia 5 -"), play.person, "the name at once");
+        equal(1, office.asked().size(), "one question");
+        equal(Json.map("digests", Collections.singletonList(digest)), office.asked().get(0).get("b"), "for the person's picture");
+        play.companies.hears(office.key, office.line, Json.map("t", "answer", "v", 1, "id", office.asked().get(0).get("id"), "b", Json.map(digest, face + "x")));
+        equal(1, play.person.size(), "another picture than the one named is none");
+        play.says(office, "companies", Json.map("n", n, "rows", new ArrayList<>(), "loads", new ArrayList<>(), "profile", Json.map("name", "Mia", "at", 5, "digest", digest)));
+        play.companies.hears(office.key, office.line, Json.map("t", "answer", "v", 1, "id", office.asked().get(1).get("id"), "b", Json.map(digest, face)));
+        equal("Mia 5 " + face, play.person.get(play.person.size() - 1), "and then the picture");
+        play.says(office, "companies", Json.map("n", n, "rows", new ArrayList<>(), "loads", new ArrayList<>(), "profile", Json.map("name", "Mia B", "at", 6, "digest", digest)));
+        equal("Mia B 6 " + face, play.person.get(play.person.size() - 1), "one that is here comes along");
+        equal(2, office.asked().size(), "and is not asked for again");
     }
 
     private static void whoIsThere() {

@@ -90,8 +90,8 @@ public final class UpdateIdleTest {
                 && start.indexOf("leaveUnseen(getApplicationContext()") > 0 && start.indexOf("leaveUnseen(getApplicationContext()") < proceed
                 && display > proceed && route > display && route < start.indexOf("open(paired)"), "after any removals and storage wipes, restore against the display and company about to open");
         String saved = between(main, "protected void onSaveInstanceState(Bundle out) {", "\n    }\n");
-        check(saved.contains("boolean away = !started || companies.screen() != null;") && saved.contains("String place = away ? ownPlace : web == null || setup ? null : placeNow();")
-                && saved.contains("out.putString(\"company\", away ? ownCompany : companies.currentId());"), "even another recreation keeps the person's place and company together");
+        check(saved.contains("boolean away = !started || companies.screen() != null;") && saved.contains("String place = away ? ownPlace : web == null || setup || atHome() ? null : placeNow();")
+                && saved.contains("out.putString(\"company\", away ? ownCompany : companies.currentId());"), "even another recreation keeps the person's place and company together; the page of a phone without a company is no such place");
     }
 
     private static String read(String path) {

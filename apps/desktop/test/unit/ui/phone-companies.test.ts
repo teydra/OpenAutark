@@ -61,6 +61,8 @@ test('a card whose pictures did not load carries the ones the app holds: a lost 
 test('the status of the link', () => {
   assert.deepEqual(parseStatus({ t: 'status', connected: true, pc: ' Office PC ' }), { connected: true, pc: 'Office PC' });
   assert.deepEqual(parseStatus({ t: 'status', connected: 'true' }), { connected: false });
+  assert.deepEqual(parseStatus({ t: 'status', connected: true, termsAccepted: 2 }), { connected: true, termsAccepted: 2 }, 'the terms accepted before the first company');
+  for (const none of [0, -1, 1.5, '2', true, null]) assert.deepEqual(parseStatus({ t: 'status', connected: true, termsAccepted: none }), { connected: true }, String(none));
 });
 
 test('2.1.199: the app says the company let this phone go: the page takes it for removed (4403), and only then', (t) => {

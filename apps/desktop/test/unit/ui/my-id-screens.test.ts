@@ -167,6 +167,9 @@ test('the phone app’s answers: only the known fields, and nothing a request ca
   const whole = { is: 'in', number: '482913076', companies: 1, devices: [], news: [] };
   assert.equal(readMyId(whole)?.number, '482913076');
   assert.equal(readMyId({ ...whole, number: null })?.is, 'in', 'no number yet');
+  assert.equal(readMyId(whole)?.home, undefined);
+  assert.deepEqual(readMyId({ ...whole, home: { name: 'Alex', begin: 'connect', secret: 'x' } })?.home, { name: 'Alex' }, 'a phone without a company: its user, and which card stands is the page\'s own');
+  assert.deepEqual(readMyId({ ...whole, home: { name: 7 } })?.home, {}, 'nobody yet');
   for (const half of [{ number: '12345678' }, { number: 482913076 }, { devices: 'none' }, { news: undefined }]) assert.equal(readMyId({ ...whole, ...half }), undefined, 'half an answer is none: what stood there stays');
 });
 

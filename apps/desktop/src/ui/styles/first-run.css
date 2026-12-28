@@ -95,6 +95,8 @@
 .home-stop { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; color: var(--text); }
 .home-stop .button { flex: none; }
 .home-connect { max-width: 360px; width: 100%; margin: 0 auto; }
+.home-settings { display: flex; flex-direction: column; gap: 12px; padding: 8px 12px 12px; }
+.home-settings > .menu-item { margin: 0 -4px; }
 
 @media (max-width: 640px) {
   .first-run-card { padding: 16px; }

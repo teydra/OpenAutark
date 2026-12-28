@@ -3,75 +3,64 @@
 // 1 the profile menu shows the phone's number and its QR code; 2 a PC asks with the typed number: Android says so behind the home screen,
 // the page says so in front, and only the right two digits under the person's own finger let it in; 3 the same by the code on the phone's
 // screen; 4 the person removes the first PC, and it is out on both sides; 5 a PC gets in by the scanned code over the phone's own
-// network while neither of them has a meeting server (a typed number needs one). While the source has the QR code off (MY_ID_QR_ON), 1
-// wants none on the screen, the second PC types the number too, and 5 is left out: only the code names the phone's places.
+// network while neither of them has a meeting server (a typed number needs one); 6 the phone's own camera reads the code of another PC,
+// and the phone goes over into the My ID of that PC with its company; 7 another company of the phone's PC comes onto the phone with one
+// tap, opens with its chat and is deleted from the phone again, while the PC keeps it; 8 the same with a company of a PC that knows the
+// phone by My ID only. While the source has the QR code off (MY_ID_QR_ON), 1 wants none on the screen, the second PC types the number
+// too, and 5 and 6 are left out: only the code names the phone's places.
 // Every step only the person may do is a finger on the glass (emulator-glass.mjs). The app has to be built with My ID on and with a
-// meeting server on this machine as its own; an app that knows another one is not installed.
+// meeting server on this machine as its own; an app that knows another one is not installed. 6 needs an emulator started with
+// `-camera-back virtualscene` and its picture on the wall straight before the lens (docs/PHONE_RUNTIME.md).
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, phone or meeting server; prints a number,
 // a digit or a code, or keeps a picture while a request is open.
 // Run: node my-id.mjs --runtime <folder with app/> --out <empty folder> --apk <apk>   (after npm ci in apps/desktop)
 
-import { spawn } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { arg, Pc, proof, until, withoutCodes } from './company.mjs';
+import { arg, Pc, proof, until } from './company.mjs';
 import { Glass } from './emulator-glass.mjs';
 import { APP, look, run as adbRun, shell } from './emulator-page.mjs';
 import { EmulatorPhone, FRONT } from './emulator-phone.mjs';
+import { desktop, furnished, hush, LOCAL, ownServer, personOn, PORT, yes } from './my-id-rig.mjs';
 import { sleep } from './stand-in.mjs';
 
 const [appRoot, out, apk] = ['runtime', 'out', 'apk'].map((name) => arg(name) && path.resolve(arg(name)));
 if (!appRoot || !out || !apk) { console.error('usage: node my-id.mjs --runtime <folder> --out <folder> --apk <apk>'); process.exit(2); }
 const { log, fact, step, cleanup, run } = proof(out);
 
-const desktop = (file) => import(new URL(`../../../desktop/${file}`, import.meta.url).href);
 const { press } = await desktop('test/unit/person/homes.ts');
-const { joiningOf, LIMITS, newcomer } = await desktop('test/unit/person/joining-homes.ts');
+const { firstHome, joiningOf, LIMITS, newcomer, numberOf } = await desktop('test/unit/person/joining-homes.ts');
 const { others } = await desktop('test/unit/person/join-rig.ts');
 const { nearFor } = await desktop('src/runtime/person/join/near-ask.ts');
 const { NEAR_PORT } = await desktop('src/runtime/person/near.ts');
 const { meetingServer } = await desktop('test/unit/person/meeting-server.ts');
-const { readScan } = await desktop('src/shared/person/index.ts');
+const { readScan, scanText } = await desktop('src/shared/person/index.ts');
 const { MY_ID_QR_ON: CODE } = await desktop('src/shared/model/my-id.ts');
-const jsQR = createRequire(new URL('../../../desktop/package.json', import.meta.url))('jsqr');
+const library = createRequire(new URL('../../../desktop/package.json', import.meta.url)), jsQR = library('jsqr'), QR = library('qrcode');
 
-/** The meeting server of this build, by the port the app was built with; low enough that nothing else gets it by chance. */
-const PORT = 23417, LOCAL = `ws://127.0.0.1:${PORT}`, LIVE = 'telecoding-relay';
 /** The port of this machine that leads to the phone's port for questions; the company's PC here may have that one itself. */
 const QUESTIONS = 23418, HEARD = '/data/local/tmp/near.txt';
 const ASKS = 60_000; // from the PC's request to the phone, and from the phone's answer to the PC
-const [ONE, TWO, THREE] = ['Desk PC', 'Studio PC', 'Hall PC'];
-/** Waits for a yes; what a failure prints is "false", never what was read. */
-const yes = (read, what, ms) => until(async () => Boolean(await read()), (is) => is === true, what, ms);
-
-/** Whether the app was built for this machine's meeting server and its code knows no other; the page beside it asks none itself. */
-async function ownServer() {
-  const found = { [LIVE]: false, [LOCAL]: false };
-  await new Promise((resolve, reject) => {
-    const child = spawn('unzip', ['-p', apk, 'classes*.dex'], { stdio: ['ignore', 'pipe', 'inherit'] });
-    let rest = '';
-    child.on('error', reject);
-    child.on('close', (code) => (code ? reject(new Error(`unzip ended with ${code}`)) : resolve()));
-    child.stdout.on('data', (chunk) => { const text = rest + chunk.toString('latin1'); for (const word of Object.keys(found)) found[word] ||= text.includes(word); rest = text.slice(-64); });
-  });
-  if (found[LIVE] || !found[LOCAL]) throw new Error('this app was not built for the meeting server of this machine, so it is not started');
-}
-
-/** What the run keeps names no number: every file of it once more, when all have ended. */
-function hush(numbers) {
-  for (const name of readdirSync(out).filter((one) => /\.(log|txt)$/.test(one))) {
-    let text = withoutCodes(readFileSync(path.join(out, name), 'utf8')).replace(/(?<!\d)\d{3}[\s\u00a0\u202f]\d{3}[\s\u00a0\u202f]\d{3}(?!\d)/g, '··· ··· ···');
-    for (const number of numbers) text = text.replaceAll(number, '·········');
-    writeFileSync(path.join(out, name), text);
-  }
-}
-
+const [ONE, TWO, THREE, FOUR] = ['Desk PC', 'Studio PC', 'Hall PC', 'Kitchen PC'];
+/** What the scanner says when it opens, and to a code that is no My ID (pair/MyIdCamera.java, person/PersonPage.java). */
+const SCANNER = 'Scan the QR code of My ID on your other device.', OTHER_CODE = 'This is not the QR code of a My ID.';
 /** The emulator's console hands a port of this machine on to the phone. It says "KO" without a failing exit. */
 async function handOn(kind, from, to) {
   const said = String(await adbRun(['emu', 'redir', 'add', `${kind}:${from}:${to}`])).trim();
   if (!/^OK/m.test(said)) throw new Error(`the emulator hands no ${kind} port on: ${said.slice(0, 200)}`);
   cleanup.push(() => adbRun(['emu', 'redir', 'del', `${kind}:${from}`]).catch(() => undefined));
+}
+
+/** Hangs that text as a QR code before the camera of the emulator, drawn as a PC draws its own (runtime/pwa/qr.ts). Each time a new
+ *  file, outside what the run keeps. */
+async function beforeTheLens(words) {
+  const folder = mkdtempSync(path.join(tmpdir(), 'lens-')), file = path.join(folder, 'code.png');
+  cleanup.push(() => rmSync(folder, { recursive: true, force: true }));
+  await QR.toFile(file, words, { width: 1024, margin: 2, errorCorrectionLevel: 'L' });
+  const said = String(await adbRun(['emu', 'virtualscene-image', 'wall', file])).trim();
+  if (!/^OK/m.test(said)) throw new Error(`the emulator hangs no picture before its camera: ${said.replaceAll(file, '…').slice(0, 200)}`);
 }
 
 /** What went over the phone's port for questions since the run began, counted: no address but the kind of it. */
@@ -83,12 +72,12 @@ async function traffic() {
 }
 
 async function main() {
-  await ownServer();
+  await ownServer(apk);
   // What the desktop's test helpers want to end, in the order they said it: a service before its folder.
   const ends = [], t = { after: (end) => ends.push(end) };
   cleanup.push(async () => { for (const end of ends) await Promise.resolve().then(end).catch(() => undefined); });
   const server = await meetingServer(t, { port: PORT, limits: LIMITS });
-  cleanup.push(() => hush([...server.records.keys()]));
+  cleanup.push(() => hush(out, [...server.records.keys()]));
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: PORT });
   cleanup.push(() => phone.close());
   const company = new Pc({ relayUrl: LOCAL, appRoot, out });
@@ -291,14 +280,17 @@ async function main() {
     const { [ONE]: _, ...stay } = inside;
     inside = stay;
     await bothShow(inside, 'after-the-removal');
+    await sleep(2500);
+    await phone.picture('after-the-removal-a-moment-later'); // the icons are files of their own and may come after the words
     fact(`4: ${ONE} is gone from the phone's list and knows it is out ("${(await first.get()).is}"); the others stay`);
   });
 
-  if (!CODE) { fact('5: not tried: the QR code is off, and only the code names the phone’s places in its own network'); return; }
+  if (!CODE) fact('5 and 6: not tried: the QR code is off, and only the code names the phone’s places in its own network');
+  const byCode = CODE ? step : async () => undefined;
   // The emulator's network lets nobody in by itself: its console hands two ports of this machine on to the phone, the one for questions
   // and the one the phone's code names. So the PC dials the port of that place on this machine. That a question to all goes through a
   // real Wi-Fi, and that a PC reaches the address in the code, is what no emulator shows.
-  await step('5: without the meeting server a PC gets in by the scanned code, over the phone’s own network', async () => {
+  await byCode('5: without the meeting server a PC gets in by the scanned code, over the phone’s own network', async () => {
     if (!inside[TWO]) throw new Error('not tried: no PC was let in by its code');
     phone.cable.cut(true);
     try {
@@ -339,5 +331,168 @@ async function main() {
     await bothShow(inside, 'by-the-own-network', 180_000);
     fact('5: the others hear of the third PC once the meeting server is back');
   });
+
+  await byCode('6: the phone’s camera reads the code a PC shows, and the phone is in the My ID of that PC', async () => {
+    const kitchen = await firstHome(t, FOUR, server, { card: () => ({ name: FOUR, kind: 'pc' }), timers });
+    await numberOf(kitchen);
+    await beforeTheLens('https://example.com/not-a-my-id'); // the camera has something to read from its first picture on
+    await devices();
+    await glass.tap('button.menu-item', 'Use another My ID');
+    await yes(() => has('.my-id-choices'), 'the question whether to leave this My ID', 15_000);
+    await sleep(1500);
+    await phone.picture('use-another-my-id');
+    await glass.tap('.my-id-choices button', 'No, connect it to my other device');
+    const pad = await until(() => glass.keys(), (keys) => Boolean(keys?.action), 'the phone’s own pad with its key "Scan"', 20_000);
+    await sleep(1000);
+    await phone.picture('type-or-scan');
+    await glass.touch(pad.action);
+
+    await yes(async () => /permissioncontroller/.test(await phone.onScreen()), 'Android to ask whether Autark may use the camera', 20_000);
+    await phone.picture('may-it-use-the-camera');
+    await phone.pressText('While using the app');
+    const says = (line, ms) => yes(async () => (await phone.onScreen()).includes(line), `the scanner to say "${line}"`, ms);
+    try { await says(OTHER_CODE, 60_000); } catch (error) {
+      await phone.picture('the-scanner-reads-nothing');
+      throw new Error(`${error.message}; it ${(await phone.onScreen()).includes(SCANNER) ? 'is open and reads nothing' : 'is not open'}`);
+    }
+    await phone.picture('a-code-that-is-no-my-id');
+    if (await has('.my-id-wait')) throw new Error('a code that is no My ID was taken for one');
+    fact(`6: Android asks for the camera once, the scanner opens, and to a code that is no My ID it says "${OTHER_CODE}" and stays open`);
+
+    try {
+      await beforeTheLens(scanText(kitchen.service.openCode()));
+      await yes(async () => glass.shows('MyIdCamera').then((is) => is === false), 'the scanner to take the code of the PC and close', 60_000);
+    } finally { await beforeTheLens('https://example.com/not-a-my-id'); } // no picture of the run holds a code that lets in
+    const shown = () => page('[...document.querySelectorAll(".my-id-digits .my-id-digit")].map((el) => el.textContent.trim()).join("")');
+    let digits;
+    try { await yes(async () => /^\d\d$/.test(digits = await shown()), 'the phone to show its two numbers', ASKS); } catch (error) {
+      await phone.picture('no-two-numbers');
+      throw new Error(`${error.message}; it says "${(await text('.profile-menu')).replace(/\d/g, '·').replace(/\s+/g, ' ').slice(0, 300)}"`);
+    }
+    fact('6: the camera has read the code of the PC; the phone shows two numbers to enter there');
+    await yes(async () => (await kitchen.get()).asking?.count === 1, `${FOUR} to say that a phone wants to join`, ASKS);
+    const entered = await kitchen.service.enter(digits, press());
+    if (!('ok' in entered)) throw new Error('the numbers of the phone were not taken on the PC');
+    await yes(async () => !await has('.my-id-digits, .my-id-wait'), 'the phone to be done waiting', ASKS);
+    await phone.picture('the-phone-is-in');
+    inside = { [FOUR]: kitchen };
+    await bothShow(inside, 'in-the-my-id-of-the-pc');
+    fact(`6: the phone is in the My ID of ${FOUR}; both show the two devices, and the page of the phone’s company stands as before`);
+  });
+
+  // ---- a company of another device, on the phone -------------------------------------------------------------------------
+  const companies = () => page('[...document.querySelectorAll(".profile-menu .menu-item[role=menuitemcheckbox] .menu-label > span")].map((el) => el.textContent.trim())');
+  const strip = () => text('#company-strip [role=status]'), tile = (name) => `button.company-tile[title="${name}"]`;
+  /** The menu shut and opened anew, as a person does who looks again. */
+  const afresh = async () => {
+    for (let back = 0; back < 4 && await has('.profile-menu'); back += 1) { await shell('input keyevent BACK'); await sleep(1000); }
+    await menu();
+  };
+  const offered = async (name, what) => {
+    await afresh();
+    try { await yes(() => has(tile(name)), what, 90_000); } catch (error) { await phone.picture('no-other-company'); throw new Error(`${error.message}; the menu says "${(await text('.company-tiles-none')).trim()}"`); }
+    await sleep(1500); // its icons are files of their own
+  };
+  /** The app shows another company: a page of its own. */
+  const nowShows = async (words, what) => {
+    await yes(async () => { await phone.attach(); return (await phone.page.text())?.includes(words); }, what, 90_000);
+    await glass.measure();
+  };
+  /** From the tile to the open company, each tap under the finger. */
+  const added = async (name, chat, pictures) => {
+    await offered(name, `${name} to stand under "On your other devices"`);
+    if ((await companies()).includes(name)) throw new Error(`${name} is on the phone before anybody took it`);
+    await phone.picture(`${pictures}-on-your-other-devices`);
+    await glass.tap(tile(name));
+    await yes(() => has('#company-strip'), 'the line under the tile', 15_000);
+    await sleep(1000);
+    await phone.picture(`${pictures}-one-tap-away`);
+    await glass.tap('#company-strip button', 'Add to this device');
+    try { await yes(async () => await strip() === 'Added to this device', `${name} to be added without another question`, 120_000); } catch (error) {
+      await phone.picture(`${pictures}-not-added`);
+      throw new Error(`${error.message}; the line says "${(await strip()).replace(/\d/g, '·')}"`);
+    }
+    await phone.picture(`${pictures}-added`);
+    await glass.tap('#company-strip button', 'Open');
+    await nowShows(chat, `the chat "${chat}" of ${name} on the phone`);
+    await phone.picture(`${pictures}-its-chats-are-there`);
+  };
+  /** Off the phone again, by the choice that stands ready; the phone goes back to Tile House and offers the other one anew. */
+  const deleted = async (name, pictures) => {
+    await afresh();
+    await yes(async () => (await companies()).includes(name), `${name} among the companies of the phone`, 20_000);
+    await glass.tap(`button.menu-more[aria-label="More for ${name}"]`);
+    await glass.tap('.menu-item', 'Delete…From this device or all your devices');
+    await yes(() => has('.dialog-choices'), 'the question from where to delete it', 15_000);
+    await sleep(1000);
+    await phone.picture(`${pictures}-delete-it-from-where`);
+    if (!/\bDelete from this device\b/.test(await page('document.querySelector(".dialog-choices input:checked, .dialog-choices [aria-checked=true]")?.closest("label, button")?.innerText ?? ""'))) throw new Error('"Delete from this device" is not the choice that stands ready');
+    await glass.tap('button[type=submit]', 'Delete');
+    await sleep(3000);
+    await nowShows('Tile House', 'the phone to go back to its other company').catch(async (error) => { await phone.picture(`${pictures}-after-the-delete`); throw error; });
+    await offered(name, `${name} to be offered again`);
+    if ((await companies()).includes(name)) throw new Error(`${name} still stands among the companies of the phone`);
+    await phone.picture(`${pictures}-gone-from-the-phone`);
+  };
+  await step('7: another company of the PC comes onto the phone with one tap, and goes off it again without harm to the PC', async () => {
+    // The PC's company starts again as one of two of the same person; its data and the phone's pairing stay.
+    const many = { first: company.data, companies: path.join(out, 'pcs') }, CHAT = 'Harbour plans', BOAT = 'Boat House';
+    const owns = personOn(many.companies, '0a0a0a0a-1111-4111-8111-0a0a0a0a0a0a');
+    await company.stop();
+    const boat = new Pc({ relayUrl: LOCAL, appRoot, out, name: 'company-2', many });
+    cleanup.push(() => boat.stop(true));
+    owns(company); owns(boat);
+    company.many = many;
+    await company.start();
+    await boat.start();
+    const kept = await furnished(boat, BOAT, CHAT);
+
+    await added(BOAT, CHAT, 'same-pc');
+    fact(`7: ${BOAT} stands under "On your other devices"; "Add to this device" under the finger adds it, with no code and no word on the PC, and "Open" shows it with its chat "${CHAT}"`);
+    await deleted(BOAT, 'same-pc');
+    if (!await kept()) throw new Error(`the chat of ${BOAT} is gone on the PC`);
+    if ((await company.call('settings.get')).profile?.company !== 'Tile House') throw new Error('the other company on the PC has changed');
+    fact(`7: "Delete from this device" takes ${BOAT} off the phone and offers it again; on the PC it runs on with its chat, and so does Tile House`);
+  });
+
+  // The PC of 7 knew the phone already. This one knows nothing of it but My ID: a whole runtime with the service of its own (person/start.ts),
+  // which its person joins in its window, and a company that has nothing to do with the phone's.
+  await step('8: a company of a PC that only My ID links with the phone comes onto it with one tap, and goes off it again', async () => {
+    const INN = 'Harbour Inn', CHAT = 'Summer rooms', NAME = 'Harbour PC', place = mkdtempSync(path.join(tmpdir(), 'harbour-')); // its keys lie outside what the run keeps
+    const data = path.join(place, 'pc'), pcs = path.join(place, 'pcs');
+    cleanup.push(() => rmSync(place, { recursive: true, force: true }));
+    const owns = personOn(pcs, '0b0b0b0b-2222-4222-8222-0b0b0b0b0b0b');
+    const harbour = new Pc({ relayUrl: LOCAL, appRoot, out, name: 'harbour-pc', data, many: { first: data, companies: pcs, myId: true } });
+    cleanup.push(() => harbour.stop(true));
+    owns(harbour);
+    await harbour.start();
+    const kept = await furnished(harbour, INN, CHAT);
+    const self = (await harbour.call('devices.list')).find((one) => one.kind === 'pc');
+    await harbour.window('devices.rename', { id: self.id, name: NAME });
+
+    await afresh();
+    await yes(async () => /^\d{9}$/.test((await text('.my-id-number')).replace(/\D/g, '')), 'the number of this phone', 30_000);
+    await harbour.window('myId.connect', { number: (await text('.my-id-number')).replace(/\D/g, '') });
+    const get = () => harbour.window('myId.get');
+    let mine;
+    await yes(async () => { mine = (await get()).joining; return mine?.stop || /^\d\d$/.test(mine?.digits ?? ''); }, `${NAME} to show its two digits`, ASKS);
+    if (mine.stop) throw new Error(`${NAME} stopped before it had digits: ${mine.stop}`);
+    await asked();
+    await enter(mine.digits);
+    await yes(async () => { const { is, joining } = await get(); return is === 'in' && !joining; }, `${NAME} to be in`, ASKS);
+    await yes(() => has('.my-id-added'), 'the phone to say that the PC was added', 30_000);
+    await yes(async () => (await get()).devices.some((one) => one.kind === 'phone'), `${NAME} to show the phone`, ASKS);
+    fact(`8: ${NAME}, a PC with a company of its own, is in the My ID of the phone by the typed number`);
+
+    await added(INN, CHAT, 'other-pc');
+    fact(`8: ${INN} stands under "On your other devices"; "Add to this device" under the finger adds it, and "Open" shows it with its chat "${CHAT}"`);
+    const { waiting, loads } = await harbour.window('myId.loads');
+    if (waiting.length) throw new Error(`${NAME} still asks whether the phone is the person's own`);
+    fact(`8: ${NAME} was asked nothing and tells of ${loads.length} company taken by another device`);
+    await deleted(INN, 'other-pc');
+    if (!await kept()) throw new Error(`the chat of ${INN} is gone on its PC`);
+    if ((await get()).is !== 'in') throw new Error(`${NAME} is out of My ID`);
+    fact(`8: "Delete from this device" takes ${INN} off the phone and offers it again; on its PC it runs on with its chat`);
+  });
 }
-await run(main, 30);
+await run(main, 60);

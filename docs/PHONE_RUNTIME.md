@@ -816,7 +816,11 @@ anywhere else in the Linux.
 - on Android 16, My ID (`my-id.mjs`): PCs, each the desktop's own My ID service, join the person's devices by the phone's number and by the
   QR code on its screen. A program's taps and wrong digits let nobody in, the right two digits under a finger do; a removed PC is out on
   both sides; and with the meeting server cut off a PC still gets in over the phone's own network. The app is built with a meeting server
-  of the test machine. A camera, a real Wi-Fi and a PC that finds the phone in it by itself are not tried;
+  of the test machine. Then the phone goes over into the My ID of another PC: its camera reads that PC's code, which the emulator hangs
+  before the lens (`-camera-back virtualscene`), and a code that is no My ID is refused first. Last, a company of another of the person's
+  devices comes onto the phone with one tap, opens with its chat and is deleted from the phone again, while its PC keeps it: once from the PC
+  the phone is paired with, once from a PC that only My ID links with it. A real lens, a real Wi-Fi, a PC that finds the phone in it by
+  itself are not tried; a phone without any company has a proof of its own (`first-start.mjs`), which needs an app built with the first start on;
 - on Android 16, the plan bubble in the top row (`bubble.mjs`): the PC holds three made-up plans, and in light and in dark the points of the
   picture the WebView draws are read, not what the page says of itself: the bubble has its colour and the words of every plan that fits, and the
   title and the icons of the row are drawn before it opens and after Back. It is the emulator's WebView, a phone's can be newer;

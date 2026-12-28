@@ -65,7 +65,8 @@ export function WhoCard() {
   );
 }
 
-export function CreateCard() {
+/** `note`: what comes after it, where that is not the menu. */
+export function CreateCard(props: { note?: string }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const reading = photoReading.value; // a user saved now would go without the picture
@@ -93,7 +94,7 @@ export function CreateCard() {
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); create(); } }} />
       </label>
       <Photo name={name} photo={photo} disabled={busy || reading} reading={(on) => { photoReading.value = on; }} change={(value) => { typedUser.value = { name: typedUser.peek().name, ...(value ? { photo: value } : {}) }; }} />
-      <p class="first-run-note">Saved on this device. You can add a company later.</p>
+      <p class="first-run-note">{props.note ?? 'Saved on this device. You can add a company later.'}</p>
       <LeftNotice />
     </Card>
   );

@@ -105,6 +105,12 @@ public final class LocalUsers {
         return user;
     }
 
+    /** Another name or picture for `user`; everything that is theirs stays theirs. */
+    public void rename(String name, String picture, LocalUser user) {
+        LocalUser next = make(name, picture);
+        change(now -> now.renamed(new LocalUser(one(now, user).id, next.name, next.picture)));
+    }
+
     /** Who uses this phone from now on, also after a restart. No company and no device id changes with it. */
     public void select(LocalUser user) { change(now -> now.select(one(now, user))); }
 

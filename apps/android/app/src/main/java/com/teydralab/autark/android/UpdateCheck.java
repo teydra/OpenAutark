@@ -221,8 +221,8 @@ final class UpdateCheck {
     }
 
     /** The installed versionName (for the web view's user agent), or "" when unknown. */
-    static String installedName(Activity activity) {
-        try { String name = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName; return name == null ? "" : name; }
+    static String installedName(Context context) {
+        try { String name = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName; return name == null ? "" : name; }
         catch (PackageManager.NameNotFoundException error) { return ""; }
     }
 
