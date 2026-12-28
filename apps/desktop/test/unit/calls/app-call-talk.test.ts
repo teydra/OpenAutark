@@ -162,7 +162,7 @@ test('the owner taps: the voice joins the meeting, then the helper; sound goes b
 
   await r.act(id, 'myself');
   await until(() => helper.closed && r.sessions[0]!.closed && r.log.running().length === 0, 'helper, voice and the meeting’s call are over');
-  assert.ok(r.legs[0]!.closed);
+  await until(() => r.legs[0]!.closed, 'the leg closes once the last words are through');
   assert.match(r.lines(id), /You’re talking now\./);
   assert.doesNotMatch(r.lines(id), /Your AI left/);
   assert.equal(r.talk(id), 'ready');
@@ -195,7 +195,7 @@ test('it ends by itself while the call goes on: the meeting and the phone say so
   await until(() => r.log.running().length === 0, 'the voice is gone too');
 
   await r.act(id, 'talk');
-  r.log.end(id, r.log.running()[0]!.callId); // the voice's side closes
+  r.log.end(r.log.running()[0]!.callId); // the voice's side closes
   await until(() => left() === 2 && r.adb.helpers[1]!.closed, 'the helper goes with it');
 });
 
@@ -277,8 +277,11 @@ test('what is missing is one sentence in the meeting, and nothing stays open', a
 
 test('a private call’s words reach no turn outside its meeting, and nothing outside speaks into it', async () => {
   const s = liveSetup();
-  s.chats.update(s.call, { settings: { meeting: 'restricted', source: { kind: 'whatsapp', label: 'WhatsApp' } } }, 'human');
-  s.startCall();
+  const source = { kind: 'whatsapp' as const, label: 'WhatsApp' };
+  const own = s.chats.create({ agentIds: ['ag_ava'], createdBy: 'human', title: 'Caller One', settings: { meeting: 'restricted', temporary: true, source, guests: 'off' } }).id;
+  const now = s.clock.now();
+  s.log.records.set('call_1', { id: 'call_1', startedAt: now, participant: 'device:pc', name: 'Laptop', pc: 'pc', ring: { by: 'ag_ava', answeredAt: now, until: now + 45_000 } } as never);
+  s.log.start(own, 'call_1');
   const session = fakeSession();
   const sink = s.hub.attachVoice('call_1', session, VOICE);
   await s.turn(s.work);
@@ -287,12 +290,12 @@ test('a private call’s words reach no turn outside its meeting, and nothing ou
   await s.flush();
   assert.equal(s.executor.steered.length, 0, 'not into a turn elsewhere');
   assert.equal(s.live.bridge.section('ag_ava', s.work), '');
-  assert.match(s.live.bridge.section('ag_ava', s.call), /four two/);
+  assert.match(s.live.bridge.section('ag_ava', own), /four two/);
   const say = async (conversationId: string) => callSay.run({ text: 'Hello', call: 'call_1' } as never,
     { services: s.services, agent: s.org.require('ag_ava'), conversationId } as unknown as ToolContext);
   const before = session.said.length;
   await say(s.work);
   assert.equal(session.said.length, before, 'as if the call were not there');
-  await say(s.call);
+  await say(own);
   assert.ok(session.said.length > before);
 });
