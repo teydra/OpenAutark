@@ -55,7 +55,8 @@ export function AskView(props: { asking?: MyIdAsking; asked: Asked; onAdded: (de
   const decline = useSubmit();
   const { group, waiting, checking } = asking?.entry ?? {};
   const busy = submitting || !!waiting || !!checking;
-  const unavailable = !onPhone() && !group;
+  // Without an entry there is nothing to type for: the app's own keys would be dead. An app without them names no entry.
+  const unavailable = (!onPhone() || ownPad()) && !group;
   // Also check the state at the instant a reply arrives: the replacement may not have drawn yet.
   const current = () => {
     const now = myId.peek();
