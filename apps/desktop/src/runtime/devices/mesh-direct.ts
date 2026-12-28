@@ -133,9 +133,8 @@ export class MeshDirect {
     if (!slot.running) this.arm(deviceId, slot);
   }
 
-  /** The link in use ended: a held one takes its place (true), or there is none (or `meet` has the next one) and that PC is offline. */
+  /** The link in use ended: a held one takes its place (true), or there is none and that PC is offline. */
   fallBack(deviceId: string, ended: DirectLink): boolean {
-    if (ended.replaced) return false;
     const slot = this.slots.get(deviceId);
     if (slot) this.disarm(slot);
     const held = this.held(deviceId), next = held.find((spare) => !onTunnel(spare)) ?? held[0];

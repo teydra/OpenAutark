@@ -371,7 +371,8 @@ export class DeviceMesh implements DeviceService {
     this.markSeen(deviceId, outdated ? 'offline' : 'online'); // an update-only link is seen, never online (floor.ts)
     if (outdated) this.deps.log.info('peer below the version floor: update-only link', { deviceId, version: peer.channel.peerVersion.app ?? record.caps.version ?? 'unknown' });
     peer.channel.onClose((code, why) => {
-      if (this.links.get(deviceId) !== link) return;
+      // meet closes the old channel synchronously, just before attach installs its replacement.
+      if (link.replaced || this.links.get(deviceId) !== link) return;
       this.links.delete(deviceId);
       if (this.direct.fallBack(deviceId, link)) return; // a held link stepped in: never offline
       this.unreachable.add(deviceId);
