@@ -112,8 +112,11 @@ export class WorkStop {
   /** The person's emergency stop (`from`: the paired phone or browser). */
   stop(from?: string): WorkStopState {
     this.load();
-    if (this.state.stopped) return this.current();
     const services = this.deps.services();
+    if (this.state.stopped) {
+      cutInput(services); // no agent works, but a Moonwalk job the person started since then may
+      return this.current();
+    }
     const dispatcher = services.dispatcher;
     if (typeof dispatcher.setHalted !== 'function' || typeof dispatcher.haltAll !== 'function') {
       throw new WorkforceError('unavailable', 'Agent work cannot be stopped in this runtime.');

@@ -65,12 +65,12 @@ function MoonLine(props: { job: MoonwalkJob; shown: string | undefined }) {
     <div class="moon-line" title={job.agentId ? undefined : orderOf(job)}>
       <span class="live-bar-dot" aria-hidden="true" />
       <span class="moon-who">{job.agentId ? agentName(job.agentId) : 'Moonwalk'}</span>
-      <span class="moon-step" role="status">{job.step}</span>
+      <span class="moon-step">{job.step}</span>
       <span class="moon-time">{seconds}s</span>
       {!job.agentId && <ShowTab job={job} shown={props.shown} />}
       <button type="button" class="stop-run" disabled={stopping} aria-busy={stopping || undefined}
         title={job.agentId ? 'Stop this job in the browser – the agent hears it and goes on without it' : 'Stop this job'}
-        onClick={() => { setStopping(true); void stopMoonwalk(job.id).finally(() => setStopping(false)); }}>
+        onClick={() => { setStopping(true); void stopMoonwalk(job.id).then((ok) => { if (!ok) setStopping(false); }); }}>
         <Icon name="stop-circle" size={14} /><span>{stopping ? 'Stopping…' : 'Stop'}</span>
       </button>
     </div>
@@ -149,7 +149,7 @@ function MoonField(props: { tab: string | undefined; onClose?: () => void }) {
     <form class="moon-field" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <span class="moon-mark" aria-hidden="true"><Icon name="moon" size={16} /></span>
       <textarea ref={field} class="moon-input" rows={1} value={text} maxLength={ORDER_MAX} disabled={busy} aria-label="Job for Moonwalk"
-        placeholder={mic.active ? 'Listening…' : props.tab ? 'What should Moonwalk do on this page?' : 'What should Moonwalk do on the web?'}
+        placeholder={mic.active ? 'Listening…' : isMobile.value ? 'What should Moonwalk do?' : props.tab ? 'What should Moonwalk do on this page?' : 'What should Moonwalk do on the web?'}
         onInput={(event) => { moonDraft.value = (event.currentTarget as HTMLTextAreaElement).value; }} onKeyDown={onKeyDown} />
       <MicCell draftKey={key} size="small" hideWithoutText disabled={busy} onToggle={() => void mic.toggle()} />
       <IconButton icon="arrow-up" size="small" label="Start" type="submit" class="task-input-go" busy={busy}

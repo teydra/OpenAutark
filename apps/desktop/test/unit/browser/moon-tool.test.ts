@@ -53,7 +53,8 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
     spend: { record: ({ amount }: { amount: number }) => spend.push(amount) },
   });
   const told: string[] = [];
-  const ctx = { ...t.ctx, services: h.services, status: (note: string) => { told.push(note); } };
+  const header: Array<string | undefined> = [];
+  const ctx = { ...t.ctx, services: h.services, status: (note: string) => { told.push(note); }, doing: (line: string | undefined) => { header.push(line); } };
   const running: MoonwalkJob[][] = [];
   const mock = provider(() => {
     running.push(moonLiveOf(h.services).state().jobs);
@@ -86,6 +87,7 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
   assert.equal(info.dollars, spend[0] ?? 0);
   // The person sees which agent works, where and at what step; the agent's order and answer stay out of that list.
   assert.deepEqual(told, ['opening shop.test', 'reading shop.test']);
+  assert.deepEqual(header, ['opening shop.test', 'reading shop.test', undefined], 'the chat header says the same and lets go at the end');
   const [{ startedAt, id, ...seen }] = running[0]!;
   assert.deepEqual(seen, { agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.test' });
   assert.deepEqual(moonLiveOf(h.services).state().jobs, []);

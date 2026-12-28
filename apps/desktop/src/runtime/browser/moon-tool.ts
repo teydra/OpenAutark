@@ -43,13 +43,15 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
       const url = moonStart(ctx.services, args);
       const place = places.of(ctx, args);
       moonSeats(ctx.services);
-      const live = moonLiveOf(ctx.services).begin({ agentId: ctx.agent.id, agent: ctx.agent.name, step: url ? openingStep(url) : readingStep('') });
+      const first = url ? openingStep(url) : readingStep('');
+      const live = moonLiveOf(ctx.services).begin({ agentId: ctx.agent.id, agent: ctx.agent.name, step: first });
+      ctx.doing?.(first);
       try {
         const run = place === 'own' ? ownMoon(ctx, browser, args.tab) : sideMoon(ctx, sideOn(ctx, place, args), { onTab: live.tab });
         const { result, dollars, basis } = await workMoon(ctx.services, {
           job: args.job, url, human: args.human, signal: AbortSignal.any([ctx.signal, live.signal]),
           run, gate: moonGate(ctx), payer: ctx.agent.id, ref: ctx.runId,
-          onStep: (step) => { ctx.status(step); live.step(step); },
+          onStep: (step) => { ctx.status(step); ctx.doing?.(step); live.step(step); },
           opened: () => places.use(ctx, { where: place }),
         }, options);
         const { end, ms, calls, checks } = result;
@@ -61,6 +63,7 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
           effect: { status: 'unknown' },
         };
       } finally {
+        ctx.doing?.(undefined);
         live.end();
       }
     },

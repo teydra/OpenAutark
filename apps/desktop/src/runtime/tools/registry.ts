@@ -47,7 +47,7 @@ import { privateCallRefusal } from './private-call.ts';
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema, toolElsewhere, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
-import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate, waitingStep } from './journal.ts';
+import { cachedResult, doingStep, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate, waitingStep } from './journal.ts';
 import type { OfferEngine } from './core-sets.ts';
 import { CALL_TOOL, META_TOOLS, appTool, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
@@ -387,7 +387,7 @@ export class Registry implements ToolRegistry {
     let output: ToolOutput;
     let thrown: unknown;
     try {
-      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, callItem ? { ...ctx, waiting: waitingStep(services, callItem) } : ctx, action);
+      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, callItem ? { ...ctx, waiting: waitingStep(services, callItem), doing: doingStep(services, callItem, 'browser') } : ctx, action);
     } catch (error) {
       thrown = error;
       // A throw after an external call started may still have had an effect: never retry blindly.

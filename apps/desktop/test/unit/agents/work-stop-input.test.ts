@@ -71,6 +71,9 @@ test('the stop also ends a Moonwalk job the person started: no agent run holds i
   assert.equal(job.signal.aborted, false);
   r.work.stop();
   assert.equal(job.signal.aborted, true);
+  const next = moonLiveOf(r.services).begin({ job: 'Find the phone number', step: 'opening shop.test' });
+  assert.equal(r.work.stop().stopped, true);
+  assert.equal(next.signal.aborted, true, 'one they start while agents stand still ends with the next press');
 });
 
 test('nothing is cut while no input op runs; a runtime without computer use stops as before', async () => {

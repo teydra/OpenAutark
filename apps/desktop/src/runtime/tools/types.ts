@@ -102,6 +102,8 @@ export interface ToolContext {
   status(note: string): void;
   /** 2.1.189: the call waits before its work – `line` says for what (shared/text/wait-words.ts) and is its step until undefined says it works. */
   waiting?(line: string | undefined): void;
+  /** For a call that works through many steps of its own (Moonwalk): `line` is what it does now and stands as its step in the chat until undefined. */
+  doing?(line: string | undefined): void;
   /** Catalog id of the model the run's turn uses, when the caller knows it. */
   modelId?: string;
   /** X08: set when this PC runs the call for a linked PC (its name; devices/tools.ts runRemoteTool). */

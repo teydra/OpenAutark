@@ -11,6 +11,7 @@
 // apart (a member's PC, or before the numbers are given) that is asked again each time.
 // A page in that window (rpc/page-client.ts) hears no more of it than the window does.
 // A restricted meeting this PC's CEO is not in is kept from them on its own topic too.
+// The list of Moonwalk jobs holds the person's own order and its answer: no agent and no page's or plugin's code hears it.
 // Owns: that answer for one event, the chats a run tells of, and whether a caller may stop work for them (runs.cancel,
 // splits.stop). Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
 // (people/events.ts); an agent's own session hears what it did before, but nothing of a restricted meeting it is no member of.
@@ -128,6 +129,7 @@ export class OwnEvents {
     const code = isOwnCode(scope);
     const reader = agentId ?? (code ? '' : undefined); // whom a private phone call is kept from
     if (reader !== undefined && this.ofCall(reader, topic, event, data)) return true;
+    if (reader !== undefined && event === 'moonwalk.state') return true; // the person's own order and its answer, as with the call of that name
     // A notice carries a line's words: an agent hears none of a restricted meeting it is no member of.
     if (!inChat && !TELLS.has(event) && !((agentId || code) && event === 'notify')) return false;
     if (!agentId && !showsPerson(scope)) return false;

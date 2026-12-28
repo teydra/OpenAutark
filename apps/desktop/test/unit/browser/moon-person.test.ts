@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 import type { SideBrowserCall, SideBrowserResult } from '../../../src/shared/model/side-browser.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { MoonView } from '../../../src/shared/model/moon-call.ts';
-import { moonwalkLimits, type MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
+import { goOnOrder, moonwalkLimits, orderOf, type MoonwalkJob, type MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import { MOON_HOME, startPersonMoon } from '../../../src/runtime/browser/moon-person.ts';
-import { entered } from '../models/harness.ts';
+import { profileZone, stampText } from '../../../src/runtime/context/time.ts';
+import { entered, T0 } from '../models/harness.ts';
 import { answered, company, noPause, plan, provider, type Sent } from '../moonwalk/ask-company.ts';
 import { cleanupB055, toolCtx } from './b055-fakes.ts';
 
@@ -26,12 +27,12 @@ const ANSWER = '= "Three orders. test-marker" "3 orders are open"';
 const BUSY: SideBrowserResult = { ok: false, error: 'The person is using this tab.', personActive: true };
 type Side = (call: SideBrowserCall, op: string) => SideBrowserResult | undefined;
 
-async function rig(options: { side?: Side; says?: (sent: Sent) => string; accounts?: Parameters<typeof company>[0]; tab?: string } = {}) {
+async function rig(options: { side?: Side; says?: (sent: Sent) => string; accounts?: Parameters<typeof company>[0]; paid?: boolean; tab?: string; opens?: () => Promise<string | undefined> } = {}) {
   const t = toolCtx({ side: async (call) => {
     const { op } = call.moon!.call;
     return options.side?.(call, op) ?? { ok: true, tab: call.tab, moon: op === 'look' || op === 'go' || op === 'settle' ? { view: page } : {} };
   } });
-  const h = await company(options.accounts ?? [entered('acc_key', 'anthropic')]);
+  const h = await company(options.accounts ?? [entered('acc_key', 'anthropic')], { paid: options.paid });
   const spend: Array<{ agentId?: string; amount: number }> = [];
   const waits: number[] = [];
   const opened: string[] = [];
@@ -44,7 +45,7 @@ async function rig(options: { side?: Side; says?: (sent: Sent) => string; accoun
   services.bus.on('moonwalk.state', (state) => { states.push(state); });
   const mock = provider((sent) => answered(options.says?.(sent) ?? ANSWER));
   const start = (args: { job: string; url?: string; tab?: string }): Promise<void> => startPersonMoon(services, args, {
-    openTab: async (address) => { opened.push(address); return 'tab' in options ? options.tab : 'web-9'; },
+    openTab: async (address) => { opened.push(address); if (options.opens) return options.opens(); return 'tab' in options ? options.tab : 'web-9'; },
     wait: async (ms) => { waits.push(ms); }, fetch: mock.fetch, pause: noPause,
   });
   const end = () => moonLiveOf(services).state().jobs[0]?.end;
@@ -130,6 +131,13 @@ test('Stop ends it in their words, before the first look and while the model ans
   assert.deepEqual([early.end()!.kind, early.end()!.text, early.end()!.yours], ['stopped', 'You stopped it.', undefined]);
   assert.equal(early.mock.sent.length, 0);
 
+  const opening = await rig({ opens: () => new Promise(() => {}) });
+  const slow = opening.start({ job });
+  opening.live.stop();
+  await slow;
+  assert.deepEqual([opening.end()!.kind, opening.end()!.text], ['stopped', 'You stopped it.'], 'also while its tab still opens');
+  assert.equal(opening.t.sideCalls.length, 0);
+
   const late = await rig({ says: () => { late.live.stop(late.live.state().jobs[0]!.id); return ANSWER; } });
   await late.start({ job, tab: 'web-1' });
   assert.equal(late.end()!.kind, 'stopped');
@@ -175,6 +183,39 @@ test('what is wrong before it runs is said at once and leaves nothing in the lis
   await first;
   await r.start({ job: 'Another', tab: 'web-2' });
   assert.deepEqual(r.live.state().jobs.map((x) => x.job), ['Another'], 'the next one takes the place of the answer');
+});
+
+test('without an account that can work now it says in their words what is missing, or from when it works again', async () => {
+  const says = async (accounts: Parameters<typeof company>[0], paid?: boolean): Promise<[string, RuntimeServices]> => {
+    const r = await rig({ accounts, paid });
+    let text = '';
+    assert.throws(() => r.start({ job, tab: 'web-1' }), (error: Error) => { text = error.message; return true; });
+    return [text, r.services];
+  };
+  const used = (id: string, hours: number) => plan(id, 'claude', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 100, resetsAt: T0 + hours * 3_600_000 }] } });
+  const connect = 'Moonwalk needs a Claude account that can work now. You can connect one in Settings › Models.';
+  assert.equal((await says([]))[0], connect);
+  assert.equal((await says([plan('acc_plan', 'codex')]))[0], connect);
+  const [full, services] = await says([used('acc_late', 9), used('acc_soon', 2)]);
+  assert.equal(full, `Your Claude plan is at its limit until ${stampText(T0 + 2 * 3_600_000, profileZone(services), T0)}. Moonwalk can work again then.`);
+  assert.equal((await says([entered('acc_key', 'anthropic')], false))[0], 'Only an account that is billed per use could run Moonwalk now, and paid use is off.');
+});
+
+test('a tab closed before the first look, or a hand that stays, is told without the words meant for an agent', async () => {
+  const gone = await rig({ side: () => ({ ok: false, error: 'There is no side-browser tab "web-1" – list the tabs (action tabs).' }) });
+  await gone.start({ job, tab: 'web-1' });
+  assert.deepEqual([gone.end()!.kind, gone.end()!.text], ['failed', 'This tab was closed.']);
+  const hand = await rig({ side: (_call, op) => (op === 'begin' ? BUSY : undefined) });
+  await hand.start({ job, tab: 'web-1' });
+  assert.equal(hand.end()!.text, 'You used the page yourself, so I stopped.');
+});
+
+test('going on keeps their words once, however often', () => {
+  const first = { id: 'a', job, step: '', startedAt: 1 } as MoonwalkJob;
+  const again = { ...first, job: goOnOrder(first) };
+  assert.ok(again.job.startsWith(`${job}\n\n`) && again.job.length > job.length + 20);
+  assert.equal(goOnOrder(again), again.job);
+  assert.equal(orderOf(again), job, 'and what they read is only what they said');
 });
 
 test('a tab that does not open or that an agent holds ends as failed, with the reason', async () => {

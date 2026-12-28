@@ -74,19 +74,20 @@ export function moonJobOf(agentId: string): MoonwalkJob | undefined {
   return live.state.value?.jobs.find((job) => job.agentId === agentId && !job.tab);
 }
 
-/** Starts a job, in `tab` or in a tab of its own; false when it did not start (the reason is a toast). */
-export async function startMoonwalk(job: string, tab?: string): Promise<boolean> {
-  let started = false;
-  await live.send(async () => {
-    const state = await rpc.call('moonwalk.start', { job, ...(tab ? { tab } : {}) });
-    started = true;
-    return state;
-  }, 'Moonwalk could not start');
-  return started;
+/** False when the call did not go through (the reason is a toast). */
+async function sent(call: () => Promise<MoonwalkState>, failed: string): Promise<boolean> {
+  let ok = false;
+  await live.send(async () => { const state = await call(); ok = true; return state; }, failed);
+  return ok;
 }
 
-export function stopMoonwalk(id: string): Promise<void> {
-  return live.send(() => rpc.call('moonwalk.stop', { id }), 'Moonwalk could not be stopped');
+/** Starts a job, in `tab` or in a tab of its own. */
+export function startMoonwalk(job: string, tab?: string): Promise<boolean> {
+  return sent(() => rpc.call('moonwalk.start', { job, ...(tab ? { tab } : {}) }), 'Moonwalk could not start');
+}
+
+export function stopMoonwalk(id: string): Promise<boolean> {
+  return sent(() => rpc.call('moonwalk.stop', { id }), 'Moonwalk could not be stopped');
 }
 
 export function clearMoonwalk(): Promise<void> {

@@ -17,7 +17,7 @@ export const MOON_NOTICE_ID = 'moonwalk';
 
 export interface MoonNoticeSteps { show(job: MoonwalkJob): unknown; stop(id: string): unknown; clear(): unknown }
 
-/** The line for the person's own job, or null: there is none, or its strip is on screen (`seen`). */
+/** The line for the person's own job, or null: there is none, or they see it or saw its answer (`seen`). */
 export function moonNotice(job: MoonwalkJob | undefined, seen: boolean, steps: MoonNoticeSteps): Notice | null {
   if (!job || seen) return null;
   const show = { label: 'Show', run: () => steps.show(job) };
@@ -34,11 +34,22 @@ function surfaceOpen(space: string): boolean {
   return Boolean(chat) && space === chatSpace(chat!) && isChatAreaOpen(chat!);
 }
 
+/** Whether the person sees the job, or has seen its answer: closing the pane after that brings no line about it. */
+export function seenJobs(): (job: MoonwalkJob | undefined, onScreen: boolean) => boolean {
+  let read = '';
+  return (job, onScreen) => {
+    const one = job ? `${job.id} ${job.startedAt}` : ''; // the ids begin anew with Autark, the app on the phone goes on
+    if (job?.end && onScreen) read = one;
+    return onScreen || (one !== '' && one === read);
+  };
+}
+
 /** Registers the provider (once per app start); returns the function that removes it. */
 export function registerMoonNotice(): () => void {
   watchMoonwalk();
+  const seen = seenJobs();
   return registerNotice(() => {
     const job = myMoonJob();
-    return moonNotice(job, job !== undefined && surfaceOpen(moonHome(job)), { show: showMoonTab, stop: stopMoonwalk, clear: clearMoonwalk });
+    return moonNotice(job, seen(job, job !== undefined && surfaceOpen(moonHome(job))), { show: showMoonTab, stop: stopMoonwalk, clear: clearMoonwalk });
   });
 }

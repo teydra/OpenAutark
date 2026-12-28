@@ -6,6 +6,7 @@
 // Owns: the order of a job – read, ask, run, look again –, its limits and its end. Never: a browser, a model or a stored value
 // itself; it works on the seams of types.ts. Nothing of it runs on after the result: open looks and calls are cancelled.
 
+import { WorkforceError } from '../../shared/errors.ts';
 import { isTrouble } from './guard.ts';
 import { nameOf } from './job-press.ts';
 import { MoonRefused } from './job-refused.ts';
@@ -49,7 +50,11 @@ class Walk extends JobState {
         this.end = { end: 'stopped', answer: 'The job was stopped from outside. What stands below was done before that; the rest was not.', plain: 'You stopped it.' };
       } else {
         const why = error instanceof Error ? error.message : String(error);
-        this.end = { end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). What stands below was done before that; the rest was not.`, plain: `Something went wrong: ${why.slice(0, 200)}` };
+        const unseated = error instanceof WorkforceError && error.details?.moonwalk === 'no_account';
+        this.end = {
+          end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). What stands below was done before that; the rest was not.`,
+          plain: unseated ? 'I had to stop here: no Claude account can go on right now, its limit may be reached.' : `Something went wrong: ${why.slice(0, 200)}`,
+        };
       }
     }
     return this.result(this.end ?? { end: 'broke', answer: 'The work ended without an answer.' });

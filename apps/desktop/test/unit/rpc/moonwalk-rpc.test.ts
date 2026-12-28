@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from '../../../src/runtime/rpc/handlers/moonwalk.ts';
+import { OwnEvents } from '../../../src/runtime/rpc/own-events.ts';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -41,6 +42,14 @@ test('the owner and their phone on a secure line reach every method, nobody else
     }
     await assert.rejects(run(method, method === 'moonwalk.start' ? { job: 'x' } : {}, AGENT), { code: 'forbidden' }, `${method}: an agent on the owner's line`);
   }
+});
+
+test('the list as news reaches the owner and their phone, never an agent or a page\'s own code: it holds their order and answer', () => {
+  const events = new OwnEvents(() => ({}) as unknown as RuntimeServices);
+  const state: MoonwalkState = { at: 1, jobs: [{ id: 'mw_1', job: 'How many?', step: 'reading a.example', startedAt: 1 }] };
+  const hidden = (scope: ClientScope) => events.hides(scope, 'system', 'moonwalk.state', state);
+  assert.deepEqual([hidden(OWNER), hidden(PHONE)], [false, false]);
+  assert.deepEqual([hidden(AGENT), hidden({ kind: 'owner', page: true })], [true, true]);
 });
 
 test('the list, a stop for one job or all, and the end that is closed', async () => {

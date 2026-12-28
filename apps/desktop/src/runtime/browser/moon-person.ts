@@ -9,6 +9,9 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { MoonRun } from '../../shared/model/moon-call.ts';
 import { moonwalkLimits, type MoonwalkEnd, type MoonwalkEndKind, type MoonwalkStart } from '../../shared/model/moonwalk.ts';
+import { quotaResetAt } from '../../shared/model/plan-quota.ts';
+import { PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
+import { profileZone, stampText } from '../context/time.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import type { MoonResult } from '../moonwalk/job-result.ts';
@@ -42,7 +45,7 @@ export function startPersonMoon(services: RuntimeServices, args: MoonwalkStart, 
   const list = moonLiveOf(services);
   if (list.mine()) throw new WorkforceError('conflict', 'Moonwalk is already working for you. Stop that job first.');
   const url = moonStart(services, args);
-  moonSeats(services);
+  try { moonSeats(services); } catch (error) { throw unseated(services, error); }
   const job = args.job.trim();
   const own = args.tab === undefined;
   const start = url ?? (own ? homeOf(services, job) : undefined);
@@ -51,6 +54,18 @@ export function startPersonMoon(services: RuntimeServices, args: MoonwalkStart, 
     services.log.warn('moonwalk: the person\'s job ended early', { error: error instanceof Error ? error.message : String(error) });
     live.end(failed(services, error, live.signal));
   });
+}
+
+/** No account can run it now: from when a used-up Claude plan works again, else what is missing. */
+function unseated(services: RuntimeServices, error: unknown): unknown {
+  if (!(error instanceof WorkforceError) || error.details?.moonwalk !== 'no_account') return error;
+  const now = services.clock.now();
+  const resets = services.accounts.list().filter((account) => account.enabled && account.provider === 'claude')
+    .flatMap((account) => quotaResetAt(account.limits, now) ?? []);
+  const text = resets.length ? `Your Claude plan is at its limit until ${stampText(Math.min(...resets), profileZone(services), now)}. Moonwalk can work again then.`
+    : error.details.reason === PAID_FALLBACK_OFF ? 'Only an account that is billed per use could run Moonwalk now, and paid use is off.'
+      : 'Moonwalk needs a Claude account that can work now. You can connect one in Settings › Models.';
+  return new WorkforceError(error.code, text, { details: error.details });
 }
 
 /** The first site the job names, else a search page with nothing typed yet. */
@@ -66,7 +81,7 @@ async function work(services: RuntimeServices, job: { job: string; start?: strin
   const { signal } = live;
   let { tab, start } = job;
   if (tab === undefined) {
-    tab = await openTab(start ?? MOON_HOME);
+    tab = await Promise.race([openTab(start ?? MOON_HOME), stopped(signal)]);
     if (!tab) throw new WorkforceError('unavailable', 'The browser opened no tab for this job.');
     live.tab(tab);
     start = undefined; // the tab opened there and has loaded
@@ -117,8 +132,16 @@ function endOf(services: RuntimeServices, { result: r, dollars }: MoonWorked, th
 /** It never got to work: the stop, a tab that is gone, or the person's hand that stayed on the page. */
 function failed(services: RuntimeServices, error: unknown, signal: AbortSignal): MoonwalkEnd {
   const theirs = error instanceof WorkforceError && error.code === 'conflict' && !signal.aborted;
-  const text = signal.aborted ? 'You stopped it.' : moonSafe(services, error instanceof Error ? error.message : String(error));
+  const known = unseated(services, error);
+  const why = known instanceof Error ? known.message : String(known);
+  const text = signal.aborted ? 'You stopped it.' : theirs ? YOURS : /^There is no side-browser tab /.test(why) ? 'This tab was closed.' : moonSafe(services, why);
   return { kind: signal.aborted || theirs ? 'stopped' : 'failed', text, did: [], ms: 0, ...(theirs ? { yours: true } : {}) };
 }
 
 const pause = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
+
+/** Rejects at the person's Stop: a slow page that still opens does not hold their job. */
+const stopped = (signal: AbortSignal): Promise<never> => new Promise((_done, stop) => {
+  if (signal.aborted) stop(signal.reason);
+  else signal.addEventListener('abort', () => { stop(signal.reason); }, { once: true });
+});
