@@ -127,9 +127,9 @@ test('Settings › Devices has no companies: the profile menu is the one place t
   }
   assert.deepEqual(users.sort(), ['settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
   assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies/);
-  const leadsThere = (words: string) => searchSections(words).some(({ id }) => id === 'devices');
-  assert.ok(leadsThere('company id'), 'the ID of the open company stands there');
-  assert.ok(!leadsThere('companies'));
+  const leadsTo = (section: string, words: string) => searchSections(words).some(({ id }) => id === section);
+  assert.ok(leadsTo('team', 'company id') && !leadsTo('devices', 'company id'), 'the Company ID stands under Team, at its +');
+  assert.ok(!leadsTo('devices', 'companies'));
 });
 
 test('nothing to add: the line says that it looks, why a look failed, that it found none – and the next look takes its place', async () => {
