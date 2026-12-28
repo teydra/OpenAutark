@@ -355,18 +355,18 @@ test('sideband: the public dialect skips the same standing text too', () => {
 // 2.1.333: whoever shares only whole new turns (calls/topics/speech.ts) counts on it. A line of the public dialect is no turn's end.
 test('sideband: only the voice\'s own word ends a person\'s turn, never a line that went out in the middle of it', () => {
   for (const dialect of ['public', 'codex'] as const) {
-    let ends = 0;
+    const ends: (string | undefined)[] = [];
     const route = dialect === 'public' ? { ...codexRoute(), engine: 'gpt-live' as const, dialect } : codexRoute();
-    const { session, socket, log } = sideband({ route }, { inputTurnDone: () => { ends++; } });
+    const { session, socket, log } = sideband({ route }, { inputTurnDone: (words) => { ends.push(words); } });
     socket.emit('open');
     socket.message({ type: 'session.input_transcript.delta', delta: 'Look at the screen' });
     socket.message({ type: 'session.delegation.created', item: { id: 'item_1', content: [{ type: 'input_text', text: 'Look at the screen' }] } });
     socket.message({ type: 'session.input_transcript.delta', delta: 'and tell me the word' });
     socket.message({ type: 'session.output_transcript.delta', delta: 'One moment.' });
     assert.ok(log.some((one) => one.includes('and tell me the word')), `${dialect}: its lines went out`);
-    assert.equal(ends, 0, dialect);
+    assert.deepEqual(ends, [], dialect);
     socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Look at the screen and tell me the word' } });
-    assert.equal(ends, 1, dialect);
+    assert.deepEqual(ends, ['Look at the screen and tell me the word'], dialect);
     session.close();
   }
 });

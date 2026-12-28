@@ -364,7 +364,7 @@ export class VoiceCalls {
       return (sink[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args);
     }) as LiveVoiceEvents[K];
     return {
-      inputTurnDone: () => { if (live() && held.source === 'person-mic') held.sink?.inputTurnDone?.(); },
+      inputTurnDone: (transcript) => { if (live() && held.source === 'person-mic') held.sink?.inputTurnDone?.(transcript); },
       heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), speechEnded: to('speechEnded'), answerStarted: to('answerStarted'), answerDelta: to('answerDelta'), answerDone: to('answerDone'), micLevel: (peak) => { if (live()) this.hangUps.mic(held, peak); },
       // a tool of the hub's is the person's to use: none for someone else on the line
       delegated: to('delegated'), toolCall: async (name, args) => { if (!live() || !held.session || !personSource(held.source)) return 'Not available in this call.'; watchEvent(held, 'toolCall', '', this.again.watching(held)); return this.attach(held, candidate).toolCall(name, args); }, usage: to('usage'), error: to('error'),

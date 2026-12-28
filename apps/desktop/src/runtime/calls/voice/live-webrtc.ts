@@ -230,7 +230,7 @@ export class LiveSideband implements LiveVoiceSession {
             this.flushHeard();
             this.turnFlushed = false;
           }
-          events.inputTurnDone?.();
+          events.inputTurnDone?.(transcript || undefined);
           this.turn.follows(this.last);
           return;
         }

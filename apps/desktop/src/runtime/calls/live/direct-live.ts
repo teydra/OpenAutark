@@ -108,18 +108,53 @@ async function moon(s: RuntimeServices, entry: LiveEntry, order: Extract<DirectO
   void done.finally(off).catch(() => undefined);
 }
 
-/** One transcript, one delegation, same ear. A stop does not wait for a delegation. */
+/** Live can hand over before the person finishes. On the plan, only the provider's final user
+ * transcript may start an action, never a fragment ("Moonwalk", ", k", "licke") or the model's
+ * paraphrase. The public route has no turn events; it needs the last line AND the handover. */
 export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
-  let pending: { order: DirectOrder; source: AudioSource; at: number; trusted: boolean; stopped: boolean; generation: number; alone: () => boolean } | undefined;
+  interface Line { source: AudioSource; at: number; trusted: boolean; generation: number; stopped?: boolean }
+  interface Turn extends Line { candidate?: boolean; pass?: () => void }
+  let turn: Turn | undefined;
+  let pending: (Line & { order: DirectOrder; alone: () => boolean }) | undefined;
+  let consumed = false;
+  const generation = () => epoch.get(entry) ?? 0;
   return {
     heard(text: string, source: AudioSource, alone: () => boolean) {
+      consumed = false;
       pending = undefined;
-      if (entry.state.voice?.engine !== 'codex-live' && entry.state.voice?.engine !== 'gpt-live') return;
+      const engine = entry.state.voice?.engine;
+      if (engine !== 'codex-live' && engine !== 'gpt-live') return;
       const order = directOrder(text);
-      if (!order) return;
-      const trusted = quiet(() => alone() && allowed(hub, entry, holder, source), false);
-      const stopped = trusted && order.kind === 'stop' && stopDirect(entry);
-      pending = { order, source, alone, at: hub.nowMs(), trusted, stopped, generation: epoch.get(entry) ?? 0 };
+      const plan = engine === 'codex-live' && source === 'person-mic';
+      if (!plan && !order) { turn = undefined; return; }
+      const trusted = quiet(() => allowed(hub, entry, holder, source), false);
+      const line: Turn = (plan && turn) || { source, at: hub.nowMs(), trusted, generation: generation() };
+      line.candidate ||= !!order;
+      line.trusted &&= trusted && line.generation === generation();
+      if (order?.kind === 'stop' && line.trusted && alone()) {
+        line.stopped ||= stopDirect(entry);
+        line.generation = generation();
+      }
+      turn = plan ? line : undefined;
+      if (!plan && order) pending = { ...line, order, alone };
+    },
+    boundary(agentId: string | undefined, words: string | undefined, alone: () => boolean) {
+      const line = turn;
+      turn = undefined;
+      if (!line || !agentId) return;
+      const order = words && directOrder(words);
+      if (!order) {
+        // An early handover ("Open Plan.pdf") does not overrule a correction ("… no, wait").
+        if (line.candidate) consumed = true;
+        else line.pass?.();
+        return;
+      }
+      pending = { ...line, order, alone };
+      consumed = this.take(agentId);
+    },
+    delegate(agentId: string, pass: () => void) {
+      if (turn) { turn.pass ??= pass; return; }
+      if (!consumed && !this.take(agentId)) pass();
     },
     take(agentId: string): boolean {
       const item = pending;
@@ -150,7 +185,7 @@ export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
           const ended = picturesOf(s)?.look(entry.state.callId, agentId);
           session.tell(ended ? 'Screen sharing stopped.' : 'No PC share to stop. Use Stop on the phone for a phone share.');
         } else if (order.kind === 'stop') {
-          session.tell(item.stopped ? 'Moonwalk stopped.' : 'No Moonwalk job was running in this call.');
+          session.tell((item.stopped ?? stopDirect(entry)) ? 'Moonwalk stopped.' : 'No Moonwalk job was running in this call.');
         } else {
           const target = order.kind === 'look' && !order.phone ? screens.get(entry) ?? order : order;
           screens.delete(entry);

@@ -139,7 +139,10 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
         ? beginLive(hub.services(), entry.state.callId, holder, session) : undefined;
       if (entry.state.floor && hears()) hub.floor?.input(entry, { t: 'person', phase: 'start', at: hub.nowMs() });
     },
-    inputTurnDone: () => {
+    inputTurnDone: (transcript) => {
+      const mic = turns('person-mic');
+      const words = transcript && heardWords(hub.services(), transcript.trim());
+      orders.boundary(hears() && mine() ? speaker() : undefined, words, () => !!mic && !!words && mic.alone(words));
       finishSpeech = undefined;
       if (session && hears() && entry.session === session) liveBoundary(hub.services(), entry.state.callId, holder, session);
     },
@@ -178,9 +181,12 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       const agentId = speaker();
       // a call without an agent has nobody to hand work to – never a wake for no one ('')
       if (!agentId) { hub.services().log.warn('call hand-over without an agent', { callId: entry.state.callId }); return; }
-      if (hears() && mine() && orders.take(agentId)) return;
-      sightPassed(hub, entry);
-      hub.parts?.delegated(entry, agentId, request.trim(), mode);
+      const pass = () => {
+        sightPassed(hub, entry);
+        hub.parts?.delegated(entry, agentId, request.trim(), mode);
+      };
+      if (hears() && mine()) orders.delegate(agentId, pass);
+      else pass();
     },
     toolCall: async (name, args) => (live() && hub.parts ? hub.parts.toolCall(entry, name, args) : 'The call has ended.'),
     usage: (usage) => {
