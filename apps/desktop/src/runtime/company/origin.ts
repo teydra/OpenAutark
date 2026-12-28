@@ -9,10 +9,11 @@
 // Owns: kv 'company'/'accounts' (what each linked device says of those it lists, and which removals it knows), 'company'/'noted'
 // (since when this PC notes who came how), and the working out. Never: ends, links or shows a device.
 
+import { uptime } from 'node:os';
 import type { Db } from '../db/database.ts';
 import type { DeviceEntry } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
-import type { Brought } from './heard.ts';
+import type { Brought } from './brought.ts';
 
 const NS = 'company';
 /** So long after a removal was heard here a device whose way cannot be told is held when it comes. One that comes later is let in. */
@@ -234,4 +235,15 @@ export function originsOf(listed: unknown, keys: readonly string[], now: number)
     for (const one of had.by) if (all.size < MAX_ORIGINS) all.add(one);
   }
   return found.length ? Object.fromEntries(found) : undefined;
+}
+
+/** What the clock here shows, and what it showed when this machine started: the second moves only when the clock is set or it restarts. */
+export function clocksOf(now: number, since?: () => number): { now: number; started?: number } {
+  const up = since ? since() : hostUptime();
+  return up === undefined ? { now } : { now, started: Math.round(now - up) };
+}
+
+/** os.uptime() counts sleep; performance.now() stops in it on Linux. Nothing where the system does not tell it: then no message is taken as late. */
+function hostUptime(): number | undefined {
+  try { return uptime() * 1000; } catch { return undefined; }
 }

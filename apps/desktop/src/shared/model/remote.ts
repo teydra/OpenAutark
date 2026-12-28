@@ -150,8 +150,9 @@ export interface RemoteState {
   enter?: string;
   /** This company was made for one of the person's other device that is being added here right now: its first run waits for that. */
   adding?: true;
-  /** This device was removed from its company (when; the company's name): its agents have stopped, its data stays until the person deletes it. */
-  removed?: { at: number; company?: string };
+  /** This device was removed from its company (when; the company's name): its agents have stopped, its data stays until the person deletes it.
+   *  `ask`: the one that took it out was removed itself, so its person is asked whether it is still theirs (its row id, DeviceHold pair). */
+  removed?: { at: number; company?: string; ask?: { id: string; by?: string; other?: string; out?: string } };
 }
 
 /** A code with its QR, as the profile menu (My ID) and Team (Company ID) show it. */

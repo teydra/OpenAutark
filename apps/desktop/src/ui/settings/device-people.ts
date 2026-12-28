@@ -99,7 +99,7 @@ export function countDevices(persons: readonly DevicePerson[]): number {
   return persons.reduce((sum, person) => sum + count(person.devices), 0);
 }
 
-/** The page's persons, each with their devices; a removed device is in no list. */
+/** The page's persons, each with their devices; a removed device is in no list, unless its person is asked about it (shownDevices). */
 export function devicePeople(list: readonly Device[], page: DevicePage): DevicePerson[] {
   const shown = shownDevices(list);
   const here = deviceHere(shown, page);

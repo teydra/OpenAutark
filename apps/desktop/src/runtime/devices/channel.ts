@@ -46,8 +46,8 @@ export function connectSecure(socket: SocketLike, self: Signer, expectFingerprin
   return dial(socket, self, { expect: (pub) => fingerprintOf(pub) === expectFingerprint, signal: AbortSignal.timeout(timeoutMs) });
 }
 
-/** Listening side. `trust` maps the peer's public key to a known device id (or rejects); `rows`: its hello's signed rows (P5); `refusal`: what a rejected one is told. */
-export function acceptSecure(socket: SocketLike, self: Signer, trust: (peerPub: Uint8Array, claimedId: string, rows: unknown[]) => string | undefined | Promise<string | undefined>, timeoutMs = HANDSHAKE_MS, refusal?: (peerPub: Uint8Array, peer: PeerVersion) => object | undefined): Promise<SecureChannel> {
+/** Listening side. `trust` maps the peer's public key to a known device id (or rejects); `rows`: its hello's signed rows (P5); `removed`: the removals in it; `refusal`: what a rejected one is told. */
+export function acceptSecure(socket: SocketLike, self: Signer, trust: (peerPub: Uint8Array, claimedId: string, rows: unknown[], removed: unknown[]) => string | undefined | Promise<string | undefined>, timeoutMs = HANDSHAKE_MS, refusal?: (peerPub: Uint8Array, peer: PeerVersion) => object | undefined): Promise<SecureChannel> {
   return answer(socket, self, { trust, ...(refusal ? { refusal } : {}), signal: AbortSignal.timeout(timeoutMs) });
 }
 

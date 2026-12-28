@@ -9,7 +9,8 @@
 // (COMM_ONLY), Belongs to (BelongsTo.tsx), Start, Remove; a PC that can be started from here has Start in its row too
 // (device-start.ts, 23.12.2026); a PC's row names its security mode, the same on every device, and a
 // member's PC's has Security… on a CEO's device (2.1.83).
-// One that is on hold (Device.held) has only Keep and Remove, in its row: it came in after another device was removed.
+// One that is on hold (Device.held) has only Keep and Remove, in its row: it came in after another device was removed. The same
+// for one whose removal is in doubt (28.12.2026, runtime/company/asks.ts), also when it is out already or is the PC that answers.
 // "Add a device" (above the devices while one asks to join): those asking, then "Join code" (InviteRows.tsx, 2.1.87), a one-time
 // code for a cloud PC that joins without anyone accepting. No other code stands here (28.12.2026): My ID is in the profile menu,
 // the Company ID under Team, +, and another company's code goes into the "+" of the profile menu (ProfileMenu.tsx). Its hint says
@@ -86,11 +87,11 @@ export function useDevices() {
 export const deviceIcon = (device: Device): IconName => (device.kind === 'phone' ? 'device-mobile' : device.kind === 'browser' ? 'globe' : device.caps.onPhone ? 'terminal-window' : 'monitor');
 
 /** Remove, the same here and in the profile menu's account view (shell/AccountView.tsx): who may; its question is remove-question.tsx. */
-export const canRemove = (device: Device): boolean => device.status !== 'revoked' && can('devices.revoke'); // every user, any device, also the PC that answers this page (company/remove-self.ts)
+export const canRemove = (device: Device): boolean => (device.status !== 'revoked' || device.held?.pair !== undefined) && can('devices.revoke'); // every user, any device, also the PC that answers this page (company/remove-self.ts)
 
-/** Keep, for a device on hold: it lets it in, so it asks first; nothing is lost by it. */
+/** Keep, for a device on hold: it lets it in, so it asks first; nothing is lost by it. Where another device goes for it, that one is named first. */
 const keepQuestion = (device: Device) => ({
-  title: `Keep ${device.name}?`, body: keepBody(device), yes: 'Keep', calm: true,
+  title: device.held?.pair?.out ? `Remove ${device.held.pair.out} and keep ${device.name}?` : `Keep ${device.name}?`, body: keepBody(device), yes: 'Keep', calm: !device.held?.pair?.out,
   run: async () => { await rpc.call('devices.keep', { id: device.id }); deviceList.reload(); },
 });
 
@@ -109,7 +110,7 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
     if (name.trim() && name.trim() !== device.name) void inline.run(() => rpc.call('devices.rename', { id: device.id, name: name.trim() }));
   };
   const remove = () => inline.ask(removeQuestion(device));
-  const held = device.status === 'revoked' ? undefined : device.held; // on hold: nothing but Keep and Remove, both in the row
+  const held = device.status === 'revoked' && !device.held?.pair ? undefined : device.held; // on hold: nothing but Keep and Remove, both in the row
   const keepable = held?.keep === true && can('devices.keep');
   const keep = () => inline.ask(keepQuestion(device));
   // the runtime refuses while an agent has its home there – its words are the row's error
@@ -118,7 +119,7 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
     if (await inline.run(() => rpc.call('devices.commOnly', { id: device.id, on }))) setCommOnly(on);
   };
   const start = startView(device); // Autark closed on a PC of mine: started from here
-  const removable = (!here || device.self) && canRemove(device); // the phone in hand has "Forget this phone"; the PC in its own window goes too (5.1.20)
+  const removable = (!here || device.self) && canRemove(device) && !(device.self && held?.pair); // it is out itself: its status line deletes it; the phone in hand has "Forget this phone"; the PC in its own window goes too (5.1.20)
   // 2.1.83: a CEO's device sets a member's PC's mode and switches on Settings › Security (shownPc picks it there)
   const securable = props.ceo && device.kind === 'pc' && device.member === true && !device.self && device.status !== 'revoked' && can('devices.setSecurity');
   const givable = platform === 'desktop' && props.ceo && can('devices.give') && device.status !== 'revoked' && device.kind !== 'browser'; // a browser is whose sign-in it holds

@@ -24,8 +24,9 @@ export const PEER_PROTOCOL = 1;
  * identity-sync P5 (30.11.2026): `rows` – the dialing device's own list rows, each signed by another device of the company
  * (shared/company/proofs.ts), so a device that has not heard of it yet can take it (runtime/company/trust.ts). Not part of
  * the transcript: a row names the key that then signs the transcript. A side from before ignores it; none sent: no field.
+ * `removed` (28.12.2026): signed removals of devices, for a side that does not let this one in (runtime/company/state.ts hello).
  */
-export interface HelloMessage { t: 'hello'; v: number; p?: number; app?: string; id: string; pub: string; eph: string; n: string; rows?: unknown[] }
+export interface HelloMessage { t: 'hello'; v: number; p?: number; app?: string; id: string; pub: string; eph: string; n: string; rows?: unknown[]; removed?: unknown[] }
 export interface WelcomeMessage { t: 'welcome'; p?: number; app?: string; id: string; pub: string; eph: string; sig: string }
 export interface AuthMessage { t: 'auth'; sig: string }
 /** What the other side said of itself: its link protocol (1 when it sent none) and its app version (when it sent one). */
@@ -42,10 +43,16 @@ export interface Signer {
   app?: string;
   /** P5: this device's signed list rows for the hello (at most MAX_HELLO_ROWS go; absent or empty: none sent). */
   rows?: readonly unknown[];
+  /** Signed removals for the hello (at most MAX_HELLO_REMOVED go, and only as many as fit; absent or empty: none sent). */
+  removed?: readonly unknown[];
 }
 
 /** Rows a hello carries at most (a hello is one text frame of at most 4 KiB). */
 export const MAX_HELLO_ROWS = 3;
+/** Removals a hello carries at most. */
+export const MAX_HELLO_REMOVED = 3;
+/** What a hello may take of its frame, with some room left. */
+const HELLO_BYTES = 4000;
 
 const APP_VERSION = /^v?\d{1,4}\.\d{1,4}\.\d{1,6}[0-9A-Za-z.+-]{0,40}$/;
 /** The `p` and `app` of a hello or welcome (anything else in them is not read). */
@@ -80,10 +87,13 @@ export async function clientHello(self: Signer, fresh: Fresh = FRESH): Promise<{
   const eph = await fresh.x25519();
   const nonce = fresh.bytes(16);
   const rows = self.rows?.slice(0, MAX_HELLO_ROWS) ?? [];
-  return {
-    message: { t: 'hello', v: PEER_PROTOCOL, ...own(self), id: self.deviceId, pub: b64url(self.publicKey), eph: b64url(eph.pub), n: b64url(nonce), ...(rows.length ? { rows: [...rows] } : {}) },
-    state: { eph, nonce },
-  };
+  const message: HelloMessage = { t: 'hello', v: PEER_PROTOCOL, ...own(self), id: self.deviceId, pub: b64url(self.publicKey), eph: b64url(eph.pub), n: b64url(nonce), ...(rows.length ? { rows: [...rows] } : {}) };
+  // the rows let it in, so they come first: a frame that is too long is no hello at all
+  for (let removed = [...(self.removed ?? [])].slice(0, MAX_HELLO_REMOVED); removed.length; removed = removed.slice(0, -1)) {
+    const more = { ...message, removed };
+    if (utf8(JSON.stringify(more)).length <= HELLO_BYTES) return { message: more, state: { eph, nonce } };
+  }
+  return { message, state: { eph, nonce } };
 }
 
 /** Server side: answers a hello. `peerPub` comes back so the caller can check trust before it sends the welcome. */
@@ -94,6 +104,8 @@ export async function serverWelcome(self: Signer, hello: HelloMessage, fresh: Fr
   peer: PeerVersion;
   /** P5: the rows the hello carried (unchecked – runtime/company/trust.ts checks them). */
   rows: unknown[];
+  /** The removals the hello showed (unchecked). */
+  removed: unknown[];
   verifyAuth(auth: AuthMessage): Promise<SessionKeys | undefined>;
 }> {
   if (hello?.t !== 'hello' || hello.v !== PEER_PROTOCOL || typeof hello.id !== 'string') throw new Error('Handshake: bad hello');
@@ -109,6 +121,7 @@ export async function serverWelcome(self: Signer, hello: HelloMessage, fresh: Fr
     peerId: hello.id,
     peer: peerVersionOf(hello),
     rows: Array.isArray(hello.rows) ? hello.rows.slice(0, MAX_HELLO_ROWS) : [],
+    removed: Array.isArray(hello.removed) ? hello.removed.slice(0, MAX_HELLO_REMOVED) : [],
     async verifyAuth(auth) {
       if (auth?.t !== 'auth' || typeof auth.sig !== 'string' || auth.sig.length > 200) return undefined;
       let sig: Bytes;

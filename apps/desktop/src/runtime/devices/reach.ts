@@ -44,7 +44,11 @@ export interface MeshCompany {
   removed?(): boolean;
   /** The PC with this key is held here: no link with it, until it is let go (company/held-links.ts). */
   held?(key: string): boolean;
-  /** What a person reads of a device that is held here (company/held-view.ts); undefined: it is not. */
+  /** The signed removals this device shows in its hello. */
+  told?(): readonly unknown[];
+  /** A PC that is not let in here showed these removals in its hello (unchecked). */
+  contrary?(removed: readonly unknown[]): Promise<void>;
+  /** What a person reads of a device that is held here, or that they are asked about (company/held-view.ts); undefined: neither. */
   hold?(key: string): DeviceHold | undefined;
 }
 

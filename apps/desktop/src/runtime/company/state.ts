@@ -24,24 +24,30 @@
 // is behind; a later one takes that back where `started`, when the sender's machine started by its clock, still reads the same
 // (origin.ts runOf). Two faults at once can fool that: a sender whose clock is behind and a machine here that stood still as long.
 // A restart on either side keeps what a late message held, until the person keeps it. Apps from before send and read none of it.
+// 28.12.2026: a removal that speaks against a kept one ends nothing here (contests.ts): it is noted, the device it names waits
+// where it would have counted, and a person is asked (asks.ts). `against` tells those words on, as they were signed first, so that
+// the other PCs of a person ask as well; from a device that is out or on hold here they are all that is heard (hearContrary).
 // Owns: the message, its rows and removals in kv ('company'/'rows', 'company'/'removals'), and whether an entry from
 // elsewhere is of a device taken out (takenOut: the lists exchange, the sync and the row in a hello ask it). Never: takes a
 // key, row or removal from a device outside my list.
 
-import { uptime } from 'node:os';
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../contracts.ts';
 import { heldPairing } from '../numbers/pairing.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import { removalOk, rowOk, type Removal, type SignedRow } from '../../shared/company/index.ts';
-import { handAt } from '../remote/by-hand.ts';
-import { broughtBy, broughtOf, HeardList, noteBefore, noteTold, removalsOf, restoreHolds, tiesHere, type Brought, type Dated, type Heard } from './heard.ts';
+import { removedHere } from '../devices/removed-here.ts';
+import { namesMark, questionedBy } from './asks.ts';
+import { againstOf, answered, firstSigner, noteAgainst, takenBack } from './contests.ts';
+import { broughtBy, contestsHere, HeardList, noteBefore, noteTold, removalsOf, restoreHolds, type Heard } from './heard.ts';
 import type { CompanyKeys } from './keys.ts';
 import { SKEW_MS } from './leave.ts';
-import { beginNotes, noteAccount, notedOf, originsOf } from './origin.ts';
-import { bringsBack, heldDevice, isBack, isCeoDevice, liveDevice, mayRemove } from './rules.ts';
+import { beginNotes, noteAccount, notedOf, originsOf, clocksOf } from './origin.ts';
+import { bringsBack, heldDevice, isBack, isCeoDevice, listedDevice, liveDevice, mayRemove } from './rules.ts';
+import { MAX_CONTRARY, Telling, type PassedOn, type RemovalWord, type StateMessage } from './telling.ts';
 
+export type { PassedOn, RemovalWord, StateMessage } from './telling.ts';
 export const STATE_METHOD = 'company.state';
 const NS = 'company';
 export const MAX_ROWS = 4;
@@ -50,13 +56,6 @@ const MAX_REMOVALS = 256;
 const MAX_UNKNOWN = MAX_REMOVALS / 2;
 /** So many signatures of its way a removal keeps: the latest, and always the one it began with. */
 const MAX_THROUGH = 6;
-
-/** What goes beside the removal of `key` at `at`: when the teller heard it, and whose word it was (heard.ts Heard.words). */
-export interface RemovalWord { key: string; at: number; heard?: number; through?: Removal[] }
-
-/** `earlier`: removals the same devices were out by before (heard.ts Heard.first), signed and taken like every other one. */
-export interface StateMessage { key?: unknown; rows?: unknown[]; earlier?: unknown[]; removed?: unknown[]; vouched?: unknown[]; words?: unknown[]; listed?: unknown; former?: unknown; noted?: unknown; now?: unknown; started?: unknown }
-
 /** How a removal came: the device that tells it and what it says beside it, `now` by its clock. `all`: with the company itself, on joining – there every key is new. */
 export interface ToldBy { from?: string; words?: unknown; listed?: unknown; now?: unknown; all?: boolean }
 
@@ -67,9 +66,6 @@ const behind = (told: unknown, now: number): number => (Math.abs(now - (time(tol
 const wordOn = (removal: Removal, { words }: ToldBy): Partial<RemovalWord> | undefined =>
   (Array.isArray(words) ? words.slice(0, 2 * MAX_REMOVALS) as Array<Partial<RemovalWord> | null> : []).find((one) => one?.key === removal.key && one.at === removal.at) ?? undefined;
 
-/** A kept removal the way others hear it from here (index.ts passedOn). */
-export interface PassedOn { removed: Removal; vouched?: Removal }
-
 export interface StateDeps {
   db: Db;
   log: Logger;
@@ -79,8 +75,8 @@ export interface StateDeps {
   selfKey: string;
   /** A removal taken: the removed device's links end here (devices/connect.ts wires mesh.revoke / the phone's tokens). */
   removeHere(key: string, at: number): void;
-  /** This very device was removed (removed.ts here). */
-  removedHere?(removal: Removal): void;
+  /** This very device was removed, as the device with key `first` said first (removed.ts here). */
+  removedHere?(removal: Removal, first: string): void;
   /** What the link to the device with this key carries today (index.ts linkKindOf). */
   linkKind(key: string): 'ceo' | 'employee' | 'employer' | 'colleague' | undefined;
   now?(): number;
@@ -107,7 +103,11 @@ export function takenOut(db: Db, numbers: Numbers, entry: DeviceEntry): boolean 
 
 export class CompanyState {
   private readonly deps: StateDeps;
-  constructor(deps: StateDeps) { this.deps = deps; }
+  private readonly telling: Telling;
+  constructor(deps: StateDeps) {
+    this.deps = deps;
+    this.telling = new Telling({ db: deps.db, keys: deps.keys, selfKey: deps.selfKey, numbers: () => deps.numbers(), clocks: () => this.clocks() });
+  }
 
   /** Before any message is taken: who came how is written down from now on, and who waited when the app ended waits again. */
   start(): void {
@@ -133,21 +133,17 @@ export class CompanyState {
   /** The signed removals this device keeps. */
   removals(): Removal[] { return removalsOf(this.deps.db); }
 
-  /** Those of them it tells on, on every way: not what a device said that was out itself by then (heard.ts late), nor an old one of a device that is held here. */
-  said(): Removal[] {
-    const numbers = this.deps.numbers();
-    const list = new HeardList(this.deps.db, numbers);
-    return list.removals.filter((removal) => !list.late(removal) && !(numbers && heldDevice(numbers, removal.key)));
-  }
+  /** What this device tells of it (telling.ts). */
+  said(): Removal[] { return this.telling.said(); }
+  message(row: SignedRow | undefined, passedOn: (removal: Removal) => PassedOn): StateMessage { return this.telling.message(row, passedOn); }
+  wordFor(removal: Removal): RemovalWord { return this.telling.wordFor(removal); }
+  heardAt(removal: Removal): number { return this.telling.heardAt(removal); }
+  hello(): Removal[] { return this.telling.hello(); }
+  listed(): ReturnType<Telling['listed']> { return this.telling.listed(); }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
 
-  /** What the clock here shows, and what it showed when this machine started: the second moves only when the clock is set or it restarts. */
-  private clocks(): { now: number; started?: number } {
-    const now = this.now();
-    const up = this.deps.uptime ? this.deps.uptime() : hostUptime();
-    return up === undefined ? { now } : { now, started: Math.round(now - up) };
-  }
+  private clocks(): ReturnType<typeof clocksOf> { return clocksOf(this.now(), this.deps.uptime); }
 
   /** Keeps a row about this device (from the pairing grant or a linked device); the newest per signer, at most MAX_ROWS. */
   keepRow(row: SignedRow): boolean {
@@ -208,10 +204,15 @@ export class CompanyState {
     return (note.told?.at ?? note.at) >= (notedOf(this.deps.db) ?? Infinity) ? heard.whose : undefined;
   }
 
-  /** Keeps a removal made here. */
-  keepOwn(numbers: Numbers, removal: Removal): void {
-    noteBefore(this.deps.db, removal.at);
+  /** Keeps a removal made here. `since`: dated back on purpose (asks.ts), so what came after that time still did. */
+  keepOwn(numbers: Numbers, removal: Removal, since = false): void {
+    if (!since) noteBefore(this.deps.db, removal.at);
     this.keep(numbers, removal, { at: this.now(), whose: [this.deps.selfKey] });
+  }
+
+  /** A person here says that the device with this key is still theirs (asks.ts): the removal kept of it goes, with what is known about it. */
+  forget(key: string): void {
+    new KvRepo(this.deps.db).set(NS, 'removals', this.removals().filter((entry) => entry.key !== key), Date.now());
   }
 
   /** The earliest time a removal of `key` can have to be among those kept here: an older one no other PC would hear of. */
@@ -220,75 +221,17 @@ export class CompanyState {
     return others.length < MAX_REMOVALS ? 0 : Math.min(...others.map((entry) => entry.at)) + 1;
   }
 
-  /** The message for a linked device: the key, a row about it signed here (`row`), and the removals told on as `passedOn` says them. */
-  message(row: SignedRow | undefined, passedOn: (removal: Removal) => PassedOn): StateMessage {
-    const key = this.deps.keys.grant();
-    const noted = notedOf(this.deps.db);
-    const list = new HeardList(this.deps.db, this.deps.numbers());
-    const kept = this.said();
-    // The same word can be both kept itself and the reason another device went. Tell it first, keeping the hearing
-    // of that signed word just as we do when it only travels under 'earlier'. Never lend that time to another signature.
-    // The same for one that others are held for here: they get no word of their own that would name it.
-    const holding = new Set([...tiesHere(this.deps.numbers()).values()].map((tie) => tie.of));
-    const dated = kept.flatMap((one): Dated[] => {
-      const note = list.note(one.key);
-      return [...(note?.first ? [note.first] : []), ...(note && holding.has(one.key) ? [{ removal: one, at: note.at, ...(note.words ? { words: note.words } : {}) }] : [])];
-    }).filter(({ removal, ...heard }) => !list.late(removal, heard));
-    const roots = new Map(dated.map((one) => [one.removal.sig, one]));
-    kept.sort((a, b) => Number(roots.has(b.sig)) - Number(roots.has(a.sig)));
-    const said = kept.map(passedOn);
-    const vouched = said.flatMap((one) => one.vouched ?? []);
-    const told = new Set(kept.map((removal) => `${removal.key} ${removal.at}`));
-    const first = dated.filter(({ removal }) => {
-      const name = `${removal.key} ${removal.at}`;
-      return !told.has(name) && told.add(name);
-    });
-    const earlier = first.map((one) => passedOn(one.removal)).flatMap((one) => [one.removed, ...(one.vouched ? [one.vouched] : [])]);
-    const words = [...first.map((one) => this.wordOf(one.removal, one)), ...kept.map((removal) => {
-      const word = this.wordFor(removal, list);
-      const root = roots.get(removal.sig);
-      return root && root.at < word.heard! ? { ...word, heard: root.at } : word;
-    })];
-    return {
-      ...(key ? { key } : {}), ...(row ? { rows: [row] } : {}), ...(earlier.length ? { earlier } : {}), removed: said.map((one) => one.removed), ...(vouched.length ? { vouched } : {}),
-      ...(kept.length ? { words } : {}), ...(noted === undefined ? {} : { noted }), ...this.listed(), ...this.clocks(),
-    };
-  }
-
-  /** What goes beside a kept removal: whose word it was, and when this device heard it – what others said about that stays here. */
-  wordFor(removal: Removal, list = new HeardList(this.deps.db, this.deps.numbers())): RemovalWord {
-    return this.wordOf(removal, list.note(removal.key));
-  }
-
-  private wordOf(removal: Removal, note: Partial<Heard> | undefined): RemovalWord {
-    const through = note?.words ?? [removal];
-    const heard = note?.told?.at ?? note?.at ?? removal.at; // no note: kept by an app from before
-    return { key: removal.key, at: removal.at, heard, ...(through.some((one) => one.by !== this.deps.selfKey) ? { through } : {}) };
-  }
-
-  /**
-   * Who brought each device here, and when: those of the list, the held ones too, and those that were in it, since what came by
-   * them may still wait elsewhere. Without a note the Accept by hand on this PC says it; 0: it was here before this PC wrote that down.
-   */
-  listed(): { listed: Record<string, Brought | 0>; former?: Record<string, Brought> } {
-    const { db, selfKey } = this.deps;
-    const brought = new Map(Object.entries(broughtOf(db)));
-    const says = ({ at, by, sure, told }: Brought): Brought => ({ at, by, sure, told });
-    const listed = Object.fromEntries((this.deps.numbers()?.devices({ withRemoved: true }) ?? []).flatMap((row) => {
-      if (!row.key || row.removedAt !== undefined) return [];
-      const [note, hand] = [brought.get(row.key), handAt(db, row)];
-      return [[row.key, note ? says(note) : hand === undefined ? 0 : says({ at: hand, by: [selfKey], sure: true })] as const];
-    }));
-    const former = [...brought].filter(([key]) => !Object.hasOwn(listed, key)).map(([key, note]) => [key, says(note)] as const);
-    return { listed, ...(former.length ? { former: Object.fromEntries(former) } : {}) };
-  }
-
   /** 'company.state' from the linked device with key `from`; returns what changed here. */
   async receive(params: unknown, from: string): Promise<{ key: boolean; rows: number; removed: number }> {
     const numbers = this.deps.numbers();
     const message = (params ?? {}) as StateMessage;
     const out = { key: false, rows: 0, removed: 0 };
-    if (!numbers || !liveDevice(numbers, from)) return out; // only a device of my list is heard
+    if (!numbers) return out;
+    const said = [message.earlier, message.removed, message.vouched].flatMap((list) => (Array.isArray(list) ? list.slice(0, MAX_REMOVALS) : []));
+    if (!liveDevice(numbers, from)) { // only a device of my list is heard; of one that is out or waits, what speaks against a kept removal
+      out.removed = await this.hearContrary(said, { from, words: message.words, now: message.now });
+      return out;
+    }
     out.key = await this.takeKey(numbers, message.key, from);
     let listed = false; // the sender lists this device
     for (const value of (Array.isArray(message.rows) ? message.rows : []).slice(0, MAX_ROWS)) {
@@ -296,16 +239,57 @@ export class CompanyState {
       if (row?.by === from && row.device.key === this.deps.selfKey) listed = true;
       if (row && row.by === from && this.keepRow(row)) out.rows++;
     }
-    const said = [message.earlier, message.removed, message.vouched].flatMap((list) => (Array.isArray(list) ? list.slice(0, MAX_REMOVALS) : []));
     const told: ToldBy = { from, words: message.words, listed: message.listed, now: message.now };
     const { now, started } = this.clocks();
     noteAccount(this.deps.db, from, message, now, behind, started);
     noteTold(this.deps.db, from, message.listed, message.former);
+    const tells = new Set(said.map((value) => (value as Partial<Removal> | null)?.key));
+    takenBack(this.deps.db, from, (key) => Object.hasOwn(message.listed ?? {}, key) && !tells.has(key));
     restoreHolds(this.deps.db, numbers); // before its removals: what it says of others may settle or hold their signers
     for (const value of said) {
       if (await this.takeRemoval(numbers, value, told) || (!listed && await this.takeOwn(numbers, value, told))) out.removed++;
     }
+    out.removed += await this.hearContrary(Array.isArray(message.against) ? message.against : [], { from, words: message.words, now: message.now });
     return out;
+  }
+
+  /**
+   * Signed removals that are not taken, whoever shows them: of one that speaks against a kept removal a person is asked, on every PC
+   * where it comes; also on one that was taken out itself. It ends nothing here, holds nothing and lets nobody back. How many are new here.
+   */
+  async hearContrary(values: readonly unknown[], told: ToldBy): Promise<number> {
+    const { db, selfKey } = this.deps;
+    const numbers = this.deps.numbers();
+    if (!numbers) return 0;
+    let news = 0;
+    // Where this very PC was taken out: what speaks against those that said so. Else the signer is out here, or waits.
+    const mark = removedHere(db);
+    const asks = (value: unknown): boolean => {
+      const { key, by, at } = (value ?? {}) as Partial<Removal>;
+      if (typeof key !== 'string' || typeof by !== 'string' || key === selfKey || by === selfKey || !listedDevice(numbers, key) || !this.wasListed(numbers, by)) return false;
+      return mark ? namesMark(db, numbers, mark, { key, by, at: at! }) : !liveDevice(numbers, by);
+    };
+    for (const value of values.filter(asks).slice(0, MAX_CONTRARY)) {
+      const removal = await removalOk(value);
+      if (!removal) continue;
+      const heard = await this.heardAs(removal, told);
+      if (answered(db, numbers, removal, heard.words) || (!mark && !new HeardList(db, numbers).contradicted(removal, heard).length)) continue;
+      if (this.dispute(numbers, removal, heard, false)) news++;
+    }
+    return news;
+  }
+
+  /** Whether the device with this key is or was a PC of somebody in the company. */
+  private wasListed(numbers: Numbers, key: string): boolean {
+    return numbers.devices({ withRemoved: true }).some((device) => device.key === key && device.kind === 'pc' && (numbers.user(device.user)?.status ?? 'removed') !== 'removed');
+  }
+
+  /** Writes down a word that speaks against a kept one (contests.ts); `hold`: it would have counted, so the device it names waits. True: news here. */
+  private dispute(numbers: Numbers, removal: Removal, heard: Heard, hold: boolean): boolean {
+    const { db, selfKey } = this.deps;
+    const news = noteAgainst(db, numbers, removal, heard, hold, questionedBy({ db, numbers, selfKey }));
+    const others = restoreHolds(db, numbers);
+    return news || others;
   }
 
   /** What is known about a removal that comes now: when it was heard, whose word it was, who tells it. */
@@ -313,7 +297,7 @@ export class CompanyState {
     const now = this.now();
     const word = wordOn(removal, told);
     const through = (await Promise.all((Array.isArray(word?.through) ? word.through : []).slice(0, MAX_THROUGH).map((one) => removalOk(one)))).flatMap((one) => (one && one.sig !== removal.sig ? [one] : []));
-    const heard = !through.length && removal.by === told.from ? undefined : time(word?.heard); // when its own word was heard no device says itself
+    const heard = [removal, ...through].every((one) => one.by === told.from) ? undefined : time(word?.heard); // when its own word was heard no device says itself
     const brought = this.speaksForItself(removal, told.from) ? undefined : originsOf(told.listed, [removal, ...through].map((one) => one.by), now);
     // by its own word a device takes nobody along; an app from before does not say whose word it is
     const whose = removal.by === removal.key || (told.from !== undefined && !told.all && !Array.isArray(told.words)) ? undefined
@@ -331,15 +315,33 @@ export class CompanyState {
 
   /**
    * A removal from elsewhere: kept and applied when a device of my list signed it, unless it is the word of one that was out
-   * by then (heard.ts late); what the removed device brought in since is held (origin.ts). True: news for my other links.
+   * by then (heard.ts late); what the removed device brought in since is held (origin.ts). One that speaks against a kept removal
+   * is noted instead (dispute), and one a person here said to be false stays that. True: news for my other links.
    */
   async takeRemoval(numbers: Numbers, value: unknown, told: ToldBy = {}): Promise<boolean> {
     const signed = await removalOk(value);
     if (!signed || signed.key === this.deps.selfKey || mayRemove(numbers, signed.by)) return false;
-    const heard = await this.heardAs(signed, told);
+    return this.apply(numbers, signed, await this.heardAs(signed, told), told);
+  }
+
+  /** A device waits no more: what it said against another one, noted here meanwhile (contests.ts), counts now where nothing speaks against it any longer. True: news for my other links. */
+  settle(numbers: Numbers): boolean {
+    let news = false;
+    for (const { removal, heard } of againstOf(this.deps.db)) {
+      if (!listedDevice(numbers, removal.key) || mayRemove(numbers, removal.by)) continue;
+      if (this.apply(numbers, removal, heard, {})) news = true;
+    }
+    return news;
+  }
+
+  private apply(numbers: Numbers, signed: Removal, heard: Heard, told: ToldBy): boolean {
+    if (answered(this.deps.db, numbers, signed, heard.words)) return false;
     const list = new HeardList(this.deps.db, numbers);
-    if (list.late(signed, heard)) return false;
+    const late = list.late(signed, heard);
+    if (!told.all && listedDevice(numbers, signed.key) && list.contradicted(signed, heard).length) return this.dispute(numbers, signed, heard, !late);
+    if (late) return false;
     const before = list.of(signed.key);
+    if (!told.all && before?.at !== signed.at && heard.words?.some((word) => contestsHere(numbers).has(word.by))) return false; // whose word it is waits: it comes again once that is settled
     if (before && !list.late(before) && this.saysNothingNew(list, before, signed, numbers)) return this.learn(numbers, before, signed, heard, told);
     if (!before && !told.all && this.tooManyUnknown(numbers, list, signed.key)) return false;
     const removal = this.inTime(numbers, signed, told);
@@ -406,13 +408,17 @@ export class CompanyState {
     return this.deps.signed(signed.key, Math.min(signed.at, Math.max(from, ((liveDevice(numbers, signed.key) ?? heldDevice(numbers, signed.key))?.addedAt ?? 0) + 1)));
   }
 
-  /** The removal of this very device: believed from a signer my list allows, unless this device was added again since. */
+  /** The removal of this very device: believed from a signer my list allows, unless this device was added again since, or a kept removal speaks against it. */
   async takeOwn(numbers: Numbers, value: unknown, told: ToldBy = {}): Promise<boolean> {
     const removal = await removalOk(value);
     if (!removal || removal.key !== this.deps.selfKey || mayRemove(numbers, removal.by)) return false;
-    if (removal.at <= (numbers.deviceByKey(this.deps.selfKey)?.addedAt ?? 0)) return false;
-    if (new HeardList(this.deps.db, numbers).late(removal, await this.heardAs(removal, told))) return false;
-    this.deps.removedHere?.(removal);
+    const added = numbers.deviceByKey(this.deps.selfKey)?.addedAt ?? 0;
+    if (removal.at <= added) return false;
+    const heard = await this.heardAs(removal, told);
+    const list = new HeardList(this.deps.db, numbers);
+    if (answered(this.deps.db, numbers, removal, heard.words) || list.late(removal, heard) || list.contradicted(removal, heard).length) return false;
+    // whose word it was: none from before this device was added, which is about the device it was then
+    this.deps.removedHere?.(removal, firstSigner(numbers, removal, heard.words?.filter((word) => word.at > added)));
     return true;
   }
 
@@ -435,9 +441,4 @@ export class CompanyState {
       return false;
     }
   }
-}
-
-/** os.uptime() counts sleep; performance.now() stops in it on Linux. Nothing where the system does not tell it: then no message is taken as late. */
-function hostUptime(): number | undefined {
-  try { return uptime() * 1000; } catch { return undefined; }
 }

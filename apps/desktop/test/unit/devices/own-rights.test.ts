@@ -15,6 +15,7 @@ import { b64url, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { phoneGone, phoneScope } from '../../../src/runtime/devices/phones/index.ts';
 import { ownDevice } from '../../../src/runtime/devices/phones/whose.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
+import { PersonTokens } from '../../../src/runtime/people/tokens.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
 import { PushService } from '../../../src/runtime/pwa/push.ts';
 import { PwaService } from '../../../src/runtime/pwa/service.ts';
@@ -297,6 +298,20 @@ test('a browser\'s token and the notifications go by the same answer, and a refu
   assert.deepEqual(sent.sort(), ['https://push.example/one', 'https://push.example/window']);
   const targets = await ownerSubs({ db, host, clock, numbers: pc.numbers } as never);
   assert.deepEqual(targets.map((sub) => sub.endpoint).sort(), ['https://push.example/one', 'https://push.example/window']);
+});
+
+test('a person\'s device that is on hold gets none of that person\'s notifications', async () => {
+  const { db } = pcOf(1, [LENA, OTHER, MEMBER]);
+  const [clock, host] = [new ManualClock(), fakeHost()];
+  const sent: string[] = [];
+  const held = new Set<string>();
+  const push = new PushService({ db, clock, log: silentLog, vapid: () => VapidKeys.load({ db, host, clock }), held: (id) => held.has(id), fetch: async (url) => { sent.push(url); return { ok: true, status: 201 }; } });
+  const { deviceId } = new PersonTokens(db, clock).issue(BEN, 'Pixel');
+  push.subscribe(subscription('three'), deviceId);
+  assert.equal(await push.sendToPerson(BEN, { kind: 'todo', title: 'x', body: 'y' }), 1);
+  held.add(deviceId);
+  assert.equal(await push.sendToPerson(BEN, { kind: 'todo', title: 'x', body: 'y' }), 0);
+  assert.equal(sent.length, 1);
 });
 
 test('notifications held from other PCs go to this PC\'s own user; with one CEO as before', () => {

@@ -131,8 +131,8 @@ test('the device list: Remove on every user\'s device, Agents off per device wit
   const group = code('settings/DevicesGroup.tsx');
   assert.match(group, /const ceo = remote\.data\?\.self\.ceo === true;/);
   // the account view of the profile menu lists the same devices (CEO 23.12.2026), so the rule and the question are one for both
-  assert.match(group, /export const canRemove = \(device: Device\): boolean => device\.status !== 'revoked' && can\('devices\.revoke'\);/, 'also the PC this page is connected to (5.1.20)');
-  assert.match(group, /const removable = \(!here \|\| device\.self\) && canRemove\(device\);/, 'not on the phone in hand, but on the PC in its own window');
+  assert.match(group, /export const canRemove = \(device: Device\): boolean => \(device\.status !== 'revoked' \|\| device\.held\?\.pair !== undefined\) && can\('devices\.revoke'\);/, 'also the PC this page is connected to (5.1.20), and one that is out while a person is asked about it');
+  assert.match(group, /const removable = \(!here \|\| device\.self\) && canRemove\(device\) && !\(device\.self && held\?\.pair\);/, 'not on the phone in hand, but on the PC in its own window, unless that one is out itself');
   assert.match(code('shell/AccountView.tsx'), /removing: RemoveHere \| undefined = here \? props\.removeHere : canRemove\(device\) \? \(ask\) => ask\(removeQuestion\(device\)\) : undefined;/, 'no second rule there; on the device in use the company goes off it');
   const question = code('settings/remove-question.tsx');
   assert.match(question, /yes: 'Remove',\s*run: async \(\) => \{[\s\S]*?rpc\.call\('devices\.revoke', \{ id: device\.id, \.\.\.\(companies\.length \? \{ companies \} : \{\}\) \}\)/, 'Remove asks once, in its row, before it revokes that device');

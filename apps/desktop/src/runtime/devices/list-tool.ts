@@ -47,8 +47,12 @@ export function insideOf(onPhone: string | undefined, devices: ReadonlyArray<{ i
 }
 
 /** A device that is on hold here, in words an agent can pass on. */
-const onHold = (device: Pick<Device, 'held'> | undefined): { onHold?: string } =>
-  (device?.held ? { onHold: `It came in after ${device.held.of ?? 'another device'} was removed. Nothing runs there and nothing is sent to it until a person presses Keep in Settings › Devices.` } : {});
+function onHold(device: Pick<Device, 'held'> | undefined): { onHold?: string } {
+  if (!device?.held) return {};
+  const { of, pair } = device.held;
+  const why = !pair ? `It came in after ${of ?? 'another device'} was removed.` : `${pair.by ?? 'Another device'} removed it${pair.other ? `, and ${pair.other} removed ${pair.by}` : ', and that is in doubt'}.`;
+  return { onHold: `${why} Nothing runs there and nothing is sent to it until a person presses Keep in Settings › Devices.` };
+}
 
 /** The meeting server in one word ('error' retries, so it is still connecting) and why while it is not up. */
 function meetingOf(link: DeviceLink): { meetingServer: 'connected' | 'connecting' | 'off'; meetingServerError?: string } {
