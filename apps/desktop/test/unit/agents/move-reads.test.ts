@@ -8,6 +8,8 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { marksHere, readPages, readsOut, takeReads } from '../../../src/runtime/agents/move-reads.ts';
 import { serveHandover } from '../../../src/runtime/agents/move.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { removeOldLines } from '../../../src/runtime/chat/old-lines.ts';
 import { saveRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { Ask } from '../../../src/runtime/devices/sync/serve.ts';
@@ -220,7 +222,7 @@ test('late, a missed line starts a turn when it is meant for the agent; a quiet 
     two.clear();
     const { id } = a.w.chats.messages(chat, { limit: 100 }).find((line) => line.body === body)!;
     marksHere(a.w.services, TOM, 'dev_b');
-    takeReads(a.w.services, TOM, [{ id: chat, read: [], unread: [id] }], { late: true, there: 'dev_b', placed: new Set() });
+    takeReads(a.w.services, TOM, [{ id: chat, read: [], unread: [id] }], { late: true, there: 'dev_b', placed: new Map() });
     await two.settle();
     return a.w.turns.length;
   };
@@ -242,7 +244,7 @@ test('the old PC answers late: the chat of a part that stays is left to its plac
   await two.settle();
   const before = readMark(two.b.w, chat);
   const id = two.b.w.chats.messages(chat, { limit: 100 }).find((line) => line.body === 'Ten days of reports, please.')!.id;
-  takeReads(two.b.w.services, TOM, [{ id: chat, read: [], unread: [id] }], { late: true, there: 'dev_a', placed: new Set([chat]) });
+  takeReads(two.b.w.services, TOM, [{ id: chat, read: [], unread: [id] }], { late: true, there: 'dev_a', placed: new Map([[chat, { splitId: 'spl_x', conversationId: chat, since: 0, rests: true, notes: [], main: [], owed: [], read: [], open: [] }]]) });
   assert.equal(readMark(two.b.w, chat), before);
   await two.settle();
   assert.deepEqual(two.heard('Ten days of reports, please.'), []);
@@ -254,11 +256,28 @@ test('old messages that went on the old PC are not new here; one it names as unr
   const lines = a.w.chats.messages(chat, { limit: 100 });
   const at = (body: string) => lines.find((line) => line.body === body)!;
   const gone = at('New.').createdAt;
-  const take = (unread: string[]) => takeReads(a.w.services, TOM, [{ id: chat, read: [], unread, gone }], { late: false, there: 'dev_b', placed: new Set() });
+  const take = (unread: string[]) => takeReads(a.w.services, TOM, [{ id: chat, read: [], unread, gone }], { late: false, there: 'dev_b', placed: new Map() });
   take([]);
   assert.deepEqual(unread(a, chat), ['New.']);
   take([at('Long ago, unread.').id]);
   assert.deepEqual(unread(a, chat), ['Long ago, unread.', 'New.']);
+});
+
+test('old messages that the old PC removed by itself do not come back as new on the next one, which still has them', async (t) => {
+  const { two, a, b, chat, says } = await daily(t);
+  a.w.chats.update(chat, { settings: { keep: 'week' } }, HUMAN_ID);
+  const days = Array.from({ length: 20 }, (_, day) => `Day ${day + 1}.`);
+  for (const body of days) { a.w.clock.advance(86_400_000); await says(a, body); }
+  await says(a, 'Not read yet.', quiet);
+  await removeOldLines(a.w.services);
+  const has = (pc: TwoPc) => pc.w.chats.messages(chat, { limit: 100 }).some((line) => line.body === days[0]);
+  assert.deepEqual([has(a), has(b)], [false, true], 'the rig: gone on the old PC alone');
+  two.clear();
+  two.move(b);
+  await two.settle();
+  assert.deepEqual(unread(b, chat), ['Not read yet.']);
+  await says(b, 'Are you there?');
+  assert.deepEqual([days.filter((body) => two.heard(body).length), two.heard('Not read yet.')], [[], ['b main input']]);
 });
 
 test("an employee's PC hears only of the chats its person is in, and of their lines since the person joined", async (t) => {
@@ -370,7 +389,7 @@ test('missed lines too long for one note: each chat is named with the place to r
   const lines = chats.map((id) => Array.from({ length: 14 }, (_, n) => a.w.says(id, `${n} ${'long '.repeat(200)}`, quiet)));
   for (const id of chats) a.w.db.run('UPDATE members SET read_seq = (SELECT max(seq) FROM messages WHERE conversation_id = ?) WHERE conversation_id = ? AND member_id = ?', [id, id, TOM]);
   marksHere(a.w.services, TOM, 'dev_b');
-  takeReads(a.w.services, TOM, chats.map((id, n) => ({ id, read: [], unread: lines[n]!.map((line) => line.id) })), { late: true, there: 'dev_b', placed: new Set() });
+  takeReads(a.w.services, TOM, chats.map((id, n) => ({ id, read: [], unread: lines[n]!.map((line) => line.id) })), { late: true, there: 'dev_b', placed: new Map() });
   await says(a, 'And now?');
   const input = a.w.turns.at(-1)!.input;
   for (const id of chats) assert.ok(input.includes(id), `chat ${id} is named`);
@@ -503,7 +522,7 @@ test('unsure after first sync: a request answered on A after B arrived must not 
   assert.deepEqual(unread(a, chat), ['Pending.']);
   const wire = readsOut(b.w.services, TOM);
   assert.deepEqual(wire[0]?.read, []);
-  takeReads(a.w.services, TOM, wire, { late: false, there: b.id, placed: new Set() });
+  takeReads(a.w.services, TOM, wire, { late: false, there: b.id, placed: new Map() });
   assert.deepEqual(unread(a, chat), ['Pending.']);
 });
 
@@ -521,7 +540,7 @@ test('even a long unsure reply cannot count an intervening A-only line as read',
   // With the PCs still apart, return the agent to A before handing it B's answer by hand.
   two.move(a, a);
   await two.settle();
-  takeReads(a.w.services, TOM, wire, { late: false, there: b.id, placed: new Set(), pages });
+  takeReads(a.w.services, TOM, wire, { late: false, there: b.id, placed: new Map(), pages });
   assert.deepEqual(unread(a, chat), ['The backups are full.', local.body]);
   await says(a, 'And now?');
   assert.deepEqual(two.heard(local.body), ['a main input']);
@@ -595,7 +614,7 @@ for (const kind of ['unaddressed group line', 'answer receipt', 'direct mention'
     a.w.chats.markRead(chat, TOM, line.seq);
     marksHere(a.w.services, TOM, 'dev_b');
     two.clear();
-    takeReads(a.w.services, TOM, [{ id: chat, read: [], unread: [line.id] }], { late: true, there: 'dev_b', placed: new Set() });
+    takeReads(a.w.services, TOM, [{ id: chat, read: [], unread: [line.id] }], { late: true, there: 'dev_b', placed: new Map() });
     await two.settle();
     const turns = a.w.turns.filter((turn) => turn.agentId === TOM);
     assert.equal(turns.length, kind === 'direct mention' ? 1 : 0);
@@ -712,7 +731,7 @@ test('no departure backlog is guessed from a missing answer or a legacy read pre
   marksHere(a.w.services, TOM, 'dev_b');
   assert.deepEqual(readsOut(a.w.services, TOM)[0]?.unread, [], 'still waiting for the peer');
   kv.set('move.marks', `left:${TOM}`, { [chat]: seq }, at);
-  takeReads(a.w.services, TOM, [{ id: chat, read: [], unread: [], unsure: at }], { late: false, there: 'dev_b', placed: new Set() });
+  takeReads(a.w.services, TOM, [{ id: chat, read: [], unread: [], unsure: at }], { late: false, there: 'dev_b', placed: new Map() });
   const [row] = readsOut(a.w.services, TOM);
   assert.deepEqual(row?.unread, []);
   assert.deepEqual(row?.read.map((id) => a.w.chats.message(id)!.body), ['Old and read.']);

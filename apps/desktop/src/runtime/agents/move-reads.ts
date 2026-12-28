@@ -16,7 +16,8 @@
 //   come as a note: with a wake when one of them is meant for the agent, else in its next turn. A chat with a part that stays
 //   is left to its place (splits/stay-move.ts).
 // - In time too, that part is given its unread lines by its place. A note would have the main part answer them as well, so it
-//   names only those the main part still owes, and the mark waits before the first that is the part's.
+//   names only the main part's, and the mark waits before the first that is the part's. An unread line that the place counts as
+//   answered always goes into the note: nobody else is given it.
 // - All lines for the next turn go into one note, because only the newest few notes are kept (turn-finish.ts). It names every
 //   chat, with the place to read on from where its lines do not fit.
 // - A PC that never got the hand-over it was owed (the PC before it is off, or gone for good) knows only what the agent read
@@ -41,6 +42,7 @@ import { MARKS_NS, clearFirstRanges, firstRanges, trimFirstRanges } from '../dev
 import { membership, visibleFrom } from '../people/access.ts';
 import { KvRepo } from '../store/kv.ts';
 import { stayIn } from '../splits/stays.ts';
+import { whoseUnread, type StayWire } from '../splits/stay-move.ts';
 import { nameOf } from '../tasks/names.ts';
 import { saveRepairNotes } from './turn-finish.ts';
 
@@ -176,7 +178,8 @@ export function readsOut(s: RuntimeServices, agentId: string, person?: string, t
     room = Math.max(0, room - unread.length);
     const read = chat.read.slice(0, Math.min(room, READ));
     room -= read.length;
-    const [since, gone] = [chat.read[read.length]?.at, kv.get<number>(OLD_GONE, chat.id)];
+    const ref = convs.get(chat.id)?.chatRef;
+    const [since, gone] = [chat.read[read.length]?.at, ref ? kv.get<number>(OLD_GONE, ref) : undefined];
     return {
       id: chat.id, unread: unread.map((line) => line.id), read: read.map((line) => line.id),
       ...(unread.length < chat.unread.length ? { more: true } : {}),
@@ -315,11 +318,11 @@ function giveUnseen(s: RuntimeServices, agentId: string, chats: Unseen[], there:
 
 /**
  * Takes what a hand-over answer says the agent had read. `late`: it has worked here since it came; `there`: the old PC's name;
- * `placed`: chats whose mark the place of a part that stays brings; `owed`: the lines in them the main part has still to read.
- * From then on this PC vouches for the marks here, unless the other one was unsure itself. Never throws.
+ * `placed`: the place of a part that stays, by its chat, whose mark it brings. From then on this PC vouches for the marks here,
+ * unless the other one was unsure itself. Never throws.
  */
-export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { late, there, placed, owed, pages }: {
-  late: boolean; there: string; placed: ReadonlySet<string>; owed?: ReadonlySet<string>; pages?: ReadonlyMap<string, Extra>;
+export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { late, there, placed, pages }: {
+  late: boolean; there: string; placed: ReadonlyMap<string, StayWire>; pages?: ReadonlyMap<string, Extra>;
 }): void {
   const failed = (error: unknown, conversationId?: string) => s.log.warn('read lines of a moved agent not taken', { agentId, conversationId, error: String(error) });
   try {
@@ -355,9 +358,14 @@ export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { 
         // late: a line written here since it came is none of there, however far the reading there went on
         const set = markFor(s.db, agentId, chat, { after: late ? mark : 0, mark, old: came ? Math.min(old, came.at) : old });
         const early = linesOf(set?.early ?? []);
-        // The first of them that the main part does not owe is for the part that stays. Its place gives it that line and names the
-        // read ones after it; the mark waits before it, so that it is still unread when that part ends first.
-        const parts = placed.has(chat.id) ? early.find((line) => !owed?.has(line.id))?.seq : undefined;
+        // The part that stays is given its first line by its place, which names the read ones after it; the mark waits before
+        // that line, so that it is still unread when the part ends first. All lines after `set.to` are unread.
+        const place = placed.get(chat.id);
+        const whose = place && whoseUnread(s.db, place);
+        const passedOver = (line: Pick<Message, 'id' | 'seq' | 'createdAt'>) => whose?.(line) === 'passed';
+        const later = place && set ? s.db.all<{ id: string; seq: number; createdAt: number }>(
+          'SELECT id, seq, created_at AS createdAt FROM messages WHERE conversation_id = ? AND seq > ?', [chat.id, set.to]).filter(passedOver) : [];
+        const parts = early.find((line) => whose?.(line) === 'part')?.seq;
         const to = parts === undefined ? set?.to : parts - 1;
         if (to !== undefined && late) s.chats.markRead(chat.id, agentId, to);
         else if (to !== undefined && convs.setRead(chat.id, agentId, to)) {
@@ -370,7 +378,8 @@ export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { 
           s.bus.emit('conversation.upserted', s.chats.summary(chat.id));
         }
         if (arrival && chat.unsure !== undefined) (arrival.returned ??= []).push(chat.id);
-        const lines = [...missed, ...early.filter((line) => parts === undefined || line.seq < parts)];
+        const lines = [...missed, ...early.filter((line) => parts === undefined || line.seq < parts || passedOver(line)),
+          ...linesOf(later.map((line) => line.id))];
         if (!lines.length) continue;
         const members = s.chats.members(chat.id).filter((member) => !member.leftAt);
         const other = members.length === 2 ? members.find((member) => member.memberId !== agentId)?.memberId : undefined;
