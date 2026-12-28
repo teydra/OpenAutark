@@ -5,7 +5,7 @@ import { checkAddress } from './check.ts';
 import { isFinal, mayOpen, ruling } from './guard.ts';
 import { samePress, target } from './job-fresh.ts';
 import { pressOnce } from './job-once.ts';
-import { nameOf, pathOf, stateOf, weigh } from './job-press.ts';
+import { goesBy, nameOf, pathOf, stateOf, weigh } from './job-press.ts';
 import type { Press } from './job-press.ts';
 import { isHidden, siteOf } from './job-text.ts';
 import type { MoonCommand } from './types.ts';
@@ -13,7 +13,7 @@ import { address } from './words.ts';
 import type { MoonLine } from './words.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
 import { quote } from '../../shared/model/moon-look.ts';
-import { bareName, isSendName } from '../../shared/model/moon-permit.ts';
+import { isSendName } from '../../shared/model/moon-permit.ts';
 import type { JobState } from './job-state.ts';
 
 const ROUND = Array.from({ length: 25 }, (_, i): [number, number] => [Math.cos((i / 24) * 2 * Math.PI), Math.sin((i / 24) * 2 * Math.PI)]);
@@ -53,7 +53,7 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
   const { page, send } = walk;
   const said = await walk.wait(walk.looks.at(press));
   const does = ruling(press.floor, said);
-  const named = send !== null && bareName(press.name) === bareName(send.button);
+  const named = send !== null && goesBy(send.button, press.name, press.label);
   const byKey = !!c.enter || c.do === 'key';
   // A doubt about the button the agent named is not asked away by a second try: it goes back to the agent. The same holds for
   // Enter where nobody can tell which button it presses, because it may be that one.

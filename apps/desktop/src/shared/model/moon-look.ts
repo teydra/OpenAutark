@@ -9,7 +9,7 @@ import type { MoonVeil } from './moon-veil.ts';
 
 declare const URL: { new (input: string): { protocol: string; origin: string; host: string; pathname: string; search: string; hash: string }; canParse(input: string): boolean };
 
-export interface EyesItem { kind: string; name: string; about: string; state: string; how?: string; to?: string; enter?: unknown }
+export interface EyesItem { kind: string; name: string; label?: string; about: string; state: string; how?: string; to?: string; enter?: unknown }
 /** What `__moon.read()` returns. */
 export interface EyesRead {
   binding?: MoonView['binding'];
@@ -95,8 +95,9 @@ export class MoonLooks {
       const nth = (seen.get(base) ?? 0) + 1;
       seen.set(base, nth);
       const name = safe(item.name);
+      const label = safe(item.label);
       return {
-        n: this.number(`${base}|${nth}`), i, kind: item.kind, state: safe(item.state), name, what: item.about ? `${name} in "${safe(item.about)}"` : name,
+        n: this.number(`${base}|${nth}`), i, kind: item.kind, state: safe(item.state), name, ...(label ? { label } : {}), what: item.about ? `${name} in "${safe(item.about)}"` : name,
         how: safe(item.how), to: safe(item.to), enter: deep(item.enter ?? null, safe),
       };
     });

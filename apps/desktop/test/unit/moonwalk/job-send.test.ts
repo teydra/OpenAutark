@@ -232,6 +232,18 @@ test('the permission covers no other button', async () => {
   assert.equal(r.unused, 'Send');
 });
 
+test('a button whose name holds more than a reader hears goes under either name, and Enter goes the same way', async () => {
+  const waits = (label?: string): Site => A([F('To', 'Ben'), F('Message', 'Hi'), B('Send message Sending...', '', '', { ...(label ? { label } : {}), how: 'submit' })]);
+  for (const answers of [['102', END], ['101 "Hi" Enter', '102', END]]) {
+    const r = await run(waits('Send message'), answers, { send: permit('Send message') });
+    assert.equal(count(r, press), 1, r.done.join(' ; '));
+    assert.equal(r.end, 'pressed');
+  }
+  const other = await run(waits(), ['102', END], { send: permit('Send message') });
+  assert.equal(count(other, press), 0);
+  assert.notEqual(other.end, 'pressed');
+});
+
 test('Enter is refused once with the way to the button, and the button goes', async () => {
   const site = A([F('To', 'Ben'), F('Message', '', { enter: ['Send'] }), B('Send')]);
   const r = await run(site, ['s 101 "Hi"', '102', '102', END]);

@@ -48,6 +48,7 @@ export class MoonTabPage implements MoonPage {
   kinds: Record<number, string> = {};
   state: Record<number, string> = {};
   names: Record<number, string> = {};
+  labels: Record<number, string> = {};
   what: Record<number, string> = {};
   how: Record<number, string> = {};
   to: Record<number, string> = {};
@@ -208,6 +209,7 @@ export class MoonTabPage implements MoonPage {
     this.kinds = by((thing) => thing.kind);
     this.state = by((thing) => thing.state);
     this.names = by((thing) => thing.name);
+    this.labels = by((thing) => thing.label ?? '');
     this.what = by((thing) => thing.what);
     this.how = by((thing) => thing.how);
     this.to = by((thing) => thing.to);

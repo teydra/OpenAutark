@@ -11,8 +11,11 @@
 // Known and left, because the agent sees no more of it, or a site that means well shows the same: a name under "also" counts
 // wherever it stands; what is further than 120 px away, in a frame above the form or in an open window beside it; the files of an
 // open chat in a column at its side; recipients folded into "…"; a free sentence as the label of an empty field; a form that goes
-// to another host. The other way round some ordinary pages go back to the agent: "Submit", a price in a sentence, "?to=" in the
-// address of the page, and the first message of a chat with a field of one line.
+// to another host; which link of a bar is marked as the current one.
+// The other way round some ordinary pages go back to the agent: "Submit", a price in a sentence, "?to=" in the address of the page,
+// and the first message of a chat with a field of one line; a title that stands beside the form and not above it; a recipient drawn
+// as a chip that is a button or that no label is tied to; a chat whose name stands in no heading and no header; a button whose own
+// value, or whose icon by name, is no word for sending; a button with somebody's account under a chat.
 // Owns: the comparison inside the isolated world. One line why not leaves it; of a hidden field or a text only its name.
 // Never: reads the job's prose, judges what a page says after the press, or lets a doubt pass.
 // Included by moon-eyes.ts; scan, items, clip, words, nameOf, secret, searching, shown and events come from there.
@@ -156,11 +159,12 @@ export const MOON_PROOF = String.raw`
   function proof(el, permit) {
     if (!el?.isConnected) return 'the button is not on the page any more';
     if (el.ownerDocument !== document) return 'the button stands in a frame of its own';
-    const named = items.filter((x) => x.kind !== 'field' && bare(x.say()) === bare(permit.button));
+    const named = items.filter((x) => x.kind !== 'field' && [x.say(), heard(x.el)].some((s) => s && bare(s) === bare(permit.button)));
     if (!named.some((x) => x.el === el)) return 'this is not the button that was allowed';
     if (named.length > 1) return 'the page shows ' + named.length + ' things with the name of that button';
-    const drawn = pieces(el).filter((p) => !p.button && p.n.tagName !== 'IMG').map((p) => p.text).join(' ');
-    if (![permit.button, drawn, el.title, el.tagName === 'INPUT' ? el.value : ''].every((s) => !/\p{L}/u.test(s ?? '') || sends(s))) return 'that button may do more than send';
+    // An icon can be a word of its own on it, "send" beside "Send". Whatever is drawn there has to say sending, together or each part.
+    const drawn = pieces(el).filter((p) => !p.button && p.n.tagName !== 'IMG').map((p) => p.text); const fine = (s) => !/\p{L}/u.test(s ?? '') || sends(s);
+    if (![permit.button, el.title, el.tagName === 'INPUT' ? el.value : ''].every(fine) || !(fine(drawn.join(' ')) || drawn.every(sends))) return 'that button may do more than send';
     if (el.hasAttribute('formaction')) return 'that button sends the form to a place of its own';
     if (!/^(?:post)?$/i.test(el.getAttribute('formmethod') ?? '')) return 'that button sends the form in a way of its own';
     const its = !el.name || ((${SUBMIT_NAME}.test(el.name) || sends(split(el.name))) && (!el.value || sends(el.value) || /^(?:submit|1|true|yes|on)$/i.test(el.value)));
@@ -283,10 +287,11 @@ export const MOON_PROOF = String.raw`
     for (let at = parentOf(row); at && rect(at).top >= low.top - 60 && rect(at).bottom <= zone.bottom + 60; at = parentOf(at)) spread(wide, rect(at));
     const above = (r) => drawn(r) && r.bottom <= low.top + 1 && r.left < wide.right && r.right > wide.left;
     const close = (r) => drawn(r) && r.left < zone.right && r.right > zone.left && r.bottom > zone.top - 120 && r.top < zone.bottom + 120;
-    const home = (n) => n.tagName === 'A' && n.origin === location.origin && n.pathname === '/' && !n.search && !n.hash;
+    // "#" on the first page is no way home: such a link opens a menu or chooses something.
+    const home = (n) => n.tagName === 'A' && !!n.getAttribute('href') && n.href === location.origin + '/';
     // The ways through the site lead away from here, so in its bars they say nothing; a bar that holds the form is no such bar.
     const bar = (n) => { const at = nearest(n, ASIDE); return !!at && !paths.has(at); };
-    const around = box ? [] : pieces(document.body, (n) => n === scope || n === el || (n.matches(PRESSES + ',[aria-current]') && !n.matches('[aria-pressed]') && bar(n)) || home(n) || log(n))
+    const around = box ? [] : pieces(document.body, (n) => n === scope || n === el || (n.matches(PRESSES + ',[aria-current]') && !n.matches('[aria-pressed],[role=tab][aria-selected=true]') && bar(n)) || home(n) || log(n))
       .map((p) => ({ ...p, r: rectOf(p) })).filter((p) => !(p.say && p.x.matches(ASIDE) && bar(p.x)));
     const round = around.filter((p) => close(p.r) || (heading && !p.picture && above(p.r)));
     // A column at the side is about the site, unless it says that it holds the copies or the files of the letter.
@@ -312,11 +317,14 @@ export const MOON_PROOF = String.raw`
     const unnamed = [];
     for (const [key, raw, own] of hidden) {
       const value = bare(inked(untagged(raw))); if (value === to || (${COPY}.test(key) && value === bare(inked(letter)))) continue;
+      const nameless = !key && own === undefined; if (nameless && permit.fields.some((f) => bare(inked(f.text)) === value)) continue;
       if (${MONEY}.test(split(key))) return 'the form takes a payment';
       if (foreign(raw)) return 'the hidden field ' + quoted(key) + ' holds an address the permission does not name';
       if (${TOKEN}.test(key)) continue;
       const whole = permit.fields.some((f) => f.name !== undefined && plain(f.name) === plain(key) && bare(f.text) === value);
       if (!whole && speaks(value)) return 'the hidden field ' + quoted(key) + ' says ' + quoted(value) + ', which is more than sending a message';
+      // A field without any name hands nothing to the server: it measures the text, or stands behind a drawn tick, and that one is compared itself.
+      if (nameless) continue;
       const named = ${WHO}.test(split(key)) ? (permit.also ?? []).some((s) => bare(s) === value) : (own && !${ALONG}.test(split(key))) || whole || also.has(plain(key));
       if (!named) unnamed.push(key || 'without a name');
     }
@@ -324,10 +332,13 @@ export const MOON_PROOF = String.raw`
     // What no form holds may go along with any button. What another form holds, or a list that is chosen from, counts beside this one.
     const near = (x) => !box && (close(rect(x)) || (heading && above(rect(x))));
     const lists = under(document.body).filter((x) => x.matches('[role=combobox]') && shown(x)); // a drawn list has no number of its own
+    /** Accepted is what it is called and what it holds: "From" alone does not say from whom. */
+    const accepted = (x) => { const name = plain(calls(x)); const value = x.matches(TICKS) ? '' : plain(holding(x)); return !!(name || value) && (!name || also.has(name)) && (!value || value === name || also.has(value)); };
     for (const x of new Set([...items.map((y) => y.el), ...lists])) {
-      if (x === el || inside.has(x) || !(textual(x) || x.matches(CONTROLS)) || holding(x) === null || (textual(x) && seeking(x)) || also.has(plain(calls(x)))) continue;
+      if (x === el || inside.has(x) || !(textual(x) || x.matches(CONTROLS)) || holding(x) === null || (textual(x) && seeking(x)) || accepted(x)) continue;
       if (textual(x) || x.matches(TICKS) ? form && (x.form ?? x.closest('form')) && !near(x) : !near(x) || ${PAGEWIDE}.test(split(calls(x) + ' . ' + inner(x)))) continue;
-      return quoted(calls(x)) + ' is filled in too, outside the form, and the permission does not name it';
+      const chosen = textual(x) || x.matches(TICKS) || secret(x) || plain(holding(x)) === plain(calls(x)) ? '' : ', with ' + quoted(holding(x));
+      return quoted(calls(x)) + ' is filled in too, outside the form' + chosen + ', and the permission does not name it';
     }
     if ([...document.querySelectorAll('input[type=file]')].some((x) => x.files.length && !inside.has(x) && !(form && x.form))) return 'a file is attached';
 

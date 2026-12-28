@@ -71,6 +71,8 @@ export interface MoonPage {
   kinds: Record<number, string>;
   state: Record<number, string>;
   names: Record<number, string>;
+  /** What a reader hears a button called, where that is less than its name: "Send message" for one that also holds a hidden "Sending...". */
+  labels?: Record<number, string>;
   /** The name with the place it stands in. */
   what: Record<number, string>;
   how: Record<number, string>;

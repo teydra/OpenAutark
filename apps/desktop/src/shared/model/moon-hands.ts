@@ -18,6 +18,7 @@ const USED = 'the person used this page just now, so nothing was done: look wher
 const OPENED = 'a window of the page opened just now, so nothing was done: look at it';
 const CLOSED = 'the window of the page is closed by now, so nothing was done: look where it stands';
 const SWITCHED = 'another tab came to the front just now, so nothing was done: look at it';
+const UNSEEN = 'its tab or the job ended while it was pressed';
 
 /** Where a thing lies in the tab: the point to press, and its box. */
 interface Spot extends Place { left: number; top: number; w: number; h: number }
@@ -65,7 +66,10 @@ export class MoonHands {
       return await this.work(step, expect);
     } catch (error) {
       if (error instanceof Refused) return error.message;
-      if (error instanceof Halted) return pointer.sent ? null : tab.dialog ? OPENED : SWITCHED; // what it did is on the page, the next look shows what came of it
+      const halted = error instanceof Halted;
+      // Of the one allowed press only a window it opened shows that it arrived. Any other end under it leaves that open.
+      if (step.permit && pointer.sent && !(halted && tab.dialog)) throw halted || tab.closed ? new Error(UNSEEN) : error;
+      if (halted) return pointer.sent ? null : tab.dialog ? OPENED : SWITCHED; // what it did is on the page, the next look shows what came of it
       if (pointer.sent && (tab.moving || tab.closed)) return null; // it closed the very tab it was done in
       throw error;
     } finally {

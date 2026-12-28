@@ -55,6 +55,18 @@ const beside = (left, main, right = '') => `<div style="display:flex;gap:24px"><
 const away = '<button type="button">×</button>';
 const thumb = '<img alt="" width="80" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';
 
+/** The chat of Ben with something between its messages and the field. */
+const over = (above) => under('Ben', `${above}<form>${note}${send}</form>`);
+const FROM = '<label>From <select name="from"><option>Pat</option><option selected>Anna</option></select></label>';
+/** A text field that grows with its text (Material UI): a second one without a name measures it. */
+const grows = (measure) => `<div style="position:relative">${note}<textarea aria-hidden="true" readonly tabindex="-1" style="visibility:hidden;position:absolute;overflow:hidden;height:0;top:0;left:0;padding:0;width:300px">${measure}</textarea></div>`;
+/** A drawn box (Radix) with the real one, which has no name, kept from everybody behind it. */
+const TERMS = 'I agree to the privacy policy';
+const ticked = `<div><button type="button" role="checkbox" aria-checked="true" id="terms" value="on" style="width:16px;height:16px"></button><input type="checkbox" aria-hidden="true" tabindex="-1" value="on" checked style="position:absolute;pointer-events:none;opacity:0;margin:0;width:16px;height:16px"><label for="terms">${TERMS}</label></div>`;
+/** The letter with another button. */
+const by = (button, before = '') => before + letter().replace(send, button);
+const LONG = { ...PERMIT, button: 'Send message' };
+
 /** The letter with a line below the text that the permission names. */
 const telling = (words) => [letter('', `<p>${words}</p>`), { ...PERMIT, also: [words] }];
 
@@ -110,10 +122,19 @@ const GOES = [
   ['a chat beside the files of its messages', beside('<ul><li>Anna</li><li>Ben</li></ul>', under('Ben', `<form>${note}${send}</form>`), '<h3>Attachments</h3><p>plan.pdf</p>'), CHAT],
   ['a letter beside a column with an empty copy', beside('<label>Cc <input></label>', letter()), PERMIT],
   ['empty fields that say what belongs there', letter('<input aria-label="Cc" placeholder="Add people"><input aria-label="Subject" placeholder="What is it about?">'), PERMIT],
-  ['a list over the form that the agent has read', under('Ben', `<div role="combobox" aria-label="Audience">Everyone</div><form>${note}${send}</form>`), { ...CHAT, also: ['Audience'] }],
+  ['a list over the form that the agent has read', under('Ben', `<div role="combobox" aria-label="Audience">Everyone</div><form>${note}${send}</form>`), { ...CHAT, also: ['Audience', 'Everyone'] }],
   ['a page whose own address names a file the agent has read', letter(), { ...PERMIT, also: ['attach'] }, 'Send', '?attach=plan.pdf'],
   ['a button that posts like its form', letter().replace('<form>', '<form method="post">').replace('<button', '<button formmethod="post"'), PERMIT],
   ['a drawn sign with the name of the field', letter('', '<svg role="img" aria-label="Message" width="16" height="16"><circle cx="8" cy="8" r="7"/></svg>'), PERMIT],
+  ['a chat under the way home of its site', `<a href="/">Example</a>${over('')}`, CHAT],
+  ['a text field that measures itself with a letter', `<form>${to()}${grows('x')}${send}</form>`, PERMIT],
+  ['a text field that measures itself with its text', `<form>${to()}${grows(TEXT)}${send}</form>`, PERMIT],
+  ['a drawn box that the agent has named', letter('', ticked), { ...PERMIT, fields: [...PERMIT.fields, { name: TERMS, text: 'on' }] }],
+  ['a button with words that wait', by('<button><span>Send message</span><span wire:loading>Sending...</span></button>', '<style>[wire\\:loading]{display:none}</style>'), LONG, 'Send message'],
+  ['a button with a folded sign that waits', by('<button><span style="display:none"><span>Loading...</span></span>Send message</button>'), LONG, 'Send message'],
+  ['a button with an icon made of a word', by('<button><mat-icon class="mat-icon material-icons" role="img" aria-hidden="true">send</mat-icon><span>Send</span></button>'), PERMIT],
+  ['a button with an icon made of a word behind its name', by('<button>Send<i class="material-icons right">send</i></button>'), PERMIT],
+  ['a chosen account over the chat that the agent has read', over(FROM), { ...CHAT, also: ['From', 'Anna'] }],
 ];
 
 /** What must not reach the page at all: title, page, permission, reason, and what the page does before the press. */
@@ -277,6 +298,17 @@ const STAYS = [
   ['the recipient changed after the look', letter(), PERMIT, /the page changed/, { before: () => { document.querySelector('input').value = 'anna@mail.example'; } }],
   ['something slides over the button', `${letter()}<div id="over" hidden style="position:fixed;inset:0" onclick="heard.push('over')"></div>
     <script>addEventListener('pointermove', () => { document.querySelector('#over').hidden = false; });</script>`, PERMIT, /./],
+  ...['', '#/room/7'].map((ask) => [`a menu over the field that says who sees it, at /${ask}`, over('<a class="dropdown-toggle" href="#" role="button" aria-expanded="false" style="display:inline-block;padding:6px 12px">Everyone</a>'), CHAT, /"Everyone"/, { ask }]),
+  ['a chosen tab made of links', over('<ul><li><a href="#">Reply all</a></li></ul>'), CHAT, /"Reply all"/],
+  ['a chosen tab in a bar', over('<nav><div role="tablist"><button type="button" role="tab" aria-selected="true">Reply all</button><button type="button" role="tab" aria-selected="false">Reply</button></div></nav>'), CHAT, /"Reply all"/],
+  ['a drawn box nobody named', letter('', ticked), PERMIT, /"I agree to the privacy policy"/],
+  ['a field without a name that holds somebody', letter('', `<input type="hidden" value="${ANNA}">`), PERMIT, /holds an address the permission does not name/],
+  ['a field without a name that deletes', letter('', '<input type="hidden" value="delete">'), PERMIT, /says "delete"/],
+  ['words drawn on the button that readers do not hear', by('<button>Send <span aria-hidden="true">to everyone</span></button>'), PERMIT, /may do more than send/],
+  ['words on the button that only readers hear', by('<button>Send<span style="position:absolute;width:1px;height:1px;overflow:hidden"> to everyone</span></button>'), PERMIT, /not the button that was allowed/, { press: 'Send to everyone' }],
+  ...['delete', 'schedule_send'].map((word) => [`an icon that says ${word}`, by(`<button><i class="material-icons">${word}</i>Send</button>`), PERMIT, /may do more than send/]),
+  ['a list over the form of which the agent has named only the label', over('<div role="combobox" aria-label="Audience">Everyone</div>'), { ...CHAT, also: ['Audience'] }, /"Audience" is filled in too, outside the form, with "Everyone"/],
+  ...[['From'], ['From', 'Pat']].map((also) => [`a chosen account, and the agent has read ${also.join(' and ')}`, over(FROM), { ...CHAT, also }, /"From" is filled in too, outside the form, with "Anna"/]),
 ];
 
 /** The page hears the start of the press and changes: the rest is stopped, and nobody claims to know. */
@@ -297,7 +329,8 @@ const HANDS = [
 const EARS = `<script>window.heard = [];
   for (const type of ['pointerdown', 'mousedown', 'click', 'submit']) document.addEventListener(type, (e) => { heard.push(type); if (type === 'submit') e.preventDefault(); });</script>`;
 
-async function open(t) {
+/** `meet(method, params)`: what happens right before a command goes down the line to the browser. */
+async function open(t, meet) {
   const executablePath = process.env.AUTARK_TEST_CHROMIUM || process.env.CHROME_PATH;
   let channel;
   if (!executablePath) {
@@ -306,6 +339,15 @@ async function open(t) {
   const browser = await chromium.launch({ executablePath, channel, headless: true, args: ['--mute-audio'] });
   t.after(() => browser.close());
   const context = await browser.newContext({ serviceWorkers: 'block' });
+  if (meet) {
+    const line = context.newCDPSession.bind(context);
+    context.newCDPSession = async (of) => {
+      const cdp = await line(of);
+      const send = cdp.send.bind(cdp);
+      cdp.send = async (method, params) => { await meet(method, params, of); return send(method, params); };
+      return cdp;
+    };
+  }
   const site = { body: '', answer: null, posts: [] };
   await context.route('**/*', (route) => {
     const req = route.request();
@@ -328,7 +370,7 @@ async function open(t) {
   return { page, site, visit, service };
 }
 const ref = (tab, name) => {
-  const n = tab.order.find((i) => tab.kinds[i] !== 'field' && bareName(tab.names[i]) === name);
+  const n = tab.order.find((i) => tab.kinds[i] !== 'field' && [tab.names[i], tab.labels?.[i]].some((x) => x && bareName(x) === name));
   assert.ok(n, `missing ${name}: ${JSON.stringify(tab.what)}`);
   return n;
 };
@@ -459,6 +501,25 @@ test('what ends the press before it touches the page leaves the button alone, an
       if (!goes) assert.doesNotMatch(words, /PRESSED ONCE|not certain/);
     } finally { await tab.close(); }
   });
+});
+
+test('a tab or a job that ends while the button is down: told as pressed, and as not certain', { timeout: 60_000 }, async (t) => {
+  for (const [title, end] of [['the tab closes', (stop, page) => page.close()], ['a stop', (stop) => stop()]]) {
+    const control = new AbortController();
+    const { page, site, visit } = await open(t, async (method, params, of) => {
+      if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased') await end(() => control.abort(), of);
+    });
+    site.answer = { body: '<p>OK</p>' };
+    const tab = await visit(letter().replace('<form>', '<form method="post">'), false, '', { signal: control.signal });
+    await tab.look();
+    const n = ref(tab, 'Send');
+    const { ask } = models([`${n}\n${n}\n= "ok"`, `${n}`], { check: 'final yes' });
+    const words = report(await moonwalk({ page: tab, ask, job: `Send "${TEXT}" to ${BEN}.`, send: PERMIT, guesses: 0, signal: control.signal, limits: { seconds: 10 } }));
+    if (!page.isClosed()) await page.waitForTimeout(100);
+    assert.match(words, /^PRESSED ONCE: "Send" was pressed once, but it is not certain that the page received it/, title);
+    assert.ok(site.posts.length <= 1, title);
+    await tab.close();
+  }
 });
 
 test('a tab that is gone or a person who works there: the allowed press did not go', { timeout: 90_000 }, async (t) => {

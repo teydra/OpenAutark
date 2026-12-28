@@ -3,7 +3,7 @@
 // Owns: that press and its report. Never: a second press, the answer to a question of the page, or a claim that it worked.
 
 import { isTrouble } from './guard.ts';
-import { nameOnly } from './job-press.ts';
+import { goesBy, nameOnly } from './job-press.ts';
 import type { Press } from './job-press.ts';
 import { MoonRefused } from './job-refused.ts';
 import { Stopped } from './job-state.ts';
@@ -11,7 +11,7 @@ import type { JobState } from './job-state.ts';
 import { readable } from './job-text.ts';
 import type { MoonLine } from './words.ts';
 import { quote } from '../../shared/model/moon-look.ts';
-import { bareName, TIME_OVER } from '../../shared/model/moon-permit.ts';
+import { TIME_OVER } from '../../shared/model/moon-permit.ts';
 
 const ends = (error: unknown): boolean => error instanceof MoonRefused || error instanceof Stopped;
 
@@ -26,7 +26,7 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
     walk.held += 1;
     await walk.leave(c, press, why);
   };
-  const same = page.order.filter((m) => page.kinds[m] !== 'field' && bareName(nameOnly(page, m)) === bareName(permit.button));
+  const same = page.order.filter((m) => page.kinds[m] !== 'field' && goesBy(permit.button, nameOnly(page, m), page.labels?.[m]));
   const n = c.do === 'press' ? c.n : c.do === 'key' && same.length === 1 ? same[0] : undefined;
   if (n === undefined) return no(c.do === 'key' ? `${same.length} buttons have this name` : 'it is only for a press on the button');
 
@@ -39,7 +39,7 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
     why = await page.do({ do: 'press', n, permit, within: walk.rest() });
   } catch (error) {
     if (ends(error)) throw error;
-    lost = error instanceof Error ? error.message : String(error);
+    lost = (error instanceof Error ? error.message : String(error)) || 'no word came back';
   }
   if (why) return no(why);
   walk.unpressed = null;

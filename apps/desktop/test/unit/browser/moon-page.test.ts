@@ -390,6 +390,39 @@ test('an error once the allowed press has begun stays an error: nobody knows whe
   await made.page.close();
 });
 
+test('a tab or a job that ends while the allowed press goes leaves it uncertain; any other press goes on as before', async () => {
+  type Made = Awaited<ReturnType<typeof setup>>;
+  const ends: [string, (made: Made) => void][] = [
+    ['its tab closes', (made) => made.engine.gone('first')],
+    ['the job is stopped', (made) => { void made.page.close(); }],
+    ['its window closes and the tab behind it is next', (made) => made.engine.gone('window')],
+  ];
+  for (const [title, end] of ends) {
+    for (const permit of [PERMIT, undefined]) {
+      const made = await setup();
+      let { one } = made;
+      if (title.includes('window')) {
+        one = tab('window');
+        made.engine.follow(one.seat);
+        await made.page.look();
+      }
+      one.state.onDown = () => end(made);
+      const going = made.page.do({ do: 'press', n: made.page.order[0], permit, within: 1000 });
+      if (permit) await assert.rejects(going, /ended while it was pressed/, title);
+      else assert.equal(await going, null, title);
+      assert.equal(downs(one), 1, title);
+      await made.page.close();
+    }
+  }
+});
+
+test('a window that the allowed press opens shows that it arrived', async () => {
+  const made = await setup();
+  made.one.state.onDown = () => made.one.emit('Page.javascriptDialogOpening', { type: 'alert', message: 'Sent' });
+  assert.equal(await made.page.do({ do: 'press', n: 100, permit: PERMIT, within: 1000 }), null);
+  await made.page.close();
+});
+
 test('a password stays on its host and is hidden in the address, the page, the loop and the next dialog', async () => {
   const { one, page } = await setup();
   const text = 'sample+value';

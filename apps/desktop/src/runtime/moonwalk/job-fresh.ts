@@ -24,7 +24,7 @@ function still(a: unknown, b: unknown): boolean {
 
 /** All other changes, however small, need a new verdict. */
 export function samePress(before: Press, now: Press): boolean {
-  if (before.where !== now.where || before.at !== now.at || before.name !== now.name || before.floor !== now.floor) return false;
+  if (before.where !== now.where || before.at !== now.at || before.name !== now.name || before.label !== now.label || before.floor !== now.floor) return false;
   const { near: a, ...first } = before.press;
   const { near: b, ...last } = now.press;
   if (JSON.stringify(first) !== JSON.stringify(last)) return false;

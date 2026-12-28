@@ -107,6 +107,7 @@ export class StagePage implements MoonPage {
   kinds: Record<number, string> = {};
   state: Record<number, string> = {};
   names: Record<number, string> = {};
+  labels: Record<number, string> = {};
   what: Record<number, string> = {};
   how: Record<number, string> = {};
   to: Record<number, string> = {};
@@ -147,6 +148,7 @@ export class StagePage implements MoonPage {
     this.kinds = Object.fromEntries(view.things.map((x) => [x.n, x.kind]));
     this.state = Object.fromEntries(view.things.map((x) => [x.n, x.state]));
     this.names = Object.fromEntries(view.things.map((x) => [x.n, x.name]));
+    this.labels = Object.fromEntries(view.things.map((x) => [x.n, x.label ?? '']));
     this.what = Object.fromEntries(view.things.map((x) => [x.n, x.what]));
     this.how = Object.fromEntries(view.things.map((x) => [x.n, x.how]));
     this.to = Object.fromEntries(view.things.map((x) => [x.n, x.to]));

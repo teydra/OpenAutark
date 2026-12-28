@@ -92,6 +92,20 @@ export const MOON_EYES = String.raw`(() => {
     const t = words(el) || flat(el.title || el.querySelector('[aria-label]')?.getAttribute('aria-label') || el.querySelector('svg title')?.textContent || el.querySelector('[title]')?.title || el.alt || ''); return /^[×✕✖✗❌x]$/i.test(t) ? (inWindow(el) ? '(close)' : '(x)') : t || hint(el);
   };
   const BUTTONS = 'button,input[type=submit],input[type=button],input[type=image],[role=button]'; const submits = (e) => (e.tagName === 'BUTTON' && e.type === 'submit') || (e.tagName === 'INPUT' && /^(submit|image)$/.test(e.type));
+  const ICONWORD = /(?:^|\s)material-(?:icons|symbols)/;
+  /** What a reader hears a button called, where that is not its whole name: without what is not drawn or is kept from readers, such as a waiting "Sending...", and without the word an icon is made of. '' when it says the same. */
+  const heard = (el) => {
+    if (!el.firstElementChild || !el.matches(BUTTONS) || ariaOf(el)) return ''; let t = '';
+    const go = (n) => {
+      const here = getComputedStyle(n).visibility === 'visible';
+      for (const c of n.childNodes) {
+        if (c.nodeType === 3) { if (here) t += drawn(c) ? '*' : c.nodeValue; continue; }
+        if (c.nodeType !== 1 || SKIP.has(c.tagName) || /^(SELECT|TEXTAREA|BUTTON)$/.test(c.tagName) || c.getAttribute('aria-hidden') === 'true' || getComputedStyle(c).display === 'none' || ICONWORD.test(CLASSNAME(c))) continue;
+        t += ' '; if (c.tagName === 'IMG') t += c.alt + ' '; else go(c);
+      }
+    };
+    go(el); t = flat(t); return /\p{L}/u.test(t) && t !== nameOf(el) ? t : '';
+  };
   /** The label of a button presses that button: it is no thing of its own, or one button would stand there twice under two names. */
   const forButton = (el) => { if (el.matches('a[href],button,input,select,textarea')) return false; for (let at = el; at; at = at.assignedSlot || at.parentElement || at.getRootNode().host) if (at.tagName === 'LABEL') return !!at.control && at.control !== el && at.control.matches(BUTTONS); return false; };
   /** Does a field with this name search? Whole words only: "Research topic", "Versuche" or "How did you find us?" are none. */
@@ -195,7 +209,7 @@ export const MOON_EYES = String.raw`(() => {
     for (const group of same.values()) { if (group.length < 2) continue; for (const i of group) { let up = i.el; while (up.parentElement && !group.some((g) => g !== i && up.parentElement.contains(g.el))) up = up.parentElement; i.up = up; i.about = beside(i); } }
     const on = hand();
     lookedAt = on;
-    return { title: flat(document.title), url: location.href, front: fronts.length > 0, lines: out.map((l) => l.parts), items: items.map(({ el, kind, state, name, about }) => ({ kind, state, name, about: about ?? '', how: howOf(el, kind), to: kind ? '' : toOf(el), enter: kind === 'field' ? enterOf(el) : null })), focus: items.findIndex((i) => i.el === on || i.box === on), rev,
+    return { title: flat(document.title), url: location.href, front: fronts.length > 0, lines: out.map((l) => l.parts), items: items.map(({ el, kind, state, name, about }) => ({ kind, state, name, label: kind ? '' : clip(heard(el), 140), about: about ?? '', how: howOf(el, kind), to: kind ? '' : toOf(el), enter: kind === 'field' ? enterOf(el) : null })), focus: items.findIndex((i) => i.el === on || i.box === on), rev,
       codes: { values: codes.values, loose: codes.loose.map(({ run, boxes, sure }) => ({ items: run.map((f) => items.findIndex((i) => i.el === f)).filter((i) => i >= 0), boxes, sure })) } };
   }
 

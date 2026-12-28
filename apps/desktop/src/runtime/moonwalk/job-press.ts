@@ -5,6 +5,7 @@
 
 import { readKey } from '../../shared/model/moon-keys.ts';
 import { quote } from '../../shared/model/moon-look.ts';
+import { bareName } from '../../shared/model/moon-permit.ts';
 import type { PressShown } from './check.ts';
 import { amountsIn, floor, floorOf, gate, isBin, isDoing, isNotice } from './guard.ts';
 import type { Floor, Gate } from './guard.ts';
@@ -35,6 +36,8 @@ export interface Press {
   floor: Floor;
   press: PressShown;
   name: string;
+  /** What a reader hears the button called, where that is less than its name. The looks judge the whole name, the permission may say either. */
+  label?: string;
   at: number | undefined;
   /** Page and destination, for comparison only. Never sent to a model or written into a note. */
   where: string;
@@ -52,6 +55,8 @@ const APPLIES = /^(?:apply|go|ok|submit|run|execute|start|übernehmen|anwenden|a
 /** The name with the place it stands in. */
 export const nameOf = (page: MoonPage, n: number | null | undefined): string => (n === null || n === undefined ? '' : page.what[n] ?? String(n));
 export const nameOnly = (page: MoonPage, n: number | null | undefined): string => (n === null || n === undefined ? '' : page.names[n] ?? '');
+/** Is a button with this name and this label the one the agent named? */
+export const goesBy = (button: string, name: string, label?: string): boolean => [name, label].some((one) => !!one && bareName(one) === bareName(button));
 /** A window lies in front of the page. */
 export const inside = (look: MoonLook): boolean => WINDOW.test(look.head);
 /** The page without what is asked of it. */
@@ -180,6 +185,7 @@ function button(at: Stand, m: number, by = ''): Press | null {
     const url = new URL(to);
     press.press.address = url.pathname + [...url.searchParams.keys()].map((k, i) => `${i ? '&' : '?'}${k}`).join('');
   }
+  if (page.labels?.[m]) press.label = page.labels[m];
   return press;
 }
 
@@ -203,7 +209,10 @@ function enter(at: Stand, m: number): Press | null {
       ? page.order.slice(page.order.indexOf(m)).find((k) => page.how[k] === e.how && nameOnly(page, k) === e.name) : undefined;
     if (own !== undefined) return button(at, own);
     const g = gate({ name: e.name, how: e.how, window: inside(last), near: around(last).join('\n'), paid });
-    return through(at, g, m, e.name || (e.how ? 'Enter' : ''), `${FORMS[e.how] ?? 'button'}, pressed by Enter in the field ${quote(field)}`);
+    const press = through(at, g, m, e.name || (e.how ? 'Enter' : ''), `${FORMS[e.how] ?? 'button'}, pressed by Enter in the field ${quote(field)}`);
+    const label = page.order.filter((k) => page.kinds[k] === '' && nameOnly(page, k) === e.name).map((k) => page.labels?.[k]).find(Boolean);
+    if (press && label) press.label = label;
+    return press;
   }
   const floors = e.names.map((x): Floor => (isBin(x) ? null : floor(x, { paid })));
   const low = floors.includes('money') ? 'money' : floors.find(Boolean) ?? null;
