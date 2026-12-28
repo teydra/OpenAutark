@@ -171,7 +171,7 @@ export const SECTIONS: readonly SectionDef[] = [
     { key: 'vocabulary', about: 'Extra names and terms speech recognition knows (for words it otherwise gets wrong)', type: 'array',
       allowed: `a list of up to ${MAX_WORDS} words, each up to 120 characters`, default: [], schema: { maxItems: MAX_WORDS, items: { type: 'string', minLength: 1, maxLength: 120 } } },
     choice('realtime', 'Voice conversations: auto = Realtime voice when an OpenAI or Google key offers it (billed per minute), off = this PC\'s speech', ['auto', 'off'], 'off'),
-    flag('apiVideo', 'Allow selected shared video on GPT-Live 1.2 only when explicitly chosen with an API key ($0.07/min with video, $0.05/min audio)', false),
+    flag('apiVideo', 'Allow selected shared video on GPT-Live 1.2 only when explicitly chosen with an API key ($0.07/min while it watches; the call talks on the ChatGPT plan if there is one, else $0.05/min audio)', false),
     VOICE_ENGINE_KEY, // Calls rebuilt 07.12.2026: the call's one voice (call-keys.ts)
     choice('localStt', 'This PC\'s speech-to-text model ("" = none; wf call voice.pullLocal downloads one)', ['', ...localSpeechIds('stt')], ''),
     choice('retake', 'Voice messages to an agent whose model cannot hear: auto = heard again, with speakers and unsure words marked, by a model that hears on a free account or any plan ($20 plans too), never on a pay-per-use key; off = never (the fast transcript only)', ['auto', 'off'], 'auto'),

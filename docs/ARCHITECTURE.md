@@ -3088,7 +3088,10 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
   B-066: **Gemini Live** is the second realtime engine (`calls/realtime/gemini-live.ts`, its own WebSocket protocol, key
   in a header; checked against a fake socket only). Since 17.12.2026 a call speaks only through a live voice – the
   ChatGPT plan voice or an API-key realtime engine (`calls/voice/*`); there is no free local voice. A device that cannot
-  run the expected live voice says why in the call (`calls.voiceMiss`, never silence). **The end of a call**
+  run the expected live voice says why in the call (`calls.voiceMiss`, never silence). **Live video**
+  (`calls/voice/voice-route.ts`): the plan's voice sees no video, the public API does. Only with the person's explicit
+  choice (`voice.apiVideo`) the call talks on the plan and opens the API while the voice looks at a shared screen or
+  camera; an API that refuses or fails leaves the call on the plan, which says that it cannot see. **The end of a call**
   (`calls/call-end.ts`): the voice names, per agent of the chat, whether the call holds something that
   agent acts on; those agents get one wake with the call's lines as one block (`CALL_WAKE`), the others find it at their
   next turn. **No silent call** (`calls/no-lane.ts`): when no model can run, the call gets one spoken system line. **One

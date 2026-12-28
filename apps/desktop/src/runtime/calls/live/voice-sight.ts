@@ -6,6 +6,7 @@
 // Owns: whether the voice gets and sees the videos, on the call's live state, and those log lines. Never: a picture, or whose
 // video is chosen (seen.ts).
 
+import type { CallVoiceState } from '../../../shared/model/call-live.ts';
 import type { VoiceVideo } from '../../../shared/model/call-share.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
 
@@ -20,6 +21,13 @@ export function resetSight(entry: LiveEntry): void {
   if (sights.delete(entry)) entry.session?.inform('The previous video ended. No current view until new video arrives.');
   const { voiceVideo: _, ...state } = entry.state;
   entry.state = state;
+}
+
+/** The voice goes on with another model, or on another engine (`route`): that one has seen nothing yet. How it listens and what it said and cost so far stay. */
+export function otherVoice(entry: LiveEntry, model: string, route?: CallVoiceState): void {
+  if (route) resetSight(entry);
+  const voice = entry.state.voice!;
+  entry.state = { ...entry.state, voice: { ...voice, ...(route && { apiVideo: undefined, account: undefined, planStatus: undefined, ...route, mode: voice.mode, wordsSpoken: voice.wordsSpoken }), model } };
 }
 
 /** The window sends the voice the chosen videos, another choice of them, or none any more. */
