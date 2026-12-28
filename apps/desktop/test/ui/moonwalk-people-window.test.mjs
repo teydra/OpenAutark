@@ -219,10 +219,10 @@ test('a person gives Moonwalk a job on the PC and on the phone, sees its step, s
   // the keys of a browser: the address, then a new tab, which starts empty and leaves the page's own address alone
   await pane.getByRole('button', { name: 'Website address' }).focus();
   await win.keyboard.press('Control+l');
-  await until('the address to type over', async () => (await address.inputValue().catch(() => '')).endsWith('/shop'));
+  const typesInto = () => address.evaluate((node) => node === document.activeElement).catch(() => false); // it is drawn a frame before it has the keyboard
+  await until('the address to type over', async () => (await address.inputValue().catch(() => '')).endsWith('/shop') && await typesInto());
   await win.keyboard.press('Control+t');
-  await until('an empty field on the new tab', async () => (await address.inputValue().catch(() => null)) === '');
-  assert.ok(await address.evaluate((node) => node === document.activeElement), 'the new tab waits for an address');
+  await until('an empty field on the new tab, ready to type in', async () => (await address.inputValue().catch(() => null)) === '' && await typesInto());
   await win.keyboard.press('Control+w');
   await until('the shop again', async () => (await pane.getByRole('button', { name: 'Website address' }).textContent().catch(() => ''))?.includes('/shop'));
 
