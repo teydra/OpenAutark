@@ -12,6 +12,8 @@
   linear-gradient(currentColor, currentColor) center / 1.5px 11px no-repeat; transition: transform .4s var(--ease), background-color .3s; }
 .faq details[open] summary::after { transform: rotate(45deg); }
 .faq details > div { padding: 0 48px 26px 0; color: var(--ink-2); max-width: 46em; }
+/* opened by its own address: the question above the answer stays below the header */
+.faq details > div[id] { scroll-margin-top: 96px; }
 .dark .faq details > div { color: var(--moon-2); }
 
 /* ───────── maker ───────── */
