@@ -20,6 +20,8 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { CloudMachineView } from '../../../src/shared/model/cloud-machine.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
+import { machineHint } from '../../../src/shared/text/cloud-text.ts';
+import { agent } from '../chat/harness.ts';
 import { OWNER, rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
 import { jobRow, machineRow } from './fake.ts';
 
@@ -65,6 +67,65 @@ test('a machine is started, renamed and removed by the person alone; a phone see
   assert.deepEqual(await person.call('cloud.list'), []);
   assert.equal((await person.request('cloud.check', { id: 'cm_one' })).error?.code, 'not_found');
   assert.match((await person.request('cloud.start')).error!.message, /Sign in to Claude Code first/);
+});
+
+test('a secure phone stops one job and reads its result without waking a machine', async (t) => {
+  const f = app(t, (kv, now) => {
+    kv.set('cloud.machines', 'cm_one', machineRow({ state: 'signed_out', since: now }), now);
+    for (const id of ['cj_wait', 'cj_other']) kv.set('cloud.jobs', id, jobRow(id, { at: now }), now);
+  });
+  const machine = { machineId: 'cm_one' };
+  const job = { kind: 'cloud', id: 'cj_wait', startedAt: f.services.cloud!.jobs.get('cj_wait')!.at, agentId: 'ag_one' };
+  const other: ClientScope = { kind: 'device', deviceId: 'dev_plain', secure: false };
+  for (const scope of [AGENT, other, { kind: 'owner' } as const]) {
+    const client = new TestClient(f.server, scope);
+    for (const [method, params] of [['jobs.list', undefined], ['jobs.recent', machine], ['jobs.detail', job], ['jobs.stop', job]] as const) {
+      assert.ok((await client.request(method, params)).error, method);
+    }
+  }
+  const phone = new TestClient(f.server, PHONE);
+  const pc = new TestClient(f.server, OWNER);
+  const ids = async () => (await phone.call<{ id: string }[]>('jobs.list')).map((one) => one.id).sort();
+  assert.deepEqual(await ids(), ['cj_other', 'cj_wait']);
+  assert.match((await phone.call<{ note: string }>('jobs.detail', job)).note, /Waiting/);
+  assert.deepEqual(await phone.call('jobs.stop', job), { ok: true });
+  assert.deepEqual(await ids(), ['cj_other']);
+  assert.equal((await pc.request('jobs.stop', job)).error?.code, 'not_found');
+  const results = await pc.call<{ state: string; endedAt: number }[]>('jobs.recent', machine);
+  assert.deepEqual(results.map((result) => result.state), ['stopped']);
+  assert.equal(results[0].endedAt, f.clock.now());
+  assert.equal((await phone.call<{ ended: boolean }>('jobs.detail', job)).ended, true);
+  assert.equal(f.calls(), 0);
+});
+
+test('a job in a restricted meeting keeps the machine busy but none of its details reach another reader', async (t) => {
+  const f = app(t);
+  await f.services.cloud!.jobs.idle();
+  const kv = new KvRepo(f.db);
+  const at = f.clock.now();
+  f.org.add(agent('ag_one', 'Ada'));
+  const { id } = f.chats.create({ agentIds: ['ag_one'], createdBy: 'human', lead: 'ag_one', settings: { meeting: 'restricted' } });
+  kv.set('cloud.machines', 'cm_one', machineRow({ since: at }), at);
+  kv.set('cloud.jobs', 'cj_live', jobRow('cj_live', { state: 'running', conversationId: id, at }), at);
+  kv.set('cloud.jobs', 'cj_old', jobRow('cj_old', { state: 'done', conversationId: id, at, tail: 'saved' }), at);
+  const phone = new TestClient(f.server, PHONE);
+  const machine = { machineId: 'cm_one' };
+  const job = { kind: 'cloud', id: 'cj_live', startedAt: at, agentId: 'ag_one' };
+  assert.equal((await phone.call<unknown[]>('jobs.list')).length, 1);
+  assert.equal((await phone.call<unknown[]>('jobs.recent', machine)).length, 1);
+  f.db.run('UPDATE members SET left_at = ? WHERE conversation_id = ?', [at, id]);
+  for (const reader of [phone, new TestClient(f.server, OWNER)]) {
+    const [view] = await reader.call<CloudMachineView[]>('cloud.list');
+    assert.equal(view.state, 'working');
+    assert.deepEqual(view.jobs, []);
+    assert.equal(machineHint(view, String), 'Working');
+    assert.deepEqual(await reader.call('jobs.list'), []);
+    assert.deepEqual(await reader.call('jobs.recent', machine), []);
+    assert.equal((await reader.request('jobs.detail', job)).error?.code, 'not_found');
+    assert.equal((await reader.request('jobs.detail', { ...job, id: 'cj_old' })).error?.code, 'not_found');
+    assert.equal((await reader.request('jobs.stop', job)).error?.code, 'not_found');
+  }
+  assert.equal(f.calls(), 0);
 });
 
 test('Try again on a machine that is there leaves it, and one that is gone is said to be gone', async (t) => {

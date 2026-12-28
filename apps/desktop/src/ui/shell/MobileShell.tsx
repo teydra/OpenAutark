@@ -1,7 +1,7 @@
 // Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the body, the status line (above the body on
 // a pushed screen; mobile.css places it, a screen reader always meets it before the body), the bottom tabs in the rail's
 // order (rail-order.ts navOrder), left of them the plugins' dashboards (plugins/BarIcon.tsx) – all from shell/views.ts
-// phoneView. Pushed screens (a chat, agent,
+// phoneView. Right above the tabs one line says who is working while somebody does (team/WhoWorks.tsx). Pushed screens (a chat, agent,
 // person, a to-do's detail, Settings) have Back and no tab bar. The top row (lib/header.tsx, zone 'phone') is drawn by
 // the frame unless the screen is pushed (its body draws its own): Back, the title, and fixed cells – the update item (no room
 // while empty, first so only the title shortens), search (the nav's own, else the palette), feedback (feedback/cell.tsx,
@@ -50,6 +50,7 @@ import { phoneView } from './views.ts';
 import { destinations, navBadge } from './Rail.tsx';
 import { navOrder } from './rail-order.ts';
 import { TabDashboards } from '../plugins/BarIcon.tsx';
+import { WhoWorksEntry } from '../team/WhoWorks.tsx';
 import type { PhoneView } from './views.ts';
 
 const UPDATE: HeaderCell = { id: 'update', slot: <UpdateButton compact /> };
@@ -136,6 +137,7 @@ export function MobileShell() {
       <main class="mobile-main" id="main" ref={main}>
         {terms ? <TermsCard /> : view.body}
       </main>
+      {!deep && <WhoWorksEntry />}
       {!deep && (
         <nav class="tab-bar" aria-label="Main">
           <TabDashboards />

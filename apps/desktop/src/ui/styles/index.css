@@ -39,6 +39,7 @@
 @import "./tasks-page.css"; /* Quests round 20.11.2026: the Tasks page */
 @import "./tasks-detail.css"; /* a task's facts (TaskFacts) and the Tasks page's quest detail */
 @import "./team.css";
+@import "./who-works.css"; /* who is working: its line above the tab bar and its view; after mobile.css and live-bar.css */
 @import "./profile.css";
 @import "./activity.css";
 @import "./people.css"; /* F-52: people of the organisation */
