@@ -8,8 +8,8 @@
 //    <Local AppData>\AutarkDesktopBroker\wakers\<key>.json (shared/model/launch.ts WakerRegistration); the desktop broker
 //    service (resources/broker/Waker.cs) reads it and starts the helper whenever neither the app nor a helper runs.
 // The helper is this same Autark.exe as Node (ELECTRON_RUN_AS_NODE) with app/sleeper.mjs (unpacked) – Smart App Control blocks
-// new unsigned executables. On Windows the slim native AutarkWakeHelper.exe (resources/broker/WakeHelper.cs) goes first when
-// it is there; the Node helper is the fallback. Linux: in an app that runs as a systemd service the helper gets one of its own
+// new unsigned executables. On Windows the slim native AutarkWakeHelper.exe (resources/broker/WakeHelper.cs) waits alone for scheduled work;
+// when another device can wake us it runs the same Node helper for all wakes, holding only the power request. Linux: in an app that runs as a systemd service the helper gets one of its own
 // (linux-service.ts).
 // Owns: those decisions, the spawn and the registration file. Never: imports electron, starts the helper while the app runs,
 // reads the key file, or writes outside the wakers folder.
@@ -51,10 +51,10 @@ export function sleeperScript(appDir: string, exists: (file: string) => boolean 
   return exists(file) ? file : undefined;
 }
 
-/** Windows only: the native helper unpacked beside the broker (`root`: the app's root, app.asar); undefined elsewhere or without it. */
+/** Windows: the local timer/power helper, never the older network helper beside the broker (`root`: the app's root, app.asar); undefined elsewhere or without it. */
 export function wakeHelperExe(root: string, platform: string = process.platform, exists: (file: string) => boolean = existsSync): string | undefined {
   if (platform !== 'win32') return undefined;
-  const file = unpacked(path.win32.join(root, 'resources', 'broker', 'AutarkWakeHelper.exe'));
+  const file = unpacked(path.win32.join(root, 'resources', 'broker', 'schedule', 'AutarkWakeHelper.exe'));
   return exists(file) ? file : undefined;
 }
 

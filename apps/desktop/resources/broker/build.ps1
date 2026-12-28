@@ -36,12 +36,12 @@ $sources = @((Join-Path $here 'Broker.cs'), (Join-Path $here 'Worker.cs'), (Join
 if ($LASTEXITCODE -ne 0) { throw "csc failed with exit code $LASTEXITCODE" }
 Remove-Item -Recurse -Force $obj
 
-# The slim wake helper (0.3.22): AutarkWakeHelper.exe from WakeHelper.cs alone – it replaces the Node helper (113 MB) for "Wake while
-# closed" on Windows; the broker starts it for the signed-in person and falls back to the Node helper when it is missing. It needs
-# System.Numerics (BigInteger: the .NET Framework has no Ed25519/X25519) and nothing else. winexe: no console window.
-$wakeOut = Join-Path $here 'AutarkWakeHelper.exe'
+# Keep the basename for older brokers, but never discover a legacy network helper left beside the broker.
+$wakeDir = Join-Path $here 'schedule'
+New-Item -ItemType Directory -Force $wakeDir | Out-Null
+$wakeOut = Join-Path $wakeDir 'AutarkWakeHelper.exe'
 $wakeSource = Join-Path $here 'WakeHelper.cs'
-$wakeReferences = @('System.dll', 'System.Core.dll', 'System.Numerics.dll') | ForEach-Object { '/reference:' + (Join-Path $framework $_) }
+$wakeReferences = @('System.dll', 'System.Core.dll') | ForEach-Object { '/reference:' + (Join-Path $framework $_) }
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /warn:4 "/out:$wakeOut" $wakeReferences $wakeSource
 if ($LASTEXITCODE -ne 0) { throw "csc failed for AutarkWakeHelper.exe with exit code $LASTEXITCODE" }
 

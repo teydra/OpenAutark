@@ -7,7 +7,7 @@ $root = Resolve-Path (Join-Path $here '..\..\..\..')
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $parameters = New-Object System.CodeDom.Compiler.CompilerParameters
 $parameters.GenerateInMemory = $true
-foreach ($file in @('System.dll', 'System.Core.dll', 'System.Numerics.dll')) { [void]$parameters.ReferencedAssemblies.Add((Join-Path $framework $file)) }
+foreach ($file in @('System.dll', 'System.Core.dll')) { [void]$parameters.ReferencedAssemblies.Add((Join-Path $framework $file)) }
 $provider = New-Object Microsoft.CSharp.CSharpCodeProvider
 $result = $provider.CompileAssemblyFromFile($parameters, [string[]]@((Join-Path $root 'resources\broker\WakeHelper.cs')))
 if ($result.Errors.HasErrors) { $result.Errors | ForEach-Object { Write-Output $_.ToString() }; exit 2 }

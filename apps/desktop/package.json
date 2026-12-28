@@ -78,6 +78,7 @@
     "files": [
       "app/**/*",
       "resources/**/*",
+      "!resources/broker/AutarkWakeHelper.exe",
       "assets/icon.png",
       "assets/icons/**/*",
       "package.json",
@@ -91,6 +92,7 @@
       "resources/**/*.ps1",
       "resources/**/*.py",
       "resources/broker/*.exe",
+      "resources/broker/schedule/AutarkWakeHelper.exe",
       "resources/phone-display/*.jar",
       "resources/computer/darwin/*",
       "app/wf.mjs",

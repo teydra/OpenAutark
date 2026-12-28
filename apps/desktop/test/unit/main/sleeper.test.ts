@@ -89,7 +89,8 @@ test('whether the native helper runs here: it ends with 0 without arguments; ref
 test('the slim native helper (0.3.22): Windows only, unpacked beside the broker, started without ELECTRON_RUN_AS_NODE with the app path and the app\'s arguments; the Node helper takes over when it does not start', () => {
   const root = 'C:\\Program Files\\Autark\\resources\\app.asar';
   const helper = wakeHelperExe(root, 'win32', (file) => file.includes('app.asar.unpacked'));
-  assert.equal(helper, 'C:\\Program Files\\Autark\\resources\\app.asar.unpacked\\resources\\broker\\AutarkWakeHelper.exe');
+  assert.equal(helper, 'C:\\Program Files\\Autark\\resources\\app.asar.unpacked\\resources\\broker\\schedule\\AutarkWakeHelper.exe');
+  assert.equal(wakeHelperExe(root, 'win32', file => file.endsWith('\\broker\\AutarkWakeHelper.exe')), undefined, 'a previous install left only the old network helper');
   assert.equal(wakeHelperExe(root, 'win32', () => false), undefined, 'a build without it');
   assert.equal(wakeHelperExe(root, 'darwin', () => true), undefined, 'Mac keeps the Node helper');
   assert.equal(wakeHelperExe(root, 'linux', () => true), undefined, 'Linux keeps the Node helper');
