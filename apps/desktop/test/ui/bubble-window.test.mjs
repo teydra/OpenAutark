@@ -5,6 +5,8 @@
 // SCREENSHOTS=<dir> keeps them. Owns: that the bubble is really there and answers a click; never checks what a task does.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { connect } from '../e2e/lib/runtime-client.mjs';
+import { runtimeInfo } from './lib/runtime-info.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -76,6 +78,12 @@ test('the bubble: dot with the mark, a tap opens the panel, Close puts it away',
 
   // Even hidden: Settings finds the page by name, and its start opens the same field as the shortcut.
   await (await app.browserWindow(main)).evaluate(w => w.setContentSize(1280, 860));
+  // A fresh profile is still in setup, which hides the sidebar (and its Settings search).
+  const info = await runtimeInfo(profile);
+  const rpc = await connect(info.port, info.token, 'cli');
+  try { await rpc.call('settings.update', { onboarding: { step: 'done' } }); }
+  finally { rpc.close(); }
+  await main.locator('.rail').waitFor();
   await main.evaluate(() => { location.hash = '#/settings'; });
   await main.getByRole('button', { name: 'Search settings', exact: true }).click();
   const search = main.locator('.frame-header-search');
