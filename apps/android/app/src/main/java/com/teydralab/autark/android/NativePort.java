@@ -189,6 +189,8 @@ final class NativePort {
     private final PhoneSpeech speech;
     private final PhoneDownloads downloads;
     private WebMessagePort port;
+    /** The port the page has answered on; what the page gets only once waits for it (PageHello). */
+    private WebMessagePort answered;
     private static final java.util.concurrent.atomic.AtomicInteger SYNC_PORTS = new java.util.concurrent.atomic.AtomicInteger();
     private int syncGeneration, syncProbe;
     private WebView view;
@@ -201,6 +203,8 @@ final class NativePort {
     private String crash;
     /** 'feedback.open' until a page has its port; it goes with the page it waits for (leave). */
     private JSONObject feedbackOpen;
+    /** What was shared into the app, until the page has answered; it goes with the page it waits for too. */
+    private JSONObject shared;
     /** The page reported live voice (and has not ended it yet). */
     private boolean voice;
     /** The longest the page waits to be moved to the PC that rang (movePage); the page gives up a little later. */
@@ -244,7 +248,10 @@ final class NativePort {
     }
 
     /** A new main-frame document finished loading in view (PhoneNavigation: newDocument). Main thread. */
-    void pageLoaded(WebView loaded, String url) {
+    void pageLoaded(WebView loaded, String url) { hello(loaded, url, 0); }
+
+    /** Hands the page a port, and a new one in its place while it does not answer; the page keeps the newest. */
+    private void hello(WebView loaded, String url, int again) {
         String own = origin.get();
         if (own == null || !ConnectionAddress.sameOrigin(own, url)) return;
         close();
@@ -254,10 +261,12 @@ final class NativePort {
         WebMessagePort[] ends = loaded.createWebMessageChannel();
         WebMessagePort mine = ends[0];
         mine.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
-            @Override public void onMessage(WebMessagePort from, WebMessage message) { if (port == mine) receive(message.getData()); }
+            @Override public void onMessage(WebMessagePort from, WebMessage message) { if (port == mine) { heard(mine); receive(message.getData()); } }
         }, main);
         loaded.postWebMessage(new WebMessage("autark-port", new WebMessagePort[] { ends[1] }), Uri.parse(own));
         port = mine;
+        long wait = PageHello.waitMs(again);
+        if (wait != PageHello.NEVER) main.postDelayed(() -> { if (port == mine && answered != mine) hello(loaded, loaded.getUrl(), again + 1); }, wait);
         syncGeneration = SYNC_PORTS.incrementAndGet();
         view = loaded;
         if (myId != null && "/".equals(path) && !AgentScreen.aside(activity)) {
@@ -276,12 +285,23 @@ final class NativePort {
         PhonePc.listen(phonePc);
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
         BubbleTasks.listen(tasks); // and so do the bubble's unsent tasks
-        sendCrash();
-        sendFeedbackOpen();
         PhoneSignIn.page(own, signIn);
         CallSound.listen(callSound);
         routeWatch = CallAudioRoute.watch(activity, main, () -> send(CallAudioRoute.message(activity, null))); // a headset comes or goes: the page's audio picker hears
     }
+
+    /** The page has its port: now it gets what it is told only once. */
+    private void heard(WebMessagePort mine) {
+        if (answered == mine) return;
+        answered = mine;
+        sendCrash();
+        sendFeedbackOpen();
+        sendShared();
+        if (myId != null) myId.page.answered();
+    }
+
+    /** Like send(), for what is said only once: false until the page has answered. */
+    private boolean sendOnce(JSONObject message) { return port != null && answered == port && send(message); }
 
     /** 21.12.2026: this phone's own usage-count switch with its words, for its row in Settings › General (ui/lib/phone-usage.ts); `own` tells a page it is not a PC's value. */
     private void sendUsage() {
@@ -469,7 +489,7 @@ final class NativePort {
     }
 
     private void sendCrash() {
-        if (crash == null || !send(message("crash", "text", crash))) return;
+        if (crash == null || !sendOnce(message("crash", "text", crash))) return;
         crash = null;
         CrashReport.clear(activity); // handed over: the page keeps it in its report (and its outbox while the PC is away)
     }
@@ -545,8 +565,11 @@ final class NativePort {
 
     /** Shared into Autark: the text (or null) and how many files wait for the page's next file chooser. */
     void share(String text, int files) {
-        try { JSONObject out = new JSONObject().put("t", "share").put("files", files); if (text != null) out.put("text", text); send(out); } catch (JSONException ignored) { /* never for these values */ }
+        try { JSONObject out = new JSONObject().put("t", "share").put("files", files); if (text != null) out.put("text", text); shared = out; } catch (JSONException ignored) { /* never for these values */ }
+        sendShared();
     }
+
+    private void sendShared() { if (sendOnce(shared)) shared = null; }
 
     /** FCMWSZNH: a picture the keyboard handed over (KeyboardContent) – the page pastes it into its focused field. Any thread. */
     void paste(String name, String mime, String base64) {
@@ -601,7 +624,7 @@ final class NativePort {
         sendFeedbackOpen();
     }
 
-    private void sendFeedbackOpen() { if (send(feedbackOpen)) feedbackOpen = null; }
+    private void sendFeedbackOpen() { if (sendOnce(feedbackOpen)) feedbackOpen = null; }
 
     PhoneDownloads downloads() { return downloads; }
 
@@ -629,6 +652,7 @@ final class NativePort {
     /** The page is left for good: a picture that still waits for it never reaches the next page, which may be another company's. */
     void leave() {
         feedbackOpen = null;
+        shared = null;
         close();
     }
 

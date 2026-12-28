@@ -6,7 +6,7 @@
 .plan-rings::after { content: ''; position: absolute; inset: -4px; } /* the 44 px hit ring of its neighbours (mobile.css) */
 /* the narrowest phones (large display size): the title keeps the room, the plans stay under Settings › Models */
 @media (max-width: 299px) { .mobile-shell [data-cell=plans] { display: none; } }
-/* a phone's row can hold six cells beside its title (a screen's own one, the Browser cell, the plans):
+/* a phone's row can hold six cells beside its title (the Browser cell, the plans) and the bubble's icon before it:
    below 400 px the cells have the size of their buttons, so "Meetings" and a dashboard's name stay whole. In every tab and
    with fewer cells too: the plans and the Browser cell come while the app runs, and nothing beside them may change size. */
 @media (max-width: 399px) {
@@ -15,6 +15,12 @@
   .mobile-shell > .mobile-top .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
   .mobile-shell > .mobile-top .frame-header-title { padding-right: 0; }
   .mobile-shell > .mobile-top .frame-header-line { padding-left: 4px; }
+}
+/* 28.12.2026: with the bubble's icon in front 76 px are left at 360 px and "Meetings" was cut: it needs about 82 px in
+   Android's font. The title is smaller there, in every tab, so none changes its size; from 380 px up it has the room. Below
+   340 px mobile.css has its own size. */
+@media (min-width: 340px) and (max-width: 379px) {
+  .mobile-shell > .mobile-top:has(> [data-cell=bubble]) :is(.frame-header-text, .title-menu) { font-size: calc(17px * var(--ui-text, 1)); }
 }
 /* the narrowest desktop windows (400 px up): the window buttons take the room, so the plans stay under Settings › Models,
    Settings in the account menu as before, and the title takes its padding's room and a smaller size */

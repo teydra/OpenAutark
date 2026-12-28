@@ -1,7 +1,7 @@
 // "Who is working" (team/WhoWorks.tsx) in the whole real frame (shell/Shell.tsx) with its real styles in a real renderer.
 // What it holds: from the phone's first screen one line says how many work and one tap shows who; nobody at work takes no
 // room; the line never covers the tab bar; who needs the person stands first; an agent's parts are one line; Stop ends one
-// run; a tap on a line opens its task or chat, Back closes the view; a changing step moves nothing; an agent with only a
+// run and says its word; a line leads to the watches in Tasks when there are any; a tap on a line opens its task or chat, Back closes the view; a changing step moves nothing; an agent with only a
 // job is there; a run this window may not read says "Working" and no more; a wide window shows the same view beside.
 // Made-up names only. SCREENSHOTS=<folder> keeps the pictures.
 import assert from 'node:assert/strict';
@@ -24,6 +24,7 @@ const PAGE = `
   import { devices } from './src/ui/lib/devices.ts';
   import { isMobile } from './src/ui/lib/platform.ts';
   import { navigate, route } from './src/ui/lib/router.ts';
+  import { oneColumn } from './src/ui/tasks/page-state.ts';
   import { rpc } from './src/ui/lib/rpc.ts';
   import { session } from './src/ui/lib/session.ts';
   import { activity, allAgents, loaded, settings } from './src/ui/lib/store.ts';
@@ -55,6 +56,7 @@ const PAGE = `
     rpc.status.value = 'open';
     window.closeDoor = () => { jobDoor.value = {}; };
     window.go = navigate;
+    window.toCalendar = () => { oneColumn.value = 'calendar'; };
     window.route = route;
     render(h(Shell, {}), document.getElementById('app'));
   };
@@ -190,7 +192,7 @@ test('Who is working: one place on the phone', { timeout: 420_000 }, async (t) =
     assert.match(await block(view, 'Ada').innerText(), /Sort the receipts for March[\s\S]*Waits for you/);
     assert.match(await block(view, 'Bo').innerText(), /New opening hours[\s\S]*Editing opening-hours\.html[\s\S]*38 min/);
     assert.match(await block(view, 'Cleo').innerText(), /Chat with you[\s\S]*Searching the web for ferry times/);
-    assert.equal((await block(view, 'Eli').locator('.who-lines').innerText()).replace(/\s+/g, ' ').trim(), 'Eli Working 1 min on Studio PC', 'a run this window may not read says no more');
+    assert.equal((await block(view, 'Eli').locator('.who-lines').innerText()).replace(/\s+/g, ' ').trim(), 'Eli Working 1 min on Studio PC Stop', 'a run this window may not read says no more');
     assert.match(await block(view, 'Finn').innerText(), /Cut the garden film[\s\S]*Every plan is used up for now\. Next try/);
     assert.deepEqual(errors, []);
     await page.close();
@@ -212,6 +214,63 @@ test('Who is working: one place on the phone', { timeout: 420_000 }, async (t) =
     assert.ok(await view.isVisible(), 'Stop opens nothing');
     assert.deepEqual(errors, []);
   });
+
+  for (const width of [360, 412]) {
+    await t.test(`Stop says its word beside every run at ${width}px, and "Stopping…" moves nothing`, async () => {
+      const { page, errors, shoot, entry, view } = await start(BUSY, width);
+      await entry.tap();
+      await view.waitFor();
+      const stops = view.locator('.who-row > .stop-run');
+      const words = () => stops.evaluateAll((all) => all.map((one) => {
+        const word = one.querySelector('span:not(.icon)');
+        const [box, text] = [one, word].map((el) => el.getBoundingClientRect());
+        return { text: word.textContent, seen: text.width > 0 && text.left >= box.left - 0.5 && text.right <= box.right + 0.5 };
+      }));
+      const before = await words();
+      assert.ok(before.length >= 4, String(before.length));
+      assert.deepEqual(before.filter((one) => one.text !== 'Stop' || !one.seen), [], 'the word is read on every one');
+      await shoot(`stop-word-${width}`);
+      const places = () => view.locator('.who-agent, .who-row, .who-row *:not(.stop-run *)').evaluateAll((all) => all.map((one) => { const { x, y, width: w, height } = one.getBoundingClientRect(); return [x, y, w, height]; }));
+      const still = await places();
+      await view.getByRole('button', { name: 'Stop Bo', exact: true }).tap();
+      await view.getByRole('button', { name: 'Stopping Bo', exact: true }).waitFor();
+      assert.deepEqual((await words()).filter((one) => !one.seen), [], '"Stopping…" is read whole');
+      assert.deepEqual(await places(), still, 'nothing moves');
+      await shoot(`stopping-${width}`);
+      assert.deepEqual(errors, []);
+    });
+
+    await t.test(`one line leads to the watches in Tasks at ${width}px, none without a watch`, async () => {
+      const none = await start(BUSY, width);
+      await none.entry.tap();
+      await none.view.waitFor();
+      assert.equal(await none.view.getByRole('button', { name: /watch/i }).count(), 0, 'no watch: no line');
+      const watch = (id, title, page, part) => task(id, title, 'gia', { ledger: { watch: { since: NOW - 60 * MIN, on: { page, part } } } });
+      const mine = Array.from({ length: 24 }, (_, i) => task(`t-mine-${i}`, `Errand ${i + 1}`, undefined, { assigneeKind: 'human' }));
+      const { page, errors, shoot, entry, view } = await start({ ...BUSY, tasks: [...TASKS, ...mine,
+        watch('t-w1', 'Tell me when the ferry has seats', 'https://ferry.example.invalid/', 'Seats'), watch('t-w2', 'Watch the price of the tent', 'https://shop.example.invalid/', 'Price')] }, width);
+      await page.evaluate(() => { window.toCalendar(); window.go({ view: 'chats' }); });
+      await entry.tap();
+      await view.waitFor();
+      const line = view.getByRole('button', { name: '2 watches in Tasks' });
+      await line.scrollIntoViewIfNeeded();
+      await shoot(`watches-line-${width}`);
+      const box = await line.boundingBox();
+      assert.ok(box.height >= 44 && box.x >= 0 && box.x + box.width <= width + 0.5, JSON.stringify(box));
+      await line.tap();
+      await view.waitFor({ state: 'hidden' });
+      assert.equal(await page.evaluate(() => window.route.value.view), 'tasks');
+      const fold = page.locator('.task-watches[aria-expanded=true]');
+      await fold.waitFor();
+      await page.waitForFunction(() => { const at = document.querySelector('ul[aria-label=Watches]').getBoundingClientRect(); return at.top > 0 && at.bottom < document.querySelector('.who-entry').getBoundingClientRect().top; }, undefined, { timeout: 5000 });
+      assert.deepEqual(await page.locator('ul[aria-label=Watches] .watch-label').evaluateAll((all) => all.map((one) => one.firstChild.textContent)), ['Tell me when the ferry has seats', 'Watch the price of the tent']);
+      await shoot(`watches-tasks-${width}`);
+      await fold.waitFor();
+      await page.locator('.task-watches').tap();
+      assert.equal(await page.locator('.task-watches').getAttribute('aria-expanded'), 'false', 'it still folds by hand');
+      assert.deepEqual(errors, []);
+    });
+  }
 
   await t.test('a tap on a line goes to its task or chat, on a waiting one to its question; Back closes the view', async () => {
     const { page, errors, entry, view } = await start(BUSY);

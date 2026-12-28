@@ -184,9 +184,10 @@ jobs:
   # turns: agents inside the app, without a company. join: "Run agents on this phone", from the first tap to Remove. switch: the one
   # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. screen: a second screen for that
   # company's agents (Android 14 and newer). calls: what starts a call. code: an agent's own code in the app (phone.script), with the
-  # person's yes. asks: a device asks to join, and the phone rings. bubble: the plan bubble, read from its picture. voice: a joined phone
+  # person's yes. asks: a device asks to join, and the phone rings. bubble: the plan bubble, read from its picture. hello: a page that
+  # misses the app's hello still reaches its PC. voice: a joined phone
   # is spoken to and listened to with its PC off, once over a voice service with a key and once over the ChatGPT login (--live, WebRTC).
-  # These eight run on Android 16 alone: switch, own, screen, calls, asks, bubble and voice need the page, own and screen from the first
+  # These nine run on Android 16 alone: switch, own, screen, calls, asks, bubble, hello and voice need the page, own and screen from the first
   # questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
   emulator:
     needs: build
@@ -197,7 +198,7 @@ jobs:
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: bubble }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: bubble }, { api: 36, proof: hello }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -242,7 +243,7 @@ jobs:
         run: |
           PATH="$JAVA_HOME_17_X64/bin:$PATH" bash apps/android/tools/phonepc/voice/live-apk.sh "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/live"
           echo "LIVE=$RUNNER_TEMP/live" >>"$GITHUB_ENV"
-      - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, calls start, a request to join rings, its plan bubble is read from its picture, or it is spoken to
+      - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, calls start, a request to join rings, its plan bubble is read from its picture, its page misses the app's hello, or it is spoken to
         if: matrix.proof != 'turns'
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
