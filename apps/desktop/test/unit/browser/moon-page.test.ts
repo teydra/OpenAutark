@@ -34,7 +34,7 @@ function tab(id = 'first') {
   };
   const state = {
     unchanged: true, spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1,
-    focused: true, moveOnKey: false, focusTarget: null as TargetRead | null,
+    focused: true, moveOnKey: false, tag: 'INPUT', focusTarget: null as TargetRead | null,
   };
   function evaluate(script: string): unknown {
     if (script === '__moon.unchanged()') return state.unchanged;
@@ -44,7 +44,7 @@ function tab(id = 'first') {
     if (script.startsWith('__moon.rev(')) return state.rev;
     if (script.startsWith('__moon.still(')) return { rev: state.rev };
     if (script.startsWith('__moon.spot(')) return { x: 100, y: 50, top: 0, left: 0, w: 200, h: 100, ...state.spot };
-    if (script.startsWith('__moon.kind(')) return { tag: 'INPUT', type: 'password' };
+    if (script.startsWith('__moon.kind(')) return { tag: state.tag, type: 'password' };
     if (script.startsWith('__moon.cursor(')) return { had: 1 };
     if (script.startsWith('__moon.holds(')) return state.focused;
     if (script === 'globalThis.__moon?.end?.()') return undefined;
@@ -202,6 +202,44 @@ test('a failed focus stops ordinary typing, clearing, writing and Enter', async 
   assert.equal(one.sent.some((s) => s.method.startsWith('Input.')), false);
   assert.ok(one.sent.some((s) => String(s.args.expression).startsWith('__moon.holds(1')));
   assert.ok(one.sent.some((s) => s.args.expression === '__moon.holds(null)'));
+  await page.close();
+});
+
+test('a field of one line gets one line, and a break alone is not written', async () => {
+  const ENTER = /[\n\v\f\r\u2028\u2029]/;
+  for (const human of [false, true]) {
+    const { one, page } = await setup(human);
+    const put = () => one.sent.filter((s) => s.method === 'Input.insertText' || (s.method === 'Input.dispatchKeyEvent' && s.args.type === 'keyDown')).map((s) => String(s.args.text ?? '')).join('');
+    const steps = (text: string) => [{ do: 'type', n: 101, text }, { do: 'add', n: 101, text }, { do: 'write', text }] as const;
+    for (const text of ['blue\nred\n', 'blue\r\nred\r\n\r\n', 'blue\u2028red\u2029']) for (const step of steps(text)) {
+      one.sent.length = 0;
+      assert.equal(await page.do(step), null, step.do);
+      assert.equal(put(), 'blue red', step.do);
+      assert.equal(one.sent.some((s) => s.method.startsWith('Input.') && ENTER.test(String(s.args.text ?? ''))), false);
+    }
+    for (const step of steps('\n')) {
+      one.sent.length = 0;
+      assert.match(String(await page.do(step)), /press enter as a key/, step.do);
+      assert.equal(one.sent.some((s) => s.method === 'Input.insertText' || s.method === 'Input.dispatchKeyEvent'), false, step.do);
+    }
+    one.state.tag = 'TEXTAREA';
+    for (const step of steps('blue\nred')) {
+      one.sent.length = 0;
+      assert.equal(await page.do(step), null, step.do);
+      assert.equal(put(), 'blue\nred', step.do);
+    }
+    await page.close();
+  }
+});
+
+test('a hidden value of several lines is not squeezed into one; a break at its end is dropped', async () => {
+  const { one, page } = await setup();
+  const step = { do: 'secret', n: 101, host: 'shop.example' } as const;
+  const put = () => one.sent.filter((s) => s.method === 'Input.insertText').map((s) => s.args.text);
+  assert.match(String(await page.do({ ...step, text: 'sample\nvalue' })), /has several, so nothing was written/);
+  assert.deepEqual(put(), []);
+  assert.equal(await page.do({ ...step, text: 'sample+value\n' }), null);
+  assert.deepEqual(put(), ['sample+value']);
   await page.close();
 });
 
