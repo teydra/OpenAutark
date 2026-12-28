@@ -213,7 +213,7 @@ async function askHandover(s: RuntimeServices, agentId: string, from: string): P
     const late = !isArriving(s, agentId);
     const places = [...placesIn((splits as { stays?: unknown } | null | undefined)?.stays)?.values() ?? []];
     // before the parts: the place of one that stays moves the mark on from here
-    takeReads(s, agentId, reads, { late, pages, there: pcName(s, from), placed: new Set(places.map((place) => place.conversationId)), owed: new Set(places.flatMap((place) => place.owed)) });
+    takeReads(s, agentId, reads, { late, pages, there: pcName(s, from), placed: new Map(places.map((place) => [place.conversationId, place])) });
     takeSettled(s, agentId, orders); // before the parts: one that starts is shown the open lines
     takeSplits(s, agentId, from, splits, late);
     new KvRepo(s.db).delete(OWED_NS, agentId);
