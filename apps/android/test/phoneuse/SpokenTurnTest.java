@@ -46,6 +46,7 @@ public final class SpokenTurnTest {
         @Override public void say(String line) { did.add("say " + line); }
         @Override public void instead(String line) { did.add("instead " + line); }
         @Override public void call(String chat, String chatRef, String name, String before) { did.add("call " + chat + (chatRef == null ? "" : " ref:" + chatRef) + (before == null ? "" : " kept:" + before)); }
+        @Override public void moonwalk(String words, boolean browser) { did.add("moon " + browser + " " + words); }
         @Override public void hangUp() { did.add("hangUp"); }
         boolean calls; // whether a call starts from the locked phone (BubbleLock.calls)
         @Override public boolean calls() { return calls; }
@@ -394,6 +395,19 @@ public final class SpokenTurnTest {
     }
 
     public static void main(String[] args) throws Exception {
+        for (boolean browser : new boolean[] { true, false }) {
+            Map<String, Object> job = said("moonwalk", "text", "open prices", "browser", browser);
+            Fake start = new Fake(false, false);
+            start.speak(1600).quiet(1400).told();
+            check(start.answer(job).told().equals("moon " + browser + " open prices | over"), "at the pause, once, without posting");
+            for (Fake unsafe : Arrays.asList(new Fake(false, true), new Fake(false, false).doubted())) {
+                unsafe.speak(1600).quiet(1400).answer(job);
+                check(!unsafe.told().contains("moon "), "no start locked or in doubt");
+            }
+            Fake more = new Fake(false, false);
+            more.speak(1600).quiet(1400).speak(400).answer(job);
+            check(!more.told().contains("moon "), "the person is still speaking");
+        }
         closing();
         spokenTargets();
         // a sure call: looked at once at the first pause, and it starts at once (Stanislaus, 22.12.2026) while the phone says whom

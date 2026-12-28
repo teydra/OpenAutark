@@ -78,6 +78,7 @@ final class SpokenTurn {
         void sure();
         /** A finished request: for the agents – or, with `hold`, for the owner to send himself. On the locked phone sent() follows. */
         void send(Request request);
+        void moonwalk(String words, boolean browser);
         /** The turn is over. `kept`: words that were not sent and wait in the bubble's line ("": all that was said, which the
          *  PC did not read), or null. */
         void over(String kept);
@@ -443,6 +444,7 @@ final class SpokenTurn {
         Map<?, ?> read = said instanceof Map ? (Map<?, ?>) said : Collections.emptyMap();
         String kind = String.valueOf(read.get("kind"));
         known |= !read.isEmpty();
+        boolean direct = !locked && open() && !unsure && !SpokenRead.holds(read);
         if (doubt) {
             if (!"yes".equals(read.get("meant"))) { doubted(look, read, kind, now, spokeAt); return; }
             if (limit) last = false; // only the time was up, the person may go on
@@ -488,6 +490,13 @@ final class SpokenTurn {
         }
         if (kind.equals("other")) { finish(null, null); return; } // somebody talks to somebody else: nothing is said, and nothing of it kept
         String text = read.get("text") instanceof String ? (String) read.get("text") : "";
+        if (kind.equals("moonwalk")) {
+            if (direct && !cut && !text.trim().isEmpty()) {
+                phone.moonwalk(text, Boolean.TRUE.equals(read.get("browser")));
+                finish(null, null);
+            } else if (last) finish(null, text);
+            return;
+        }
         nothing = kind.equals("request") && text.isEmpty();
         empty = looked;
         if (!read.isEmpty() && !nothing) after = null;

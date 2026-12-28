@@ -136,14 +136,14 @@ async function spoken(words: string, command: SpokenCommand, { allowed = true, d
   const queued: unknown[][] = [];
   const call = pageCall({ load: () => queued.push(['load']) }, { sendWhenLoaded: (...args) => queued.push(args) });
   const question = await doSpoken(words, { rpc, bar: rig.value, call: (id, ref) => { called.push(id); call(id, ref); }, allowed: () => allowed, say: (note) => notes.push(note), log: () => {}, redraw: () => {}, add: (text) => added.push(text), ...more, ...(asked ? { asked } : {}) });
-  return { called, queued, notes, methods, added, params: params[0]!, question, acts: rig.acts, sent: rig.sent, bare: rig.bare, text: rig.view.text };
+  return { called, queued, notes, methods, added, inputs: params, params: params[0]!, question, acts: rig.acts, sent: rig.sent, bare: rig.bare, text: rig.view.text };
 }
 
 test('what the words do: a call starts, a message is a draft the person sends', async () => {
   const call = await spoken('call Peter', { kind: 'call', conversationId: 'c1', name: 'Peter' });
   assert.deepEqual([call.called, call.acts], [['c1'], []]);
   assert.deepEqual(call.queued, [['load'], [IPC.navigate, { conversationId: 'c1', call: true }]]);
-  assert.deepEqual(call.params, { words: 'call Peter', final: true, places: true, tasksDestination: true, draft: false });
+  assert.deepEqual(call.params, { words: 'call Peter', final: true, places: true, tasksDestination: true, moonwalk: true, draft: false });
   const send = await spoken('tell Peter I am late mission complete', { kind: 'send', text: 'I am late', to: { kind: 'chat', id: 'c1', name: 'Peter' } });
   assert.deepEqual([send.called, send.acts, send.text], [[], ['text', 'open'], 'tell Peter I am late']);
   const note = await spoken('remind me to buy milk', { kind: 'note', text: 'remind me to buy milk' });
@@ -199,6 +199,17 @@ test('a question back or a stop keeps what was said as the draft', async () => {
   assert.equal(ask.text, 'the offer is ready');
   const stop = await spoken('buy milk, stop', { kind: 'stop', text: 'buy milk' });
   assert.deepEqual([stop.text, stop.acts.at(-1)], ['buy milk', 'close']);
+});
+
+test('a direct order starts one personal browser job, unless overtaken or locked', async () => {
+  const words = 'Moonwalk, open the prices', order = { kind: 'moonwalk', text: 'open the prices' } as const;
+  const rig = await spoken(words, order);
+  assert.deepEqual(rig.methods, ['calls.said', 'moonwalk.start']);
+  assert.deepEqual(rig.inputs[1], { job: order.text });
+  assert.deepEqual(rig.sent, []);
+  for (const options of [{ allowed: false }, { overtaken: () => true }]) {
+    assert.deepEqual((await spoken(words, order, options)).methods, ['calls.said']);
+  }
 });
 
 const PANEL: Partial<FloatView> = { look: 'panel' };

@@ -43,7 +43,7 @@ import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-mode
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { byPlaceOrNumber, namesIn, shows } from './spoken-names.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
+import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, moonwalkJob, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -57,6 +57,8 @@ export interface SpokenInput {
   places?: boolean;
   /** A wake client which can override its selected chat for an explicit Tasks order. */
   tasksDestination?: boolean;
+  /** The caller can start a job itself, without sending to Tasks. */
+  moonwalk?: boolean;
   /** The phone could not make out its name in the words; they start where the take does. */
   doubt?: boolean;
   /** The phone knows its name by the sound, but the words, which start where the take does, hold only what was made of it. */
@@ -103,6 +105,18 @@ function readBy({ chats, tasks, db }: S, place: SpokenPlace): SpokenPlace | unde
 
 /** What the words ask for (see the header). `model` reads them; without one only what is sure as it stands counts. `closing` reads whether they end in an order, once, however often they are read. */
 export async function spokenCommand(s: S, input: SpokenInput, chats: readonly ConversationSummary[], running: ReadonlySet<string>, model?: ReadSpoken, closing?: AskClosing): Promise<SpokenJudged> {
+  // Check the original wake only. A second reading can drop a doubtful name or a question.
+  if (input.moonwalk !== undefined && !input.closingOnly && mentionsMoonwalk(plain(input.words))) {
+    const words = opened(input.words);
+    const keep: SpokenJudged = input.final ? { kind: 'request', text: words } : { kind: 'more' };
+    const text = moonwalkJob(words);
+    if (!input.moonwalk || !text || text.length > 4000 || input.locked || input.doubt || input.called || input.draft || input.amid || input.asked) return keep;
+    // One small question without chats, tasks or possible recipients. No guessed or rewritten job.
+    const read = await model?.({ words, moonwalk: true, final: !!input.final, places: [], now: s.clock?.now() ?? Date.now(), zone: dayZone(s) });
+    if (read?.want !== 'task' || read.sure < 0.9 || read.at !== undefined || read.done === false) return keep;
+    const browser = /\b(?:in (?:the |my )?browser|on (?:my |the )?(?:pc|computer|desktop)|im browser|auf (?:meinem |dem )?(?:pc|computer|rechner))\b/iu.test(text);
+    return { kind: 'moonwalk', text, ...(browser ? { browser: true } : {}) };
+  }
   let end: ReturnType<AskClosing> | undefined; model &&= readOnce(model);
   const all = callTargets(s, chats, running), once: AskClosing | undefined = closing && ((ask) => (end ??= closing(ask)));
   const check = (result: SpokenJudged) => {
