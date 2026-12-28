@@ -1,4 +1,4 @@
-// The PC menu's own-device notices and the words for a press. Names are for display,
+// The menu's own-device notices and the words for a press. Names are for display,
 // never for choosing who to ask. No grant or device secret reaches this view.
 // Owns: what the window says about a load, before, during and after it. Never: decides who gets in.
 import { signal } from '@preact/signals';
@@ -65,6 +65,7 @@ export function ownLine(row: OfferRow, now: OfferStep | undefined, slow: boolean
   if (now?.at === 'elsewhere') return 'Another window of Autark on this PC holds your My ID. Open it there.';
   if (now?.at === 'window' && now.on) return acceptText(now.on);
   if (now?.at === 'failed') return now.text;
+  if (now?.at === 'asking') return; // a phone: its code waits to be typed
   if (load?.full) return 'There is not enough room on this device. Free 2 GB and it goes on by itself.';
   if (load?.stage === 'filling' || load?.stage === 'busy') return;
   if (now?.at === 'busy' || row.adding !== undefined) {

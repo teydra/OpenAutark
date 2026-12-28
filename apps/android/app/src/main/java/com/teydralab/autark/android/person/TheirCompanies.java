@@ -253,7 +253,7 @@ final class TheirCompanies {
         for (LoadTap.Holder holder : holders.subList(1, holders.size())) also.add(holder.name);
         if (!also.isEmpty()) out.put("also", also);
         LoadTap tap = taps.get(company);
-        if (tap != null && !tap.over) out.put("adding", tap.tap.at);
+        if (tap != null && !tap.over) out.put("adding", Math.max(0, clock.getAsLong() - tap.tap.at));
         return out;
     }
 

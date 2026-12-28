@@ -205,6 +205,34 @@ test('an answer that has not its shape is no answer: least of all a yes', () => 
   assert.equal(readAnswer('myId.qr', { number: '482913076', url: 'https://example.test/x', qrDataUrl: 'https://example.test/pixel.png' }), undefined, 'a picture from outside is no code');
 });
 
+test('the phone app’s companies: rows, older devices and notices from one answer; what has not its shape is left out', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+  const loaded = { id: 'l1', holder: 'h', person: 'p', key: 'k', at: 1, company: 'North Star', name: 'Kitchen PC', on: 'Office PC', silent: ['S23'] };
+  const answer = {
+    rows: [
+      { key: 'a', name: 'North Star', icon: PNG, on: 'Office PC', also: ['Laptop', 4], adding: 1500, load: { id: 'x', stage: 'filling' }, grant: 'x' },
+      { key: 'b', name: 'Side Shop', off: true, icon: 'https://example.test/pixel.png' },
+      { key: 'x'.repeat(65), name: 'Too long' }, { name: 'no key' }, { key: 'c' }, null, 'x',
+    ],
+    older: ['Attic PC', null], loads: [loaded, { ...loaded, id: undefined }, { ...loaded, holder: '' }, 'x'],
+  };
+  assert.deepEqual(readAnswer('myId.companies', answer), [
+    { key: 'a', name: 'North Star', icon: PNG, on: 'Office PC', also: ['Laptop'], adding: 1500 },
+    { key: 'b', name: 'Side Shop', on: 'Another device', off: true },
+  ]);
+  assert.deepEqual(readAnswer('myId.loads', answer), { older: ['Attic PC'], loads: [loaded], waiting: [] });
+  for (const bad of [undefined, null, [], {}, { rows: 'none' }]) {
+    assert.equal(readAnswer('myId.companies', bad), undefined, 'the rows that stood there stay');
+    assert.equal(readAnswer('myId.loads', bad), undefined);
+  }
+});
+
+test('the phone app’s end of a tap: added only with its company, a reason only when this page knows it', () => {
+  assert.deepEqual(readAnswer('myId.load', { ok: true, id: 'c-star', grant: 'x' }), { ok: true, id: 'c-star' });
+  assert.deepEqual(readAnswer('myId.load', { reason: 'removed', on: 'Office PC', code: '000000000', at: 5, above: ' ' }), { reason: 'removed', on: 'Office PC', code: '000000000', at: 5 });
+  for (const bad of [null, true, { ok: true }, { ok: 'true', id: 'c-star' }, { reason: 'maybe', on: 'Office PC' }, { going: true }]) assert.equal(readAnswer('myId.load', bad), undefined);
+});
+
 test('digits of every script are 0 to 9, and what a copy brings along is gone', () => {
   for (const zero of ['٠', '۰', '०', '০', '０', '\u{1D7CE}', '\u{1D7F6}']) {
     const from = zero.codePointAt(0)!;

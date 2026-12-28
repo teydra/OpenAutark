@@ -3,6 +3,7 @@
 // They come as an offer; one tap adds one, without a code.
 // - In the desktop window this PC's runtime finds and adds them (companies.offers, companies.addHere).
 // - In the phone app the app itself does (native-port.ts OFFERS), because a new company gets a key of its own there.
+// - With My ID, on both, the person's own devices tell what they have and give it at one tap (shell/my-id/door.ts).
 // - One this device was taken out of on another device needs an Accept there: the ordinary join, with the code filled in.
 // Every text says "this device": a phone and a PC are equal here.
 // Owns: the rows as they stand, when to look again, what each tap came to, and the sentences. Never: decides who may add
@@ -11,9 +12,9 @@
 import { effect, signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { Offer } from '../../shared/model/remote.ts';
-import { MY_ID_ON, type MyCompany } from '../../shared/model/my-id.ts';
+import { MY_ID_ON, type MyCompany, type MyLoadResult } from '../../shared/model/my-id.ts';
 import { codeLink, companyIdOf } from '../../shared/company/index.ts';
-import { askMyId, myIdHere } from '../shell/my-id/door.ts';
+import { askMyId, awaitLoad, myIdHere } from '../shell/my-id/door.ts';
 import { myId } from '../shell/my-id/state.ts';
 import { acceptText, holders, loadNews, loadStep, NOT_ADDED, OTHER_USER, ownLine } from './company-load.ts';
 import { knownUser } from '../../shared/model/companies.ts';
@@ -61,7 +62,7 @@ export function menuRows(offers: OfferRow[] | undefined, own: MyCompany[], enabl
 
 export const offerRows = MY_ID_ON ? signal<OfferRow[] | undefined>(undefined) : legacyRows;
 if (MY_ID_ON) effect(() => {
-  const active = !phone() && myIdHere() && myId.value?.is === 'in';
+  const active = myIdHere() && myId.value?.is === 'in';
   const rows = menuRows(legacyRows.value, active ? ownRows.value : [], true);
   offerRows.value = active && !rows?.length && scanning.value ? undefined : rows;
 });
@@ -195,7 +196,7 @@ const ADDING_LOOK_MS = 5_000;
 
 /** Keeps the rows fresh while they are `shown`: it looks at once, when a device comes or goes, and by the timer. */
 export function useOffers(shown: boolean): void {
-  const person = MY_ID_ON && shown && !phone() && myIdHere() && myId.value?.is === 'in';
+  const person = MY_ID_ON && shown && myIdHere() && myId.value?.is === 'in';
   useEffect(() => {
     if (!person) { if (shown) listed = new Set(); return undefined; }
     scanning.value = true;
@@ -218,6 +219,7 @@ export function useOffers(shown: boolean): void {
         if (rows.length) scanning.value = false;
         loadNews.value = news;
         takeOwn(rows);
+        if (phone()) for (const row of rows) void follow(row);
       } catch { /* a transient error must not route a tap over a company instead */ }
     };
     void read();
@@ -258,11 +260,15 @@ export function leaveOffers(): void {
   missed.clear();
 }
 
-/** The phone app adds one company at a time: while it does, the other buttons wait. */
-export const addingOne = (): boolean => phone() && [...offerSteps.value.values()].some(({ at }) => at === 'busy');
+/** The phone app adds one company of an older offer at a time: while it does, the other buttons wait. My ID's own go side by side. */
+export const addingOne = (): boolean => phone() && [...offerSteps.value].some(([key, { at }]) => at === 'busy' && !listed.has(key));
 
 /** What an Accept takes on a PC: the join of shell/LocalProfile.tsx with the code filled in, for the user who is here (own). A window of its own opens and asks a device of the company. */
-async function askToJoin(code: string): Promise<void> {
+async function askToJoin(code: string, row: OfferRow): Promise<void> {
+  if (phone()) { // the app asks and shows the code itself; it says 'asking' then
+    if (!sendNative({ t: 'offerAdd', key: row.key, join: row.name })) throw new Error(NOT_ADDED);
+    return;
+  }
   const known = knownUser((await rpc.call('companies.list', { facts: true })).companies);
   await rpc.call('profiles.createCompany', { start: 'join', code, own: true, ...(known ? { profileId: known.id } : { name: settings.peek()?.profile.name || undefined }) });
 }
@@ -271,8 +277,31 @@ async function askToJoin(code: string): Promise<void> {
 export const oldOffer = (row: OfferRow): boolean => !row.own && !row.load && !phone() && myIdHere() && myId.value?.is === 'in';
 
 export const canAdd = (row: OfferRow, now: OfferStep | undefined): boolean =>
-  (!row.own || (!phone() && myIdHere() && myId.value?.is === 'in')) && !(now?.at === 'failed' && now.blocked) && now?.at !== 'elsewhere' &&
+  (!row.own || (myIdHere() && myId.value?.is === 'in')) && !(now?.at === 'failed' && now.blocked) && now?.at !== 'elsewhere' &&
   (!row.load || (row.load.stage === 'asking' && !row.load.retryHint)) && !isAdding(row, now) && !row.off && now?.at !== 'asking' && now?.at !== 'in';
+
+/** What My ID said of a tap. */
+async function own(row: OfferRow, result: MyLoadResult): Promise<void> {
+  const { key } = row;
+  if ('ok' in result) {
+    if (result.loading) ownRows.value = ownRows.peek().map((item) => item.key !== key ? item :
+      { ...item, adding: undefined, load: { id: result.id, person: true, stage: 'filling' } });
+    step(key, result.loading ? undefined : { at: 'in', id: result.id });
+    return;
+  }
+  const accept = result.reason === 'accept' && !!result.code;
+  if (accept) await askToJoin(result.code!, row);
+  if (!accept || !phone()) step(key, loadStep(row.name, result));
+}
+
+/** A phone's load that this page did not begin, or whose answer it lost: the page was drawn anew, the app started again. */
+async function follow(row: MyCompany): Promise<void> {
+  const was = offerSteps.peek().get(row.key);
+  if (row.adding === undefined || (was && was.at !== 'failed')) return;
+  begin(row.key);
+  try { await own({ ...row, own: true }, await awaitLoad(row.key)); }
+  catch { step(row.key, was ?? { at: 'failed', text: NOT_ADDED }); }
+}
 
 /** "Add to this device". */
 export async function addOffer(row: OfferRow): Promise<void> {
@@ -280,7 +309,7 @@ export async function addOffer(row: OfferRow): Promise<void> {
   const now = offerSteps.peek().get(key);
   if (!canAdd(row, now) || addingOne()) return;
   begin(key);
-  if (phone()) {
+  if (phone() && !row.own) {
     if (!sendNative({ t: 'offerAdd', key })) step(key, { at: 'failed', text: NOT_ADDED });
     return;
   }
@@ -288,19 +317,9 @@ export async function addOffer(row: OfferRow): Promise<void> {
     try {
       if (!row.own) {
         // A legacy offer gives the key. Request the ordinary Accept, never a silent admission.
-        await askToJoin(codeLink(await companyIdOf(key), key));
+        await askToJoin(codeLink(await companyIdOf(key), key), row);
         step(key, { at: 'window', on: row.on });
-      } else {
-        const result = await askMyId('myId.load', { key });
-        if ('ok' in result) {
-          if (result.loading) ownRows.value = ownRows.peek().map((item) => item.key !== key ? item :
-            { ...item, adding: undefined, load: { id: result.id, person: true, stage: 'filling' } });
-          step(key, result.loading ? undefined : { at: 'in', id: result.id });
-        } else {
-          if (result.reason === 'accept' && result.code) await askToJoin(result.code);
-          step(key, loadStep(row.name, result));
-        }
-      }
+      } else await own(row, await askMyId('myId.load', { key }));
     } catch (error) {
       step(key, errorText(error) === OTHER_USER ? { at: 'failed', text: OTHER_USER, blocked: true } : { at: 'failed', text: NOT_ADDED });
     }
@@ -309,7 +328,7 @@ export async function addOffer(row: OfferRow): Promise<void> {
   }
   try {
     const answer = await rpc.call('companies.addHere', { key });
-    if ('ask' in answer) await askToJoin(answer.code);
+    if ('ask' in answer) await askToJoin(answer.code, row);
     if ('ok' in answer && answer.loading) {
       legacyRows.value = legacyRows.peek()?.map((shown) => shown.key !== key ? shown : { ...shown, load: { id: answer.id, stage: 'filling' } });
       step(key, undefined);
@@ -321,9 +340,9 @@ export async function addOffer(row: OfferRow): Promise<void> {
 /** A refusal offers the ordinary join, not another silent tap. */
 export async function askForOffer(row: OfferRow): Promise<void> {
   const got = offerSteps.peek().get(row.key);
-  if (!row.own || phone() || !myIdHere() || got?.at !== 'failed' || !got.join) return;
+  if (!row.own || !myIdHere() || got?.at !== 'failed' || !got.join) return;
   begin(row.key);
-  try { await askToJoin(got.join); step(row.key, { at: 'window' }); }
+  try { await askToJoin(got.join, row); if (!phone()) step(row.key, { at: 'window' }); }
   catch { step(row.key, got); }
 }
 

@@ -54,7 +54,7 @@ const STUBS: Record<string, string> = {
     export const removeHereQuestion = () => ({ title: '', body: '', yes: '' });`,
   'pwa/native.ts': 'export const inNativeApp = () => !!host.native; export const isAndroidApp = inNativeApp; export const isPhoneApp = inNativeApp;',
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
-    export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null);
+    export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null); export const picture = () => undefined;
     export const asked = []; export const addCompany = () => asked.push('add'); export const switchCompany = (id) => asked.push(id);`,
 };
 

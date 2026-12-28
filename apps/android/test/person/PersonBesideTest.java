@@ -186,7 +186,7 @@ public class PersonBesideTest {
      * Proofs check a company's signatures by the same strict rule (Keys, Signatures); that rule holds nothing of the person.
      */
     private static final Set<String> KNOWN = new TreeSet<>(Arrays.asList(
-        "KeepAlive.java [Parts, Start]", "MainActivity.java [Parts, Start]", "MyIdScreen.java [OwnInput, PersonPage, Start, Timers]",
+        "KeepAlive.java [Parts, Start]", "LoadedCompanies.java [Start]", "MainActivity.java [Parts, Start]", "MyIdScreen.java [OwnInput, PersonPage, Start, Timers]",
         "MyIdCamera.java [PersonPage]", "MyIdNotice.java [\"my-id\", MyIdService]", "PairScreens.java [Parts]", "RelayPeers.java [Person]",
         "LeaveHeard.java [Keys, Signatures]", "Proofs.java [Keys, Signatures]"));
 
