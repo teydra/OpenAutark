@@ -10,6 +10,8 @@ export interface MediaChannel { readonly label: string; readonly readyState: str
 export const LARGE = 'takes:720';
 /** This window shows both slots together. Until heard, a screen goes out alone, as in older apps. */
 export const BOTH = 'takes:both';
+/** The spare audio slot from a guest is playable as tab sound, not an agent. */
+export const TAB = 'takes:tab';
 
 export const SEEN = 'seen:';
 /** The agents' names in a "seen:" message, fit to show; undefined: it is none. */
@@ -48,7 +50,7 @@ export function arrived(channel: MediaChannel, quiet: Promise<void>): MediaChann
 }
 
 type VideoState = NonNullable<Outgoing['video']>['kind'] | 'both' | 'off';
-type MediaState = `${'0' | '1'}:${VideoState}`;
+type MediaState = `${'0' | '1' | 'tab'}:${VideoState}`;
 
 export interface MediaLink {
   slots: PeerSlots;
@@ -58,13 +60,22 @@ export interface MediaLink {
   farMuted: boolean;
   farLarge?: true;
   farBoth?: true;
+  farTab?: true;
   swapping?: Promise<void>;
   saidSeen: string;
   farSeen: string[];
 }
 
+/** Never put a hidden camera or unrequested tab sound on a peer's connection, not even before the channel opens. */
+export function projected(link: MediaLink, sending: Outgoing, tab?: MediaStreamTrack): Outgoing {
+  const { voice, video, extraCamera } = sending;
+  const out = extraCamera && !link.farBoth ? { voice, video } : sending;
+  return tab && !voice && link.farTab ? { ...out, voice: tab, tabSound: true } : out;
+}
+
 interface Local {
   both: boolean;
+  takesTab: boolean;
   large: boolean;
   current(): boolean;
   opened(): void;
@@ -79,6 +90,7 @@ export function bindMedia(link: MediaLink, channel: MediaChannel, local: Local):
     if (!local.current()) return;
     local.opened();
     if (local.both) try { channel.send(BOTH); } catch { /* closing */ }
+    if (local.takesTab) try { channel.send(TAB); } catch { /* closing */ }
     if (local.large) try { channel.send(LARGE); } catch { /* closing */ }
   };
   channel.onmessage = (event) => {
@@ -92,19 +104,29 @@ export function bindMedia(link: MediaLink, channel: MediaChannel, local: Local):
       }
       return;
     }
+    if (event.data === TAB) {
+      if (!link.farTab) {
+        link.farTab = true;
+        local.sync();
+      }
+      return;
+    }
     const seen = seenNames(event.data);
     if (seen) { link.farSeen = seen; local.report(); return; }
-    const state = typeof event.data === 'string' ? /^([01]):(off|camera|screen|both)$/.exec(event.data) : null;
+    const state = typeof event.data === 'string' ? /^([01]|tab):(off|camera|screen|both)$/.exec(event.data) : null;
     if (!state || (state[2] === 'both' && !local.both)) return;
-    link.slots.select(state[2] as VideoState, state[1] === '1');
+    const tab = state[1] === 'tab';
+    if (tab && (!local.takesTab || (state[2] !== 'screen' && state[2] !== 'both'))) return;
+    link.slots.select(state[2] as VideoState, state[1] === '1', tab);
     local.report();
   };
   channel.onclose = () => {
     if (!local.current() || link.channel !== channel) return;
     link.slots.select('off', false);
     delete link.farLarge;
-    if (link.farBoth) {
+    if (link.farBoth || link.farTab) {
       delete link.farBoth;
+      delete link.farTab;
       local.sync();
     }
     local.size();
@@ -118,8 +140,8 @@ export function publish(link: MediaLink, muted: boolean): void {
     try { link.channel.send(muted ? 'mute:1' : 'mute:0'); link.saidMuted = muted; } catch { /* closing */ }
   }
   if (link.swapping) return;
-  const { voice, screen, camera } = link.slots.installed;
-  const state: MediaState = `${voice ? '1' : '0'}:${screen && camera ? 'both' : screen ? 'screen' : camera ? 'camera' : 'off'}`;
+  const { voice, screen, camera, tabSound } = link.slots.installed;
+  const state: MediaState = `${tabSound ? 'tab' : voice ? '1' : '0'}:${screen && camera ? 'both' : screen ? 'screen' : camera ? 'camera' : 'off'}`;
   if (state === link.published || link.channel?.readyState !== 'open') return;
   try {
     link.channel.send(state);

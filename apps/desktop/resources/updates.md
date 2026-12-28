@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.5
+- Guests using desktop Chrome can tick ‘Include tab sound’ before Share, then choose another tab and allow its sound. Updated listeners hear it separately from the microphone. Stop sharing ends both the picture and its sound. While you hear a tab, the app turns off using your words to invite people to a room. Tap again afterwards to allow it. Nothing to repair.
+
 ## 0.3.77-beta.4
 - Your AI can now talk on an app call (WhatsApp and the like, not ordinary phone calls, not a second copy of an app) that rings on your linked Android phone: in the call's private meeting press ‘Let my AI talk’, or have the agent do it because you told it to before. It is off unless that app's calls go to your agent. It says it is your AI assistant; the call's sound then goes to the voice provider; ‘Talk myself’ gives you the call back. The phone needs Android 13 and Full access, and it needs ChatGPT Live or GPT-Live and the phone on the same network as your PC. A second device cannot join by voice yet. Update both the phone and the PC. Not tried on a real phone yet. Nothing to repair.
 - In Meeting settings, the start time now has its own row so you can read the minutes beside the calendar button. Nothing to repair.
