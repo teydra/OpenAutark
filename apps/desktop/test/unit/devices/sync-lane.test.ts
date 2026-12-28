@@ -1,8 +1,8 @@
 // The files that wait for their way (devices/sync/lane.ts, lane-files.ts), on two fake devices with a disk each whose link
-// goes over the meeting server's tunnel, straight, or not at all, as the test says: a message never stands behind a file; a
+// is direct, offline or simulates a legacy metered link ('tunnel') for the queue tests: a message never stands behind a file; a
 // file that grew sends its new end only; a link that drops and a restart start nothing over; past the day's share the small
 // ones come and the large ones wait, told per device and never as a failure, until a straight way or the next day is there;
-// a link that moves to a straight way while it runs (a real mesh says so) starts what waits;
+// the online events of real meshes linking over LAN or WebRTC release a legacy backlog without an offline event;
 // one with more than 5 MB to come waits a day for a straight way first; one larger than a day's share comes over days; a
 // newer version, a removal and an edit here meet a waiting file as they meet any other; a browser's sign-ins never lie on
 // the disk while they come, go before every file and wait no day; a sync that stops notes no file nobody looks after; one
@@ -24,7 +24,8 @@ import { POSITION_NS, type Position } from '../../../src/runtime/devices/sync/po
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { profileHooks } from '../../../src/runtime/browser/sessions.ts';
 import { Net, link } from './sync-net.ts';
-import { idOf, linkedBoth, linkedPair, settle, tunnelTo } from './mesh-nodes.ts';
+import { idOf, linkedBoth, linkedPair, settle } from './mesh-nodes.ts';
+import { socketPair } from './socket-pair.ts';
 import { MARA, calm, cookie, homePc, profile, sessionOf, until, type HomePc } from './home-rig.ts';
 
 const KB = 1024;
@@ -35,7 +36,8 @@ const NEARLY_ALL = 49_600_000;
 /** Shorter than the 30 seconds after which a failed try is repeated anyway: what a new way starts at once must be there by then. */
 const SOON_MS = 25_000;
 
-type Way = 'tunnel' | 'direct' | 'none';
+type Straight = 'direct' | 'rtc';
+type Way = 'tunnel' | Straight | 'none';
 /** `bytes` is what a piece weighed on the way. Text travels packed, so only `last` says that the file ends with it. */
 interface Served { op: string; what: string; at: number; bytes: number; last: boolean }
 
@@ -89,39 +91,46 @@ async function pair(first: Way = 'tunnel', files: Record<string, Buffer> = {}, p
   return pair;
 }
 
-/** What two real meshes say of each other while their link moves from the tunnel to a direct way (mesh-direct.ts), in order. */
-async function saidOnTheMove(): Promise<Way[][]> {
+/** Online announcements from two real meshes. Only the data channel itself is an in-memory socket pair. */
+async function saidOnLink(route: Straight): Promise<Way[][]> {
   const { a: home, b: away } = await linkedPair({ connectOnPair: false });
+  const accepted = Promise.withResolvers<string | undefined>();
+  if (route === 'rtc') {
+    away.down = true; // its advertised LAN address is unreachable
+    home.mesh.setMeeting({ rtc: async () => {
+      const [mine, theirs] = socketPair();
+      accepted.resolve(away.mesh.accept(theirs, home.identity.fingerprint, 'rtc'));
+      return mine;
+    } });
+  }
   const both = [[home, away], [away, home]] as const;
-  for (const [node, other] of both) node.mesh.setMeeting({ tunnel: async () => tunnelTo(other) });
-  away.down = true; // nobody can dial it: the link starts on the tunnel, and only its own dial finds the direct way
-  await home.mesh.connect(idOf(away));
-  await until(() => linkedBoth(home, away), 'the link over the tunnel');
+  const link = home.mesh.connect(idOf(away));
+  const from = both.map(([node]) => node.events.length); // after the initial 'connecting', before either end links
+  if (route === 'rtc') assert.equal((await Promise.all([link, accepted.promise]))[1], idOf(home));
+  else await link;
   await settle();
-  const vias = () => both.map(([node, other]) => node.mesh.list().find(({ id }) => id === idOf(other))?.via).join();
-  assert.equal(vias(), 'tunnel,tunnel');
-  const from = both.map(([node]) => node.events.length);
-  for (let i = 0; i < 3 && vias() !== 'direct,direct'; i++) { for (const [node] of both) node.timers.fire(5_000); await settle(); }
+  assert.ok(linkedBoth(home, away));
   return both.map(([node, other], i) => node.events.slice(from[i]).filter(({ event, data }) => event === 'device.upserted' && (data as Device).id === idOf(other))
     .map(({ data }) => ((data as Device).status === 'online' ? (data as Device).via as Way : 'none')));
 }
 
-test('a message and a small file arrive while a large file is on its way over the tunnel', async () => {
+for (const route of ['direct', 'rtc', 'tunnel'] as const) test(`a chat arrives while a large file is on its way (${route})`, async () => {
   const film = randomBytes(2 * MB);
-  const rig = await pair('tunnel', { 'readme.md': Buffer.from('hello') });
+  const rig = await pair(route, { 'readme.md': Buffer.from('hello') });
   const { a, b } = rig;
-  await until(async () => await b.read('readme.md') === 'hello', 'a new home gets the project over the tunnel');
-  let open = () => {};
-  const shut = new Promise<void>((resolve) => { open = resolve; });
-  let going = false;
-  rig.gate = async ({ what }) => { if (what === 'film.bin') { going = true; await shut; } };
+  await until(async () => await b.read('readme.md') === 'hello', 'a new home gets the project');
+  await calm(); // the file is a new change, not part of the initial sync
+  const gate = Promise.withResolvers<void>();
+  rig.gate = async ({ what }) => { if (what === 'film.bin') await gate.promise; };
   await put(a.root, 'film.bin', film);
-  void a.changed('film.bin');
-  await until(() => going, 'the first piece on its way');
-  const chat = a.h.chats.create({ agentIds: [MARA], createdBy: 'human', title: 'Said meanwhile' }).id;
-  await until(() => Boolean(b.h.chats.get(chat)), 'the chat on B while the piece is on its way');
-  assert.equal(await has(b, 'film.bin', film), false);
-  open();
+  const changed = a.changed('film.bin');
+  try {
+    await until(() => rig.sum('film.bin') > 0, 'the first piece on its way');
+    const chat = a.h.chats.create({ agentIds: [MARA], createdBy: 'human', title: 'Said meanwhile' }).id;
+    await until(() => Boolean(b.h.chats.get(chat)), 'the chat on B while the piece is on its way', SOON_MS);
+    assert.equal(rig.served.filter(({ what }) => what === 'film.bin').length, 1, 'one piece in flight');
+    assert.equal(await has(b, 'film.bin', film), false);
+  } finally { gate.resolve(); await changed; }
   await until(() => has(b, 'film.bin', film), 'the film on B');
   assert.deepEqual(failures(b), []);
 });
@@ -197,8 +206,9 @@ test('a dropped link and a restart start nothing over, also for a file that bega
     reach('tunnel');
   }
   await until(() => has(b, 'film.bin', film), 'the film on B', SOON_MS);
-  const over = served.filter(({ what }) => what === 'film.bin').slice(1); // the straight way's first piece went with its pull
+  const over = served.filter(({ what }) => what === 'film.bin');
   assert.equal(over[0].at, 0);
+  assert.ok(over[1].at > 0, 'the first piece from the direct link was kept');
   const twice = over.reduce((all, one) => all + one.bytes, 0) - film.length;
   assert.ok(twice <= 2 * 256 * KB + 100, `only the pieces whose answer was lost came twice: ${twice}`);
   for (const [i, piece] of over.entries()) if (i) assert.ok(piece.at >= over[i - 1].at, 'never from the start again');
@@ -227,10 +237,11 @@ test('past the day\'s share the small file comes and the large one waits, told a
   await until(async () => !(await share(b, 'waiting')).length, 'nothing is left of it');
 });
 
-test('a link that moves to a direct way while it runs starts the waiting file, with nobody gone in between', async () => {
-  const said = await saidOnTheMove();
-  for (const ways of said) assert.deepEqual([ways.includes('none'), ways.at(-1)], [false, 'direct'], `what a mesh said: ${ways.join()}`);
-  const { a, b, reach, sum } = await pair();
+for (const route of ['direct', 'rtc'] as const) test(`${route} releases a waiting file without an offline event`, async () => {
+  const said = await saidOnLink(route);
+  for (const ways of said) assert.deepEqual([...new Set(ways)], [route], 'both meshes announce only the new online route');
+  const rig = await pair();
+  const { a, b, reach, sum } = rig;
   await calm();
   allowanceOf(b.h.services).carried('A', NEARLY_ALL);
   const large = randomBytes(800 * KB);
@@ -240,9 +251,18 @@ test('a link that moves to a direct way while it runs starts the waiting file, w
   await told(b, 1);
   assert.equal(sum('large.bin'), 0, 'it waits');
   assert.deepEqual(waitsOf(b.h.db, 'A', 'tunnel'), { waiting: { files: 1, bytes: large.length } }, 'the device row says so');
-  assert.deepEqual(waitsOf(b.h.db, 'A', 'direct'), {}, 'on a direct link there is nothing to say');
+  assert.deepEqual(waitsOf(b.h.db, 'A', route), {}, 'on a direct link there is nothing to say');
   assert.deepEqual(syncHealth(b.h.services)[0].waiting, [{ name: `large.bin (home project of ${MARA})`, left: large.length }], 'STATUS.md names it');
-  for (const way of said[1]!) reach(way); // exactly what a mesh said, and no more
+  let started = false, release = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  rig.gate = async ({ what }) => { if (what === 'large.bin') { started = true; await hold; } };
+  try {
+    for (const way of said[1]!) reach(way); // exactly what a mesh said, and no more
+    await until(() => started, 'the waiting file starts', SOON_MS);
+    const chat = a.h.chats.create({ agentIds: [MARA], createdBy: 'human', title: 'While catching up' }).id;
+    await until(() => Boolean(b.h.chats.get(chat)), 'the chat on B ahead of the waiting file');
+    assert.equal(await has(b, 'large.bin', large), false);
+  } finally { release(); }
   await until(() => has(b, 'large.bin', large), 'the file over the direct link');
   await told(b, 0);
   assert.deepEqual(failures(b), []);
