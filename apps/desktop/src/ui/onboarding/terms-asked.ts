@@ -34,22 +34,30 @@ export const WINDOW_FRONT: TermsFront = {
 };
 
 const NEVER: ReadonlySignal<boolean> = signal(false);
+let readings = 0;
 
 /** Reads the state now and, while it still asks, again at each return to the front; once accepted it stops listening.
  *  `later`: not asked while this holds, and read again when it ends.
- *  A runtime that cannot say does not lock the person out (the signal stays as it was). Returns the stop. */
-export function watchTerms(read: () => Promise<{ accepted: boolean }>, front: TermsFront = WINDOW_FRONT, later: ReadonlySignal<boolean> = NEVER): () => void {
+ *  A runtime that cannot say does not lock the person out (the signal stays as it was). `wait`: no answer after so long is
+ *  the same as one that cannot say, until it comes. Only the newest reading counts, and none after the stop. Returns the stop. */
+export function watchTerms(read: () => Promise<{ accepted: boolean }>, front: TermsFront = WINDOW_FRONT, later: ReadonlySignal<boolean> = NEVER, wait?: number): () => void {
   let open = false; // the last answer was: not accepted
   let stops: Array<() => void> = [];
-  const end = () => { for (const stop of stops.splice(0)) stop(); };
+  let newest = 0;
+  const end = () => { newest = 0; for (const stop of stops.splice(0)) stop(); };
   const check = (): void => {
-    read().then((state) => {
+    const mine = newest = ++readings;
+    const none = () => { if (mine !== newest) return; termsUnread.value = !termsKnown.peek(); termsReading.value = false; };
+    const timer = wait ? setTimeout(none, wait) : undefined;
+    read().finally(() => clearTimeout(timer)).then((state) => {
+      if (mine !== newest) return;
+      termsReading.value = false;
       open = !state.accepted;
       termsKnown.value = true;
       termsUnread.value = false;
       termsAsked.value = open && !later.peek();
       if (state.accepted) end();
-    }, () => { termsUnread.value = !termsKnown.peek(); }).finally(() => { termsReading.value = false; });
+    }, none);
   };
   stops = [front.on(() => { if (termsAsked.peek()) check(); }), effect(() => {
     const wait = later.value;

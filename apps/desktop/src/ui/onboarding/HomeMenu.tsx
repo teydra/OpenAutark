@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { deviceList } from '../lib/devices.ts';
+import { ANSWER_MS } from '../lib/in-time.ts';
 import { can } from '../lib/session.ts';
 import { go } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -24,6 +25,7 @@ import { OwnFace } from '../shell/LocalProfile.tsx';
 import { useMyIdMenu } from '../shell/my-id/menu.tsx';
 import { BarLine, companyItems, importCompany, openCompany, settingsSection, UserBar } from '../shell/ProfileMenu.tsx';
 import { goStep } from './first-run.ts';
+import { LeftNotice } from './HomeCards.tsx';
 import { connectLine, HOLDS_LINE, joinHolds } from './home-model.ts';
 
 const nothing = (): void => undefined; // the menu stays open
@@ -33,7 +35,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
   const first = useRef<HTMLButtonElement>(null);
   const [pressed, setPressed] = useState(false); // "New company", while a request is open
   const [busy, setBusy] = useState(false);
-  const { remote } = useConnectState();
+  const { remote } = useConnectState(ANSWER_MS);
   const outgoing = remote.data?.outgoing;
   const starts = joinStarts.value || !!remote.data?.starting; // a window that was loaded again did not begin it itself
   const holds = joinHolds(outgoing, starts);
@@ -97,6 +99,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
       <UserBar face={<OwnFace size={40} />} name={settings.value?.profile.name || 'Profile'} account={account} gear={gear} onProfile={my.toggle} onGear={my.toggle} title={my.title} line={my.line} />
       {my.small}
       {my.notice}
+      {my.top !== 'connect' && <LeftNotice />}
       <BarLine />
       {view || <MenuRows sections={sections} label="Profile" />}
     </section>

@@ -14,6 +14,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { RelayState } from '../../shared/model/relay.ts';
 import { codeText, type RemoteOutgoing, type RemoteSelf } from '../../shared/model/remote.ts';
+import { inTime } from '../lib/in-time.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
@@ -24,22 +25,23 @@ import { myIdHere } from '../shell/my-id/door.ts';
 import { COMPANY_ID_HINT, enterCodeHint, groupDigits, idHint, joinAsHint, joinLine, MY_ID_HINT, readCode, typedCode, type JoinLine } from './connect-text.ts';
 
 /** A value kept current by an event (`on` returns its unsubscribe) and read again after every reconnect (useAsync). What an
- *  event said while a reading was on its way is the newer one of the two. */
-export function useLive<T>(readable: boolean, load: () => Promise<T>, on?: (set: (next: T) => void) => () => void) {
+ *  event said while a reading was on its way is the newer one of the two. `wait`: a reading without an answer fails then. */
+export function useLive<T>(readable: boolean, load: () => Promise<T>, on?: (set: (next: T) => void) => () => void, wait?: number) {
   const heard = useRef<{ next?: T; times: number }>({ times: 0 }).current;
   const state = useAsync(async () => {
     if (!readable) return undefined;
     const { times } = heard;
-    const read = await load();
+    const read = await (wait ? inTime(load(), wait) : load());
     return times === heard.times ? read : heard.next;
   }, [readable]);
   useEffect(() => (readable && on ? on((next) => { heard.next = next; heard.times++; state.set(next); }) : undefined), [readable]);
   return state;
 }
 
-/** This device's pairing state (remote.state) and the meeting server's (remote.relay), both kept current. */
-export function useConnectState() {
-  const remote = useLive(can('remote.state'), () => rpc.call('remote.state'), (set) => rpc.on('remote.updated', set));
+/** This device's pairing state (remote.state) and the meeting server's (remote.relay), both kept current. `wait`: how long the
+ *  first may take, for a screen that offers to ask again. */
+export function useConnectState(wait?: number) {
+  const remote = useLive(can('remote.state'), () => rpc.call('remote.state'), (set) => rpc.on('remote.updated', set), wait);
   const relay = useLive<RelayState>(can('remote.relay'), () => rpc.call('remote.relay'), (set) => rpc.on('relay.updated', set));
   return { remote, relay };
 }

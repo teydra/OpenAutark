@@ -33,6 +33,12 @@ export function HoldCard(props: { failed: boolean; again: () => void }) {
   );
 }
 
+/** Going back could not end the request to the other device. */
+export function LeftNotice() {
+  const left = requestLeft();
+  return left ? <div class="home-stop" role="alert"><span>Could not cancel. Your request to connect may still be open.</span><Button class="small" variant="secondary" busy={left === 'again'} onClick={leaveRequest}>Try again</Button></div> : null;
+}
+
 export function WhoCard() {
   return (
     <Card id="first-run-who" title="Who uses this device?" actions={null}>
@@ -40,7 +46,7 @@ export function WhoCard() {
         <Choice primary title="Create a new user" text="Your name first. You can add a company later." onClick={() => pressHome('create')} />
         <Choice title="Connect to my other device" text="You already use Autark on another PC or phone." onClick={() => pressHome('connect')} />
       </div>
-      {requestLeft() && <div class="home-stop" role="alert"><span>Could not cancel. Your request to connect may still be open.</span><Button class="small" variant="secondary" onClick={leaveRequest}>Try again</Button></div>}
+      <LeftNotice />
     </Card>
   );
 }
