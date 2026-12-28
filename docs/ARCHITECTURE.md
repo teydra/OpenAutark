@@ -903,7 +903,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `target`). Enter → `tasks.addLine` (§4.3); the new rows read "<assistant> is sorting…" while it runs.
 * **The detail** (04.12.2026: a task opens as the normal chat – `#/tasks/<id>` shows `ChatView` for the task's room in
   the main zone, a pushed screen on the phone, through `TaskChat` and `openTask(id)` in `ui/tasks/jump.ts`; the chat's own
-  header, message list, ask strip, work view, composer and details panel). The start message (`TaskStart`) is drawn from
+  header, message list with the work view at its end, ask strip, composer and details panel). The start message (`TaskStart`) is drawn from
   the task's row, never stored a second time: the creator's avatar and name, the title, the notes as Markdown, "Done when",
   the task's files, and for the person's own open to-do its tool (`TodoWidget`: the ask widget, a mini-app, the recorder –
   its big teleprompter only while recording); none when an ask's own line stands in the room. Title and menu are the
@@ -3595,9 +3595,9 @@ area). On the phone, files open with the system app.
   clock button "Schedule", the right-click menu then reads Schedule as important · Schedule silently · Schedule….
 * **Chat header** (`chat/ChatHeader.tsx`): the chat's avatar and two fixed lines (name; who is working – `LiveLine.tsx`
   – or the resting line), then Call and "Chat tabs" (the chat's area, §10). Chat details: members, notes,
-  schedules, message search. The work view above the composer has one entry per job of this chat
+  schedules, message search. The work view, the last lines of the message list, has one entry per job of this chat
   (`chat/WorkView.tsx`; below) with its own Stop (a split part's Stop ends that part alone; a normal run on another own PC stops
-  there; split controls stay on their host, §8); the header has no Stop. The header's live line opens and closes the jobs there; an
+  there; split controls stay on their host, §8); the header has no Stop. The header's live line opens and closes the jobs there and scrolls to them; an
   open job (`chat/WorkMore.tsx`) shows its last steps, its ways (task, Watch live, menu) and, for a split part, its group's rows.
   **Chat list** (`chat/ChatList.tsx`, `list-order.ts` `nestChats`): the person's 1:1s with agents nest under the 1:1 of
   their top-most manager in the list (one level; an explicit `parentId` wins; a person ends the chain), parents open by
@@ -3615,19 +3615,24 @@ area). On the phone, files open with the system app.
   it, are one job. So several things one agent does here are several entries, and work from another chat is none. What needs
   the person stands first, the only one with a colour, also while nothing runs; its tap goes to the held step, the
   question's line, or the task. It is derived from the task, so an answer takes it away.
-* **The work view** (28.12.2026; `chat/work-view.ts` arranges, `WorkView.tsx`, `WorkRow.tsx`, `WorkPicture.tsx` draw): needs, then one
-  job large with its picture (the lead keeps its place while it is there), then up to three lines, two on a phone, then one sentence
-  for the rest that opens them all. One quiet job is one calm line. A tap opens a job in place. The view grows upwards, so the
-  composer stays where it is, and its height glides unless the person wants no motion.
+* **The work view** (28.12.2026; `chat/work-view.ts` arranges, `WorkView.tsx`, `WorkRow.tsx`, `WorkPicture.tsx` draw): the last quiet
+  lines of the conversation, no box. It is the message list's `foot`, so it scrolls with the messages: who reads further up does not
+  see it and nothing moves there; at the end the list stays at the end while the view changes its height, which glides unless the
+  person wants no motion. Needs first (at most two; a small accent and "Answer"), then up to three jobs, one line each, then a few words for the
+  rest that open them all. A line is a small graphic with about two words, a short sentence, or both. No agent names: a small
+  face where several agents work, else a dot; the name is in the title, for screen readers and in the opened job. A tap opens a job in
+  place with its large picture, name and time; its Stop shows there, with a mouse also over the line. `HeldStep` and `PcOff` stay
+  above the composer, because they are to be answered.
   `tasks.pause` stops one task's turn and starts no new part of it (parts at work finish); Resume is `tasks.update` with
   status 'open'. `splits.note` writes to one part.
 * **Progress lines** (27.12.2026; `chat/glance.ts` here and in the runtime): while somebody at their device has the chat
   before them, the page says so every 30 s (`chats.look`). Only then, only when a worker or a part said something new and the
   pause is over (2 to 10 min, the helper's choice), one question to the small helper (low effort, never an account billed per use)
   covers up to ten jobs of the chat, with shorter notes for larger groups: the chat's last lines and what the workers and their parts said between steps, no tool calls and
-  no other chats. It answers in fixed fields: per job a sentence, its place (large, a
-  line, or summed up), and one of the app's own pictures – a long bar for a count or a percentage, 2 to 6 named steps, the parts of a
-  split, a small chart of values –, and one sentence for the jobs it sums up. The app draws every shape and every word as text: no
+  no other chats. It answers in fixed fields: per job a sentence, its place (first, a
+  line, or summed up), and one of the app's own pictures – a bar or dots for a count or a percentage, 2 to 6 named steps, the parts of a
+  split, a small chart of values, a wave for steady work that has no end to count –, with a `label` of about two words where the picture
+  says enough alone, and one sentence for the jobs it sums up. The app draws every shape and every word as text: no
   markup from a model, because the chat it read can hold text from outside. The runtime shows a number only
   when a worker wrote it or this PC counted it, takes names of steps and values only from what the job said, drops words that speak to the
   person or hold a link, and uses no work that somebody in the chat may not read. A line lives in memory (`AgentActivity.glances`), goes only to that chat and expires; without a

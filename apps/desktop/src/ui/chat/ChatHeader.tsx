@@ -5,7 +5,7 @@
 // open the panel (chat.css), and the sub line, always reserved: while the connection is
 // away the PC's quiet state (shell/connection-line.ts connectionAway, owner 27.11.2026: no line over the chat) with Start where
 // this phone can start Autark on that PC (connectionStart), else who
-// is working (LiveLine.tsx – a click opens the jobs of the work view above the composer, WorkView.tsx) or the chat's resting line.
+// is working (LiveLine.tsx – a click opens the jobs of the work view at the end of the messages, WorkView.tsx) or the chat's resting line.
 // Desktop: a segmented row – the title track has one fixed width and right after it sit Call (the chat's voice
 // mode, call/CallHeader.tsx) and Chat tabs (opens and closes the chat's area above the messages, ChatArea.tsx; pressed
 // while open, a dot while an agent's new tab waits there – workspace/attention.ts), so nothing moves when the title, the

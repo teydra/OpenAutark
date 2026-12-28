@@ -1,6 +1,6 @@
 // An open task (#/tasks/<id>) is a chat (22.12.2026, 2.1.103, owner: "das soll bitte wirklich nur mit dem Chat sein"): the
 // task's room shown by the chat's own view (chat/ChatView.tsx – header with Back and ⋯, list starting with the task's start
-// message, work view, composer), with nothing beside it: until then a part opened with the details panel over its chat. One
+// message, work view, composer, in this order), with nothing beside it: until then a part opened with the details panel over its chat. One
 // room per task: a part opens its top task's room (lib/store.ts roomOf) at the part's line (jump.ts focusTask). The room is
 // found or made by chats.thread (runtime/tasks/thread.ts).
 // Owns: that hand-over. Never: a layout of its own, the lines or the facts' markup.

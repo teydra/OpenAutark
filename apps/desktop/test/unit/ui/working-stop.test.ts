@@ -21,19 +21,17 @@ test('F21: every job that is no split part has its own Stop for its own run, how
 test('F21: a job holds its Stop beside its words, never nested in their button; the header line has none', () => {
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
   const row = read('chat/WorkRow.tsx');
-  assert.match(row, /class="work-tap" data-run-id=[\s\S]*?<\/button>\s*<End [^>]*>\s*\{stop && <StopRun /, 'the words\' button ends before the Stop');
+  assert.match(row, /class=\{`work-tap[^\n]* data-run-id=[\s\S]*?<\/button>\s*<End [^>]*>\s*\{stop && <StopRun /, 'the words\' button ends before the Stop');
   assert.doesNotMatch(read('chat/ChatHeader.tsx'), /StopRun/, 'one run has one Stop in view');
 });
 
-test('2.1.189: a narrow chat gives a line\'s room to its words: only how long one waits stays, Stop is its icon with its name for a screen reader', () => {
+test('2.1.189: a line\'s room is its words\': only how long one waits stays, the time and Stop lie over its end while it is in hand, on touch once it is open', () => {
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
   const css = read('styles/work-view.css');
-  const at = css.indexOf('@container chat-column (max-width: 599px)');
-  assert.ok(at > 0, 'the chat column\'s width decides, not the window\'s');
-  const narrow = css.slice(at, css.indexOf('\n}', at));
-  assert.match(narrow, /\.work-time:not\(\[data-waiting\]\) \{ display: none; \}/);
-  assert.match(narrow, /\.stop-run > span:not\(\.icon\) \{ display: none; \}/, 'the word alone: the icon is a span too, and without it the button stood empty on a phone');
-  assert.match(read('lib/icons.tsx'), /<span\s+class=\{`icon/);
+  assert.match(css, /\.work-end \{ position: absolute;[^}]*opacity: 0; pointer-events: none; \}/);
+  assert.match(css, /\.work-end:has\(> \[data-waiting\]\) \{ position: static;[^}]*opacity: 1; \}/, 'how long it waits always shows');
+  assert.match(css, /:has\(> \.work-head :focus-visible\)\) > \.work-head > \.work-end \{ opacity: 1; pointer-events: auto; \}/, 'the keyboard finds Stop too');
+  assert.match(css, /@media \(hover: none\) \{ \.work-job:not\(\.open\) \.work-act \{ display: none; \} \}/, 'a thumb cannot hit what it does not see');
   assert.match(css, /@media \(pointer: coarse\) \{[\s\S]*?\.work-act > \.stop-run \{ min-width: 44px; height: 44px;/, 'a thumb hits it');
   assert.match(read('chat/StopRun.tsx'), /aria-label=\{stopping \? `Stopping \$\{props\.name\}` : `Stop \$\{props\.name\}`\}/);
   assert.match(read('styles/chat.css'), /container: chat-column \/ inline-size;/);

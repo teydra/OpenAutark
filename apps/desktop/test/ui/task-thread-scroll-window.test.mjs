@@ -166,7 +166,7 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   const end = () => scroller.evaluate((el) => el.scrollHeight - el.clientHeight);
 
   // ---- 0a. nothing is sent yet, so only the finger and a bar of this test change the list: the bar takes its height from the
-  // list's box, as the work view above the composer does
+  // list's box, as a held step's card above the composer does
   const gap = () => scroller.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
   const bar = (height) => scroller.evaluate(async (el, px) => {
     const node = document.getElementById('test-bar') ?? Object.assign(document.createElement('div'), { id: 'test-bar' });
@@ -263,7 +263,7 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   // the agent's first answer (over 1000 px) lands below the resting finger; the list holds
   for (const until = Date.now() + 20_000; Date.now() < until && (await end()) - heldEnd < 600;) await page.waitForTimeout(50);
   const grown = (await end()) - heldEnd;
-  // then the list's box changes – the work view above the composer opens or closes with each answer – in the same task as the
+  // then the list's box changes – a held step's card above the composer comes and goes – in the same task as the
   // finger's first move (a 2 px scroll), so the list sees both in one frame: on CI a slow finger's first scroll (after the
   // touch slop, ~500 ms in) and the first answer's work view met there now and then, and the list jumped to the newest line
   const flip = await scroller.evaluate(async (el) => {

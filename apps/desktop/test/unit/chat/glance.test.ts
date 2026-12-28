@@ -237,7 +237,7 @@ test('the same work in the owner\'s own chat does get its line', async () => {
   f.says('run_task', 'All salaries are compared.');
   f.jobs({ show: 'stage', stage: 'Comparing the salaries' });
   assert.equal(await f.look(), true);
-  assert.match(f.asked[0]!.prompt, /Its name \(stands before your words\): Salary review/);
+  assert.match(f.asked[0]!.prompt, /Its name: Salary review/);
   assert.equal(f.glance('run_task')![0]!.stage, 'Comparing the salaries');
   assert.equal(f.live.of(task.id)[0]!.glances?.some((entry) => entry.chatId === task.id) ?? false, false, 'the line is the asking chat\'s alone');
 });

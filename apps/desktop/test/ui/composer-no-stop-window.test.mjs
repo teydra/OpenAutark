@@ -114,7 +114,7 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
   assert.equal(await plusMenu.locator('[role^="menuitem"]:disabled').count(), 0, 'no entry is greyed out');
   await page.keyboard.press('Escape');
   await plusMenu.waitFor({ state: 'hidden', timeout: 5_000 });
-  // 13.11.2026: who works shows in the work view above the composer (ui/chat/WorkView.tsx).
+  // 13.11.2026: who works shows in the work view at the end of the messages (ui/chat/WorkView.tsx).
   await page.locator('.work-view .work-tap').waitFor();
   await shot('no-stop-01-working-empty-light');
 

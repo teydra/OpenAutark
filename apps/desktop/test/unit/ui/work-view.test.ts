@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrange, LINES, LINES_PHONE, type WorkSource } from '../../../src/ui/chat/work-view.ts';
+import { arrange, LINES, type WorkSource } from '../../../src/ui/chat/work-view.ts';
 import type { ChatJob } from '../../../src/ui/chat/jobs.ts';
 import type { RunGlance } from '../../../src/shared/model/runs.ts';
 
@@ -14,7 +14,7 @@ const job = (key: string, glance?: Omit<RunGlance, 'chatId'>, patch: object = {}
 } as unknown as ChatJob);
 const task = (key: string, state: string): ChatJob => ({ key, state, task: { id: key, title: `Task ${key}` } } as unknown as ChatJob);
 const stand = (rows: ChatJob[], more: Partial<WorkSource> = {}) => {
-  const out = arrange({ chatId: HERE, rows, folded: [], lines: LINES, nameOf: (entry) => entry.key.toUpperCase(), ...more });
+  const out = arrange({ chatId: HERE, rows, folded: [], lines: LINES, ...more });
   const keys = (list: ChatJob[]) => list.map((entry) => entry.key).join(' ');
   return { needs: keys(out.needs), lead: out.lead?.key, lines: keys(out.lines), rest: keys(out.rest), words: out.words };
 };
@@ -32,18 +32,24 @@ test('without the helper: the one that led keeps its place, else one that shows 
   assert.equal(stand([job('a'), job('b', { place: 'lead' })], { lead: 'a' }).lead, 'b', 'the helper chose');
 });
 
-test('what needs the person stands first, takes a line\'s room and is never told only in the last line', () => {
-  const out = stand([task('n', 'needs-you'), job('a'), job('b'), job('c'), job('d'), job('e')]);
-  assert.deepEqual([out.needs, out.lead, out.lines], ['n', 'a', 'b c']);
-  assert.equal(out.words, '2 more: D, E');
+test('what needs the person stands first and takes the lines\' room, so the view does not grow', () => {
+  const need = task('n', 'needs-you');
+  assert.deepEqual(stand([need, job('a'), job('b'), job('c'), job('d'), job('e')]), { needs: 'n', lead: 'a', lines: '', rest: 'b c d e', words: '4 more' });
+  assert.deepEqual(stand([need, job('a'), job('b')]), { needs: 'n', lead: 'a', lines: 'b', rest: '', words: '' });
 });
 
-test('much work: a few lines, the rest by name; one job too many takes the last line itself', () => {
+test('two questions fill the view; a third is told first in the last line, and an opened job stays in sight', () => {
+  const rows = [task('n', 'needs-you'), task('m', 'needs-you'), task('o', 'needs-you'), job('a'), job('b')];
+  assert.deepEqual(stand(rows), { needs: 'n m', lead: undefined, lines: '', rest: 'o a b', words: '1 more needs you\u00a0· 2 more' });
+  assert.equal(stand(rows, { opened: new Set(['b']) }).lead, 'b');
+  assert.deepEqual(stand(rows, { all: true }), { needs: 'n m o', lead: 'a', lines: 'b', rest: '', words: '' });
+});
+
+test('much work: a few lines, the rest as a number; one job too many takes the last line itself', () => {
   const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((key) => job(key));
-  assert.deepEqual(stand(six), { needs: '', lead: 'a', lines: 'b c d', rest: 'e f', words: '2 more: E, F' });
-  assert.equal(stand(six, { lines: LINES_PHONE }).lines, 'b c');
-  assert.deepEqual(stand(six.slice(0, 5)), { needs: '', lead: 'a', lines: 'b c d e', rest: '', words: '' });
-  assert.equal(stand([...six, ...six.map((entry) => job(`${entry.key}2`))]).words, '8 more: E, F, A2, B2 …');
+  assert.deepEqual(stand(six), { needs: '', lead: 'a', lines: 'b c', rest: 'd e f', words: '3 more' });
+  assert.deepEqual(stand(six.slice(0, 4)), { needs: '', lead: 'a', lines: 'b c d', rest: '', words: '' });
+  assert.equal(stand([...six, ...six.map((entry) => job(`${entry.key}2`))]).words, '9 more');
 });
 
 test('the helper\'s sentence stands only for exactly the jobs it was written for', () => {
@@ -51,7 +57,7 @@ test('the helper\'s sentence stands only for exactly the jobs it was written for
   const rows = [job('a'), job('b'), job('c', sum), job('d', sum)];
   assert.deepEqual(stand(rows), { needs: '', lead: 'a', lines: 'b', rest: 'c d', words: 'Two are filling the product pages' });
   assert.deepEqual(stand(rows.slice(0, 3)), { needs: '', lead: 'a', lines: 'b c', rest: '', words: '' }, 'one ended: the other stands for itself');
-  assert.equal(stand([...rows, job('e'), job('f'), job('g')]).words, 'Two are filling the product pages\u00a0· Also G');
+  assert.equal(stand([...rows, job('e'), job('f'), job('g')]).words, 'Two are filling the product pages\u00a0· 2 more');
 });
 
 test('what waits or is paused is told in the last line, and stands as a line once the person opens it', () => {
@@ -63,5 +69,5 @@ test('what waits or is paused is told in the last line, and stands as a line onc
 
 test('a job the person opened stays in sight and keeps its order', () => {
   const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((key) => job(key));
-  assert.equal(stand(six, { opened: new Set(['f']) }).lines, 'b c f');
+  assert.equal(stand(six, { opened: new Set(['f']) }).lines, 'b f');
 });
