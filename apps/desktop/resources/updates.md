@@ -8,6 +8,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 
 ## 0.3.77-beta.3
 - Calls on a linked Android phone can be set up by telling an agent who reports directly to the owner ("take over the calls on my phone", "keep WhatsApp out"), and Settings > Meetings now holds one choice (Off, Only me, or the agent) plus notification access. What was set per app and the own meeting names stay; the page lists them and the agent changes them (tool call.apps). Nothing to repair.
+- Your AI can now talk on an app call (WhatsApp and the like) that rings on your linked Android phone: in the call's private meeting press ‘Let my AI talk’, or have the agent do it because you told it to before. It is off unless that app's calls go to your agent. It says it is your AI assistant; the call's sound then goes to the voice provider; ‘Talk myself’ gives you the call back. The phone needs Android 13 and Full access. A second device cannot join by voice yet. Update both the phone and the PC. Not tried on a real phone yet. Nothing to repair.
 
 ## 0.3.77-beta.2
 - Hey Autark: when it asks “Send it to Thomas?” and you answer with a new message, the new message counts. Before, the old draft could go out in its place. If it is not clear which message you mean or who should get it, nothing is sent and it asks again. What you want to say on a call also stays as a draft when the recognizer writes “sagt” or a pause. A locked phone no longer says “Sent.” while a message still waits in the bubble. Update both the phone and the PC. Not tried on a real phone yet.

@@ -30,6 +30,7 @@ import { endPhoneCall, stopPhone, wirePhone } from './phone-wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopStandIn } from './spoken-stand-in.ts';
 import { appCallsOf, stopAppCalls } from './app/meetings.ts';
+import { AppCallTalk } from './app/talk.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
 
@@ -73,7 +74,8 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   wireMeetingRelay(services, { log, rings: ring }); // 22.12.2026: a PC of the company passes a meeting's sound and pictures on
   wirePictures(services, parts); // 22.12.2026: what an agent shows of itself in the call (call.show)
   wirePhone(services, options.connect ?? wsConnect); // 3.1.161: the AI answers the person's phone calls (phone-wiring.ts)
-  appCallsOf(services, options.timers ?? realTimers); // calls a phone reports, as meetings (app/): closes those left open
+  appCallsOf(services, options.timers ?? realTimers) // calls a phone reports, as meetings (app/): closes those left open
+    .talkThrough(new AppCallTalk({ services: () => services, log, realtime, voice: () => voiceCallsOf(services) })); // the owner's AI on one of them
   return parts;
 }
 

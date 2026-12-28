@@ -18,6 +18,7 @@ import { TRANSPORT, engineCandidates, type EngineCandidate } from './engine-choi
 import { LIVE_ONLY_VOICES, speakAs } from '../../../shared/model/voice-catalog.ts';
 import { LIVE_VOICES, liveVoice } from './live-voices.ts';
 import { outsideInstructions } from './outside-leg.ts';
+import { isLinkedDeviceCall } from '../../../shared/text/chat-names.ts';
 import type { Held } from './voice-held.ts';
 
 /** Every engine for a call now, in Auto's order; `held`: every voice session running (they count for their login). */
@@ -97,7 +98,10 @@ export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conv
   const speakers = candidate.offer.id === 'gpt-realtime' ? { speakers: true } : {};
   const base = { engine: candidate.offer.id, model: candidate.model, voice, speed: own?.speed, context: '', tools: false, ...speakers };
   // someone else is on the line: nothing of the person's – no SYSTEM.md, history or word list
-  if (!personSource(source)) return { ...base, instructions: outsideInstructions(s, agentId), history: [] };
+  if (!personSource(source)) {
+    const appCall = source.startsWith('caller:') && isLinkedDeviceCall(s.chats.get(conversationId)?.settings);
+    return { ...base, instructions: outsideInstructions(s, agentId, appCall), history: [] };
+  }
   joinVoiceAgent(s, conversationId, agentId); // before the voice reads the room's lines (realtime/setup.ts)
   const others = TRANSPORT[base.engine] === 'socket' ? otherAgents(s, conversationId, agentId) : undefined;
   return {

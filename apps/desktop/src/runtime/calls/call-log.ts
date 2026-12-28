@@ -73,14 +73,14 @@ export class CallLog {
 
   private get s(): RuntimeServices { return this.services(); }
   /** Reattach this device, else attach to the running call, else open a new row here (`opened`). A closed signal leaves. */
-  start(conversationId: string, device: CallDevice, signal?: AbortSignal, callId?: string, how: { opened?: () => void; handoff?: boolean } = {}): string {
+  start(conversationId: string, device: CallDevice, signal?: AbortSignal, callId?: string, how: { opened?: () => void; handoff?: boolean; phoneAudio?: boolean } = {}): string {
     if (callId && this.ended(callId, this.record(conversationId, callId), device.stay)) return callId; // this late line joins no more
     const open = openFor(this.calls, this.guests, conversationId, device.key, callId);
     if (open) { this.again(open.id, device, signal); return open.id; }
     if (callId && this.gone.has(callId, device.key)) return callId; // it went out of the call (taken over, left); this late line joins it
     const s = this.s;
     if (!s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
-    admit(s, conversationId);
+    admit(s, conversationId, how.phoneAudio);
     const running = (callId && isRunning(s, conversationId, callId) ? callId : runningCall(s, conversationId, this.listed, this.calls.values()));
     if (running) return this.attach(conversationId, running, device, { signal, ...(how.handoff !== undefined ? { handoff: how.handoff } : {}) }).callId;
     if (companyMeeting(s, conversationId)) throw new WorkforceError('unavailable', 'Join the meeting on the company PC first.');

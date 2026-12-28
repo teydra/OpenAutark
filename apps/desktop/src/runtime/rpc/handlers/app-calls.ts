@@ -5,7 +5,7 @@
 // Owns: param checks and who is asking. Never: decides what a call becomes (calls/app/).
 
 import '../../../shared/api/methods-app-calls.ts';
-import { APP_CALL_ACTIONS, APP_CALL_MAX, APP_CALL_MODES, APP_CALL_STATES } from '../../../shared/model/app-calls.ts';
+import { APP_CALL_ACTIONS, APP_CALL_MAX, APP_CALL_MODES, APP_CALL_STATES, APP_CALL_TALK } from '../../../shared/model/app-calls.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callChoice, callHelper, helperSettings, setChoice, setHelper } from '../../calls/app/helper.ts';
@@ -148,13 +148,13 @@ export function register(table: HandlerTable): void {
     agent: 'person', secure: true, person: 'member', personSecure: true,
     params: {
       type: 'object',
-      properties: { meetingId: { type: 'string' }, action: { type: 'string', enum: [...APP_CALL_ACTIONS] } },
+      properties: { meetingId: { type: 'string' }, action: { type: 'string', enum: [...APP_CALL_ACTIONS, ...APP_CALL_TALK] } },
       required: ['meetingId', 'action'], additionalProperties: false,
     },
   }, async (params, ctx) => {
     const person = askerOf(ctx);
     const o = input(params);
     onlyKeys(o, ['meetingId', 'action']);
-    await appCallsOf(ctx.services).act(person, text(o, 'meetingId', { max: 64 }), oneOf(o, 'action', APP_CALL_ACTIONS));
+    await appCallsOf(ctx.services).act(person, text(o, 'meetingId', { max: 64 }), oneOf(o, 'action', [...APP_CALL_ACTIONS, ...APP_CALL_TALK]));
   });
 }

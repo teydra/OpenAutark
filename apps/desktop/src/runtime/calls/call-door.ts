@@ -15,9 +15,9 @@ import { personMayJoin } from './live/calls-chat.ts';
 export type ListedCall = (conversationId: string) => { callId: string; state: 'ringing' | 'running' } | undefined;
 
 /** Refuses (forbidden) when the person may not be in this chat's call. Every leg here is theirs: window, paired devices, Audio Port. A device that was removed from the company has no calls of it any more. */
-export function admit(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string): void {
+export function admit(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, phoneAudio?: boolean): void {
   if (removedHere(s.db)) throw new WorkforceError('forbidden', NO_CALLS_HERE, { details: { conversationId } });
-  const refused = personMayJoin(s, conversationId);
+  const refused = personMayJoin(s, conversationId, undefined, phoneAudio);
   if (refused) throw new WorkforceError('forbidden', `You cannot be in this call: ${refused}.`, { details: { conversationId } });
 }
 
