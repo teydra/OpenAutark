@@ -1,0 +1,144 @@
+# Owns: one look at the spoken Moonwalk session in the phone's bubble, on an emulator with a test voice (tools/phonepc/moon-session.mjs).
+# The model and the transcription are stand-ins, so no key and no account takes part. Never: uses a secret, signs or publishes.
+name: Moonwalk session
+
+on:
+  push:
+    branches: ['ci/moon-session-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moon-session-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: The archive reader, the pinned images, proot's command line and the switch's run (no phone needed)
+        run: |
+          src=apps/android/app/src/site/java/com/teydralab/autark/android/phonepc
+          mkdir -p "$RUNNER_TEMP/classes"
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/{TarGz,LinuxImage,LinuxCommand,LinuxFiles,LinuxFailure,LinuxHome,NetList,EndedNets,PcRun,Hosts,WorkFolders}.java apps/android/test/phonepc/*.java
+          for test in PhonePcTest NetListTest PcRunTest WorkFoldersTest; do "$JAVA_HOME_17_X64/bin/java" -cp "$RUNNER_TEMP/classes" "com.teydralab.autark.android.phonepc.$test"; done
+      - name: proot for both processors
+        run: |
+          ndk="$(sed -n 's/^NDK_VERSION=\([0-9.]*\).*/\1/p' apps/android/native/proot/build.sh)" # the one place that names it
+          [ -d "$ANDROID_HOME/ndk/$ndk" ] || (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" >/dev/null
+          bash apps/android/native/proot/build.sh "$RUNNER_TEMP/proot"
+      # My ID always asks the meeting server it was built with, whatever a company was given (person/start.ts, person/Start.java). In what is
+      # tested here that one is on the emulator's own machine, for the app and the PC alike, so no proof can reach the real one (my-id.mjs
+      # looks into the APK before it starts it).
+      - name: A meeting server of this machine for the test app and its PC
+        run: |
+          for file in apps/android/app/src/main/java/com/teydralab/autark/android/ConnectionAddress.java apps/desktop/src/shared/model/relay.ts; do
+            sed -i -E "s#(DEFAULT_RELAY *= *)(['\"])[^'\"]+['\"]#\1\2ws://127.0.0.1:23417\2#" "$file" && grep -qE "DEFAULT_RELAY *= *['\"]ws://127.0.0.1:23417['\"]" "$file"
+          done
+      - name: The headless runtime, and the app's own interface (as build.ps1 lays it)
+        working-directory: apps/desktop
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,pluginhost,ui && node scripts/runtime-tarball.mjs
+          ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
+      # Maven Central answered 429 and the build was red without a fault of its own (22.12.2026): what was fetched once stays, and a
+      # refused fetch gets a second and a third try. For this check only; no cache feeds a release (android-release.yml).
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: phonepc-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle') }}
+          restore-keys: phonepc-gradle-
+      - name: The APK
+        run: |
+          bash apps/android/native/pack.sh "$RUNNER_TEMP/proot" apps/desktop/dist/autark-runtime-linux-x64.tar.gz --test
+          cd apps/android
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          for wait in 30 90 0; do # again only when something could not be fetched: a fault in the code shows at once
+            sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc 2>&1 | tee "$RUNNER_TEMP/gradle.log" && break
+            [ "$wait" != 0 ] && grep -qE "Could not (GET|HEAD|download)|status code (429|5[0-9][0-9])|response code: (429|5[0-9][0-9])|(Connection|Read|connect) (reset|timed out)|Premature end" "$RUNNER_TEMP/gradle.log" || exit 1
+            echo "a download failed, once more in $wait s"; sleep "$wait"
+          done
+          apk="$(find app/build/outputs/apk -name '*.apk')"
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"; cp "$apk" "$out/phonepc.apk"
+          cp -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/classes" ../desktop/dist/autark-runtime-linux-x64.tar.gz "$out/"
+          ls -l "$out"; unzip -lv "$out/phonepc.apk" | grep -E 'lib/|phonepc/|classes'
+          for text in NOTICE GPL-3.0 LGPL-3.0 ANDROID-NDK; do unzip -l "$out/phonepc.apk" "assets/phonepc/licenses/$text.txt" >/dev/null || { echo "$text.txt is not in the APK"; exit 1; }; done
+      - name: Three small apps for screen.mjs, code.mjs and moon.mjs, the person's, the agent's and a shop
+        working-directory: apps/android
+        run: PATH="$JAVA_HOME_17_X64/bin:$PATH" bash tools/phonepc/probe/build.sh "$RUNNER_TEMP/out/probe"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phonepc
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+          if-no-files-found: error
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: phonepc
+          path: ${{ runner.temp }}/phonepc
+      - name: Start Android 36
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-36;google_apis;x86_64"
+          (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME" # the tools disagree about the default place
+          echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
+          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\nhw.gps=yes\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini" # code.mjs gives it a position
+          # not -gpu swiftshader: that OpenGL renderer ended the emulator itself (SIGSEGV) in 8 of 11 runs of Android 16, when the page drew a chat (22.12.2026)
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: Read every Android window including the native overlay
+        run: |
+          jar="$ANDROID_HOME/platforms/android-36/android.jar"; d8="$(ls -d "$ANDROID_HOME"/build-tools/36* | tail -1)/d8"
+          mkdir "$RUNNER_TEMP/reader"
+          "$JAVA_HOME_17_X64/bin/javac" -nowarn --release 11 -cp "$jar" -d "$RUNNER_TEMP/reader" apps/android/tools/phonepc/film/Windows.java
+          JAVA_HOME="$JAVA_HOME_17_X64" "$d8" --min-api 31 --lib "$jar" --output "$RUNNER_TEMP/windows.jar" "$RUNNER_TEMP"/reader/*.class
+      - name: Tap the moon, talk, and look at the bubble
+        run: |
+          PATH="$JAVA_HOME_17_X64/bin:$PATH" bash apps/android/tools/phonepc/voice/kit.sh "$RUNNER_TEMP/voice"
+          npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
+          mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
+          node apps/android/tools/phonepc/moon-session.mjs --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/phonepc/phonepc.apk" --reader "$RUNNER_TEMP/windows.jar" --kit "$RUNNER_TEMP/voice"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: moon-session
+          path: |
+            ${{ runner.temp }}/logs/moon-session.mp4
+            ${{ runner.temp }}/logs/*.png
+            ${{ runner.temp }}/logs/summary.txt
+            ${{ runner.temp }}/logs/sound/*.wav
+          retention-days: 7
