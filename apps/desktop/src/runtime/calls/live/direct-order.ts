@@ -5,7 +5,8 @@ export type DirectOrder =
   | { kind: 'file'; name: string }
   | { kind: 'share' | 'look'; phone: boolean; display: number }
   | { kind: 'moon'; phone: boolean; job: string }
-  | { kind: 'stop' | 'unshare' };
+  | { kind: 'stop' }
+  | { kind: 'unshare' };
 
 export function directOrder(text: string): DirectOrder | undefined {
   const words = text.trim().replace(/^(?:(?:please|bitte|can you|could you|kannst du|würdest du)[, ]+)+/iu, '')

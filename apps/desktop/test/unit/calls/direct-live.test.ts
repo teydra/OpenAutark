@@ -3,6 +3,10 @@ import test from 'node:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
+import { fakeSession, liveSetup, VOICE } from './live-fixture.ts';
+import { pcRecord } from './away-stage.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
 import { directOrder } from '../../../src/runtime/calls/live/direct-order.ts';
 import { documentIn, privateMic } from '../../../src/runtime/calls/live/direct-live.ts';
@@ -43,4 +47,36 @@ test('Live: exact document in the workspace only', async () => {
     assert.equal(await documentIn(root, '../Plan.txt'), undefined);
     assert.equal(await documentIn(root, 'missing.txt'), undefined);
   } finally { await rm(root, { recursive: true }); }
+});
+
+
+test('Live: the owner’s line opens its file without a turn; a guest joining before the handover blocks it', async (t) => {
+  const h = liveSetup();
+  const workspace = await mkdtemp(path.join(tmpdir(), 'call-owner-'));
+  t.after(() => rm(workspace, { recursive: true }));
+  await writeFile(path.join(workspace, 'Plan.txt'), 'hello');
+  new DevicesRepo(h.db).upsert(pcRecord('pc', { self: true }));
+  const files: string[] = [];
+  Object.assign(h.services, { paths: { workspace }, security: { current: () => ({ mode: 'trust' }) } });
+  Object.assign(h.services.host, { openPath: async (name: string) => { files.push(path.basename(name)); } });
+  h.startCall();
+  const record = h.log.records.get('call_1')!;
+  record.personId = ownerPersonId(h.services);
+  const session = fakeSession();
+  const events = h.hub.attachVoice('call_1', session, { ...VOICE, engine: 'codex-live' });
+  events.heard('Open the file Plan.txt.', 'person-mic');
+  events.delegated('Open another document instead', 'now');
+  for (let i = 0; i < 50 && !files.length; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(files, ['Plan.txt'], session.said.join('\n'));
+  events.heard('Open Plan.txt.', 'person-mic');
+  record.joined = [{ participant: 'device:other', name: 'visitor' }];
+  events.delegated('Open Plan.txt', 'now');
+  assert.match(session.said.at(-1)!, /No action taken/);
+  record.joined = [];
+  events.heard('Open Plan.txt.', 'caller:guest');
+  events.delegated('Open Plan.txt', 'now');
+  assert.match(session.said.at(-1)!, /No action taken/);
+  await h.flush();
+  assert.deepEqual(files, ['Plan.txt']);
+  assert.equal(h.executor.calls.length, 0);
 });

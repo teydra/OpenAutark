@@ -46,7 +46,7 @@ export async function documentIn(workspace: string, name: string): Promise<strin
 }
 
 interface Work { stop(): void; tab?: string }
-const phoneScreen = new WeakSet<LiveEntry>();
+const screens = new WeakMap<LiveEntry, { phone: boolean; display: number }>();
 const work = new WeakMap<LiveEntry, Work>();
 
 export function stopDirect(entry: LiveEntry): void {
@@ -57,7 +57,7 @@ export function stopDirect(entry: LiveEntry): void {
 function moon(s: RuntimeServices, entry: LiveEntry, order: Extract<DirectOrder, { kind: 'moon' }>, phoneId: string | undefined, current: () => boolean): void {
   const live = moonLiveOf(s);
   const previous = work.get(entry);
-  const phone = order.phone || phoneScreen.has(entry);
+  const phone = order.phone || screens.get(entry)?.phone;
   const device = phone && phoneId ? s.devices.list().find((one) => one.id === phoneId) : undefined;
   if (phone && !device) { entry.session?.tell('Start this phone job in a call on that phone.'); return; }
   if (!device && !previous?.tab && /^(?:click|tap|klicke?|tippe?|scroll)/iu.test(order.job)) {
@@ -69,7 +69,7 @@ function moon(s: RuntimeServices, entry: LiveEntry, order: Extract<DirectOrder, 
   const mine = live.state().jobs.find((job) => !job.agentId && !job.end);
   if (!mine) return;
   const job: Work = { stop: () => live.stop(mine.id), tab: mine.tab };
-  if (device) phoneScreen.add(entry);
+  if (device) screens.set(entry, { phone: true, display: 0 });
   work.set(entry, job);
   entry.session?.tell('Moonwalk started. Briefly say so. Wait for its result.');
   let step = '';
@@ -101,7 +101,8 @@ export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
       const item = pending;
       pending = undefined;
       const session = entry.session;
-      if (!session || !item || hub.nowMs() - item.at > 10_000) return false;
+      if (!session || !item) return false;
+      if (hub.nowMs() - item.at > 10_000) { session.tell('No action taken. Please repeat your request.'); return true; }
       const { order, source } = item;
       const current = () => entry.session === session && quiet(() => allowed(hub, entry, holder, source), false);
       if (!item.trusted || !current()) {
@@ -121,12 +122,13 @@ export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
         } else if (order.kind === 'moon') {
           moon(s, entry, order, phoneId, current);
         } else if (order.kind === 'unshare') {
+          screens.delete(entry);
           const ended = picturesOf(s)?.look(entry.state.callId, agentId);
           session.tell(ended ? 'Screen sharing stopped.' : 'No PC share to stop. Use Stop on the phone for a phone share.');
         } else if (order.kind !== 'stop') {
-          await directScreen(hub, entry, agentId, order, device, current);
-          if (current() && order.phone && phoneId) phoneScreen.add(entry);
-          else phoneScreen.delete(entry);
+          const target = order.kind === 'look' && !order.phone ? screens.get(entry) ?? order : order;
+          screens.delete(entry);
+          if (await directScreen(hub, entry, agentId, { ...order, phone: target.phone, display: target.display }, device, current)) screens.set(entry, target);
         }
       };
       void run().catch(() => { if (current()) session.tell('That action did not finish. Do not claim success.'); });
