@@ -85,6 +85,7 @@ button.live-bar-line:hover { background: var(--hover); color: var(--text); }
   .live-bar.one-agent .live-bar-name:has(+ .live-bar-job) { display: none; }
   .live-bar.one-agent .live-bar-name + .live-bar-job::before { content: none; }
   .live-bar-row.needs .live-bar-text { min-width: 50%; }
+  .live-bar-moon .live-bar-name { max-width: 60%; } /* its agent's line above says the step too, only this one says which phone */
   .live-bar-meter { width: 32px; gap: 1px; }
   .live-bar-stop { width: 28px; }
   .live-bar-stop > .stop-run { justify-content: center; width: 100%; padding: 0; }
