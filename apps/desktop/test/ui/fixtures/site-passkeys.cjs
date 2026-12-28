@@ -20,18 +20,19 @@ const ask = `window.ask = () => navigator.credentials.get({ publicKey: { challen
 // A site's own passkey code: it fetches its challenge first, as real sites do, and gives back what its server would check.
 const signIn = `const hex = (bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
   const challenge = async () => { await new Promise((done) => setTimeout(done, 300)); return crypto.getRandomValues(new Uint8Array(32)); };
-  const orWhy = (work) => () => work().catch((error) => ({ error: error.name + ': ' + error.message }));
-  window.register = orWhy(async () => {
+  const orWhy = (work) => (...given) => work(...given).catch((error) => ({ error: error.name + ': ' + error.message }));
+  window.register = orWhy(async (id, name) => {
     const made = await navigator.credentials.create({ signal: AbortSignal.timeout(5000), publicKey: { challenge: await challenge(), rp: { id: 'site.invalid', name: 'Site' },
-      user: { id: new Uint8Array([1]), name: 'person', displayName: 'Person' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+      user: { id: new Uint8Array([id]), name, displayName: name }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' } } });
-    window.passkey = made.rawId;
+    (window.passkeys ??= {})[made.id] = made.rawId;
     return { id: made.id, key: hex(made.response.getPublicKey()) };
   });
-  window.signIn = orWhy(async () => {
+  // With an id the site names that passkey; without one the person's passkey device says whose they are.
+  window.signIn = orWhy(async (id) => {
     const asked = await challenge();
     const got = await navigator.credentials.get({ signal: AbortSignal.timeout(5000), publicKey: { challenge: asked, rpId: 'site.invalid', userVerification: 'required',
-      allowCredentials: [{ type: 'public-key', id: window.passkey }],
+      ...(id ? { allowCredentials: [{ type: 'public-key', id: window.passkeys[id] }] } : {}),
     } });
     const { authenticatorData, clientDataJSON, signature } = got.response;
     return { id: got.id, asked: hex(asked), data: hex(authenticatorData), client: hex(clientDataJSON), signature: hex(signature) };
@@ -45,7 +46,17 @@ const pages = {
   'https://frame.invalid/': `<!doctype html><title>Frame</title><script>${ask} ask().then((said) => parent.postMessage(said, '*'));</script>`,
 };
 
-/** A whole passkey sign-in through the preload: made after a click, used after a click, and the signature holds as on a server. */
+/** The account box (main/workspace-passkeys.ts) once its page is there. It stays out of sight: this may run on someone's PC. */
+const boxes = [];
+async function accountBox() {
+  for (let tries = 0; tries < 100; tries++, await delay(50)) {
+    const box = boxes.at(-1);
+    if (box && !box.isDestroyed() && !box.webContents.isLoading() && box.webContents.getURL().startsWith('data:')) return box;
+  }
+  throw new Error('no account box came');
+}
+
+/** Whole passkey sign-ins through the preload: made after a click, used after a click, and the signature holds as on a server. */
 async function signsIn(page, said) {
   if (!page.debugger.isAttached()) page.debugger.attach();
   const cdp = (method, params) => page.debugger.sendCommand(method, params);
@@ -59,15 +70,39 @@ async function signsIn(page, said) {
   await cdp('WebAuthn.addVirtualAuthenticator', { options: { ...options, hasUserVerification: true, isUserVerified: true } });
   assert.equal(await said(device), true, 'the virtual authenticator answers: one that can');
 
-  const made = await said('window.register()', true);
-  assert.ok(made?.key, `a passkey is made after a click: ${JSON.stringify(made)}`);
-  const got = await said('window.signIn()', true);
-  assert.equal(got?.id, made.id, `the sign-in uses that passkey: ${JSON.stringify(got)}`);
+  const make = async (id, name) => {
+    const made = await said(`window.register(${id}, '${name}')`, true);
+    assert.ok(made?.key, `a passkey is made after a click: ${JSON.stringify(made)}`);
+    return made;
+  };
+  const ann = await make(1, 'ann@site.invalid');
+  holds(await said(`window.signIn('${ann.id}')`, true), ann, 'the site names the passkey');
+  holds(await said('window.signIn()', true), ann, 'the site names none, the device has one');
+  assert.equal(boxes.length, 0, 'one account is no question');
+
+  const ben = await make(2, 'ben@site.invalid');
+  const pick = async (button) => {
+    const answer = said('window.signIn()', true);
+    const box = await accountBox();
+    const buttons = await box.webContents.executeJavaScript("[...document.querySelectorAll('button')].map((one) => one.textContent)");
+    assert.deepEqual([...buttons].sort(), ['Cancel', 'ann@site.invalid', 'ben@site.invalid'], 'the box names both accounts');
+    assert.match(await box.webContents.executeJavaScript('document.body.innerText'), /site\.invalid/, 'and the site');
+    void box.webContents.executeJavaScript(`document.querySelectorAll('button')[${buttons.indexOf(button)}].click()`).catch(() => {}); // the box goes with the click
+    return answer;
+  };
+  holds(await pick('ann@site.invalid'), ann, 'the person picks the first account');
+  holds(await pick('ben@site.invalid'), ben, 'the person picks the second account');
+  assert.match((await pick('Cancel'))?.error ?? '', /^NotAllowedError: /, 'Cancel signs nobody in');
+}
+
+/** The answer comes from that passkey and signs the page's own challenge. */
+function holds(got, made, when) {
+  assert.equal(got?.id, made.id, `${when}: ${JSON.stringify(got)}`);
   const bytes = (text) => Buffer.from(text, 'hex');
   const client = JSON.parse(bytes(got.client).toString());
   assert.deepEqual([client.type, client.origin, client.challenge], ['webauthn.get', 'https://site.invalid', bytes(got.asked).toString('base64url')], 'what was signed');
   const signed = Buffer.concat([bytes(got.data), createHash('sha256').update(bytes(got.client)).digest()]);
-  assert.ok(verify('sha256', signed, createPublicKey({ key: bytes(made.key), format: 'der', type: 'spki' }), bytes(got.signature)), 'the signature holds');
+  assert.ok(verify('sha256', signed, createPublicKey({ key: bytes(made.key), format: 'der', type: 'spki' }), bytes(got.signature)), `${when}: the signature holds`);
 }
 
 async function main() {
@@ -76,6 +111,7 @@ async function main() {
     return new Response(page ?? '', { status: page ? 200 : 404, headers: { 'content-type': 'text/html' } });
   });
   const win = new BrowserWindow({ show: false, skipTaskbar: true, focusable: false });
+  app.on('browser-window-created', (_event, window) => { window.show = () => {}; boxes.push(window); });
   const contents = new Map();
   const driver = new SideDriver({ browser: () => browser });
   const browser = new WorkspaceBrowser(() => win, {

@@ -58,6 +58,7 @@
 - `main/sleeper.ts` - starts the wake helper after the person's own quit or a launcher start that stays quit | worth a look: sleeper.ts:64 part of the quit order, spawns process on quit
 - `main/wake-cleanup.ts` - keeps a removed company gone: ends its identified wake helper and broker registration, bins leftover folders at start | worth a look: ENDS PROCESSES – only one identified by image and wake.json path (wake-cleanup.ts isHelperOf)
 - `main/box-in-window.ts` - message boxes shown as a page in an ordinary window (no native dialog, so macOS quit is never refused) | worth a look: box-in-window.ts:93 treats quit as an answer; failStart uses it for start errors
+- `main/workspace-passkeys.ts` - which account a passkey sign-in uses when the site names none
 - `main/workspace-session.ts` - permission and download rules for the person's browser session | worth a look: workspace-session.ts:93,98 preventDefault on downloads
 - `main/workspace-page-menu.ts` - native right-click menu in personal tabs (back, copy, send page to chat, inspect)
 - `main/media-audio.ts` - pure rules for decoding a recording's sound in the analyzer | worth a look: one of five media-* rule files
