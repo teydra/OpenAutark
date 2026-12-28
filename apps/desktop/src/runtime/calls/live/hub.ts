@@ -23,6 +23,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
+import { stopDirect } from './direct-live.ts';
 import { joinedVoiceSeat } from '../voice/hang-up.ts';
 import { drained } from '../voice/last-words.ts';
 import { agentAdmitted } from '../topics/admission.ts';
@@ -203,6 +204,7 @@ export class CallLive implements CallLiveHub {
     }
     this.entries.delete(callId);
     this.deps.timers.clear(entry.emitTimer);
+    stopDirect(entry);
     this.floor?.end(entry);
     try { this.parts?.ended(entry, handOver); } catch (error) { this.s.log.warn('call live end failed', { callId, error: String(error) }); }
     entry.state = { ...entry.state, state: handOver ? 'ended' : entry.state.state, seq: entry.state.seq + 1 };

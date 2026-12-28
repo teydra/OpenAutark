@@ -31,7 +31,7 @@ export interface CallVideos {
 /** A video a device receives in its call: the peer or guest it comes from; `name` only for a guest (members' names are the PC's to say). */
 export interface CallVideo { from: string; kind: CallShareKind; name?: string }
 /** One video of a composed picture: whom the drawing device receives it from (none: its own share) and the label above it. */
-export interface LookTile { kind?: CallShareKind; from?: string; name: string }
+export interface LookTile { pictureAgent?: string; startPhone?: true; kind?: CallShareKind; from?: string; name: string }
 /**
  * The chosen videos on their way to the call's live voice, as its window says it (calls.voiceVideo): how many are in the
  * picture (0: none goes out any more), its size, `check`: the two words at its top edge – never told to the voice, so only

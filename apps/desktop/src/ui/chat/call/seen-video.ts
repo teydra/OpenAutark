@@ -14,7 +14,9 @@ import { CALL_VIDEOS_MAX, type LookTile } from '../../../shared/model/call-share
 import { liveInChat, liveStates } from '../../calls/call-live-store.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can, sessionConnection } from '../../lib/session.ts';
-import { pictures, showing, shownNow, type Taken } from './call-view.ts';
+import { agentPictures } from './agent-pictures.ts';
+import { canSharePhoneScreen } from './phone-screen.ts';
+import { pictures, toggleShare, showing, shownNow, type Taken } from './call-view.ts';
 import { peopleCalls, peopleVideo, seenPeers, type PersonVideo } from './people-call.ts';
 import { SEEN_LABEL, seenLayout, voiceSize, type SeenTile } from './seen-layout.ts';
 import { lastLook, requested } from './share-link.ts';
@@ -41,7 +43,11 @@ function tell(callId: string, conversationId: string, videos: readonly PersonVid
 }
 
 /** The picture a person sends now, or undefined when none comes. */
-function remote(callId: string, { from, kind }: LookTile): PersonVideo | undefined {
+function remote(callId: string, { from, kind, pictureAgent }: LookTile): PersonVideo | undefined {
+  if (pictureAgent) {
+    const picture = agentPictures.peek().find((one) => one.callId === callId && one.agentId === pictureAgent);
+    return picture && { callId, personId: pictureAgent, kind: 'screen', stream: picture.stream, from: picture.peerId, name: picture.name };
+  }
   const sources = peopleVideo.peek().filter((one) => one.callId === callId && one.from === from && (!kind || one.kind === kind));
   return sources.length === 1 ? sources[0] : undefined;
 }
@@ -113,6 +119,10 @@ export async function composed(callId: string, conversationId: string, tiles: re
 async function answer(ask: EventMap['calls.look'], tiles: readonly LookTile[]): Promise<void> {
   const mine = told.get(ask.callId);
   if (!mine?.device || mine.device !== ask.device) return;
+  if (tiles[0]?.startPhone && canSharePhoneScreen() && !requested('screen')) {
+    await toggleShare(mine.conversationId, 'screen');
+    if (told.get(ask.callId)?.device !== ask.device) return;
+  }
   const local = tiles.map((tile) => tile.from ? undefined : requested(tile.kind));
   const others = tiles.map((tile) => tile.from ? remote(ask.callId, tile) : undefined);
   const link = sessionConnection();

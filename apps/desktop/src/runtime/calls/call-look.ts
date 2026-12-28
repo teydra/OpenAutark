@@ -27,7 +27,7 @@ export function askFrames(services: RuntimeServices, ask: { callId: string; devi
   const frames = Math.max(1, seconds); // 0: one picture now; n: one a second
   return waiting(services).call<LookFrame[]>(
     (requestId) => services.bus.emit('calls.look', { callId, requestId: Number(requestId), device, frames, by, ...(kind ? { kind } : {}), ...(tiles ? { tiles } : {}), ...(away ? { away } : {}) }),
-    { meta: { device }, deadline: LOOK_WAIT_MS + seconds * 1_000, ...(signal ? { signal } : {}) },
+    { meta: { device }, deadline: (tiles?.[0]?.startPhone ? 30_000 : LOOK_WAIT_MS) + seconds * 1_000, ...(signal ? { signal } : {}) },
   ).then((received) => received.filter((frame) => !kind || frame.kind === kind || (!away && frame.kind === undefined))); // local single-share pages also answer without a kind
 }
 

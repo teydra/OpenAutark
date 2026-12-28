@@ -23,6 +23,7 @@ import { beginLive, liveAnswered, liveBoundary } from '../topics/speech.ts';
 import { micTurns } from './mic-turns.ts';
 import type { HeardLine, TurnSpeakers } from './turn-speakers.ts';
 import { writeHeard } from './utterance.ts';
+import { liveOrders } from './direct-live.ts';
 import { sightHeard, sightPassed, sightSaid } from './voice-sight.ts';
 
 type Row = Parameters<RuntimeServices['chats']['send']>[0];
@@ -89,6 +90,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   };
   const turns = (source: AudioSource) => (source === 'person-mic' ? micTurns(hub, entry, (text, line) => storeHeard(hub, entry, text, source, line)) : undefined);
   const holder = entry.state.media.holder;
+  const orders = liveOrders(hub, entry, holder);
   let finishSpeech: ReturnType<typeof beginLive>;
   const by = session ?? key;
   let answeringIn: TurnSpeakers | undefined;
@@ -110,6 +112,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       const mic = turns(source);
       const words = heardWords(hub.services(), text.trim());
       if (!words) { mic?.drop(text.trim(), by); return; }
+      orders.heard(words, source);
       sightHeard(entry);
       // before the hub acts on it: the chat shows the line, then what followed
       const shown = mic?.final(words, by);
@@ -175,6 +178,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       const agentId = speaker();
       // a call without an agent has nobody to hand work to – never a wake for no one ('')
       if (!agentId) { hub.services().log.warn('call hand-over without an agent', { callId: entry.state.callId }); return; }
+      if (hears() && mine() && orders.take(agentId)) return;
       sightPassed(hub, entry);
       hub.parts?.delegated(entry, agentId, request.trim(), mode);
     },
