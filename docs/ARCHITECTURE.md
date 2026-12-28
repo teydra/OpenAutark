@@ -130,9 +130,10 @@ first window runs the normal first run. **Delete from this device, export, impor
 the company is never listed, opened, woken or started; `--company=` of a removed or missing folder quits), a running
 company quits on a loopback request, and the sweep – after its runtime ended – takes its start at sign-in off and moves
 the folder to the recycle bin (never a hard delete; the first company's entries go via `<Autark Companies>/first –
-removed <time>`, and a plain start then opens the next company; after the only one an empty Autark opens); `~/Workforce`
-and `logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
-typed. **Delete from this device** also takes the device off the company's list (2.1.181, `runtime/company/gone.ts`): it signs a
+removed <time>`, and a plain start then opens the next company; after their last one the person is back in a home with the
+same My ID, made before the mark: `main/company-remove.ts`, `main/companies.ts settleRemovals`); `~/Workforce` and `logins`
+are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name typed.
+**Delete from this device** also takes the device off the company's list (2.1.181, `runtime/company/gone.ts`): it signs a
 goodbye for its own row, hands it to a linked PC, and with none online leaves it as a parcel beside the companies; a goodbye
 ends only the row it names, never a person, and one that comes late never meets the row of a device added again.
 **Remove <person> from <company>** (2.1.118, `runtime/company/leave.ts`, `leaving.ts`): the person's signed leave names their
