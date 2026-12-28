@@ -14,6 +14,8 @@ export interface BoxSpec {
   cancelId: number;
   /** Buttons that stay out of the page (their index answers as cancelId). */
   hide?: readonly number[];
+  /** A choice between equals (accounts): the buttons one under the other in their order, none in colour. */
+  stacked?: true;
 }
 
 /** One OK button: a notice. */
@@ -33,24 +35,26 @@ export function boxPage(message: string, detail: string, actions = ''): string {
     + ':root{color-scheme:light dark}body{font:13px -apple-system,system-ui,sans-serif;margin:0;padding:20px 24px;line-height:1.4;background:Canvas;color:CanvasText;overflow-wrap:anywhere}'
     + 'h1{font-size:15px;margin:0 0 6px}p{margin:0 0 10px}.buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}'
     + 'button{font:inherit;padding:4px 14px;border-radius:6px}button.main{background:#0a64d8;color:#fff;border:1px solid #0a64d8}'
+    + '.stacked{flex-direction:column}.stacked button{padding:7px 14px;text-align:left}'
     + `</style></head><body><h1>${escapeHtml(message)}</h1>${paragraphs}${actions}</body></html>`;
 }
 
-/** The page of a box with its buttons: the default one last (right), Enter picks it, Escape picks cancelId. */
+/** The page of a box with its buttons: the default one last (right) unless stacked, Enter picks it, Escape picks cancelId. */
 export function specPage(box: BoxSpec): string {
   const shown = box.buttons.map((_, index) => index).filter(index => !box.hide?.includes(index))
-    .sort((a, b) => Number(a === box.defaultId) - Number(b === box.defaultId));
+    .sort((a, b) => (box.stacked ? 0 : Number(a === box.defaultId) - Number(b === box.defaultId)));
   const button = (index: number) =>
-    `<button${index === box.defaultId ? ' class="main" autofocus' : ''} onclick="location.href='${PICK_URL}${index}'">${escapeHtml(box.buttons[index]!)}</button>`;
+    `<button${index === box.defaultId ? `${box.stacked ? '' : ' class="main"'} autofocus` : ''} onclick="location.href='${PICK_URL}${index}'">${escapeHtml(box.buttons[index]!)}</button>`;
   return boxPage(box.message, box.detail,
-    `<div class="buttons">${shown.map(button).join('')}</div>`
+    `<div class="buttons${box.stacked ? ' stacked' : ''}">${shown.map(button).join('')}</div>`
     + `<script>addEventListener('keydown',e=>{if(e.key==='Escape')location.href='${PICK_URL}${box.cancelId}'})</script>`);
 }
 
-/** A window height for the box's text (content size; the window never scrolls). */
+/** A window height for the box's text and stacked buttons (content size; only a long list of those scrolls). */
 export function boxHeight(box: BoxSpec): number {
   const lines = box.detail.split('\n\n').reduce((sum, paragraph) => sum + Math.ceil(paragraph.length / 62), 0);
-  return Math.min(520, 120 + 19 * lines + 10 * box.detail.split('\n\n').length);
+  const list = box.stacked ? 42 * (box.buttons.length - 1) : 0;
+  return Math.min(520, 120 + 19 * lines + 10 * box.detail.split('\n\n').length + list);
 }
 
 /** The part of an Electron BrowserWindow the page needs (tests pass a fake). */
