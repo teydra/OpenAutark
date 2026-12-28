@@ -351,7 +351,7 @@ export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
     if (line) return line;
   }
   if (oldOffer(row) && row.on && !row.off && !now) return `Update Autark on ${row.on} to add ${row.name} with one tap.`;
-  if (row.load && now?.at !== 'in' && now?.at !== 'window') {
+  if (row.load && now?.at !== 'in' && !(row.own && now?.at === 'window')) {
     if (row.load.stage === 'busy') return 'This company is busy. Please try again in a moment.';
     if (row.load.stage === 'asking' && !isAdding(row, now)) {
       if (row.load.retryHint) return row.load.retryHint;
