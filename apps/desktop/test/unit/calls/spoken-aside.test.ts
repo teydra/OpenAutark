@@ -12,7 +12,7 @@ import { aside, pieces, reasonToCall } from '../../../src/runtime/calls/spoken-w
 const chat = (id: string, title: string) => ({
   id, chatRef: `proof:${id}`, title, displayTitle: title, settings: {}, unread: 0, openTasks: 0, members: [{ memberId: 'human', kind: 'human' }, { memberId: `agent-${id}`, kind: 'agent' }],
 }) as unknown as ConversationSummary;
-const chats = [chat('thomas', 'Thomas'), chat('clara', 'Clara'), chat('meyer', 'Anna Meyer'), chat('maier', 'Anna Maier')];
+const chats = [chat('thomas', 'Thomas'), chat('clara', 'Clara'), chat('meyer', 'Anna Meyer'), chat('maier', 'Anna Maier'), chat('kurt', 'Kurt'), chat('bianca', 'Bianca')];
 const s = { chats: { send: () => { throw new Error('nothing is posted'); } }, tasks: { list: () => [], todos: () => [] }, clock: { now: () => Date.parse('2026-12-28T08:00:00Z') }, log: { warn: () => {} } } as never;
 
 /** Read as this wish. `back`: all of it was read as taken back, as the small reader does with a "Nee,". */
@@ -37,6 +37,22 @@ test('an order to call with a harmless remark, read as a task or a note, asks in
     assert.equal(result.kind === 'ask' && result.text, words, 'a "no" must not lose the words');
   }
   assert.deepEqual(names(await hear('Call Anna. There is no hurry.', 'task')).sort(), ['Anna Maier', 'Anna Meyer', 'call']);
+});
+
+test('a badly heard name in such an order asks too, and never rings by itself', async () => {
+  for (const words of [
+    'Ruf klare an. Es geht um das Angebot, es eilt nicht.', 'Ruf bitte mal klar an. Es ist dringend.', 'Ruf die klare an. Es eilt nicht.', 'Call clear. It is about the offer.', 'Cole clear. He is waiting.', 'Call Claire. It is about the offer, there is no hurry.',
+  ]) for (const want of ['task', 'note'] as const) for (const final of [true, false]) {
+    const result = await hear(words, want, {}, { final });
+    assert.deepEqual([...names(result), result.kind === 'ask' && result.text], ['call', 'Clara', words], `${words} ${want} ${final}`);
+  }
+  assert.deepEqual(names(await hear('Ruf klare an. Nee, die wartet schon.', 'stop')), ['call', 'Clara']);
+  assert.deepEqual(names(await hear('Clear. It is about the offer.', 'tell', { called: 'Hey orr' })), ['call', 'Clara'], 'the bent name took the "call": nothing is posted');
+  assert.deepEqual(names(await hear('Ruf klare an. Nee, lass es.', 'stop')), ['stop']);
+  for (const words of [
+    'Ruf an. Es eilt nicht.', 'Ruf mal an. Es eilt nicht.', 'Ruf kurz an. Es eilt nicht.', 'Ruf Paul an. Es eilt nicht.', 'Bank anrufen. Es eilt nicht.', 'Ruf die Bank an. Es eilt nicht.', 'Call the bank. There is no hurry.', 'Ruf klare an. Milch kaufen.', 'Ruf klare an. Es reicht morgen.',
+    'Ruf klare Kunden an. Es eilt nicht.', 'Ich will klare anrufen. Es eilt nicht.', 'Called Claire. It was about the offer.', 'Klare Sache. Es eilt nicht.',
+  ]) for (const want of ['task', 'note'] as const) assert.deepEqual(names(await hear(words, want)), ['note'], `${words} ${want}`);
 });
 
 test('what is a task stays one', async () => {
