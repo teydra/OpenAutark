@@ -1845,6 +1845,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await item(/A new phone wants to join/).waitFor({ timeout: 5000 });
 
       await put({ asking: asks({ count: 21, kind: 'phone', full: true, until: AT + 370_000 + i }) });
+      await page.locator('.my-id-ask').waitFor({ timeout: 5000 }); // the large code says the same sentence until the request opens
       await without('Too many devices are asking. Put both devices on the same Wi-Fi, or try again in 5 minutes.');
       await page.evaluate(() => { window.noCode = {}; });
       await page.keyboard.press('Escape'); // to the large code, asked for anew
