@@ -89,6 +89,7 @@ test('first PC user, selected company owner, restart and switch without mixing',
     return [];
   })).filter(name => /^company-\d+$/.test(name));
 
+  const errors = [];
   async function launch(id, starting = false) {
     const args = [...(id ? ['--company=' + id] : []), ...(starting ? ['--start=new'] : [])];
     const app = await electron.launch({
@@ -101,7 +102,14 @@ test('first PC user, selected company owner, restart and switch without mixing',
       return app.getPath('userData');
     }, [root, ...args]);
     assert.equal(dataDir, id ? path.join(companies, id) : first);
-    const page = await app.firstWindow({ timeout: 30_000 });
+    // Only the company window loads this document. Do not drive an auxiliary
+    // BrowserWindow or time the terms check from a still-blank renderer.
+    const main = 'app://app/index.html';
+    const page = await eventually('desktop main document loaded', () =>
+      app.windows().find(window => window.url().split(/[?#]/)[0] === main), 30_000);
+    page.on('pageerror', error => {
+      if (errors.length < 3) errors.push(error.stack?.match(/app:\/\/app\/[^\s:?#]+:(\d+:\d+)/)?.[1] ?? 'unlocated');
+    });
     page.setDefaultTimeout(30_000);
     return { app, page };
   }
@@ -148,7 +156,26 @@ test('first PC user, selected company owner, restart and switch without mixing',
     assert.deepEqual(await numbered(), [], 'creating a user did not reserve a numbered company');
     assert.equal((await runtimeInfo(first)).home, true, 'the first folder still serves a home');
   }
-  await button(card(one.page, 'terms'), 'Accept and continue').click();
+  try {
+    await button(card(one.page, 'terms'), 'Accept and continue').click();
+  } catch (error) {
+    // Only fixed classifications, never page text, URLs, RPC tokens or log contents.
+    const inspect = async () => {
+      const ui = await one.page.evaluate(() => {
+        const states = ['.shell', '.bare', '.rail', '.repair-card', '.repair-links', '.boot', '[role="alert"]',
+          '.first-run-hold', '.home-menu', ...['terms', 'first-run-hold', 'first-run-choice', 'first-run-who',
+            'first-run-create', 'first-run-ai'].map(id => '[data-card="' + id + '"]')];
+        return states.filter(selector => document.querySelector(selector));
+      });
+      const keyring = await one.app.evaluate(({ safeStorage }) => safeStorage.getSelectedStorageBackend());
+      const info = await runtimeInfo(first, 0).catch(() => null);
+      return { ui, keyring, runtime: !!info, home: info?.home === true, windows: one.app.windows().length, errors };
+    };
+    t.diagnostic('Terms startup: ' + JSON.stringify(await Promise.race([
+      inspect().catch(() => 'unavailable'), delay(3000, 'unresponsive', { ref: false }),
+    ])));
+    throw error;
+  }
   await heading(one.page, 'Who uses this device?').waitFor();
   await card(one.page, 'first-run-who').getByRole('button', { name: /^Create a new user/ }).click();
   const create = card(one.page, 'first-run-create');
