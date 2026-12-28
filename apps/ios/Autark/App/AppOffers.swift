@@ -20,11 +20,14 @@ extension AppModel {
         }, onAdded: { [weak self] key, added in
             onMain { self?.offerAnswered(key, added, relay: paired.relay) }
         })
+        openMaking(link, paired)
     }
 
     /// The link of the company in front goes: a tap that waited on it is over, a request of its own goes on.
     func closeOffers() {
         offers = nil
+        making = nil
+        newCompany = nil
         if let tap = adding, tap.run == nil { offerFailed(tap.key, CompanyOffers.notAdded) }
     }
 
@@ -50,12 +53,15 @@ extension AppModel {
         }
         guard let tap = adding, tap.key == key, tap.run == nil else { return }
         switch added {
-        case .ask(let code): request(key, code: code, relay: relay)
+        case .ask(let code):
+            if key == newKey { newCompany = nil } // its code stands on the app's own sheet, under the card
+            request(key, code: code, relay: relay)
         case .off(let on):
             adding = nil
             var answer: [String: Any] = ["off": true]
             if let on = on { answer["on"] = on }
             answerOffer(key, answer)
+            newCompanyNotHere(key, "It was created, but Autark is off there. Open it on your PC, then press Create again.")
         case .error(let sentence): offerFailed(key, sentence)
         case .joined: break
         }
@@ -107,12 +113,15 @@ extension AppModel {
     private func offerJoined(_ key: String, _ paired: Paired) {
         if adding?.key == key { offerRun += 1; noWho(adding?.run); adding = nil }
         offerCode.ends(key)
-        let id = companies.add(paired, show: false)
+        let id = companies.add(paired, show: false), shows = key == newKey && newCompany != nil
+        making?.finish(key)
+        if key == newKey { newKey = nil; newCompany = nil }
         joinedAgain(paired)
         answerOffer(key, ["ok": true, "id": id])
         pushCompanies()
         pushOffers()
         if companies.currentId == id { endRun(); open(paired) } // the only one
+        else if shows { switchCompany(id) } // the person made it and waits for it
     }
 
     func offerFailed(_ key: String, _ sentence: String) {
@@ -121,6 +130,7 @@ extension AppModel {
         adding = nil
         offerCode.ends(key)
         answerOffer(key, ["error": sentence])
+        newCompanyNotHere(key, "It was created, but is not on this phone yet. " + sentence + " Press Create to try again.")
     }
 
     private func answerOffer(_ key: String, _ answer: [String: Any]) { bridge.send(answer.merging(["t": "offerAdded", "key": key]) { $1 }) }
