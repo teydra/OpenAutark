@@ -376,6 +376,7 @@ final class TodoButton {
      */
     private final Outbox outbox;
     private int outboxTries;
+    private Set<String> needsUpdate = new HashSet<>();
     private boolean sending;
     /** The use bubble's lines still in the outbox: what runs once Autark took one (main thread). */
     private final java.util.Map<String, Runnable> lineTaken = new java.util.HashMap<>();
@@ -4618,7 +4619,7 @@ final class TodoButton {
             talk = null; // wakeEnded and the call itself end the bubble's take: this one listens on for "Stopp"
             stopWord = this;
             wakeEnded();
-            if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), link.origin(), (kept) -> { if (!kept) putWords(before); }); // perhaps not his: not in his line
+            if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), link.origin(), (result) -> { if (result == SpokenTurn.Delivery.DRAFT) putWords(before); }); // perhaps not his: not in his line
             else if (before != null) putWords(before);
             callAhead = before != null && !dark;
             if (dark && place.getBoolean(HIDDEN, false)) summoned = true; // unlocked, he sees the call and can end it
@@ -4643,10 +4644,10 @@ final class TodoButton {
 
         @Override public boolean drafted() { return !dark() && visibleDraft != null && visibleDraft.filled() && visibleDraft.current(); }
 
-        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {
+        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<SpokenTurn.Delivery> sent) {
             if (dictation != take) return;
             if (request.text.isEmpty()) { sendDraft(request); return; }
-            if (dark()) { sendLocked(request, link.origin(), (kept) -> { went = kept; sent.accept(kept); }); return; }
+            if (dark()) { sendLocked(request, link.origin(), (result) -> { went = result != SpokenTurn.Delivery.DRAFT; sent.accept(result); }); return; }
             // Even an empty field can change destination, or receive words or files from DraftSync, while
             // the PC reads the order or the quiet timer runs. Check before wakeEnded releases the take.
             BubbleNow.Row before = visibleDraft == null ? null : visibleDraft.row;
@@ -4749,19 +4750,26 @@ final class TodoButton {
     }
 
     /** A request said to the locked phone: words alone – no picture of a screen, nothing of the draft – with the note, or
-     *  as an entry that waits for him (SpokenTurn.Request.hold); where and when the person said (put). `sent` hears whether the phone keeps them for sending. */
-    private void sendLocked(SpokenTurn.Request request, String company, java.util.function.Consumer<Boolean> sent) {
+     *  as an entry that waits for him (SpokenTurn.Request.hold). Wait briefly for a receipt, never for a reconnect. */
+    private void sendLocked(SpokenTurn.Request request, String company, java.util.function.Consumer<SpokenTurn.Delivery> sent) {
         run(() -> {
-            boolean kept = false;
+            Outbox.Entry entry;
             try {
                 BubbleNow.Row recipient = roomFor(request.to, company);
-                synchronized (outbox) { put(company, request.text, new TodoPost(), null, new ArrayList<>(), java.util.Collections.singletonList(request.hold ? Outbox.WAIT : Outbox.NOTE), recipient, request.at); }
-                kept = true;
-            } catch (Failed | IOException | RuntimeException error) { android.util.Log.w("autark", "Hey Autark: not kept for sending: " + error.getClass().getName()); }
-            boolean done = kept;
+                synchronized (outbox) {
+                    entry = put(company, request.text, new TodoPost(), null, new ArrayList<>(), java.util.Collections.singletonList(request.hold ? Outbox.WAIT : Outbox.NOTE), recipient, request.at);
+                    // A round might already be running. Register before it can see the new entry.
+                    if (!entry.waits()) outbox.watch(entry, result -> main.post(() -> { if (!closed) sent.accept(result); }));
+                }
+            } catch (Failed | IOException | RuntimeException error) {
+                android.util.Log.w("autark", "Hey Autark: not kept for sending: " + error.getClass().getName());
+                main.post(() -> { if (!closed) sent.accept(SpokenTurn.Delivery.DRAFT); });
+                return;
+            }
             main.post(() -> {
                 if (closed) return;
-                sent.accept(done);
+                if (entry.waits()) sent.accept(SpokenTurn.Delivery.HELD);
+                else main.postDelayed(() -> outbox.report(entry, SpokenTurn.Delivery.QUEUED), 3_000);
                 waitsChanged();
                 sendOutbox();
             });
@@ -5484,17 +5492,18 @@ final class TodoButton {
             Toast.makeText(service, ("Not sent – ") + round.why.get(i), Toast.LENGTH_LONG).show();
             if (lost != null) lost.run();
         }
-        if (round.waiting) {
+        needsUpdate = round.update;
+        if (round.retry()) {
             outboxTries++;
             main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));
             if (notice.owns(awaiting) && !awaitingHold && look == Look.PANEL && words() != null && currentText().isEmpty()) {
-                sayFor(awaiting, clockLine());
+                if (needsUpdate.contains(awaiting)) sayFor(awaiting, UPDATE_PC);
+                else sayFor(awaiting, clockLine());
                 main.postDelayed(pageOver, sentPage.rest(SystemClock.elapsedRealtime())); // the panel stays open here: seen, then gone
             }
-        } else {
-            outboxTries = 0;
-            if (roundAgain) sendOutbox(); // put while the round ran: it goes now
-        }
+        } else outboxTries = 0;
+        // A PC awaiting its update can still take a task added during this round.
+        if (roundAgain && !round.waiting) sendOutbox();
         waitsChanged();
     }
 
@@ -5607,13 +5616,14 @@ final class TodoButton {
     /** One of them: its words and what goes along – a tap changes them on the Tasks page, never in the draft –, Send and Delete. A phone that an
      *  agent holds open sends nothing here: its owner has to. */
     private View waitRow(Outbox.Entry entry) {
+        boolean update = needsUpdate.contains(entry.id) && !entry.waits();
         LinearLayout line = new LinearLayout(service);
         line.setOrientation(LinearLayout.HORIZONTAL);
         line.setGravity(Gravity.CENTER_VERTICAL);
-        View words = message(entry.title(), entry.text, ROW_LINES, () -> { if (!aiTap() && !guarded()) openRoute("#/tasks"); });
-        words.setContentDescription("Edit: " + entry.text);
+        View words = message(entry.title(), update ? UPDATE_PC + "\n" + entry.text : entry.text, update ? ROW_LINES + 2 : ROW_LINES, () -> { if (!aiTap() && !guarded()) openRoute("#/tasks"); });
+        words.setContentDescription((update ? UPDATE_PC + " " : "") + "Edit: " + entry.text);
         line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-        line.addView(quickButton("Send", "Send: " + entry.text, () -> {
+        if (!update) line.addView(quickButton("Send", "Send: " + entry.text, () -> {
             if (aiTap() || guarded()) return;
             try { outbox.release(entry); }
             catch (IOException noRoom) { say("Not sent. Check phone storage."); return; }
@@ -5675,6 +5685,8 @@ final class TodoButton {
     private void showClock() {
         if (dotClock != null) dotClock.setVisibility(outbox.has(company()) || !outbox.waiting(company()).isEmpty() ? View.VISIBLE : View.GONE);
     }
+
+    private static final String UPDATE_PC = "Sends after you update Autark on your computer.";
 
     private String clockLine() {
         return "🕓 Kept on the phone – it goes out by itself as soon as Autark is reachable.";

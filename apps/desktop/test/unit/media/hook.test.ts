@@ -51,6 +51,29 @@ test('put and putPath notify the listener with the stored FileRef (also for know
   } finally { temp.cleanup(); }
 });
 
+test('a copy for one use reaches the listener only with the work it is for; from a path the source stays', async () => {
+  const seen: [string, string | undefined][] = [];
+  const { temp, blobs, files } = setup((file, ctx) => { seen.push([file.id, ctx?.conversationId]); });
+  try {
+    const voice = await files.putTemporary!(new TextEncoder().encode('window'), 'Window.wav', 'audio/wav', 1000);
+    voice.release();
+    assert.deepEqual(seen, [], 'a voice window is no medium');
+
+    const source = path.join(temp.dir, 'chart.txt');
+    writeFileSync(source, 'a chart');
+    const copy = await files.putTemporary!(source, 'chart.txt', 'text/plain', 1000, { conversationId: 'chat-a' });
+    const again = await files.putTemporary!(source, 'chart.txt', 'text/plain', 1000, {});
+    assert.deepEqual(seen, [[copy.ref.id, 'chat-a'], [copy.ref.id, undefined]]);
+    assert.deepEqual([copy.ref.name, copy.ref.size, again.ref.id], ['chart.txt', 7, copy.ref.id]);
+    assert.equal(existsSync(source), true);
+    copy.release();
+    again.release();
+    assert.equal(blobs.cleanup.queued(), 2);
+    await files.putPath(source, 'text/plain');
+    assert.equal(blobs.cleanup.queued(), 1, 'stored normally, it stays');
+  } finally { blobs.cleanup.dispose(); temp.cleanup(); }
+});
+
 test('a failing store call never reaches the listener and keeps its error', async () => {
   const seen: FileRef[] = [];
   const { temp, files } = setup((file) => seen.push(file));
