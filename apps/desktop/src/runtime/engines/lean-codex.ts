@@ -43,6 +43,8 @@ export interface LeanCall {
   input: string;
   /** Stored files (ids): pictures go as pictures, documents as their text. */
   files?: readonly string[];
+  /** One transient call frame; not stored as a file. */
+  frame?: { mime: string; dataBase64: string };
   /** 'strong' (default): the plan's best strong-tier model; 'small': its newest small one (Luna); 'frontier': its smartest (Astra). */
   tier?: LeanTier;
   effort?: Effort;
@@ -270,6 +272,7 @@ export async function leanCodex(s: LeanServices, call: LeanCall, deps: LeanDeps 
   const signal = call.signal ? AbortSignal.any([call.signal, timeout]) : timeout;
   // the question still goes when its files cannot be prepared
   const files = call.files?.length ? await leanFiles(s, call.files, totalMs).catch(() => []) : [];
+  if (call.frame) files.push({ type: 'input_image', image_url: `data:${call.frame.mime};base64,${call.frame.dataBase64}` });
   const clean = { ...call, system: s.secrets.redact(call.system), input: s.secrets.redact(call.input) };
   for (const { account, model } of ways) {
     call.signal?.throwIfAborted();

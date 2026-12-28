@@ -70,7 +70,8 @@ export function standingConfig(s: RuntimeServices, hub: CallLiveHub | undefined,
       held.sections = sectionSizes(sections);
       // a socket engine's word list also hints its transcription; a Live session would only read it twice
       const people = sections.find((section) => section.name === 'people')?.text;
-      return { ...config, instructions: briefText(sections), history: [], ...(TRANSPORT[candidate.offer.id] === 'webrtc' ? { vocabulary: undefined } : {}), ...(people ? { participants: people } : {}) };
+      return { ...config, instructions: briefText(sections) + (candidate.offer.id === 'codex-live' || candidate.offer.id === 'gpt-live'
+        ? '\nFor a request to open a document, share or read a screen, click, navigate or run Moonwalk, hand_over immediately with the exact request. The call can do this directly. Say only that you are checking; wait for its result. Never claim to see a screen from context alone.' : ''), history: [], ...(TRANSPORT[candidate.offer.id] === 'webrtc' ? { vocabulary: undefined } : {}), ...(people ? { participants: people } : {}) };
     }
   } catch (error) {
     try { s.log.warn('call voice context not built', { callId: held.callId, error: String(error) }); } catch { /* no log */ }
