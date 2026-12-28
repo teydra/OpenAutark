@@ -119,7 +119,7 @@ export function MediaImage(props: { src: string; fileId?: string; alt?: string }
   return <NotShown media={media} src={props.src} kind="image" />;
 }
 
-export function MediaPlayer(props: { src: string; fileId?: string; kind: 'audio' | 'video' }) {
+export function MediaPlayer(props: { src: string; fileId?: string; originalSize?: number; kind: 'audio' | 'video' }) {
   // 17.11.2026: a stored heavy video plays its light copy (the library's previewFileId); the file itself stays what "Open" and downloads give
   const stored = storedId(props.src, props.fileId);
   const conversationId = shownConversationId.value;
@@ -136,7 +136,7 @@ export function MediaPlayer(props: { src: string; fileId?: string; kind: 'audio'
   const copy = named ?? (held && held.of === stored ? held.copy : undefined);
   const media = useMediaUrl(props.src, copy ?? props.fileId, { stream: true, kind: props.kind });
   const [broken, setBroken] = useState<string | null>(null); // the URL the player could not play
-  if (media.url && media.url === broken) return <CantShow kind={props.kind} fileId={stored ?? media.id} />;
+  if (media.url && media.url === broken) return <CantShow kind={props.kind} fileId={stored ?? media.id} originalSize={props.originalSize} />;
   if (media.url) {
     const guard = playerGuard(media.url);
     const failed = () => setBroken(media.url);
