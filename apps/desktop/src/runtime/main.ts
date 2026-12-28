@@ -63,7 +63,8 @@ import { startHearingAnswers } from './voice/linked-hearing.ts';
 import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
-import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
+import { isPhoneCli } from '../shared/model/providers.ts';
+import { keepClisCurrent, type UpdatedCli } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
 import { programsFolder } from './root/companies.ts'; // 22.12.2026: Autark's own CLI copies (accounts/programs.ts)
 import { planFrom } from './devices/sync/employee.ts'; // 22.11.2026: a plan that came from the company this PC works for
 import { warmCatalog } from './library/catalog.ts'; // 04.12.2026: the public library's local catalogue
@@ -267,15 +268,18 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // Plan CLIs learn new models with new versions: Claude Code, Codex and Gemini CLI check shortly after start and every 30 min,
   // the others every 2 h. When the copy Autark starts changed, its engine drops what the old one said (the Claude Code probe,
   // the Codex app-servers, the ACP agents and their offers) before the catalog lists again.
+  // On a phone it fetches nothing: the person's tap does, and its end relists at once.
+  const cliChanged = (cli: UpdatedCli) => void core.engines.cliChanged(cli === 'claude' || cli === 'codex' ? cli : 'acp')
+    .catch((error: unknown) => log.warn('engine kept its old CLI answers', { cli, error: String(error) }))
+    .then(() => core.catalog.refresh({ force: true })).catch(() => undefined);
+  if (options.host.noScreen) s.bus.on('account.installing', ({ provider, state }) => { if (state === 'done' && isPhoneCli(provider)) { core.finder.clear(); cliChanged(provider); } });
   const offCliUpdate = prepare('newer AI tools', () => keepClisCurrent({
-    supervisor: core.supervisor, finder: core.finder, log, demo: options.fakeEngine, cwd: paths.temp,
+    supervisor: core.supervisor, finder: core.finder, log, demo: options.fakeEngine, cwd: paths.temp, phone: options.host.noScreen,
     programs: programsFolder({ dataDir: paths.data, companies: options.host.app.companies }),
     // A plan row that came from the company this PC's person works for (employee PC) is no use of the person's own CLI here: that
     // install is theirs and their terminals share it. Only the person's own plans, or this company's own, keep it current.
     accounts: () => s.accounts.list().filter((account) => planFrom(s.db, account.id) === undefined),
-    onUpdated: (cli) => void core.engines.cliChanged(cli === 'claude' || cli === 'codex' ? cli : 'acp')
-      .catch((error: unknown) => log.warn('engine kept its old CLI answers', { cli, error: String(error) }))
-      .then(() => core.catalog.refresh({ force: true })).catch(() => undefined),
+    onUpdated: cliChanged,
   }));
 
   const powerOff = options.host.onPower((event) => afterPower(event, {

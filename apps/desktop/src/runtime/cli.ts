@@ -51,6 +51,8 @@ import { joinOnStart } from './remote/headless-join.ts';
 declare const __APP_VERSION__: string | undefined;
 
 type PeerMode = 'lan' | 'tailscale' | 'self' | 'off';
+/** So often a phone asks whether its plan programs have a newer release (a few KB each). */
+const PROGRAMS_EVERY_MS = 24 * 60 * 60_000;
 const PEER_MODES: readonly string[] = ['lan', 'tailscale', 'self', 'off'];
 const USAGE = 'usage: runtime-cli --data <dir> [--workspace <dir>] [--resources <dir>] [--ui <dir>] [--port <n>] [--peer lan|tailscale|self|off] [--relay <wss://…>|off] [--inside <shell file>] [--fake] [--log] [--join <code> | --attended [--own] [--key-in] [--name <name>] [--phone <device id>]]\n'
   + '       runtime-cli --cloud-bundle <dir> [--relay <wss://…>|off] [--join <code>]';
@@ -176,10 +178,13 @@ async function main(): Promise<void> {
   const offPeer = peer === 'self' ? tellPeerPort(runtime.network.peer, say) : undefined;
   const programs = phone ? phonePrograms({ accounts: runtime.services.accounts, bus: runtime.services.bus, say, log }) : undefined;
   void programs?.tell();
+  const looks = setInterval(() => void programs?.tell(), PROGRAMS_EVERY_MS); // a newer release is offered on the phone's page
+  looks.unref();
   await attend({
     lines: keyed ?? appLines(), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), due: () => runtime.services.scheduler.tick(), nets: nets?.take, get: programs?.get, log,
     ...(own ? { phone: (value: unknown) => linkOwnPhone(remote, value, log) } : {}),
   });
+  clearInterval(looks);
   offPeer?.();
   await mesh.bye('quit').catch(() => undefined); // switched off: the other devices know why it is away
   stop();

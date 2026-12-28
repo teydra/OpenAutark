@@ -146,7 +146,10 @@ export interface AccountService {
   replaceKey?(id: string, apiKey: string): Promise<Account>;
   /** 22.12.2026 (2.1.112): the person's own yes to the key the account runs on now (agents work on it without paid use on), or its end. */
   keyByPerson?(id: string, yes: boolean): Account;
-  install(provider: InstallableCli | PhoneCli): Promise<void>;
+  /** `newest`: on a phone also when an older release is there (accounts/cli-installs.ts). */
+  install(provider: InstallableCli | PhoneCli, options?: { newest?: boolean }): Promise<void>;
+  /** On a phone: whether npm has a newer release of a program that is there. Fetches nothing; rejects without a connection. */
+  newer?(provider: PhoneCli): Promise<boolean>;
   /** Healthy accounts able to run `engine`, best first (plans before paying keys, the week that resets first, priority, headroom). */
   candidates(engine: EngineId, model?: string): Account[];
   markLimited(id: string, until: number, limits?: AccountLimits): void;

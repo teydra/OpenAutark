@@ -5,7 +5,9 @@
 // newest one for this processor, checked against the sha512 the registry names, unpacked into Autark's own
 // copies in npm's layout (accounts/programs.ts), where the finder looks first. A phone changes networks and loses them, so a
 // download goes on where it stopped instead of starting anew, and ends only when nothing more comes. It is up to 180 MB on a
-// phone's data plan, so it never starts by itself (accounts/cli-installs.ts): the person's own tap starts it.
+// phone's data plan, so it never starts by itself (accounts/cli-installs.ts): the person's own tap starts it. The same goes for a
+// newer release of one that is there (28.12.2026): whether there is one is a question of a few KB (newerForPhone), the release itself
+// comes only with the tap. The copy before it stays until nothing runs from it (engines/cli-update.ts removes it).
 // Owns: which packages, the download, the space it needs, the words when it fails. Never: decides when, installs on a PC.
 
 import { createHash } from 'node:crypto';
@@ -15,11 +17,11 @@ import { pipeline } from 'node:stream/promises';
 import { createBrotliDecompress } from 'node:zlib';
 import { WorkforceError } from '../../shared/errors.ts';
 import { PROVIDER_NAMES, type CliInstalling, type PhoneCli } from '../../shared/model/providers.ts';
-import { placeOwn, STAGING, withLock } from '../engines/cli-own.ts';
+import { ownVersions, placeOwn, retireOwn, STAGING, withLock } from '../engines/cli-own.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import { runCli } from './cli.ts';
 import { EXECUTABLE } from './install.ts';
-import { cliFolder, OWN_PACKAGES, RELEASE, type OwnCli } from './programs.ts';
+import { cliFolder, compareVersions, OWN_PACKAGES, RELEASE, type OwnCli } from './programs.ts';
 
 const REGISTRY = 'https://registry.npmjs.org/';
 /** A download that brings nothing for this long is asked for again from where it stopped. */
@@ -108,16 +110,32 @@ export async function installOnPhone(provider: PhoneCli, deps: PhoneInstallDeps)
   } finally { sleep?.(); }
 }
 
+type Asks = Pick<PhoneInstallDeps, 'arch' | 'fetch' | 'wait'>;
+
+/** The newest release of the CLI for this processor, by the registry's small answer; its package's folder and, but for Grok Build, its download. */
+async function newestOf(cli: OwnCli, deps: Asks): Promise<{ version: string; folder: string; dist?: Partial<Dist> }> {
+  const arch = deps.arch ?? process.arch;
+  const pkg = packageOf(cli, arch);
+  const { version: named = '', dist } = await fromRegistry<Release>(pkg.newest, deps);
+  const ending = pkg.ending ?? '';
+  const version = named.endsWith(ending) ? named.slice(0, named.length - ending.length) : '';
+  if (!RELEASE.test(version)) throw new Error(`npm names no plain release of ${cli} for ${arch}: ${named.slice(0, 40)}`);
+  return { version, folder: pkg.folder, ...(pkg.versionOnly ? {} : { dist }) };
+}
+
+/** Whether npm has a newer release of a program that is on this phone. Asks for the registry's small answer only, never for the program; throws without a connection. */
+export async function newerForPhone(provider: PhoneCli, deps: Asks & Pick<PhoneInstallDeps, 'programs'>): Promise<boolean> {
+  const cli = EXECUTABLE[provider] as OwnCli;
+  const here = (await ownVersions({ programs: deps.programs, platform: 'linux' }, cli)).find((one) => !one.retired);
+  return here !== undefined && compareVersions((await newestOf(cli, deps)).version, here.version) > 0;
+}
+
 async function install(provider: PhoneCli, deps: PhoneInstallDeps, tell: (state: CliInstalling['state'], done?: number, total?: number) => void): Promise<string> {
   const arch = deps.arch ?? process.arch;
   const env = deps.env ?? process.env;
   const cli = EXECUTABLE[provider] as OwnCli;
-  const pkg = packageOf(cli, arch);
-  const { version: named = '', dist: here } = await fromRegistry<Release>(pkg.newest, deps);
-  const ending = pkg.ending ?? '';
-  const version = named.endsWith(ending) ? named.slice(0, named.length - ending.length) : '';
-  if (!RELEASE.test(version)) throw new Error(`npm names no plain release of ${cli} for ${arch}: ${named.slice(0, 40)}`);
-  const dist = pkg.versionOnly ? (await fromRegistry<Release>(`${pkg.folder}/${version}`, deps)).dist : here;
+  const { version, folder: pkg, dist: here } = await newestOf(cli, deps);
+  const dist = here ?? (await fromRegistry<Release>(`${pkg}/${version}`, deps)).dist;
   if (!dist?.tarball?.startsWith(REGISTRY) || !dist.integrity?.startsWith('sha512-')) throw new Error(`npm names no package of ${cli} for ${arch}`);
   const source = dist as Dist;
 
@@ -133,7 +151,7 @@ async function install(provider: PhoneCli, deps: PhoneInstallDeps, tell: (state:
     const folder = cliFolder(deps.programs, cli, 'linux');
     for (const name of await fsp.readdir(folder).catch(() => [])) if (STAGING.test(name)) await fsp.rm(path.posix.join(folder, name), { recursive: true, force: true });
     await room(need);
-    return placeOwn(cli, version, own, async (staging) => {
+    const done = await placeOwn(cli, version, own, async (staging) => {
       try {
         const file = path.posix.join(staging, 'package.tgz');
         await download(source, file, deps, (done, total) => tell('downloading', done, total));
@@ -143,7 +161,7 @@ async function install(provider: PhoneCli, deps: PhoneInstallDeps, tell: (state:
         const tar = await runCli(deps.supervisor, { command: 'tar', prefixArgs: [], path: 'tar' }, ['-xzof', file, '-C', into], { env, timeoutMs: UNPACK_MS, owner: `install:${cli}` });
         if (tar.timedOut || tar.code !== 0) { await room(SPARE_BYTES / 4); throw new Error(`tar: ${tar.stderr.trim().slice(0, 300) || `exit ${tar.code}`}`); }
         await fsp.rm(file, { force: true });
-        await arrange(cli, path.posix.join(into, 'package'), staging, pkg.folder);
+        await arrange(cli, path.posix.join(into, 'package'), staging, pkg);
         await fsp.rm(into, { recursive: true, force: true });
         return undefined;
       } catch (error) {
@@ -151,6 +169,8 @@ async function install(provider: PhoneCli, deps: PhoneInstallDeps, tell: (state:
         throw error;
       }
     });
+    if (done.ok) await retireOwn(cli, undefined, own); // an older copy is chosen no more, and what runs from it runs on
+    return done;
   });
   if (placed?.ok) return placed.exe;
   if (placed?.why === 'program') throw new WorkforceError('unavailable', `${PROVIDER_NAMES[provider]} ${version} was fetched but does not start on this phone. Nothing was kept.`);
@@ -181,7 +201,7 @@ async function arrange(cli: OwnCli, from: string, staging: string, folder: strin
 }
 
 /** One of the registry's small answers; it sometimes sends an error page for a moment (seen in CI, 22.12.2026), so it is asked again. */
-async function fromRegistry<T>(what: string, deps: PhoneInstallDeps): Promise<T> {
+async function fromRegistry<T>(what: string, deps: Asks): Promise<T> {
   for (let tries = 1; ; tries++) {
     try {
       const answer = await (deps.fetch ?? fetch)(REGISTRY + what, { signal: AbortSignal.timeout(STALL_MS), headers: { accept: 'application/json' } });
@@ -194,7 +214,7 @@ async function fromRegistry<T>(what: string, deps: PhoneInstallDeps): Promise<T>
   }
 }
 
-const pause = (deps: PhoneInstallDeps, tries: number) => (deps.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))))(3000 * 2 ** (tries - 1));
+const pause = (deps: Asks, tries: number) => (deps.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))))(3000 * 2 ** (tries - 1));
 
 /** The package into `file`, going on where a cut left it, and only when it is what the registry names (a broken one once more from the start). */
 async function download(source: Dist, file: string, deps: PhoneInstallDeps, tell: (done: number, total: number) => void): Promise<void> {
