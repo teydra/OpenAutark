@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import type { AgentActivity, RunItem } from '../../../src/shared/model/runs.ts';
 import { allActivity, chatLiveOf } from '../../../src/runtime/chat/live.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { waitingStep } from '../../../src/runtime/tools/journal.ts';
+import { doingStep, waitingStep } from '../../../src/runtime/tools/journal.ts';
 import { agent, harness } from './harness.ts';
 
 function setup() {
@@ -174,4 +174,23 @@ test('2.1.189: a call that waits for memory first says so, and then what it runs
   waiting('Waiting for a command: curl https://shop.example/report?token=madeup-7341-made-up');
   assert.match(live.of(home.id)[0]!.step!, /^Waiting for a command: curl /);
   assert.doesNotMatch(live.of(home.id)[0]!.step!, /madeup/, 'masked as every step is');
+});
+
+test('2.1.343: a call with steps of its own shows where it is, masked, and its own line again at the end', () => {
+  const { h, home, active, tom, live } = setup();
+  const runs = h.services.runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
+  const run = runs.start({ id: 'run_real', agentId: 'ag_tom', conversationId: home.id, trigger: 'message' });
+  active([{ ...tom, runId: run.id }]);
+  const item = runs.item(run.id, { kind: 'tool_call', name: 'browser.moonwalk', data: { callId: 'c1', own: true, summary: 'Work in the browser', args: {} } });
+  const now = () => live.of(home.id)[0]!;
+  const usual = now().step;
+  const doing = doingStep(h.services, item.id, 'browser');
+  doing('reading shop.example');
+  assert.deepEqual([now().step, now().waiting], ['reading shop.example', undefined]);
+  doing('typing into "Search"');
+  assert.equal(now().step, 'typing into "Search"');
+  doing('opening https://shop.example/report?token=madeup');
+  assert.doesNotMatch(now().step!, /madeup/);
+  doing(undefined);
+  assert.equal(now().step, usual);
 });

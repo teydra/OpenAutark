@@ -17,6 +17,7 @@ import type { HandlerTable } from '../table.ts';
 import { callDevice } from './calls.ts';
 
 const KINDS = ['screen', 'camera'] as const;
+const SHARING = [...KINDS, 'both'] as const;
 
 function frame(raw: unknown): LookFrame {
   const o = input(raw);
@@ -27,6 +28,7 @@ function frame(raw: unknown): LookFrame {
     height: num(o, 'height', { min: 1, max: 10_000 }),
     at: num(o, 'at', { min: 0 }),
     ...(optBool(o, 'cut') ? { cut: true } : {}),
+    ...(o['kind'] === undefined ? {} : { kind: oneOf(o, 'kind', KINDS) }),
     ...(Array.isArray(o['drawn']) ? { drawn: o['drawn'].slice(0, SEEN_MAX).filter((one): one is number => Number.isInteger(one)) } : {}),
   };
 }
@@ -40,13 +42,13 @@ function video(raw: unknown): CallVideo {
 export function register(table: HandlerTable): void {
   table.add('calls.share', { agent: 'open', params: {
     type: 'object',
-    description: 'What this device shows in its call (screen, camera, null: nothing). It ends when the device leaves the call; nothing is sent until an agent looks.',
-    properties: { callId: { type: 'string', maxLength: 64 }, kind: { type: ['string', 'null'], enum: [...KINDS, null] } },
+    description: 'What this device shows in its call (screen, camera, both, null: nothing). It ends when the device leaves the call; nothing is sent until an agent looks.',
+    properties: { callId: { type: 'string', maxLength: 64 }, kind: { type: ['string', 'null'], enum: [...SHARING, null] } },
     required: ['callId'], additionalProperties: false,
   } }, (params, ctx) => {
     const device = callDevice(ctx);
     const o = input(params);
-    const kind = o['kind'] === undefined || o['kind'] === null ? null : oneOf(o, 'kind', KINDS);
+    const kind = o['kind'] === undefined || o['kind'] === null ? null : oneOf(o, 'kind', SHARING);
     const log = callLogOf(ctx.services);
     if (!log) throw new WorkforceError('unavailable', 'Calls are not available in this runtime.');
     const callId = text(o, 'callId', { max: 64 });
@@ -107,7 +109,7 @@ export function register(table: HandlerTable): void {
         type: 'array', maxItems: LOOK_FRAMES_MAX,
         items: {
           type: 'object',
-          properties: { mime: { type: 'string', maxLength: 40 }, dataBase64: { type: 'string', maxLength: LOOK_FRAME_CHARS }, width: { type: 'integer' }, height: { type: 'integer' }, at: { type: 'number' }, cut: { type: 'boolean' }, drawn: { type: 'array', maxItems: SEEN_MAX, items: { type: 'integer' } } },
+          properties: { mime: { type: 'string', maxLength: 40 }, dataBase64: { type: 'string', maxLength: LOOK_FRAME_CHARS }, width: { type: 'integer' }, height: { type: 'integer' }, at: { type: 'number' }, cut: { type: 'boolean' }, drawn: { type: 'array', maxItems: SEEN_MAX, items: { type: 'integer' } }, kind: { type: 'string', enum: [...KINDS] } },
           required: ['mime', 'dataBase64', 'width', 'height', 'at'], additionalProperties: false,
         },
       },

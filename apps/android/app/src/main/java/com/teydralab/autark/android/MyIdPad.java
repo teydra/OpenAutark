@@ -24,7 +24,7 @@ final class MyIdPad {
     private LinearLayout pad;
     private TextView display, action;
     private String id, mode, group, digits = "";
-    private boolean scan, instead, busy;
+    private boolean scan, instead, busy, waits;
 
     MyIdPad(MainActivity activity, MyIdScreen screen, WebView web, Consumer<String> send) {
         this.screen = screen;
@@ -62,6 +62,7 @@ final class MyIdPad {
             host.addView(pad);
         }
         busy = word.optBoolean("busy");
+        waits = word.optBoolean("waits");
         draw();
         float scale = web.getWidth() / (float) Math.max(1, word.optDouble("viewport", 1));
         int left = Math.round((float) word.optDouble("x", 0) * scale), top = Math.round((float) word.optDouble("y", 0) * scale);
@@ -162,6 +163,7 @@ final class MyIdPad {
             action.setText(camera ? "Scan" : "Connect");
             PairLook.enable(action, camera || digits.length() == 9);
         }
+        if ("again".equals(mode)) PairLook.enable(action, !waits); // Scan beside it stays usable
     }
 
     private void press(String label) {

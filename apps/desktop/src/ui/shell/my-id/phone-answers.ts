@@ -39,11 +39,23 @@ const news = (row: Fields): MyIdNews | undefined => {
   return id && at !== undefined && name !== undefined && what ? kept<MyIdNews>({ id, at, what, device: name, by: text(row.by), agent: text(row.agent) }) : undefined;
 };
 
+// The phone gives its own page an entry to answer. Never shorten an identifier or turn a malformed wait into a free pad.
+const entryName = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
+const entry = (row?: Fields): MyIdAsking['entry'] => {
+  if (!row || !entryName(row.group)) return undefined;
+  if (row.waiting !== undefined) {
+    if (!entryName(row.waiting) || row.checking !== undefined) return undefined;
+    return { group: row.group, waiting: row.waiting };
+  }
+  if (row.checking === undefined) return { group: row.group };
+  return row.checking === true ? { group: row.group, checking: true } : undefined;
+};
+
 const asking = (row?: Fields): MyIdAsking | undefined => {
   const many = count(row?.count);
   const kind = row?.kind === 'both' ? 'both' : kindOf(row?.kind);
   const until = count(row?.until);
-  return row && many && kind && until !== undefined ? kept<MyIdAsking>({ count: many, kind, until, scanned: row.scanned === true || undefined, full: row.full === true || undefined }) : undefined;
+  return row && many && kind && until !== undefined ? kept<MyIdAsking>({ count: many, kind, until, entry: entry(fields(row.entry)), scanned: row.scanned === true || undefined, full: row.full === true || undefined }) : undefined;
 };
 
 const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoining>({

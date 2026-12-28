@@ -4,7 +4,7 @@
 // Owns: this form. Never: changes a meeting that is there (MeetingSettings.tsx).
 
 import { signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { OUTSIDE_LINK_HELP, outsideLinkOf } from '../../shared/model/meeting-addresses.ts';
 import type { MeetingAccess } from '../../shared/model/meeting.ts';
 import { Panel, PanelActions } from '../lib/panel.tsx';
@@ -26,7 +26,7 @@ export function NewMeeting() {
   const given = newMeeting.value || undefined;
   const [title, setTitle] = useState(given?.title ?? '');
   const [access, setAccess] = useState<MeetingAccess>(given?.access ?? 'company');
-  useEffect(() => { // on a PC the list stays beside the open form: another New there changes who it is for, and what is typed stays
+  useLayoutEffect(() => { // on a PC the list stays beside the open form: another New there changes who it is for, and what is typed stays
     if (!given) return;
     setAccess(given.access);
     if (given.title) setTitle(given.title);
@@ -64,7 +64,7 @@ export function NewMeeting() {
     }
   };
   return (
-    <Panel open onClose={close} title="Create meeting">
+    <Panel open raiseOn={given} onClose={close} title="Create meeting">
       <form id="new-meeting" class="new-meeting-form" onSubmit={(event) => { event.preventDefault(); void create(); }}>
         <label class="field-label" for="new-meeting-name">Meeting name</label>
         <input id="new-meeting-name" class="input" maxLength={120} autoFocus value={title} onInput={(event) => setTitle(event.currentTarget.value)} />

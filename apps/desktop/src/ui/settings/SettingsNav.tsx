@@ -16,7 +16,7 @@ import { feedbackInSettings } from '../feedback/shortcut.ts';
 import { Icon } from '../lib/icons.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
 import { isMobile } from '../lib/platform.ts';
-import { navigate, route } from '../lib/router.ts';
+import { closeSettings, navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { nextSearchHit, pageHits } from './search-marks.ts';
 import { CompanyHead } from './CompanyHead.tsx';
@@ -60,7 +60,16 @@ export function settingsNavHeader(): HeaderProps {
   };
 }
 
-export function SettingsNav() {
+/** Where Back leads in the window of a user without a company. */
+export const HOME_BACK = 'Back to your menu';
+
+/** The list's header where the list is the whole window: a narrow one of a user without a company. */
+export function homeSettingsHeader(): HeaderProps {
+  return { ...settingsNavHeader(), lead: { id: 'back', icon: 'arrow-left', label: HOME_BACK, onClick: closeSettings } };
+}
+
+/** `home`: no company stands on top, because there is none yet. */
+export function SettingsNav({ home = false }: { home?: boolean }) {
   useEffect(() => leftSettings, []);
   // The phone's list shows only while no page is open: nothing is highlighted there.
   const current = route.value.view === 'settings' && !isMobile.value ? resolveVisibleSection(route.value.section, can).id : null;
@@ -78,7 +87,7 @@ export function SettingsNav() {
   );
   return (
     <nav class="settings-nav" aria-label="Settings pages">
-      <CompanyHead />
+      {!home && <CompanyHead />}
       <ul class="settings-nav-list">
         {settingsGroups().map((scope) => {
           const pages = matches.filter((section) => section.scope === scope.id);

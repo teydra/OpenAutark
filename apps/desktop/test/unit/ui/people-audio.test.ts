@@ -21,7 +21,7 @@ import { ARRIVED_MS } from '../../../src/ui/chat/call/people-channel.ts';
 import { AUDIO_MAX_BPS, tunedOpus } from '../../../src/ui/chat/call/people-sdp.ts';
 import { FakeChannel, FakePeer, SDP } from '../../helpers/fake-rtc.ts';
 
-function rig(options: { mic?: boolean; lost?: () => boolean } = {}) {
+function rig(options: { mic?: boolean; both?: boolean; lost?: () => boolean } = {}) {
   const peers: FakePeer[] = [];
   const sent: Array<[string, CallSignal]> = [];
   const played: Array<[string, boolean]> = [];
@@ -30,6 +30,7 @@ function rig(options: { mic?: boolean; lost?: () => boolean } = {}) {
   const audio = new PeopleAudio({
     peer: () => { const peer = new FakePeer(); peers.push(peer); return peer; },
     mic: async () => { if (options.mic === false) throw new Error('denied'); return stream; },
+    both: options.both,
     play: (id, media) => played.push([id, media !== null]),
     send: async (to, data) => { sent.push([to, data]); return !options.lost?.(); },
     wait: async () => undefined,
@@ -381,6 +382,111 @@ test('mute is said to each peer once its channel is open, and theirs is told; an
   audio.close();
 });
 
+test('each link needs its own opt-in before a camera goes out alongside a screen, including after a reconnect', async () => {
+  const { audio, peers, settle } = rig({ both: true });
+  const screen = { kind: 'screen' as const, track: { kind: 'video' } as MediaStreamTrack };
+  const camera = { kind: 'camera' as const, track: { kind: 'video' } as MediaStreamTrack };
+  audio.setVideo(screen, camera);
+  audio.update('a', [{ id: 'b', name: 'Sam' }, { id: 'c', name: 'Jo' }]);
+  await settle();
+  const [modern, old] = peers;
+  const open = (peer: FakePeer) => {
+    const channel = peer.channel!;
+    const sent: string[] = [];
+    channel.send = (data) => { sent.push(data); };
+    channel.readyState = 'open';
+    channel.onopen?.();
+    assert.deepEqual(sent, ['0:screen', 'takes:both']);
+    assert.equal(peer.slots[3].track, screen.track);
+    assert.deepEqual(peer.slots[2].replaced, [], 'not even a single frame of the camera before opt-in');
+    return sent;
+  };
+  const said = open(modern), legacy = open(old);
+  old.channel!.onmessage?.({ data: 'takes:720' });
+  modern.channel!.onmessage?.({ data: 'takes:both' });
+  modern.channel!.onmessage?.({ data: 'takes:both' });
+  await settle();
+  assert.equal(modern.slots[2].track, camera.track);
+  assert.deepEqual(said.slice(2), ['0:both']);
+  audio.setVoice({ kind: 'audio' } as MediaStreamTrack);
+  await settle();
+  assert.equal(said.at(-1), '1:both');
+  assert.equal(legacy.at(-1), '1:screen');
+  assert.deepEqual(old.slots[2].replaced, []);
+  audio.setVoice(null);
+  modern.channel!.close();
+  await settle();
+  assert.equal(modern.slots[2].track, null);
+  audio.receive('b', { op: 'hello' });
+  await settle();
+  const next = peers.at(-1)!;
+  open(next);
+  modern.channel!.onmessage?.({ data: 'takes:both' });
+  await settle();
+  assert.deepEqual(next.slots[2].replaced, []);
+  audio.setVideo(camera);
+  await settle();
+  assert.equal(old.slots[2].track, camera.track, 'stopping the screen restores the camera for old apps too');
+  assert.deepEqual(legacy.slice(2), ['1:screen', '0:screen', '0:camera']);
+  audio.setVideo(screen, camera);
+  await settle();
+  assert.equal(old.slots[2].track, null, 'starting a screen takes the live camera off a legacy connection');
+  assert.equal(old.slots[3].track, screen.track);
+  assert.equal(legacy.at(-1), '0:screen');
+  audio.close();
+});
+
+for (const persistent of [false, true]) {
+  test('legacy camera detach is refused ' + (persistent ? 'twice: replace only that link' : 'once: retry'), async (t) => {
+    const { audio, peers, track, settle } = rig({ both: true });
+    t.after(() => audio.close());
+    const screen = { kind: 'screen' as const, track: { kind: 'video' } as MediaStreamTrack };
+    const camera = { kind: 'camera' as const, track: { kind: 'video', readyState: 'live' } as MediaStreamTrack };
+    audio.setVideo(camera);
+    audio.update('a', [{ id: 'b', name: 'Sam' }, { id: 'c', name: 'Jo' }]);
+    await settle();
+    const [modern, old] = peers;
+    modern.channel!.onmessage?.({ data: 'takes:both' });
+    const sender = old.slots[2].sender, replace = sender.replaceTrack;
+    let attempts = 0;
+    sender.replaceTrack = async (next) => {
+      if (!next && (++attempts === 1 || persistent)) throw new Error('refused');
+      await replace(next);
+    };
+    audio.setVideo(screen, camera);
+    await settle();
+    assert.equal(attempts, 2);
+    assert.equal(old.closed, persistent);
+    const current = peers.at(-1)!;
+    assert.equal(current.slots[2].track, null);
+    assert.equal(current.slots[3].track, screen.track);
+    assert.equal(modern.closed, false);
+    assert.equal(modern.slots[2].track, camera.track);
+    assert.equal(modern.slots[3].track, screen.track);
+    assert.equal(track.stopped, false);
+    assert.equal(peers.length, persistent ? 3 : 2);
+  });
+}
+
+test('do not announce a camera that failed to attach after a screen stop', async (t) => {
+  const { audio, peers, settle } = rig({ both: true });
+  t.after(() => audio.close());
+  const camera = { kind: 'camera' as const, track: {} as MediaStreamTrack };
+  audio.setVideo({ kind: 'screen', track: {} as MediaStreamTrack }, camera);
+  audio.update('a', [{ id: 'b', name: 'Sam' }]);
+  await settle();
+  const old = peers[0], channel = old.channel!, sent: string[] = [];
+  channel.send = (data) => { sent.push(data); };
+  channel.readyState = 'open';
+  channel.onopen?.();
+  old.slots[2].sender.replaceTrack = async () => { throw new Error('refused'); };
+  audio.setVideo(camera);
+  await settle();
+  assert.equal(old.slots[3].track, null);
+  assert.deepEqual(sent, ['0:screen', 'takes:both', '0:off']);
+  assert.equal(peers.length, 1);
+});
+
 test('the side channel: open once, text both ways, gone with the peer', async () => {
   const peers: FakePeer[] = [];
   const opened: Array<[string, boolean]> = [];
@@ -467,14 +573,22 @@ for (const heard of [true, false]) {
       side: { open: (_id, send) => { send?.('label'); }, message: () => undefined },
     });
     const settle = async () => { for (let round = 0; round < 10; round++) await new Promise<void>((resolve) => setTimeout(resolve, 0)); };
+    // A bare audio SDP has nowhere to put a screen. Negotiate the same slots as the real offerer.
+    const far = rig();
+    far.audio.update(A, [{ id: B, name: 'Momo' }]);
+    await far.settle();
+    const offer = far.sent[0]![1];
+    assert.equal(offer.op, 'offer');
+    far.audio.close();
     audio.setMuted(true);
     audio.update(B, [{ id: A, name: 'Dominik' }]);
-    audio.receive(A, { op: 'offer', sdp: SDP });
+    audio.receive(A, offer);
     await settle();
     const media = new EarlyChannel('autark-media-state-v1'), side = new EarlyChannel('autark-guests-v1');
     for (const channel of [media, side]) (peer as { ondatachannel?: (event: { channel: FakeChannel }) => void }).ondatachannel?.({ channel });
     audio.setVideo({ kind: 'screen', track: { kind: 'video', getSettings: () => ({}) } as unknown as MediaStreamTrack });
     await settle();
+    assert.equal(peer.slots[3]?.track?.kind, 'video', 'screen already installed when the first word goes out');
     media.able = side.able = true;
     if (heard) { media.onmessage?.({ data: '0:off' }); side.onmessage?.({ data: '{}' }); }
     for (const one of waits.splice(0)) if (one.ms === ARRIVED_MS) one.end();

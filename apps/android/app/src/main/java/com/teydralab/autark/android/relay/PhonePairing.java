@@ -33,7 +33,7 @@ final class PhonePairing {
             PairWay way = new PairWay(relay, seed, pairing);
             List<RelayLink.Found> found = way.find(target);
             pairing.nobody = found.isEmpty();
-            if (found.isEmpty()) throw new IOException("No device with this code is online. Open Autark on a device of that company – its Devices page shows the Company ID and My ID.");
+            if (found.isEmpty()) throw new IOException("No device with this code is online. Open Autark on a device of that company and check the code there.");
             // The certificate says what the code means before anything is asked: a Company ID needs to know who joins.
             String account = pairing.whoJoins != null && target.digits.equals(Crypto.companyId(found.get(0).cert.company)) ? pairing.account() : null;
             if (account != null) { // choosing takes its time: the link may have ended, and only the devices there now count

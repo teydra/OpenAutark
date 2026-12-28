@@ -7,7 +7,7 @@
 
 import {
   ABOUT, ALSO, AMOUNT, ASKED, BACKS_OUT, BINS, CHARGE, COSTS, DOES, DOING, FINAL, GONE, HARMLESS, IN_ROWS, LEADIN, PAID, PERHAPS, PRICED,
-  SAID, SIGN, STOP, SUM, TOLD, TROUBLE, UNSURE, VERB, WILL, YES,
+  SAID, SIGN, STOP, SUM, TOLD, TROUBLE, VERB, WILL, YES,
 } from './guard-lists.ts';
 import { flat, isFront } from './job-text.ts';
 
@@ -144,9 +144,6 @@ export function floorOf(text: string): Floor {
   return sort(q, PRICED.test(q));
 }
 
-/** Does this throw something away? The next thing of the same name may go after it. */
-export const isGone = (name: string): boolean => GONE.test(name) || /🗑/u.test(name);
-
 // ---- addresses and amounts ----
 
 /** An address that says it does something when it is opened, such as /invoices/4/delete or ?action=logout. */
@@ -265,6 +262,3 @@ export function isTrouble(line: string): boolean {
   if (/\(!/.test(line)) return true;
   return / \| /.test(line) ? TROUBLE.test(line.replace(IN_ROWS, ' ')) : TROUBLE.test(line) || SAID.test(line);
 }
-
-/** Does this line leave open whether it worked? Then a payment is never pressed again. */
-export const isUnsure = (line: string): boolean => UNSURE.test(line);

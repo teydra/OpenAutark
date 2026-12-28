@@ -27,6 +27,12 @@ final class MyIdNotice {
         else if (front == screen) front = null;
     }
 
+    /** The keypad stands in front: a banner that came before it, or over another view of the app, has nothing left to say. */
+    static void seen(Context context) {
+        NotificationManager notices = context.getSystemService(NotificationManager.class);
+        if (notices != null) notices.cancel(TAG, ID);
+    }
+
     /** Only the application context may live as long as My ID. */
     static Consumer<String> at(Context app) {
         Handler main = new Handler(Looper.getMainLooper());

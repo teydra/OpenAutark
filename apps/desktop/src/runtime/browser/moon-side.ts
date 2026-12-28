@@ -6,14 +6,21 @@ import { randomUUID } from 'node:crypto';
 import type { MoonRun } from '../../shared/model/moon-call.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { MoonRefused } from '../moonwalk/job-refused.ts';
-import type { ToolContext } from '../tools/types.ts';
-import { sideCall, type SideOn } from './side.ts';
+import { sideCall, type SideCaller, type SideOn } from './side.ts';
 
-/** The calls of one job on the tab `on` names (else the agent's current one in that space). */
-export function sideMoon(ctx: ToolContext, on: SideOn, job: string = randomUUID()): MoonRun {
+export interface SideMoonOptions {
+  job?: string;
+  /** The tab the job is in, told at its first call and again when a click opened another one. */
+  onTab?: (tab: string) => void;
+}
+
+/** The calls of one job on the tab `on` names (else the caller's current one in that space). */
+export function sideMoon(ctx: SideCaller, on: SideOn, { job = randomUUID(), onTab }: SideMoonOptions = {}): MoonRun {
+  let last: string | undefined;
   return async (call) => {
-    const { moon } = await sideCall(ctx, { action: 'moon', ...on, moon: { job, call } });
+    const { moon, tab } = await sideCall(ctx, { action: 'moon', ...on, moon: { job, call } });
     if (!moon) throw new WorkforceError('internal', "The person's browser gave no answer.");
+    if (tab && tab !== last && call.op !== 'end') { last = tab; onTab?.(tab); }
     // A person may have an unsaved draft in either side area. Leave the browser's question open, even on the first visit.
     if (moon.view?.dialog?.type === 'beforeunload') {
       throw new MoonRefused('The browser asks whether to leave this shared tab. I left the question open. Check for unsaved work before leaving.');

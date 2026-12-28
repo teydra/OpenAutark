@@ -185,3 +185,16 @@ test('runtime host: an exit nobody asked for is logged with its code in words an
   await stopped;
   assert.deepEqual(lines, []);
 });
+
+test('the runtime says with "ready" whether a company still waits in it; the repair start says nothing', () => {
+  const up = (more: object) => {
+    const h = harness(async () => ({}));
+    h.host.start();
+    h.children[0].receive({ type: 'ready', token: TOKEN, protocol: HOST_BRIDGE_PROTOCOL, ...more });
+    return h.statuses.at(-1);
+  };
+  assert.deepEqual(up({ waits: true }), { state: 'up', waits: true });
+  assert.deepEqual(up({ waits: false }), { state: 'up', waits: false });
+  assert.deepEqual(up({}), { state: 'up' });
+  assert.deepEqual(up({ waits: 'yes' }), { state: 'up' });
+});

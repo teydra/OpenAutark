@@ -95,6 +95,8 @@ export interface LocalProfile {
 }
 
 export interface CompanyEntry {
+  /** Local only: this user's folder, not a company. Only its own window lists it. */
+  home?: true;
   /** A company from another PC: not yet open, counted or offered. */
   loading?: 'asking' | 'filling' | 'busy';
   /** Only the local desktop receives personal profiles. */

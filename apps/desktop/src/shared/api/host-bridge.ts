@@ -223,6 +223,8 @@ export interface RuntimeReady {
   type: 'ready';
   token: string;
   protocol: number;
+  /** What a company does by itself waits in this runtime: the folder has none yet. Left out by the repair start. */
+  waits?: boolean;
 }
 
 export type RuntimeToMain = HostRequest | RuntimeReady;
@@ -283,7 +285,7 @@ export function parseRuntimeMessage(value: unknown): RuntimeToMain | null {
   if (!isObject(value)) return null;
   if (value.type === 'ready') {
     if (typeof value.token !== 'string' || typeof value.protocol !== 'number') return null;
-    return { type: 'ready', token: value.token, protocol: value.protocol };
+    return { type: 'ready', token: value.token, protocol: value.protocol, ...(typeof value.waits === 'boolean' ? { waits: value.waits } : {}) };
   }
   if (value.type === 'host') {
     if (!Number.isSafeInteger(value.id) || !isHostOp(value.op)) return null;

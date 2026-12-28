@@ -75,6 +75,16 @@ test('restore: the person when the old manager is archived; an archived space is
   assert.equal(backWriter.spaceId, undefined, 'an archived space is dropped');
 });
 
+test('restore: an archived private space is kept – coming back does not make an agent less private', () => {
+  const { org } = setup();
+  org.ensureSeed();
+  const home = org.saveSpace({ name: 'Home', kind: 'private' });
+  const coach = org.create({ name: 'Coach', spaceId: home.id, createdBy: 'human' });
+  org.archive(coach.id);
+  org.archiveSpace(home.id);
+  assert.equal(org.restore(coach.id).spaceId, home.id);
+});
+
 test('restore: a name taken meanwhile gets a unique variant, generated initials follow', () => {
   const { org } = setup();
   org.ensureSeed();

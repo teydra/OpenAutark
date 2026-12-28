@@ -48,7 +48,7 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
 
   calendar: { source: read('settings/calendar-sources.tsx'), holds: ['calendar.googleClientId', 'calendar.microsoftClientId', 'day.workStart'] },
   meetings: { source: read('settings/MeetingsPage.tsx'), holds: ['meetings.addresses'] },
-  models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx') + read('settings/SpendGroup.tsx'), holds: ['ai.taskSpendUsd', 'voice.vocabulary'] },
+  models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx') + read('settings/SpendGroup.tsx') + read('settings/Moonwalk.tsx'), holds: ['ai.taskSpendUsd', 'voice.vocabulary', 'moonwalk.minutes', 'moonwalk.slow'] },
   skills: { source: read('settings/SkillsPage.tsx'), holds: ['library.publish'] },
 };
 /** settings.json lies on the PC: a key that counts for one device ('device', 'here') is the PC's, so a phone has none of its own there. */

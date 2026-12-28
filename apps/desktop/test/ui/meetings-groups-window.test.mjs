@@ -224,6 +224,100 @@ test('beside the open form on a PC, the other New changes who it is for and keep
   assert.deepEqual(errors, []);
 });
 
+test('New and the same gear bring their own draft back to the front on a PC', { timeout: 120_000 }, async (t) => {
+  const { page, errors } = await open(t, 1000, 'light', 'pc');
+  await page.addStyleTag({ content: '.calls-page { width: 320px; }' });
+  await show(page);
+  const list = page.locator('.calls-section[aria-label="Meetings"]');
+  const name = page.locator('#new-meeting-name');
+  const start = page.locator('.meeting-time-form input');
+  const gear = button(list, 'Settings for Budget talk');
+  await button(list, 'New private meeting').click();
+  await name.fill('Quiet talk');
+  await gear.click();
+  await button(page.locator('.meeting-settings .set-row').filter({ has: page.getByText('Time', { exact: true }) }), 'Change').click();
+  await start.fill('2035-02-05T14:30');
+  assert.equal(await name.isVisible(), false);
+  await button(list, 'New private meeting').click(); // same group as before
+  await name.waitFor({ timeout: 3_000 });
+  assert.equal(await name.inputValue(), 'Quiet talk');
+  assert.equal(await page.locator('input[name="new-meeting-who"]:checked').inputValue(), 'restricted');
+  await gear.click();
+  await start.waitFor({ timeout: 3_000 });
+  assert.equal(await start.inputValue(), '2035-02-05T14:30');
+  await button(list, 'New company meeting').click();
+  await name.waitFor({ timeout: 3_000 });
+  await page.locator('input[name="new-meeting-who"][value="company"]:checked').waitFor();
+  assert.equal(await name.inputValue(), 'Quiet talk');
+  assert.ok(await name.evaluate((field) => document.activeElement === field));
+  if (shots) await page.screenshot({ path: path.join(shots, 'draft-pc-new-again.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await name.waitFor({ state: 'detached', timeout: 3_000 });
+  await start.waitFor({ timeout: 3_000 });
+  assert.equal(await start.inputValue(), '2035-02-05T14:30', 'Escape closed only the form in front');
+  if (shots) await page.screenshot({ path: path.join(shots, 'draft-pc-settings-again.png'), animations: 'disabled' });
+  assert.deepEqual(errors, []);
+});
+
+// The picker is a native button inside Chromium's shadow tree. Measuring only the input misses
+// the case where the picker keeps its place by covering the last digit or the AM/PM field.
+async function startGeometry(page, cdp) {
+  const field = page.locator('.meeting-time-form input');
+  const controls = await field.evaluate((input) => {
+    const form = input.form;
+    const natural = input.cloneNode();
+    natural.style.cssText = 'visibility:hidden;position:absolute;inset:0 auto auto 0;width:max-content;max-width:none';
+    form.append(natural);
+    const fits = input.offsetWidth >= natural.offsetWidth;
+    natural.remove();
+    const rect = (element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return { fits, start: rect(input), save: rect(form.querySelector('[type=submit]')), length: rect(form.querySelector('select')) };
+  });
+  assert.ok(controls.fits, 'Start fits its native value and picker: ' + JSON.stringify(controls));
+  assert.ok(controls.start.y + controls.start.height <= controls.length.y, 'Length never competes for the same row');
+  const { root } = await cdp.send('DOM.getDocument');
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.meeting-time-form input' });
+  const { node } = await cdp.send('DOM.describeNode', { nodeId, depth: -1, pierce: true });
+  const nodes = (root) => [root, ...(root.children ?? []).flatMap(nodes)];
+  const picker = node.shadowRoots.flatMap(nodes).find((n) => n.attributes?.some((v) => /^(?:picker|-webkit-calendar-picker-indicator)$/.test(v)));
+  assert.ok(picker, 'native calendar button');
+  const { model } = await cdp.send('DOM.getBoxModel', { backendNodeId: picker.backendNodeId });
+  return { ...controls, calendar: model.border };
+}
+
+for (const [frame, width] of [['pc', 1000], ['phone', 320]]) {
+  test('the whole start time fits without moving the buttons on ' + frame, { timeout: 120_000 }, async (t) => {
+    const { page, errors } = await open(t, width, 'light', frame);
+    // Supply the desktop shell variable absent in this standalone fixture. Test the narrowest real side panel.
+    if (frame === 'pc') await page.addStyleTag({ content: ':root { --pane-size: 360px; } .calls-page { width: 320px; }' });
+    await show(page, { settingsOf: 'm-budget' });
+    await button(page.locator('.meeting-settings .set-row').filter({ has: page.getByText('Time', { exact: true }) }), 'Change').click();
+    const form = page.locator('.meeting-time-form');
+    const start = form.locator('input');
+    const cdp = await page.context().newCDPSession(page);
+    await start.fill('');
+    await start.blur();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const empty = await startGeometry(page, cdp);
+    await start.focus();
+    assert.deepEqual(await startGeometry(page, cdp), empty, 'empty and focused');
+    await start.fill('2035-02-05T14:37');
+    assert.deepEqual(await startGeometry(page, cdp), empty, 'filled and focused');
+    await start.blur();
+    assert.deepEqual(await startGeometry(page, cdp), empty, 'filled');
+    if (shots) await page.screenshot({ path: path.join(shots, 'start-time-' + frame + '.png'), animations: 'disabled' });
+    const at = await start.evaluate((field) => new Date(field.value).getTime());
+    await button(form, 'Save').click();
+    await start.waitFor({ state: 'detached' });
+    const updates = await page.evaluate(() => window.rpcCalls.filter(({ method }) => method === 'chats.update').map(({ params }) => [params.id, params.when]));
+    assert.deepEqual(updates, [['m-budget', { start: at, end: at + 30 * 60_000 }]]);
+    assert.deepEqual(errors, []);
+  });
+}
+
 test('New is a finger high on a phone', { timeout: 120_000 }, async (t) => {
   const { page } = await open(t, 360);
   await show(page);

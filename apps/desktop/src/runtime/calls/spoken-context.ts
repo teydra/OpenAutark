@@ -7,9 +7,9 @@ import type { SpokenAsk, SpokenCommand, SpokenJudged } from '../../shared/model/
 import type { CallTarget } from './auto-target.ts';
 import { ask as askChoices, toOf } from './spoken-choices.ts';
 import { heardNames } from './spoken-names.ts';
-import { own, uncalled } from './spoken-whom.ts';
+import { NO, own, uncalled } from './spoken-whom.ts';
 import { heldBack, otherAnswer, somebodyElse } from './spoken-whose.ts';
-import { asksToRing, calling, ended, FILLER, givenUp, later, NO_ABROAD, notRung, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind, verb } from './spoken-words.ts';
+import { aside, asksToRing, calling, ended, FILLER, givenUp, later, NO_ABROAD, notRung, pieces, plain, reasonToCall, rung, saidFirst, saysSo, stops, tellsAt, tellsBehind, verb } from './spoken-words.ts';
 
 /** Speech recognizers often give neither quotation marks nor a colon. Look for an introduction to
  * written words, not just "note": "Make a note. Call Thomas." can be a real order. */
@@ -122,7 +122,7 @@ function besideName(said: readonly string[], all: readonly CallTarget[]): boolea
   const names = heardNames(said, all), nth = said.findIndex((word) => NTH.test(word)), [from, to] = names.length ? [names[0].from, names[0].from + names[0].count] : [nth, nth + 1];
   const left = (words: readonly string[]) => beyond(without(words, heardNames(words, all)).join(' ').replace(I_MEAN, ' ').split(' '))
     .filter((word) => ![TIES, FOR, HIM, IT, NTH].some((known) => known.test(word)) && !(names.length > 1 && NOT.test(word)));
-  if (from < 0) return own(beyond(said)) > 1 && (tellsAt(said) >= 0 || said.includes('dass'));
+  if (from < 0) return own(beyond(said).filter((word) => tellsAt([word]) < 0)) > 1 && (tellsAt(said) >= 0 || said.includes('dass'));
   return own(left(said.slice(0, from)).filter((word) => tellsAt([word]) < 0)) > 1 || (left(said.slice(to)).length > 1 && !WHICH.test(`${said.slice(to).join(' ')} `));
 }
 
@@ -154,6 +154,24 @@ export function moreOnCall(said: readonly string[], target: CallTarget, all: rea
 /** "Call Clara tomorrow at nine." does not ring her now. */
 export function callsLater(said: readonly string[], all: readonly CallTarget[]): boolean {
   return later(said) || heardNames(said, all).some((one) => later(said.slice(one.from + one.count)));
+}
+
+/** What a call is about: no message by itself. */
+const WHAT_ABOUT = /^\s*(?:it(?: i|['’])s about(?! to)|es geht um)(?!\p{L})/iu;
+/** Who is to be rung although a task, a note or a stop was read: the words begin with that order alone, and only asides follow. "Call Thomas. There is no hurry, it is about the offer."
+ * became a silent note (28.12.2026). A list ("Call Thomas. Buy milk."), a time and "I will call Thomas." stay a task.
+ * Read as a stop it takes a reason to call: "Nee, der wartet schon." asks, "Nee, der schläft schon." does not. For any other reading cancelled() below sees to that.
+ * Read as a message, a bent wake name (`called`) may have taken the "call" with it: "Hey orr, Thomas. It is about the offer." says nothing to him.
+ * It asks at an open look too: the phone posts a note after five quiet seconds without looking again, and a stop ends at once. */
+export function rungFirst(text: string, all: readonly CallTarget[], { want, called }: { want: string; called?: string }): CallTarget[] {
+  const [first = '', no = '', ...more] = pieces(text), but = /,\s*$/.test(no) && NO.test(plain(no).join(' ')), rest = but ? more : no ? [no, ...more] : [];
+  if (want === 'stop' && !reasonToCall(rest[0])) return [];
+  if (want === 'tell' && !(called && rest.length === 1 && WHAT_ABOUT.test(rest[0]))) return [];
+  const said = plain(first), hits = heardNames(said, all), [hit] = hits, line = plain(text);
+  if (!hit || !rest.length || !(want === 'tell' ? said.length === hit.count : rung(said, hit.from, hit.count))) return [];
+  if (!said.every((word, n) => (n >= hit.from && n < hit.from + hit.count) || calling(word) || (FILLER.has(word) && word !== 'i' && word !== 'ich'))) return [];
+  if (rest.some((piece, n) => (n === 0 || /[.!?…\n]\s*$/u.test(rest[n - 1])) && !aside(piece)) || line.some((_, n) => later(line.slice(n)))) return [];
+  return hits.map((one) => one.target);
 }
 
 /** A longer name in the body must not hide a shorter, complete name at the start. */
@@ -314,9 +332,9 @@ function cancelled(text: string, all: readonly CallTarget[]): boolean {
     if (words.length === 1 && (NO_ABROAD.test(words[0]) || /^(no|nein|nee)$/.test(words[0]))) {
       if (/\?\s*$/.test(part)) return false;
       if (!/,\s*$/.test(part)) return true;
-      // "No, Maier" can be a correction, "No, buy milk" is a separate request.
+      // "No, Maier" can be a correction, "No, buy milk" is a separate request, and "Nee, der wartet schon." is a reason to call.
       const next = plain(tail[i + 1] ?? '');
-      return next.length > 1 && !/^(wait|way|warte)$/.test(next[0]) && !heardNames(next, all).length && !asksToRing(next);
+      return next.length > 1 && !reasonToCall(tail[i + 1]) && !/^(wait|way|warte)$/.test(next[0]) && !heardNames(next, all).length && !asksToRing(next);
     }
     return givenUp(part, words) || notRung(part) || /^(no let it be|no gracias)$/.test(words.join(' '));
   });

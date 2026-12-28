@@ -7,7 +7,8 @@
 /** One company as far as this PC knows it: the device entries, and which of them is this one. */
 export interface Beside {
   self(): { user: number; device: number } | undefined;
-  devices(): ReadonlyArray<{ n: number; user: number; removedAt?: unknown }>;
+  /** Without `withRemoved` neither the removed ones nor those on hold (numbers/types.ts). */
+  devices(options?: { withRemoved?: boolean }): ReadonlyArray<{ n: number; user: number; removedAt?: unknown }>;
 }
 
 /** Undefined: this company does not say. */
@@ -15,9 +16,9 @@ export function othersOf(numbers: Beside): number | undefined {
   try {
     const self = numbers.self();
     if (!self) return undefined;
-    const devices = numbers.devices();
-    if (!devices.some(({ n, user }) => n === self.device && user === self.user)) return undefined; // it does not even list this one
-    return devices.filter((device) => device.user === self.user && device.n !== self.device && !device.removedAt).length;
+    if (!numbers.devices().some(({ n, user }) => n === self.device && user === self.user)) return undefined; // it does not even list this one
+    // One on hold may still turn out to be the person's own: it counts until it is removed
+    return numbers.devices({ withRemoved: true }).filter((device) => device.user === self.user && device.n !== self.device && !device.removedAt).length;
   } catch { return undefined; }
 }
 

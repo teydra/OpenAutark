@@ -91,7 +91,7 @@ export function userForm(kind: FormKind, send: (action: PickerAction) => void, c
     if (join) {
       const wrong = invalid && (!!problem || !/^\d{0,8}$/.test(code));
       input.setAttribute('aria-invalid', String(wrong));
-      hint.textContent = wrong ? problem ?? 'Check the 9 digits of the code.' : 'Find the Company ID in Settings › Devices on a device of that company.';
+      hint.textContent = wrong ? problem ?? 'Check the 9 digits of the code.' : 'Find the Company ID under Team, + on a device of that company.';
     }
     if (create) preview.replaceChildren(face(input.value, photo));
     submit.disabled = fields.disabled || decoding || invalid || !input.value.trim();

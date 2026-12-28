@@ -14,8 +14,9 @@ import { pickFiles } from '../lib/field/pick-files.ts';
 import { toastError } from '../lib/toasts.ts';
 import { settings } from '../lib/store.ts';
 import { HumanAvatar, paletteIndex, Spinner } from '../lib/ui.tsx';
-import { FIND_CODE_HINT, readCode, typedCode } from '../settings/connect-text.ts';
+import { findCodeHint, readCode, typedCode } from '../settings/connect-text.ts';
 import { companyList } from '../settings/settings-lists.ts';
+import { myIdHere } from './my-id/door.ts';
 
 export const profileLine = (account: LocalProfile) => account.name + ' · @' + account.username;
 
@@ -71,17 +72,19 @@ export function OwnFace({ size }: { size: number }) {
 
 /** Only a small square thumbnail stays in the profile, never a path or the original's metadata; `file` is the picked
  * original, for a form that stores it as the picture too (onboarding/AboutCard.tsx). */
-export function Photo({ name, photo, change }: { name: string; photo?: string; change: (value?: string, file?: File) => void }) {
+/** `reading`: true while a picked picture is being made small. */
+export function Photo({ name, photo, change, disabled, reading }: { name: string; photo?: string; change: (value?: string, file?: File) => void; disabled?: boolean; reading?: (on: boolean) => void }) {
   async function pick() {
     try {
       const [file] = await pickFiles({ accept: 'image/*' });
       if (!file) return;
+      reading?.(true);
       change(await squareThumb(file), file);
-    } catch (error) { toastError(error, 'Could not open photo'); }
+    } catch (error) { toastError(error, 'Could not open photo'); } finally { reading?.(false); }
   }
   return <div class="set-inline"><Badge name={name} photo={photo} />
-    <button class="button secondary small" type="button" onClick={() => void pick()}>{photo ? 'Change photo' : 'Add photo'}</button>
-    {photo && <button class="button ghost small" type="button" onClick={() => change()}>Remove</button>}
+    <button class="button secondary small" type="button" disabled={disabled} onClick={() => void pick()}>{photo ? 'Change photo' : 'Add photo'}</button>
+    {photo && <button class="button ghost small" type="button" disabled={disabled} onClick={() => change()}>Remove</button>}
   </div>;
 }
 
@@ -131,7 +134,8 @@ export function JoinProfileForm({ entries, close }: { entries: CompanyEntry[]; c
       <p class="dialog-text remote-error" role="alert" hidden={!failure}>{failure}</p>
       <DialogActions>
         <button type="button" class="button secondary" onClick={close}>Cancel</button>
-        <button form="join-profile" type="submit" class="button primary" disabled={!selected || busy}>Join this profile</button>
+        <button form="join-profile" type="submit" class="button primary" disabled={!selected || busy}
+          onKeyDown={(event) => { if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault(); }}>Join this profile</button>
       </DialogActions>
     </form>
   </Dialog>;
@@ -159,7 +163,8 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   const existing = known ?? profiles.get(selected);
   // this company knows no name and no user was offered to pick: it is for the person who is here, not one more user (profiles.ts own)
   const here = !own?.name && (!!known || !profiles.size);
-  const code = readCode(typed);
+  const inMenu = myIdHere(); // a person's own number then joins in the profile menu, and only a company's code here
+  const code = readCode(typed, inMenu);
   const ready = (join ? code.code : company.trim()) && (existing || name.trim());
   const save = async () => {
     if (!ready || busy) return;
@@ -189,8 +194,8 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   </>;
   return <Dialog open onClose={close} title={join ? 'Connect to an existing company' : 'New company'} width={420}>
     <form id="local-profile" class="local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      {join ? <label class="first-run-field">Company ID or My ID<input class="input" required maxLength={200} autoFocus autoComplete="off" inputMode="numeric" placeholder="482 913 076" readOnly={busy} value={typed}
-        onInput={(e) => { setTyped(typedCode(e.currentTarget.value)); setFailure(''); }} /><small class={code.problem ? 'remote-error' : 'muted'} role="status">{code.problem ?? FIND_CODE_HINT}</small></label>
+      {join ? <label class="first-run-field">{inMenu ? 'Company ID' : 'Company ID or My ID'}<input class="input" required maxLength={200} autoFocus autoComplete="off" inputMode="numeric" placeholder="482 913 076" readOnly={busy} value={typed}
+        onInput={(e) => { setTyped(typedCode(e.currentTarget.value)); setFailure(''); }} /><small class={code.problem ? 'remote-error' : 'muted'} role="status">{code.problem ?? findCodeHint(inMenu)}</small></label>
         : <label class="first-run-field">Company name<input class="input" required maxLength={200} autoFocus value={company} onInput={(e) => setCompany(e.currentTarget.value)} /></label>}
       {fields}
       <DialogActions>

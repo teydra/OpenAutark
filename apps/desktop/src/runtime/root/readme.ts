@@ -7,6 +7,7 @@
 // Owns: both texts and when they are written. Never: a token, secret or file content in them.
 
 import path from 'node:path';
+import { userHomes } from '../../shared/model/my-id.ts';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -68,6 +69,7 @@ export function rootReadme(paths: MapPaths): string {
     '',
     'Almost everything the app window can do, a program or an agent can do too – except the security setup and answering its requests, which are the person\'s own (and in Secure mode what that company\'s switches keep closed). runtime.json here holds {port, token} while the app runs:',
     '- the wf command line client: wf call <method> [json params] (also wf chats, wf send, wf todos, wf export); it finds the app through this folder;',
+    ...(userHomes.on ? ['- user-home.json marks a user without a company. If the default folder is a home, wf chooses the one running company of that user or lists the --data choices.'] : []),
     '- without a terminal (a script, a scheduled task) wf send posts nothing as the person unless the person adds --as-me;',
     '- or plain HTTP: POST http://127.0.0.1:<port>/rpc with the header "Authorization: Bearer <token>" and the body {"id":1,"method":"<method>","params":{…}}.',
     'The method rpc.methods lists every method with its params as a JSON Schema (params {"match":"chat"} narrows it). Live events: the WebSocket ws://127.0.0.1:<port>/ws – first {"protocol":1,"token":"<token>","client":"cli"}, then events.subscribe {"topics":["chats","tasks"]}; or wf events chats tasks. docs/OPEN_API.md in the source (github.com/teydra/OpenAutark) shows it all.',

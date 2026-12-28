@@ -14,7 +14,7 @@ import { fillStore, lastLine, serveInterface, startPhone } from './lib/phone-pag
 const LONG = { timeout: 30_000 };
 const root = mkdtempSync(path.join(tmpdir(), 'phone-start-'));
 const profile = path.join(root, 'used');
-const size = { chats: 12, lines: 1_200, tasks: 60, agents: 5 }; // chat 0 holds 200 older lines
+const size = { chats: 14, lines: 1_200, tasks: 60, agents: 5 }; // chats 12 and 13 are outside the first twelve prepared on startup
 let web;
 
 before(async () => {
@@ -108,6 +108,50 @@ test('a tapped chat shows its newest lines while the history is still being read
   } finally { await phone.context.close(); }
 });
 
+// Delay just the two local reads, separately from the whole store. A tap must not replace the list
+// with an empty chat. If a second row is tapped, the first answer must not take over the screen.
+function holdOlderChats() {
+  const get = IDBObjectStore.prototype.get;
+  window.releaseChat = {};
+  IDBObjectStore.prototype.get = function read(key) {
+    const req = get.call(this, key);
+    if (key === 'first:chat/chat_12' || key === 'first:chat/chat_13') {
+      Object.defineProperty(req, 'onsuccess', { set(fn) {
+        req.addEventListener('success', (event) => {
+          window.releaseChat[key.slice(-2)] = () => fn.call(req, event);
+        });
+      } });
+    }
+    return req;
+  };
+}
+
+test('the list stays until the last tapped older chat has its own messages', { timeout: 90_000 }, async () => {
+  const phone = await startPhone(web.origin, profile, { chat: 'none', hold: true, also: holdOlderChats });
+  const { page } = phone;
+  const row = (n) => page.locator('.chat-row-open').filter({ hasText: 'Chat number ' + n });
+  const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  try {
+    for (const n of [13, 12]) {
+      await row(n).click(LONG);
+      await page.waitForFunction(n => !!window.releaseChat[n], n, LONG);
+      await frame();
+      assert.equal(await row(n).isVisible(), true, 'the list stays on screen');
+      assert.equal(await page.locator('.chat-view').count(), 0, 'not a header over an empty chat');
+    }
+    await page.evaluate(() => window.releaseChat[13]());
+    await frame();
+    assert.equal(await row(12).isVisible(), true, 'the first answer cannot open its chat');
+    await page.evaluate(() => window.releaseChat[12]());
+    const line = page.locator('.chat-view [data-message-id="msg_zz_12"] .message-body');
+    await line.waitFor(LONG);
+    assert.ok((await line.innerText()).includes('The newest line of chat 12'));
+    assert.equal(await page.locator('[data-message-id="msg_zz_13"]').count(), 0);
+    assert.equal((await phone.marks()).spinnerFrom, undefined);
+    assert.deepEqual(phone.errors, []);
+  } finally { await phone.context.close(); }
+});
+
 /** In the page: where one row of the chat list stands, frame by frame, until and after the line about the missing PC comes. */
 function watchRow(where) {
   const place = window.rowPlace = { title: undefined, before: undefined, after: undefined, moved: 0, frames: 0 };
@@ -145,7 +189,7 @@ test('the line about the missing PC moves no row of the chat list, and covers no
     for (let start = 0; start < 4 && place?.before === undefined; start += 1) {
       const phone = await startPhone(web.origin, profile, { chat: 'none', at: 'list', also: { content: `(${watchRow})(${JSON.stringify(where)})` } });
       try {
-        await phone.page.setViewportSize({ width: 390, height: 600 }); // a small phone: twelve chats do not fit
+        await phone.page.setViewportSize({ width: 390, height: 600 }); // a small phone: the chats do not all fit
         await phone.page.waitForFunction(() => window.rowPlace.frames >= 20, undefined, LONG);
         place = await phone.page.evaluate(() => {
           const box = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };

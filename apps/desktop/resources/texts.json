@@ -312,8 +312,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 14,
-   "sha256": "9d2691c4e7ce1553a46343049970641f9a6149112d80cc95858a8f8f542e88c1",
+   "v": 15,
+   "sha256": "1ca18bc65cca2f24b033cac26c96e746cb7bd945a8edc4f372c1abbedd681efd",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",
@@ -594,8 +594,8 @@
    ]
   },
   "skills/devices/linking-pcs.md": {
-   "v": 3,
-   "sha256": "fb2f65e15b94e3026eec1bbefb4ae3822e798b201e8463299f52c8c5e7438fbc",
+   "v": 4,
+   "sha256": "0bde69e79a8854264984ed3ecf522e507d60caac38b144eebd833fe8ce8ce978",
    "minApp": "0.3.76",
    "uses": [
     "devices.connect",
@@ -606,8 +606,8 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 10,
-   "sha256": "1d59ba070fc6f71df37e359b3219d2d09bff525a0e9b4811375a872940f73f06",
+   "v": 11,
+   "sha256": "e8b3cb4582efa8f08175087d463e8ebe9b7141fd3eba8bf5bf3200606c9c114a",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
@@ -620,10 +620,11 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 3,
-   "sha256": "32b4ba4b21ed58928a4fc7aa9bd96a78c4f2a2cb05a2d4a5e1be21c67a6b5ff9",
+   "v": 4,
+   "sha256": "ee303d88fadf5ed4f2655e2b4fb6e7d8aeee7249952d2a2b83652147120b3217",
    "minApp": "0.3.77-beta.1",
    "uses": [
+    "call.apps",
     "call.phone",
     "knowledge.open",
     "phone.open"
@@ -1148,8 +1149,8 @@
    ]
   },
   "skills/tour/devices.md": {
-   "v": 5,
-   "sha256": "f40d72edfed72f291e2bf779c9d3d2fbfd079a30550232f86e7984451ae9e88d",
+   "v": 6,
+   "sha256": "43811653cd27ea612de29e1f1b770181a06f501397ef74792e5ae6dc55729678",
    "minApp": "0.3.76",
    "uses": [
     "cloud.job",
@@ -1216,8 +1217,8 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 7,
-   "sha256": "d7cf469f21c163256538d8de485192d6eb293851b34af413abe4ecd083f39a1f",
+   "v": 9,
+   "sha256": "646ac2391c836ee885a31a17b777fbd7ffe93d11a0de47bd37c7deba6197f3be",
    "minApp": "0.3.76",
    "uses": [
     "devices.list",

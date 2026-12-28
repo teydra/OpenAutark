@@ -1,20 +1,25 @@
-// The QR view of the profile menu: the code large, and the number with Copy (Stanislaus's drawing, 23.12.2026). While it is
-// open, a new device's request shows at once in its place (menu.tsx). While there is no code to be had, its place says so.
-// Owns: this view. Never: the code itself – the runtime or the phone app makes it, and it runs out once the menu is closed.
+// My ID large, in the place of the menu's rows (23. and 26.12.2026): the QR code, the number under it, and Copy.
+// While My ID has no QR code in this build (door.ts qrOn) the number stands alone and nothing speaks of a code. While this
+// view is open, a new device's request shows at once in its place (menu.tsx). A code that can't be had is said in its place.
+// Owns: this view. Never: the code itself – the runtime or the phone app makes it, and it runs out once it leaves the screen.
 
 import { useEffect, useState } from 'preact/hooks';
+import type { MyIdAsking } from '../../../shared/model/my-id.ts';
 import { shortcutHint } from '../../lib/hotkeys.ts';
 import { Icon } from '../../lib/icons.tsx';
 import { toastError } from '../../lib/toasts.ts';
 import { groupDigits } from '../../settings/connect-text.ts';
 import { BackRow, whole } from './bar.tsx';
-import { myIdQr, qrFailed } from './state.ts';
-import { NO_CODE } from './words.ts';
+import { qrOn } from './door.ts';
+import { qrFailed } from './state.ts';
+import { largeLine, NO_CODE, tooMany } from './words.ts';
 
 const COPIED_MS = 1600;
 
-export function QrView(props: { number: string; onBack: () => void; onSettings: () => void }) {
+/** `coming`: the code stands here or is on its way, so the sentence already speaks of it. */
+export function QrView(props: { number: string; qr?: string; coming: boolean; full?: MyIdAsking['kind']; onBack: () => void; onSettings: () => void }) {
   const [copied, setCopied] = useState(false);
+  const fallback = !props.coming && props.full ? tooMany(props.full, false) : '';
   const digits = groupDigits(props.number);
   useEffect(() => {
     if (!copied) return undefined;
@@ -22,17 +27,16 @@ export function QrView(props: { number: string; onBack: () => void; onSettings: 
     return () => clearTimeout(timer);
   }, [copied]);
   const copy = () => { navigator.clipboard.writeText(digits).then(() => setCopied(true), (cause: unknown) => toastError(cause, 'Could not copy')); };
-  const code = myIdQr.value;
-  const here = code?.number === props.number ? code : undefined;
   const keys = shortcutHint('mod+,');
   return (
     <>
       <BackRow onBack={props.onBack} />
       <div class="my-id-body">
-        <p class="my-id-lead">{whole('On the new device, scan this or type My ID.')}</p>
-        <div class="my-id-code">{here && <img src={here.qrDataUrl} alt="QR code of My ID" />}<p role="status">{!here && qrFailed.value ? NO_CODE : ''}</p></div>
-        <div class="my-id-copy">
-          <span>My ID</span><span class="my-id-number">{digits}</span>
+        <p data-first tabIndex={-1} class="my-id-lead">{whole(fallback || largeLine(props.coming))}</p>
+        {qrOn.value && <div class="my-id-code">{props.qr && <img src={props.qr} alt="QR code of My ID" />}<p role="status">{!props.qr && !fallback && qrFailed.value ? NO_CODE : ''}</p></div>}
+        <div class="my-id-large">
+          <span>My ID</span>
+          <span class="my-id-number">{digits}</span>
           <button type="button" class="icon-button small" aria-label="Copy My ID" title="Copy My ID" onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={16} /></button>
           <span class="sr-only" role="status">{copied ? 'Copied' : ''}</span>
         </div>

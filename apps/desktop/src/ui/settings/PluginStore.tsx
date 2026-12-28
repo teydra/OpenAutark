@@ -20,7 +20,7 @@ import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { holds, listError, plugins } from '../plugins/plugins.ts';
 import { saysOfItself } from '../plugins/words.ts';
 import { ActionButton, Group, Note, Row, useInline } from './controls.tsx';
-import { DEVICES_HINT, noPlugins } from './device-words.ts';
+import { DEVICES_HINT, noPlugins, yourOrder } from './device-words.ts';
 import { DeviceLines } from './InstallOn.tsx';
 import type { PluginEntry } from './plugin-entry.ts';
 import { foundThere } from './PluginDevices.tsx';
@@ -87,16 +87,23 @@ function StoreRow(props: { plugin: StorePlugin; here: boolean; entry: PluginEntr
 
 const countHere = (hits: number): string => (!hits ? 'None of your installed plugins matches.' : hits === 1 ? '1 installed plugin matches.' : `${hits} installed plugins match.`);
 
-/** What a device holds of the words. Of somebody else's PC only what was ordered there for the company is known, so it says so. */
-function countThere(device: PluginDevice, hits: number): string {
+/**
+ * What a device holds of the words, and what was only ordered for it. Of somebody else's PC no more is known than what was
+ * ordered there for the company, so it says so.
+ */
+function countThere(device: PluginDevice, there: number, coming: number): string {
   if (device.kind !== 'pc') return noPlugins(device);
+  const hits = there + coming;
   const on = `on “${device.name}”`;
-  if (!device.knows && !hits) return `What is ${on} is not known yet.`;
+  const unknown = device.knows ? '' : `What is ${on} is not known yet.`;
+  if (unknown && !hits) return unknown;
   if (device.user !== undefined) {
     const found = !hits ? 'Nothing ordered there for the company matches.' : hits === 1 ? '1 plugin ordered there for the company matches.' : `${hits} plugins ordered there for the company match.`;
     return `${found} What ${device.user} installed is not shown.`;
   }
-  return !hits ? `No plugin ${on} matches.` : hits === 1 ? `1 plugin ${on} matches.` : `${hits} plugins ${on} match.`;
+  if (!hits) return `No plugin ${on} matches.`;
+  const where = !coming ? on : there ? `${on} or ordered for it` : `ordered for “${device.name}”`;
+  return `${hits === 1 ? `1 plugin ${where} matches.` : `${hits} plugins ${where} match.`}${unknown && ` ${unknown}`}`;
 }
 
 interface Hit { id: string; title: string; about?: string; state: string; show?: () => void }
@@ -113,12 +120,12 @@ export function SearchHits(props: { text: string; why?: string; other: PluginDev
   const there = other?.kind === 'pc' ? foundThere(other, words) : undefined;
   const hits: Hit[] = there ? [
     ...there.there.map(({ plugin, title }) => ({ id: plugin.folder, title, state: 'Installed there' })),
-    ...there.coming.map(({ plugin, title }) => ({ id: plugin, title, state: 'Ordered, not there yet' })),
+    ...there.coming.map(({ order, plugin, title }) => ({ id: plugin, title, state: yourOrder(order, other!) })),
   ] : other ? [] : (list ?? []).filter((plugin) => holds(plugin, words)).map((plugin) => ({
     id: plugin.id, title: plugin.title, about: plugin.about, state: 'Installed',
     show: () => navigate({ view: 'settings', section: 'plugins', entry: pluginEntryName(plugin.id) }, { replace: true }),
   }));
-  const count = other ? countThere(other, hits.length) : list ? countHere(hits.length) : '';
+  const count = other ? countThere(other, there?.there.length ?? 0, there?.coming.length ?? 0) : list ? countHere(hits.length) : '';
   return (
     <Group title="Search results" id="settings-plugin-hits">
       <div class="set-row">

@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { batch } from '@preact/signals';
+import { batch, effect } from '@preact/signals';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import { dropLive, putLive } from '../../../src/ui/calls/call-live-store.ts';
@@ -11,9 +11,9 @@ import type { LiveCall } from '../../../src/shared/model/call.ts';
 import { liveCalls } from '../../../src/ui/chat/call/call-notices.ts';
 import { PeopleAudio } from '../../../src/ui/chat/call/people-audio.ts';
 import { videoFor, watchPeopleAudio } from '../../../src/ui/chat/call/people-call.ts';
-import { callShare, lookFrames, shownNow, shownWith, stopShare, toggleShare } from '../../../src/ui/chat/call/call-view.ts';
+import { callShare, callShares, lookFrames, shareReady, shownNow, shownWith, stopShare, toggleShare } from '../../../src/ui/chat/call/call-view.ts';
 import { realtimeChat } from '../../../src/ui/chat/call/realtime-call.ts';
-import { lastLook, watchShare } from '../../../src/ui/chat/call/share-link.ts';
+import { lastLook, requested, watchShare } from '../../../src/ui/chat/call/share-link.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { loadSession, session, sessionDisconnected } from '../../../src/ui/lib/session.ts';
 import { conversations } from '../../../src/ui/lib/store.ts';
@@ -34,7 +34,7 @@ Object.assign(globalThis, { document: {
     : { getContext: () => ({ drawImage: () => drawn++ }), toDataURL: () => 'data:image/jpeg;base64,AAAA' },
 } });
 
-async function page(t: TestContext) {
+async function page(t: TestContext, refuseBoth = false) {
   const { call, on } = rpc;
   const status = rpc.status.peek();
   const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
@@ -49,6 +49,7 @@ async function page(t: TestContext) {
       me: 'momo/device:pc', audio: false, peers: joined ? [{ id: typeof joined === 'string' ? joined : 'kim/device:pc', name: 'Kim' }] : [],
     })));
     if (method === 'calls.share' && params.kind) announcements.push(params.callId);
+    if (method === 'calls.share' && params.kind === 'both' && refuseBoth) throw new Error('one only');
     if (method === 'calls.lookFrame') answers.push(params);
     return method === 'calls.share' ? { device: 'pc' } : { taken: true };
   }) as typeof rpc.call;
@@ -79,9 +80,48 @@ async function page(t: TestContext) {
   return {
     announcements, answers, seats, track, waitForRelay: (p: Promise<unknown>) => { relay = p; }, opened: () => opened,
     start: () => toggleShare(CHAT, 'camera'),
-    ask: async (frames = 1) => { look({ callId: CALL, requestId: 7, device: 'pc', by: 'Ava', frames }); await flush(); },
+    ask: async (frames = 1, kind?: string) => { look({ kind, callId: CALL, requestId: 7, device: 'pc', by: 'Ava', frames }); await flush(); },
   };
 }
+
+async function localMeeting(t: TestContext, refuseBoth = false) {
+  const p = await page(t, refuseBoth);
+  conversations.value = [{ ...chat(), settings: { room: true }, members: [{ memberId: 'human' }] } as typeof conversations.value[number]];
+  const screen = { ...p.track };
+  Object.assign(navigator.mediaDevices, { getDisplayMedia: async () => ({ getTracks: () => [screen], getVideoTracks: () => [screen] }) });
+  await p.start();
+  await flush();
+  return { ...p, screen };
+}
+
+test('if an older live voice refuses both pictures the previous camera stays on', async (t) => {
+  const p = await localMeeting(t, true);
+  await toggleShare(CHAT, 'screen');
+  await flush();
+  assert.equal(p.track.stopped, false);
+  assert.equal(p.screen.stopped, true);
+  assert.equal(requested()?.kind, 'camera');
+});
+
+test('one camera look spans adding a screen; losing both ends both without relisting either', async (t) => {
+  const p = await localMeeting(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await p.ask(2, 'camera');
+  assert.equal(drawn, 1);
+  await toggleShare(CHAT, 'screen');
+  await flush();
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.equal(drawn, 2);
+  assert.equal(p.answers.length, 1);
+  assert.deepEqual(lastLook.peek()?.kinds, ['camera']);
+  const state = { callId: CALL, conversationId: CHAT, state: 'running' };
+  putLive({ ...state, seq: 2, shares: ['screen', 'camera'].map((kind) => ({ device: 'pc', name: 'PC', kind })) } as CallLiveState);
+  putLive({ ...state, seq: 3 } as CallLiveState);
+  assert.equal(p.track.stopped, true);
+  assert.equal(p.screen.stopped, true);
+  assert.deepEqual(p.announcements, [CALL, CALL]);
+});
 
 async function member(t: TestContext, kind: SessionInfo['kind'] = 'person', company = false) {
   const p = await page(t);
@@ -106,6 +146,22 @@ async function member(t: TestContext, kind: SessionInfo['kind'] = 'person', comp
   const reply = async (joined: boolean | string) => { p.seats.shift()!(joined); await flush(); };
   return { ...p, reply, calls, row, meeting, updates };
 }
+
+test('Share becomes available only on confirmation of this seat, without queuing a tap', async (t) => {
+  const p = await member(t);
+  const ready: boolean[] = [];
+  t.after(effect(() => { ready.push(shareReady(CHAT)); }));
+  assert.equal(ready.at(-1), false);
+  await p.reply(true);
+  assert.equal(ready.at(-1), true);
+  assert.equal(p.opened(), 0);
+  await toggleShare(CHAT, 'screen');
+  assert.equal(p.opened(), 1);
+  p.calls.value = [{ ...p.row, device: 'another device' }];
+  await p.reply(false);
+  assert.equal(ready.at(-1), false);
+  assert.equal(p.track.stopped, true);
+});
 
 test('a linked meeting member sends camera to people without announcing or attaching it for agents', async (t) => {
   const p = await member(t);
@@ -144,6 +200,53 @@ test('a linked meeting member sends a screen to people the same way, until the s
   await p.reply(false);
   assert.equal(p.track.stopped, true);
   assert.equal(videoFor(CHAT, CALL), null);
+});
+
+test('a linked member stops either source independently, even when an old picker ends late', async (t) => {
+  const p = await member(t);
+  await p.reply(true);
+  const screens: { stopped: boolean; ended(): void }[] = [];
+  Object.assign(navigator.mediaDevices, { getDisplayMedia: async () => {
+    const track = { stopped: false, stop() { this.stopped = true; }, ended() {},
+      addEventListener(event: string, fn: () => void) { if (event === 'ended') this.ended = fn; } };
+    screens.push(track);
+    return { getTracks: () => [track], getVideoTracks: () => [track] };
+  } });
+  const kinds = () => callShares.peek().map(({ kind }) => kind);
+  await p.start();
+  await toggleShare(CHAT, 'screen');
+  assert.deepEqual(kinds(), ['screen', 'camera']);
+  assert.deepEqual(videoFor(CHAT, CALL), { kind: 'screen', track: screens[0] });
+  assert.equal(requested(), undefined, 'an older look cannot silently switch to the new source');
+  assert.deepEqual(videoFor(CHAT, CALL, requested('camera')), { kind: 'camera', track: p.track });
+  stopShare(CHAT, 'screen');
+  assert.equal(screens[0].stopped, true);
+  assert.equal(p.track.stopped, false);
+  assert.equal(requested()?.kind, 'camera');
+  await toggleShare(CHAT, 'screen');
+  screens[0].ended();
+  assert.deepEqual(kinds(), ['screen', 'camera']);
+  await p.start(); // the camera button again
+  assert.deepEqual(kinds(), ['screen']);
+  assert.equal(p.track.stopped, true);
+  assert.equal(screens[1].stopped, false);
+  screens[1].ended();
+  assert.deepEqual(kinds(), []);
+  assert.deepEqual(p.announcements, []);
+});
+
+test('two simultaneous permissions: losing the linked seat closes both sources', async (t) => {
+  const p = await member(t);
+  await p.reply(true);
+  const screen = { ...p.track };
+  Object.assign(navigator.mediaDevices, { getDisplayMedia: async () => ({ getTracks: () => [screen], getVideoTracks: () => [screen] }) });
+  await Promise.all([p.start(), toggleShare(CHAT, 'screen')]);
+  assert.equal(callShares.peek().length, 2);
+  p.calls.value = [{ ...p.row, device: 'another device' }];
+  await p.reply(false);
+  assert.equal(p.track.stopped, true);
+  assert.equal(screen.stopped, true);
+  assert.equal(callShares.peek().length, 0);
 });
 
 test('a linked seat permits neither a screen nor a camera on conflicting holder state', async (t) => {

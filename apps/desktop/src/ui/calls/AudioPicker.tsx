@@ -18,7 +18,7 @@ import { toastError } from '../lib/toasts.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { Icon } from '../lib/ui.tsx';
 import { canPickOutput, choiceNow, chosenAudio, devices as listDevices, type AudioChoice } from '../chat/call/audio-devices.ts';
-import { callShare, canShare, toggleShare } from '../chat/call/call-view.ts';
+import { callShares, canShare, shareReady, toggleShare } from '../chat/call/call-view.ts';
 import { setInput, setOutput } from '../chat/call/media-leg.ts';
 import { runtimeNote } from './call-live-store.ts';
 import { askPhoneRoutes, phoneRoutes, routeLabel, setPhoneRoute } from './phone-route.ts';
@@ -55,13 +55,14 @@ export function AudioPicker(props: { compact?: boolean; share?: string; icon?: I
     items: routes.routes.map((route) => ({ label: routeLabel(route), checked: route === routes.current, onSelect: () => { setPhoneRoute(route); setOpen(false); } })),
   } : undefined;
   const room = props.share;
-  const shown = callShare.value?.conversationId === room ? callShare.value?.kind : undefined;
+  const shown = callShares.value.filter((one) => one.conversationId === room).map((one) => one.kind);
+  const waiting = room && !shareReady(room);
   const showItems = room ? (['screen', 'camera'] as const).filter(canShare).map((kind) => ({
     label: kind === 'screen' ? 'Show my screen' : 'Show camera', icon: kind === 'screen' ? 'monitor' as const : 'camera' as const,
-    checked: shown === kind, onSelect: () => { void toggleShare(room, kind); },
+    checked: shown.includes(kind), disabled: !!waiting && !shown.includes(kind), onSelect: () => { void toggleShare(room, kind); },
   })) : [];
   const sections: MenuSection[] = [
-    ...(showItems.length ? [{ title: 'Show in the call', items: showItems }] : []),
+    ...(showItems.length ? [{ title: waiting ? 'Waiting for connection…' : 'Show in the call', items: showItems }] : []),
     ...(routeSection ? [routeSection] : output && !(props.compact && routes?.routes.length) ? [section('Speaker', 'output')] : []),
     section('Microphone', 'input'),
     { items: [{ label: 'Connect another app…', icon: 'plugs', onSelect: () => { setOpen(false); setPort(true); } }] },

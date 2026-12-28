@@ -5,7 +5,7 @@
 // The live voice gets the chosen videos on its own line too (voice-sight.ts), but the agent looks in any case.
 // Owns: those reports and choices while the call runs, and which device draws the picture. Never: a picture, or who may look.
 
-import type { CallShare, CallShareKind, CallVideo, LookTile } from '../../../shared/model/call-share.ts';
+import { sourceKey, type CallShare, type CallVideo, type LookTile } from '../../../shared/model/call-share.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { callPeers, type LiveLegs } from '../call-peer.ts';
 import { thisPc } from '../call-row.ts';
@@ -14,8 +14,10 @@ import type { CallSource, LiveEntry } from './hub.ts';
 /** How long an agent's choice lasts after its last look (shown.ts sight). */
 export const SEEN_IDLE_MS = 120_000;
 
-/** `chosen`: agent → CallShare.device → what it showed when it was chosen; a camera that becomes a screen is chosen anew. */
-interface Kept { videos: Map<string, CallVideo[]>; chosen: Map<string, Map<string, CallShareKind | undefined>> }
+/** Keep an empty choice when the last source stops: the next look must not default to a different source. */
+interface Choice { sources: Set<string>; away: readonly string[] }
+interface Kept { videos: Map<string, CallVideo[]>; chosen: Map<string, Choice> }
+const keyOf = (share: CallShare) => sourceKey(share.device, share.kind);
 const calls = new WeakMap<LiveEntry, Kept>();
 
 function keptOf(entry: LiveEntry): Kept {
@@ -29,20 +31,38 @@ export function receives(entry: LiveEntry, device: string, videos: readonly Call
   keptOf(entry).videos.set(device, [...videos]);
 }
 
-/** Whom the agent sees from now on, by CallShare.device; who is not named is no longer seen. */
-export function choose(entry: LiveEntry, agentId: string, devices: readonly string[]): void {
-  const kind = (device: string) => entry.state.shares?.find((share) => share.device === device)?.kind;
-  if (devices.length) keptOf(entry).chosen.set(agentId, new Map(devices.map((device) => [device, kind(device)])));
-  else calls.get(entry)?.chosen.delete(agentId);
+/** Whole choice, by sourceKey. A legacy device id is safe only while it names a single source. */
+export function choose(entry: LiveEntry, agentId: string, sources: readonly string[], away: readonly string[] = []): void {
+  if (!sources.length && !away.length) { calls.get(entry)?.chosen.delete(agentId); return; }
+  const shares = entry.state.shares ?? [];
+  const exact = new Set(shares.map(keyOf));
+  const selected = new Set<string>();
+  for (const key of sources) {
+    if (exact.has(key)) selected.add(key);
+    else {
+      const matches = shares.filter((share) => share.device === key);
+      if (matches.length === 1) selected.add(keyOf(matches[0]));
+    }
+  }
+  keptOf(entry).chosen.set(agentId, { sources: selected, away });
 }
 
-/** Whom the agent sees now, by CallShare.device. */
-export const chosenBy = (entry: LiveEntry, agentId: string): readonly string[] => [...calls.get(entry)?.chosen.get(agentId)?.keys() ?? []];
+/** Exact sources received here, and those asked over linked PCs (linked-look.ts), respectively. */
+export const chosenBy = (entry: LiveEntry, agentId: string): readonly string[] => [...calls.get(entry)?.chosen.get(agentId)?.sources ?? []];
+export const awayChosenBy = (entry: LiveEntry, agentId: string): readonly string[] => calls.get(entry)?.chosen.get(agentId)?.away ?? [];
+
+export function needsChoice(entry: LiveEntry, agentId: string): boolean {
+  const choice = calls.get(entry)?.chosen.get(agentId);
+  return !!choice && !choice.sources.size && !choice.away.length;
+}
+
+/** Even a choice made only over another PC has to end when the agent leaves. */
+export const hasChoices = (entry: LiveEntry): boolean => !!calls.get(entry)?.chosen.size;
 
 /** The key of a device of this PC inside a peer's id, or the id itself. */
-function shareKey(services: RuntimeServices, from: string): string {
+function deviceOf(services: RuntimeServices): (from: string) => string {
   const own = `${thisPc(services) ?? ''}/device:`;
-  return from.startsWith(own) ? from.slice(own.length) : from;
+  return (from) => from.startsWith(own) ? from.slice(own.length) : from;
 }
 
 /** Every video shown in the call with who sees it; choices that no longer hold are dropped here. */
@@ -51,9 +71,13 @@ export function sharesNow(services: RuntimeServices, log: CallSource & Partial<L
   const all: CallShare[] = log.shares(callId).map((share) => ({ ...share }));
   const kept = calls.get(entry);
   if (!kept) return all;
-  const label = (name: string): string => {
-    let free = name;
-    for (let nth = 2; all.some((share) => share.name.toLowerCase() === free.toLowerCase()); nth++) free = `${name} (${nth})`;
+  const shareKey = deviceOf(services);
+  const received: CallShare[] = [];
+  const labels = new Set(all.map((share) => share.name.toLowerCase()));
+  const label = (name: string, suffix: string): string => {
+    let free = name + suffix;
+    for (let nth = 2; labels.has(free.toLowerCase()); nth++) free = `${name} (${nth})` + suffix;
+    labels.add(free.toLowerCase());
     return free;
   };
   for (const [device, videos] of kept.videos) {
@@ -63,36 +87,50 @@ export function sharesNow(services: RuntimeServices, log: CallSource & Partial<L
       const peer = peers.find((one) => one.id === video.from && !one.agent); // what an agent shows is no person's video
       const guest = video.from.startsWith('guest:');
       if (!peer && !guest) continue;
-      const key = shareKey(services, video.from);
-      let share = all.find((one) => one.device === key);
+      const key = shareKey(video.from);
+      let share = all.find((one) => one.device === key && one.kind === video.kind);
       if (!share) {
         if (key !== video.from) continue; // this PC's own device says itself what it shows (calls.share)
         const person = peer?.name || (video.name ? `${video.name} (guest)` : 'Guest'); // a guest may type anybody's name
-        all.push(share = { device: key, name: label(person), kind: video.kind, person });
+        all.push(share = { device: key, name: person, kind: video.kind, person });
+        received.push(share);
       }
-      (share.via ??= []).push(device);
+      if (!share.via?.includes(device)) (share.via ??= []).push(device);
     }
   }
+  // Only a second kind changes the label. Number collisions, not the two kinds of one person.
+  for (const share of received) {
+    const dual = received.some((other) => other.device === share.device && other.kind !== share.kind);
+    share.name = label(share.person!, dual ? ' · ' + share.kind : '');
+  }
+  const available = new Set(all.map(keyOf));
   for (const [agentId, chosen] of kept.chosen) {
     const agent = agents.find((one) => one.agentId === agentId);
-    const seen = agent?.role === 'in' || agent?.role === 'listening' ? all.filter((share) => chosen.get(share.device) === share.kind) : [];
-    if (seen.length) kept.chosen.set(agentId, new Map(seen.map((share) => [share.device, share.kind])));
-    else kept.chosen.delete(agentId);
-    for (const share of seen) (share.seenBy ??= []).push(agent!.name);
+    if (agent?.role !== 'in' && agent?.role !== 'listening') { kept.chosen.delete(agentId); continue; }
+    for (const key of chosen.sources) if (!available.has(key)) chosen.sources.delete(key);
+    for (const share of all) if (chosen.sources.has(keyOf(share))) (share.seenBy ??= []).push(agent.name);
   }
   return all;
 }
 
-/** The videos meant by `who`: a video's label, else a person's name (all they show), else the start of one person's name. */
+/** A video label, or a person's (possibly shortened) name. Never broaden one name to multiple sources. */
 export function sharesNamed(shares: readonly CallShare[], who: string, ownName: string): CallShare[] {
   const wanted = who.trim().toLowerCase();
+  const kind = /\s*·\s*(camera|screen)$/.exec(wanted);
+  const base = kind ? wanted.slice(0, kind.index).trim() : wanted;
+  if (!base) return [];
+  const eligible = kind ? shares.filter((share) => share.kind === kind[1]) : shares;
   const person = (share: CallShare) => (share.person ?? ownName).toLowerCase();
-  const labelled = shares.filter((share) => share.name.toLowerCase() === wanted);
-  if (labelled.length) return labelled;
-  const named = shares.filter((share) => person(share) === wanted);
-  if (named.length) return named;
-  const begins = shares.filter((share) => wanted && person(share).startsWith(`${wanted} `));
-  return new Set(begins.map(person)).size === 1 ? begins : [];
+  const unique = (matches: CallShare[]) => matches.length === 1 ? matches : [];
+  const labelled = eligible.filter((share) => share.name.toLowerCase() === wanted);
+  if (labelled.length) return unique(labelled);
+  if (kind) {
+    const device = eligible.filter((share) => share.name.toLowerCase() === base);
+    if (device.length) return unique(device);
+  }
+  const named = eligible.filter((share) => person(share) === base);
+  if (named.length) return unique(named);
+  return unique(eligible.filter((share) => person(share).startsWith(base + ' ')));
 }
 
 /** What "## Live call" says of them: who shows what, by the label `who` takes, and which agents see it. */
@@ -108,14 +146,21 @@ export interface SeenPicture { device: string; shares: CallShare[]; tiles?: Look
 
 /** Who draws which of `shares`: as few devices as can, each one picture; the PC's window before a phone. */
 export function drawnBy(services: RuntimeServices, entry: LiveEntry, shares: readonly CallShare[], ownName: string): SeenPicture[] {
-  const drawers = (share: CallShare) => [...(share.person ? [] : [share.device]), ...(share.via ?? [])];
+  const shareKey = deviceOf(services);
+  const from = (device: string, share: CallShare) => calls.get(entry)?.videos.get(device)?.find(
+    (video) => video.kind === share.kind && shareKey(video.from) === share.device,
+  )?.from;
+  // A stale route must not become a tile with no sender (the drawer's own video).
+  const drawers = (share: CallShare) => [...(share.person ? [] : [share.device]), ...(share.via ?? []).filter((device) => from(device, share))];
   const devices = [...new Set(shares.flatMap(drawers))].sort((a, b) => Number(b === 'pc') - Number(a === 'pc'));
   const tile = (device: string, share: CallShare): LookTile => {
-    const from = share.device === device ? undefined : calls.get(entry)?.videos.get(device)?.find((video) => shareKey(services, video.from) === share.device)?.from;
-    return { ...(from ? { from } : {}), name: `${share.person ? '' : `${ownName} · `}${share.name} · ${share.kind}` };
+    const sender = share.device === device ? undefined : from(device, share);
+    const suffix = ' · ' + share.kind;
+    const label = share.name.endsWith(suffix) ? share.name : share.name + suffix;
+    return { ...(sender ? { from: sender } : {}), kind: share.kind, name: share.person ? label : ownName + ' · ' + label };
   };
   const pictures: SeenPicture[] = [];
-  for (let left = [...shares]; left.length;) {
+  for (let left = shares.filter((share) => drawers(share).length); left.length;) {
     const most = devices.map((device) => ({ device, shares: left.filter((share) => drawers(share).includes(device)) }))
       .reduce((best, one) => one.shares.length > best.shares.length ? one : best);
     left = left.filter((share) => !most.shares.includes(share));

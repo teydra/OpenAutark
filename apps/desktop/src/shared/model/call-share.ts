@@ -7,6 +7,9 @@
 
 export type CallShareKind = 'screen' | 'camera';
 
+/** An agent chooses a source, not a whole device. Peer ids and RPC targets stay unchanged. */
+export function sourceKey(device: string, kind: CallShareKind): string { return JSON.stringify([device, kind]); }
+
 /** How long a device whose link to its PC is down stays in its call, and keeps what it shows there. */
 export const DROP_GRACE_MS = 30_000;
 
@@ -28,7 +31,7 @@ export interface CallVideos {
 /** A video a device receives in its call: the peer or guest it comes from; `name` only for a guest (members' names are the PC's to say). */
 export interface CallVideo { from: string; kind: CallShareKind; name?: string }
 /** One video of a composed picture: whom the drawing device receives it from (none: its own share) and the label above it. */
-export interface LookTile { from?: string; name: string }
+export interface LookTile { kind?: CallShareKind; from?: string; name: string }
 /**
  * The chosen videos on their way to the call's live voice, as its window says it (calls.voiceVideo): how many are in the
  * picture (0: none goes out any more), its size, `check`: the two words at its top edge – never told to the voice, so only
@@ -44,7 +47,7 @@ export const SEEN_MAX = 8;
 export const CALL_VIDEOS_MAX = 32;
 
 /** One picture of a look: JPEG or PNG as base64 (no data: prefix), its size, when it was taken; `cut`: only the part the person marked; `drawn`: which of the asked tiles are in it. */
-export interface LookFrame { mime: string; dataBase64: string; width: number; height: number; at: number; cut?: boolean; drawn?: number[] }
+export interface LookFrame { mime: string; dataBase64: string; width: number; height: number; at: number; cut?: boolean; drawn?: number[]; kind?: CallShareKind }
 
 /** The most pictures one look takes (one a second). */
 export const LOOK_FRAMES_MAX = 5;
@@ -57,7 +60,7 @@ export const LOOK_FRAME_CHARS = 1_200_000;
 declare module '../api/methods.ts' {
   interface Methods {
     /** What this device shows in its call (null: nothing). Returns the key calls.look names this device by. */
-    'calls.share': { params: { callId: string; kind: CallShareKind | null }; result: { device: string } };
+    'calls.share': { params: { callId: string; kind: CallShareKind | 'both' | null }; result: { device: string } };
     /** The videos this device receives from the others in its call, the whole list each time. Returns the key calls.look names this device by. */
     'calls.videos': { params: { callId: string; videos: CallVideo[] }; result: { device: string } };
     /** This window sends the call's live voice the chosen videos, or no longer; taken false: the voice's connection is not this device's. */
@@ -69,7 +72,7 @@ declare module '../api/methods.ts' {
 
 declare module '../api/events.ts' {
   interface EventMap {
-    /** An agent (`by`) looks: the page of `device` in `callId` answers with `frames` pictures of what it shows, or of the `tiles` in one picture (topic 'chats'). */
-    'calls.look': { callId: string; requestId: number; device: string; frames: number; by: string; tiles?: LookTile[] };
+    /** An agent (`by`) looks: the page of `device` in `callId` answers with `frames` pictures of what it shows, or of the `tiles` in one picture (topic 'chats'); `away`: the PC holding the meeting asks for a member's own share. */
+    'calls.look': { callId: string; requestId: number; device: string; frames: number; by: string; kind?: CallShareKind; tiles?: LookTile[]; away?: true };
   }
 }

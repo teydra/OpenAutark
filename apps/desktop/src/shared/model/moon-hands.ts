@@ -5,7 +5,8 @@
 
 import { DESCRIBE_TARGET, sameTarget, type ExpectedTarget, type TargetRead } from './commit-target.ts';
 import { MoonBusy, type MoonStep, type MoonThing } from './moon-call.ts';
-import { deep, whyNot, type PageDialog, type Refusal } from './moon-look.ts';
+import { deep, quote, whyNot, type PageDialog, type Refusal } from './moon-look.ts';
+import { TIME_OVER, type MoonPermit } from './moon-permit.ts';
 import { Refused, type MoonPointer, type Place } from './moon-pointer.ts';
 import { Halted, type MoonTab } from './moon-tab.ts';
 
@@ -17,17 +18,26 @@ const USED = 'the person used this page just now, so nothing was done: look wher
 const OPENED = 'a window of the page opened just now, so nothing was done: look at it';
 const CLOSED = 'the window of the page is closed by now, so nothing was done: look where it stands';
 const SWITCHED = 'another tab came to the front just now, so nothing was done: look at it';
+const UNSEEN = 'its tab or the job ended while it was pressed';
+const ONLY_ENTER = 'a field of one line takes no line break, so nothing was written: press enter as a key if that is meant';
 
 /** Where a thing lies in the tab: the point to press, and its box. */
 interface Spot extends Place { left: number; top: number; w: number; h: number }
 /** The cursor stands in a field. `had`: something is marked, `live`: it searches while one types, `set`: it takes its value whole. */
 interface Ready extends Refusal { had?: number; live?: boolean; set?: boolean }
 
+/** What an element with this tag gets. A field of one line gets one line: a break typed into it is Enter, which is a step of its own. */
+function lineFor(tag: string | undefined, text: string): string {
+  return tag === 'INPUT' ? text.replace(/[\n\v\f\r\u2028\u2029]+$/, '').replace(/[\n\v\f\r\u2028\u2029]+/g, ' ') : text;
+}
+
 export class MoonHands {
   private readonly tab: MoonTab;
   private readonly pointer: MoonPointer;
   /** What goes into the field of a dialog when it is answered with OK. */
   private reply: { dialog: PageDialog; text: string } | undefined;
+  /** When the time of the job is over; the one allowed press does not go after it. */
+  private until = Infinity;
 
   constructor(tab: MoonTab, pointer: MoonPointer) {
     this.tab = tab;
@@ -37,20 +47,35 @@ export class MoonHands {
   /** One command. null: it was done; else one line that says why not. `seen`: the look its numbers come from. */
   async do(step: MoonStep, seen: number, expect?: ExpectedTarget): Promise<string | null> {
     const { tab, pointer } = this;
+    this.until = step.within === undefined ? Infinity : tab.lookedAt + step.within;
+    pointer.sent = false;
+    try {
+      return await this.go(step, seen, expect);
+    } catch (error) {
+      // Nothing of the one allowed press reached the page yet, so it is certain that it did not go: a reason, no error.
+      if (step.permit && !pointer.sent && !(error instanceof MoonBusy)) return error instanceof Error ? error.message : String(error);
+      throw error;
+    }
+  }
+
+  private async go(step: MoonStep, seen: number, expect?: ExpectedTarget): Promise<string | null> {
+    const { tab, pointer } = this;
     if (tab.moving) await tab.moving;
     if (await this.yields()) return USED;
     if (!tab.current) return SWITCHED;
     if (!tab.dialog) await tab.catchFiles(true);
     tab.chooser = null;
-    pointer.sent = false;
     try {
       if (seen !== tab.looks.id) throw new Refused('the page changed: look again before continuing');
-      if (tab.dialog || tab.looks.ask) return await this.answer(step);
+      if (tab.dialog || tab.looks.ask) return step.permit ? OPENED : await this.answer(step);
       this.reply = undefined;
       return await this.work(step, expect);
     } catch (error) {
       if (error instanceof Refused) return error.message;
-      if (error instanceof Halted) return pointer.sent ? null : tab.dialog ? OPENED : SWITCHED; // what it did is on the page, the next look shows what came of it
+      const halted = error instanceof Halted;
+      // Of the one allowed press only a window it opened shows that it arrived. Any other end under it leaves that open.
+      if (step.permit && pointer.sent && !(halted && tab.dialog)) throw halted || tab.closed ? new Error(UNSEEN) : error;
+      if (halted) return pointer.sent ? null : tab.dialog ? OPENED : SWITCHED; // what it did is on the page, the next look shows what came of it
       if (pointer.sent && (tab.moving || tab.closed)) return null; // it closed the very tab it was done in
       throw error;
     } finally {
@@ -114,7 +139,7 @@ export class MoonHands {
     if (!expect) return;
     const read = await this.read(element);
     if (sameTarget(expect, read)) return;
-    const told = (it: { role?: string; name?: string } | null): string => (it ? `"${`${it.role ?? ''} ${it.name ?? ''}`.trim()}"` : 'nothing');
+    const told = (it: { role?: string; name?: string } | null): string => (it ? quote(`${it.role ?? ''} ${it.name ?? ''}`) : 'nothing');
     throw new Refused(`this is not what was agreed to any more (it was ${told(expect)}, it is ${told(read)}), so nothing was done: look at it again`);
   }
 
@@ -129,9 +154,28 @@ export class MoonHands {
       await this.agree(`__moon.el(${thing.i})`, expect);
       const now = await this.at(n);
       if (now.x === spot.x && now.y === spot.y) return now; // even one pixel away may hit the button beside it
-      if (round === 2) throw new Refused(`${thing.n} "${thing.what}" does not stand still, so nothing was pressed`);
+      if (round === 2) throw new Refused(`${thing.n} ${quote(thing.what)} does not stand still, so nothing was pressed`);
       spot = now;
     }
+  }
+
+  /** The one final press an agent allowed. The page proves it before the press and again while it arrives (moon-proof.ts); when nobody can tell whether it arrived, this throws. */
+  private async once(i: number, permit: MoonPermit): Promise<null> {
+    const { tab, pointer } = this;
+    const why = await tab.call<string | null>('permits', i, permit);
+    if (why) throw new Refused(why);
+    const { seat } = tab;
+    try {
+      if (tab.clock.now() >= this.until) throw new Refused(TIME_OVER); // a person at the mouse or a slow page may have used it up
+      await pointer.press('left');
+    } catch (error) {
+      if (error instanceof Refused) await tab.call('landed').catch(() => {});
+      throw error;
+    }
+    const end = tab.dialog ? null : await tab.call<{ none: boolean; why: string } | null>('landed');
+    if (end) throw end.none ? new Refused(end.why) : new Error(end.why);
+    if (!tab.dialog && !tab.has(seat)) throw new Halted(); // the tab behind it answered, and that one knows nothing of the press
+    return null;
   }
 
   // ---- the commands ----
@@ -168,6 +212,7 @@ export class MoonHands {
     switch (step.do) {
       case 'press': case 'double': case 'right': {
         const { x, y } = await this.reach(n, expect);
+        if (step.permit) return this.once(this.thing(n).i, step.permit);
         const again = async (): Promise<void> => {
           await this.agree(`__moon.el(${this.thing(n).i})`, expect);
           await this.at(n, { x, y });
@@ -181,7 +226,9 @@ export class MoonHands {
         await this.agree('__moon.hand()', expect);
         const expected = n === undefined ? undefined : this.thing(n).i;
         const focused = () => expected === undefined ? tab.call<boolean>('holds', null) : tab.call<boolean>('holds', null, null, expected);
-        return step.do === 'write' ? pointer.type(text, focused) : pointer.key(step.keys ?? '', focused);
+        if (step.do === 'key') return pointer.key(step.keys ?? '', focused);
+        const line = lineFor((await tab.call<{ tag?: string }>('kind', null)).tag, text);
+        return text && !line ? ONLY_ENTER : pointer.type(line, focused);
       }
       case 'scroll': {
         const i = n === undefined ? null : this.thing(n).i;
@@ -208,7 +255,6 @@ export class MoonHands {
   private async fill(step: MoonStep, expect?: ExpectedTarget): Promise<string | null> {
     const { tab, pointer } = this;
     const { n, i, kind, what } = this.thing(step.n);
-    const { text = '' } = step;
     const element = `__moon.el(${i})`;
     const why = (answer: Refusal): string | null => whyNot(answer, n, what);
     const hidden = step.do === 'secret';
@@ -216,6 +262,10 @@ export class MoonHands {
     if (field.gone || field.changed) return why(field);
     if (hidden && (!step.host || await tab.evaluate<string>('location.hostname') !== step.host)) return `${n} is not on ${step.host ?? 'its site'} any more, nothing was written`;
     if (hidden && !step.open && field.type !== 'password') return `${n} "${what}" is no password field, everybody could read it there`;
+    const given = step.text ?? '';
+    const text = lineFor(field.tag, given);
+    if (given && !text) return ONLY_ENTER;
+    if (hidden && !given.startsWith(text)) return `${n} "${what}" takes one line and this value has several, so nothing was written`;
     if (kind !== 'field' && kind !== 'choice') {
       const it = hidden ? undefined : [...tab.looks.all()].find((other) => other.kind === kind && other.what.toLowerCase() === text.toLowerCase());
       return `${n} "${what}" takes no text, it is pressed${it ? `; press ${it.n} for "${it.what}"` : ''}`;

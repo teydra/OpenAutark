@@ -15,17 +15,18 @@ import { platform } from '../lib/platform.ts';
 import { people } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
+import { myIdHere } from '../shell/my-id/door.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { Row, useBusy, useSubmit } from './controls.tsx';
 import { listTime } from '../lib/format.ts';
-import { acceptDeviceLine, existingPersonHint, incomingWords, OWN_PHONE_HINT, replaceable, replaceText, typedDigits, waitsForNameLine, wholeCode, wrongCodeLine } from './connect-text.ts';
+import { acceptDeviceLine, existingPersonHint, incomingWords, ownPhoneHint, replaceable, replaceText, typedDigits, waitsForNameLine, wholeCode, wrongCodeLine } from './connect-text.ts';
 
 export function IncomingRow(props: { request: RemoteIncoming }) {
   const { request } = props;
   const company = request.kind === 'company';
   const field = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState('');
-  // AddBody keys the row by request and try. A retry starts blank and never opts back into removal.
+  // Whoever lists the row keys it by request and try. A retry starts blank and never opts back into removal.
   const [replace, setReplace] = useState(request.left === undefined);
   const [declining, run] = useBusy();
   const form = useSubmit();
@@ -54,7 +55,7 @@ export function IncomingRow(props: { request: RemoteIncoming }) {
   const notes = [
     decides && !request.types ? olderHolderText(request.via?.name ?? 'the device it waits on') : '',
     nameless ? waitsForNameLine(request.name) : '',
-    takes && company && !person && request.deviceKind !== 'pc' ? OWN_PHONE_HINT : '',
+    takes && company && !person && request.deviceKind !== 'pc' ? ownPhoneHint(myIdHere()) : '',
     takes && person ? existingPersonHint(person.name) : '',
   ].filter(Boolean);
   return ( // a form, so Enter in the field presses its first submit button: Accept, or Link profile

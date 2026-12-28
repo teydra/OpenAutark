@@ -1,15 +1,16 @@
 // RPC handlers: incoming phone and app calls in Meetings. appCalls.report and .here come only from a linked phone app (secure
-// transport, a paired phone row with its key) and count for that phone's own person. list, set, helper and act are the person's own
-// window or device, and act only for the call of the one who asks. No agent and no guest reaches any of them.
+// transport, a paired phone row with its key) and count for that phone's own person. list, choose, set, helper and act are the
+// person's own window or device, and act only for the call of the one who asks. No agent and no guest reaches any of them; an
+// agent changes the switches only with the tool call.apps (tools/builtin/call-apps.ts).
 // Owns: param checks and who is asking. Never: decides what a call becomes (calls/app/).
 
 import '../../../shared/api/methods-app-calls.ts';
-import { APP_CALL_ACTIONS, APP_CALL_MAX, APP_CALL_MODES, APP_CALL_STATES } from '../../../shared/model/app-calls.ts';
+import { APP_CALL_ACTIONS, APP_CALL_MAX, APP_CALL_MODES, APP_CALL_STATES, APP_CALL_TALK } from '../../../shared/model/app-calls.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { callHelper, helperSettings, setHelper } from '../../calls/app/helper.ts';
+import { callChoice, callHelper, helperSettings, setChoice, setHelper } from '../../calls/app/helper.ts';
 import { appCallsOf } from '../../calls/app/meetings.ts';
-import { listRules, setRule } from '../../calls/app/rules.ts';
+import { callExceptions, listRules, sawWatch, setRule } from '../../calls/app/rules.ts';
 import { DevicesRepo } from '../../devices/repo.ts';
 import { personOf } from '../../devices/phones/whose.ts';
 import { actorOf } from '../actor.ts';
@@ -59,6 +60,7 @@ export function register(table: HandlerTable): void {
     onlyKeys(o, KEYS);
     const caller = optText(o, 'caller', { max: APP_CALL_MAX.caller, allowEmpty: true })?.trim();
     const incoming = optBool(o, 'incoming');
+    sawWatch(ctx.services, phone);
     return appCallsOf(ctx.services).report(askerOf(ctx), phone, {
       key: text(o, 'key', { max: APP_CALL_MAX.key }),
       call: text(o, 'call', { max: APP_CALL_MAX.call }),
@@ -81,6 +83,7 @@ export function register(table: HandlerTable): void {
     if (!Array.isArray(keys) || keys.length > HERE_MAX || !keys.every((key) => typeof key === 'string')) {
       throw new WorkforceError('bad_request', `keys must be a list of at most ${HERE_MAX} texts.`);
     }
+    sawWatch(ctx.services, phone);
     appCallsOf(ctx.services).here(phone, keys as string[]);
   });
 
@@ -90,7 +93,21 @@ export function register(table: HandlerTable): void {
   }, (_params, ctx) => {
     const person = askerOf(ctx);
     const settings = helperSettings(ctx.services, person);
-    return { apps: listRules(ctx.services, person, settings.helperId), ...settings };
+    const choice = callChoice(ctx.services, person);
+    return { apps: listRules(ctx.services, person, settings.helperId), ...settings, choice, exceptions: callExceptions(ctx.services, person, choice, settings.helperId) };
+  });
+
+  table.add('appCalls.choose', {
+    agent: 'person', person: 'member',
+    params: { type: 'object', properties: { choice: { type: 'string' } }, required: ['choice'], additionalProperties: false },
+  }, (params, ctx) => {
+    const person = askerOf(ctx);
+    const o = input(params);
+    onlyKeys(o, ['choice']);
+    const choice = text(o, 'choice', { max: 128 });
+    if (choice !== 'off' && choice !== 'me' && !ctx.secure) throw new WorkforceError('forbidden', 'Choose an agent on a secure connection.');
+    setChoice(ctx.services, person, choice);
+    appCallsOf(ctx.services).settingsChanged(person);
   });
 
   table.add('appCalls.helper', {
@@ -100,7 +117,9 @@ export function register(table: HandlerTable): void {
     const person = askerOf(ctx);
     const o = input(params);
     onlyKeys(o, ['agentId']);
-    setHelper(ctx.services, person, text(o, 'agentId', { max: 128, allowEmpty: true }));
+    const agentId = text(o, 'agentId', { max: 128, allowEmpty: true });
+    if (agentId) setChoice(ctx.services, person, agentId);
+    else setHelper(ctx.services, person, agentId);
     appCallsOf(ctx.services).settingsChanged(person);
   });
 
@@ -129,13 +148,13 @@ export function register(table: HandlerTable): void {
     agent: 'person', secure: true, person: 'member', personSecure: true,
     params: {
       type: 'object',
-      properties: { meetingId: { type: 'string' }, action: { type: 'string', enum: [...APP_CALL_ACTIONS] } },
+      properties: { meetingId: { type: 'string' }, action: { type: 'string', enum: [...APP_CALL_ACTIONS, ...APP_CALL_TALK] } },
       required: ['meetingId', 'action'], additionalProperties: false,
     },
   }, async (params, ctx) => {
     const person = askerOf(ctx);
     const o = input(params);
     onlyKeys(o, ['meetingId', 'action']);
-    await appCallsOf(ctx.services).act(person, text(o, 'meetingId', { max: 64 }), oneOf(o, 'action', APP_CALL_ACTIONS));
+    await appCallsOf(ctx.services).act(person, text(o, 'meetingId', { max: 64 }), oneOf(o, 'action', [...APP_CALL_ACTIONS, ...APP_CALL_TALK]));
   });
 }

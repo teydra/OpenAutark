@@ -61,6 +61,8 @@ export interface PanelProps {
   title?: string;
   class?: string;
   width?: number;
+  /** A fresh request to see this panel again brings it above the others without losing their drafts. */
+  raiseOn?: object;
   children: ComponentChildren;
 }
 
@@ -80,16 +82,17 @@ function OpenPanel(props: PanelProps) {
   const close = useRef(props.onClose); // Escape and Back call the newest one
   close.current = props.onClose;
   const wide = (props.width ?? 0) >= WIDE;
+  const focus = () => queueMicrotask(() => {
+    const panel = ref.current;
+    if (!panel || panel.contains(document.activeElement)) return;
+    (panel.querySelector<HTMLElement>('[autofocus]') ?? panel.querySelector<HTMLElement>('.dialog-content :is(input:not([type=hidden]), textarea)') ?? panel).focus({ preventScroll: true });
+  });
   useLayoutEffect(() => {
-    const openers = openersNow();
-    const entry: Entry = { wide, openers, holds: (at) => !!ref.current?.contains(at), close: () => close.current() };
+    const entry: Entry = { wide, openers: openersNow(), holds: (at) => !!ref.current?.contains(at), close: () => close.current() };
     stack.value = [...stack.peek(), entry];
-    queueMicrotask(() => {
-      const panel = ref.current;
-      if (!panel || panel.contains(document.activeElement)) return;
-      (panel.querySelector<HTMLElement>('[autofocus]') ?? panel.querySelector<HTMLElement>('.dialog-content :is(input:not([type=hidden]), textarea)') ?? panel).focus({ preventScroll: true });
-    });
+    focus();
     return () => {
+      const { openers } = entry;
       const panel = ref.current;
       const held = !panel || panel.contains(document.activeElement) || document.activeElement === document.body;
       stack.value = stack.peek().filter((other) => other !== entry);
@@ -103,6 +106,17 @@ function OpenPanel(props: PanelProps) {
       });
     };
   }, []);
+  useLayoutEffect(() => {
+    if (!props.raiseOn) return;
+    const panel = ref.current, area = host.peek();
+    if (!panel || !area || panel.parentNode !== area) return;
+    const entries = stack.peek(), entry = entries.find((one) => one.holds(panel));
+    if (!entry || entry === entries.at(-1)) return;
+    entry.openers = openersNow();
+    area.appendChild(panel); // panel.css shows the last child; Escape and Back need the same order
+    stack.value = [...entries.filter((one) => one !== entry), entry];
+    focus();
+  }, [props.raiseOn]);
   const panel = (
     <section ref={ref} class={`panel-view dialog${props.class ? ` ${props.class}` : ''}`} role="dialog" aria-label={props.title} tabIndex={-1}>
       <div class="dialog-body">

@@ -182,6 +182,56 @@ const asked = async (on: ReturnType<typeof phone>, count: number) => {
   return on.pc.asked.length;
 };
 
+test('the last picture that fits today and its preview share the same download, even with different limits', async (t) => {
+  const on = phone(t);
+  idb.rows.set('file-ahead', { since: NOW, files: 4, bytes: AHEAD_BYTES - SIZE });
+  let release!: () => void;
+  const gate = new Promise<void>((done) => { release = done; });
+  on.pc.instead.set('p1', () => gate);
+  on.lines(row('m1', 'c1', [picture('p1')]));
+  assert.equal(await asked(on, 1), 1, 'fetching for offline use');
+  const preview = readStored('p1', PREVIEW_MAX);
+  await settle();
+  release();
+  assert.equal((await preview).size, SIZE);
+  await settle();
+  assert.deepEqual(on.pc.asked, ['p1']);
+  assert.ok(holdsFile('p1'));
+  assert.deepEqual(idb.rows.get('file-ahead'), { since: NOW, files: 5, bytes: AHEAD_BYTES });
+});
+
+test('one file, different limits: the first piece tells each reader whether it fits', async (t) => {
+  const on = phone(t);
+  const offsets: number[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((done) => { release = done; });
+  on.pc.instead.set('p1', async (offset) => {
+    offsets.push(offset);
+    if (offset) await gate;
+    return { data: Buffer.alloc(SIZE / 2, offset ? 2 : 1).toString('base64'), size: SIZE, mime: 'image/png' };
+  });
+  const progress: number[] = [];
+  let refused = 0;
+  const tooBig = (max: number) => assert.rejects(readStored('p1', max), { name: 'FileTooLarge' }).then(() => { refused++; });
+  const small = tooBig(SIZE - 1);
+  const large = readStored('p1', PREVIEW_MAX, (ratio) => progress.push(ratio));
+  await settle();
+  assert.deepEqual(progress, [0.5]);
+  // Another reader arrives with the second piece under way. No new first piece, no waiting for the second.
+  const late = tooBig(SIZE - 2);
+  const joined = readStored('p1', SIZE);
+  await settle();
+  const early = refused;
+  release();
+  const [result] = await Promise.all([large, small, late]);
+  assert.equal(early, 2, 'both refusals before the second piece');
+  assert.equal((await joined).size, SIZE);
+  assert.deepEqual(progress, [0.5, 1]);
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()), Buffer.concat([Buffer.alloc(SIZE / 2, 1), Buffer.alloc(SIZE / 2, 2)]));
+  assert.deepEqual(offsets, [0, SIZE / 2]);
+  await settle();
+});
+
 test('at most so many a day: a new connection and a new start of the app do not begin anew, the next day does', async (t) => {
   const on = phone(t);
   on.lines(...manyPictures());

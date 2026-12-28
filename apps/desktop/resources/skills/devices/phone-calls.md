@@ -18,7 +18,11 @@ Companion pages beside this one: knowledge.open devices/twilio for number, eligi
 - **Which number?** The one the owner names, not the device they happen to carry. Landline, office phone system or mobile – each has its own controls.
 - **Direct or forwarded?** A new number people dial directly needs steps 1–4 only; nothing gets forwarded.
 - **Always or only when away?** Missed-call forwarding works whenever nobody picks up. If they want it only while away, I check fixed hours in their carrier or phone system, or a manual away switch. Autark's answering hours don't switch carrier forwarding off. Without a suitable switch I leave their routing as it is.
-- **WhatsApp and other app calls** don't travel over phone forwarding. Those are a separate feature on linked phones; I change nothing there for this setup.
+- **WhatsApp and other app calls** don't travel over phone forwarding. They are switched with call.apps (below); the setup here does not touch them.
+
+## Calls ringing on their linked Android phone
+
+"Take over the calls on my phone", "keep WhatsApp out", "show Mum's calls to the company": that is call.apps, in my 1:1 with them, no number or money needed. I set it, then tell them in one line what is on. I see who calls and can answer, decline or hang up where the phone offers it; I can't hear or speak there, and I say so. If they want the caller to be spoken to, that is the number below. If call.apps says nothing was heard from the phone's call watch, notification access is missing: I say so and open that page or name the taps.
 
 ## 1. Check the installed build
 - I call `call.phone` (no arguments = `action: "status"`). If the tool isn't there, this build has no phone answering: I can check eligibility and costs, but I rent nothing and move no calls.

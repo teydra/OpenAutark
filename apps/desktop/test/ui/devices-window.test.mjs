@@ -1,8 +1,9 @@
-// Electron window check of Settings › Devices – the one pairing surface (identity-sync §3.4, P5 30.11.2026: one flow, two
-// codes) – with the demo engine in an isolated profile and a second headless runtime ("Tower") on this machine:
-//   * #/settings/devices (and the old #/settings/remote link) scrolls to the Devices group: the "Company ID" and "My ID"
-//     rows (groups of three, Copy, each QR on show) and one row per device; no code field, no list of devices on this network;
-//   * the Company ID hint says "only this network (meeting server off)" – no meeting server is set in a test profile;
+// Electron window check of Settings › Devices and of the two codes a device joins with (identity-sync §3.4, P5 30.11.2026),
+// with the demo engine in an isolated profile and a second headless runtime ("Tower") on this machine:
+//   * #/settings/devices (and the old #/settings/remote link) shows the device rows and the join code, and neither the Company
+//     ID nor My ID (28.12.2026); no code field, no list of devices on this network;
+//   * My ID stands in the profile menu, small under the name, and large with Copy; the Company ID stands under Team's "+";
+//   * both say that they work on the same network only – no meeting server is set in a test profile;
 //   * Tower enters My ID → "<Tower> asks to join" with whose device it becomes and a field for the 8 digits Tower shows, Accept / Decline;
 //     a wrong code says how many tries are left; the right one makes Tower a device row – with its
 //     number before its name (identity-sync P4), under its person's name and picture (2.1.163);
@@ -34,7 +35,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const grouped = (digits) => digits.replace(/(\d{3})(?=\d)/g, '$1 ');
 
-test('Settings › Devices: Company ID and My ID with their QR, a request accepted with the code it shows, Rename', { timeout: 240_000 }, async (t) => {
+test('Settings › Devices without codes, My ID in the profile menu, a request accepted with the code it shows, Rename', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-devices-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -70,21 +71,47 @@ test('Settings › Devices: Company ID and My ID with their QR, a request accept
   const devices = page.locator('#settings-add-device');
   const linked = page.locator('#settings-devices'); // the device rows: this device first, then the others (DevicesGroup.tsx)
   await devices.waitFor({ timeout: 15_000 });
-  const id = devices.locator('.remote-id').first(); // Company ID first
-  await id.filter({ hasText: /\d/ }).waitFor({ timeout: 15_000 });
+  await row('Join code').waitFor({ timeout: 15_000 });
   const { companyId, myId } = (await rpc.call('remote.state')).self; // both exist once this device holds the company key
-  assert.equal((await id.textContent()).trim(), grouped(companyId));
-  assert.equal(await row('Company ID').getByRole('button', { name: 'Copy' }).count(), 1);
-  assert.equal(await row('My ID').getByRole('button', { name: 'Copy' }).count(), 1);
-  assert.equal((await row('My ID').locator('.remote-id').textContent()).trim(), grouped(myId));
-  await row('Company ID').locator('.set-row-hint', { hasText: 'only this network (meeting server off)' }).waitFor({ timeout: 10_000 });
-  // both QR codes are on show, no button asks for them
-  await row('Company ID').locator('.remote-qr img.remote-qr-code').waitFor({ timeout: 15_000 });
-  await row('My ID').locator('.remote-qr img.remote-qr-code').waitFor({ timeout: 15_000 });
-  assert.equal(await devices.getByRole('button', { name: 'QR' }).count(), 0);
+  assert.equal(await page.locator('.remote-id, .remote-qr').count(), 0, 'no code and no QR code on the page');
+  await devices.getByText('Your own phone or PC joins with My ID in the profile menu. A new person joins with the Company ID: Settings › Team, Add a person. Privacy').waitFor({ timeout: 5_000 });
   assert.equal(await devices.getByRole('textbox').count(), 0, 'no code field inside a company');
   assert.equal(await devices.getByText('On this network', { exact: false }).count(), 0, 'no list of devices on this network');
+  await linked.locator('.device-row').first().waitFor({ timeout: 15_000 });
   await shot('devices-01-light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('devices-01-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  // My ID: in the profile menu, small under the name; a press makes it large, with Copy.
+  await page.getByRole('button', { name: 'Profile menu', exact: true }).click();
+  const small = page.getByRole('button', { name: `My ID ${grouped(myId)}. Show the QR code large` });
+  await small.locator('img').waitFor({ timeout: 15_000 });
+  await shot('devices-08-menu-small');
+  await small.click();
+  await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5_000 });
+  await page.getByText('Right now this works only on the same network.').waitFor({ timeout: 10_000 });
+  assert.equal(await page.getByRole('button', { name: 'Copy My ID' }).count(), 1);
+  await shot('devices-09-menu-large');
+  await page.keyboard.press('Escape');
+  await small.waitFor({ timeout: 5_000 });
+  await page.keyboard.press('Escape');
+  await small.waitFor({ state: 'detached', timeout: 5_000 });
+
+  // The Company ID: under Team's "+".
+  await page.evaluate(() => { location.hash = '#/settings/team'; });
+  await page.locator('.team-nav:visible').getByRole('button', { name: /^Add a person/ }).click();
+  const adding = page.getByRole('dialog', { name: 'Add a person', exact: true });
+  const companyRow = adding.locator('.set-row', { has: page.locator('.set-row-label', { hasText: 'Company ID' }) });
+  await companyRow.locator('.remote-qr img.remote-qr-code').waitFor({ timeout: 15_000 });
+  assert.equal((await companyRow.locator('.remote-id').textContent()).trim(), grouped(companyId));
+  assert.equal(await companyRow.getByRole('button', { name: 'Copy' }).count(), 1);
+  await companyRow.locator('.set-row-hint', { hasText: 'only this network (meeting server off)' }).waitFor({ timeout: 10_000 });
+  await shot('devices-10-team-company-id');
+  await page.keyboard.press('Escape');
+  await adding.waitFor({ state: 'detached', timeout: 5_000 });
+  await page.evaluate(() => { location.hash = '#/settings/devices'; });
+  await devices.waitFor({ timeout: 15_000 });
 
   // The cloud machine (2.1.107). No Claude Code is signed in here, so Start may only say so.
   const cloud = page.locator('#settings-cloud');
@@ -228,7 +255,7 @@ test('Settings › Devices: Company ID and My ID with their QR, a request accept
   for (const [width, height, label] of [[640, 480, 'devices-06-640x480'], [420, 860, 'devices-07-phone']]) {
     await size(width, height);
     await page.waitForTimeout(600);
-    await page.locator('.remote-id').first().waitFor({ timeout: 15_000 });
+    await linked.locator('.device-row').first().waitFor({ timeout: 15_000 });
     await shot(label);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, `no horizontal page scroll at ${width} px (${overflow}px)`);

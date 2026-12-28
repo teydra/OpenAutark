@@ -19,7 +19,7 @@ import { decryptPayload } from '../../../src/runtime/pwa/webpush-crypto.ts';
 import { DELIVERY_GRACE_MS, REQUEST_TTL_MS } from '../../../src/runtime/remote/request-limits.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
-import { World, acceptOn, codeFor, settle, type Dev, type HandTimers } from './rig.ts';
+import { World, acceptOn, codeFor, HandTimers, settle, type Dev } from './rig.ts';
 
 type Note = EventMap['notify'];
 
@@ -27,7 +27,7 @@ type Note = EventMap['notify'];
 interface Ears { window: Note[]; phone: Note[]; pc: string[]; closed: string[]; web: string[]; relayed: string[] }
 
 /** The PC's notifications and join notices, wired as devices/connect.ts wires them, with the person sitting at the PC. */
-function ears(dev: Pick<Dev, 'db' | 'bus' | 'clock' | 'numbers' | 'tell'>, online: (id: string) => boolean): Ears {
+function ears(dev: Pick<Dev, 'db' | 'bus' | 'clock' | 'numbers' | 'tell'>, online: (id: string) => boolean, timers = new HandTimers()): Ears & { stop(): void } {
   const heard: Ears = { window: [], phone: [], pc: [], closed: [], web: [], relayed: [] };
   const { db, bus, clock } = dev;
   const host = {
@@ -45,12 +45,15 @@ function ears(dev: Pick<Dev, 'db' | 'bus' | 'clock' | 'numbers' | 'tell'>, onlin
     if (note.to !== 'pc') heard.phone.push(note);
   });
   const notices = startJoinNotices({ bus, clock, db, host, log: silentLog, notifications, numbers: dev.numbers }, {
-    online, mine: (id) => ownDevice({ db, numbers: () => dev.numbers }, id),
+    online, timers, mine: (id) => ownDevice({ db, numbers: () => dev.numbers }, id),
   });
   dev.tell = notices.tell;
-  return heard;
+  return Object.assign(heard, { stop: () => notices.stop() });
 }
-const earsOf = (dev: Dev): Ears => ears(dev, (id) => dev.mesh.online(id));
+function earsOf(dev: Dev): Ears {
+  const { window, phone, pc, closed, web, relayed } = ears(dev, (id) => dev.mesh.online(id));
+  return { window, phone, pc, closed, web, relayed };
+}
 
 const tags = (notes: Note[], clear: boolean) => notes.filter((note) => Boolean(note.clear) === clear).map((note) => note.tag);
 /** Rang and taken back, in the window, on the phone and at the PC itself. */
@@ -248,12 +251,93 @@ test('a link that goes is no answer: the notice stays, does not ring again when 
   assert.deepEqual(gone(onB), thrice(tag));
 });
 
-test('a request whose time is over does not ring', () => {
+/** A PC that only hears lists of requests held by another one. */
+function listener(online: () => boolean) {
   const clock = new ManualClock();
+  const timers = new HandTimers();
   const dev = { db: memoryDb(), bus: recordingBus().bus, clock, numbers: undefined } as unknown as Dev;
-  const heard = ears(dev, () => true);
+  const heard = ears(dev, online, timers);
   const row = (id: string, left: number): RemoteIncoming => ({ id, kind: 'company', deviceKind: 'pc', deviceId: 'dev_new', name: 'New', fingerprint: 'f'.repeat(64), expiresAt: clock.now() + left, via: { deviceId: 'dev_other', name: 'Other' } });
   const say = (...incoming: RemoteIncoming[]) => dev.bus.emit('remote.updated', { incoming } as unknown as EventMap['remote.updated']);
+  /** So much time passes, and what was set for it happens. */
+  const pass = (ms: number) => { clock.advance(ms); for (const [id, timer] of [...timers.pending]) if ((timer.ms -= ms) <= 0 && timers.pending.delete(id)) timer.fn(); };
+  return { heard, row, say, pass, timers, clock };
+}
+
+test('the link goes and does not come back: the notice goes when the request is over, also at the PC itself, which closes none by its own', () => {
+  let linked = true;
+  const { heard, row, say, pass, timers } = listener(() => linked);
+  const [tag, open] = [joinTag('rr_1'), row('rr_1', 60_000)];
+  say(open);
+  linked = false;
+  say();
+  pass(20_000);
+  linked = true;
+  say(open);
+  assert.equal(timers.pending.size, 0, 'the row is back: it goes with the answer again');
+  linked = false;
+  say();
+  say();
+  assert.equal(timers.pending.size, 1);
+  pass(39_999);
+  assert.deepEqual([rung(heard), gone(heard)], [thrice(tag), thrice()], 'the request can still be answered');
+  pass(1);
+  assert.deepEqual([gone(heard), timers.pending.size], [thrice(tag), 0]);
+  say();
+  assert.deepEqual(gone(heard), thrice(tag), 'once');
+});
+
+for (const [what, left] of [['earlier', 10_000], ['later', 90_000]] as const) {
+  test(`the request comes back with ${what === 'earlier' ? 'an earlier' : 'a later'} end and its link goes again: the notice goes at that end, once`, () => {
+    let linked = true;
+    const { heard, row, say, pass, timers } = listener(() => linked);
+    const tag = joinTag('rr_1');
+    say(row('rr_1', 60_000));
+    linked = false;
+    say();
+    pass(20_000);
+    linked = true;
+    say(row('rr_1', left));
+    linked = false;
+    say();
+    pass(left - 1);
+    assert.deepEqual(gone(heard), thrice(), 'it can still be answered');
+    pass(1);
+    assert.deepEqual([gone(heard), timers.pending.size], [thrice(tag), 0]);
+    pass(100_000);
+    say();
+    assert.deepEqual([rung(heard), gone(heard)], [thrice(tag), thrice(tag)]);
+  });
+}
+
+test('the PC slept through the end: the next list takes the notice back, and no timer is left for after the stop', () => {
+  let linked = true;
+  const { heard, row, say, timers, clock } = listener(() => linked);
+  say(row('rr_1', 60_000));
+  linked = false;
+  say();
+  clock.advance(60_000 + REQUEST_TTL_MS + 1); // no timer ran
+  say();
+  assert.deepEqual([gone(heard), timers.pending.size], [thrice(joinTag('rr_1')), 0]);
+  heard.stop();
+  assert.deepEqual([gone(heard), timers.pending.size], [thrice(joinTag('rr_1')), 0]);
+});
+
+test('Autark stops while a request waits for its end: no timer is left, and nothing more is told', () => {
+  let linked = true;
+  const { heard, row, say, pass, timers } = listener(() => linked);
+  say(row('rr_1', 60_000));
+  linked = false;
+  say();
+  assert.equal(timers.pending.size, 1);
+  heard.stop();
+  assert.equal(timers.pending.size, 0);
+  pass(60_000);
+  assert.deepEqual(gone(heard), thrice());
+});
+
+test('a request whose time is over does not ring', () => {
+  const { heard, row, say } = listener(() => true);
   say(row('rr_1', 0));
   assert.deepEqual(rung(heard), thrice(), 'too late to answer');
   say(row('rr_2', 1000), row('rr_2', 1000));

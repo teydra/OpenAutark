@@ -4,7 +4,7 @@
 // Owns: who was named, who is asked about instead, and what of a dictation belongs to an order. Never: the model, the chats' data, or
 // what is done in the end (spoken-command.ts).
 
-import { heardNames } from './spoken-names.ts';
+import { heardNames, nearNames } from './spoken-names.ts';
 export { heardNames } from './spoken-names.ts';
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
@@ -153,7 +153,7 @@ function toldAt(target: CallTarget, all: readonly CallTarget[], cut: readonly st
 
 /**
  * Nobody asked to ring anybody, and hardly more than a name was said: the model guessed that call, however sure it is. "Hey Autark, sag Thomas …"
- * came as "Sak Tomasja." and "Thomas.", and he was rung, sure 0.84 and 0.74 (24.12.2026). In a longer wish the model may know better.
+ * came as "Sak Tomasja." and "Thomas.", and he was rung, sure 0.84 and 0.74 (24.12.2026). In a longer wish the model may know better, but not where only his name stands in front: "Thomas. It is about …" speaks to him.
  * Nor is it a call for now when the order is told (toldAt), when they are to ring him or are said to, when he is not to be rung (notRung), or later: "Call Thomas at nine."
  */
 export function uncalled(target: CallTarget, all: readonly CallTarget[], text: string): boolean {
@@ -164,7 +164,7 @@ export function uncalled(target: CallTarget, all: readonly CallTarget[], text: s
   const given = cut.some((piece, n) => parts[n].some(calling) && !rings.includes(piece));
   if (absentFromReport(target, cut, parts) || toldAt(target, all, cut) >= 0 || (!given && rings.length) || notRung(cut.findLast((_, n) => parts[n].some(calling) && heardNames(parts[n], [target]).length) ?? '')) return true;
   if (orders.length && orders.every(({ part, from, count }) => later(part.slice(from + count)) || later(part.slice(0, from).filter((word) => !small(word) && !calling(word))))) return true;
-  return !orders.length && !asksToRing(said) && own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS;
+  return !orders.length && !asksToRing(said) && ((hit?.from === 0 && parts[0].length === hit.count) || own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS);
 }
 
 /**
@@ -269,6 +269,8 @@ export function refused(target: CallTarget, asked: readonly CallTarget[], all: r
   if (others.length && !left.length) return lone && said.some((word) => NO_ANSWER.test(word)) ? [] : undefined; // "Nicht Clara." leaves Thomas
   const nearly = nearlyNamed(yes ? said : ['nein', ...said], target, all);
   if (nearly.length) return nearly;
+  const near = said.length < plain(text).length ? [] : nearNames(said, all, yes).filter((one) => one !== target); // not "Klar, kein Problem."
+  if (near.length) return near;
   if (!said.some(no) || (instead && asksToRing(said))) return undefined;
   const uncall = said.some((word, n) => NOT.test(word) && no(word, n) && said.slice(Math.max(0, n - 2), n + 3).some(calling)); // "Don't call him."
   return yes || uncall || no(said.at(-1) ?? '', said.length - 1) || lone || !own(said.filter((word, n) => !no(word, n) && !NE_OFF.test(word))) ? [] : undefined;
@@ -360,17 +362,17 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
   const close = words.findLastIndex((word) => !POLITE.test(word)) + 1, last = named.at(-1);
   if (HEY.test(words.join(' ')) && !words.some((word) => GREETS.test(word)) && last && last.from + last.count === close && last.from > 1 && last.from <= FEW_WORDS + 1) return { whom: 'call', among: [target], from: 0 };
   const isRung = (part: readonly string[], who: CallTarget, bent = false) => places(part, who, bent).some((one) => rung(part, one.from, one.count));
-  const first = parts.findIndex((part) => places(part, target).length > 0);
+  const first = parts.findIndex((part) => places(part, target).length > 0), order = parts.findIndex((part) => isRung(part, target));
+  const after = order < 0 ? [] : namedInstead(parts[parts.length - 1], target, all, true); // "kalde Thomas Snow. Clara." was "call Thomas, no, wait, Clara." (28.12.2026)
   // "Ruf Thomas an. Mein lieber Clara.": the misheard "no" (namedInstead) counts only at the end, behind somebody who is rung
   const swapped = first > 0 && first === parts.length - 1 && all.some((one) => one !== target && namedInstead(parts[first], one, all, true).includes(target) && parts.slice(0, first).some((part) => isRung(part, one)));
   const no = swapped ? first : parts.findLastIndex((_, n) => n <= first && takesBack(parts, n, all));
   const ahead = no < 0 ? [] : heardNames(parts.slice(0, no + 1).flat(), all.filter((one) => one !== target)).map((hit) => hit.target);
-  if (ahead.length) {
-    const from = parts.findIndex((part) => ahead.some((one) => isRung(part, one)));
-    return { whom: from < 0 ? 'tell' : 'call', among: [target, ...ahead], from: Math.max(0, from) };
+  if (after.length || ahead.length) {
+    const from = after.length ? order : parts.findIndex((part) => ahead.some((one) => isRung(part, one)));
+    return { whom: from < 0 ? 'tell' : 'call', among: after.length ? [...after, target] : [target, ...ahead], from: Math.max(0, from) };
   }
-  const bent = first < 0;
-  const from = parts.findIndex((part) => isRung(part, target, bent));
+  const bent = first < 0, from = parts.findIndex((part) => isRung(part, target, bent));
   if (from < 0 || parts.some((part) => places(part, target, bent).some((one) => !rung(part, one.from, one.count)))) return undefined;
   // an order that was only misheard stands at the start, behind what became of our name at most ("Hey, Oliver, called Thomas.")
   // … and one that ends the words may be meant after all: "He says he is free now. Call Thomas." (read as a message 2 of 3 times)

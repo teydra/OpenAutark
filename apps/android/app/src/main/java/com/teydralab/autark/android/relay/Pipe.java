@@ -19,6 +19,10 @@ public interface Pipe {
 
     boolean isClosed();
 
+    /** True when a shared connection is gone, even before this pipe receives its own close notice.
+     *  Wrappers on the page's route must pass this on. */
+    default boolean linkDown() { return false; }
+
     void sendText(String text);
 
     void sendBinary(byte[] data);

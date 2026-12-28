@@ -63,18 +63,27 @@ export class Speaker {
    */
   async begin({ another = false } = {}): Promise<void> {
     this.#free(this.#read(), another);
+    const begin = await this.prepareBeginning(another);
+    begin();
+  }
+
+  /** Seal and test the new key before giving up an existing one. The caller can check the profile again right before writing. */
+  async prepareBeginning(another = false): Promise<() => void> {
+    this.#held();
     const { own, row } = await madeKey(this.#deps.seal, this.#deps.mark);
     const r = generateEd25519(); // its private half is gone when this function ends
     const root = b64url(rawPublic(r.publicKey));
     const { key } = own;
     const open = { t: 'open', root, key, yes: signed(r.privateKey, openText(root, key)), sig: signed(own.private, firstText(root, key)) } as const;
-    this.#change((snapshot, write) => {
-      this.#free(snapshot, another);
-      write.key('now', { ...row, root });
-      write.key('next', undefined);
-      write.keep(begun(open), this.#today(() => false));
-    });
-    this.#keys = { now: own };
+    return () => {
+      this.#change((snapshot, write) => {
+        this.#free(snapshot, another);
+        write.key('now', { ...row, root });
+        write.key('next', undefined);
+        write.keep(begun(open), this.#today(() => false));
+      });
+      this.#keys = { now: own };
+    };
   }
 
   /** The person's word that a lost or damaged record is to be put aside. The other devices still list this one's old key. */

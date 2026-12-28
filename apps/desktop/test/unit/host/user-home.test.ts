@@ -41,6 +41,16 @@ function change(t: TestContext, name: Call, instead: (real: (...args: unknown[])
 const asBefore = (t: TestContext) => { t.mock.restoreAll(); syncBuiltinESMExports(); };
 const refused = (code: string) => Object.assign(new Error(code), { code });
 
+test('another program has the mark open for a moment: it is read all the same', (t) => {
+  const dir = folder(text({}));
+  let held = 2;
+  change(t, 'readFileSync', (real, ...args) => {
+    if (args[0] === fileOf(dir) && held-- > 0) throw refused('EBUSY');
+    return real(...args);
+  });
+  assert.deepEqual(readHome(dir), { user: ADA });
+});
+
 test('there are homes only together with My ID, and today there are none', () => {
   assert.equal(homeOn(), false, 'the change that turns it on changes this line');
   assert.equal(homeOn({ myId: true }), false, 'My ID alone brings no homes');

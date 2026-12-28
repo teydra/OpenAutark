@@ -36,6 +36,7 @@ const ALLOWED: Array<{ file: string; selector: string; why: string }> = [
   { file: 'tasks-detail.css', selector: '.todo-tool .w-record:not(:has(.w-record-dot))', why: 'the owner\'s "the big teleprompter only while recording": the script reads like the notes until Record, then the take\'s own view takes over – a mode of the tool, not a click on a neighbour' },
   { file: 'file-view-word.css', selector: '.word-p:has(> .word-way)', why: 'a document\'s contents line, whose link brings its own height: the shape of the text, fixed once the file is drawn' },
   { file: 'who-works.css', selector: '.device-row:has(+ .machine-jobs)', why: 'a machine\'s row and its results are one block, drawn together or not at all by the caller\'s rights: no click changes it' },
+  { file: 'moon-bar.css', selector: '.workspace-pane > :has(+ .moon-bar)', why: 'the page above the Moonwalk strip fills the rest of the pane, as it does as the pane\'s last child (chat-area.css, team.css): the same box rule in both cases, no control changes its size' },
 ];
 
 function violations(): string[] {

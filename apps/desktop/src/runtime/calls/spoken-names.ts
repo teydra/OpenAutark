@@ -2,7 +2,7 @@
 // Owns: matching names by sound. Never: deciding who to ring or write to.
 
 import type { CallTarget } from './auto-target.ts';
-import { COMMAND_WORDS, FILLER, plain, soundOf } from './spoken-words.ts';
+import { COMMAND_WORDS, FILLER, NAME_WORDS, nearSound, plain, soundOf } from './spoken-words.ts';
 
 /** Numbers as recognizers write them out, German and English ("zwo" is what one says on the phone). Not "ein": it is mostly "a". */
 const DIGITS = new Map<string, string>(Object.entries({
@@ -72,7 +72,9 @@ export function heardNames(said: readonly string[], targets: readonly CallTarget
 
 /** A place in a question back: the first, second or third name it said. */
 const NTH = [/^(first|erste[nrs]?|eins|1)$/, /^(second|zweite[nrs]?|zwei|zwo|two|2)$/, /^(third|dritte[nrs]?|drei|three|3)$/];
-const ORDINALS = [/^(first|erste[nrs]?)$/, /^(second|zweite[nrs]?)$/, /^(third|dritte[nrs]?)$/];
+const ORDINALS = [/^(first|erste[nrs]?|eerste|primer[oa]|primeir[oa]|premiere?|prim[ao]|pierwsz\w+)$/, /^(second[aoe]?|zweite[nrs]?|tweede|segund[oa]|deuxieme|drug(a|i|iej|iego))$/, /^(third|dritte[nrs]?|derde|tercer[oa]|terceir[oa]|terz[oa]|troisieme|trzeci\w*)$/];
+/** Whether that place is said there. "Wait a second.", "un segundo" is a time, and "Prima." is a German yes: "la prima". */
+const placeAt = (said: readonly string[], n: number, which: RegExp | undefined): boolean => !!which?.test(said[n]) && !(/^(second[eo]?|segundo)$/.test(said[n]) && /^(an?|one|another|un[ae]?|um|eine?)$/.test(said[n - 1] ?? '')) && (said[n] !== 'prima' || /^(al)?la$/.test(said[n - 1] ?? ''));
 /** "Sarah 6, I mean Sarah 2", "nein, Sarah 2": what is said after it counts. */
 const CORRECTS = /^(nein|no|mean|meant|meine|meinte)$/;
 
@@ -81,7 +83,7 @@ export function byPlaceOrNumber(said: readonly string[], among: readonly CallTar
   // With numbers in the names ("Ana 6 or Ana 2?"), "two" is somebody's name and no place in the question: only "the second one" is that
   const numbered = among.some(numberOf);
   const places = numbered ? ORDINALS : NTH;
-  const nth = places.findIndex((which) => said.some((word) => which.test(word)));
+  const nth = places.findIndex((which) => said.some((_, n) => placeAt(said, n, which)));
   const digits = numbered ? asDigits(said) : [];
   const counts = (at: number) => /^\d+$/.test(digits[at] ?? '') && !(said[at] === 'one' && (nth >= 0 || /^(the|that|this|which)$/.test(said[at - 1] ?? '')));
   // "two, not six" says which one is not meant: nothing corrects there
@@ -101,4 +103,48 @@ export function byPlaceOrNumber(said: readonly string[], among: readonly CallTar
   const these = [...named, ...corrected, ...said.filter((_, at) => digits[at] === spoken || digits[at] === ''), ...heardNames(said, meant).flatMap((hit) => said.slice(hit.from, hit.from + hit.count))];
   if (!only(these, !meant.some((target) => among.includes(target))) || (nth >= 0 && among[nth] !== meant[0])) return undefined;
   return meant.length === 1 ? { pick: meant[0] } : { again: meant };
+}
+
+/** The names an answer says: a small word is none in it. "Ruf an." rang Ann, "Dann ja." Dan. */
+export const namesIn = (said: readonly string[], targets: readonly CallTarget[]): ReturnType<typeof heardNames> => heardNames(said, targets).filter((hit) => hit.count > 1 || !FILLER.has(said[hit.from]) || plain(hit.target.name).includes(said[hit.from]));
+
+/** Ahead of a "klar" these make it a yes: "Na klar.", "Alles klar.", "Geht klar." Not "is": "It is clear." may be "It is Clara." */
+const SURELY = /^(na|alles|all|aber|ganz|geht)$/;
+/** Everyday words of an answer that sound near a name (Mark, Kurt, Klaus, Nico, Sandy, Mira): nobody's name, but for right behind a "to". Not "klar": Clara is heard so. */
+const AGREED = /^(mach\w?|make|go|gute?|good|great|fine|gerne?|sicher|sure|right|course|freilich|logisch|logo|klasse|cool|nice|ruhig|damit|meine?|mir|nur|idee|one|send|kurz|nein|accord|bene|bien|certo|graag|maar|jasne)$/;
+/** … a "to", also as it is misheard: "Two clear.", "Ein klar." */
+const TOWARDS = /^(to|two|for|an|fur|zu|de|a|ein)$/;
+
+/** Who an answer may name with a badly heard name: "To Clara." was heard as "Ein klar." and "De cara.", and the model took it for a yes to somebody else, 0.93 sure (28.12.2026). "Klar, mach das." names nobody.
+ * Behind a yes (`yes`), and in a longer answer, only a word right behind a "to" does: "Okay, de cara.", "Das soll bitte an klar gehen." */
+export function nearNames(said: readonly string[], targets: readonly CallTarget[], yes = false): CallTarget[] {
+  const alone = said.filter((word) => !FILLER.has(word)).length === 1, strict = yes || said.length > NAME_WORDS;
+  const words = said.filter((word, n) => {
+    const before = said[n - 1] ?? '', to = TOWARDS.test(before);
+    return !FILLER.has(word) && (strict ? to && !AGREED.test(word) : to || (!SURELY.test(before) && !AGREED.test(word) && (n > 0 || alone)));
+  });
+  return targets.filter((one) => !one.room && words.some((word) => nearSound(word, plain(one.name)[0] ?? '')));
+}
+
+/** Turns down who is named behind it. */
+const TURNS_DOWN = /^(not|nich?t?|don|dont|wasn|wasnt|isn|isnt|never|nie|pas|kein\w{0,2}|niet|nunca|jamais|nao)$/;
+/** With a "not" these leave open what is meant: "Why not the first one?", "Not sure, maybe the first one." */
+const OPEN = /^(why|warum|wieso|pourquoi|sure|sicher|know|weiss|maybe|vielleicht)$/;
+
+/** With several on offer the words themselves must show which, however sure the model is ("Ein klar." went to one of two, 0.99 sure, 28.12.2026): her name or her place in the question, and no other ("two" may be the "to" of "To Clara."), a "not" for every other one, or what may be left of her name. */
+export function shows(said: readonly string[], target: CallTarget, among: readonly CallTarget[]): boolean {
+  if (among.length < 2 || !among.includes(target)) return true;
+  const hits = heardNames(said, among), meant = new Set<CallTarget>(), down = new Set<CallTarget>();
+  let not = false, any = false;
+  for (const [n, word] of said.entries()) {
+    if (TURNS_DOWN.test(word) || (/^non?$/.test(word) && /^(la|el|il|al|a|o)$/.test(said[n + 1] ?? ''))) not = any = true; // "No la primera."
+    const here = among.filter((one, at) => hits.some((hit) => hit.target === one && hit.from === n) || placeAt(said, n, ORDINALS[at]));
+    for (const one of here) (not ? down : meant).add(one);
+    if (here.length) not = false;
+  }
+  if ((any && said.some((word) => OPEN.test(word))) || down.has(target)) return false;
+  if (meant.size) return meant.size === 1 && meant.has(target);
+  if (down.size) return down.size === among.length - 1;
+  const near = nearNames(said, among);
+  return !any && near.length === 1 && near[0] === target;
 }

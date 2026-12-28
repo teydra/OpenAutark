@@ -3,6 +3,7 @@
 // its settings were written.
 // Owns: the mark that a folder is set up, and finishing a first run after a join. Never: lets a device in, or asks one.
 
+import { leaveHome } from '../onboarding/user-home.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { explicitCompanyName, type CompanyStart } from '../../shared/model/companies.ts';
 import { legacyWithdrawal } from '../../host/follow-legacy.ts';
@@ -90,7 +91,9 @@ export function isSetUp(s: Pick<RuntimeServices, 'settings' | 'db'>): boolean {
 }
 
 /** A company that exists before its first-run cards are through (remote/own-company.ts): the mark alone, the step stays. */
-export function markSetUp(s: Pick<RuntimeServices, 'db'>): void { new KvRepo(s.db).set(COMPANY.ns, COMPANY.key, true, Date.now()); }
+export function markSetUp(s: Pick<RuntimeServices, 'db'>): void {
+  leaveHome(s.db, () => new KvRepo(s.db).set(COMPANY.ns, COMPANY.key, true, Date.now()));
+}
 
 /**
  * How this company was asked for under "+": this start's `--start=`, or the join it was made for while its first run
@@ -112,9 +115,11 @@ export function findableNow(s: Pick<RuntimeServices, 'settings' | 'db'>, peer: P
  * none is set yet (an employee's PC named its company after the person's folder before: "company-3").
  */
 export function finishFirstRun(s: Pick<RuntimeServices, 'settings' | 'db'>, name?: string): void {
-  nameOwner(s, name);
-  if (s.settings.get().onboarding?.step !== 'done') s.settings.update({ onboarding: { completed: true, step: 'done' } });
-  isSetUp(s); // the mark
+  leaveHome(s.db, () => {
+    nameOwner(s, name);
+    if (s.settings.get().onboarding?.step !== 'done') s.settings.update({ onboarding: { completed: true, step: 'done' } });
+    isSetUp(s); // the mark
+  });
 }
 
 /** The name I joined with is this PC's person's name where none is set yet; true when it was written. */

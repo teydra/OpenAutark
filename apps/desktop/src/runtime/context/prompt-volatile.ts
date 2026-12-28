@@ -38,7 +38,7 @@ import { isSplitThread } from '../../shared/model/splits.ts';
 import { teamNowSection } from '../idle/presence.ts';
 import { liveOf } from '../calls/live/live-wiring.ts';
 import { where, writingNowSection } from './writing-now.ts';
-import { FROM_MEETING_IDS } from '../knowledge/acl.ts';
+import { FROM_MEETING_IDS, SHUT_SPACE_CHAT } from '../knowledge/acl.ts';
 import { readReceiptsSection } from './read-receipts.ts';
 import { peopleListsSection } from './people-lists.ts';
 import { todoCareSection } from './todo-care.ts';
@@ -147,7 +147,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['now', () => nowSection(services, input, zone, labels)],
     ['running-model', () => labels.length ? ['# Running model', ...labels].join('\n') : ''],
     ['split', () => (split ? splitSection(split) : '')], // B-057 S5: who it is, its part, the other parts, its rules
-    ['call', () => (split ? '' : liveOf(services)?.bridge.section(agent.id) ?? '')], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
+    ['call', () => (split ? '' : liveOf(services)?.bridge.section(agent.id, conversationId) ?? '')], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
     ['told', () => toldLatelySection(services, agent.id)], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats
@@ -207,7 +207,8 @@ export function calendarSection(s: CalendarDeps, agentId: string, zone: string):
 }
 
 // "## Told the person lately" (owner 06.12.2026: one voice per topic across chats): colleagues' normal lines to a person in the
-// last WINDOW_MS, from every chat a person is in – also ones I am not in. Never a person's own words, quiet lines or mine.
+// last WINDOW_MS, from every chat a person is in – also ones I am not in, but none of a private space I am outside of.
+// Never a person's own words, quiet lines or mine.
 /** How far back the section looks. */
 export const WINDOW_MS = 30 * 60_000;
 /** Lines shown at most (the newest). */
@@ -226,10 +227,11 @@ function recentLines(services: Services, agentId: string, since: number): Row[] 
      WHERE c.last_message_at >= ? AND c.archived_at IS NULL
        AND EXISTS (SELECT 1 FROM members mb WHERE mb.conversation_id = c.id AND mb.kind = 'human' AND mb.left_at IS NULL)
        AND (c.id NOT IN (${FROM_MEETING_IDS}) OR EXISTS (SELECT 1 FROM members me WHERE me.conversation_id = c.id AND me.member_id = ? AND me.left_at IS NULL))
+       AND NOT (${SHUT_SPACE_CHAT})
        AND m.created_at >= ? AND m.author_kind = 'agent' AND m.author_id != ? AND m.kind = 'text' AND m.silent = 0
        AND m.state = 'final' AND trim(m.body) != ''
      ORDER BY m.created_at DESC LIMIT ?`,
-    [since, agentId, since, agentId, MAX_LINES],
+    [since, agentId, agentId, agentId, since, agentId, MAX_LINES],
   );
 }
 

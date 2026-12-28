@@ -44,6 +44,9 @@ export interface StepArgs {
 /** The tab and space of a side call (place.ts sideOn). */
 export type SideOn = Pick<SideBrowserCall, 'tab' | 'space'>;
 
+/** Who works in the person's browser: an agent in its turn, or the person's own Moonwalk job (moon-person.ts), which no site limit for agents holds. */
+export type SideCaller = Pick<ToolContext, 'services' | 'conversationId'> & { agent: Pick<ToolContext['agent'], 'id' | 'name'>; person?: true };
+
 /** One act step as the side driver takes it (a stored secret's value filled in, an element named by words resolved to its ref). */
 export async function sideStep(ctx: ToolContext, on: SideOn, args: StepArgs): Promise<SideActStep> {
   if (!STEP_ACTIONS.has(args.action)) throw new WorkforceError('bad_request', `${args.action} works in my own browser, not in the person's.`);
@@ -86,12 +89,12 @@ async function refByWords(ctx: ToolContext, on: SideOn, args: StepArgs): Promise
  * Sends `call` as this agent (for this chat); a refusal there becomes the agent's error – except a batch that ran
  * partly (`partial`: a result with `done`) or any answer (`partial` 'any': a wait's "did not come").
  */
-export async function sideCall(ctx: ToolContext, call: Omit<SideBrowserCall, 'agent'>, partial: boolean | 'any' = false): Promise<SideBrowserResult> {
+export async function sideCall(ctx: SideCaller, call: Omit<SideBrowserCall, 'agent'>, partial: boolean | 'any' = false): Promise<SideBrowserResult> {
   const host = ctx.services.host;
   if (!host.sideBrowser) throw new WorkforceError('unavailable', SIDE_MISSING);
   let result: SideBrowserResult;
   try {
-    const web = sideWeb(ctx);
+    const web = ctx.person ? undefined : sideWeb(ctx);
     result = await host.sideBrowser({ ...call, agent: { id: ctx.agent.id, name: ctx.agent.name }, ...(ctx.conversationId ? { chat: ctx.conversationId } : {}), ...(web ? { web } : {}) });
   } catch (error) {
     if (error instanceof WorkforceError && error.code === 'unavailable') throw new WorkforceError('unavailable', SIDE_MISSING);

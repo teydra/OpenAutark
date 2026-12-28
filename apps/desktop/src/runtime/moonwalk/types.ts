@@ -3,6 +3,8 @@
 // panel's tab or the agent's own browser), and the model it asks (a MoonAsk: a plan's or a key's account).
 // Owns: the shapes only. Never: behaviour, or an import from a half – each half can be tested with a stand-in.
 
+import type { MoonPermit } from '../../shared/model/moon-permit.ts';
+
 /** One command for the hands. The loop reads it from a line of the model (words.ts parse). */
 export interface MoonCommand {
   do: 'press' | 'double' | 'right' | 'hover' | 'type' | 'add' | 'change' | 'secret' | 'write' | 'key' | 'scroll' | 'drag' | 'path' | 'upload' | 'back' | 'address';
@@ -13,8 +15,12 @@ export interface MoonCommand {
   old?: string;
   /** type: Enter afterwards. */
   enter?: boolean;
-  /** key: a checked final action or the separate Enter of a type-and-submit command. */
+  /** key: the separate Enter of a type-and-submit command. */
   submit?: boolean;
+  /** press: the one final press the agent allowed. It goes only when the page proves that button, content and recipient fit. */
+  permit?: MoonPermit;
+  /** With `permit`: how many milliseconds the job still has. When they are over, the press does not go any more. */
+  within?: number;
   keys?: string;
   /** drag: the thing it is dropped on, and beside which edge. */
   to?: number;
@@ -38,7 +44,7 @@ export interface MoonPage {
   binding?: { route: string; values: string } | undefined;
   /** The page as text; the same thing keeps its number on every page. It fills the fields below. */
   look(): Promise<MoonLook>;
-  /** One command. null: done; else one line that says why not. */
+  /** One command. null: done; else one line that says why not. With `permit` a line means that the press did not go, an error that nobody knows. */
   do(command: MoonCommand): Promise<string | null>;
   /** Waits until the page answered the last command and stands still. Whether anything changed. */
   settle(): Promise<boolean>;
@@ -65,6 +71,8 @@ export interface MoonPage {
   kinds: Record<number, string>;
   state: Record<number, string>;
   names: Record<number, string>;
+  /** What a reader hears a button called, where that is less than its name: "Send message" for one that also holds a hidden "Sending...". */
+  labels?: Record<number, string>;
   /** The name with the place it stands in. */
   what: Record<number, string>;
   how: Record<number, string>;

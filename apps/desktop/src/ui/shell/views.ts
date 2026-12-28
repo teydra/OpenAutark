@@ -19,7 +19,7 @@ import type { NavKey } from '../lib/vocab.ts';
 import { ChatView } from '../chat/ChatView.tsx';
 import { ChatList, chatListHeader } from '../chat/ChatList.tsx';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
-import { firstRunActive } from '../onboarding/first-run.ts';
+import { bareWindow, beforeUser, firstRunActive } from '../onboarding/first-run.ts';
 import { FIRST_RUN_TITLE } from '../onboarding/first-run-model.ts';
 import { TasksPage } from '../tasks/TasksPage.tsx';
 import { TaskChat } from '../tasks/TaskChat.tsx';
@@ -31,7 +31,8 @@ import { AgentActivity } from '../team/AgentActivity.tsx'; // #/team/<agentId>/a
 import { PersonView } from '../team/PersonView.tsx';
 import { SplitView } from '../splits/SplitView.tsx'; // B-057: #/team/<agentId>/split/<splitId>
 import { Settings, settingsSectionTitle } from '../settings/Settings.tsx';
-import { SettingsNav, settingsNavHeader } from '../settings/SettingsNav.tsx';
+import { homeSettingsHeader, SettingsNav, settingsNavHeader } from '../settings/SettingsNav.tsx';
+import { isMobile } from '../lib/platform.ts';
 import { DashboardView, dashboardHeading, dashboardTitle } from '../plugins/DashboardView.tsx'; // #/dashboard: a plugin's dashboard
 import { chatRouteAllowed } from './gates.ts';
 import { MeetingView } from '../meeting/MeetingView.tsx'; // 3.1.184: #/meeting/<chatId>
@@ -128,9 +129,20 @@ function taskBody(id: string): ZoneView {
   return { key: `task:${room}`, body: h(TaskChat, { key: room, taskId: id }) };
 }
 
+/** The settings of a user without a company: the list beside the page, in a narrow window one after the other as on a phone. */
+function homeSettings(section: string | undefined): DesktopViews {
+  const list = h(SettingsNav, { home: true });
+  const side = { key: 'settings', body: list, header: settingsNavHeader };
+  if (isMobile.value && !section) return { side, main: { key: 'settings-list', body: list, header: homeSettingsHeader } };
+  return { side, main: { key: 'settings', body: h(Settings, { home: true }) } };
+}
+
 /** The desktop frame's side and main zones for a route. */
 export function desktopViews(current: Route): DesktopViews {
-  return { side: sideView(current), main: mainView(current) };
+  if (current.view === 'settings' && bareWindow() && !beforeUser()) return homeSettings(current.section);
+  // A user without a company has one screen and the settings: a link into a chat or a dashboard leads to that screen. Before
+  // there is a user, so does one into the settings.
+  return { side: sideView(current), main: beforeUser() || (bareWindow() && current.view !== 'settings') ? tasksBody() : mainView(current) };
 }
 
 /** The top row's title of a tab: the destination's name, Settings for the settings list. */

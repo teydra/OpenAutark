@@ -14,7 +14,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
 import { roomTitle } from './plugin-lines.ts';
 import { clockText, profileZone } from './time.ts';
-import { shutMeeting } from '../knowledge/acl.ts';
+import { shutMeeting, shutSpaceChat } from '../knowledge/acl.ts';
 
 export const WRITING_HEADER = '## Working with a person now';
 /** Colleagues shown at most. */
@@ -45,7 +45,7 @@ export function writingNowSection(services: Services, agentId: string, runs?: re
   const lines: string[] = [];
   for (const run of [...all].sort((a, b) => a.startedAt - b.startedAt)) {
     if (run.agentId === agentId || lines.length >= WRITING_MAX) continue;
-    const chat = (run.chats?.length ? run.chats : run.conversationId ? [run.conversationId] : []).find((id) => withPerson(services, id) && !shutMeeting(services.db, id, agentId));
+    const chat = (run.chats?.length ? run.chats : run.conversationId ? [run.conversationId] : []).find((id) => withPerson(services, id) && !shutMeeting(services.db, id, agentId) && !shutSpaceChat(services.db, id, agentId));
     if (!chat || seen.has(`${run.agentId}|${chat}`)) continue;
     seen.add(`${run.agentId}|${chat}`);
     const name = memberName(services, run.agentId) ?? 'A colleague';

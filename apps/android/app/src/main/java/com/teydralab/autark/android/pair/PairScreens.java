@@ -227,7 +227,7 @@ public final class PairScreens {
         page.addView(new View(activity), PairLook.fill());
         page.addView(look.icon(), look.centred(96));
         page.addView(look.text("Connect to Autark", 26, look.ink, true), look.spaced(24, 0));
-        page.addView(look.text(Parts.ON ? ID_HELP : "Your own PC: My ID in Settings › Devices – this phone then uses the same account. Another company: its Company ID.", 15, look.muted, false), look.spaced(8, 0));
+        page.addView(look.text(Parts.ON ? ID_HELP : "Your own PC: My ID in the profile menu there – this phone then uses the same account. Another company: its Company ID (Team, +). Older versions show both in Settings › Devices.", 15, look.muted, false), look.spaced(8, 0));
         page.addView(new View(activity), PairLook.fill());
         if (usageOn != null && usageSet != null) page.addView(look.check(UsageText.TITLE, UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
         TextView status = slot();
@@ -302,7 +302,7 @@ public final class PairScreens {
         LinearLayout page = look.column(look.bg);
         page.addView(look.topRow(look.back(look.ink, PairScreens::back), null), PairLook.row(look.dp(48)));
         page.addView(look.text("Enter ID", 26, look.ink, true), look.spaced(24, 0));
-        page.addView(look.text(Parts.ON ? "Enter the 9 digits. " + ID_HELP : "Company ID or My ID – the 9 digits under Settings › Devices on a device of the company", 15, look.muted, false), look.spaced(8, 0));
+        page.addView(look.text(Parts.ON ? "Enter the 9 digits. " + ID_HELP : "My ID from the profile menu or the Company ID under Team, +, on a device of the company. Older versions: Settings › Devices.", 15, look.muted, false), look.spaced(8, 0));
         TextView link = look.text(OpenedLink.LINE, 15, look.ink, true); // above the field: under it the keyboard would cover it
         link.setVisibility(opened.held() ? View.VISIBLE : View.GONE);
         page.addView(link, look.spaced(16, 0));

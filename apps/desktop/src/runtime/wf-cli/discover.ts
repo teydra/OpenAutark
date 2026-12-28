@@ -15,6 +15,8 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { userHomes } from '../../shared/model/my-id.ts';
+import { fromHome, type Candidate } from './companies.ts';
 import { AGENT_ENV, AGENT_PROOF_ENV, PROTOCOL_VERSION } from '../../shared/api/protocol.ts';
 import type { Hello } from '../../shared/api/protocol.ts';
 
@@ -35,6 +37,8 @@ export interface DiscoverEnv {
   alive(pid: number): boolean;
   /** The folder a path leads to, links followed; throws when it does not exist. */
   realpath?(dir: string): string;
+  /** Sibling candidates only when the default is a verified home. */
+  fromHome?(first: string): Candidate[] | undefined;
 }
 
 /** Where the desktop app keeps its data for this OS user: AUTARK_DATA when absolute, else Electron's `app.getPath('userData')`. */
@@ -100,6 +104,34 @@ export function discover(options: { data?: string }, env: DiscoverEnv): Discover
   const flavor = env.platform === 'win32' ? path.win32 : path.posix; // native on the real machine
   const explicit = options.data?.trim();
   const dataDir = explicit ? flavor.resolve(env.cwd, explicit) : defaultDataDir(env);
+  if (userHomes.on && !explicit && !flavor.isAbsolute(env.env.AUTARK_DATA?.trim() ?? '') && !env.env[AGENT_ENV]) {
+    const candidates = env.fromHome?.(dataDir);
+    if (candidates) {
+      let uncertain = false;
+      const running = candidates.flatMap(({ dir: data, pending }) => {
+        const found = discover({ data }, env);
+        if (!found.ok) {
+          if (found.reason === 'invalid') uncertain = true;
+          return [];
+        }
+        if (pending || found.endpoint.pid === undefined) uncertain = true;
+        return [found];
+      });
+      // Recheck the home and sibling marks after looking up the processes: setup may have finished meanwhile.
+      if (!uncertain && running.length === 1) {
+        const now = env.fromHome?.(dataDir);
+        if (now && now.length === candidates.length && now.every((item, i) =>
+          item.dir === candidates[i]!.dir && item.pending === candidates[i]!.pending)) return running[0]!;
+        uncertain = true;
+      }
+      const choices = running.map(({ endpoint }) => `--data "${endpoint.dataDir}"`).join(' or ');
+      if (uncertain) return {
+        ok: false, dataDir, reason: 'missing',
+        message: `Company status is unclear. Wait or pass ${choices || '--data <dir>'}.`,
+      };
+      return { ok: false, dataDir, reason: 'missing', message: choices ? `Choose a company: pass ${choices}.` : 'Start a company first, or pass --data <dir>.' };
+    }
+  }
   const file = flavor.join(dataDir, RUNTIME_FILE);
   const start = explicit
     ? `Start the app or the headless runtime with --data "${dataDir}" first.`
@@ -166,5 +198,6 @@ export function nodeDiscoverEnv(): DiscoverEnv {
     readFile: (file) => readFileSync(file, 'utf8'),
     alive: processAlive,
     realpath: (dir) => realpathSync.native(dir),
+    fromHome,
   };
 }

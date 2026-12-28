@@ -141,7 +141,7 @@
    first run, the navs) */
 .mobile-shell { --stack-body-top: 4px; }
 .mobile-shell > .mobile-main :is(.agent-column, .first-run-column) { padding-top: var(--stack-body-top); }
-.mobile-shell > .mobile-main .settings-body { padding-top: var(--stack-body-top); }
+.mobile-shell > .mobile-main .settings-body { --settings-top: var(--stack-body-top); }
 .mobile-main > .settings-nav { padding: 0 0 calc(16px + env(safe-area-inset-bottom)); } /* the reserved notice line above is its top air */
 .mobile-main .settings-nav-item { min-height: 48px; }
 /* a flat row first: its own air above the label is the inset */

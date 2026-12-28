@@ -343,7 +343,7 @@ export function CallsPage() {
           </section>
         )}
       </div>
-      {current.view === 'calls' && current.settings && <MeetingSettings key={current.settings} conversationId={current.settings} />}
+      {current.view === 'calls' && current.settings && <MeetingSettings key={current.settings} conversationId={current.settings} raiseOn={current} />}
       {newMeeting.value && <NewMeeting />}
       <CallSheet open={newCall.value} onClose={() => { newCall.value = false; }} wholeSystem />
     </div>

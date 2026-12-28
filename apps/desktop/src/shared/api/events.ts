@@ -15,6 +15,7 @@ import type { Settings, UpdateState } from '../model/system.ts';
 import type { KnowledgeItem } from '../model/knowledge.ts';
 import type { MediaInfo } from '../model/media.ts';
 import type { ComputerActivityState } from '../model/computer.ts';
+import type { MoonwalkState } from '../model/moonwalk.ts';
 import type { WorkStopState } from '../model/work-stop.ts';
 import type { BrowserFrame, BrowserViewState } from '../model/browser.ts';
 import type { PointerState } from '../model/pointers.ts'; // B-055
@@ -56,7 +57,7 @@ export interface EventMap {
   /** The owner's unsent task line changed (shared/model/task-draft.ts): ids only, read it with tasks.draft (topic system – the one the phone's app holds; never a person of the organisation). */
   'task.draft': { store: string; rev: number; save: string };
   /** Runtime only: a colleague (per_…) is told about a task – given to them, due, or ended after they gave it (runtime/tasks/give.ts tell → pwa/person-push.ts). */
-  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string; notDevice?: string };
+  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string; notDevice?: string; route?: string; tag?: string; silent?: boolean };
   /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
   'calendar.upserted': CalendarEvent;
   /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices); `sourceId`: it was one of a connected calendar. */
@@ -133,6 +134,7 @@ export interface EventMap {
     /** The lasting reference of `conversationId` (shared/model/chat-ref.ts): a reply from the notice names it (messages.send). */
     chatRef?: string;
     roomPublished?: string;
+    silent?: boolean;
     /** A ring (B-081); Calls rebuilt (DESIGN 07.12.2026 §5.7): alert – how loud a phone `devices` cannot place may ring (the agent's wish capped by the night, ring.ts); devices – the devices it rings, each with its loudness (absent: every device); with – the other agents in the ring. */
     call?: PhoneRing; route?: string; tag?: string; closeAfterMs?: number;
     /** A one-tap ask's answers: the Android app shows them as buttons, a tap answers the to-do (tasks.finish). */
@@ -149,6 +151,8 @@ export interface EventMap {
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;
+  /** The Moonwalk jobs at work on this PC with their step, and how the person's own ended (at most four per second; topic: system). */
+  'moonwalk.state': MoonwalkState;
   /** 21.10. 17:09: the person's emergency stop of all agent work on this PC and its Resume (topic: system). */
   'work.state': WorkStopState;
   /** MP8: live view of an agent's browser – its state, and frames (at most 2 per second, only while watched; topic browser:<agentId>, owner). */

@@ -11,14 +11,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { searchSections } from '../../../src/ui/settings/sections.ts';
+import { asksToAddPerson, searchSections } from '../../../src/ui/settings/sections.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 
 /** The modules replaced, by their path under src/ui. */
 const STUBS: Record<string, string> = {
   'lib/platform.ts': 'export const platform = globalThis.PLATFORM;',
-  'lib/rpc.ts': 'export const rpc = { call: (method, params) => globalThis.answer(method, params) }; export const errorText = (error) => error.message;',
+  'lib/rpc.ts': `import { signal } from '@preact/signals'; export const desktopPort = globalThis.PLATFORM === 'desktop' ? signal(Symbol()) : undefined;
+    export const rpc = { call: (method, params) => globalThis.answer(method, params), on: () => () => {}, status: signal('open') }; export const errorText = (error) => error.message;`,
   'lib/session.ts': 'export const can = () => true;',
   'lib/store.ts': `import { signal } from '@preact/signals'; export const settings = signal({ profile: { name: 'Sam' } });`,
   'lib/devices.ts': `import { signal } from '@preact/signals'; export const deviceList = { items: signal([]) };`,
@@ -130,16 +131,19 @@ function open(platform: 'desktop' | 'pwa', answers: Record<string, () => unknown
 const TITLE = 'On your other devices';
 const ADD = 'Add to this device';
 
-test('Settings › Devices has no companies: the profile menu is the one place that shows them, and a search for them does not lead there', () => {
+test('Settings › Devices has no companies: the profile menu and the menu of a user without a company show them, and a search for them does not lead there', () => {
   const users: string[] = [];
   for (const file of readdirSync(UI, { recursive: true }) as string[]) {
     if (/\.tsx?$/.test(file) && /\b(useOffers|offerRows)\b/.test(readFileSync(path.join(UI, file), 'utf8'))) users.push(file.split(path.sep).join('/'));
   }
-  assert.deepEqual(users.sort(), ['settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
+  assert.deepEqual(users.sort(), ['onboarding/HomeMenu.tsx', 'settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
   assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies/);
-  const leadsThere = (words: string) => searchSections(words).some(({ id }) => id === 'devices');
-  assert.ok(leadsThere('company id'), 'the ID of the open company stands there');
-  assert.ok(!leadsThere('companies'));
+  const leadsTo = (section: string, words: string) => searchSections(words).some(({ id }) => id === section);
+  assert.ok(leadsTo('team', 'company id') && !leadsTo('devices', 'company id'), 'the Company ID stands under Team, at its +');
+  assert.ok(leadsTo('team', 'add a colleague') && !leadsTo('devices', 'add a colleague'), 'and so does adding a colleague');
+  for (const words of ['company id', 'id company', 'add a colleague']) assert.ok(asksToAddPerson(words), `Team keeps "Add a person" for "${words}"`);
+  assert.ok(!asksToAddPerson('Test Orchard') && !asksToAddPerson('company folder'));
+  assert.ok(!leadsTo('devices', 'companies'));
 });
 
 test('nothing to add: the line says that it looks, why a look failed, that it found none – and the next look takes its place', async () => {

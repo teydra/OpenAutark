@@ -34,6 +34,7 @@ import { PREVIEW_ORIGIN } from './media-preview-routes.ts';
 import { callWindows } from './call-windows.ts';
 import { pluginLooks } from './plugin-look-window.ts';
 import { PdfPrinter, PRINT_ORIGIN } from './print-pdf.ts';
+import { homeWait } from './home-wait.ts';
 import { HostServices } from './host-services.ts';
 import { installQuietShell } from './quiet-shell.ts';
 import { registerIpc } from './ipc.ts';
@@ -113,14 +114,15 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const company = options.company, companies = options.companies ?? undefined;
   const start = testMode ? undefined : startFlag(process.argv); // B-078: the "+" menu's --start=join (none in a test profile)
   let several = companies ? severalCompanies(companies) : false; // 07.12.2026: then the first company names itself too
-  const title = () => windowTitle(productName, Boolean(company) || several, settings.current);
+  const home = homeWait(paths.data, { bubble: () => bubble.start(), workStop: () => { void workStop.start().catch(error => log.line(`agent work stop state not loaded: ${errorText(error)}`)); }, began: () => renderer.send(IPC.bubbleState, bubble.state()) }); // before the first company: none of the two, no sign-in start, no wake helper
+  const title = () => windowTitle(productName, Boolean(company) || several, home.waits() ? null : settings.current);
   let updates: DesktopUpdates | null = null;
   const renderer = new RendererLink({
     onReadyChange: () => updates?.reevaluate(),
     onLoaded: () => {
       renderer.send(IPC.runtimeStatus, link.status);
       if (updates) renderer.send(IPC.updateState, updates.state());
-      retitle(); bubble.start(); renderer.send(IPC.bubbleState, bubble.state()); // the page's <title> replaced the window's; 18.11.: the float bar after the main page (it is the first window); CEO 17.12.2026: a company waiting for the lock shows the icon too (the page asked before the lock was there)
+      retitle(); home.shown(); renderer.send(IPC.bubbleState, bubble.state()); // the page's <title> replaced the window's; 18.11.: the float bar after the main page (it is the first window); CEO 17.12.2026: a company waiting for the lock shows the icon too (the page asked before the lock was there)
     },
   });
 
@@ -275,9 +277,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   link.onChange(status => {
     renderer.send(IPC.runtimeStatus, status);
     if (status.state === 'up') void settings.start().catch(error => log.line(`settings not loaded: ${errorText(error)}`));
-    if (status.state === 'up') void workStop.start().catch(error => log.line(`agent work stop state not loaded: ${errorText(error)}`));
-    if (status.state === 'up') void screenCursor.start().catch(error => log.line(`screen cursor not started: ${errorText(error)}`)); // B-081
-    if (status.state === 'up') void companyMenus?.refresh(); // 07.12.2026: the companies in the taskbar, dock and tray
+    if (status.state === 'up') { home.up(status.waits); void screenCursor.start().catch(error => log.line(`screen cursor not started: ${errorText(error)}`)); void companyMenus?.refresh(); } // B-081; 07.12.2026: the companies in the taskbar, dock and tray
     if (status.state === 'restarting' || status.state === 'stopped') { host.releaseAll(); workStop.reset(); caster.stopAll(); inCalls.endPictures(); }
   });
 
@@ -321,19 +321,19 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   if (link.isUp) updatesHearRuntime(); // it came up while the updater loaded
 
   // ---------------------------------------------------------------- settings reactions
-  const launcher = launcherDeps(app, { platform, testMode, name: productName, company, dataDir: paths.data, wake: () => settings.current?.preferences.wakeForWork !== false, log: line => log.line(line) }), task = dueFollower(() => settings.preferences().openAtLogin, launcher); // 16.12.2026 "Wake this PC for scheduled work"
+  const launcher = launcherDeps(app, { platform, testMode, name: productName, company, dataDir: paths.data, wake: () => settings.current?.preferences.wakeForWork !== false, log: line => log.line(line) }), task = dueFollower(() => !home.waits() && settings.preferences().openAtLogin, launcher); // 16.12.2026 "Wake this PC for scheduled work"
   // B-080: the desktop broker – checked at a start with a window, set up only after "Set up now" (broker-setup.ts); F03: report
   const broker = desktopBroker({ platform, packaged: app.isPackaged, testMode, background: options.background, root: paths.root, exe: process.execPath, localAppData: process.env.LOCALAPPDATA, versions: () => storedBrokerVersions(process.env), window: () => appWindow, dialog, log: line => log.line(line), report: setup => link.event('broker.setup', setup), changed: status => renderer.send(IPC.brokerState, status) });
   const waker = { platform, packaged: app.isPackaged, testMode, localAppData: process.env.LOCALAPPDATA, exe: process.execPath, script: sleeperScript(path.dirname(paths.runtime)), helper: wakeHelperExe(paths.root, platform), dataDir: paths.data, args: companyArgs(company), log: (line: string) => log.line(line) };
   const stopPowerSource = reportPowerSource(powerMonitor, source => link.power(source)); // mains or battery for the runtime's one keep-awake rule (runtime/day/keep-awake.ts)
-  settings.onChange((next, previous) => {
-    const changed = changedPreferences(next, previous), prefs = settings.preferences();
+  settings.onChange((next, before) => {
+    const previous = home.before(before, next), changed = changedPreferences(next, previous), prefs = settings.preferences(), inHome = home.waits(), registers = !inHome || !previous; // a home takes back what an older version registered, once
     if (!previous || next.profile?.company !== previous.profile?.company || next.profile?.name !== previous.profile?.name) { retitle(); void companyMenus?.refresh(); }
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
     if (prefs.betaVersions !== (previous?.preferences.betaVersions ?? false)) desktopUpdates.channelChanged();
     const wakeHelper = next.devices?.wakeHelper !== false, wakeChanged = !previous || wakeHelper !== (previous.devices?.wakeHelper !== false); // 0.3.19: "Wake while closed"
-    if (changed.includes('openAtLogin') || wakeChanged || next.preferences.wakeForWork !== previous?.preferences.wakeForWork) { void task.write(() => applyLauncher(launchMode(prefs.openAtLogin, wakeHelper), launcher)); task.arm(); } // B-044 "Keep agents running"; wake
-    if (wakeChanged) void applyWaker(wakeHelper, waker); if (previous?.onboarding.step !== 'done') offerRights(); if (next.voice?.hey !== previous?.voice?.hey) bubble.wake(); // the broker's waker registration (sleeper.ts); right after the first run's Start; "Hey Autark" switched
+    if (registers && (changed.includes('openAtLogin') || wakeChanged || next.preferences.wakeForWork !== previous?.preferences.wakeForWork)) { void task.write(() => applyLauncher(inHome ? 'off' : launchMode(prefs.openAtLogin, wakeHelper), launcher)); task.arm(); } // B-044 "Keep agents running"; wake
+    if (registers && wakeChanged) void applyWaker(!inHome && wakeHelper, waker); if (previous?.onboarding.step !== 'done') offerRights(); if (next.voice?.hey !== previous?.voice?.hey) bubble.wake(); // the broker's waker registration (sleeper.ts); right after the first run's Start; "Hey Autark" switched
   });
 
   // ---------------------------------------------------------------- window
@@ -419,7 +419,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     flushDrafts: ms => renderer.prepareRestart(ms),
     bye: (reason, ms, rests) => link.rpc.call('devices.bye', { reason, ...(rests ? { rests } : {}) }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),
-    startSleeper: () => startSleeper(waker),
+    startSleeper: () => !home.isHome() && startSleeper(waker),
     releasePower: () => { stopPowerSource(); host.releaseAll(); },
     destroyTray: () => tray.destroy(),
     armDueStart: (by, ms) => task.quit(by, ms),
@@ -436,7 +436,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     oldFile: path.join(companies?.first ?? paths.data, 'float-bar.json'), // the one from before
     lock: { platform, home: os.homedir(), product: productName, packaged: app.isPackaged }, first: !company, wayland, unseen: onOwnScreen(), testMode,
   });
-  if (options.background) bubble.start();
+  if (options.background) home.shown();
   // ---------------------------------------------------------------- go
   runtimeHost.start(); tray.create();
   watchRest({ packaged: app.isPackaged, waker, holds: () => helperRuns(waker.helper), wakeHelper: () => settings.current ? settings.current.devices?.wakeHelper !== false : undefined, window: () => !!users?.keeps() || mainWindow.keeps, bubble: () => bubble.keeps(), passingScreen: onPassingScreen(), unseen: onOwnScreen(), appImage: !!process.env.APPIMAGE, updating: () => desktopUpdates.phase !== 'active' || ['checking', 'downloading', 'installing'].includes(desktopUpdates.state().status) || installHoldOff(installLockTime(), Date.now()), ask: still => link.rpc.call('system.restReadiness', { still }), rest: awake => stop.rest(awake), log: line => log.line(line) }); // 23.12.2026: a still company gives its memory back

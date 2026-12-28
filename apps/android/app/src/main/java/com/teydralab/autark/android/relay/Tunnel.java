@@ -11,6 +11,8 @@ public final class Tunnel implements Pipe {
     interface Link {
         void send(byte[] frame);
         void close(int tid);
+        /** A shared link ends all its tunnels before the first of their individual callbacks. */
+        default boolean down() { return false; }
     }
 
     static final int HEADER = 5;
@@ -51,6 +53,8 @@ public final class Tunnel implements Pipe {
     @Override public void listen(Pipe.Listener listener) { this.listener = listener; }
 
     @Override public boolean isClosed() { return closed; }
+
+    @Override public boolean linkDown() { return link.down(); }
 
     @Override public boolean small() { return small; }
 

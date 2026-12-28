@@ -36,7 +36,7 @@ const STUBS: Record<string, string> = {
   'chat/composer/voice.ts': `import { can } from '../../lib/session.ts'; export const conversationAvailable = () => can('voice.transcribe') && can('messages.send') && can('files.upload') && can('chats.get'); export const stopVoice = async () => {};`,
   'chat/call/mute.ts': `${signals({ callMuted: 'false' })} export const setCallMuted = () => {};`,
   'chat/call/realtime-call.ts': `${signals({ realtimeChat: 'null' })} export const talking = () => false; export const stopRealtime = () => {};`,
-  'chat/call/call-view.ts': `${signals({ callShare: 'null' })} export const stopShare = () => {};`,
+  'chat/call/call-view.ts': `${signals({ callShare: 'null', callShares: '[]' })} export const stopShare = () => {};`,
   'chat/call/share-link.ts': 'export const watchShare = () => () => {};',
   'chat/call/CallCard.tsx': nothing('CallCard'),
   'chat/call/call-start.ts': `

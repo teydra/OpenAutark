@@ -22,7 +22,7 @@ import { writeAtomic } from '../../../src/runtime/root/text-doc.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { clock, tempDir } from '../store/helpers.ts';
 
-function fakeWatch(): { watch: WatchFn; fire: (name: string | null) => void; fail: () => void; targets: string[] } {
+function fakeWatch(): { watch: WatchFn; fire: (name: string | null, event?: string) => void; fail: () => void; targets: string[] } {
   let listener: ((event: string, name: string | Buffer | null) => void) | undefined;
   let current: EventEmitter | undefined;
   const targets: string[] = [];
@@ -33,7 +33,7 @@ function fakeWatch(): { watch: WatchFn; fire: (name: string | null) => void; fai
     current = Object.assign(new EventEmitter(), { close: () => { listener = undefined; } });
     return current as unknown as FSWatcher;
   };
-  return { watch, targets, fire: (name) => listener?.('change', name), fail: () => current?.emit('error', new Error('EPERM: the folder went away')) };
+  return { watch, targets, fire: (name, event = 'change') => listener?.(event, name), fail: () => current?.emit('error', new Error('EPERM: the folder went away')) };
 }
 
 function setup(options: { debounceMs?: number; maxWaitMs?: number } = {}) {
@@ -54,6 +54,27 @@ function setup(options: { debounceMs?: number; maxWaitMs?: number } = {}) {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+
+test('a tap distinguishes a folder change from a rename even after a later change or nudge', () => {
+  const t = setup();
+  try {
+    t.own('memory');
+    const seen: Array<[string | undefined, boolean]> = [];
+    t.root.tap((_, parts, renamed) => { seen.push([parts?.join('/'), renamed]); });
+    t.fake.fire('memory/notes');
+    t.root.flush();
+    t.fake.fire('memory/notes', 'rename');
+    t.fake.fire('memory/notes');
+    t.root.nudge('memory', ['notes']);
+    t.root.flush();
+    t.fake.fire('memory/notes');
+    t.fake.fire('memory/notes', 'rename');
+    t.root.flush();
+    t.root.nudge('memory', ['notes']);
+    t.root.flush();
+    assert.deepEqual(seen, [['notes', false], ['notes', true], ['notes', true], ['notes', false]]);
+  } finally { t.cleanup(); }
+});
 
 test('dispatch by first segment: owned entries only, never temporary files, rejected copies or app-managed entries', () => {
   const t = setup();

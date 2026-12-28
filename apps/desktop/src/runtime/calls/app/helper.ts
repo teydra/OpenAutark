@@ -1,12 +1,15 @@
-// The owner's one choice of agent for phone calls, local to this PC. No default, replacement or delegation.
-// Owns: kv 'appcalls.helper' and eligibility at the time of use. Never: decides which calls go to the agent.
+// The owner's one choice for incoming calls (off, only them, or an agent) and that agent, local to this PC. No replacement
+// or delegation.
+// Owns: kv 'appcalls.helper' and eligibility at the time of use. Never: decides which calls go to the agent (rules.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import type { AppCallChoice } from '../../../shared/model/app-calls.ts';
 import { isCeo } from '../../company/rules.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { isSeat, selfId } from '../../devices/sync/home.ts';
 import { KvRepo } from '../../store/kv.ts';
+import { callDefault, listRules, setCallDefault } from './rules.ts';
 
 const NS = 'appcalls.helper';
 
@@ -55,4 +58,24 @@ export function setHelper(s: RuntimeServices, personId: string, agentId: string)
   const kv = new KvRepo(s.db);
   if (agentId === '') kv.delete(NS, personId);
   else kv.set(NS, personId, agentId, s.clock.now());
+}
+
+/** What stands now. Who set apps up one by one and never chose reads as 'me' while any of them is on. */
+export function callChoice(s: RuntimeServices, personId: string): AppCallChoice {
+  const chosen = callDefault(s, personId);
+  if (chosen === 'off' || chosen === 'private') return chosen === 'off' ? 'off' : 'me';
+  // Under 'rules' the agent has only what names it: that is no choice for all calls.
+  const agent = chosen ? undefined : stored(s, personId);
+  return agent ?? (listRules(s, personId).some((rule) => rule.mode !== 'off') ? 'me' : 'off');
+}
+
+/** The one choice. What is set per app and caller stays stored; 'off' overrides it all until another choice. */
+export function setChoice(s: RuntimeServices, personId: string, choice: AppCallChoice): void {
+  if (choice === 'off' || choice === 'me') {
+    new KvRepo(s.db).delete(NS, personId);
+    setCallDefault(s, personId, choice === 'off' ? 'off' : 'private');
+    return;
+  }
+  setHelper(s, personId, choice);
+  setCallDefault(s, personId, undefined);
 }

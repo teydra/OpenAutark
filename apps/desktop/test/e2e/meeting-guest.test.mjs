@@ -3,7 +3,7 @@
 // website's own guest page is served from this checkout as its build makes it, and the relay is a local one; nothing
 // leaves the PC. Microphone, camera and screen are Chromium's fake ones, never a person's.
 // Uses an installed Chrome or Edge through playwright-core; skipped without. Needs the built app (npm run build).
-// WORKFORCE_SHOTS=<folder> keeps the screenshots.
+// WORKFORCE_SHOTS=<folder> or SCREENSHOTS=<folder> keeps the screenshots.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -12,14 +12,44 @@ import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
 import { startRelay } from '../unit/rendezvous/rig.ts';
 import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, watchPeers } from './lib/guest-rig.mjs';
 
-const shots = process.env.WORKFORCE_SHOTS;
+const shots = process.env.WORKFORCE_SHOTS || process.env.SCREENSHOTS;
 
-test('two guests are in a meeting from their browsers: let in, sound, camera, shared screen, chat, out again', { timeout: 240_000, skip: !channel }, async (t) => {
+// Follow the two *displayed* tracks of the same person to one connection. Totals for the meeting
+// would still go up with a frozen camera, a duplicated screen or just the other guest talking.
+async function moving(page, key, mode, label) {
+  const read = () => page.evaluate(async ({ key, mode }) => {
+    const person = document.querySelector('.meeting-tile[data-tile="person:' + CSS.escape(key) + '"]');
+    const stage = document.querySelector('.meeting-screen');
+    const camera = person?.querySelector('video');
+    const screen = stage?.querySelector('video');
+    if (!person) return { waiting: 'person tile' };
+    if (Boolean(camera) !== (mode !== 'screen') || Boolean(stage) !== (mode !== 'camera')) return { camera: !!camera, stage: !!stage };
+    if (stage && (!screen || stage.querySelector('[data-tile]')?.dataset.tile !== 'screen:' + key)) return { waiting: 'same person on stage' };
+    const videos = [camera, screen].filter(Boolean);
+    if (videos.some((v) => !v.checkVisibility() || v.paused || !v.videoWidth || !v.srcObject)) return { waiting: 'video playback' };
+    const tracks = videos.map((v) => v.srcObject.getVideoTracks()[0]);
+    if (new Set(tracks).size !== videos.length) return { waiting: 'distinct tracks' };
+    const peer = window.testPeers.find((p) => p.connectionState === 'connected' && tracks.every((track) => p.getReceivers().some((r) => r.track === track)));
+    if (!peer) return { waiting: 'one connection' };
+    const incoming = [...(await peer.getStats()).values()].filter((row) => row.type === 'inbound-rtp');
+    const energy = incoming.reduce((sum, row) => sum + (row.totalAudioEnergy ?? 0), 0);
+    const frames = tracks.map((track) => {
+      const mid = peer.getTransceivers().find((t) => t.receiver.track === track).mid;
+      return incoming.find((row) => row.mid === mid)?.framesDecoded ?? 0;
+    });
+    return { energy, frames, times: videos.map((v) => v.currentTime) };
+  }, { key, mode });
+  const before = await until(label + ' ' + mode + ' visible', read, (now) => now.frames);
+  return until(label + ' ' + mode + ' moving with sound', read, (now) => now.frames && now.energy > before.energy
+    && now.frames.every((n, i) => n >= before.frames[i] + 4 && now.times[i] > before.times[i]));
+}
+
+test('two guests are in a meeting from their browsers: let in, sound, camera and screen together, independent stops, chat, out again', { timeout: 240_000, skip: !channel }, async (t) => {
   const relay = await startRelay();
   const runtime = await startRuntime();
   const browser = await guestBrowser();
   t.after(async () => { await browser.close(); await runtime.stop(); await relay.close(); });
-  const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png') }); };
+  const shot = async (page, name) => { if (shots) await page.screenshot({ mask: [page.getByLabel('Guest link', { exact: true })], path: path.join(shots, name + '.png') }); };
 
   await runtime.client.call('chats.create', { title: 'Company room', agentIds: [], room: true }); // the setup, which this runtime skips, would have made it
   const host = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
@@ -28,8 +58,9 @@ test('two guests are in a meeting from their browsers: let in, sound, camera, sh
   await host.routeWebSocket(DEFAULT_RELAY, bridge(relay));
   await host.goto(ownPageUrl(runtime));
   await host.locator('.app-frame').waitFor();
+  await host.waitForFunction(() => !location.hash.includes('token='));
   await host.evaluate(() => { location.hash = '#/calls'; });
-  await host.locator('.meeting-invite').first().click();
+  await host.getByRole('button', { name: 'Invite guests to Company room', exact: true }).click();
   const field = host.getByLabel('Guest link', { exact: true });
   await until('the link', () => field.inputValue(), (value) => value.startsWith('https://'));
   const link = await field.inputValue();
@@ -83,6 +114,34 @@ test('two guests are in a meeting from their browsers: let in, sound, camera, sh
   await jo.getByRole('button', { name: 'Unmute' }).click();
   await host.locator('.meeting-tile[aria-label^="Jo"] .meeting-muted').waitFor({ state: 'detached' });
 
+  // Both directions, including the narrow guest. Stop each source from the two-on state.
+  const checkStops = async (sender, viewers, name, capture) => {
+    const keys = await Promise.all(viewers.map(async (page) => {
+      const tile = await page.locator('.meeting-screen .meeting-tile').getAttribute('data-tile');
+      assert.match(tile, /^screen:.+/);
+      return tile.slice('screen:'.length);
+    }));
+    stats[name] = [];
+    const check = async (mode) => {
+      const count = mode === 'both' ? 2 : 1;
+      const sending = () => sender.evaluate(() => window.testPeers
+        .filter((peer) => peer.connectionState === 'connected')
+        .map((peer) => peer.getSenders().filter((s) => s.track?.kind === 'video' && s.track.readyState === 'live').length));
+      await until(name + ' sends ' + mode, sending, (counts) => counts.length === viewers.length && counts.every((n) => n === count));
+      const received = await Promise.all(viewers.map((page, i) => moving(page, keys[i], mode, name + ' at ' + page.viewportSize().width)));
+      stats[name].push({ mode, received });
+    };
+    await check('both');
+    await sender.locator('.meeting-strip .meeting-tile[aria-label^="You"] video').waitFor();
+    await capture();
+    await sender.getByRole('button', { name: 'Turn camera off', exact: true }).click();
+    await check('screen');
+    await sender.getByRole('button', { name: 'Turn camera on', exact: true }).click();
+    await check('both');
+    await sender.getByRole('button', { name: 'Stop sharing', exact: true }).first().click();
+    await check('camera');
+  };
+
   // a shared screen is large for everyone
   await jo.getByRole('button', { name: 'Share screen' }).click();
   await jo.getByText('You are showing your screen').waitFor();
@@ -94,16 +153,17 @@ test('two guests are in a meeting from their browsers: let in, sound, camera, sh
   const large = await host.locator('.meeting-screen').boundingBox();
   const strip = await host.locator('.meeting-strip .meeting-tile').first().boundingBox();
   assert.ok(large.width > 3 * strip.width, 'the screen is large beside the strip');
-  await shot(host, 'host-shared-screen-1280'); await shot(mia, 'guest-shared-screen-390'); await shot(jo, 'guest-own-screen-1280');
-  await jo.getByRole('button', { name: 'Stop sharing' }).click();
-  await host.locator('.meeting-screen').waitFor({ state: 'detached' });
+  await checkStops(jo, [host, mia], 'guestShare', async () => {
+    await shot(host, 'host-shared-screen-1280'); await shot(mia, 'guest-shared-screen-390'); await shot(jo, 'guest-own-screen-1280');
+  });
 
   // the host's screen, as guests see it
   await host.getByRole('button', { name: 'Share screen' }).click();
   await until('the host\'s screen', () => jo.locator('.meeting-screen video').count(), (count) => count === 1);
   await until('it shows', () => jo.locator('.meeting-screen video').evaluate((video) => video.videoWidth), (width) => width > 640);
-  await shot(jo, 'guest-shared-screen-1280');
-  await host.getByRole('button', { name: 'Stop sharing' }).first().click();
+  await checkStops(host, [jo, mia], 'hostShare', async () => {
+    await shot(jo, 'guest-shared-screen-1280'); await shot(mia, 'guest-host-screen-390'); await shot(host, 'host-own-screen-1280');
+  });
 
   // the live chat reaches everybody in the call and is no message of the room
   await jo.getByRole('button', { name: 'Chat', exact: true }).click();

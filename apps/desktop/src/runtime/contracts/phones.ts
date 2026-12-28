@@ -7,6 +7,7 @@
 
 import type { BubbleInputs } from '../phone/bubble-input.ts';
 import type { PhoneNotices } from '../phone/notifications.ts';
+import type { Lease } from '../system/supervisor.ts';
 
 declare module '../contracts.ts' {
   interface RuntimeServices {
@@ -15,8 +16,10 @@ declare module '../contracts.ts' {
      *  `adbInstalled` – adb is installed on this PC (phone.* can work then, tools/registry.ts);
      *  `inputs` – the person's lines from the phone bubble (3.4.13, phone/bubble-input.ts);
      *  `files` – one step on an app phone's shared storage (phone/app-driver.ts fileStep; the synced folders use it, devices/folders);
-     *  `notices` – an app phone's buffered notifications after `since` (3.1.216, what a notification watch pulls, watch/notification.ts). */
-    phones?: { useOf(deviceId: string): 'on' | 'off' | undefined; here?(): { app: string[]; adb: string[] }; adbInstalled?(): boolean; inputs?: BubbleInputs; files?(deviceId: string, args: Record<string, unknown>, limitMs: number): Promise<unknown>; notices?(deviceId: string, since: number, signal: AbortSignal): Promise<PhoneNotices> };
+     *  `notices` – an app phone's buffered notifications after `since` (3.1.216, what a notification watch pulls, watch/notification.ts);
+     *  `fullAccessPipe` – one open command with the shell's rights on a phone with Full access (an app call's sound, calls/app/line.ts);
+     *  `relayed` – that shell would go through the relay, which has a daily cap (phone/app-shell.ts). */
+    phones?: { useOf(deviceId: string): 'on' | 'off' | undefined; here?(): { app: string[]; adb: string[] }; adbInstalled?(): boolean; inputs?: BubbleInputs; files?(deviceId: string, args: Record<string, unknown>, limitMs: number): Promise<unknown>; notices?(deviceId: string, since: number, signal: AbortSignal): Promise<PhoneNotices>; fullAccessPipe?(deviceId: string, command: string): Promise<{ lease?: Lease; why?: string }>; relayed?(deviceId: string): boolean };
   }
 }
 

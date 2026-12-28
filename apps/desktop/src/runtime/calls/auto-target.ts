@@ -77,6 +77,6 @@ export async function autoCall(s: S, words: string, chats: readonly Conversation
     }
   }
   if (!pick || here?.aborted) return undefined;
-  if (!pick.room) s.chats.send({ conversationId: pick.id, ...(pick.chatRef ? { chatRef: pick.chatRef } : {}), body: words, authorId: HUMAN_ID, authorKind: 'human', silent: true, meta: { via: 'phone' }, ...(readOn ? { readOn } : {}) });
+  if (!pick.room) s.chats.send({ conversationId: pick.id, ...(pick.chatRef ? { chatRef: pick.chatRef } : {}), body: words, authorId: HUMAN_ID, authorKind: 'human', silent: true, meta: { via: 'phone', heard: true }, ...(readOn ? { readOn } : {}) });
   return { conversationId: pick.id, ...(pick.chatRef !== undefined ? { chatRef: pick.chatRef } : {}), name: pick.name, why };
 }

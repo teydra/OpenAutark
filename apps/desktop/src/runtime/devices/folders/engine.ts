@@ -69,7 +69,6 @@ export class Engine {
   private broke = 0; // passes in a row that broke off and left a look due
   /** Linked anew, and not every file has been read since. */
   private fresh = false;
-  private took = 0; // duration of the last whole look
   /** How long finding out what has to come took last, and until when it rests: with thousands of files that wait it takes seconds. */
   private walk = 0;
   private walkAt = 0;
@@ -195,7 +194,7 @@ export class Engine {
         if (whole || now() >= Math.max(this.looks.at, this.looks.rested)) await this.lookNow(!whole);
         if (acts || first || now() >= Math.max(this.wishAt, this.walkAt)) { this.wishAt = Infinity; await this.act(); }
         await this.remark();
-        this.lookAt = Math.min(this.lookAt, now() + Math.max(this.o.everyMs, 60 * this.took));
+        this.lookAt = Math.min(this.lookAt, now() + Math.max(this.o.everyMs, this.looks.regular));
         if (this.troubles.size) this.actAt = Math.min(this.actAt, now() + Math.max(RETRY_MS, 60 * this.walk));
       } else this.lookAt = now() + RETRY_MS;
       this.broke = 0;
@@ -283,13 +282,13 @@ export class Engine {
       this.looks.rested = now() + 5 * (now() - began);
     } else {
       this.listing = list;
-      this.took = Math.min(now() - began, 2 * this.took + 100); // one slow answer is no large folder
-      this.rested = this.looks.rested = now() + 5 * this.took;
+      this.rested = this.looks.rested = this.looks.listed(now() - began);
       await this.finishNotes(list);
     }
-    const mine = store.mine(list.at), notes = store.notes();
+    const rowsAt = now(), mine = store.mine(list.at), notes = store.notes();
     if (!list.at) this.bringer.own(mine);
     const { old, ready, changed } = this.looks.compare(this.listing, list, mine, notes);
+    if (!list.at) this.looks.compared(now() - rowsAt, !!source.canPace?.());
     const pending = this.looks.pending;
     if (!list.at && ready.length && !list.files.size) return this.linkAnew(); // only a whole look proves all of it is gone
     if (ready.length) this.say();

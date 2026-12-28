@@ -217,7 +217,7 @@ export class RuntimeHost<P> {
       this.queued = [];
       for (const message of this.sticky.values()) child.postMessage(message);
       for (const entry of queued) child.postMessage(entry.message, entry.transfer as unknown[] | undefined);
-      this.deps.onStatus({ state: 'up' });
+      this.deps.onStatus({ state: 'up', ...(message.waits !== undefined ? { waits: message.waits } : {}) });
       return;
     }
     void this.answer(child, message);
