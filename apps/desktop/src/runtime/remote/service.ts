@@ -284,7 +284,7 @@ export class RemoteService {
     const own = deps.company.keys.pub();
     if (own && !listed && about?.have?.includes(own)) return undefined;
     if (later) {
-      if (!own || listed?.removedAt !== undefined || this.standing(later.person, { kind: 'phone', name: info.name, ...(later.key ? { key: later.key } : {}), ...(about?.mark ? { mark: about.mark } : {}) }, { vouched: true })?.as !== 'tap') return refuse();
+      if (!own || listed?.removedAt !== undefined || (listed && numbers.held?.(listed)) || this.standing(later.person, { kind: 'phone', name: info.name, ...(later.key ? { key: later.key } : {}), ...(about?.mark ? { mark: about.mark } : {}) }, { vouched: true })?.as !== 'tap') return refuse();
       if (listed?.ref) // its last answer got lost: the same place again, no second row and no second notice
         return { ...grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, info.pub, listed.ref), phone: { deviceId: listed.ref } };
     }
@@ -304,7 +304,7 @@ export class RemoteService {
     await deps.company.keys.ready();
     const numbers = deps.numbers();
     const user = numbers?.self()?.user;
-    if (!user || !numbers || pc.kind !== 'pc' || this.standing(person, { kind: 'pc', name: pc.name, ...(mark ? { mark } : {}) }, { vouched: true })?.as !== 'tap') return refuse();
+    if (!user || !numbers || pc.kind !== 'pc' || this.standing(person, { kind: 'pc', name: pc.name, key: pc.pub, ...(mark ? { mark } : {}) }, { vouched: true })?.as !== 'tap') return refuse();
     const listed = numbers.deviceByKey(pc.pub);
     if (listed && (listed.user !== user || listed.removedAt !== undefined || listed.kind !== 'pc')) return refuse();
     // A previous version already imported this company's key. Never give it another place.
@@ -400,7 +400,7 @@ export class RemoteService {
   private grantDeps(): GrantDeps {
     const { deps } = this;
     return {
-      db: deps.db, log: deps.log, company: deps.company, numbers: () => deps.numbers(), selfId: deps.identity.deviceId,
+      db: deps.db, clock: deps.clock, log: deps.log, company: deps.company, numbers: () => deps.numbers(), selfId: deps.identity.deviceId,
       named: (company, person, zone) => deps.joinedCompany?.(company, person, zone),
       rejoined: (key) => deps.rejoined?.(key),
       dial: (deviceId) => deps.mesh.linked(deviceId, 'joiner'),

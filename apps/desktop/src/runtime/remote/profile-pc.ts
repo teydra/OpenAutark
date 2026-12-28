@@ -21,17 +21,18 @@ import { folderOf, isCompanyId, REMOVED_FILE, type CompanyEntry } from '../../sh
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import { PC_WORD } from '../accounts/signer.ts';
-import { isCeo, severalCeos } from '../company/rules.ts';
+import { isCeo, liveDevice, severalCeos } from '../company/rules.ts';
 import type { Db } from '../db/database.ts';
 import { parseJoiner, type JoinerInfo } from '../devices/pair-proof.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
-import type { DeviceEntry, Numbers } from '../numbers/types.ts';
+import type { Numbers } from '../numbers/types.ts';
 import { DB_FILE } from '../portability/backup.ts';
 import { callCompany, companyAnswers, companyFolder, companyRuns, listCompanies } from '../root/companies.ts';
 import { sameUser } from '../root/local-users.ts';
 import { profileEntries, reserveFollow } from '../root/profiles.ts';
 import { KvRepo } from '../store/kv.ts';
 import { isMark } from '../../shared/company/index.ts';
+import { cameByHand } from './by-hand.ts';
 import { WITH_ANOTHER_USER } from './already-here.ts';
 import { heldKey, keysHere, type KeyRead } from './company-keys.ts';
 import { NOT_ADDED, followProfile, markedFor, ownReservation, stillEmpty, writeFollowMark } from './follow-folders.ts';
@@ -88,9 +89,9 @@ export function listedAsOwn({ numbers }: Pick<Here, 'numbers'>, record: Linked):
   const user = numbers?.self()?.user;
   const pub = record?.publicKey;
   if (!numbers || !user || !pub || record.kind !== 'pc' || record.revokedAt !== undefined || record.status === 'revoked') return undefined;
-  const listed = numbers.deviceByKey(pub);
+  const listed = liveDevice(numbers, pub);
   const owner = numbers.user(user);
-  if (!listed || listed.removedAt !== undefined || listed.user !== user || listed.kind !== 'pc' || !owner || owner.status === 'removed') return undefined;
+  if (!listed || listed.user !== user || listed.kind !== 'pc' || !owner || owner.status === 'removed') return undefined;
   return { pub, name: listed.name, person: owner.name.trim() };
 }
 
@@ -98,18 +99,6 @@ export function listedAsOwn({ numbers }: Pick<Here, 'numbers'>, record: Linked):
 export function ownPc(here: Here, record: Linked): { pub: string; name: string; person: string } | undefined {
   const own = listedAsOwn(here, record);
   return own?.person ? own : undefined;
-}
-
-/**
- * Devices of this PC's person that they let in themselves on it, by key: their Accept here, or their tap on one that another
- * company of theirs here has proven. A version before 23.12.2026 kept an Accept for the whole account in the same place.
- */
-const HAND = { pc: 'profile-pc', phone: 'profile-phone' } as const;
-/** How that device came in (accept.ts): `byHand` as above; a new one that came any other way (another device's Accept, an agent's, a join code) has no proof. */
-export function keepHand(db: Db, { kind, key, addedAt }: Pick<DeviceEntry, 'kind' | 'key' | 'addedAt'>, byHand: boolean): void {
-  const ns = HAND[kind === 'pc' ? 'pc' : 'phone'];
-  const kv = new KvRepo(db);
-  if (byHand) kv.set(ns, key, [], addedAt); else kv.delete(ns, key);
 }
 
 /**
@@ -123,7 +112,7 @@ export function proven({ db, numbers }: Pick<Here, 'db' | 'numbers'>, kind: 'pc'
   const word = kind === 'pc' ? kv.get<boolean>(PC_WORD, pub) : undefined;
   if (word !== undefined) return word;
   const onlyCeo = numbers !== undefined && isCeo(numbers.user(numbers.self()?.user ?? 0)) && !severalCeos(numbers);
-  return onlyCeo || kv.has(HAND[kind], pub);
+  return onlyCeo || cameByHand(db, kind, pub);
 }
 
 /** The person's own PC that may hear of their other companies here, and get one. */

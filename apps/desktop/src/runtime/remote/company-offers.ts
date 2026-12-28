@@ -400,7 +400,7 @@ export class AccountOffers {
     if (!isKey(key) || !ownerOf(numbers, key)) return undefined;
     const row = numbers?.deviceByKey(key);
     const mark = this.deps.mark(key);
-    return row?.kind === 'phone' ? { kind: 'phone', name: row.name, key, ...(mark ? { mark } : this.known(key, said)) } : undefined;
+    return row?.kind === 'phone' && !numbers?.held?.(row) ? { kind: 'phone', name: row.name, key, ...(mark ? { mark } : this.known(key, said)) } : undefined;
   }
 
   /** A mark brought by another way than the device's own link counts only when this company knows the device by it. */

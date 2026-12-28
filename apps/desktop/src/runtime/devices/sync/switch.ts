@@ -10,6 +10,7 @@
 // When the employer's PC has no number here, the employee's PC starts it itself (`needsSwitch` → lists.ts switchTo).
 // Owns: telling a device from before and who may place whom. Never: merges lists (runtime/numbers) or decides access.
 
+import { heldDevice } from '../../company/rules.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
 import { DevicesRepo } from '../repo.ts';
 import { isSeat } from './home.ts';
@@ -79,7 +80,7 @@ export function mayJoin(core: DeviceSync, id: string, answer: Join): boolean {
   const record = repo.get(id);
   const key = record?.publicKey;
   const before = core.numbers.self();
-  if (!key || !before || !founder(core) || sameCompany(answer, listsOf(core))) return false;
+  if (!key || heldDevice(core.numbers, key) || !before || !founder(core) || sameCompany(answer, listsOf(core))) return false;
   const placer = answer.devices.find((device) => device.key === key);
   const placerUser = placer ? answer.users.find((user) => user.n === placer.user) : undefined;
   const mineThere = answer.devices.find((device) => device.n === answer.me.device);
