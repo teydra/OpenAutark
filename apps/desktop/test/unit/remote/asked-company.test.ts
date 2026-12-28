@@ -13,7 +13,10 @@ import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { ownDevices } from '../../../src/runtime/person/own-devices.ts';
 import { createNodeHost } from '../../../src/runtime/host-node.ts';
 import { createRuntime } from '../../../src/runtime/main.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { isSetUp } from '../../../src/runtime/devices/first-run.ts';
+import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { AskedCompanies, askOf, foundAsked } from '../../../src/runtime/remote/asked-company.ts';
 import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
@@ -43,6 +46,9 @@ async function running(name: string) {
   const runtime = await createRuntime({ ...options, host: createNodeHost({ ...options, key: randomBytes(32) }) });
   return { runtime, s: runtime.services };
 }
+
+/** The same runtime with another look for plans. */
+const looking = (s: RuntimeServices, detect: () => Promise<unknown>): RuntimeServices => Object.create(s, { accounts: { value: { detect } } });
 
 /** Kim and Sam use this PC; the runtime that is asked is Kim's. */
 function pc(t: TestContext) {
@@ -123,7 +129,7 @@ test('its first start: the user\'s plans are looked for before it is set up, and
     assert.equal(foundAsked(s), undefined, 'an ordinary company goes its ordinary way');
     writeFileSync(path.join(s.host.app.dataDir, 'asked-company.json'), JSON.stringify({ id: newId(), name: 'Garden' }));
     const seen: unknown[] = [];
-    const look = (detect: () => Promise<unknown>) => ({ settings: s.settings, db: s.db, chats: s.chats, bus: s.bus, log: s.log, host: s.host, accounts: { detect } }) as never;
+    const look = (detect: () => Promise<unknown>) => looking(s, detect);
     const state = () => [s.settings.get().onboarding.step, isSetUp(s), new KvRepo(s.db).has('company', 'key')];
     const broken = foundAsked(look(async () => { seen.push(state()); }));
     assert.equal(s.settings.get().profile.company, 'Garden');
@@ -134,15 +140,36 @@ test('its first start: the user\'s plans are looked for before it is set up, and
     assert.equal(isSetUp(s), true);
     for (let i = 0; i < 1000 && !new KvRepo(s.db).has('company', 'key'); i++) await tick();
     assert.equal(new KvRepo(s.db).has('company', 'key'), true, 'the phone gets its key');
-    assert.equal(s.settings.get().onboarding.completed, false, 'its first-run cards still come');
+    assert.deepEqual([s.settings.get().onboarding.step, s.settings.get().security?.mode], ['done', 'secure'], 'no card is left to ask; the mode is the one the card preselects');
     assert.equal(foundAsked(s), undefined, 'once');
   } finally { await runtime.shutdown('quit'); }
   const slow = await running('slow');
   try {
     writeFileSync(path.join(slow.s.host.app.dataDir, 'asked-company.json'), JSON.stringify({ id: newId(), name: 'Garden' }));
-    await foundAsked({ ...slow.s, settings: slow.s.settings, db: slow.s.db, chats: slow.s.chats, bus: slow.s.bus, log: slow.s.log, host: slow.s.host, accounts: { detect: () => new Promise(() => {}) } } as never, 10)!();
+    await foundAsked(looking(slow.s, () => new Promise(() => {})), 10)!();
     assert.equal(isSetUp(slow.s), true);
   } finally { await slow.runtime.shutdown('quit'); }
+});
+
+test('the Manager greets once: after a start that broke off, and when Start is pressed on the PC after the person answered', async () => {
+  const { runtime, s } = await running('greeting');
+  try {
+    writeFileSync(path.join(s.host.app.dataDir, 'asked-company.json'), JSON.stringify({ id: newId(), name: 'Garden' }));
+    const greetings = () => s.db.all("SELECT conversation_id AS chat FROM messages WHERE author_kind = 'agent'") as { chat: string }[];
+    const settings = Object.create(s.settings, { update: { value: (patch: { onboarding?: { step?: string } }, how?: never) => {
+      if (patch.onboarding?.step === 'done') throw new Error('the PC went off');
+      return s.settings.update(patch as never, how);
+    } } });
+    await assert.rejects(foundAsked(Object.create(looking(s, async () => {}), { settings: { value: settings } }))!(), /went off/);
+    assert.deepEqual([greetings().length, isSetUp(s)], [1, false], 'broken off between the greeting and the end');
+    const rest = foundAsked(looking(s, async () => {}))!;
+    s.settings.update({ profile: { name: 'Kim' } }); // the greeting would read differently now
+    await rest();
+    assert.deepEqual([greetings().length, isSetUp(s)], [1, true]);
+    s.chats.send({ conversationId: greetings()[0]!.chat, body: 'Yes, show me', authorId: HUMAN_ID, authorKind: 'human', deliver: false });
+    new Onboarding({ services: () => s }).start();
+    assert.equal(greetings().length, 1);
+  } finally { await runtime.shutdown('quit'); }
 });
 
 test('a PC that is not theirs: only a device of this very person is listened to on the My ID line', async (t) => {

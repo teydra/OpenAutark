@@ -11,10 +11,11 @@
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { isCompanyId, REMOVED_FILE } from '../../shared/model/companies.ts';
-import { createCompanyRoom } from '../chat/company-room.ts';
+import { securityDefaults } from '../../shared/model/security-settings.ts';
 import { markNewCompany } from '../company/keys.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { isSetUp, markSetUp } from '../devices/first-run.ts';
+import { isSetUp } from '../devices/first-run.ts';
+import { Onboarding } from '../onboarding/service.ts';
 import { companyAnswers, companyFolder } from '../root/companies.ts';
 import { bound, readJson, type App } from '../root/person.ts';
 import { createAsked, localProfile } from '../root/profiles.ts';
@@ -110,26 +111,26 @@ export class AskedCompanies {
 
 const PLANS_MS = 2 * 60_000;
 
-type Founding = Pick<RuntimeServices, 'settings' | 'db' | 'chats' | 'bus' | 'log'> & { host: Pick<RuntimeServices['host'], 'app'>; accounts: Pick<RuntimeServices['accounts'], 'detect'> };
-
 /**
- * The first start of such a company: it exists before its first-run cards are through, because its key waits for that. What
- * comes back is the rest, for when the company's parts run: its user's plans come by themselves only until it is set up
- * (accounts/adoption.ts), so the look for them ends first, or its time. A start that broke off in between is made up for by the next.
+ * The first start of such a company. Its person sits at a phone, so nobody goes through the first-run cards here: what they
+ * ask is answered by the ask (name, company), by the user's own plans, and by the card's own preselection for the security
+ * mode, Secure (ui/onboarding/first-run-model.ts aboutDefaults); Settings changes both, on the phone too. What comes back is
+ * the rest, for when the company's parts run: the plans come by themselves only until it is set up (accounts/adoption.ts), so
+ * the look for them ends first, or its time; then the ordinary Start (onboarding/service.ts) makes the Manager's greeting, the
+ * meeting and the mark at which the company makes its key. A start that broke off in between is made up for by the next.
  */
-export function foundAsked(s: Founding, plansMs = PLANS_MS): (() => Promise<void>) | undefined {
+export function foundAsked(s: RuntimeServices, plansMs = PLANS_MS): (() => Promise<void>) | undefined {
   const asked = askedAt(s.host.app.dataDir);
   if (!asked || isSetUp(s)) return undefined;
   markNewCompany(s.db);
-  s.settings.update({ profile: { name: localProfile(s.host.app)?.name.trim().slice(0, NAME_MAX) ?? '', company: asked.name } });
-  if (s.settings.get().onboarding.step === 'tour') s.settings.update({ onboarding: { completed: false, step: 'ai' } });
+  s.settings.update({
+    profile: { name: localProfile(s.host.app)?.name.trim().slice(0, NAME_MAX) ?? '', company: asked.name },
+    ...(s.settings.get().onboarding.step === 'tour' ? { security: securityDefaults('secure'), onboarding: { completed: false, step: 'ai' as const } } : {}), // once: a choice made on the PC meanwhile stands
+  });
   return async () => {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise((resolve) => { timer = setTimeout(resolve, plansMs); });
     try { await Promise.race([s.accounts.detect(false), late]); } catch (error) { s.log.warn('the plans of a company asked for on a phone were not looked for', { error: String(error) }); } finally { clearTimeout(timer); }
-    if (isSetUp(s)) return; // its cards were finished on the PC meanwhile
-    createCompanyRoom(s); // the end of the first run makes it only for a company without the mark
-    markSetUp(s);
-    s.bus.emit('settings.updated', s.settings.get()); // the company makes its key at this
+    if (!isSetUp(s)) new Onboarding({ services: () => s }).start(); // else its cards were finished on the PC meanwhile
   };
 }
