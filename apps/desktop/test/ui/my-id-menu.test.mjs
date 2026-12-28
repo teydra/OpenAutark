@@ -1656,6 +1656,30 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.deepEqual(errors, []);
   });
 
+  await t.test('Android: Scan stays usable while the retry waits for its time', async () => {
+    const mine = none('ask', { joining: { stop: 'busy', again: Date.now() + 120_000 } });
+    const { page, errors, open, put, see, calls, waitCalls } = await start({ phone: true, pad: true, mine });
+    const pad = async (waits) => {
+      const current = await page.waitForFunction((wanted) => {
+        const last = window.shellMessages.filter((msg) => msg.t === 'myId.pad').at(-1);
+        return last?.mode === 'again' && last.scan && !last.busy && last.waits === wanted ? last.id : false;
+      }, waits, { timeout: 5000 });
+      return current.jsonValue();
+    };
+    const press = (id, call) => page.evaluate((said) => window.toPage({ t: 'myId.pressed', ...said }), { id, call });
+    await open();
+    await see(/^Could not connect\. Try again at /);
+    const id = await pad(true);
+    await press(id, 'again');
+    await press(id, 'scan');
+    await waitCalls('scan', 1);
+    assert.deepEqual((await calls('again', 'scan')).map(({ method }) => method), ['myId.scan'], 'the retry waits, the scan does not');
+    await put({ joining: { stop: 'busy', again: Date.now() - 1000 } });
+    await press(await pad(false), 'again');
+    await waitCalls('again', 1);
+    assert.deepEqual(errors, []);
+  });
+
   await t.test('Android: after a no the keys leave and the answer stays; the next request gets fresh keys', async () => {
     const [first, second] = ['a'.repeat(32), 'c'.repeat(32)];
     const request = (group) => asks({ entry: { group } });

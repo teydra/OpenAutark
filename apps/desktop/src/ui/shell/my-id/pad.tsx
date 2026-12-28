@@ -8,6 +8,7 @@ let pads = 0;
 interface Keys {
   mode: 'connect' | 'enter' | 'again';
   busy: boolean;
+  waits?: boolean; // the retry key alone has to wait; a scanned code may go at once
   group?: string;
   instead?: boolean;
   newNumbers?: boolean; // label only; the call stays 'again'
@@ -24,7 +25,7 @@ export function PhonePad(props: Keys) {
     const id = String(++pads);
     const off = onPad((message) => {
       if (message.id !== id || latest.current.busy || typeof message.call !== 'string') return;
-      if (message.call !== mode && !(scan && message.call === 'scan')) return;
+      if (message.call === mode ? latest.current.waits : !(scan && message.call === 'scan')) return;
       latest.current.press(message.call, typeof message.value === 'string' ? message.value : '');
     });
     let frame = 0;
@@ -41,7 +42,7 @@ export function PhonePad(props: Keys) {
         const bounds = parent.getBoundingClientRect();
         top = Math.max(top, bounds.top); bottom = Math.min(bottom, bounds.bottom);
       }
-      const where = { id, mode, group, instead, newNumbers, scan, busy: latest.current.busy, viewport: innerWidth, x, y, width, height, from: top - y, to: bottom - y };
+      const where = { id, mode, group, instead, newNumbers, scan, busy: latest.current.busy, waits: !!latest.current.waits, viewport: innerWidth, x, y, width, height, from: top - y, to: bottom - y };
       const next = JSON.stringify(where);
       if (last !== next) { last = next; tellPad(where); }
       frame = requestAnimationFrame(place);
