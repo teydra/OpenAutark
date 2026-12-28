@@ -19,7 +19,7 @@ import type { Ask, Inline } from './controls.tsx';
 import { OTHERS_DASHBOARD, OTHERS_PROGRAM, showsWhere } from './device-words.ts';
 import { beginOf, InstallOn, landsOn, targetsOf, type Choice } from './InstallOn.tsx';
 import { thePc } from './place.ts';
-import { asked, changedText, grewText, MOVED, NEW_CODE } from './store-words.ts';
+import { asked, changedText, grewText, listedText, MOVED, NEW_CODE, NOT_READ } from './store-words.ts';
 
 /** A link to GitHub, opened outside the app. `label`: its name for a screen reader, where the words alone do not say of what. */
 export function GitHubLink(props: { url: string; label?: string; children: ComponentChildren }) {
@@ -50,7 +50,7 @@ function linesOf(look: StoreLook, choice: Choice, paused: boolean): string[] {
     const whenReady = needsForm ? 'Its program waits until the required fields are filled in.' : 'Its program starts as soon as it is installed.';
     const whenPaused = needsForm ? 'It is installed paused. Its program starts once you switch it on and fill in the required fields.' : PAUSED;
     const starts = [paused ? whenPaused : whenReady, ...secure].join(' ');
-    return [...(access.length ? access : ['It has no program and no dashboard.']), ...showsWhere(look), ...asks, ...theirs, ...(look.program ? [starts] : [])];
+    return [...(access.length ? access : ['It has no program and no dashboard.']), ...showsWhere(look), ...asks, ...theirs, ...(look.program ? [starts] : []), NOT_READ, listedText(remote)];
   }
   const isNew = (part: 'program' | 'dashboard' | 'internet') => update.grew.includes(part);
   const added = accessOf({ program: isNew('program'), dashboard: isNew('dashboard') || isNew('internet'), internet: look.internet }, pc);
@@ -62,6 +62,7 @@ function linesOf(look: StoreLook, choice: Choice, paused: boolean): string[] {
     ...(look.program && !isNew('program') ? [NEW_CODE] : []),
     ...(look.program && secure.length ? [[...secure, ...(secureHere ? ['If files of your own are in its folder here, it asks once more.'] : [])].join(' ')] : []),
     ...(here && update.changedHere ? [changedText(update.changedHere)] : []),
+    ...(remote ? [NOT_READ, listedText(true)] : []),
   ];
 }
 

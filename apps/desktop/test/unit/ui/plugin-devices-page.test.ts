@@ -85,9 +85,9 @@ test('said before the yes: where its dashboard shows when that is not everywhere
 test('all of mine and the whole company go out as such, and a program on the PC of somebody else is said', async () => {
   const setup = () => ({ devices: having([desk, laptop, kim], { company: true }), install: [look(code), { step: 'ordered' as const }] });
   const mine = await begin(setup());
-  assert.match(asked(mine.text()), /can do everything on this PC that you can/);
+  assert.match(asked(mine.text()), /can do everything on this PC that you can.*everything this Autark adds there\./);
   await mine.choose('All my devices');
-  assert.match(asked(mine.text()), /can do everything on each of these PCs that you can.*On a PC in Secure mode it waits for a yes there\./);
+  assert.match(asked(mine.text()), /can do everything on each of these PCs that you can.*On a PC in Secure mode it waits for a yes there\..*Each PC has its own key/);
   assert.doesNotMatch(asked(mine.text()), /somebody else|Kim/);
   await mine.tick();
   await mine.click('Install');
@@ -104,8 +104,9 @@ test('an update here can be a first install elsewhere: the other PC gets the que
   const update = { grew: [], changedHere: 0, changes: REPO };
   const asksThere = [{ words: 'your port' }, { words: 'tide chart', key: true as const }];
   const at = await begin({ devices: having([desk, laptop]), install: [look({ ...code, update, asksThere })] });
-  assert.doesNotMatch(asked(at.text()), /your port/);
+  assert.doesNotMatch(asked(at.text()), /your port|public list/);
   await at.choose('All my devices');
+  assert.match(asked(at.text()), /No person read its code\..*Each new install is added to a public list.*Each PC has its own key, the same for everything its Autark adds there\./);
   assert.match(asked(at.text()), /"your port", a key "tide chart".*This order sends no answers or keys\..*even earlier/);
 });
 
