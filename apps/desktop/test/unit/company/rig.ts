@@ -111,6 +111,10 @@ const json = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null)) as T;
 /** A device on services of its own (chat/harness.ts): its company island is the runtime's (company/compose.ts), its phones a real PwaService's. */
 export interface On { s: RuntimeServices; removePhone(deviceId: string, at?: number): void; mergedAway?(key: string): boolean; remote(dev: Dev): Pick<RemoteDeps, 'addPhone' | 'endPhones' | 'twins' | 'mark' | 'mergedAway'> }
 
+const running = new Set<Dev>();
+/** Every company started so far stops, as when its app quits: what one still tells the others (company/index.ts TELL_MS) does not reach into the next test. */
+export function stopAll(): void { for (const dev of running) dev.company.stop(); running.clear(); }
+
 export class World {
   readonly devs = new Map<string, Dev>();
   private readonly realNumbers: boolean;
@@ -139,6 +143,7 @@ export class World {
       removeHere: (key, at) => { const record = dev.repo.list().find((entry) => entry.publicKey === key && !entry.self); if (record) dev.mesh.revoke(record.id, at); },
     });
     if (!on) dev.mesh.setCompany({ rows: () => dev.company.state.rows(), admit: (rows, key, id) => admitByRow({ db, numbers: dev.numbers, log: silentLog }, rows, key, id, 'pc') });
+    running.add(dev);
     if (on) await settle(); else await dev.company.start(); // createCompany starts it
     dev.ownRemovals = new OwnRemovals({ db, clock, log: silentLog, bus, numbers: () => dev.numbers, company: dev.company, mesh: dev.mesh, person: (ref) => new PeopleRepo(db).get(ref), proven: (key) => proven({ db, numbers: dev.numbers }, 'pc', key) });
     dev.ownRemovals.start();

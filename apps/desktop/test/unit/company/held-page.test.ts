@@ -17,6 +17,7 @@ import { companyOf, Fresh, holding, how, keyOf, knowsBy, later, live, tells } fr
 import { company, join, level, makePc, pair, type Pc } from './pcs.ts';
 import { phoneKeys } from './phone.ts';
 import { settle, World, type Dev } from './rig.ts';
+import { until } from './stage.ts';
 
 const five = () => companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
 const refused = (code: string) => (error: unknown): boolean => (error as { code?: string }).code === code;
@@ -212,6 +213,11 @@ test('the words of the notice: one device by its name, several in one line', () 
   assert.deepEqual([more.title, more.body], ['3 devices are on hold', 'Pixel, Desk and Attic came in after another device was removed. Keep or remove them in Settings › Devices.']);
 });
 
+/** A changed list is told a second later (company/index.ts TELL_MS). What is still due goes out now: later it would end the hold a test sets up. */
+async function toldAll(world: World): Promise<void> {
+  const due = () => [...world.devs.values()].some((dev) => (dev.company as unknown as { telling?: unknown }).telling !== undefined);
+  do { await until('every list is told', () => !due()); await settle(20); } while (due());
+}
 /** The CEO's PC Alpha with Gamma and Tau of the same person, and Tau taken out an hour ago. */
 async function withoutTau(before: (tau: Pc) => Promise<void> = async () => {}): Promise<{ a: Pc; c: Pc; tau: string }> {
   const world = new World({ realNumbers: true });
@@ -226,6 +232,7 @@ async function withoutTau(before: (tau: Pc) => Promise<void> = async () => {}): 
   for (const one of [a, c]) one.clock.advance(1000);
   a.dev.company.remove(tau);
   await settle(30);
+  await toldAll(world);
   for (const one of [a, c]) one.clock.advance(3_600_000);
   return { a, c, tau };
 }
