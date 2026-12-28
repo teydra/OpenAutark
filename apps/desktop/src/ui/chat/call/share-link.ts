@@ -16,7 +16,8 @@ import { rpc } from '../../lib/rpc.ts';
 import { sessionConfirmed, sessionConnection } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { callLinkLost } from './call-link.ts';
-import { callShare, lookFrames, shareState, showing, stopShare } from './call-view.ts';
+import { callShare, lookFrames, shareState, showing, showingToPeople, stopShare } from './call-view.ts';
+import { seatOf } from './member-camera.ts';
 import { realtimeChat, talking } from './realtime-call.ts';
 
 /** The newest look at what this device shows now; null: nobody has looked since the share began. */
@@ -79,7 +80,25 @@ function heedPc(): void {
   }
 }
 
+/**
+ * The PC holding a meeting asks what this member's window shows to its people (never announced, linked-look.ts): the
+ * window in the call answers, with no picture when it shows nothing, so nobody waits.
+ */
+async function answerAway(ask: EventMap['calls.look']): Promise<void> {
+  if (!seatOf(ask.callId)?.me.endsWith(`/device:${ask.device}`)) return;
+  const share = callShare.peek();
+  const mine = share?.seat && share.callId === ask.callId ? share : undefined;
+  const link = sessionConnection();
+  // the first answer counts: a second window of this PC without the share leaves the one with it the time to be first
+  if (!mine) await new Promise((done) => setTimeout(done, 1_000));
+  const frames = mine ? await lookFrames(mine.conversationId, ask.frames, showingToPeople) : [];
+  const still = () => !!mine && link === sessionConnection() && showingToPeople(mine, ask.callId);
+  const sent = await rpc.call('calls.lookFrame', { requestId: ask.requestId, frames: still() ? frames.map((frame) => ({ ...frame, kind: mine!.kind })) : [] }).catch(() => undefined);
+  if (sent?.taken && frames.length && still()) lastLook.value = { by: ask.by, at: Date.now() };
+}
+
 async function answer(ask: EventMap['calls.look']): Promise<void> {
+  if (ask.away) return answerAway(ask);
   const mine = told;
   const share = callShare.peek();
   if (ask.tiles) return; // others' videos too: seen-video.ts draws them
@@ -102,7 +121,7 @@ export function watchShare(): () => void {
     const share = callShare.value;
     const state = share && shareState(share); // follows session, chat references and every new live state
     untracked(() => {
-      if (!share) tell(null);
+      if (!share) { tell(null); lastLook.value = null; } // a member's share is never told, its look ends with it
       else if (state === 'gone') stopShare(share.conversationId);
       else if (state === 'ready') { tell(share); heedPc(); }
     });

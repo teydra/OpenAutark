@@ -31,8 +31,8 @@ export interface Live {
   digest: Digest;
   /** A share, a received video or a choice was said or ended: the call's live state takes it (shown.ts). */
   shown(callId: string): void;
-  /** Whom an agent sees in the call from now on, all of them by CallShare.device (tool call.look). */
-  see(callId: string, agentId: string, devices: readonly string[]): void;
+  /** Whom an agent sees in the call from now on, all of them by CallShare.device (tool call.look); `away`: linked members asked over their PC. */
+  see(callId: string, agentId: string, devices: readonly string[], away?: readonly string[]): void;
   stop(): void;
 }
 

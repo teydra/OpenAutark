@@ -57,7 +57,7 @@ export interface EventMap {
   /** The owner's unsent task line changed (shared/model/task-draft.ts): ids only, read it with tasks.draft (topic system – the one the phone's app holds; never a person of the organisation). */
   'task.draft': { store: string; rev: number; save: string };
   /** Runtime only: a colleague (per_…) is told about a task – given to them, due, or ended after they gave it (runtime/tasks/give.ts tell → pwa/person-push.ts). */
-  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string; notDevice?: string };
+  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string; notDevice?: string; route?: string; tag?: string; silent?: boolean };
   /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
   'calendar.upserted': CalendarEvent;
   /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices); `sourceId`: it was one of a connected calendar. */
@@ -134,6 +134,7 @@ export interface EventMap {
     /** The lasting reference of `conversationId` (shared/model/chat-ref.ts): a reply from the notice names it (messages.send). */
     chatRef?: string;
     roomPublished?: string;
+    silent?: boolean;
     /** A ring (B-081); Calls rebuilt (DESIGN 07.12.2026 §5.7): alert – how loud a phone `devices` cannot place may ring (the agent's wish capped by the night, ring.ts); devices – the devices it rings, each with its loudness (absent: every device); with – the other agents in the ring. */
     call?: PhoneRing; route?: string; tag?: string; closeAfterMs?: number;
     /** A one-tap ask's answers: the Android app shows them as buttons, a tap answers the to-do (tasks.finish). */

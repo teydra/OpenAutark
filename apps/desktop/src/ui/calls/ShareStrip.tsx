@@ -4,6 +4,7 @@
 // seen.
 // Owns: the strip. Never: starts a share (AudioPicker.tsx) or answers a look (chat/call/share-link.ts).
 
+import type { CallShareKind } from '../../shared/model/call-share.ts';
 import { CallShare } from '../chat/call/CallShare.tsx';
 import { callShare, stopShare } from '../chat/call/call-view.ts';
 import { peopleWatching } from '../chat/call/people-call.ts';
@@ -11,10 +12,21 @@ import { lastLook, shareSeenBy } from '../chat/call/share-link.ts';
 import { Icon } from '../lib/ui.tsx';
 import { shareStrip } from './in-call-model.ts';
 
+const said = (conversationId: string, kind: CallShareKind) =>
+  shareStrip(kind, lastLook.value, [...new Set([...shareSeenBy.value, ...(peopleWatching.value.get(conversationId) ?? [])])]);
+
+/** A meeting shows the own camera as a tile like anybody's, without the strip: who sees or saw it is said in a line. */
+export function CameraWatch(props: { conversationId: string }) {
+  const share = callShare.value;
+  if (share?.conversationId !== props.conversationId || share.kind !== 'camera') return null;
+  const { looked } = said(props.conversationId, share.kind);
+  return looked ? <p class="meeting-notice" role="status">{looked}</p> : null;
+}
+
 export function ShareStrip(props: { conversationId: string }) {
   const share = callShare.value;
   if (share?.conversationId !== props.conversationId) return null;
-  const words = shareStrip(share.kind, lastLook.value, [...new Set([...shareSeenBy.value, ...(peopleWatching.value.get(props.conversationId) ?? [])])]);
+  const words = said(props.conversationId, share.kind);
   return (
     <div class="in-call-share">
       <div class="call-share-strip" role="status">

@@ -10,6 +10,10 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { LOOK_FRAME_CHARS, LOOK_FRAMES_MAX, type LookFrame } from '../../../src/shared/model/call-share.ts';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { callRecord } from '../../../src/shared/model/call.ts';
+import { writeCallRow } from '../../../src/runtime/calls/call-log.ts';
+import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
+import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { LOOK_WAIT_MS } from '../../../src/runtime/calls/call-look.ts';
 import { createLive, setLive } from '../../../src/runtime/calls/live/live-wiring.ts';
 import { ManualTimers } from '../apps/service-fakes.ts';
@@ -32,7 +36,7 @@ const frame = (extra: Partial<LookFrame> = {}): LookFrame => ({ mime: 'image/jpe
 
 type Asked = { callId: string; requestId: number; device: string; frames: number; by: string };
 
-async function setup(t: { after(fn: () => void): void }) {
+async function setup(t: { after(fn: () => void): void }, settings?: { room: true }) {
   const table = s1Table();
   calls(table);
   callsLook(table);
@@ -46,7 +50,7 @@ async function setup(t: { after(fn: () => void): void }) {
   const live = createLive(services, parts.log);
   setLive(services, live);
   t.after(() => { live.stop(); setLive(services, undefined); stopCalls(services); });
-  const chat = f.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID, lead: 'ag_ava' }); // Theo is not in it
+  const chat = f.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID, lead: 'ag_ava', ...(settings ? { settings } : {}) }); // Theo is not in it
   const owner = new TestClient(f.server, OWNER);
   const { callId } = await owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
   const asked: Asked[] = [];
@@ -287,4 +291,48 @@ test('asked about a video, the voice that will say the answer is silent from the
   await f.answer(f.owner, await f.next(2), [frame()]);
   await second;
   assert.deepEqual(hushed, ['shared', 'Ava']);
+});
+
+/** A meeting this PC holds with the linked member Momo's window in it; `reply`: what her PC answers to a look. */
+async function meetingWithLinked(t: { after(fn: () => void): void }, reply: () => unknown) {
+  const f = await setup(t, { room: true });
+  f.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_momo', 'human', 1)", [f.chat.id]);
+  const repo = new DevicesRepo(f.db);
+  const pc = (id: string, extra: Partial<DeviceRecord>): DeviceRecord => ({ id, name: id.slice(4), kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra });
+  repo.upsert(pc('dev_ceo', { self: true }));
+  giveUser(f.db, 'per_momo', 'human', 1);
+  repo.upsert(pc('dev_momo', { personId: 'per_momo' }));
+  const sent: unknown[] = [];
+  Object.assign(f.services, { devices: { online: () => true, call: async (_pc: string, _method: string, params: unknown) => { sent.push(params); return reply(); } } });
+  const row = f.chats.messages(f.chat.id, { limit: 50 }).find((m) => callRecord(m)?.id === f.callId)!.id;
+  writeCallRow(f.services, row, (call) => ({ ...call, pc: 'dev_ceo', joined: [...(call.joined ?? []), { participant: 'device:pc', name: 'MacBook', pc: 'dev_momo', person: 'Momo Berg' }] }));
+  f.live.hub.setRole(f.callId, 'ag_ava', 'in', 'person');
+  return { ...f, sent };
+}
+
+test('a linked member is looked at by name beside a listed share, stays chosen, and [] ends it', async (t) => {
+  const f = await meetingWithLinked(t, () => ({ frames: [frame({ kind: 'camera' })] }));
+  await f.share(f.owner, 'screen');
+  for (const args of [{ who: ['momo'] }, {}]) {
+    const out = await f.run(args);
+    assert.equal(images(out).length, 1, textOf(out));
+    assert.match(textOf(out), /Camera of Momo Berg/);
+  }
+  assert.equal(f.sent.length, 2);
+  assert.equal(f.asked.length, 0, 'my own screen was not asked for');
+  await f.run({ who: [] });
+  const running = f.run();
+  await f.answer(f.owner, await f.next(1), [frame()]);
+  await running;
+  assert.equal(f.sent.length, 2, 'no longer chosen: the only listed share again');
+  assert.match(textOf(await f.run({ who: ['Zoe'] })), /Name one as who: .*Momo Berg/);
+});
+
+test('an agent taken out of the call while a linked picture travels does not get it', async (t) => {
+  let out = () => {};
+  const f = await meetingWithLinked(t, () => { out(); return { frames: [frame({ kind: 'camera' })] }; });
+  out = () => f.live.hub.setRole(f.callId, 'ag_ava', 'out', 'person');
+  const result = await f.run({ who: 'Momo' });
+  assert.equal(images(result).length, 0);
+  assert.match(textOf(result), /may not see this call any more/);
 });

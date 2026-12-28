@@ -30,7 +30,7 @@ import { canSharePhoneScreen, openPhoneScreen, type PhoneScreen } from './phone-
 
 interface Binding {
   conversationId: string; callId: string; chatRef: string; author: string; scope: string;
-  /** A camera only for the people of a meeting held on another PC, not an agent share. */
+  /** A camera of a meeting held on another PC: sent to its people, never told to this PC; an agent sees it only by asking (runtime/calls/linked-look.ts). */
   seat?: NonNullable<ReturnType<typeof memberSeat>>;
 }
 /** `phone`: the phone app's own capture behind the stream. */
@@ -158,9 +158,9 @@ export function stopShare(conversationId?: string): void {
 }
 
 /** The newest picture of the stream as a canvas (cut out when marked), or undefined before the first frame. */
-async function grab(share: Share, cut?: Cut): Promise<HTMLCanvasElement | undefined> {
+async function grab(share: Share, cut?: Cut, may = showing): Promise<HTMLCanvasElement | undefined> {
   const source = share.phone ? share.phone.picture() : await playing(share.stream);
-  if (!source || !showing(share, share.callId)) return undefined;
+  if (!source || !may(share, share.callId)) return undefined;
   const { width, height } = 'videoWidth' in source ? { width: source.videoWidth, height: source.videoHeight } : source;
   if (!width || !height) return undefined;
   const { sx, sy, sw, sh } = sourceRect(width, height, cut);
@@ -246,19 +246,20 @@ export async function pictures(count: number, take: () => Promise<Taken | undefi
 }
 
 /** What this device shows on `conversationId`'s call right now, only the marked part when one is marked. */
-export async function shownNow(conversationId: string): Promise<Taken | undefined> {
+export async function shownNow(conversationId: string, may = showing): Promise<Taken | undefined> {
   const share = callShare.peek();
-  if (share?.conversationId !== conversationId || !showing(share, share.callId)) return undefined;
+  if (share?.conversationId !== conversationId || !may(share, share.callId)) return undefined;
   const cut = callCut.peek() ?? undefined;
-  const canvas = await grab(share, cut);
-  return canvas && showing(share, share.callId) ? { canvas, ...(cut ? { cut: true } : {}) } : undefined;
+  const canvas = await grab(share, cut, may);
+  return canvas && may(share, share.callId) ? { canvas, ...(cut ? { cut: true } : {}) } : undefined;
 }
 
-/** call.look's pictures of what shows on `conversationId`'s call: `count` of them, one a second, none once it stopped. */
-export async function lookFrames(conversationId: string, count: number): Promise<LookFrame[]> {
+/** call.look's pictures of what shows on `conversationId`'s call: `count` of them, one a second, none once it stopped.
+ *  `may`: showingToPeople for a member's share, when the PC holding the meeting asks for it. */
+export async function lookFrames(conversationId: string, count: number, may = showing): Promise<LookFrame[]> {
   const share = callShare.peek();
   if (share?.conversationId !== conversationId) return [];
   const link = sessionConnection();
-  const frames = await pictures(count, async () => (link === sessionConnection() && showing(share, share.callId) ? shownNow(conversationId) : null));
+  const frames = await pictures(count, async () => (link === sessionConnection() && may(share, share.callId) ? shownNow(conversationId, may) : null));
   return link === sessionConnection() && shareState(share) === 'ready' ? frames : [];
 }

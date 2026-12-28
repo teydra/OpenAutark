@@ -224,6 +224,41 @@ test('beside the open form on a PC, the other New changes who it is for and keep
   assert.deepEqual(errors, []);
 });
 
+test('New and the same gear bring their own draft back to the front on a PC', { timeout: 120_000 }, async (t) => {
+  const { page, errors } = await open(t, 1000, 'light', 'pc');
+  await page.addStyleTag({ content: '.calls-page { width: 320px; }' });
+  await show(page);
+  const list = page.locator('.calls-section[aria-label="Meetings"]');
+  const name = page.locator('#new-meeting-name');
+  const start = page.locator('.meeting-time-form input');
+  const gear = button(list, 'Settings for Budget talk');
+  await button(list, 'New private meeting').click();
+  await name.fill('Quiet talk');
+  await gear.click();
+  await button(page.locator('.meeting-settings .set-row').filter({ has: page.getByText('Time', { exact: true }) }), 'Change').click();
+  await start.fill('2035-02-05T14:30');
+  assert.equal(await name.isVisible(), false);
+  await button(list, 'New private meeting').click(); // same group as before
+  await name.waitFor({ timeout: 3_000 });
+  assert.equal(await name.inputValue(), 'Quiet talk');
+  assert.equal(await page.locator('input[name="new-meeting-who"]:checked').inputValue(), 'restricted');
+  await gear.click();
+  await start.waitFor({ timeout: 3_000 });
+  assert.equal(await start.inputValue(), '2035-02-05T14:30');
+  await button(list, 'New company meeting').click();
+  await name.waitFor({ timeout: 3_000 });
+  await page.locator('input[name="new-meeting-who"][value="company"]:checked').waitFor();
+  assert.equal(await name.inputValue(), 'Quiet talk');
+  assert.ok(await name.evaluate((field) => document.activeElement === field));
+  if (shots) await page.screenshot({ path: path.join(shots, 'draft-pc-new-again.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await name.waitFor({ state: 'detached', timeout: 3_000 });
+  await start.waitFor({ timeout: 3_000 });
+  assert.equal(await start.inputValue(), '2035-02-05T14:30', 'Escape closed only the form in front');
+  if (shots) await page.screenshot({ path: path.join(shots, 'draft-pc-settings-again.png'), animations: 'disabled' });
+  assert.deepEqual(errors, []);
+});
+
 test('New is a finger high on a phone', { timeout: 120_000 }, async (t) => {
   const { page } = await open(t, 360);
   await show(page);
