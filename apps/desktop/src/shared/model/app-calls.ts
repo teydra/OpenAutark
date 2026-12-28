@@ -6,6 +6,12 @@
 export const APP_CALL_MODES = ['off', 'private', 'company', 'agent'] as const;
 export type AppCallMode = (typeof APP_CALL_MODES)[number];
 
+/** The one choice for incoming calls: 'off', 'me' (only the person), or the id of the agent that takes them. */
+export type AppCallChoice = 'off' | 'me' | (string & {});
+
+/** The person's word about one caller, by the name their phone shows. It never lets in an app that is off. */
+export interface AppCallCaller { name: string; mode: AppCallMode }
+
 export const APP_CALL_STATES = ['ringing', 'active', 'ended'] as const;
 export type AppCallState = (typeof APP_CALL_STATES)[number];
 
@@ -13,8 +19,8 @@ export type AppCallState = (typeof APP_CALL_STATES)[number];
 export const APP_CALL_ACTIONS = ['answer', 'decline', 'hangup'] as const;
 export type AppCallAction = (typeof APP_CALL_ACTIONS)[number];
 
-/** Lengths in characters; `apps`: how many apps are remembered per person. */
-export const APP_CALL_MAX = { key: 200, call: 64, app: 200, label: 80, caller: 120, title: 120, apps: 50 } as const;
+/** Lengths in characters; `apps`, `callers`: how many are remembered per person. */
+export const APP_CALL_MAX = { key: 200, call: 64, app: 200, label: 80, caller: 120, title: 120, apps: 50, callers: 50 } as const;
 
 /** How a call's id begins when the phone app can answer about its buttons (PhoneStep 'call'). An older app knows no such step,
  *  and asking it would look to it like an agent's step, so it is never asked. */

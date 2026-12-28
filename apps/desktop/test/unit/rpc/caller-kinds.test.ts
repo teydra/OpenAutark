@@ -23,7 +23,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 
 /** A person of the organisation (member), on plain LAN http or a secure transport alike. */
 const MEMBER = [
-   'agents.activity', 'agents.follow', 'agents.list', 'appCalls.list', 'appCalls.set', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
+   'agents.activity', 'agents.follow', 'agents.list', 'appCalls.choose', 'appCalls.list', 'appCalls.set', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
    'browser.takeover', 'calendar.add', 'calendar.addIcs', 'calendar.list', 'calendar.move', 'calendar.remove', 'calendar.removeSource', 'calendar.sources', 'calls.state', 'chats.create', 'chats.direct',
    'chats.get', 'chats.list', 'chats.look', 'chats.markRead', 'chats.members', 'chats.oldRemoved', 'chats.search', 'chats.thread', 'chats.threadNews',
    'events.subscribe', 'events.unsubscribe', 'feed.pull', 'files.get', 'files.piece', 'files.read', 'files.upload', 'files.uploadChunk',
@@ -44,7 +44,7 @@ const CEO = [
  *  (24.12.2026) a way of its own for a phone on its tunnel, asked of a runtime on a phone. Whoever else asks gets an empty list
  *  (rpc/handlers/direct.ts), and the way gives the rights the tunnel gives. appCalls.report and .here (27.12.2026): the phone app
  *  says which calls its own person's phone shows; the handler takes a paired phone with its key alone (rpc/handlers/app-calls.ts).
- *  appCalls.list and .set are a person's own switches per app, and only over a secure connection .act presses a button of their own phone's call. */
+ *  appCalls.list, .choose and .set are a person's own switches for calls, and only over a secure connection .act presses a button of their own phone's call. */
 const SECURE = ['appCalls.act', 'appCalls.here', 'appCalls.report', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave'];
 
 const person = (role: 'member' | 'ceo', secure: boolean): ClientScope => ({ kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', role, secure });

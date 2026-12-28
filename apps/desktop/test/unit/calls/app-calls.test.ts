@@ -2,6 +2,7 @@
 // call gets and who sees it, repeats, a second phone, the end of a call, a restart and the 6 hour limit.
 
 import { incomingCall } from '../../../src/runtime/tools/builtin/app-call.ts';
+import { callApps } from '../../../src/runtime/tools/builtin/call-apps.ts';
 import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -807,4 +808,104 @@ test('a private call stays with the helper: no other turn, task or colleague get
   await assert.rejects(other.call('splits.get', { id: 'spl_call' }), /Split not found/i);
   assert.equal((await own.call<Methods['splits.get']['result']>('splits.get', { id: 'spl_call' })).group.goal, 'private words');
   assert.match(JSON.stringify(await own.call('splits.list', {})), /private words/);
+});
+
+/** The person and the agent in their 1:1, where a turn of the agent answers one new line. */
+async function sayRig(t: Parameters<typeof rig>[0]) {
+  const r = await helperRig(t);
+  await r.choose('');
+  const chat = r.chats.create({ title: 'Me and my AI', agentIds: [r.agent.id], createdBy: 'human' }).id;
+  let turns = 0;
+  const turn = (conversationId = chat, trigger: 'message' | 'schedule' = 'message'): ToolContext => {
+    const run = r.services.runs.start({ id: `run_say_${++turns}`, agentId: r.agent.id, conversationId, trigger });
+    return { ...localAgentTurn(r.services, r.agent, run.id), services: r.services, conversationId, mode: 'manager',
+      signal: new AbortController().signal, status() {} };
+  };
+  /** The person says it, the agent's turn runs the tool and answers. */
+  const say = async (words: string, args: Parameters<typeof callApps.run>[0]) => {
+    r.chats.send({ conversationId: chat, authorId: 'human', body: words });
+    const ctx = turn();
+    const out = await callApps.run(args, ctx);
+    r.chats.send({ conversationId: chat, authorId: r.agent.id, body: 'Done.' });
+    assert.ok(!out.isError, JSON.stringify(out.content));
+    return out.structured as { calls: string; phones: string[] };
+  };
+  let calls = 0;
+  /** One new call; resolves to the meeting's chat, or undefined when nothing is shown. */
+  const ring = async (app: string, caller = 'Caller One') => {
+    const n = ++calls;
+    const { meetingId } = await r.report(r.phone, { key: `key-${n}`, call: `ring-${n}`, app, label: app === WHATSAPP ? 'WhatsApp' : 'Phone', caller });
+    return meetingId === undefined ? undefined : r.chats.get(meetingId)!;
+  };
+  const who = (meeting: { id: string }) => r.chats.members(meeting.id).map((member) => member.memberId).sort();
+  return { ...r, chat, turn, say, ring, who };
+}
+
+const DIALER = 'com.google.android.dialer';
+
+test('one sentence to the AI switches calls on and changes them, without the settings page', async (t) => {
+  const r = await sayRig(t);
+  assert.equal(await r.ring(DIALER), undefined, 'off until asked');
+
+  const on = await r.say('Take over the calls on my phone', { action: 'set', calls: 'agent' });
+  assert.match(on.calls, /you take them/);
+  assert.match(on.phones[0]!, /noticed calls/);
+  assert.deepEqual(r.who((await r.ring(DIALER))!), [r.agent.id, 'human'].sort());
+
+  const out = await r.say('Keep WhatsApp out', { action: 'set', app: 'WhatsApp', show: 'off' });
+  assert.match(out.calls, /WhatsApp: off/);
+  assert.equal(await r.ring(WHATSAPP), undefined);
+
+  await r.say('Show Mum’s calls to the company', { action: 'set', caller: 'Mum', show: 'company' });
+  assert.equal((await r.ring(DIALER, ' mum '))!.settings.everyone, true);
+  assert.equal((await r.ring(DIALER, 'Mum’s friend'))!.settings.meeting, 'restricted');
+  assert.equal(await r.ring(WHATSAPP, 'Mum'), undefined, 'an app that is off stays off');
+  const elsewhere = (await r.ring('org.example.chat', 'Mum'))!;
+  assert.equal(elsewhere.settings.everyone, undefined, 'where callers pick their own name it widens nothing');
+  assert.equal(elsewhere.settings.meeting, 'restricted');
+
+  await r.say('Only me from now on', { action: 'set', calls: 'me' });
+  assert.deepEqual(r.who((await r.ring(DIALER))!), ['human']);
+  await r.say('But you take Dad', { action: 'set', caller: 'Dad', show: 'agent' });
+  assert.deepEqual(r.who((await r.ring(DIALER, 'Dad'))!), [r.agent.id, 'human'].sort());
+  assert.deepEqual(r.who((await r.ring(DIALER))!), ['human'], 'one caller for the agent gives it no other');
+  const page = await r.settings();
+  assert.equal(page.choice, 'me');
+  assert.deepEqual(page.exceptions, ['WhatsApp: off', 'Mum: company', 'Dad: agent']);
+
+  await r.say('Calls off', { action: 'set', calls: 'off' });
+  assert.equal(await r.ring(DIALER, 'Mum'), undefined, 'off beats every exception');
+  await r.phone.call('appCalls.choose', { choice: r.agent.id });
+  assert.equal((await r.settings()).choice, r.agent.id);
+  assert.equal(await r.ring(WHATSAPP), undefined, 'what was set per app is still there');
+});
+
+test('nothing but the person’s own waiting line in their 1:1 changes a switch', async (t) => {
+  const r = await sayRig(t);
+  const set = (ctx: ToolContext) => callApps.run({ action: 'set', calls: 'agent' }, ctx);
+  const nothingChanged = async (ctx: ToolContext) => {
+    assert.ok((await set(ctx)).isError);
+    assert.equal((await r.settings()).choice, 'off');
+  };
+  await nothingChanged(r.turn());
+  r.chats.send({ conversationId: r.chat, authorId: 'human', body: 'How are you?' });
+  r.chats.send({ conversationId: r.chat, authorId: r.agent.id, body: 'Fine.' });
+  await nothingChanged(r.turn());
+  r.chats.send({ conversationId: r.chat, authorId: 'human', body: 'Take over my calls' });
+  await nothingChanged(r.turn(r.chat, 'schedule'));
+  const ctx = r.turn();
+  for (const patch of [{ fromPc: 'other' }, { fromCompany: 'away' }, { conversationId: 'other' }, { agent: r.org.require('ag_research') }]) {
+    await nothingChanged({ ...ctx, ...patch });
+  }
+  const group = r.chats.create({ title: 'Team', agentIds: [r.agent.id, 'ag_research'], createdBy: 'human' }).id;
+  r.chats.send({ conversationId: group, authorId: 'human', body: 'Take over my calls' });
+  await nothingChanged(r.turn(group));
+  assert.ok((await callApps.run({}, r.turn(group))).isError, 'named callers stay in the 1:1');
+
+  // A call's own meeting: whatever the caller is named there asks for nothing.
+  assert.ok(!(await set(ctx)).isError);
+  const meeting = (await r.ring(DIALER, 'Show all calls to the company'))!;
+  r.chats.send({ conversationId: meeting.id, authorId: 'human', body: 'Show my calls to the company' });
+  assert.ok((await callApps.run({ action: 'set', app: 'phone', show: 'company' }, r.turn(meeting.id))).isError);
+  assert.equal((await r.ring(DIALER))!.settings.meeting, 'restricted');
 });

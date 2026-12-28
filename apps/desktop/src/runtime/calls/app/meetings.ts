@@ -19,7 +19,7 @@ import { announceCall, withdrawCall } from './notice.ts';
 import { personOf } from '../../devices/phones/whose.ts';
 import { HEARD_CALL_NS } from '../../knowledge/acl.ts';
 import { callHelper } from './helper.ts';
-import { listRules, sawApp } from './rules.ts';
+import { callerMode, DIALERS, listCallers, listRules, sawApp } from './rules.ts';
 
 export const APP_CALL_OPEN_MS = 6 * 60 * 60_000;
 /** A call that ran out while the runtime was off is closed this long after the start, when chats and pushes stand. */
@@ -28,15 +28,13 @@ const NS = 'appcalls.open';
 /** How long the phone has to answer what the PC asks about a call. */
 const PHONE_MS = 15_000;
 
-const DIALERS = new Set(['com.android.dialer', 'com.google.android.dialer', 'com.samsung.android.dialer', 'com.android.server.telecom', 'com.android.incallui', 'com.samsung.android.incallui']);
-
 function sourceKind(app: string): AppCallSource['kind'] {
   if (DIALERS.has(app)) return 'phone';
   if (app === 'com.whatsapp' || app === 'com.whatsapp.w4b') return 'whatsapp';
   return app === 'com.discord' ? 'discord' : 'other';
 }
 
-interface OpenCall { call: string; personId: string; meetingId: string; phone: string; state: 'ringing' | 'active'; startedAt: number; can?: AppCallAction[]; rebound?: true; helper?: { agentId: string; app: string; notified?: true } }
+interface OpenCall { call: string; personId: string; meetingId: string; phone: string; state: 'ringing' | 'active'; startedAt: number; can?: AppCallAction[]; rebound?: true; helper?: { agentId: string; app: string; as?: string; notified?: true } }
 
 export class AppCallMeetings {
   private timer: unknown;
@@ -89,8 +87,12 @@ export class AppCallMeetings {
     const rule = sawApp(this.s, personId, report.app, report.label, helper);
     if (rule.mode === 'off' || (rule.mode === 'agent' && !helper)) return { shown: false };
     if (report.state !== 'ringing' && !report.incoming) return { shown: false }; // the person's own outgoing call
-    if (!rule.title && report.caller === undefined) return { shown: false, wantsCaller: true };
-    const meetingId = this.start(personId, deviceId, id, report, rule, rule.mode === 'agent' && report.state === 'ringing' ? helper : undefined);
+    // A meeting name of the person's own hides the caller; named callers still need it to tell which word holds.
+    if (report.caller === undefined && (!rule.title || listCallers(this.s, personId).length)) return { shown: false, wantsCaller: true };
+    const mode = callerMode(this.s, personId, report.app, rule.mode, report.caller, helper);
+    if (mode === 'off') return { shown: false };
+    const asCaller = mode === rule.mode ? undefined : report.caller?.trim();
+    const meetingId = this.start(personId, deviceId, id, report, { ...rule, mode }, mode === 'agent' && report.state === 'ringing' ? helper : undefined, asCaller);
     this.learn(id);
     return { shown: true, meetingId };
   }
@@ -120,11 +122,13 @@ export class AppCallMeetings {
     const { helper, personId, meetingId } = open;
     const s = this.s;
     if (!helper || helper.agentId !== agentId || open.rebound || open.startedAt <= s.clock.now() - APP_CALL_OPEN_MS
-      || personId !== HUMAN_ID || callHelper(s, personId) !== agentId
-      || !listRules(s, personId, agentId).some((rule) => rule.app === helper.app && rule.mode === 'agent')) return false;
+      || personId !== HUMAN_ID || callHelper(s, personId) !== agentId) return false;
     const chat = s.chats.get(meetingId);
     if (!chat || chat.archivedAt || chat.settings.meeting !== 'restricted' || chat.settings.room || chat.settings.everyone
       || chat.settings.guests !== 'off' || !chat.settings.source) return false;
+    const rule = listRules(s, personId, agentId).find((entry) => entry.app === helper.app);
+    // The meeting's title is the caller's name where no own name replaced it, so a word about them since the ring counts too.
+    if (!rule || callerMode(s, personId, helper.app, rule.mode, helper.as ?? chat.title, agentId) !== 'agent') return false;
     const members = s.chats.members(meetingId).filter((member) => !member.leftAt);
     if (members.length !== 2 || !members.some((m) => m.memberId === agentId && m.kind === 'agent')
       || !members.some((m) => m.memberId === personId && m.kind === 'human')) return false;
@@ -211,7 +215,7 @@ export class AppCallMeetings {
     this.timer = undefined;
   }
 
-  private start(personId: string, deviceId: string, id: string, report: AppCallReport, rule: AppCallRule, agentId?: string): string {
+  private start(personId: string, deviceId: string, id: string, report: AppCallReport, rule: AppCallRule, agentId?: string, asCaller?: string): string {
     const s = this.s;
     const fallback = /\bcall$/i.test(report.label) ? report.label : `${report.label} call`;
     const title = rule.title || report.caller?.trim() || fallback;
@@ -227,7 +231,7 @@ export class AppCallMeetings {
     const ringing = report.state === 'ringing';
     const startedAt = s.clock.now();
     if (agentId) new KvRepo(s.db).set(HEARD_CALL_NS, agentId, startedAt, startedAt);
-    new KvRepo(s.db).set(NS, id, { call: report.call, personId, meetingId: meeting.id, phone, state: ringing ? 'ringing' : 'active', startedAt, ...(agentId ? { helper: { agentId, app: report.app } } : {}) } satisfies OpenCall, startedAt);
+    new KvRepo(s.db).set(NS, id, { call: report.call, personId, meetingId: meeting.id, phone, state: ringing ? 'ringing' : 'active', startedAt, ...(agentId ? { helper: { agentId, app: report.app, ...(asCaller ? { as: asCaller } : {}) } } : {}) } satisfies OpenCall, startedAt);
     this.line(meeting.id, `${ringing ? 'Ringing' : 'Call in progress'} on ${phone}. The sound of this call stays on that phone.`);
     if (ringing) announceCall(s, personId, deviceId, rule.mode === 'agent'
       ? { id: meeting.id, title: 'Incoming call', body: 'The sound stays on your phone.' }

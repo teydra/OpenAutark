@@ -41,6 +41,7 @@ import { callTools } from './call-tool.ts'; // B-081: chat.call
 import { callSayTools } from './call-say.ts'; // calls rebuilt (P2): call.say
 import { incomingCall } from './app-call.ts';
 import { callPhoneTools } from './call-phone.ts'; // 3.1.161: call.phone
+import { callApps } from './call-apps.ts';
 import { callInviteTools } from './call-invite.ts'; // Calls rebuilt (P3): call.invite
 import { callLeaveTools } from './call-leave.ts'; // Calls rebuilt (P3): call.leave
 import { callLookTools } from './call-look.ts'; // call.look: what the call shows
@@ -71,6 +72,7 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...callTools, // B-081: chat.call – I ring the person on all their devices, found through tools.find
     incomingCall,
     ...callPhoneTools, // 3.1.161: the AI answers the person's phone calls
+    callApps,
     ...callSayTools, // calls rebuilt (P2): call.say – the live call's voice says, knows or corrects
     ...callInviteTools, // Calls rebuilt (P3): call.invite – I bring agents or people into my call, or knock
     ...callLeaveTools, // Calls rebuilt (P3): call.leave – I step back to the background or out
