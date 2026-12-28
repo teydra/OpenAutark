@@ -1,7 +1,8 @@
 // Owns: where the to-do button sits (TodoButton) as plain numbers in screen pixels – a drag beyond the touch slop moves
 // it, a drop over the app's header icon is its way home, a drop with the finger at a side edge turns it into the slim tab on that side, the dot and the panel stay whole on
-// the screen, the panel keeps above the keyboard while the person types, and a screenshot's size (longest side at
-// most SHOT_MAX). Pure, so a host test pins it. Never: Android classes.
+// the screen, the dot rests only where the open panel's mark can lie over it (rest), so the mark never moves when the panel opens or
+// closes (openSide, openTop: Stanislaus, 28.12.2026), the panel keeps above the keyboard while the person types, and a screenshot's
+// size (longest side at most SHOT_MAX). Pure, so a host test pins it. Never: Android classes.
 package com.teydralab.autark.android.phoneuse;
 
 final class TodoPlace {
@@ -14,6 +15,9 @@ final class TodoPlace {
 
     /** A finger that moved more than `slop` from where it came down drags; less is a tap. */
     static boolean dragged(float dx, float dy, float slop) { return dx * dx + dy * dy > slop * slop; }
+
+    /** The nearest even number of px, so that a middle is a whole px: the dot and the mark in the panel then share theirs exactly. */
+    static int even(float px) { return 2 * Math.round(px / 2); }
 
     /** The value moved into 0 … room − size (0 when it does not fit at all). */
     static int clamp(int value, int size, int room) { return Math.max(0, Math.min(value, room - size)); }
@@ -69,10 +73,21 @@ final class TodoPlace {
     static int sideX(boolean left, int width, int screenWidth) { return left ? 0 : Math.max(0, screenWidth - width); }
 
     /**
+     * The dot's place (`size` square, screen px) moved to where the open panel's mark can lie over it: its middle at least `side`, `top` and
+     * `bottom` px inside the panel's room (BubbleTyping.room: left, top, width, height). So a dot at the very edge stands a few px off
+     * it and never under the phone's own bars – and opening and closing the panel moves no mark. {x, y}.
+     */
+    static int[] rest(int x, int y, int size, int side, int top, int bottom, int[] room) {
+        int left = room[0] + side - size / 2, first = room[1] + top - size / 2;
+        return new int[] { left + clamp(x - left, 2 * side, room[2]), first + clamp(y - first, top + bottom, room[3]) };
+    }
+
+    /**
      * The opening panel's x and width, so that its mark, `inset` px in from one side, stays over the dot's middle: to the
      * right of the dot on the left half and to the left on the right half; to the other side when only there the whole
      * width fits; and where it fits on neither side, to the roomier one and that much narrower, but never under `least`
-     * (its button row), which moves the mark a little. A dot at the very edge keeps the panel whole on the screen. Returns {x, width, 1 when the mark is at the panel's left}.
+     * (its button row): the panel then reaches past the mark, which stands that much farther in. A dot nearer to the edge than rest()
+     * lets it keeps the panel whole on the screen. Returns {x, width, 1 when the mark is at the panel's left, px the mark stands farther in}.
      */
     static int[] openSide(int dotX, int dotSize, int full, int least, int inset, int screenWidth) {
         int mid = dotX + dotSize / 2;
@@ -80,20 +95,28 @@ final class TodoPlace {
         boolean right = left(dotX, dotSize, screenWidth);
         if ((right ? roomRight : roomLeft) < full) right = (right ? roomLeft : roomRight) >= full ? !right : roomRight >= roomLeft;
         int width = Math.min(Math.max(least, Math.min(full, right ? roomRight : roomLeft)), screenWidth);
-        return new int[] { clamp(right ? mid - inset : mid + inset - width, width, screenWidth), width, right ? 1 : 0 };
+        int x = clamp(right ? mid - inset : mid + inset - width, width, screenWidth);
+        return new int[] { x, width, right ? 1 : 0, Math.max(0, right ? mid - inset - x : x + width - mid - inset) };
     }
 
     /**
      * The opening panel's y, so that its head's mark stays over the dot's middle: the head on top (the mark `markTop` px
      * under the panel's top); where the panel does not fit below that but does above, the head goes to the bottom (the mark
-     * `markBottom` px above the panel's bottom). Never above `floor` while it fits (below). Returns {y, 1 when the head
-     * goes to the bottom}.
+     * `markBottom` px above the panel's bottom). It goes there too where the panel fits below only until the keyboard comes, which
+     * takes `keys` px of the room, and above are `rise` px more for what opens over the head: everything then grows upwards from the
+     * mark, and the keyboard pushes nothing. Never above `floor` while it fits (below). Returns {y, 1 when the head goes to the bottom}.
      */
-    static int[] openTop(int dotY, int dotSize, int height, int markTop, int markBottom, int floor, int room) {
+    static int[] openTop(int dotY, int dotSize, int height, int markTop, int markBottom, int floor, int room, int keys, int rise) {
         int mid = dotY + dotSize / 2;
-        int down = mid - markTop, up = mid + markBottom - height;
-        boolean flip = down + height > room && up >= Math.max(0, floor);
+        int down = mid - markTop, up = mid + markBottom - height, free = up - Math.max(0, floor);
+        boolean flip = down + height > room ? free >= 0 : down + height > room - keys && free >= rise;
         return new int[] { below(flip ? up : down, height, floor, room), flip ? 1 : 0 };
+    }
+
+    /** The px of a room `room` high the keyboard will take: as many as the last one did in such a room, else a usual one's share of
+     *  an upright room and nothing of a low one, where next to no place is left beside it. */
+    static int keys(int last, int lastRoom, int room, int width) {
+        return last > 0 && lastRoom == room ? last : room > width ? Math.round(room * 0.4f) : 0;
     }
 
     /**

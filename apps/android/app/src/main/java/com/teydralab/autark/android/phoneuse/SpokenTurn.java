@@ -18,8 +18,8 @@
 // me tomorrow at nine"): both go along (Request). A locked phone writes to no person: an agent gets those words instead.
 // On the lock screen (locked) a request without the end word is not sent: it waits in the bubble for the unlocked phone –
 // unless nobody could hear that "Hey Autark" was said at all (keeps): that is the room's talk, not a request. So does one the PC finds
-// strange or risky (`hold`), and every one when the owner chose to keep them (`keep`, BubbleLock.KEEP). A call from there starts once
-// the phone is unlocked, and the phone says that instead of a name. A phone that locks in the middle of a turn does not end it: from
+// strange or risky (`hold`), and every one when the owner chose to keep them (`keep`, BubbleLock.KEEP). A call from there starts at once
+// in Send, else once the phone is unlocked (BubbleLock.calls); either way the phone says so instead of a name. A phone that locks in the middle of a turn does not end it: from
 // then on it goes by these rules (lock), also once it is unlocked again; a name it is just saying or still shows goes (instead).
 // In doubt (the owner, 23.12.2026: as long as somebody speaks it goes on): the hearing found no "Hey Autark" in the take's
 // first seconds (WakeCheck). Until then that ended the take, also in the middle of his sentence. Now it goes on, but nothing acts and
@@ -70,10 +70,8 @@ final class SpokenTurn {
         /** Starts the call in this chat, or joins the meeting there; the turn listens on beside it until over(). `before`: what
          *  was dictated ahead of it and stays in the bubble's line, or null. */
         void call(String chat, String chatRef, String name, String before);
-        /** Asked for a call on the locked phone: whether the owner allowed that (BubbleLock.Calls). */
-        default BubbleLock.Calls calls() { return BubbleLock.Calls.UNLOCK; }
-        /** He was never asked: nothing is dialled; once the phone is unlocked he is (BubbleSettings.askCalls). */
-        default void askCalls() {}
+        /** Asked for a call on the locked phone: whether it starts from there (BubbleLock.calls), else once unlocked. */
+        default boolean calls() { return false; }
         /** "Stopp": the call it just started ends, also one that does not ring yet. */
         void hangUp();
         /** The doubt is over: these words are for Autark. */
@@ -503,17 +501,11 @@ final class SpokenTurn {
                 return;
             }
             boolean join = kind.equals("join");
-            BubbleLock.Calls calls = locked ? phone.calls() : BubbleLock.Calls.ALLOW;
-            if (calls == BubbleLock.Calls.ASK) { // the first call wanted on the locked phone: nothing is dialled, the owner is asked
-                phone.askCalls();
-                finish(line("Nothing was dialled. Unlock the phone and choose whether calls work while it is locked.",
-                        "Nicht angerufen. Entsperr das Handy und wähle, ob Anrufe auch gesperrt gehen sollen."), text.isEmpty() ? null : text);
-                return;
-            }
+            boolean atOnce = locked && phone.calls();
             called = true;
             about = ""; // the call has them
             phase = Phase.SAYING;
-            if (locked && calls == BubbleLock.Calls.ALLOW) say(line("The call starts.", "Der Anruf startet."), null); // no name on a locked phone
+            if (atOnce) say(line("The call starts.", "Der Anruf startet."), null); // no name on a locked phone
             else if (locked) say(join ? line("Unlock the phone, then you join.", "Entsperr das Handy, dann kommst du ins Meeting.") : line("Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf."), null);
             else if (join) say(line("Joining " + name + ".", "Ich gehe in " + name + "."), line("Joining the meeting.", "Ich gehe ins Meeting."));
             else say(line("Calling " + name + ".", "Ich rufe " + name + " an."), line("The call starts.", "Der Anruf startet."));
