@@ -161,6 +161,7 @@ jobs:
           node scripts/build.mjs # every target: some window tests start the headless runtime or the phone page
       - name: Window tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
         env:
+          MOON_PICTURES: ${{ runner.temp }}/moon-pictures
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ strategy.job-total }}
         run: |
@@ -179,6 +180,14 @@ jobs:
             node --test --test-concurrency=1 --import ./test/ui/lib/env.mjs --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/shards/test-file-times.mjs --test-reporter-destination=stdout "${files[@]}"
           '
+
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: moon-pictures-${{ matrix.shard }}
+          path: ${{ runner.temp }}/moon-pictures/*.png
+          retention-days: 1
+          if-no-files-found: ignore
 
   native-tcp-windows:
     runs-on: windows-2025
