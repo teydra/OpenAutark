@@ -469,6 +469,8 @@ watcher's ring and morning-pass timers §4.3).
 
 * One conversation type for 1:1s, groups and agent-only rooms (`chat/service.ts`). Every pair has one default 1:1
   (`chat/direct.ts`); the owner always has a 1:1 with every agent.
+* **A private agent's own chats** (`chat/agent-space.ts`): a chat with one agent only, in a private space, carries that space,
+  also one from before the agent moved in. Nothing unmarks it.
 * **Whose a CEO's 1:1 is** (`chat/own-pair.ts`, 25.12.2026): with several CEOs a row says `human` for whichever of them it means. A
   1:1 of a CEO and one agent therefore names its CEO by their users `ref` in `settings.ownOf` (`human` the first, `per_…` a later one),
   written once when it is made (`create.ts`, `direct.ts`) and never changed. One from before is placed by the device in its id and

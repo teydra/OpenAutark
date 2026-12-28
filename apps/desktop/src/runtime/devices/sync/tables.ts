@@ -178,8 +178,18 @@ const people: Table = {
   emit: (id, { s }) => { const person = s.people?.get(id); if (person) s.bus.emit('person.upserted', person); },
 };
 
+/** A private space's mark stays: a PC that never made it (an older release, or away through a move) sends the row without. */
+function privateKept(db: Db, chat: Wire): Wire {
+  const isPrivate = "SELECT 1 FROM spaces WHERE kind = 'private' AND id = ?";
+  const here = db.get<{ space: string | null }>('SELECT space_id AS space FROM conversations WHERE id = ?', [sqlValue(chat.id)])?.space;
+  if (!here || !db.get(isPrivate, [here]) || (chat.space_id && db.get(isPrivate, [sqlValue(chat.space_id)]))) return chat;
+  return { ...chat, space_id: here };
+}
+
 const conversations: Table = {
-  name: 'conversations', skip: ['last_message_at', 'last_seq'], soft: ['updated_at'],
+  // `space_id`: set when the chat is made, and marked by each PC for itself when its agent moves into a private space
+  // (chat/agent-space.ts) – a mark is no edit and must not outrank a rename or an archive made elsewhere.
+  name: 'conversations', skip: ['last_message_at', 'last_seq'], soft: ['updated_at', 'space_id'],
   // B-078: the owner's read cursor travels as `read_id` (the last message read; seqs are per PC), so a read on one of my
   // devices clears the badge on all; one naming a message not here yet waits for it (read-marks.ts).
   // It is no edit of the chat: outside the compared row, merged by the furthest from every row that comes (`merged`).
@@ -197,7 +207,7 @@ const conversations: Table = {
     // A withdrawal takes no retention preference from here: that local edit could outrank the next invitation.
     const here = existed && !stays ? s.db.get<{ at: number; chat_ref: string }>('SELECT created_at AS at, chat_ref FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
     const later = !stays && writeChat(s.db, conversation, existed, (chat) => {
-      upsert(s.db, 'conversations', chat);
+      upsert(s.db, 'conversations', privateKept(s.db, chat));
       if (here && here.chat_ref !== chat.chat_ref) s.db.afterCommit(() => chatReplaced(s, String(row.id)));
     }, !withdrawnMeeting(row));
     if (here && Number(row.created_at) > Number(here.at)) new Feed(s.db, () => s.clock.now()).bumpChat(String(row.id));

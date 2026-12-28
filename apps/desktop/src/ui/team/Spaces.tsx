@@ -15,7 +15,7 @@ import { activeSpaces } from './org-state.ts';
 
 const NEW = 'new';
 /** What "private" does that the person notices – the switch of a new space and the form of a private one say it alike. */
-const PRIVATE_HINT = 'Other agents can\'t search work from chats started in it. Older chats stay searchable. Which people can use it is set on each person\'s page.';
+const PRIVATE_HINT = 'Agents outside it can\'t search work from chats started in it, or from older chats where one of its agents is the only agent. Other older chats stay searchable. Which people can use it is set on each person\'s page.';
 
 function NameField(props: { value: string; onInput: (value: string) => void; onEnter: () => void; focus?: boolean }) {
   const field = useRef<HTMLInputElement>(null);
