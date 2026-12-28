@@ -67,8 +67,9 @@ export function screenOf(value: unknown): MoonScreen | null {
   const raw = object(value);
   if (!Array.isArray(raw.nodes) || !whole(raw.width) || !whole(raw.height)) return null;
   const covers = (Array.isArray(raw.covers) ? raw.covers : []).slice(0, 20).flatMap((cover) => {
-    const { bounds, name } = object(cover);
-    return Array.isArray(bounds) && bounds.length === 4 ? [{ bounds: bounds.map(whole) as [number, number, number, number], name: words(name, 80) }] : [];
+    const { bounds, name, from } = object(cover);
+    return Array.isArray(bounds) && bounds.length === 4
+      ? [{ bounds: bounds.map(whole) as [number, number, number, number], name: words(name, 80), ...(typeof from === 'number' ? { from: whole(from) } : {}) }] : [];
   });
   return {
     id: whole(raw.id), nodes: raw.nodes.slice(0, 3000).map(nodeOf), pkg: words(raw.pkg, 200), title: words(raw.title, 300), window: whole(raw.window),
@@ -231,7 +232,7 @@ export class MoonPhone {
 
   private covered(screen: MoonScreen, row: number, n: number): string {
     const at = middleOf(screen, row);
-    const over = at ? coverAt(screen, at.x, at.y) : undefined;
+    const over = at ? coverAt(screen, at.x, at.y, row) : undefined;
     return this.whyNot({ why: over ? 'over' : 'off', over: over ?? '' }, n);
   }
 

@@ -20,6 +20,10 @@ export interface MoonNode extends PhoneNode {
   up?: boolean;
 }
 
+/** Something over the app. A small window of the app itself (the suggestions under a field) is read too: its rows start at `from`,
+ *  and it covers only the ones before. */
+export interface Cover { bounds: [number, number, number, number]; name: string; from?: number }
+
 export interface MoonScreen {
   /** The app's number of this reading. */
   id?: number;
@@ -33,7 +37,7 @@ export interface MoonScreen {
   /** A dialog or a menu stands in front of the app. */
   front?: boolean;
   /** What lies over the app: the keyboard, the bars of the system, a small window of its own. A touch there never reaches the app. */
-  covers?: { bounds: [number, number, number, number]; name: string }[];
+  covers?: Cover[];
   locked?: boolean;
 }
 
@@ -80,9 +84,9 @@ export function touched(nodes: readonly MoonNode[], x: number, y: number): numbe
   return hit;
 }
 
-/** What lies over the app at this point. */
-export function coverAt(screen: MoonScreen, x: number, y: number): string | undefined {
-  return screen.covers?.find(({ bounds: b }) => x >= b[0] && x < b[2] && y >= b[1] && y < b[3])?.name;
+/** What lies over the app at this point for a touch meant for `row`. The app asks the same again (MoonScreen.java). */
+export function coverAt(screen: MoonScreen, x: number, y: number, row: number): string | undefined {
+  return screen.covers?.find(({ bounds: b, from }) => x >= b[0] && x < b[2] && y >= b[1] && y < b[3] && (from === undefined || row < from))?.name;
 }
 
 /** The middle of what shows of this row. */
@@ -105,7 +109,7 @@ export function pointOf(screen: MoonScreen, row: number): { x: number; y: number
   for (const [across, down] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75], [0.1, 0.5], [0.9, 0.5]] as const) {
     const x = Math.floor(box[0] + (box[2] - box[0]) * across);
     const y = Math.floor(box[1] + (box[3] - box[1]) * down);
-    if (touched(screen.nodes, x, y) === row && coverAt(screen, x, y) === undefined) return { x, y };
+    if (touched(screen.nodes, x, y) === row && coverAt(screen, x, y, row) === undefined) return { x, y };
   }
   return null;
 }

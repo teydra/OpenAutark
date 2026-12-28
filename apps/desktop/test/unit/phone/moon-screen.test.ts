@@ -1,7 +1,8 @@
 // A phone's screen as Moonwalk reads it: rows of the accessibility tree become numbered lines, and a touch finds its point.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { idWords, listOf, pointOf, readScreen, touched, type MoonNode, type MoonScreen } from '../../../src/runtime/phone/moon-screen.ts';
+import { coverAt, idWords, listOf, pointOf, readScreen, touched, type Cover, type MoonNode, type MoonScreen } from '../../../src/runtime/phone/moon-screen.ts';
 
 type Row = Partial<MoonNode> & { in?: number };
 const screen = (rows: Row[], more: Partial<MoonScreen> = {}): MoonScreen => ({
@@ -127,4 +128,29 @@ test('the place is the app and its window, so another window of the same app is 
   assert.equal(read.url, 'app://com.mail');
   assert.equal(read.front, true);
   assert.equal(read.binding?.route, 'com.mail#7');
+});
+
+test('the phone and the PC say the same of which row a touch reaches and what lies over it', () => {
+  // MoonScreenTest.java reads the same file: a rule changed on one side alone turns that side red
+  const { cases } = JSON.parse(readFileSync(new URL('../../fixtures/moon-touch.json', import.meta.url), 'utf8')) as {
+    cases: { name: string; rows: Row[]; covers: Cover[]; points: { x: number; y: number; row: number; over?: string }[] }[];
+  };
+  for (const { name, rows, covers, points } of cases) {
+    const at = screen(rows, { covers });
+    for (const { x, y, row, over } of points) {
+      assert.equal(touched(at.nodes, x, y), row, `${name} at ${x},${y}`);
+      assert.equal(coverAt(at, x, y, row), over, `${name} at ${x},${y}`);
+    }
+  }
+});
+
+test('suggestions in a small window over the page can be pressed, the page under them cannot', () => {
+  const at = screen([
+    { cls: 'FrameLayout' },
+    { in: 0, cls: 'Button', clickable: true, text: 'Send', bounds: [0, 400, 1000, 500] },
+    { cls: 'ListView', bounds: [0, 300, 1000, 600] },
+    { in: 2, cls: 'TextView', clickable: true, text: 'Anna B', bounds: [0, 400, 1000, 500] },
+  ], { covers: [{ bounds: [0, 300, 1000, 600], name: 'suggestions', from: 2 }] });
+  assert.deepEqual(pointOf(at, 3), { x: 500, y: 450 });
+  assert.equal(pointOf(at, 1), null);
 });

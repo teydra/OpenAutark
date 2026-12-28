@@ -75,7 +75,7 @@ export class PretendPhone {
     if (step.act === 'back') return null;
     const same = (row: number, x?: number, y?: number): { why: string; over?: string } | null => {
       if (x !== undefined && y !== undefined) {
-        const over = coverAt(now, x, y);
+        const over = coverAt(now, x, y, row);
         if (over) return { why: 'over', over };
         if (touched(now.nodes, x, y) !== row) return { why: 'gone' };
       }
