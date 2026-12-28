@@ -6,7 +6,7 @@ import { isFinal, mayOpen, ruling } from './guard.ts';
 import { RETRY, isOpen, record, retried, sameValues, searches, twice } from './job-again.ts';
 import type { Pressed } from './job-again.ts';
 import { samePress, target } from './job-fresh.ts';
-import { nameOf, nameOnly, pathOf, stateOf, weigh } from './job-press.ts';
+import { nameOf, nameOnly, pathOf, shownOf, stateOf, weigh } from './job-press.ts';
 import type { Press } from './job-press.ts';
 import { checkingStep, stepOf } from './job-steps.ts';
 import { isHidden, siteOf } from './job-text.ts';
@@ -67,7 +67,7 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
   const now = record(at, c, press);
   const same = walk.pressed.find((p) => twice(p, now)) ?? (RETRY.test(press.name) ? retried(walk.pressed, now) : undefined);
   if (same && !searches(at, now, press)) return hold(walk, c, line, press, same);
-  walk.step(checkingStep(c, press.name));
+  walk.step(checkingStep(c, shownOf(page, c, press)));
   const said = await walk.wait(walk.looks.at(press));
   if (same && said.does !== 'harmless') return hold(walk, c, line, press, same);
   const does = ruling(press.floor, said);

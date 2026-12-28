@@ -49,9 +49,11 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
       ctx.doing?.(first);
       try {
         const run = place === 'own' ? ownMoon(ctx, browser, args.tab) : sideMoon(ctx, sideOn(ctx, place, args), { onTab: live.tab });
+        // The gate waits minutes for the person's yes. Their Stop has to end that wait too, not only the job around it.
+        const signal = AbortSignal.any([ctx.signal, live.signal]);
         const { result, dollars, basis } = await workMoon(ctx.services, {
-          job: args.job, url, human: args.human, signal: AbortSignal.any([ctx.signal, live.signal]),
-          run, gate: moonGate(ctx), payer: ctx.agent.id, ref: ctx.runId,
+          job: args.job, url, human: args.human, signal,
+          run, gate: moonGate({ ...ctx, signal }), payer: ctx.agent.id, ref: ctx.runId,
           onStep: (step) => { ctx.status(step); live.step(step); if (step !== said) { said = step; ctx.doing?.(step); } },
           opened: () => places.use(ctx, { where: place }),
         }, options);
