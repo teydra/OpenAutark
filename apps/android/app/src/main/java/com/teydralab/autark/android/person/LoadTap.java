@@ -2,6 +2,7 @@
 // runtime/person/companies/tap.ts and answers.ts).
 // - One key of this phone per company goes to one device at a time. Another device gets another key, unless the one before clearly said no:
 //   otherwise the company would hold this phone twice. The line to the one before is closed first, so it can give nothing any more.
+//   A no answers its own ask alone: while one before it has no answer, that device may already have written this key's place.
 // - A line that breaks ends the ask on it, not the tap: the same device is asked again, with the same key, on the next line.
 // - A phone is often just waking when it is tapped. A device that is offline gets REACH_MS to come back.
 // - After a silence the tap is over for the person, but the ask stays: a grant that still comes is stored.
@@ -71,7 +72,7 @@ final class LoadTap {
     LoadTap(LoadBook.Tap tap, Around around, Timers timers, LongSupplier clock) { this.tap = tap; this.around = around; this.timers = timers; this.clock = clock; }
 
     /** A key of its own for this company, that no device was told. */
-    static void fresh(LoadBook.Tap tap) { tap.seed = Crypto.newSeed(); tap.ref = RemotePair.newDeviceId(); tap.holder = null; }
+    static void fresh(LoadBook.Tap tap) { tap.seed = Crypto.newSeed(); tap.ref = RemotePair.newDeviceId(); tap.holder = null; tap.unanswered = 0; }
 
     /** A new press on the same company after an end. It asks anew; an ask that is still out may answer first. */
     void again() {
@@ -153,8 +154,11 @@ final class LoadTap {
         String n = around.theirs(holder);
         if (n == null) return false;
         String next = Crypto.b64url(Crypto.random(16));
-        if (!holder.equals(tap.holder)) { tap.holder = holder; around.keep(tap); } // written first: after a kill the same device gets the same key
-        if (!around.say(holder, "load", around.ask(tap, holder, n, next))) return false;
+        boolean kept = holder.equals(tap.holder) && tap.unanswered > 0;
+        tap.holder = holder;
+        tap.unanswered++;
+        if (!kept) around.keep(tap); // written first: after a kill the same device gets the same key
+        if (!around.say(holder, "load", around.ask(tap, holder, n, next))) { tap.unanswered--; return false; }
         if (!n.equals(line)) asks.clear();
         asks.add(next);
         peer = holder;
@@ -182,22 +186,30 @@ final class LoadTap {
         if ("busy".equals(reason)) { // it still ends an earlier ask of this phone, or adds another company to it
             id = null;
             last = refusal("busy", null, null, null);
+            answered();
+            around.keep(tap);
             if (over) return;
-            for (Holder one : around.holders(tap.company)) if (one.online && !one.key.equals(peer) && !tried.contains(one.key)) { tried.add(peer); tap.holder = null; step(); return; }
+            for (Holder one : around.holders(tap.company)) if (one.online && !one.key.equals(peer) && !tried.contains(one.key)) { tried.add(peer); free(); step(); return; }
             if (tap.at + TAP_MS - clock.getAsLong() < LEAST_MS) end(last); else in(AGAIN_MS);
             return;
         }
         if (!NEXT.contains(reason) && !STOP.contains(reason)) return;
         id = null;
         last = refusal((String) reason, code, at, above);
+        answered();
         if ("removed".equals(reason)) fresh(tap); // that key is out for good
-        else if (NEXT.contains(reason)) tap.holder = null; // it clearly has nothing of this key
+        else if (NEXT.contains(reason)) free();
         around.keep(tap);
         if (over) return;
         if (STOP.contains(reason)) { end(last); return; }
         tried.add(peer);
         step();
     }
+
+    private void answered() { if (tap.unanswered > 0) tap.unanswered--; }
+
+    /** The next device may get this key too: the one that was told it said no to every ask. Else it stays the holder, and `move` leaves it. */
+    private void free() { if (tap.unanswered == 0) tap.holder = null; }
 
     private Map<String, Object> refusal(String reason, Object code, Object at, Object above) {
         String name = "";
