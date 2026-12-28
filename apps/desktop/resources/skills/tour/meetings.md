@@ -43,6 +43,9 @@ a written record afterwards. They live on the Meetings page.
 - **"Invite everyone"** in a meeting's settings takes in the whole company, also people who join later; and there is a
   standing **company room** for all.
 - **Their own Teams, Zoom or Meet address** goes under Settings › Meetings, so I can use it.
+- **Sharing tab sound.** Show a guest in desktop Chrome how to tick "Include tab sound" before "Share screen",
+  choose a different browser tab and allow its audio. "Sharing tab sound" confirms it. Muting the microphone
+  leaves the tab audible; "Stop sharing" ends both picture and sound. Each new share starts silent.
 - **Sharing their own screen or camera** with "Share" and "Camera"; "Stop sharing" ends it. On Android the phone's
   screen too.
 - **Several of their devices in one call:** the sound stays on one; "Join" moves it.

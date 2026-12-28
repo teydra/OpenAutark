@@ -96,6 +96,7 @@ test('a guest tab blocks room speech before it plays and never enters the record
     Object.defineProperty(globalThis, name, { configurable: true, value });
     t.after(() => { if (saved) Object.defineProperty(globalThis, name, saved); else Reflect.deleteProperty(globalThis, name); });
   };
+  put('RTCRtpReceiver', {});
   put('RTCPeerConnection', class extends FakePeer { constructor() { super(true); } });
   put('MediaStream', class { id: string; constructor(tracks: MediaStreamTrack[]) { this.id = tracks[0].id; } });
   const plays: Array<[string, boolean]> = [];

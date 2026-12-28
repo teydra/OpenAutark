@@ -301,6 +301,17 @@ async function tabMeeting(t: TestContext) {
   return { net, room, host, jo, screens, sounds, asked, peer, channel, said, select: (kind: string) => { surface = kind; } };
 }
 
+test('another presenter takes the stage: our tab falls silent and stays silent', async (t) => {
+  const { room, channel, screens, sounds, peer, said } = await tabMeeting(t);
+  await room.toggle('screen', true);
+  await until('tab sound', () => said.includes('tab:screen'));
+  channel.onmessage?.({ data: '0:screen' });
+  assert.ok(sounds[0].stopped && !screens[0].stopped);
+  channel.onmessage?.({ data: '0:off' });
+  await until('tab detached', () => peer.slots[1].track === null);
+  assert.equal(room.state.tabSound, false);
+});
+
 test('if nobody can take the screen or the sound, the browser does not keep capturing sound', { timeout: 20_000 }, async (t) => {
   const { room, peer, sounds, screens } = await tabMeeting(t);
   for (const index of [1, 3]) {

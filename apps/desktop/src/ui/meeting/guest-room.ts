@@ -203,6 +203,10 @@ export class GuestRoom {
     // the agents' voice comes from the host's window alone: what another guest calls one is not played as theirs
     const voice = media && !this.state.people.find((person) => person.id === id)?.guest ? media.voice ?? null : null;
     this.media.play(`${id} voice`, voice);
+    // A new presenter takes the stage. Keep our picture available, but never resume its sound automatically.
+    if (media?.video?.kind === 'screen' && this.far.get(id)?.video?.kind !== 'screen' && this.state.screen) {
+      this.endSound(this.state.screen);
+    }
     this.media.play(`${id} tab`, media?.tabSound ?? null);
     if (media) this.far.set(id, media); else this.far.delete(id);
     this.changed();
