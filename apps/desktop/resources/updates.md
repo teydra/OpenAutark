@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.77-beta.2
+- Settings › Plugins has a search field at the top of both pages, Installed and Discover, however many plugins there are. While the public plugin store is not open yet, a search on Discover shows the installed plugins that match, on this device or on the one you picked, and says so. Nothing to repair.
 - Hey Autark: when it asks “Send it to Thomas?” and you answer with a new message, the new message counts. Before, the old draft could go out in its place. If it is not clear which message you mean or who should get it, nothing is sent and it asks again. What you want to say on a call also stays as a draft when the recognizer writes “sagt” or a pause. A locked phone no longer says “Sent.” while a message still waits in the bubble. Update both the phone and the PC. Not tried on a real phone yet.
 - Removing someone from an invite-only meeting while it runs now takes them out of the call at once. Update all linked PCs. Nothing to repair.
 - Screen sharing now works from a linked PC in another person's meeting. Update all linked PCs. Nothing to repair.

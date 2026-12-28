@@ -11,7 +11,7 @@ import { can } from '../lib/session.ts';
 import { barThere, moved, ticked, titleThere, type BarSaid, type DeviceBar } from '../plugins/device-bar.ts';
 import { cancelOrder, changeBarOf, deviceList, hereDevice, isHere, orderOn, otherDevice, setDevice, several } from '../plugins/devices.ts';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
-import { Group, Row, Select, Toggle, useInline } from './controls.tsx';
+import { ActionButton, Group, Row, Select, Toggle, useInline } from './controls.tsx';
 import { barWaits, deviceName, noBar, noPlugins, NOT_THERE, OWN_FOLDER, pluginsHint, runsThere, stands, STAYS_WIDE, THEIR_BAR, WHICH_HINT } from './device-words.ts';
 import { Acts, askToRemove, menuOf, orderAgain, type Act } from './PluginOrders.tsx';
 import { askForOthers } from './store-question.tsx';
@@ -88,32 +88,51 @@ function ThereRow({ device, id, there }: { device: PluginDevice; id: string | un
   );
 }
 
-/** What stands there, and what is on its way. */
-function DevicePlugins({ device }: { device: PluginDevice }) {
+/** What the page's search field holds, and how to empty it. */
+interface Find { words: string; clear: () => void }
+
+/** What stands on a PC and what is on its way there; of both, those whose names hold the words. `known`: how many there are at all. */
+export function foundThere(device: PluginDevice, words: string) {
+  const all = device.plugins.filter(({ is }) => is !== 'absent');
+  const onTheWay = device.orders.filter(({ plugin, want, stage }) => want === 'install' && stage !== 'done' && !all.some(({ store }) => store === plugin));
+  const holds = (title: string) => title.toLowerCase().includes(words.toLowerCase());
+  return {
+    known: all.length + onTheWay.length,
+    there: all.map((plugin) => ({ plugin, title: titleThere(plugin) })).filter(({ title }) => holds(title)),
+    coming: onTheWay.map(({ plugin }) => ({ plugin, title: nameOf(plugin) })).filter(({ title }) => holds(title)),
+  };
+}
+
+/** What stands there, and what is on its way; of both, what holds the searched words. */
+function DevicePlugins({ device, find }: { device: PluginDevice; find: Find }) {
   if (device.kind !== 'pc') return <Row label="No plugins of its own" hint={noPlugins(device)} />;
-  const there = device.plugins.filter(({ is }) => is !== 'absent');
-  const coming = device.orders.filter(({ plugin, want, stage }) => want === 'install' && stage !== 'done' && !there.some(({ store }) => store === plugin));
+  const { known, there, coming } = foundThere(device, find.words);
   return (
     <>
-      {!there.length && !coming.length && <Row label={device.knows ? 'No plugins there' : 'Not known yet'} hint={noPlugins(device)} />}
-      {there.map((plugin) => <ThereRow key={plugin.folder} device={device} id={plugin.store} there={plugin} />)}
+      {!known && <Row label={device.knows ? 'No plugins there' : 'Not known yet'} hint={noPlugins(device)} />}
+      {there.map(({ plugin }) => <ThereRow key={plugin.folder} device={device} id={plugin.store} there={plugin} />)}
       {coming.map(({ plugin }) => <ThereRow key={plugin} device={device} id={plugin} />)}
+      {known > 0 && !there.length && !coming.length && (
+        <Row label={`No plugin there matches “${find.words}”`}>
+          <ActionButton label="Show all" onClick={find.clear} />
+        </Row>
+      )}
     </>
   );
 }
 
 /** The chosen device in place of this one. */
-export function OtherDevice({ device }: { device: PluginDevice }) {
+export function OtherDevice({ device, find }: { device: PluginDevice; find: Find }) {
   const bar = barThere(device, deviceList.value?.devices ?? []);
   return (
     <>
-      {device.user === undefined && (
+      {device.user === undefined && !find.words && (
         <Group title="Dashboards in its bar" id="settings-device-bar" hint={`${THEIR_BAR}${bar?.waits ? ` ${barWaits(device)}` : ''}`}>
           {bar?.rows.length ? bar.rows.map(({ id }, at) => <BarRow key={`${device.key} ${id}`} device={device} bar={bar} at={at} />) : <Row label="Its dashboards" hint={noBar(device, bar !== undefined)} />}
         </Group>
       )}
       <Group key={device.key} title="Its plugins" id="settings-device-plugins" hint={device.kind === 'pc' ? pluginsHint(device) : undefined}>
-        <DevicePlugins device={device} />
+        <DevicePlugins device={device} find={find} />
       </Group>
     </>
   );
