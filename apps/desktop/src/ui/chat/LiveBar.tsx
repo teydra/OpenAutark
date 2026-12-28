@@ -40,6 +40,7 @@ import { StopRun } from './StopRun.tsx';
 import { LiveBarMore } from './LiveBarMore.tsx';
 import { FoldLine, GlanceMeter, JobRow, NeedsBell, openNeed } from './LiveBarJobs.tsx';
 import { glanceLine, useLook } from './glance.ts';
+import { partLabel } from '../splits/split-text.ts';
 import { dayClock, dayZone } from '../lib/day-store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { heldIn } from '../tasks/asks.ts';
@@ -120,13 +121,19 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
         const name = agentName(run.agentId);
         const step = lineText(run);
         const line = needs ? undefined : glanceLine(run, props.chat.id); // a short progress line in place of the step, which its title keeps
-        const text = line?.text ?? step;
+        const label = title ?? (line && run.split ? partLabel(run.split) : undefined);
+        const text = line ? [line.amount, line.stage].filter(Boolean).join(' · ') : step;
         const model = withTemperature(modelLine(run), shownOf(run));
         const part = barStopPart(run, partStops);
         const stop = part ?? barStopRun(run, stops);
         const isOpen = open.has(run.runId);
-        const times = runTimes(line ? { ...run, stepSince: undefined } : run, now); // b1 G3: the whole run, and one step that runs long – named only beside that step
+        const times = runTimes(line && !run.waiting ? { ...run, stepSince: undefined } : run, now); // b1 G3: the whole run, and one step that runs long – named only beside that step
         const time = timePieces(times.text, text);
+        const identity = <>
+          {needs ? <NeedsBell /> : <span class={`live-bar-dot${run.waiting ? ' waiting' : ''}`} aria-hidden="true" />}
+          <span class="live-bar-name">{name}</span>
+          {label && <span class="live-bar-job">{label}</span>}
+        </>;
         return (
           <div key={run.runId} class="live-bar-item">
             <div class={`live-bar-row${needs ? ' needs' : ''}`}>
@@ -134,13 +141,16 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
                 aria-label={isOpen ? `Close what ${name} does` : `Open what ${name} does`} onClick={() => toggle(run.runId)}>
                 <Icon name={isOpen ? 'caret-up' : 'caret-down'} size={12} />
               </button>
-              <button type="button" class="live-bar-line" data-run-id={run.runId} onClick={() => (needs ? openNeed(props.chat.id, job) : go.work(run.agentId))}
-                title={[[name, title, text].filter(Boolean).join(' · '), line && step, times.title, model].filter(Boolean).join('\n')}>
-                {needs ? <NeedsBell /> : <span class={`live-bar-dot${run.waiting ? ' waiting' : ''}`} aria-hidden="true" />}
-                <span class="live-bar-name">{name}</span>
-                {title && <span class="live-bar-job">{title}</span>}
-                <span class="live-bar-text">{text}</span>
-                {line?.meter && <GlanceMeter meter={line.meter} />}
+              <button type="button" class={`live-bar-line${line ? ' has-progress' : ''}`} data-run-id={run.runId} onClick={() => (needs ? openNeed(props.chat.id, job) : go.work(run.agentId))}
+                title={[[name, label, text].filter(Boolean).join(' · '), line && step, times.title, model].filter(Boolean).join('\n')}>
+                {line ? <>
+                  <span class="live-bar-identity">{identity}</span>
+                  <span class="live-bar-progress">
+                    {line.amount && <span class="live-bar-amount tabular">{line.amount}</span>}
+                    {line.stage && <span class="live-bar-text">{line.stage}</span>}
+                    {line.meter && <GlanceMeter meter={line.meter} />}
+                  </span>
+                </> : <>{identity}<span class="live-bar-text">{text}</span></>}
                 <span class="live-bar-time tabular">{time.said && <span class="live-bar-more-time">{time.said}</span>}{time.now}{time.total && <span class="live-bar-more-time">{time.total}</span>}</span>
               </button>
               {stops && <span class="live-bar-stop">{stop && <StopRun key={stop} runId={stop} part={part} name={[name, run.split?.title ?? title].filter(Boolean).join(': ')} shown={run.taskId ? undefined : { agentId: run.agentId, chatId: props.chat.id }} />}</span>}

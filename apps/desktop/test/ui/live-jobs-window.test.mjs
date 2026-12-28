@@ -150,13 +150,14 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
     throw new Error(err.message + ': ' + JSON.stringify(await rpc.call('agents.activity')));
   });
   const told = bar.locator('.live-bar-row', { has: page.locator('.live-bar-meter') });
-  assert.equal((await told.locator('.live-bar-text').innerText()).trim(), 'Building the pages · 0 of 3 pages');
+  assert.equal((await told.locator('.live-bar-text').innerText()).trim(), 'Building the pages');
+  assert.equal((await told.locator('.live-bar-amount').innerText()).trim(), '0 of 3 pages');
   assert.equal(await told.locator('.live-bar-meter i').count(), 3, 'a piece each');
   assert.ok(((await told.locator('.live-bar-line').getAttribute('title')) ?? '').split('\n').length >= 3, 'its step and what it runs on stay in the title');
   await shot('04-progress');
 
   // ---- phone width: on screen, nothing scrolls sideways, every control in reach
-  await size(390, 844);
+  await size(360, 800);
   await page.waitForTimeout(800);
   await bar.waitFor();
   const phone = await page.evaluate(() => {
@@ -165,6 +166,15 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
     return { left: box.left, right: box.right, bottom: box.bottom, width: innerWidth, height: innerHeight, out, page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
   });
   assert.ok(phone.left >= 0 && phone.right <= phone.width + 0.5 && phone.bottom <= phone.height && phone.out === 0 && phone.page <= 1, JSON.stringify(phone));
+  const narrowProgress = await told.evaluate((row) => {
+    const amount = row.querySelector('.live-bar-amount');
+    const stage = row.querySelector('.live-bar-text');
+    const label = row.querySelector('.live-bar-identity');
+    return { fullCount: amount.scrollWidth <= amount.clientWidth + 1,
+      ownLine: amount.getBoundingClientRect().top >= label.getBoundingClientRect().bottom - 1,
+      stageRoom: stage.clientWidth >= 48 };
+  });
+  assert.deepEqual(narrowProgress, { fullCount: true, ownLine: true, stageRoom: true });
   await shot('05-phone');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('06-phone-dark');

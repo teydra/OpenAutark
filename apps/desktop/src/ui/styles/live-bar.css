@@ -43,13 +43,21 @@
 .live-bar-row.needs .live-bar-text { color: var(--warn); font-weight: 600; }
 .live-bar-fold { display: flex; flex: none; align-items: center; gap: 2px; width: 100%; height: 28px; border-radius: 8px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-align: left; }
 .live-bar-fold:hover { background: var(--hover); color: var(--text); }
+/* Progress keeps its amount while the stage and job name can shorten. */
+.live-bar-identity, .live-bar-progress { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.live-bar-identity { flex: 0 1 auto; max-width: 40%; overflow: hidden; }
+.live-bar-identity > .live-bar-job { min-width: 0; max-width: none; }
+.live-bar-identity > .live-bar-name:last-child { max-width: 100%; }
+.live-bar-progress { flex: 1 1 0; overflow: hidden; }
+.live-bar-progress > .live-bar-text { min-width: 0; }
+.live-bar-amount { flex: 0 0 auto; max-width: min(75%, calc(100% - 62px)); overflow: hidden; text-overflow: ellipsis; }
 /* how far a job is, beside its words (ui/chat/glance.ts) – a piece each up to ten, the one at work breathing; else one bar that glides */
 .live-bar-meter { display: flex; flex: none; gap: 2px; width: 56px; height: 4px; overflow: hidden; border-radius: 2px; }
 .live-bar-meter > i { flex: 1 1 0; border-radius: 1px; background: var(--line); transition: background .4s ease; }
-.live-bar-meter > .done { background: var(--success); }
-.live-bar-meter > .now { background: var(--success); animation: avatar-working 1.2s ease-in-out infinite alternate; }
+.live-bar-meter > .done { background: var(--muted); }
+.live-bar-meter > .now { background: var(--muted); animation: avatar-working 1.2s ease-in-out infinite alternate; }
 .live-bar-meter.whole { background: var(--line); }
-.live-bar-meter.whole > i { flex: none; background: var(--success); transition: width .8s ease; }
+.live-bar-meter.whole > i { flex: none; background: var(--muted); transition: width .8s ease; }
 .live-bar-time { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .live-bar.open { max-height: min(60vh, 420px); }
 .live-bar-item { display: flex; flex: none; flex-direction: column; }
@@ -84,7 +92,13 @@
   .live-bar.one-agent .live-bar-name:has(+ .live-bar-job) { display: none; }
   .live-bar.one-agent .live-bar-name + .live-bar-job::before { content: none; }
   .live-bar-row.needs .live-bar-text { min-width: 50%; }
+  /* Give the stage and its amount their own line instead of leaving them the scraps of the title row. */
+  .live-bar-line.has-progress { flex-wrap: wrap; height: auto; min-height: 42px; padding-block: 4px; row-gap: 2px; }
+  .live-bar-identity { flex: 1 1 0; max-width: none; }
+  .live-bar-progress { flex: 0 0 100%; order: 1; }
+  .live-bar-progress > .live-bar-text:first-child::before { content: none; }
   .live-bar-meter { width: 32px; gap: 1px; }
+  .live-bar-amount { max-width: min(75%, calc(100% - 38px)); }
   .live-bar-stop { width: 28px; }
   .live-bar-stop > .stop-run { justify-content: center; width: 100%; padding: 0; }
   .live-bar-stop > .stop-run > span:not(.icon) { display: none; }

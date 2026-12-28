@@ -10,7 +10,6 @@ import type { AgentActivity } from '../../shared/model/runs.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { atDevice } from '../lib/at-device.ts';
-import { partLabel } from '../splits/split-text.ts';
 import { WAITS_FOR_YOU } from '../tasks/asks.ts';
 import { doingText } from './live-text.ts';
 
@@ -22,17 +21,19 @@ export const STEPS_MAX = 10;
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** The line's words and meter for this run in this chat; undefined: the line says its step (it waits, folds, needs the person, or has no progress line). */
-export function glanceLine(run: AgentActivity, chatId: string): { text: string; meter?: Meter } | undefined {
+/** Keep the count separate: the stage can end in an ellipsis without taking the count with it. */
+export function glanceLine(run: AgentActivity, chatId: string): { stage?: string; amount?: string; meter?: Meter } | undefined {
   const glance = run.glances?.find((entry) => entry.chatId === chatId);
-  if (!glance || run.waiting || run.fold || doingText(run) === WAITS_FOR_YOU) return undefined;
+  if (!glance || run.fold || doingText(run) === WAITS_FOR_YOU) return undefined;
+  const group = glance.scope === 'group';
+  if (run.waiting && !group) return undefined;
   const { done, total, percent } = glance;
   const counts = done !== undefined && total !== undefined && total > 0;
   const far = counts ? `${done} of ${total}${glance.unit ? ` ${glance.unit}` : ''}` : percent !== undefined ? `${percent}%` : '';
-  const words = [glance.stage ? capital(glance.stage) : '', far].filter(Boolean).join(' · ');
-  if (!words) return undefined;
+  const stage = run.waiting ? doingText(run) : glance.stage ? capital(glance.stage) : undefined;
+  if (!far && (!stage || run.waiting)) return undefined;
   const meter = counts ? { part: done / total, done, ...(total <= STEPS_MAX ? { steps: total } : {}) } : percent !== undefined ? { part: percent / 100, done: percent } : undefined;
-  return { text: run.split ? `${partLabel(run.split)} · ${words}` : words, ...(meter ? { meter } : {}) };
+  return { ...(stage ? { stage } : {}), ...(far ? { amount: group ? `Group: ${far}` : far, meter } : {}) };
 }
 
 /** While the person looks at the chat, this often the runtime hears it (it decides itself whether a new line is due). */

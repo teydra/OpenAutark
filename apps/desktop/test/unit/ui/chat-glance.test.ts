@@ -15,17 +15,21 @@ const run = (glance: Omit<RunGlance, 'chatId'>, patch: Partial<AgentActivity> = 
   ({ agentId: 'ag_mia', runId: 'run_1', note: '', step: 'Reading form.tsx', startedAt: 1, chats: [HERE], glances: [{ chatId: HERE, ...glance }], ...patch });
 
 test('words, a count and a percentage each read as they are, and only numbers draw a meter', () => {
-  assert.deepEqual(glanceLine(run({ stage: 'testing the mobile form' }), HERE), { text: 'Testing the mobile form' });
-  assert.deepEqual(glanceLine(run({ stage: 'Writing the pages', done: 3, total: 5, unit: 'pages' }), HERE), { text: 'Writing the pages · 3 of 5 pages', meter: { part: 0.6, done: 3, steps: 5 } });
-  assert.deepEqual(glanceLine(run({ done: 0, total: 3 }), HERE), { text: '0 of 3', meter: { part: 0, done: 0, steps: 3 } });
-  assert.deepEqual(glanceLine(run({ done: 120, total: 480, unit: 'files' }), HERE), { text: '120 of 480 files', meter: { part: 0.25, done: 120 } }, `more than ${STEPS_MAX} pieces are one bar`);
-  assert.deepEqual(glanceLine(run({ percent: 60 }), HERE), { text: '60%', meter: { part: 0.6, done: 60 } });
-  assert.equal(glanceLine(run({ done: 3, total: 5 }), HERE)!.text.includes('%'), false, 'three of five is not called 60 %');
+  assert.deepEqual(glanceLine(run({ stage: 'testing the mobile form' }), HERE), { stage: 'Testing the mobile form' });
+  assert.deepEqual(glanceLine(run({ stage: 'Writing the pages', done: 3, total: 5, unit: 'pages' }), HERE), { stage: 'Writing the pages', amount: '3 of 5 pages', meter: { part: 0.6, done: 3, steps: 5 } });
+  assert.deepEqual(glanceLine(run({ done: 0, total: 3 }), HERE), { amount: '0 of 3', meter: { part: 0, done: 0, steps: 3 } });
+  assert.deepEqual(glanceLine(run({ done: 120, total: 480, unit: 'files' }), HERE), { amount: '120 of 480 files', meter: { part: 0.25, done: 120 } }, `more than ${STEPS_MAX} pieces are one bar`);
+  assert.deepEqual(glanceLine(run({ percent: 60 }), HERE), { amount: '60%', meter: { part: 0.6, done: 60 } });
+  assert.equal(glanceLine(run({ done: 3, total: 5 }), HERE)!.amount!.includes('%'), false, 'three of five is not called 60 %');
 });
 
-test('a part keeps its number, so five parts stay five', () => {
+test('a group count is scoped to the group, not presented as the part’s own progress', () => {
   const split = { id: 'spl_2', groupId: 'sgr_1', idx: 2, of: 5, parentRunId: 'run_0', title: 'Prices page' };
-  assert.match(glanceLine(run({ stage: 'Checking the table' }, { split }), HERE)!.text, /2.* · Checking the table$/);
+  const counted = { scope: 'group', stage: 'Checking the table', done: 3, total: 5, unit: 'parts' } as const;
+  const meter = { part: 0.6, done: 3, steps: 5 };
+  assert.deepEqual(glanceLine(run(counted, { split }), HERE), { stage: 'Checking the table', amount: 'Group: 3 of 5 parts', meter });
+  assert.deepEqual(glanceLine(run(counted, { split, waiting: true }), HERE), { stage: 'Reading form.tsx', amount: 'Group: 3 of 5 parts', meter });
+  assert.equal(glanceLine(run(counted, { split, step: WAITS_FOR_YOU }), HERE), undefined);
 });
 
 test('no line of another chat, none over a wait or a held step', () => {
@@ -91,7 +95,7 @@ test('the bar draws the line without a word of need, and keeps still for whoever
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
   const bar = read('chat/LiveBar.tsx');
   assert.match(bar, /const line = needs \? undefined : glanceLine\(run, props\.chat\.id\);/, 'a job that needs the person never wears one');
-  assert.match(bar, /\{line\?\.meter && <GlanceMeter meter=\{line\.meter\} \/>\}/);
+  assert.match(bar, /\{line\.meter && <GlanceMeter meter=\{line\.meter\} \/>\}/);
   assert.match(bar, /line && step/, 'the step it stands for is in the title');
   const css = read('styles/live-bar.css');
   assert.match(css, /prefers-reduced-motion: reduce\) \{[^\n]*\.live-bar-meter > \.now \{ animation: none; \}[^\n]*transition: none/);

@@ -151,8 +151,9 @@ async function open(setup: Setup = {}) {
     /** The menu of an entry, as its sections of lines; picking one is `pick`. */
     menu(label: string, phone = false) {
       const button = entry(phone ? tab : rail, label);
+      context.menu = undefined;
       (phone ? button : button.parentNode!).fire('ContextMenu');
-      const sections = context.menu as Section[];
+      const sections = (context.menu as Section[] | undefined) ?? [];
       return {
         lines: linesOf(sections), titles: Array.from(sections, ({ title }) => title ?? ''),
         async pick(name: string) { sections.flatMap(({ items }) => items).find((item) => item.label === name)!.onSelect(); await settle(); },
@@ -254,10 +255,14 @@ test('the order: a step in the menu or with the keyboard, saved for this device 
   assert.deepEqual(at.bar(), { rail: ['Weather', 'Sales', 'Garden'], tab: ['Weather', 'Sales', 'Garden'] });
 });
 
-test('a device without the right to change the bar sees it, and its menu only leads to the plugins', async () => {
+test('a device without the right to change the bar sees its dashboards without a menu', async () => {
   const at = await open({ list: THREE, not: ['settings.update'] });
   assert.equal(at.bar().rail.length, 3);
-  assert.deepEqual(at.menu('Garden').lines, [['Plugins…']]);
+  assert.deepEqual(at.menu('Garden').lines, [], 'PC: no menu');
+  assert.deepEqual(at.menu('Garden', true).lines, [], 'phone: no menu');
+  await at.press('Garden');
+  assert.equal(at.heading(), 'Garden', 'the dashboard opens, with a plain title rather than an empty menu button');
+  assert.equal(at.heading(true), 'Garden');
   await at.key('Garden', 'ArrowDown');
   assert.deepEqual(at.calls(), []);
 });

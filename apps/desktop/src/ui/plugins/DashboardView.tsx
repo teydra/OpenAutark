@@ -22,7 +22,7 @@ import { barMenu } from './BarIcon.tsx';
 import { LINK_NEEDS_CLICK, mayOpenLink } from './dashboard-link.ts';
 import { useDashboardSrc } from './dashboard-src.ts';
 import { liveState } from './live-state.ts';
-import { listError, opened, plugins, pluginsLoad, readPlugins } from './plugins.ts';
+import { listError, mayChange, opened, plugins, pluginsLoad, readPlugins } from './plugins.ts';
 import { Ways } from './Ways.tsx';
 
 /** A document that loaded without its helper answering is asked for its reason after this long. */
@@ -127,5 +127,5 @@ export const dashboardTitle = (): string => opened.value?.title ?? 'Dashboard';
 /** The row above it: the open one's name, a click on it opens the list with ticks – the way in that needs no right click and no long press. */
 export const dashboardHeading = (sideways: boolean): ComponentChildren => {
   const plugin = opened.value;
-  return plugin ? <TitleMenu name={plugin.title} sections={() => barMenu(plugin.id, sideways)} /> : dashboardTitle();
+  return plugin && mayChange() ? <TitleMenu name={plugin.title} sections={() => barMenu(plugin.id, sideways)} /> : dashboardTitle();
 };
