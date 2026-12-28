@@ -23,6 +23,7 @@ import { APP_KEY } from '../../secrets/app-key.ts';
 import { heldByApp } from '../../secrets/units.ts';
 import { registerChatCapture } from '../../secrets/chat-capture.ts';
 import '../../contracts/secret-files.ts';
+import { memberHere } from '../../numbers/entries.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { LoginChoice, LoginFill } from '../../../shared/model/login-fill.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
@@ -95,6 +96,13 @@ function groupFields(o: Obj): SecretGroupFieldInput[] | undefined {
 export function register(table: HandlerTable): void {
   registerChatCapture(table);
   // ---------------------------------------------------------------- secrets (metadata only)
+  // What agents bought (spend/ledger.ts): the company's money, so of a person only a CEO reads it. An employee's PC is theirs, and
+  // its own window, phone and agents are not a CEO: there only a CEO's own session reads it.
+  table.add('spend.list', { agent: 'person', secure: true, person: 'ceo', personSecure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
+    const ceo = ctx.scope.kind === 'person' && ctx.scope.role === 'ceo';
+    if (!ceo && memberHere(ctx.services.db)) throw new WorkforceError('forbidden', 'What agents bought is for a CEO of the company.');
+    return ctx.services.spend.list();
+  });
   table.add('secrets.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.list().map((info) => publicSecret(info, held)); });
   table.add('secrets.save', { agent: 'accounts', secure: true, params: {
     type: 'object',

@@ -32,7 +32,11 @@ export async function firstHome(t: TestContext, name: string, at: Server | undef
 
 export const numberOf = (one: Home): Promise<string> => until('its number', async () => (await one.get()).number);
 export const joiningOf = async (one: Home) => (await one.service.get({ window: true })).joining;
-export const digitsOf = (one: Home): Promise<string> => until('its digits', async () => (await joiningOf(one))?.digits);
+export async function digitsOf(one: Home): Promise<string> {
+  let last: Awaited<ReturnType<typeof joiningOf>>;
+  try { return await until('its digits', async () => (last = await joiningOf(one))?.digits); }
+  catch (error) { throw new Error(`${(error as Error).message}, only ${JSON.stringify(last)}; ${one.lines.slice(-6).join(' ')}`); }
+}
 export const stopOf = (one: Home) => until('why it stopped', async () => (await joiningOf(one))?.stop);
 export const rings = (one: Home, count = 1) => until(`${count} asking`, async () => (await one.get()).asking?.count === count);
 export const names = async (one: Home): Promise<string> => (await one.get()).devices.map(({ name }) => name ?? '?').sort().join();

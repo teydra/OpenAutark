@@ -54,6 +54,8 @@ export interface Kind {
   async?: true;
   /** What could not be written or read of it is asked for ever more rarely, not at the link's pace (again-in.ts leftAgainIn). */
   backsOff?: true;
+  /** Looked through by reading many files: that comes after the other kinds, and no other PC waits for it (looks.ts). */
+  late?: true;
   /** The state as it leaves this device; undefined: not here, or it stays here. */
   read(key: string): State | undefined | Promise<State | undefined>;
   /** What of a state counts as a change (default: all of it). */
@@ -105,8 +107,10 @@ export interface Kind {
   retract?: true;
   /** Local events that name changed keys: [event, whether they say "removed", the field with the key or keys (default id)]. */
   events?: ReadonlyArray<readonly [EventName, boolean, string?]>;
-  /** Other local signals that name changed keys of this kind; returns the off switch. */
-  listen?(changed: Changed): () => void;
+  /** When the local file changed; undefined for a removal nobody saw. Never part of the shared state. */
+  savedAt?(key: string): number | undefined;
+  /** Other local signals; returns the off switch. A watcher that queues a scan can take its clock at the event. */
+  listen?(changed: Changed, atEvent?: () => Changed): () => void;
 }
 
 /** A local change of a thing, as the sync hears it; `quiet`: something else already sends it, only the line here follows. */

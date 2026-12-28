@@ -9,6 +9,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
+import { beginDictation } from '../../calls/topics/speech.ts';
 import { claimByHand } from '../../remote/profile-pc.ts';
 import { readTheme } from '../../root/theme.ts';
 import { bad, fileId, input, optLanguage, optText, text } from '../params.ts';
@@ -60,6 +61,7 @@ export function register(table: HandlerTable): void {
       before: { type: ['string', 'null'], maxLength: 2000 },
       voicedWindow: { type: ['boolean', 'null'] },
       live: { type: ['boolean', 'null'] },
+      roomTicket: { type: 'string', maxLength: 64 },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -69,7 +71,11 @@ export function register(table: HandlerTable): void {
     const before = optText(o, 'before', { max: 2_000, multiline: true, allowEmpty: true }); // B-082: the take's earlier text, context
     if (o.voicedWindow !== undefined && o.voicedWindow !== true) bad('voicedWindow', 'true or left out');
     if (o.live !== undefined && o.live !== true) bad('live', 'true or left out');
-    return ctx.extras.voice.transcribe({ fileId: fileId(o, 'fileId'), language, ...(chatId ? { chatId } : {}), ...(before ? { before } : {}), ...(o.voicedWindow === true ? { voicedWindow: true } : {}), ...(o.live === true ? { live: true } : {}) });
+    const take = fileId(o, 'fileId');
+    const ticket = optText(o, 'roomTicket', { max: 64 });
+    const finish = ticket && o.live === true ? beginDictation(ctx.signal, ticket, take) : undefined;
+    const result = ctx.extras.voice.transcribe({ fileId: take, language, ...(chatId ? { chatId } : {}), ...(before ? { before } : {}), ...(o.voicedWindow === true ? { voicedWindow: true } : {}), ...(o.live === true ? { live: true } : {}) });
+    return finish ? result.then((heard) => { finish(heard); return heard; }) : result;
   });
   // B-047 D14: local speech – the list and the voice for every chat device (the phone reads answers through
   // the PC's voice), the download (it writes to disk and chooses the model) for the owner and my phone on a secure transport.

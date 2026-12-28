@@ -23,7 +23,7 @@
 import { CALL_ENDED, TAKEN_OVER } from '../../../shared/model/call.ts';
 import { DROP_GRACE_MS } from '../../../shared/model/call-share.ts';
 import { VOICE_LEFT } from '../../../shared/model/call-voice-keys.ts';
-import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
+import { CALL_LOST, VoiceTargetChanged } from '../../../shared/voice/conversation-parts.ts';
 import { atRingingPc } from '../../calls/accepted-call.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { recordingProblem } from '../../lib/dictation-notes.ts';
@@ -75,7 +75,7 @@ function browserTalk(target: CallTarget): TalkDeps {
     live: (id, onEnd, output, callId, there) => startLive(id, onEnd, output, callId, { ...browserMediaDeps(output), call: held }, there, target),
     realtime: (id, onEnd, output, callId, there) => startRealtime(id, onEnd, { ...browserDeps, call }, output, callId, there, target),
     realtimeOn: () => settings.peek()?.voice?.realtime === 'auto',
-    voice: (id, callId, goesOn) => author === localAuthor() ? startVoice(id, callId, goesOn, chatRef) : Promise.resolve(false),
+    voice: (id, callId, goesOn) => author === localAuthor() ? startVoice(id, callId, goesOn, chatRef, target.roomPublished) : Promise.resolve(false),
     microphone: async () => {
       const problem = recordingProblem();
       if (problem) throw new Error(problem);
@@ -211,6 +211,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
       if (error instanceof LiveFailed) opened = error.callId;
       if (!still()) { over(error); return; }
       deps.discard(output);
+      if (error instanceof VoiceTargetChanged) throw error;
       if (!(error instanceof LiveFailed) && connectionFailure(error)) throw error; // the link stayed away
       if (error instanceof LiveFailed && error.own) { deps.error(error, 'Conversation could not start'); return; } // still in the call, as before the tap
       if (error instanceof LiveFailed && error.beside) { await besideHolder(conversationId, error.callId, deps, still); return; }
@@ -231,6 +232,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     if (typeof own === 'string') opened = own;
     if (!still()) { over(error); return; }
     deps.discard(output);
+    if (error instanceof VoiceTargetChanged) throw error;
     await takeFree(); // no realtime model here (or it failed): the voice conversation
   }
 }

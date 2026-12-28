@@ -1,7 +1,8 @@
 // The frame's side zone: one persistent sidebar across all routes – its header row (the nav's
 // header data from shell/views.ts, drawn by lib/header.tsx) sits above the scrolling body, so
 // neither scrolling nor a focused search field can move the heading; the zone clips (shell.css),
-// the body reserves its scrollbar gutter. The divider grip resizes it.
+// the body reserves its scrollbar gutter. Its foot says who is working while somebody does (team/WhoWorks.tsx).
+// The divider grip resizes it.
 // Owns: the side zone's structure and its width preference. Never: navigation contents or which
 // nav a route shows (views.ts).
 
@@ -10,6 +11,7 @@ import { ColumnResize } from './ColumnResize.tsx';
 import { Header } from '../lib/header.tsx';
 import { desktopBubble } from './DesktopBubbleHandle.tsx';
 import { SidebarToggle } from './WindowBar.tsx';
+import { WhoWorksEntry } from '../team/WhoWorks.tsx';
 import type { DesktopViews } from './views.ts';
 
 export const SIDEBAR_MIN = 200;
@@ -26,6 +28,7 @@ export function Sidebar(props: { view: DesktopViews['side']; width: number; onLi
     <aside class="sidebar" aria-label="Sidebar">
       <Header key={view.key} {...header} zone="side" lead={bubble ? { id: 'sidebar-toggle', slot: <SidebarToggle /> } : header.lead} />
       <div class="sidebar-body" key={view.key}>{view.body}</div>
+      <WhoWorksEntry />
     </aside>
     <ColumnResize label="Resize sidebar" class="sidebar-resize" width={props.width} min={SIDEBAR_MIN} max={SIDEBAR_MAX}
       defaultWidth={SIDEBAR_DEFAULT} onLive={props.onLiveWidth} onSave={(width) => updatePreferences({ sidebarWidth: width })} />

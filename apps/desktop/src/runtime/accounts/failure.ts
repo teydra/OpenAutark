@@ -54,6 +54,7 @@ import type { EngineTurnResult } from '../engines/types.ts';
 import { quotaOf } from '../engines/quota-wait.ts';
 import { localRuntime } from '../engines/provider-outage.ts';
 import { blockedUntil, engineFor, isHealthy, modelOnlyLimit } from './candidates.ts';
+import { movedCodexHome } from './turn-reports.ts';
 import { isPaidLock } from './paid-lock.ts';
 
 /** The hold's `why` from a billing error's details: any refusal but a payment ('licence', 'verify' – 20.12.2026). */
@@ -134,6 +135,10 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   const failure = accountFailure(result);
   if (!failure) return undefined;
   if (isPaidLock(result.error)) return failure; // 30.11.2026 (feedback 3EF84743): the person's setting refused – nothing about the account changed
+  if (account.provider === 'codex') {
+    const current = deps.accounts.get(account.id);
+    if (!current || movedCodexHome(account, current)) return failure; // still fail over, but do not cool or sign out the new login
+  }
   if (failure === 'gone') { // that model only: a used-up window of its own (like weekly-opus) keeps routing off it for a day; the account serves the others
     const window = goneWindow(model, deps.clock.now());
     if (window && deps.accounts.updateLimits) deps.accounts.updateLimits(account.id, window);
@@ -237,10 +242,12 @@ function reportBilling(deps: Pick<FailureDeps, 'notifications'>, account: Accoun
 }
 
 /** 06.12.2026: a turn succeeded on `account` – a hold it carried (the provider's refusal) is over. Errors of the account service propagate. */
-export function recordAccountSuccess(deps: { accounts: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'setHold'>> }, account: Pick<Account, 'id'>): void {
+export function recordAccountSuccess(deps: { accounts: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'setHold'>> }, account: Pick<Account, 'id'> & Partial<Pick<Account, 'provider' | 'home'>>): void {
+  const current = deps.accounts.get(account.id);
+  if (account.provider === 'codex' && (!current || movedCodexHome(account, current))) return;
   noAnswers.delete(account.id); // 22.4.6: the no-answers in a row end
   overloadsOf(deps.accounts).delete(account.id);
-  if (deps.accounts.get(account.id)?.hold) deps.accounts.setHold?.(account.id);
+  if (current?.hold) deps.accounts.setHold?.(account.id);
 }
 
 /** B-059: the enabled accounts that can run an agent turn (an engine, never a media-only one). */

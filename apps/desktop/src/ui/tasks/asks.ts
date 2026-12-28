@@ -55,11 +55,21 @@ export function askFor(taskId: string): string | undefined {
 /** The open permission asks, each with the run or the work it holds. */
 const steps = computed(() => [...taskViews.value.values()].filter((task) => (task.ledger?.askedRun ?? task.ledger?.askedFor) !== undefined && isOpenTask(task)));
 
-/** Whether a step of this live run waits for the person's click (waiting.ts holdsRun); a chat's own turn also by an ask in its chat that names no run. */
-export function isHeld(run: { runId?: string; taskId?: string; split?: object; chats?: readonly string[] }): boolean {
-  if (steps.value.some((ask) => holdsRun(ask, run, (id) => activity.value.some((one) => one.runId === id)))) return true;
-  return !run.split && !run.taskId && (run.chats ?? []).some((room) => { const ask = heldIn(room); return ask !== undefined && ask.ledger?.askedRun === undefined; });
+type AskingRun = { runId?: string; taskId?: string; split?: object; chats?: readonly string[] };
+
+/**
+ * The open ask that a step of this live run waits on (its to-do): the one that names the run, else its task's
+ * (waiting.ts holdsRun); for a chat's own turn also an ask in its chat that names no run.
+ */
+export function askOf(run: AskingRun): string | undefined {
+  const live = (id: string) => activity.value.some((one) => one.runId === id);
+  const ask = steps.value.find((one) => run.runId !== undefined && one.ledger?.askedRun === run.runId) ?? steps.value.find((one) => holdsRun(one, run, live));
+  if (ask || run.split || run.taskId) return ask?.id;
+  return (run.chats ?? []).map(heldIn).find((one) => one !== undefined && one.ledger?.askedRun === undefined)?.id;
 }
+
+/** Whether a step of this live run waits for the person's click. */
+export const isHeld = (run: AskingRun): boolean => askOf(run) !== undefined;
 
 /** One tap on the line: the ask's own view with its choice (Allow once · Always · Decline); in a room that shows the card itself, the card. */
 export function openAsk(taskId: string): void {

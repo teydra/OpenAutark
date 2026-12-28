@@ -11,6 +11,7 @@
 
 import type { Timers } from '../../flow/timers.ts';
 import { isPlaceholder, nextPlaceholder } from '../../../shared/voice/speaker.ts';
+import { holdsPiece } from '../../../shared/voice/conversation-parts.ts';
 import { HeardTape, linesOf, readyLines, saidOf, speakerOf, spansOf, wordKey, type LineCut, type MicTurn, type SaidTime } from '../../../shared/voice/turn-lines.ts';
 import { parseVoices, voicesAsk, type VoicesAnswer, type VoicesAsk, type VoiceSaid } from '../../../shared/voice/voices.ts';
 
@@ -77,6 +78,8 @@ export class TurnSpeakers {
   /** Every placeholder this call ever gave: a number is never given twice. */
   private readonly given = new Set<string>();
   private agent: Array<{ at: number; words: string[] }> = [];
+  /** The voices that answer right now. */
+  private readonly answering = new Set<unknown>();
   /** Where the open text begins on the tape, and up to where it stands in the chat already. */
   private start = 0;
   private written = 0;
@@ -149,6 +152,17 @@ export class TurnSpeakers {
     this.agent = [...this.agent.filter((one) => now - one.at < ECHO_MS), { at: now, words: keys(text) }];
   }
 
+  /** More than one person spoke at this microphone; stays so for the rest of the call. */
+  get several(): boolean { return this.many; }
+
+  /** Whether these words may stand for the one person at this microphone: no second voice is known, and the agent did not just say them or a part of them. */
+  alone(words: string): boolean { return !this.many && !this.fromAgent(words) && !this.holdsAgent(words); }
+
+  /** The voice of `by` begins or ends an answer. */
+  talks(by: unknown, on: boolean): void { if (on) this.answering.add(by); else this.answering.delete(by); }
+  /** An agent's voice answers: what the microphone hears meanwhile may be that voice, and its words are known only afterwards (said). */
+  get talking(): boolean { return this.answering.size > 0; }
+
   /** One turn at the microphone, over now. */
   turn(heard: HeardTurn): void {
     if (this.state !== 'on') return;
@@ -169,7 +183,7 @@ export class TurnSpeakers {
   free(): void {
     this.stop();
     this.deps.timers.clear(this.cap);
-    this.turns = []; this.rows = []; this.voices = []; this.agent = [];
+    this.turns = []; this.rows = []; this.voices = []; this.agent = []; this.answering.clear();
   }
 
   // ------------------------------------------------------------------ the text
@@ -350,6 +364,12 @@ export class TurnSpeakers {
     const [mine, theirs] = heard.length < 3 ? [heard, spoken.flatMap((one) => one.words)] : [pairs(heard), spoken.flatMap((one) => pairs(one.words))];
     const all = new Set(theirs);
     return mine.length > 0 && mine.filter((word) => all.has(word)).length >= mine.length * ECHO_SHARE;
+  }
+
+  /** A piece of what the agent just said stands in these words: its voice and the person's in one line. */
+  private holdsAgent(words: string): boolean {
+    const now = this.deps.now();
+    return holdsPiece(keys(words).join(' '), this.agent.filter((one) => now - one.at < ECHO_MS).map((one) => one.words.join(' ')));
   }
 
   /** No more asking in this call; what was found stays. */

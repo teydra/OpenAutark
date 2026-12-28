@@ -26,6 +26,9 @@ import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
 import { liveCalls, registerCallNotices } from '../chat/call/call-notices.ts';
 import { watchSeen } from '../chat/call/seen-video.ts';
 import { watchGuests } from '../meeting/guest-host.ts';
+import { liveStates } from '../calls/call-live-store.ts';
+import { roomNotice } from '../meeting/RoomOffers.tsx';
+import { watchRoomTopics } from '../meeting/room-topics.ts';
 import { guestNotices } from '../meeting/MeetingGuests.tsx';
 import { recordingNotices } from '../meeting/MeetingRecording.tsx';
 import { registerAiNotice } from '../onboarding/ai-notice.ts';
@@ -101,7 +104,8 @@ export function registerShellNotices(): () => void {
   const off = [
     registerNotice(() => connectionNotice({ status: rpc.status.value, loaded: loaded.value, loadError: loadError.value })),
     registerNotice(workStopNotice),
-    registerCallNotices({ answer: answerCall, talking, leave: hangUp }), // B-081: rings and calls on another device
+    watchRoomTopics(() => [...liveCalls.value, ...liveStates.value]),
+    registerCallNotices({ answer: answerCall, talking, leave: hangUp, room: roomNotice }), // B-081: rings and calls on another device
     watchGuests(liveCalls, talking),
     watchSeen(liveCalls, talking),
     registerNotice(guestNotices),

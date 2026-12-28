@@ -15,6 +15,7 @@ import type { MenuSection } from '../lib/popover.tsx';
 import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
+import { MachineJobs } from '../team/JobFeed.tsx';
 import { ActionButton, Group, Row, useInline } from './controls.tsx';
 import { cloudList } from './settings-lists.ts';
 
@@ -53,7 +54,7 @@ function MachineRow(props: { machine: CloudMachineView }) {
       onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = machine.name; event.currentTarget.blur(); } }} />
     : <><span class={`dot ${machine.off !== undefined && ['ready', 'asleep', 'limit'].includes(machine.state) ? 'offline' : DOT[machine.state]}`} aria-hidden="true" /> {machine.name}</>;
   return (
-    <Row class="device-row" label={label} hint={machineHint(machine, listTime)} reserve={2} menu={sections} inline={inline}>
+    <><Row class="device-row" label={label} hint={machineHint(machine, listTime)} reserve={2} menu={sections} inline={inline}>
       {machine.state === 'failed' && platform === 'desktop' && can('cloud.start') && (
         <ActionButton label="Try again" variant="ghost" busy={inline.busy} onClick={() => void inline.run(() => rpc.call('cloud.start', { id: machine.id }))} />
       )}
@@ -61,6 +62,7 @@ function MachineRow(props: { machine: CloudMachineView }) {
       <button type="button" class="button ghost small device-more" aria-label={`More for ${machine.name}`} aria-haspopup="menu" title="More"
         onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget); }}>…</button>
     </Row>
+    <MachineJobs machine={machine.id} /></>
   );
 }
 

@@ -20,7 +20,7 @@ import { ARRIVAL, CUT_MAX_MS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import { onNative } from '../../pwa/native-port.ts';
-import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
+import { choiceNow, rememberAudio } from './audio-devices.ts';
 import { microphoneIn } from './call-sound.ts';
 import type { LegAudio, LegChannel, LegEvents, LegPeer, LevelReader, MediaLegDeps } from './leg-peer.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
@@ -30,6 +30,7 @@ import { closePeer, Mouths, offerSdp, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
 import { PlaybackWatch, type Repair } from './playback.ts';
 import { lastTurnMs, QuietLine } from './quiet-line.ts';
+import { roomHears } from './room-speech.ts';
 import { METER_MS } from './speaking.ts';
 import type { VoiceTap } from './voice-out.ts';
 import type { VoiceSight } from './voice-sight.ts';
@@ -81,6 +82,8 @@ export class MediaLeg {
   private readonly mouths: Mouths;
   private readonly mics: MicLine;
   private readonly micVoice = new MicVoice();
+  /** The speaker the sound was last sent to; empty: the default. */
+  private speaker = '';
   private readonly sight: VoiceSight | undefined;
   private readonly playback: PlaybackWatch;
 
@@ -122,12 +125,7 @@ export class MediaLeg {
 
   private async connect(): Promise<void> {
     const d = this.deps;
-    const choice = audioChoice();
-    this.stream = await d.mic(inputConstraints(choice.input)).catch(async (error: unknown) => {
-      if (!choice.input || this.closed) throw error;
-      rememberAudio({ input: undefined }); // the chosen microphone is gone: the default, and it stays so
-      return d.mic(inputConstraints(undefined));
-    });
+    this.stream = await this.mics.first();
     this.going();
     microphoneIn(this.stream, true);
     this.mics.watch(this.stream);
@@ -136,9 +134,11 @@ export class MediaLeg {
     const audio = d.audio();
     audio.autoplay = true;
     this.audio = audio;
-    if (choice.output) await this.sink(choice.output);
+    const { output } = choiceNow();
+    if (output) await this.sink(output);
     this.going();
     for (const track of this.stream.getAudioTracks()) { track.enabled = !callMuted.peek(); pc.addTrack(track, this.stream); }
+    this.mics.start();
     this.micLevel = d.meter(this.stream);
     pc.ontrack = (event) => this.track(pc, event);
     this.channel = pc.createDataChannel('oai-events', { ordered: true });
@@ -171,8 +171,7 @@ export class MediaLeg {
   /** Another microphone during the call (remembered for the next one too). */
   async setInput(input: string | undefined): Promise<void> {
     rememberAudio({ input });
-    if (!this.pc || this.closed || this.hung) return;
-    await this.mics.pick(input);
+    if (!this.closed && !this.hung) await this.mics.pick(input);
   }
 
   /** `next` takes the line and is the leg's microphone from that same step on; false: a later pick or a hang-up, and it is closed. */
@@ -193,7 +192,7 @@ export class MediaLeg {
   async setOutput(output: string | undefined): Promise<void> {
     rememberAudio({ output });
     await this.sink(output ?? '');
-    await this.mouths.sink(output ?? '');
+    await this.mouths.sink(this.speaker);
   }
 
   /** Ends the leg here: connection, microphone and playback (the call row is the caller's). */
@@ -242,9 +241,10 @@ export class MediaLeg {
     if (step === 'element') {
       this.audio = this.deps.audio();
       this.audio.autoplay = true;
-      const output = audioChoice().output;
+      const { output } = choiceNow();
       if (output) await this.sink(output);
       if (this.closed || this.hung) return;
+      void this.mouths.sink(this.speaker); // picked in another window just now: they go with the voice
     }
     if (this.audio && !this.audio.srcObject) this.play(this.audio, voice);
   }
@@ -314,7 +314,8 @@ export class MediaLeg {
   }
 
   private async sink(output: string): Promise<void> {
-    try { await this.audio?.setSinkId?.(output); } catch { if (output) rememberAudio({ output: undefined }); } // gone: the default
+    this.speaker = output;
+    try { await this.audio?.setSinkId?.(output); } catch { if (output && choiceNow().output === output) rememberAudio({ output: undefined }); } // gone: the default
   }
 
   /** The runtime's control: mouths and stops act here, the voice's end ends the leg; anything else goes to the provider's data channel. */
@@ -382,8 +383,11 @@ export class MediaLeg {
     if (this.cut && now - this.cutAt >= CUT_MAX_MS + CUT_LOST_MS) this.mute(false);
     if (this.connected && !this.cut && !this.renewing && this.pc && this.audio?.srcObject) this.playback.tick(this.pc, this.audio);
     this.mouths.look();
+    this.mics.follow();
+    if ((choiceNow().output ?? '') !== this.speaker) void this.setOutput(choiceNow().output); // picked in another window
     const mic = callMuted.peek() ? undefined : this.micLevel?.();
     micMeter.push(mic ?? 0, now);
+    roomHears(this.callId, this.mics.settled() ? mic : undefined, now); // words only from the microphone the person chose
     // the loudest voice playing: the shared one or a mouth
     const voice = Math.max(this.cut ? 0 : (this.voiceLevel?.() ?? 0), this.mouths.level());
     if (voice >= SPEAKER_FLOOR) { this.loudAt = now; this.speak(true); } else if (this.speaking && now - this.loudAt >= QUIET_MS) this.speak(false);

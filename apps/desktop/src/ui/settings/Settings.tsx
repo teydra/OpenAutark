@@ -37,6 +37,7 @@ import { resolveVisibleSection } from './sections.ts';
 import { leftSettings, settingsSearch } from './SettingsNav.tsx';
 import { SkillsPage } from './SkillsPage.tsx';
 import { SpeechModelRows } from './speech-models-rows.tsx';
+import { SpendGroup } from './SpendGroup.tsx';
 import { AbilityRows, UseRows, useAbilities, useUses } from './UseRows.tsx';
 import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
 
@@ -64,6 +65,7 @@ function ModelsPage() {
   return (
     <>
       {can('accounts.detect') && <Group title="Providers" id="settings-models"><ModelSetup /></Group>}
+      <SpendGroup />
       <CallVoice />
       {error && <Group><Row label="Models"><Note tone="error">{error}</Note></Row></Group>}
       {areas.map(({ id, title, Own, ...area }) => (

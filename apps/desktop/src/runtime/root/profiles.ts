@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, watchFile, unwatchFile } from 'node:fs';
 import path from 'node:path';
 import { companyOwnership, sqliteCode } from '../../host/company-ownership.ts';
+import { readHome } from '../../host/user-home.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId, REMOVED_FILE, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
 import { isPairText } from '../../shared/company/index.ts';
@@ -109,7 +110,7 @@ function stillChosen({ from, shown }: Picked, seen: Seen): Owner {
 
 /** The person's card, so that its name follows (followProfile). */
 function keepCard(dir: string, { id, name, photo, photoOf }: LocalProfile): void {
-  if (!existsSync(profileFile(dir, id))) save(dir, id, name, photo, photoOf);
+  if (name.trim() && !existsSync(profileFile(dir, id))) save(dir, id, name, photo, photoOf);
 }
 
 /** Whether another company here is still `id`'s, or that cannot be told. */
@@ -161,7 +162,14 @@ function destination(app: App, input: ProfileCompanyInput) {
 
 /** A follow never publishes the binding without its reservation, even when the owner record is unavailable. */
 export function reserveFollow(app: App, own: CompanyEntry, reserve: (stage: string) => void): string {
-  return createForPicked(app, chosen(app, [own], own.profile!.id), { start: 'join', reserve });
+  const shown = own.profile!;
+  // A home can have a binding before its person has a name or a card.
+  if (!shown.name.trim()) {
+    const person = bound(app);
+    if (!own.current || !person || person.failed || person.id !== shown.id || !existsSync(bindingFile(app.dataDir)) || readHome(app.dataDir)?.user !== person.id) throw new WorkforceError('unavailable', NO_RECORD);
+    return createForPicked(app, { from: app, person, shown }, { start: 'join', reserve });
+  }
+  return createForPicked(app, chosen(app, [own], shown.id), { start: 'join', reserve });
 }
 
 /** Reserve a new folder and choose the plan home before the new runtime starts. A name alone is a new user, registered as

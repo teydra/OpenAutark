@@ -1,0 +1,82 @@
+/* "Who is working" (ui/team/WhoWorks.tsx): the one quiet line that opens it – above the phone's tab bar, at the foot of the
+   desktop's sidebar, no room taken while nobody works – and the view: a block per agent, its picture left, its lines right,
+   the times under each other, Stop as a square at a line's end. A step that changes only changes its words: every line keeps
+   its height. The dot and Stop are live-bar.css.
+   Owns: .who-*. Never: colours outside tokens.css. */
+.who-entry {
+  display: flex; flex: none; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 40px; padding: 0 12px;
+  border-top: 1px solid var(--line); background: var(--sidebar); color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-align: left;
+}
+.who-entry:hover, .who-entry:active { background: var(--hover); color: var(--text); }
+.who-entry > .icon { flex: none; margin-left: auto; color: var(--muted); }
+.mobile-shell > .who-entry { order: 1; min-height: 44px; padding: 0 16px; } /* with the tab bar at the foot (mobile.css) */
+/* the words come first: a face with no room beside them wraps away whole, one always stays */
+.who-faces { display: flex; flex: 1 1 0; flex-wrap: wrap; row-gap: 6px; box-sizing: border-box; min-width: 26px; max-width: max-content; height: 26px; padding: 2px; overflow: hidden; }
+.who-faces > .avatar { box-shadow: 0 0 0 2px var(--sidebar); }
+.who-faces > .avatar + .avatar { margin-left: -5px; }
+.who-counts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-counts > .who-ruler { display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 600; } /* the whole line, measured (useFits) */
+.who-counts > span:not(.who-ruler) + span::before { content: ' · '; color: var(--muted); font-weight: 400; }
+.who-counts > .needs { color: var(--warn); font-weight: 600; }
+.who-counts > .working { color: var(--text); }
+
+.who-group + .who-group { margin-top: 20px; }
+.who-group > h3 { margin: 0 0 2px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
+.who-group.needs > h3 { color: var(--warn); }
+.who-agent { display: flex; gap: 12px; padding: 10px 0; }
+.who-agent + .who-agent { border-top: 1px solid var(--line); }
+.who-agent > .avatar { flex: none; margin-top: 2px; }
+.who-lines { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
+.who-name { align-self: flex-start; max-width: 100%; overflow: hidden; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; line-height: max(20px, calc(20px * var(--ui-text, 1))); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.who-name:hover { text-decoration: underline; }
+.who-row { display: flex; align-items: center; gap: 4px; }
+.who-line {
+  display: flex; flex: 1 1 0; flex-direction: column; justify-content: center; gap: 1px; box-sizing: border-box; min-width: 0; min-height: 32px; margin-left: -8px; padding: 4px 8px;
+  border-radius: var(--r-sm); color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-align: left;
+}
+.who-lines > .who-line { flex: none; }
+button.who-line:hover { background: var(--hover); }
+.who-title { overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.who-now { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; min-width: 0; } /* large letters: the time goes under the step */
+.who-now > .icon { flex: none; color: var(--muted); }
+.who-now > .who-bell { color: var(--warn); }
+.who-doing { flex: 1 1 7em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-fold .who-doing, .who-job .who-doing { white-space: normal; overflow-wrap: anywhere; } /* counts and job details, not the changing step */
+.who-since, .who-where { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.who-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-why { overflow-wrap: anywhere; }
+.who-row.needs > .who-line { background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
+.who-row.needs + .who-row.needs { margin-top: 4px; }
+.who-row.needs > .who-line:hover { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); }
+.who-row.needs .who-doing { color: var(--warn); font-weight: 600; white-space: normal; }
+.who-row > .stop-run { justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: var(--r-sm); }
+.who-row > .stop-run > span:not(.icon) { display: none; } /* its label says the word */
+.who-under { padding: 2px 0 4px 12px; border-left: 2px solid var(--line); }
+.who-under > .stop-run { display: flex; width: fit-content; min-height: 32px; margin-left: -6px; }
+@media (pointer: coarse) {
+  .who-line { min-height: 44px; }
+  .who-name { min-height: 28px; }
+  .who-row > .stop-run { width: 44px; height: 44px; margin-right: -10px; }
+  .who-under > .stop-run { min-height: 44px; }
+}
+
+/* The same output under a live job and under its result in Settings › Devices. */
+.who-fold[aria-expanded=true]:has(+ .who-under > .job-detail) .who-title { white-space: normal; overflow-wrap: anywhere; }
+.job-detail, .machine-jobs { min-width: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45; overflow-wrap: anywhere; }
+.job-detail pre { margin: 6px 0; padding: 8px; max-height: min(30vh, 220px); overflow: auto; border-radius: var(--r-sm); background: var(--hover); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-detail .link, .machine-jobs .link { display: flex; align-items: center; gap: 4px; min-height: 34px; text-align: left; }
+/* Keep the machine, its menu and its results together, even in a narrow Settings column. */
+#settings-cloud .device-row:has(+ .machine-jobs) { border-bottom: 0; padding-bottom: 0; }
+#settings-cloud .device-row:has(> .set-row-control > .device-more:only-child) { flex-wrap: nowrap; }
+#settings-cloud .set-row-control:has(> .device-more:only-child) { flex: none; }
+.machine-jobs { padding: 0 0 8px 16px; border-bottom: 1px solid var(--line); }
+.machine-jobs .job-detail { border-left: 2px solid var(--line); padding: 2px 0 4px 12px; }
+.job-detail .link { text-decoration: underline; text-underline-offset: 3px; }
+.machine-jobs > .link { display: inline-flex; margin-right: 16px; }
+.job-result { width: 100%; padding: 8px 0; color: var(--text); text-align: left; overflow-wrap: anywhere; }
+.job-result span { display: block; color: var(--secondary); font-weight: 400; }
+.job-result:hover, .machine-jobs .link:hover { background: var(--hover); border-radius: var(--r-sm); }
+.job-result[aria-expanded=true] { background: var(--hover); border-radius: var(--r-sm); }
+@media (pointer: coarse) {
+  .job-detail .link, .machine-jobs .link { min-height: 44px; }
+}

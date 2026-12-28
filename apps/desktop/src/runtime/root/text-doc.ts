@@ -184,7 +184,7 @@ export function renameRetrying(from: string, to: string): void {
 }
 
 /** A short synchronous wait (the writes are synchronous: an edit's hook must know the outcome). */
-function pause(ms: number): void {
+export function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 

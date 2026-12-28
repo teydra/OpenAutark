@@ -135,7 +135,7 @@ export class CloudJobs {
     this.calls.nap(OWED, againIn(tries, OWED_PACE)).then(() => { this.owing = false; this.retryStops(); this.oweAgain(tries + 1); }).catch(() => {}); // closed: after the next start
   }
   /** That stop came while this job's files were read; it is told like the others. Its first row is an ended one: after a queued one, a crash would run it. */
-  addStopped(job: CloudJob, why: string): void { this.save({ ...job, script: undefined, state: 'stopped', told: true, notice: why }); this.unfile(job); this.say(job.id); }
+  addStopped(job: CloudJob, why: string): void { this.save({ ...job, script: undefined, state: 'stopped', endedAt: this.deps.clock.now(), told: true, notice: why }); this.unfile(job); this.say(job.id); }
   private unheld(job: CloudJob): void { try { this.deps.unheld?.(job); } catch (error) { this.deps.log.warn('cloud job wait not taken back', { error: String(error) }); } }
   /** Tells of a stop and marks it as told, in one: with a mark that could not be kept it was told again after a restart (6.1.22).
    *  The stop itself is kept by then, so what fails here is none of it: it is told later. */
@@ -390,7 +390,7 @@ export class CloudJobs {
     if (!current || !OPEN_JOB.has(current.state)) return; // ended meanwhile (its machine was removed)
     const { script: _script, stopping, unsent: _unsent, ...row } = current;
     // "Stopped" only when it never began there or the machine told its end. Whoever had to hear of the stop did (`notice`).
-    const ended: CloudJob = { ...row, ...end, ...(stopping && end.why !== 'not_stopped' ? { state: 'stopped' } : {}), ...(stopping || end.state === 'stopped' ? { told: true } : {}) };
+    const ended: CloudJob = { ...row, ...end, endedAt: this.deps.clock.now(), ...(stopping && end.why !== 'not_stopped' ? { state: 'stopped' } : {}), ...(stopping || end.state === 'stopped' ? { told: true } : {}) };
     this.save(ended);
     this.unfile(job);
     if (!ended.told) this.tell(ended);

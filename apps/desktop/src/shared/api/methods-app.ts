@@ -22,7 +22,7 @@ declare module '../api/methods.ts' {
      * so `by` heard it instead. `fallback`: this PC's small model wrote a dictation because no better way could – nobody
      * chose it, the person is told once (all three absent from older PCs).
      */
-    'voice.transcribe': { params: { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: true; live?: true }; result: { text: string; marks?: SpanMark[]; stamps?: Stamp[]; segments?: HeardSegment[]; words?: HeardWord[]; by?: HeardBy; planMissed?: true; fallback?: true } };
+    'voice.transcribe': { params: { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: true; live?: true; roomTicket?: string }; result: { text: string; marks?: SpanMark[]; stamps?: Stamp[]; segments?: HeardSegment[]; words?: HeardWord[]; by?: HeardBy; planMissed?: true; fallback?: true } };
     /** The PC's "Hey Autark" (main/float-hey.ts): one short WAV (base64) read by the local model only; nothing is stored. */
     'voice.hearWake': { params: { wav: string }; result: { text: string } };
     /** B-047 D14: this PC's local speech models (fitted to its memory and cores) and whether the local engine runs here. */

@@ -15,8 +15,13 @@ import { diskFree } from '../voice/local/download.ts';
 import { CallLog } from './call-log.ts';
 import { watchEmpty } from './empty-call.ts';
 import { bindCallsEnd } from './end-here.ts';
+import { registerAgentLeave } from './live/agent-leave.ts';
+import { registerRoomPeer } from './topics/peer.ts';
+import { registerTransferPeer } from './topics/transfer.ts';
+import { watchRooms } from './topics/room.ts';
 import { registerMeetingStart } from './meeting-start.ts';
 import { registerCallPeer } from './call-peer.ts';
+import { registerPresencePeer } from './topics/presence-peer.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { RealtimeCalls } from './realtime/session.ts';
@@ -47,10 +52,15 @@ export interface CallParts { log: CallLog; realtime: RealtimeCalls; rings: Rings
 
 export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; fetch?: PushFetch } = {}): CallParts {
   const log = new CallLog(() => services, options.timers ?? realTimers);
-  watches.set(services, watchEmpty(services, log, options.timers ?? realTimers)); // 5.1.33: a call whose last device is on a PC that is gone
+  const empty = watchEmpty(services, log, options.timers ?? realTimers), rooms = watchRooms(services, log);
+  watches.set(services, () => { empty(); rooms(); }); // 5.1.33: a call whose last device is on a PC that is gone
   const realtime = new RealtimeCalls({ services: () => services, log, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
+  registerAgentLeave(services);
+  registerRoomPeer(services);
+  registerTransferPeer(services, log);
   registerMeetingStart(services, log);
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
+  registerPresencePeer(services, log);
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
   log.listed = (conversationId) => ring.current(conversationId); // call-door.ts: one running call per chat
   log.chatOf = (callId) => ring.chatOf(callId); // a phone hangs up a call another PC holds (CallLog.hangUp)

@@ -42,6 +42,9 @@ export class PersonStore {
     this.#record = new PersonRecord(this.#base, verify);
   }
 
+  /** Rows and ties live beside the profile, never inside a company. */
+  get companies(): string { return path.join(this.#deps.dir, '.profiles', this.#deps.person + '.companies'); }
+
   /** What the devices tell each other beside the signed list, and who holds the lock (notes.ts). */
   get notes(): string { return this.#base + '.notes'; }
 

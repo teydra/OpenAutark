@@ -5,7 +5,7 @@
 // Owns: that question and how often the answer is told. Never: the meter, the microphone, what follows from it.
 
 /** A voice, no breath and no quiet room, as meterLevel counts (about -45 dB) … */
-const LOUD = 0.3;
+export const LOUD = 0.3;
 /** … and so much over the quietest reading of the last NOISE_MS (10 dB): a fan or a street is there all the time. */
 const OVER_NOISE = 0.2;
 const NOISE_MS = 3_000;

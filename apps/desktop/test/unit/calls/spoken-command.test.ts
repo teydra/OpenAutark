@@ -289,7 +289,7 @@ test('"Send it to Thomas?" – the old message goes only when nothing else is sa
     ['Tell Paul to call Hanna', 'Hanna'], ['Sag Paul er soll Hanna anrufen', 'Hanna'], ['Tell Hanna just what you were going to send', 'Hanna'], ['Tell Hanna what I just told Thomas', 'Hanna'], ['Tell Hanna about Thomas', 'Hanna'],
     ['Dile a Hanna lo de ayer', 'Hanna'], ['Dis à Hanna de m\'appeler', 'Hanna'], ['Zeg tegen Hanna precies hetzelfde', 'Hanna'], ['Diga a Hanna aquilo que falei', 'Hanna'], ['Post in Blue room that the door is open', 'Blue room'],
     ['Tell him what we talked about', 'Thomas'], ['Send it to him and say I am late', 'Thomas'], ['Sag es ihm, ich komme später', 'Thomas'], ['Díselo, ya voy', 'Thomas'], ['Díselo, que ya voy', 'Thomas'], ['Sag ihm das von vorhin', 'Thomas'], ['Die zweite, ich komme gleich', 'Anna Maier', { among: ANNAS }], ['The first one, please bring milk', 'Anna Meyer', { among: ANNAS }],
-    ['The tiles are here. Tell Hanna', 'Hanna'], ['The tiles are here, Hanna', 'Hanna'], ['Sag dass ich später komme', 'Hanna'], ['Send that to Hanna and tell her I\'m late', 'Hanna'],
+    ['Hanna Smith', 'Hanna'], ['The tiles are here. Tell Hanna', 'Hanna'], ['The tiles are here, Hanna', 'Hanna'], ['Sag dass ich später komme', 'Hanna'], ['Send that to Hanna and tell her I\'m late', 'Hanna'],
     ['Don\'t tell Hanna. Tell Thomas the van is late', 'Thomas'], ['Don\'t tell him that, tell Hanna the van is late', 'Hanna'],
   ]);
   // a message of its own, but turned down, taken back, or for somebody who may be another: asked, with the new words
@@ -307,7 +307,7 @@ test('"Send it to Thomas?" – the old message goes only when nothing else is sa
     ['Ask him what we need', 'Thomas'], ['Schreib an Hanna dass ich komme', 'Hanna'], ['Richte Hanna aus, dass ich später komme', 'Hanna'],
   ]);
   await rows('send', () => text, [
-    ['Hanna Smith', 'Hanna'], ['Hanna from work', 'Hanna'], ['Hanna, I think', 'Hanna'], ['Hanna, bestimmt nicht Thomas', 'Hanna'], ['No, I said send it to Hanna', 'Hanna'], ['I meant Hanna', 'Hanna'], ['Kannst du das an Hanna schicken', 'Hanna'],
+    ['Hanna from work', 'Hanna'], ['Hanna, I think', 'Hanna'], ['Hanna, bestimmt nicht Thomas', 'Hanna'], ['No, I said send it to Hanna', 'Hanna'], ['I meant Hanna', 'Hanna'], ['Kannst du das an Hanna schicken', 'Hanna'],
     ['Can you forward and send it to Hanna', 'Hanna'], ['Tell him that too please', 'Thomas'], ['Sag Hanna das bitte auch', 'Hanna'], ['Dile lo mismo a Hanna', 'Hanna'], ['Dis à Hanna, pas à Thomas', 'Hanna'],
     ['Yes, send it to him', 'Thomas'], ['Tell it to him', 'Thomas'], ['Ja, sag es ihm', 'Thomas'], ['Schick das ihm bitte', 'Thomas'], ['Dis-le-lui', 'Thomas'], ['Díselo', 'Thomas'], ['Hanna, sag es ihr', 'Hanna'], ['Richte es ihm bitte aus', 'Thomas'],
   ]);

@@ -167,6 +167,7 @@ export class World {
       ...on?.remote(dev),
       ownRemoval: (row) => dev.ownRemovals.by(row),
       findable: () => dev.findable && !dev.off,
+      forLoad: () => ({ connected: !dev.off, gone: false, setup: setUp }),
       responder: { answer: (hello) => { dev.hello = hello; } },
       ...(options.lanOpen ? { lanOpen: options.lanOpen } : {}), ...(options.linkingWindow ? { linkingWindow: options.linkingWindow } : {}), ...(options.handed ? { handed: options.handed } : {}),
       ...(options.alreadyHere ? { alreadyHere: options.alreadyHere } : {}), ...(options.trustAi ? { trustAi: options.trustAi } : {}), ...(options.terms ? { terms: options.terms } : {}), ...(options.timezone ? { timezone: options.timezone } : {}),

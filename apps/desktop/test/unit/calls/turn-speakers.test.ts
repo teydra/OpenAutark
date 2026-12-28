@@ -220,3 +220,43 @@ test('the call\'s end asks about the last turns, and once more about a second vo
   assert.equal(hangs.signals[0]!.aborted, true, 'an answer that never comes is given up');
   assert.equal(hangs.timers.count(), 0);
 });
+
+test('a line may stand for the person here while one voice is known and the agent did not just say it; an answer that goes on is told apart', async () => {
+  const t = talk();
+  const { speakers } = t;
+  const echo = 'Ich lege das Angebot gleich in den Ordner.';
+  await t.say(1, 'Wir fangen mit dem Angebot an.', true);
+  assert.equal(speakers.alone(echo), true);
+  speakers.said(`Gern, ${echo}`);
+  assert.equal(speakers.alone(echo), false);
+  assert.equal(speakers.alone('Dann fehlt nur noch die Bank.'), true);
+  const own = 'Können wir bitte zum nächsten Punkt gehen und über die Einarbeitung der neuen Kollegin im Januar reden?';
+  const mixed = `${echo} ${own}`;
+  assert.equal(speakers.alone(mixed), false, 'its voice and the person\'s in one line');
+  assert.equal(speakers.alone(`${own} Ich lege das Angebot gleich weg.`), false, 'five of its words in a row');
+  assert.equal(speakers.alone(`${own} Ich lege das Angebot weg.`), true, 'four can be the person\'s own');
+  await t.advance(30_000);
+  assert.equal(speakers.alone(echo), true, 'no echo comes this late');
+  assert.equal(speakers.alone(mixed), true);
+  const two = talk();
+  await two.say(1, 'Wir fangen mit dem Angebot an.', true);
+  await two.say(2, 'Die Zahlen sind schon alle geprüft.', true);
+  assert.equal(two.speakers.alone('Dann fehlt nur noch die Bank.'), true);
+  assert.equal(two.speakers.several, false);
+  await two.advance(15_000);
+  assert.equal(two.speakers.alone('Dann fehlt nur noch die Bank.'), false, 'a second voice is known here');
+  assert.equal(two.speakers.several, true);
+  assert.equal(speakers.several, false, 'the agent\'s voice is no second person');
+
+  const [shared, mouth] = [{}, {}];
+  assert.equal(speakers.talking, false);
+  speakers.talks(shared, true);
+  speakers.talks(mouth, true);
+  speakers.talks(shared, false);
+  assert.equal(speakers.talking, true, 'the other one still answers');
+  speakers.talks(mouth, false);
+  assert.equal(speakers.talking, false);
+  speakers.talks(shared, true);
+  speakers.free();
+  assert.equal(speakers.talking, false);
+});

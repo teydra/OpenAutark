@@ -12,6 +12,20 @@
 .facts-act { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text); font-size: calc(13px * var(--ui-text, 1)); }
 .facts-act:hover { background: var(--hover); }
 .detail-created { margin: 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+/* Watches in the Tasks list and the room's details. */
+.tasks-sec.toggle.task-watches { min-height: 40px; }
+.watch-row { display: flex; align-items: center; gap: 10px; text-align: start; width: 100%; padding: 8px; border-radius: 9px; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; }
+@media (hover: hover) { .watch-row:hover { background: var(--hover); } }
+.watch-row[aria-expanded=true] { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.watch-row > .watch-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.watch-label > span { display: block; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
+.watch-detail { color: var(--text); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45; overflow-wrap: anywhere; }
+.todo-rows .watch-detail { padding: 2px 6px 12px 30px; }
+.watch-detail p { margin: 6px 0; user-select: text; }
+.watch-detail .watch-address { user-select: all; }
+.watch-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.watch-actions .facts-act { min-height: 40px; }
+
 /* a person's own to-do under its line in the chat: Done or "Open browser", its time, a part's ⋯ */
 .todo-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; }
 .todo-line:empty { display: none; }

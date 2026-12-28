@@ -13,6 +13,7 @@
 // message comes back with its handle, and one notice in the status line says so (message-keys.ts noteSavedKeys).
 // 2.1.114: the recordings of the draft's takes go along (draft-takes.ts), named by the marks – with the line's speech, how
 // they were recorded.
+// A Send waiting on dictation keeps its original audience, just like a Send waiting on the PC.
 // Owns: turning the draft into one outbox line. Never: parses commands (slash.ts), delivers, or renders.
 
 import { newId } from '../../../shared/ids.ts';
@@ -28,8 +29,9 @@ import { queueLine } from '../pending-sends.ts';
 
 export interface DraftSend {
   conversationId: string;
-  /** For a Send that waited for dictation: the chat and author at the tap. */
+  /** For a Send that waited for dictation: the chat, audience and author at the tap. */
   chatRef?: string;
+  roomPublished?: string;
   recordKey?: string;
   /** The text to send: the draft's, or a level command's text. */
   body: string;
@@ -64,7 +66,7 @@ export function sendDraft(send: DraftSend): Promise<boolean> {
   const kept = emptyForSend(conversationId);
   return queueLine({
     ...saved, ...(marks ? { marks } : {}), attachments,
-    id, ...target, at: Date.now(), body, mentions, as: level, draftRevisions,
+    id, ...target, roomPublished: send.roomPublished, at: Date.now(), body, mentions, as: level, draftRevisions,
     ...(speech ? { speech: { ...speech, from: spokenFrom(speech.recording ? 'voice' : 'field') } } : {}),
     ...(sentMarks ? { sentMarks } : {}), ...(held ? { held } : {}),
     recordKey: key, ...(recordings.length ? { recordings } : {}),

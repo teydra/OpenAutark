@@ -16,14 +16,14 @@ const name = 'tile.read';
 const callId = 'square';
 const saved = text('saved tile');
 
-function fixture(t: TestContext, door: 'local' | Guest['kind'] = 'local') {
+function fixture(t: TestContext, door: 'local' | Guest['kind'] = 'local', hideResult?: true) {
   const db = memoryDb();
   t.after(() => db.close());
   const runs = new Journal({ db, bus: recordingBus().bus, clock: clock() });
   const services = { db, runs, secrets: { redact: (s: string) => s }, log: { info() {}, warn() {} } } as unknown as RuntimeServices;
   const registry = new Registry({ services: () => services });
   const run = t.mock.fn(async () => text('fresh tile'));
-  registry.register({ name, category: 'read', remote: true, description: 'Read a synthetic tile', inputSchema: { type: 'object' }, run });
+  registry.register({ name, hideResult, category: 'read', remote: true, description: 'Read a synthetic tile', inputSchema: { type: 'object' }, run });
   const base = { agent: { id: 'ag_tile' } as ToolContext['agent'], runId: 'run_tile', mode: 'general', signal: new AbortController().signal, status() {} };
   const guest = door === 'local' ? undefined : { kind: door, id: 'guest_tile', name: 'Tiles' };
   const runId = guest ? guestRunId(base, guest) : base.runId;
@@ -60,6 +60,38 @@ for (const door of ['local', 'pc', 'company'] as const) {
     await withheld();
   });
 }
+
+test('a private reply reaches one caller but not the journal, a concurrent resend or a later replay', async t => {
+  const { runs, runId, run, invoke } = fixture(t, 'local', true);
+  let deliver!: () => void;
+  const waiting = new Promise<void>((ready) => { deliver = ready; });
+  run.mock.mockImplementation(async () => { await waiting; return text('private tile'); });
+  const first = invoke();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(run.mock.callCount(), 1);
+  const resend = invoke();
+  deliver();
+  assert.equal(outputText(await first), 'private tile');
+  for (const out of [await resend, await invoke()]) {
+    assert.equal(out.isError, true);
+    assert.match(outputText(out), /withheld/);
+  }
+  assert.equal(run.mock.callCount(), 1);
+  const items = runs.items(runId);
+  assert.deepEqual(items.map(item => item.kind), ['tool_call', 'tool_result']);
+  assert.doesNotMatch(JSON.stringify(items), /private tile/);
+  assert.match(JSON.stringify(items), /Private result withheld/);
+});
+
+test('a private reply expanded by redaction never creates a file', async t => {
+  const { services, runs, runId, invoke } = fixture(t, 'local', true);
+  const put = t.mock.fn();
+  const expanded = 'masked'.repeat(5000);
+  Object.assign(services, { files: { put }, secrets: { redact: (s: string) => s.replace('fresh tile', expanded) } });
+  assert.equal(outputText(await invoke()), expanded);
+  assert.equal(put.mock.callCount(), 0);
+  assert.doesNotMatch(JSON.stringify(runs.items(runId)), /masked|fresh tile/);
+});
 
 test('the exact earlier call permits its result across intervening items, preserving a recorded error', async t => {
   const { db, runs, runId, idemKey, run, call, result, invoke } = fixture(t);

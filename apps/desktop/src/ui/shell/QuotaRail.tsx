@@ -75,7 +75,7 @@ export const titled = (entry: UsageSummary, numbers: ReadonlyMap<string, number>
 export const numbersFor = (list: UsageSummary[]): Map<string, number> =>
   planNumbers(list.filter(hasReading).map((entry) => ({ id: entry.accountId, ink: planInk(entry.provider), name: planName(entry) })));
 
-export function Details(props: { entry: UsageSummary; next?: UsageSummary; numbers: ReadonlyMap<string, number> }) {
+function Details(props: { entry: UsageSummary; next?: UsageSummary; numbers: ReadonlyMap<string, number> }) {
   const { entry, next, numbers } = props;
   const limits = entry.limits;
   const now = Date.now();

@@ -54,7 +54,7 @@ public final class AppNotices {
     /** The app is on screen now (phoneuse/AskNotice: a question then needs no notification). */
     public static boolean onScreen() { return resumed; }
 
-    /** One 'notify' event's data ({kind, title, body, conversationId?, chatRef?, taskId?, toast?, push?, route?, tag?, closeAfterMs?}) from the PC. */
+    /** One 'notify' event's data ({kind, title, body, conversationId?, chatRef?, roomPublished?, taskId?, toast?, push?, route?, tag?, closeAfterMs?}) from the PC. */
     public static void event(Context context, Map<String, Object> data) {
         if ("call".equals(Json.str(data, "kind"))) { CallNotice.show(context, data); return; }
         if (Boolean.TRUE.equals(data.get("clear"))) { // read or handled elsewhere (runtime/pwa/read-clear.ts): its notice goes
@@ -66,15 +66,17 @@ public final class AppNotices {
         String tag = PhoneRoutes.tag(Json.str(data, "tag"), Json.str(data, "conversationId"), Json.str(data, "taskId"));
         Object buttons = data.get("buttons"); // a one-tap ask's answers (the PC's noticeButtons): each a button that answers its to-do
         notify(context, Json.str(data, "title"), Json.str(data, "body"), route, tag, Json.num(data, "closeAfterMs", 0),
-                Json.str(data, "taskId"), buttons instanceof List ? (List<?>) buttons : Collections.emptyList(), Json.str(data, "chatRef"));
+                Json.str(data, "taskId"), buttons instanceof List ? (List<?>) buttons : Collections.emptyList(),
+                Json.str(data, "chatRef"), Json.str(data, "roomPublished"));
     }
 
     /** Shows (or replaces) the notification with this tag; nothing while the app is on screen. */
-    public static void notify(Context context, String title, String text, String route, String tag) { notify(context, title, text, route, tag, 0, null, Collections.emptyList(), null); }
+    public static void notify(Context context, String title, String text, String route, String tag) { notify(context, title, text, route, tag, 0, null, Collections.emptyList(), null, null); }
 
     /** The same; `closeAfterMs` > 0: Android removes it by itself after that long (the PC's due notice); `buttons` (at most
      *  three, Android shows no more) answer the to-do `taskId` (NoticeAnswer); `chatRef`: the chat's reference for its Reply field. */
-    static synchronized void notify(Context context, String title, String text, String route, String tag, long closeAfterMs, String taskId, List<?> buttons, String chatRef) {
+    static synchronized void notify(Context context, String title, String text, String route, String tag, long closeAfterMs, String taskId, List<?> buttons,
+                                    String chatRef, String roomPublished) {
         if (resumed || PhoneRoutes.valid(route) == null) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -97,7 +99,7 @@ public final class AppNotices {
         if (chat != null && chatRef != null && !chatRef.trim().isEmpty()) {
             String instance = UUID.randomUUID().toString();
             builder.getExtras().putString(NoticeReply.INSTANCE, instance);
-            builder.addAction(NoticeReply.action(app, chat, chatRef, tag, instance));
+            builder.addAction(NoticeReply.action(app, chat, chatRef, tag, instance, roomPublished));
         }
         try { manager.notify(tag, ID, builder.build()); } catch (RuntimeException error) { /* notifications not allowed */ }
     }

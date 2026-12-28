@@ -46,7 +46,7 @@ import { Adoption, CLI_PROVIDERS, type HomeOffer, type OtherPcs } from './adopti
 import { AcpPlans } from './acp-plans.ts';
 import { activeShared } from './offer-removal.ts';
 import { CliHomes, defaultLogin, keepKeychainCheck, planWho, signedOut } from './cli-homes.ts';
-import { TurnReports } from './turn-reports.ts';
+import { movedCodexHome, TurnReports } from './turn-reports.ts';
 import { heldLogin, Twins } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
 import { Resets } from './resets.ts';
@@ -122,7 +122,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.homes = new CliHomes({ ...store, active: (logins) => activeShared(deps.app, logins, this.removed.list()),
       db: deps.db, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), reusable: (account) => reusable(account, deps.numbers), lastRemoval: (provider) => this.removed.lastRemoval(provider), mkdir: deps.mkdir, });
     this.adoption = new Adoption({
-      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => offersDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs,
+      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => offersDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), log: deps.log, checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs,
       whose: (provider, home) => planWho({ provider, home }), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, phone: deps.phone !== undefined, ...deps.detectDeps }),
     });
@@ -369,11 +369,10 @@ export class AccountServiceImpl implements AccountServiceContract {
     return selectCandidates(this.repo.list(), engine, this.now(), model);
   }
 
-  // What turns and readings report between two checks (turn-reports.ts).
   markLimited(id: string, until: number, limits?: AccountLimits): void { this.reports.limited(id, until, limits); }
   markUnavailable(id: string, state: 'needs_login' | 'key_refused' | 'error' | 'unreachable'): boolean { return this.reports.unavailable(id, state); }
   setHold(id: string, hold?: AccountHold): boolean { return this.reports.hold(id, hold); }
-  updateLimits(id: string, limits: AccountLimits): void { this.reports.limits(id, limits); }
+  updateLimits(id: string, limits: AccountLimits, source?: Pick<Account, 'provider' | 'home'>): void { this.reports.limits(id, limits, source); }
 
   /**
    * Runs the engine's official status check and stores what it read (check-result.ts). `background` (the monitor): a
@@ -396,8 +395,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (!engine) return env || (account.provider === DECISION_PROVIDER && account.enabled) ? this.save({ ...account, state: 'ok', checkedAt: this.now() }) : account;
     const result = await this.deps.engines().get(engine).checkAccount(account, { details, background });
     if (this.disposed) return account; // shutdown: a check whose process was stopped stores nothing
-    this.retaking.delete(id);
     const fresh = this.require(id);
+    if (movedCodexHome(account, fresh)) return fresh;
+    this.retaking.delete(id);
     if (result.state === 'needs_login' && this.retake(fresh)) return fresh; // the default home's newer login, checked next
     this.installs.follow(fresh, result);
     const next = this.readings.after(fresh, result.missing && signedOut.has(this.deps.db, fresh) ? { ...result, state: 'needs_login' } : result, background, this.now()); // no program here to say it: the person's sign-out stands

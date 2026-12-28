@@ -76,7 +76,7 @@ test('quota badges follow 72 → 36 on events without hover or reload', { timeou
     if (phone) await rings.click();
     await page.evaluate(() => window.__quotaPush(72));
     const badge = page.locator(phone ? '.plan-list .plan-row' : '.usage-badge:visible').first();
-    const left = (value) => badge.getByText(phone ? `Week ${value}%` : `${value}%`, { exact: true });
+    const left = (value) => badge.getByText(`${value}%`, { exact: true });
     await left(72).waitFor();
     await page.evaluate(() => window.__quotaPush(36));
     await left(36).waitFor();

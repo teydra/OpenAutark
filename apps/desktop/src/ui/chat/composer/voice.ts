@@ -68,7 +68,7 @@ function conversation(): PageConversation {
 /** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast; always in the iPhone
  *  Store build, which has no voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device);
  *  `goesOn`: the chat's call goes on in it after its live voice ended. */
-export async function startVoice(conversationId: string, callId?: string, goesOn = false, chatRef?: string): Promise<boolean> {
+export async function startVoice(conversationId: string, callId?: string, goesOn = false, chatRef?: string, roomPublished?: string): Promise<boolean> {
   if (iosStoreTextOnly()) return false;
   const target = chatTarget(conversationId), author = localAuthor();
   if (!target || (chatRef !== undefined && target.chatRef !== chatRef)) return false;
@@ -78,7 +78,7 @@ export async function startVoice(conversationId: string, callId?: string, goesOn
   try {
     checkAuthor(author);
     checkChatTarget(target);
-    await conversation().start(conversationId, callId, target.chatRef);
+    await conversation().start(conversationId, callId, target.chatRef, roomPublished);
     return true;
   } catch (error) {
     if (!(error instanceof ConversationCancelled)) { const why = notStarted(error, goesOn); toastError(why.error, why.title, why.stays); }
@@ -89,7 +89,7 @@ export async function startVoice(conversationId: string, callId?: string, goesOn
 /** Makes the conversation running in `conversationId` the listening one (the status line's Talk; opening the chat does it too). */
 export function focusVoice(conversationId: string, chatRef?: string): void {
   const chat = liveVoice(conversationId, chatRef);
-  if (page && chat?.chatRef && !chat.listening) void page.start(conversationId, undefined, chat.chatRef).catch((error: unknown) => toastError(error));
+  if (page && chat?.chatRef && !chat.listening) void page.start(conversationId, undefined, chat.chatRef, chat.roomPublished).catch((error: unknown) => toastError(error));
 }
 
 /** B-081: a pin from the browser as a line of the voice conversation in `conversationId`; false when that chat does not talk here. */

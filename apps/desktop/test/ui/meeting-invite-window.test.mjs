@@ -83,7 +83,7 @@ test('an invite-only meeting on two linked PCs', { timeout: 480_000 }, async (t)
   const first = slot(90);
   const { id } = await host.call('chats.create', { title, access: 'restricted', people: [lena.id], when: first });
   const card = page.locator(`.meeting-card[data-chat="${id}"]`);
-  const upcoming = page.locator('[aria-label="Upcoming"]').locator(card);
+  const planned = page.locator('ul[aria-label="Yours"]').locator(card).filter({ hasText: /\d\d:\d\d–/ }); // its card with the time, in the group of the invited
   const read = async (rpc) => {
     const { meetings } = await rpc.call('meetings.upcoming');
     const { events } = await rpc.call('calendar.list', { from: now, to: now + 24 * 60 * minute });
@@ -110,17 +110,17 @@ test('an invite-only meeting on two linked PCs', { timeout: 480_000 }, async (t)
 
   await t.test('both PCs schedule, move and clear the time without a stale row', async () => {
     await both(first, 'scheduled');
-    await upcoming.getByText(/Only invited/).waitFor();
-    const before = await upcoming.innerText();
+    await planned.waitFor();
+    const before = await planned.innerText();
     await shot('01-scheduled');
     const moved = slot(180);
     await host.call('chats.update', { id, when: moved });
     await both(moved, 'moved');
-    await until(() => upcoming.innerText(), (v) => v.includes('Only invited') && v !== before, 'new time on card');
+    await until(() => planned.innerText(), (v) => v !== before, 'new time on card');
     await shot('02-moved');
     await host.call('chats.update', { id, when: null });
     await both(undefined, 'cleared');
-    await upcoming.waitFor({ state: 'detached' });
+    await planned.waitFor({ state: 'detached' });
     await card.getByText(title, { exact: true }).waitFor();
     await shot('03-cleared');
   });

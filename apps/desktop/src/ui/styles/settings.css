@@ -58,8 +58,8 @@
 .set-row-hint small { font-size: calc(11px * var(--ui-text, 1)); }
 /* a plugin with code of its own (PluginCode.tsx): the yes stands with its words, the calls it has used are folded */
 .plugin-yes { display: grid; justify-items: start; gap: 6px; margin: 6px 0; color: var(--text); }
-/* the store in Settings › Plugins: a question, and what a program can do, is read over the whole row, the plugin an address named is marked,
-   and the search keeps room below it, so the field stays where it is when less is found */
+/* the store in Settings › Plugins: a question, and what a program can do, is read over the whole row, and the plugin an address named is
+   marked */
 .store-line { display: block; margin-top: 6px; }
 .check-row.store-line { display: flex; }
 .set-row.plugin-wide > .set-row-text { flex-basis: 100%; }
@@ -67,7 +67,6 @@
 .set-row.plugin-here .set-row-label > span:focus { outline: none; } /* the mark beside the row shows where the focus went */
 .set-row.stack.plugin-search { gap: 6px; }
 .plugin-search > [role="status"] { min-height: 1.5em; }
-#settings-plugin-search { min-height: 75vh; }
 /* where a plugin goes (InstallOn.tsx): the ways to choose, then a line for each device they reach, in line with the words of the way */
 .install-on { margin-top: 6px; color: var(--text); }
 .install-devices { margin: 2px 0 0; padding: 0; list-style: none; }
@@ -139,6 +138,8 @@
   background: var(--surface); color: var(--text); font-size: calc(13px * var(--ui-text, 1));
 }
 .set-input.wide { width: 320px; }
+/* Settings > Models > Spending (ui/settings/SpendGroup.tsx) */
+.spend-amount { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 21.11.2026 the px fields of Labels/Text size (controls.tsx PxField): − [ 13 ] px +, one fixed width, no native spinner */
 .set-px { display: inline-flex; align-items: center; gap: 6px; }
 .set-px-step { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--text); font-size: calc(16px * var(--ui-text, 1)); }

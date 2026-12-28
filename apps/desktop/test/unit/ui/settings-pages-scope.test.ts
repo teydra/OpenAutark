@@ -48,17 +48,17 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
 
   calendar: { source: read('settings/calendar-sources.tsx'), holds: ['calendar.googleClientId', 'calendar.microsoftClientId', 'day.workStart'] },
   meetings: { source: read('settings/MeetingsPage.tsx'), holds: ['meetings.addresses'] },
-  models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx'), holds: ['voice.vocabulary'] },
+  models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx') + read('settings/SpendGroup.tsx'), holds: ['ai.taskSpendUsd', 'voice.vocabulary'] },
   skills: { source: read('settings/SkillsPage.tsx'), holds: ['library.publish'] },
 };
 /** settings.json lies on the PC: a key that counts for one device ('device', 'here') is the PC's, so a phone has none of its own there. */
 const FITS: Readonly<Record<SettingsScope, readonly string[]>> = { device: [], pc: ['device', 'here'], user: ['user'], company: ['company'] };
 /** The keys that stand on a page of another group, with whose they are. The company's own calendar app stands beside the
- *  Connect buttons it is used by, under a row that says it is the company's. The person's theme, keyboard, sound and ring
- *  tone stand under the device they use (CEO 27.12.2026, no Profile page), in a group that says they count everywhere. */
+ *  Connect buttons it is used by, under a row that says it is the company's. The person's theme, keyboard, sound, ring
+ *  tone, what else notifies and quiet hours stand under the device they use (CEO 27.12.2026, no Profile page), in a group that says they count everywhere. */
 const ELSEWHERE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   calendar: { 'calendar.googleClientId': 'company', 'calendar.microsoftClientId': 'company' },
-  general: { 'notifications.sound': 'user', 'notifications.ringtone': 'user', 'preferences.enterSends': 'user', 'preferences.theme': 'user' },
+  general: { 'notifications.sound': 'user', 'notifications.ringtone': 'user', 'notifications.pushFor': 'user', 'notifications.quietHours': 'user', 'preferences.enterSends': 'user', 'preferences.theme': 'user' },
 };
 
 test('the pages stand by whose they are – this device, this user, this company – and About is the very last', () => {
