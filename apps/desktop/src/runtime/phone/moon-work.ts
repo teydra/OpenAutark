@@ -14,7 +14,7 @@ import { NO_MOON, OWN_APP } from './old-app.ts';
 
 export type MoonDriver = Pick<PhoneDriver, 'moon' | 'open'>;
 
-export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'check'> {
+export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'send'> {
   phone: MoonDriver;
   serial?: string;
   /** The app to begin in, by the name under its icon. Without it: the one in front. */
@@ -55,6 +55,8 @@ export function phoneSide(work: Pick<PhoneMoonWork, 'phone' | 'serial' | 'only' 
   };
 }
 
+const CUT = { answer: 'An interrupted step may have taken effect. Look at the phone before trying again.', plain: 'The last step may still have reached the phone.' };
+
 /** Resolves when the job ended; rejects when it could not begin, the phone is away or the signal stopped it before its first look. */
 export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
   const { phone, serial, app, only, step, ...rest } = work;
@@ -70,5 +72,5 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
     await side.open?.(app);
   }
   const page = new MoonTabPage(new MoonPhone(side).run, { apps: true, signal: work.signal });
-  return workJob(services, { ...rest, page, rules: PHONE_RULES, check: 'Look at the phone before trying again.' }, options);
+  return workJob(services, { ...rest, page, rules: PHONE_RULES, cut: CUT }, options);
 }

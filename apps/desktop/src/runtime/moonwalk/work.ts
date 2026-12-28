@@ -4,7 +4,9 @@
 // asks its gates or words the result for a reader (browser/moon-tool.ts, phone/moon-work.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
+import type { MoonPermit } from '../../shared/model/moon-permit.ts';
 import { bookTurnCost, priceAttempt } from '../agents/turn-cost.ts';
+import { MOON_STOPPED } from '../browser/moon-live.ts';
 import { maskSetupKeys } from '../browser/place.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { combineCosts, type AttemptCost } from '../models/pricing.ts';
@@ -20,6 +22,10 @@ import type { MoonPage } from './types.ts';
 export interface MoonWork {
   /** What to do, what to bring back, where to stop. */
   job: string;
+  /** Where it starts, checked by whoever opens the page; without it the job begins on what the page shows. */
+  url?: string;
+  /** The one final press an agent allowed. A person's own job has none: that press stays theirs. */
+  send?: MoonPermit;
   /** The page to work on, not opened yet. It is closed when the job ends. */
   page: MoonPage & { open(): Promise<unknown>; close(): Promise<void> };
   signal: AbortSignal;
@@ -33,13 +39,13 @@ export interface MoonWork {
   onStep?(step: string): void;
   /** The page is open; from here on the job may act. */
   opened?(): void;
-  /** What a stop leaves open, e.g. "Check the tab before retrying." */
-  check: string;
+  /** What a stop leaves open: for the agent, and for the person who ordered the job. */
+  cut: { answer: string; plain: string };
 }
 
 export interface MoonWorked { result: MoonResult; dollars: number; basis: AttemptCost['basis'] }
 
-/** A text without this company's secrets and setup keys. */
+/** Text on its way to a model, a screen or a log: without stored secrets and setup keys. */
 export const moonSafe = (services: Pick<RuntimeServices, 'secrets'>, value: string): string => maskSetupKeys(safeRedact(services.secrets, value));
 
 /** The job's words as they may go to a model; throws where they hold a secret or a private link. */
@@ -55,13 +61,14 @@ export function moonSeats(services: RuntimeServices): void {
   for (const seat of ['check', 'second-check', 'work'] as const) pickSeat(services, seat);
 }
 
+/** A stop that came with its own words (browser/moon-live.ts) keeps them. */
 export function moonActive(signal: AbortSignal): void {
   if (!signal.aborted) return;
   throw signal.reason instanceof WorkforceError ? signal.reason : new WorkforceError('cancelled', 'Moonwalk was cancelled.');
 }
 
 export async function workJob(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
-  const { job, page, signal, rules, limits, onStep } = work;
+  const { job, url, send, page, signal, rules, limits, onStep } = work;
   moonActive(signal);
   moonWords(services, job);
   const prices: AttemptCost[] = [];
@@ -79,22 +86,27 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     moonActive(signal);
     work.opened?.();
     const result = await moonwalk({
-      job, page, signal,
+      job, url, send, page, signal,
       ...(rules ? { rules } : {}), ...(limits ? { limits } : {}),
       ...(onStep ? { onStep: (step: string) => onStep(moonSafe(services, step)) } : {}),
       ask: (question, bill) => line.ask({
         ...question, messages: question.messages.map(({ role, content }) => ({ role, content: moonSafe(services, content) })),
       }, bill),
     });
-    // A driver interrupted mid-step can report a closed page before the loop sees the stop.
-    if (signal.aborted) {
+    // A driver interrupted mid-step can report a closed page before the loop sees the stop. The one allowed press that went out stays told.
+    if (signal.aborted && result.end !== 'pressed') {
+      const theirs = signal.reason instanceof WorkforceError && signal.reason.message === MOON_STOPPED;
       result.end = 'stopped';
-      result.answer = `The job was stopped. An interrupted step may have taken effect. ${work.check}`;
+      result.answer = `${theirs ? MOON_STOPPED : 'The job was stopped.'} ${work.cut.answer}`;
+      result.plain = `You stopped it. ${work.cut.plain}`;
+      result.claim = undefined;
+      result.unused ??= send?.button; // the one allowed press ends the job, so it did not go
     }
     const { costUsd: dollars = 0, basis } = combineCosts(prices);
     return { result, dollars, basis };
   } catch (error) {
-    moonActive(signal); // a stop before the first look, before the loop can report it
+    moonActive(signal); // a stop during begin or the first look, before the loop can report it
+    // A question can arrive between starting the job and its first look, before the loop can report the stop.
     if (error instanceof MoonRefused) throw new WorkforceError('conflict', error.message);
     throw error;
   } finally {
