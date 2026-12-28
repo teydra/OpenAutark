@@ -7,6 +7,7 @@
 import type { EventMap } from '../api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
+import { HUMAN_ID } from '../ids.ts';
 import { callDevices, callHolder, type CallRecord } from '../model/call.ts';
 import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
 import { AUDIENCE_CHANGED } from '../model/room-visibility.ts';
@@ -153,12 +154,19 @@ export function clearTimer(chat: TalkingChat): void {
   cancel?.();
 }
 
-/** The newest words said in the call by others, by row (the echo check). */
-export function remember(chat: TalkingChat, id: string, body: string): void {
-  const lately = chat.lately ??= new Map();
-  lately.delete(id);
-  lately.set(id, speakable(body));
-  if (lately.size > 4) lately.delete(lately.keys().next().value!);
+/** The newest words of others, by row: `said` in any call this page hears of (holdsPiece), and in the `chat` they belong to (the echo check). */
+export function remember(said: Map<string, string>, id: string, body: string, chat?: TalkingChat): void {
+  const words = speakable(body);
+  for (const [rows, most] of [[said, 40], [chat && (chat.lately ??= new Map()), 4]] as const) {
+    rows?.delete(id);
+    rows?.set(id, words);
+    if (rows && rows.size > most) rows.delete(rows.keys().next().value!);
+  }
+}
+
+/** Somebody else's line in a call, said aloud there: its sound may reach this microphone, whichever chat listens. */
+export function aloud({ authorKind, authorId, kind, silent, meta }: Message): boolean {
+  return meta.call !== undefined && kind !== 'status' && !(authorKind === 'human' && authorId === HUMAN_ID) && (!silent || meta.call.spoken === true);
 }
 
 export const MAX_VOICE_SESSIONS = 3;
@@ -261,6 +269,16 @@ export function echoOf(take: string, said: Iterable<string>): boolean {
  */
 export function ownEcho(take: string, said: Iterable<string>): boolean {
   return wordsOf(take).length >= 3 && echoOf(take, said);
+}
+
+/** So many of somebody's words in a row are that voice, also with the person's own words around them. */
+const ECHO_RUN = 5;
+const runsOf = (words: readonly string[]) => words.slice(ECHO_RUN - 1).map((_, i) => words.slice(i, i + ECHO_RUN).join(' '));
+
+/** A piece of what others just said stands in the take: their voice and the person's in one line, so not the person's words alone. */
+export function holdsPiece(take: string, said: Iterable<string>): boolean {
+  const known = new Set([...said].flatMap((text) => runsOf(wordsOf(text))));
+  return runsOf(wordsOf(take)).some((run) => known.has(run));
 }
 
 const FENCE = /^[ \t]*((`|~)\2{2,})[^\n`]*(?:\n[\s\S]*?^[ \t]*\1\2*[ \t]*$|[\s\S]*)/gm;

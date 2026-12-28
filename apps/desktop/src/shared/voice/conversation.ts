@@ -31,7 +31,7 @@ import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { ResultOf } from '../api/methods.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, UNHEARD_AFTER_MS, clearTimer, echoOf, entered, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, noWordsYet, otherReads, outOf, readingAloud, recordingHeard, remember, speakable, understood, voiceAddress, VoiceTargetChanged } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, UNHEARD_AFTER_MS, aloud, clearTimer, echoOf, entered, holdsPiece, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, noWordsYet, otherReads, outOf, readingAloud, recordingHeard, remember, speakable, understood, voiceAddress, VoiceTargetChanged } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -47,6 +47,7 @@ export class VoiceSessions {
   private hearing: Chat | undefined; // whose take is transcribed, while transcribing: another chat may listen meanwhile
   private held: { chat: Chat; fileId: string; ticket?: string }[] = []; // takes said while the one before is heard or a reply is read, in order, each for the chat that listened when it was said
   private hint: string | undefined;
+  private said = new Map<string, string>(); private readings = new Map<string, string>(); // what others said in any call, and what was read here (places of its own: it pushes no line out): none of it is the person's own
   private live = new Set<string>(); // the calls in the PC's newest list
   private cancelMissing: (() => void) | undefined;
 
@@ -190,9 +191,9 @@ export class VoiceSessions {
       this.transcribing = false;
       if (!this.chats.includes(chat)) { this.publish(); return; }
       if (!text) { if (chat === this.chats[0]) this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again – to the chat that listens (7.1.9: never another one)
-      const lately = chat.lately?.values() ?? []; understood(chat);
+      const lately = [...chat.lately?.values() ?? []]; understood(chat);
       if ((otherReads(chat) || this.deps.voicedElsewhere?.(chat.conversationId)) ? echoOf(text, lately) : ownEcho(text, lately)) { this.publish(); return; } // another device of the call speaking, or this one's reading heard back
-      if (ticket && chat.callId && (heard.by === 'plan' || heard.by === 'local')) {
+      if (ticket && chat.callId && (heard.by === 'plan' || heard.by === 'local') && !holdsPiece(text, [...this.said.values(), ...this.readings.values()])) { // others' words in it: a line of the call, but nothing for invitations
         const { conversationId, callId } = chat;
         void this.deps.rpc.call('calls.roomSpeech', { conversationId, callId, ticket, action: 'final', fileId }, undefined, chat).catch(() => undefined);
       }
@@ -312,22 +313,22 @@ export class VoiceSessions {
       // Ended at the PC, not by this device. With a line on its way the chat stays: the runtime answers it with a new call.
       if (record.endedAt !== undefined && noLineOut(chat)) { chat.callId = undefined; this.end(chat, record.hungUp ? undefined : CALL_LOST); return; }
     }
-    if (chat?.callId !== undefined && message.authorKind === 'human' && message.authorId === HUMAN_ID && message.kind !== 'status' && message.meta.call?.id === chat.callId) { this.personSaid(chat, message); return; }
-    if (chat?.callId !== undefined && message.authorKind === 'human' && message.kind !== 'status' && message.meta.call?.id === chat.callId) remember(chat, message.id, message.body); // another person's line: its sound may reach my microphone (echoOf)
-    const voice = message.authorKind === 'agent' || (message.authorKind === 'system' && chat?.callId !== undefined && message.meta.call?.id === chat.callId); // a system line of my call: the program speaks (runtime/calls/no-lane.ts)
+    const ofMyCall = chat?.callId !== undefined && message.meta.call?.id === chat.callId;
+    const human = message.authorKind === 'human';
+    if (ofMyCall && human && message.authorId === HUMAN_ID && message.kind !== 'status') { this.personSaid(chat, message); return; }
+    const voice = message.authorKind === 'agent' || (message.authorKind === 'system' && ofMyCall); // a system line of my call: the program speaks (runtime/calls/no-lane.ts)
     const elsewhere = chat !== undefined && this.deps.voicedElsewhere?.(chat.conversationId) === true;
-    if (chat && voice && message.kind !== 'status' && (!message.silent || (elsewhere && message.meta.call?.spoken))) remember(chat, message.id, message.body);
+    if (chat && message.kind !== 'status' && (human ? ofMyCall : voice && (!message.silent || (elsewhere && message.meta.call?.spoken)))) remember(this.said, message.id, message.body, chat); // another person's too: its sound may reach my microphone (echoOf)
+    else if (aloud(message)) remember(this.said, message.id, message.body);
     // 23.1.102: a line of my call itself – the program speaking in it (call.say) – is read before the person said anything here
     // too; other agent lines still wait for the person's first line.
-    const ofMyCall = chat?.callId !== undefined && message.meta.call?.id === chat.callId;
     if (!chat || (chat.sentSeq === null && !ofMyCall) || !voice || (chat.sentSeq !== null && message.seq <= chat.sentSeq) || message.kind === 'status' || message.silent || otherReads(chat)) return;
     if (message.state === 'streaming') { this.working(chat); return; }
     if (chat.spoken.has(message.id)) return;
     chat.spoken.add(message.id);
     if (chat.spoken.size > 200) chat.spoken = new Set([...chat.spoken].slice(-100));
     const whole = message.state === 'final' ? speakable(message.body) : '';
-    chat.awaiting = false;
-    clearTimer(chat);
+    chat.awaiting = false; clearTimer(chat);
     // 3.4.68: a failed answer (the model's HTTP 500 …) is a line of the chat with its Retry, not the call's end: nothing is
     // awaited any more, the person speaks again in the same call.
     if (message.state === 'failed') { this.publish(); return; }
@@ -341,10 +342,9 @@ export class VoiceSessions {
     if (message.seq <= (chat.heard ?? -1)) return;
     chat.heard = message.seq;
     if (chat.out || !otherReads(chat)) return; // a line of mine on its way
-    remember(chat, message.id, message.body);
+    remember(this.said, message.id, message.body, chat);
     this.queue = this.queue.filter((reading) => reading.chat !== chat);
-    chat.awaiting = false;
-    clearTimer(chat);
+    chat.awaiting = false; clearTimer(chat);
     if (this.reading?.chat === chat) { this.reading = null; this.deps.silence(); this.readNext(); }
     this.publish();
     if (this.micId && !this.reading && !this.transcribing && this.held.length) void this.drainHeld(this.micId);
@@ -374,11 +374,11 @@ export class VoiceSessions {
 
   private readNext(): boolean {
     if (this.reading || !this.micId) return false;
-    const next = this.queue.shift();
-    if (!next) return false;
+    const next = this.queue.shift(); if (!next) return false;
     this.reading = next;
     this.publish();
-    this.deps.speak(this.micId, readingAloud(next, this.chats));
+    const words = readingAloud(next, this.chats); remember(this.readings, words, words); // as it sounds: with the title and name in front
+    this.deps.speak(this.micId, words);
     return true;
   }
 

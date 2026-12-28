@@ -37,7 +37,7 @@ function roomHelper(model: ModelInfo): boolean {
     || (model.engine === 'claude' && /^claude-haiku-\d{1,2}(?:-\d{1,2})?(?:-\d{6,8})?(?:-1m)?$/.test(model.model));
 }
 
-function oneTurn(s: RuntimeServices, signal: AbortSignal) {
+function oneTurn(s: RuntimeServices, signal: AbortSignal, allowed: () => boolean) {
   const { accounts, clock, catalog, paths, engines } = s;
   let chosen: ModelInfo | undefined;
   let routedId: string | undefined;
@@ -61,6 +61,8 @@ function oneTurn(s: RuntimeServices, signal: AbortSignal) {
     accounts: {
       list: () => accounts.list(),
       get(id) {
+        // The runner asks here once more right before the words leave (beforeDispatch), however long the engine took to start.
+        if (!allowed()) throw new Error('The words may no longer go out');
         const account = accounts.get(id);
         // A plan below the helper reserve can rank first by reset time. Recheck membership, not rank.
         if (!chosen || signal.aborted || id !== routedId || !account || account.id !== id || account.provider !== chosen.provider
@@ -88,7 +90,8 @@ function selected(answer: unknown, ids: readonly string[]): string[] {
   return result;
 }
 
-export async function matchRoom(s: RuntimeServices, text: string, candidates: readonly RoomCandidate[], signal: AbortSignal): Promise<string[]> {
+/** `allowed`: whether the words may still go out, asked at the send itself. */
+export async function matchRoom(s: RuntimeServices, text: string, candidates: readonly RoomCandidate[], signal: AbortSignal, allowed = () => true): Promise<string[]> {
   try {
     const words = text.slice(-1800).trim();
     if (!words || !candidates.length || signal.aborted || !s.decisions.available()) return [];
@@ -102,7 +105,7 @@ export async function matchRoom(s: RuntimeServices, text: string, candidates: re
 
     const cut = AbortSignal.any([signal, AbortSignal.timeout(DEADLINE_MS)]);
     const exclude = s.accounts.list().filter((account) => !plan(account, s.clock.now())).map(({ id }) => id);
-    const answer = await oneTurn(s, cut)({
+    const answer = await oneTurn(s, cut, allowed)({
       system: SYSTEM, prompt, purpose: 'decision', effort: 'low', allowPaid: false, exclude, deadlineMs: DEADLINE_MS, signal: cut,
       schema: {
         type: 'object', additionalProperties: false, required: ['matches'],

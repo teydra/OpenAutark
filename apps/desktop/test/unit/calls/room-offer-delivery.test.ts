@@ -168,3 +168,81 @@ test('one bounded match includes a person from the first window and rotates thro
   }
   for (const id of h.ids) assert.ok(considered.has(id), 'never considered: ' + id);
 });
+
+test('words that do not stand when they are due invite nobody, nor do those taken back during the match', async t => {
+  const h = await meeting(t);
+  const { s, callId, clock, speech, ids: [first] } = h;
+  let stands = false, during = true, rounds = 0;
+  const emit = () => roomSpeech(s, { ...speech, still: () => stands }, async () => { rounds++; stands = during; return [first]; });
+  h.working(first);
+  emit();
+  await flushRoomSpeech(s, callId);
+  assert.equal(rounds, 0, 'no model reads them');
+  stands = true;
+  await flushRoomSpeech(s, callId);
+  assert.equal(rounds, 0, 'and they are not kept for later');
+  stands = false;
+  emit();
+  stands = true; // the page had not answered yet when the first words came; it has when they are due
+  during = false;
+  await flushRoomSpeech(s, callId);
+  assert.equal(rounds, 1);
+  assert.deepEqual(h.read(), []);
+  clock.advance(60_000);
+  stands = during = true;
+  emit();
+  await flushRoomSpeech(s, callId);
+  assert.equal(rounds, 2);
+  assert.equal(h.read().length, 1, 'and the same words, still standing, do');
+});
+
+test('right before a match each page is asked anew: a gone one\'s words reach no model and cost no minute', async t => {
+  const h = await meeting(t);
+  const { s, callId, clock, speech, ids: [first] } = h;
+  const sent: string[] = [];
+  const emit = (text: string, again: () => Promise<boolean>) =>
+    roomSpeech(s, { ...speech, text, still: () => true, again }, async (_s, words) => { sent.push(words); return [first]; });
+  h.working(first);
+  emit('The old gate needs a new water sensor.', async () => false);
+  await flushRoomSpeech(s, callId);
+  assert.deepEqual(sent, []);
+  const there = Promise.withResolvers<boolean>();
+  emit('The flood alarm has lost its power.', async () => false);
+  emit('Who can check the bridge for the flood?', () => there.promise);
+  const flushed = flushRoomSpeech(s, callId);
+  emit('Another topic while the pages are asked.', async () => true);
+  await flushRoomSpeech(s, callId);
+  assert.deepEqual(sent, [], 'not before the page has answered');
+  there.resolve(true);
+  await flushed;
+  assert.deepEqual(sent, ['Who can check the bridge for the flood?'], 'the first question used up no minute');
+  assert.equal(h.read().length, 1);
+  clock.advance(60_000);
+  await flushRoomSpeech(s, callId);
+  assert.deepEqual(sent.slice(1), ['Another topic while the pages are asked.']);
+});
+
+test('the room is looked at after the pages have answered, and words stay allowed only while they stand', async t => {
+  const { s, callId, clock, speech, toggle } = await meeting(t);
+  let rounds = 0, stands = true;
+  const seen: boolean[] = [];
+  const emit = (again?: () => Promise<boolean>) => roomSpeech(s, { ...speech, still: () => stands, again }, async (_s, _text, _who, _signal, allowed) => {
+    rounds++;
+    seen.push(allowed!());
+    stands = false;
+    seen.push(allowed!());
+    return [];
+  });
+  emit(async () => { stands = false; return true; });
+  await flushRoomSpeech(s, callId);
+  assert.equal(rounds, 0, 'taken back while the page was asked');
+  stands = true;
+  emit(async () => { await toggle(); return true; });
+  await flushRoomSpeech(s, callId);
+  assert.equal(rounds, 0, 'the meeting switched it off meanwhile');
+  clock.advance(360_000);
+  emit();
+  await flushRoomSpeech(s, callId);
+  assert.equal(rounds, 1);
+  assert.deepEqual(seen, [true, false]);
+});

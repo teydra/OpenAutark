@@ -5,13 +5,13 @@
 // Owns: those elements. Never: which stream plays (people-call.ts, agent-pictures.ts).
 
 import { effect } from '@preact/signals';
-import { chosenAudio, rememberAudio } from './audio-devices.ts';
+import { choiceNow, chosenAudio, rememberAudio } from './audio-devices.ts';
 import { followCallVolume } from './call-volume.ts';
 
 /** `on`: the speaker its element was last sent to ('': the default). `moving`: until it is where it should be. */
 interface Out { readonly player: HTMLAudioElement; stream: MediaStream; on: string; moving?: Promise<void> }
 
-const wanted = (): string => chosenAudio.peek().output ?? '';
+const wanted = (): string => choiceNow().output ?? '';
 
 /** Moves an element until it is on the speaker chosen now. One that is gone is forgotten, as the agents' leg does (media-leg.ts). */
 async function move(out: Out): Promise<void> {

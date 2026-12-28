@@ -117,6 +117,17 @@ function speaking(room: Current, line: RoomSpeech): boolean {
   return room.matching && !line.signal?.aborted && room.inside('person', line.personId) && !!room.who('person', line.personId);
 }
 
+/** Before words leave this PC the page must have shown that it is still there. While they only wait, that can come later. */
+function sharing(room: Current, line: RoomSpeech): boolean {
+  return line.still?.() !== false && speaking(room, line);
+}
+
+/** The lines whose page says now, after this question, that it still shares. */
+async function confirmed<L extends RoomSpeech>(lines: L[]): Promise<L[]> {
+  const there = await Promise.all(lines.map(line => line.again?.() ?? true));
+  return lines.filter((_, i) => there[i]);
+}
+
 export function roomSpeech(s: RuntimeServices, line: RoomSpeech, match = matchRoom): void {
   const text = line.text.trim().slice(-1800);
   if (!text || line.signal?.aborted) return;
@@ -183,12 +194,15 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
   batch.unwatch?.();
   delete batch.unwatch;
   if (!batch.lines.length) return;
-  const lines = batch.lines.splice(0), chat = lines[0].conversationId;
+  const waiting = batch.lines.splice(0), chat = waiting[0].conversationId;
   const active = batch.active = new AbortController();
   try {
+    // First the pages, then a fresh look at everything else: while they answer, the room may change too.
+    const lines = await confirmed(waiting);
+    if (active.signal.aborted) return;
     const room = currentRoom(s, chat, call);
     if (batch.awaitingHistory || !room?.matching || full(batch)) return;
-    const valid = lines.filter(line => line.expires > s.clock.now() && speaking(room, line));
+    const valid = lines.filter(line => line.expires > s.clock.now() && sharing(room, line));
     const words = valid.map(line => line.text).join('\n').slice(-1800);
     if (words.length < 20) return;
     const eligible = room.roster.filter(c => {
@@ -199,10 +213,14 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
     const choices = shortlist(batch, eligible);
     const signal = AbortSignal.any([active.signal, ...valid.flatMap(line => line.signal ? [line.signal] : [])]);
     batch.next = s.clock.now() + INTERVAL;
-    const ids = await batch.match(s, words, choices, signal);
+    const allowed = () => {
+      const now = currentRoom(s, chat, call);
+      return !!now && valid.every(line => sharing(now, line));
+    };
+    const ids = await batch.match(s, words, choices, signal, allowed);
     if (signal.aborted || ids.length > 2 || new Set(ids).size !== ids.length || !ids.every(id => choices.some(c => c.id === id))) return;
     const now = currentRoom(s, chat, call);
-    if (!now?.matching || !valid.every(line => speaking(now, line))) return;
+    if (!now?.matching || !valid.every(line => sharing(now, line))) return;
     for (const id of ids) {
       const was = choices.find(c => c.id === id)!;
       const who = now.who(was.kind, id);

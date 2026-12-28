@@ -31,7 +31,7 @@ async function fixture(t: TestContext) {
     runs.push(input);
     return fake.reply(input);
   };
-  const ask = (text = words, candidates = team, signal = new AbortController().signal) => matchRoom(s, text, candidates, signal);
+  const ask = (text = words, candidates = team, signal = new AbortController().signal, allowed?: () => boolean) => matchRoom(s, text, candidates, signal, allowed);
   return { ...h, ask, fake, runs };
 }
 
@@ -193,4 +193,19 @@ test('quota is checked again after engine setup, and a failed account never send
   fake.reply = () => ({ text: '', stop: 'limit' });
   assert.deepEqual(await ask(), []);
   assert.deepEqual(runs.map((input) => input.account.id), ['acc_codex', 'acc_codex']);
+});
+
+test('words taken back while the engine starts never leave: whether they may go out is asked at the send itself', async (t) => {
+  const { ask, fake, runs } = await fixture(t);
+  let allowed = true, left = 0;
+  const send = (input: EngineTurnInput) => { input.beforeDispatch?.(); left++; return done([2]); };
+  const may = () => ask(words, team, undefined, () => allowed);
+  fake.reply = send;
+  assert.deepEqual(await may(), ['hidden-b']);
+  fake.reply = (input) => { allowed = false; return send(input); };
+  assert.deepEqual(await may(), []);
+  assert.equal(left, 1);
+  assert.equal(runs.length, 2, 'and no second account is tried');
+  assert.deepEqual(await may(), []);
+  assert.equal(runs.length, 2, 'taken back earlier: no engine starts');
 });

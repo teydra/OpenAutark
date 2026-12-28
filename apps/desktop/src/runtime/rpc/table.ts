@@ -36,6 +36,8 @@ import { WorkforceError } from '../../shared/errors.ts';
 export interface MethodSpec {
   agent: RpcNeed;
   secure?: true;
+  /** Which of its calls answer at once and start no work (a permission taken back): heard also from a client with too many requests open. */
+  quick?: (params: unknown) => boolean;
   params: JsonSchema;
   /**
    * Point 22 (one handler per method): people of the organisation ('ceo': only a CEO) call this same
@@ -49,6 +51,7 @@ export interface MethodSpec {
 /** What the server checks for a call: the method's transport rule, and which other kinds of caller reach their variants. */
 export interface CallRule {
   secure?: true;
+  quick?: (params: unknown) => boolean;
   /** F-52: people of the organisation reach the person variant; F13 'ceo': only a CEO. */
   person?: 'member' | 'ceo';
   /** The person variant asks for a secure transport too. */
@@ -102,7 +105,7 @@ export class HandlerTable {
     const checked: Handler<MethodName> = (params, ctx) => { checkParams(spec.params, params); return run(params, ctx); };
     const rule: CallRule = {
       ...(spec.secure ? { secure: true as const } : {}), ...(spec.person ? { person: spec.person } : {}),
-      ...(spec.personSecure ? { personSecure: true as const } : {}),
+      ...(spec.personSecure ? { personSecure: true as const } : {}), ...(spec.quick ? { quick: spec.quick } : {}),
     };
     this.entries.set(method, { handler: checked, rule, params: spec.params });
     this.merged.delete(method); // a variant registered first may have been merged without it

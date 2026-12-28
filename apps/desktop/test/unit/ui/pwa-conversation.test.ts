@@ -8,9 +8,10 @@
 // Owns: these assertions only. Never: a real microphone, recorder, speech engine or runtime.
 
 import { test, type TestContext } from 'node:test';
-import { endSharing, shareHere } from '../../../src/ui/chat/call/room-speech.ts';
+import { endSharing, keepSharing, shareHere, speechTicket } from '../../../src/ui/chat/call/room-speech.ts';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
 import { CALL_LOST, REPEAT_HINT, spokenMeta } from '../../../src/shared/voice/conversation.ts';
@@ -36,7 +37,7 @@ const silent = new Float32Array(512);
 const ends = (f: ReturnType<typeof setup>) => f.calls.filter((call) => call.method === 'calls.end').map(({ params }) => [params.callId, params.dropped]);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean; microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; holdStart?: boolean; lineCall?: boolean | Promise<void>; shown?: PageConversationDeps['shown']; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[] } = {}) {
+function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean; microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; holdStart?: boolean; lineCall?: boolean | Promise<void>; shown?: PageConversationDeps['shown']; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[]; words?: string[] } = {}) {
   const targets: Array<Parameters<PageConversationDeps['capture']['upload']>[2]> = [];
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -75,7 +76,7 @@ function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean
         if (method === 'chats.get' && options.holdChat) await new Promise<void>((resolve) => { heldChats.push(resolve); });
         if (method === 'chats.get') { if (options.noChat) throw new Error('Chat not found.'); return { id: params?.id, chatRef: options.serverRef ?? 'original', title: `Chat ${String(params?.id)}` }; }
         if (method === 'voice.transcribe' && options.unheard) throw new Error('Try audio.');
-        if (method === 'voice.transcribe') return { by: 'plan', text: options.named ? `take ${String(params?.fileId)}` : 'Call Teydra tomorrow' };
+        if (method === 'voice.transcribe') return { by: 'plan', text: options.words?.shift() ?? (options.named ? `take ${String(params?.fileId)}` : 'Call Teydra tomorrow') };
         if (method === 'calls.start' && (options.holdStart || options.lost?.includes('late answer'))) {
           await new Promise<void>((resolve) => { heldStarts.push(resolve); });
           breaks('late answer');
@@ -124,11 +125,17 @@ function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean
     const message = { id: `reply_${++seq}`, conversationId, seq: seq + 100, authorId: 'ag_tom', authorKind: 'agent', kind: 'text', body, state: 'final', silent: false, meta: {} } as unknown as Message;
     for (const observe of observers) observe(message);
   };
+  /** A line somebody else says in the call; this device reads none of them, unless `more` makes it one of its own call. */
+  const line = (conversationId: string, by: 'agent' | 'guest', body: string, more: Partial<Message> = {}) => {
+    const who = by === 'agent' ? { authorId: 'ag_tom', authorKind: 'agent', meta: {} } : { authorId: 'per_guest', authorKind: 'human', meta: { call: { id: `call_${conversationId}` } } };
+    const message = { id: `line_${++seq}`, conversationId, seq: seq + 100, kind: 'text', body, state: 'final', silent: false, ...who, ...more } as unknown as Message;
+    for (const observe of observers) observe(message);
+  };
   const sends = () => calls.filter((call) => call.method === 'messages.send').map((call) => call.params);
   const release = (held: Array<() => void>) => () => { for (const resolve of held.splice(0)) resolve(); };
   const reconnect = () => { for (const listener of opened) listener(); };
   const list = (...callIds: string[]) => { for (const listener of lists) listener({ calls: callIds.map((callId) => ({ callId })) } as unknown as Message); };
-  return { conversation, targets, reconnect, list, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, releaseMic: release(heldMics), releaseChat: release(heldChats), releaseStart: release(heldStarts), now: () => clock };
+  return { conversation, targets, reconnect, list, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, line, releaseMic: release(heldMics), releaseChat: release(heldChats), releaseStart: release(heldStarts), now: () => clock };
 }
 
 // A socket may open on a PC with different chat numbers before session.info or any list update.
@@ -973,7 +980,7 @@ test('topic sharing uses one dictation, never a take already started before the 
     t.after(() => f.conversation.stopAll());
     await f.conversation.start('ch_1');
     await tick();
-    const on = () => shareHere({ conversationId: 'ch_1', ticket: 'my_private_ticket' });
+    const on = () => shareHere({ conversationId: 'ch_1', callId: 'call_ch_1', ticket: 'my_private_ticket' });
     let off = before ? on() : undefined;
     f.samples(loud, 1100);
     off ??= on();
@@ -991,6 +998,112 @@ test('topic sharing uses one dictation, never a take already started before the 
   }
 });
 
+test('a take that holds a piece of what others just said stays a line of the call and never reaches invitations', async (t) => {
+  const answer = 'Please invite the new engineering manager.';
+  const own = 'No, I want to talk about next week first.';
+  for (const [by, take, shared] of [
+    ['agent', `${answer} ${own}`, false],
+    ['agent', `${own} ${answer}`, false],
+    ['guest', `${answer} ${own}`, false],
+    ['agent', `Invite the new engineering manager? ${own}`, false],
+    ['agent', own, true],
+    ['agent', `Invite the new engineering lead? ${own}`, true], // four words in a row are also what people say themselves
+  ] as const) {
+    const f = setup({ words: [take] });
+    t.after(() => f.conversation.stopAll());
+    await f.conversation.start('ch_1');
+    await tick();
+    t.after(shareHere({ conversationId: 'ch_1', callId: 'call_ch_1', ticket: 'my_private_ticket' }));
+    f.line('ch_1', by, answer);
+    f.samples(loud, 1500);
+    f.samples(silent, 2700);
+    await tick();
+    assert.deepEqual(f.sends().map((line) => line.body), [take], 'the call keeps the line');
+    assert.equal(f.calls.filter((c) => c.method === 'calls.roomSpeech').length, shared ? 1 : 0, `${by}: ${take}`);
+    f.conversation.stopAll();
+  }
+});
+
+test('what anyone said in any call this page hears of stays out of invitations, however much was said since; the person\'s own words do not', async (t) => {
+  const answer = 'Please invite the new engineering manager.';
+  const own = 'No, I want to talk about next week first.';
+  type Page = ReturnType<typeof setup>;
+  const call = (id: string, spoken?: boolean) => ({ meta: { call: { id, ...(spoken ? { spoken } : {}) } } }) as unknown as Partial<Message>;
+  const cases: Array<[string, (f: Page) => void, boolean]> = [
+    ['five guests\' lines later', (f) => { f.line('ch_1', 'agent', answer); for (let i = 0; i < 5; i++) f.line('ch_1', 'guest', `Point ${i} of mine.`); }, false],
+    ['39 lines later', (f) => { f.line('ch_1', 'agent', answer); for (let i = 0; i < 39; i++) f.line('ch_1', 'guest', `Point ${i} of mine.`); }, false],
+    ['in the other call of this page', (f) => f.line('ch_2', 'agent', answer), false],
+    ['by a guest of the other call', (f) => f.line('ch_2', 'guest', answer), false],
+    ['in a call that is not open here', (f) => f.line('ch_3', 'agent', answer, call('call_ch_3')), false],
+    ['by the voice of a call that is not open here', (f) => f.line('ch_3', 'agent', answer, { silent: true, ...call('call_ch_3', true) }), false],
+    ['a silent line nobody heard', (f) => f.line('ch_3', 'agent', answer, { silent: true, ...call('call_ch_3') }), true],
+    ['a status line', (f) => f.line('ch_3', 'agent', answer, { kind: 'status', ...call('call_ch_3') }), true],
+    ['a chat without a call', (f) => f.line('ch_3', 'agent', answer), true],
+    ['the person\'s own line in another call', (f) => f.line('ch_3', 'guest', answer, { authorId: HUMAN_ID, ...call('call_ch_3') }), true],
+  ];
+  for (const [where, before, shared] of cases) {
+    const take = `${answer} ${own}`;
+    const f = setup({ words: [take] });
+    t.after(() => f.conversation.stopAll());
+    await f.conversation.start('ch_2');
+    await f.conversation.start('ch_1');
+    await tick();
+    t.after(shareHere({ conversationId: 'ch_1', callId: 'call_ch_1', ticket: 'my_private_ticket' }));
+    before(f);
+    f.samples(loud, 1500);
+    f.samples(silent, 2700);
+    await tick();
+    assert.deepEqual(f.sends().map((line) => [line.conversationId, line.body]), [['ch_1', take]], `${where}: the call keeps the line`);
+    assert.equal(f.calls.filter((c) => c.method === 'calls.roomSpeech').length, shared ? 1 : 0, where);
+    f.conversation.stopAll();
+  }
+});
+
+test('a reading heard back with the chat\'s title in front stays out of invitations too', async (t) => {
+  const own = 'No, I want to talk about next week first.';
+  for (const [take, shared] of [[`Chat ch 2, yes, that works. ${own}`, false], [`Yes, that works. ${own}`, true]] as const) {
+    const f = setup({ words: [take] });
+    t.after(() => f.conversation.stopAll());
+    await f.conversation.start('ch_2');
+    await f.conversation.start('ch_1');
+    await tick();
+    t.after(shareHere({ conversationId: 'ch_1', callId: 'call_ch_1', ticket: 'my_private_ticket' }));
+    f.line('ch_2', 'agent', 'Yes, that works.', { meta: { call: { id: 'call_ch_2' } } } as unknown as Partial<Message>);
+    assert.deepEqual(f.speaking.map(({ text }) => text), ['Chat ch 2: Yes, that works.']);
+    f.speaking[0]!.done();
+    const said = f.now() + ECHO_TAIL_MS + 100;
+    f.samples(silent, said);
+    f.samples(loud, said + 500);
+    f.samples(silent, said + 1700);
+    await tick();
+    assert.deepEqual(f.sends().map((line) => line.body), [take]);
+    assert.equal(f.calls.filter((c) => c.method === 'calls.roomSpeech').length, shared ? 1 : 0, take);
+    f.conversation.stopAll();
+  }
+});
+
+test('what is read here pushes nobody\'s words out of that memory: the answer and 39 readings later', async (t) => {
+  const take = 'Please invite the new engineering manager. No, I want to talk about next week first.';
+  const f = setup({ words: [take] });
+  t.after(() => f.conversation.stopAll());
+  await f.conversation.start('ch_2');
+  await f.conversation.start('ch_1');
+  await tick();
+  t.after(shareHere({ conversationId: 'ch_1', callId: 'call_ch_1', ticket: 'my_private_ticket' }));
+  const read = (body: string) => f.line('ch_2', 'agent', body, { meta: { call: { id: 'call_ch_2' } } } as unknown as Partial<Message>);
+  read('Please invite the new engineering manager.');
+  for (let i = 0; i < 39; i++) read(`Point ${i}.`);
+  for (let i = 0; i < 40; i++) f.speaking[i]!.done();
+  assert.equal(f.speaking.length, 40);
+  const said = f.now() + ECHO_TAIL_MS + 100;
+  f.samples(silent, said);
+  f.samples(loud, said + 500);
+  f.samples(silent, said + 1700);
+  await tick();
+  assert.deepEqual(f.sends().map((line) => line.body), [take], 'the call keeps the line');
+  assert.equal(f.calls.filter((c) => c.method === 'calls.roomSpeech').length, 0);
+});
+
 test('a stop must be acknowledged, or the exact link granting consent is dropped', async () => {
   let drops = 0;
   const drop = () => { drops++; };
@@ -1002,4 +1115,53 @@ test('a stop must be acknowledged, or the exact link granting consent is dropped
   assert.equal(drops, 2);
   await endSharing(() => new Promise(() => {}), drop, 5);
   assert.equal(drops, 3);
+});
+
+test('while the person shares, the PC hears so every second, and at once for a sentence it holds – until either side ends it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const share = { conversationId: 'ch_1', callId: 'call_ch_1', ticket: 'my_private_ticket' };
+  type Reply = { active: boolean; mark?: number; stamp?: number };
+  const told: unknown[] = [];
+  const replies: Array<Reply | Error | Promise<Reply>> = [];
+  let over = 0;
+  const keep = (stamp?: number) => keepSharing(share, stamp, async (now) => {
+    told.push(now);
+    const reply = await (replies.shift() ?? { active: true });
+    if (reply instanceof Error) throw reply;
+    return reply;
+  }, () => { over++; });
+  const beat = async () => { t.mock.timers.tick(1_000); await tick(); return told.splice(0); };
+  const ticket = () => speechTicket(() => share);
+  keep();
+  t.mock.timers.tick(999);
+  assert.deepEqual(told, []);
+  t.mock.timers.tick(1);
+  await tick();
+  assert.deepEqual(told.splice(0), [{}]);
+  replies.push({ active: true, mark: 3 }, { active: true, mark: 4 }, { active: true, mark: 4 });
+  assert.deepEqual(await beat(), [{}, { mark: 3 }, { mark: 4 }], 'a mark it has just named waits for the next beat');
+  replies.push(new Error('too many requests'));
+  assert.deepEqual(await beat(), [{}]);
+  assert.deepEqual([ticket(), over], ['my_private_ticket', 0], 'one lost word ends nothing');
+  replies.push({ active: false });
+  assert.deepEqual(await beat(), [{}]);
+  assert.deepEqual([ticket(), over], [undefined, 1]);
+  assert.deepEqual(await beat(), []);
+
+  keep(7);
+  replies.push({ active: true, stamp: 8, mark: 3 }, { active: true, stamp: 9 }, new Error('lost on the way'), { active: true }, { active: false });
+  assert.deepEqual(await beat(), [{ stamp: 7 }, { mark: 3, stamp: 8 }], 'first the one that came with the permission');
+  assert.deepEqual([await beat(), await beat(), await beat()], [[{ stamp: 9 }], [{ stamp: 9 }], [{ stamp: 9 }]], 'always the newest it has read');
+  assert.equal(over, 2);
+
+  const stop = keep();
+  const late = Promise.withResolvers<Reply>();
+  replies.push(late.promise);
+  assert.deepEqual(await beat(), [{}]);
+  assert.equal(ticket(), 'my_private_ticket');
+  stop();
+  late.resolve({ active: true, mark: 5 });
+  await tick();
+  assert.deepEqual(await beat(), [], 'a stop in the meantime: the sentence it was told of goes nowhere');
+  assert.deepEqual([ticket(), over], [undefined, 2]);
 });

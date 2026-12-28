@@ -1,11 +1,14 @@
 // One listener for a person's *existing* final words. Never starts audio, a
 // transcription, a voice session or a timer to look for work. One consent is
 // good for one connection, call and speaking leg, not the next join.
+// A sentence from Live waits here until the page, still sharing, has heard of it
+// and says so ('here'). A page that is gone or opted out says nothing: it is dropped.
 // Owns: consent lifetime, the single source and handover. Never: whom to invite.
 
 import { realTimers } from '../../flow/timers.ts';
+import { ageOf, momentOf, PageThere, type Moment } from './page-there.ts';
 import type { RoomSpeech } from './speech-line.ts';
-import type { SpeechOptIn } from '../../../shared/model/room-speech.ts';
+import type { SpeechOptIn, SpeechReply } from '../../../shared/model/room-speech.ts';
 
 interface Speaker {
   runtime: object;
@@ -24,19 +27,28 @@ const connections = new WeakMap<AbortSignal, Consent>();
 const rooms = new WeakMap<object, Map<string, Consent>>();
 const leg = (callId: string, holder: string) => callId + '/' + holder;
 const WINDOW = 10_000;
+/** A turn's first words come this soon after the page heard somebody begin (ui/chat/call/mic-voice.ts). */
+const MIC_FRESH = 5_000;
+const MAX_HELD = 16;
 
 class Consent {
   private off: Array<() => void> = [];
   private readonly controller = new AbortController();
   private source?: object | 'dictation';
   private epoch = 0;
+  /** The page's microphone was quiet for a while since the tap: whatever was being said at the tap is over. */
+  private quiet = false;
   private armed = false;
-  private micAt = -Infinity;
+  /** Somebody spoke into this microphone, since the last turn or answer. */
+  private micAt?: Moment;
+  private readonly page: PageThere;
+  private mark = 0;
+  private held: Array<{ mark: number; text: string; at: Moment; own: () => boolean }> = [];
   private expiry?: unknown;
   private since = 0;
   private uploaded = new Set<string>();
-  private takes = new Map<string, { text?: string; at: number }>();
-  private recent: Array<{ key: string; epoch: number; at: number }> = [];
+  private takes = new Map<string, { text?: string; at: Moment }>();
+  private recent: Array<{ key: string; epoch: number; at: Moment }> = [];
 
   readonly who: Speaker;
   readonly opt: SpeechOptIn;
@@ -44,13 +56,19 @@ class Consent {
   constructor(who: Speaker, opt: SpeechOptIn) {
     this.who = who;
     this.opt = opt;
+    this.page = new PageThere(who.now);
   }
+
+  private now(): Moment { return momentOf(this.who.now()); }
+  private within(at: Moment | undefined, ms: number): boolean { return ageOf(at, this.who.now()) < ms; }
 
   open(): boolean {
     const { runtime, connection, holder } = this.who;
+    // A phone's link outlives the page on it: the person's newer choice replaces what a lost page left behind.
+    connections.get(connection)?.stop();
     const here = rooms.get(runtime) ?? new Map<string, Consent>();
     const key = leg(this.opt.callId, holder);
-    if (connections.has(connection) || here.has(key) || !this.check()) return false;
+    if (here.has(key) || !this.check()) return false;
     rooms.set(runtime, here);
     here.set(key, this);
     connections.set(connection, this);
@@ -68,8 +86,10 @@ class Consent {
     this.uploaded.clear();
     this.takes.clear();
     this.recent = [];
+    this.held = [];
     realTimers.clear(this.expiry);
     this.controller.abort();
+    this.page.gone();
     for (const unsubscribe of this.off.splice(0)) unsubscribe();
   };
 
@@ -81,11 +101,12 @@ class Consent {
         if (current !== this.source) {
           this.epoch++;
           this.armed = false;
-          this.micAt = -Infinity;
+          this.micAt = undefined;
           this.source = current;
           this.since = this.who.now();
           this.uploaded.clear();
           this.takes.clear();
+          this.held = [];
         }
         return true;
       }
@@ -94,28 +115,48 @@ class Consent {
     return false;
   };
 
-  // Live's first text delta is not a microphone onset. After opt-in or a
-  // handover skip the entire uncertain turn, including any pieces split by
-  // the voice. Then require new activity from the consenting mic itself.
+  // Live's first text delta is not a microphone onset, and a turn's end may
+  // come late: one begun before the tap can still be open behind it. So first
+  // the page's microphone is quiet, then one more turn passes unused (all its
+  // pieces, however the voice splits it), then the mic itself must be active.
   boundary(session: object): void {
     if (!this.check() || this.source !== session) return;
-    this.armed = true;
-    this.micAt = -Infinity;
+    this.armed ||= this.quiet;
+    this.micAt = undefined;
   }
 
   mic(): void {
-    if (this.check() && this.armed) this.micAt = this.who.now();
+    if (this.check() && this.armed) this.micAt = this.now();
   }
 
+  /** What was heard before the agent spoke does not vouch for words after it: they may be the agent's, out of a loudspeaker. */
+  answered(): void { this.micAt = undefined; }
+
+  /** Words of a turn that begins now; `own`: whether they still count as this person's when they go out. */
   live(session: object) {
-    if (!this.check() || this.source !== session || !this.armed || this.who.now() - this.micAt >= WINDOW) return;
+    if (!this.check() || this.source !== session || !this.armed || !this.within(this.micAt, MIC_FRESH)) return;
     const epoch = this.epoch;
     let used = false;
-    return (text: string) => {
+    return (text: string, own: () => boolean) => {
       if (used) return;
       used = true;
-      if (this.check() && this.epoch === epoch) this.send(text);
+      if (!this.check() || this.epoch !== epoch) return;
+      this.held = [...this.held, { mark: ++this.mark, text: text.slice(0, 2000), at: this.now(), own }].slice(-MAX_HELD);
+      this.expire();
     };
+  }
+
+  /** A new stamp: only the page's echo of it says that it was there after this reply. */
+  stamp(): number { return this.page.stamp(); }
+
+  /** The page shares, had read the reply `stamp`, and knows of the sentences up to `mark`. Returns the newest one that waits for its word. */
+  here({ mark = 0, quiet = false, stamp }: SpeechOptIn): number | undefined {
+    this.quiet ||= quiet;
+    if (stamp) this.page.heard(stamp);
+    const known = this.held.filter((one) => one.mark <= mark);
+    this.held = this.held.filter((one) => one.mark > mark);
+    for (const one of known) if (this.within(one.at, WINDOW) && one.own()) this.send(one.text);
+    return this.held.at(-1)?.mark;
   }
 
   uploadedHere(fileId: string): void {
@@ -130,13 +171,13 @@ class Consent {
     if (!this.check() || this.source !== 'dictation' || this.takes.has(fileId)) return;
     if (!this.uploaded.delete(fileId) || !this.who.fresh(fileId, this.since)) return;
     if (this.takes.size >= 16) this.takes.delete(this.takes.keys().next().value!);
-    const take: { text?: string; at: number } = { at: this.who.now() };
+    const take: { text?: string; at: Moment } = { at: this.now() };
     this.takes.set(fileId, take);
     return (heard: { text: string; by?: string }) => {
       if (!this.check() || this.takes.get(fileId) !== take) return;
       if (heard.by === 'plan' || heard.by === 'local') {
         take.text = heard.text.slice(0, 2000);
-        take.at = this.who.now();
+        take.at = this.now();
         this.expire();
       }
     };
@@ -147,7 +188,7 @@ class Consent {
     if (!take?.text) return;
     const text = take.text;
     delete take.text;
-    if (this.who.now() - take.at < WINDOW) this.send(text);
+    if (this.within(take.at, WINDOW)) this.send(text);
   }
 
   // Forget even an unconfirmed echo or the last line before a long silence.
@@ -155,49 +196,59 @@ class Consent {
     if (this.expiry !== undefined) return;
     this.expiry = realTimers.set(() => {
       this.expiry = undefined;
-      const cutoff = this.who.now() - WINDOW;
-      this.recent = this.recent.filter((old) => old.at > cutoff);
-      let more = !!this.recent.length;
+      this.recent = this.recent.filter((old) => this.within(old.at, WINDOW));
+      this.held = this.held.filter((one) => this.within(one.at, WINDOW));
+      let more = this.recent.length + this.held.length > 0;
       for (const take of this.takes.values()) {
-        if (take.at <= cutoff) delete take.text;
+        if (!this.within(take.at, WINDOW)) delete take.text;
         if (take.text) more = true;
       }
       if (more) this.expire();
     }, WINDOW);
   }
 
+  /** Words that went on wait for the next look at the room (offers.ts); a page that fell silent meanwhile takes them back. */
+  private still = (): boolean => this.check() && this.page.still();
+  private again = async (): Promise<boolean> => this.check() && this.page.again();
+
   private send(words: string): void {
     const text = words.trim().slice(0, 2000);
     const key = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-    const at = this.who.now();
-    this.recent = this.recent.filter((old) => at - old.at < WINDOW).slice(-15);
+    this.recent = this.recent.filter((old) => this.within(old.at, WINDOW)).slice(-15);
     if (!key || this.recent.some((old) => old.epoch !== this.epoch && old.key === key)) return;
-    this.recent.push({ key, epoch: this.epoch, at });
+    this.recent.push({ key, epoch: this.epoch, at: this.now() });
     this.expire();
     const { callId, conversationId } = this.opt;
     const { personId } = this.who;
-    try { this.who.emit({ conversationId, callId, personId, text, signal: this.controller.signal }); }
+    try { this.who.emit({ conversationId, callId, personId, text, signal: this.controller.signal, still: this.still, again: this.again }); }
     catch { /* a failed invitation cannot interrupt a call */ }
   }
 }
 
-export function allowSpeech(who: Speaker, opt: SpeechOptIn): boolean {
+export function allowSpeech(who: Speaker, opt: SpeechOptIn): SpeechReply {
   const consent = new Consent(who, opt);
-  try { return consent.open(); } catch { consent.stop(); return false; }
+  try { return consent.open() ? { active: true, stamp: consent.stamp() } : { active: false }; }
+  catch { consent.stop(); return { active: false }; }
 }
 
-export function confirmSpeech(connection: AbortSignal, opt: SpeechOptIn): boolean {
+export function confirmSpeech(connection: AbortSignal, opt: SpeechOptIn): SpeechReply {
   const consent = connections.get(connection);
   if (!consent || consent.opt.ticket !== opt.ticket || consent.opt.callId !== opt.callId
-    || consent.opt.conversationId !== opt.conversationId) return false;
-  if (opt.action === 'stop') { consent.stop(); return false; }
-  if (!consent.check()) return false;
+    || consent.opt.conversationId !== opt.conversationId) return { active: false };
+  if (opt.action === 'stop') { consent.stop(); return { active: false }; }
+  if (!consent.check()) return { active: false };
   if (opt.action === 'final' && opt.fileId) consent.final(opt.fileId);
-  return true;
+  if (opt.action !== 'here') return { active: true };
+  const mark = consent.here(opt);
+  return { active: true, stamp: consent.stamp(), ...(mark ? { mark } : {}) };
 }
 
 export function liveBoundary(runtime: object, callId: string, holder: string, session: object): void {
   rooms.get(runtime)?.get(leg(callId, holder))?.boundary(session);
+}
+
+export function liveAnswered(runtime: object, callId: string, holder: string): void {
+  rooms.get(runtime)?.get(leg(callId, holder))?.answered();
 }
 
 export function roomMic(connection: AbortSignal, callId: string): void {

@@ -59,6 +59,11 @@ export function takeMicTurn(hub: CallLive, callId: string, turn: { began: number
   return { more: wants, ...(wants && holdMs ? { holdMs } : {}) };
 }
 
+/** Several voices were heard at this call's microphone, also when none of its voices listens any more. */
+export function severalVoices(hub: CallLive, callId: string): boolean {
+  return kept.get(hub)?.get(callId)?.turns.several ?? false;
+}
+
 /** Ends a call's turns with the call. Returns the off switch, which lets go of all of them. */
 export function followMicTurns(hub: CallLive): () => void {
   const off = hub.onChange(({ callId }) => {

@@ -6,7 +6,7 @@
 // after it, in order (KI-Runde 17.11.); nothing is taken while this device reads aloud (echo guard); with echo
 // cancellation on, a voice clearly above the reading's echo, held long enough, stops this device's own reading and is
 // taken at once – a cough, the echo itself or a microphone without echo cancellation never does; the loop stops
-// reading and listens.
+// reading and listens. A take goes out for the topics of rooms only when the microphone the person chose took all of it.
 // Owns: these assertions only. Never: a real microphone or speech engine.
 
 import { test } from 'node:test';
@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { VoiceSessions } from '../../../src/shared/voice/conversation.ts';
 import type { VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
+import { AUDIO_KEY, rememberAudio } from '../../../src/ui/chat/call/audio-devices.ts';
 import { ConversationCapture, PRE_ROLL_MS } from '../../../src/ui/chat/composer/conversation-audio.ts';
 import { BargeInDetector, echoCancelled } from '../../../src/ui/lib/barge-in.ts';
 import { rms } from '../../../src/ui/lib/pcm.ts';
@@ -28,21 +29,26 @@ const UNIT = rms(Float32Array.from({ length: 512 }, (_, i) => harmonics(i)));
 /** One 85 ms block of a voice whose RMS is `level` (0: silence); `at` keeps the waveform continuous. */
 const block = (level: number, at: number) => Float32Array.from({ length: BLOCK }, (_, i) => (level / UNIT) * harmonics(at + i));
 
-function rig(options: { aec?: boolean; bargeIn?: () => boolean; speaking?: () => boolean; turnModels?: () => Promise<TurnModels>; utterance?: (fileId: string) => Promise<void>; upload?: (index: number) => Promise<void> } = {}) {
+function rig(options: { aec?: boolean; bargeIn?: () => boolean; speaking?: () => boolean; turnModels?: () => Promise<TurnModels>; utterance?: (fileId: string) => Promise<void>; upload?: (index: number) => Promise<void>; ticket?: string; opens?: () => Promise<void> } = {}) {
   let now = 0;
   let sample = 0;
   let feed: ((samples: Float32Array, rate: number) => void) | undefined;
   const uploads: Array<{ blob: Blob; name: string }> = [];
   const utterances: string[] = [];
+  /** The rooms' ticket each take went out with. */
+  const tickets: Array<string | undefined> = [];
+  /** The microphones asked for, in order (undefined: the default). */
+  const asked: Array<string | undefined> = [];
   const barged: string[] = [];
   const spoke: number[] = [];
   const stream = { getAudioTracks: () => [{ getSettings: () => ({ echoCancellation: options.aec === true }) }] } as unknown as MediaStream;
   const capture = new ConversationCapture({
-    utterance: async (_id, fileId) => { utterances.push(fileId); await options.utterance?.(fileId); },
+    roomTicket: () => options.ticket,
+    utterance: async (_id, fileId, _session, ticket) => { utterances.push(fileId); tickets.push(ticket); await options.utterance?.(fileId); },
     spoke: (_id, at) => { spoke.push(at); },
     ...(options.bargeIn ? { bargeIn: (id: string) => { barged.push(id); return options.bargeIn!(); } } : {}),
   }, () => undefined, {
-    openMicrophone: async (listener) => { feed = listener; return { stream, close: () => undefined }; },
+    openMicrophone: async (listener, constraints) => { feed = listener; asked.push((constraints?.deviceId as { exact: string } | undefined)?.exact); await options.opens?.(); return { stream, close: () => undefined }; },
     upload: async (blob, name) => { uploads.push({ blob, name }); const index = uploads.length; await options.upload?.(index); return { id: `file_${index}` }; },
     now: () => now,
     speaking: options.speaking,
@@ -50,7 +56,7 @@ function rig(options: { aec?: boolean; bargeIn?: () => boolean; speaking?: () =>
   });
   const run = (level: number, ms: number) => { for (let t = 0; t < ms; t += BLOCK_MS) { now += BLOCK_MS; feed!(block(level, sample), RATE); sample += BLOCK; } };
   const view = (status: VoiceSessionView['status']) => capture.follow({ id: 'mic_1', conversationId: 'ch_a', status });
-  return { capture, run, view, uploads, utterances, barged, spoke, now: () => now, tick: () => new Promise<void>((resolve) => setImmediate(resolve)) };
+  return { capture, run, view, uploads, utterances, tickets, asked, barged, spoke, now: () => now, tick: () => new Promise<void>((resolve) => setImmediate(resolve)) };
 }
 
 /** The take's samples (16 kHz floats after the 44-byte WAV header). */
@@ -69,6 +75,58 @@ test('a take starts with the pre-roll before the voice, ends after the silence a
   const firstVoice = pcm.findIndex((v) => Math.abs(v) > 0.01);
   assert.ok(firstVoice >= ((PRE_ROLL_MS - 100) * RATE) / 1000, `the take begins before the voice (${firstVoice} samples of quiet)`);
   assert.ok(pcm.length / RATE >= 0.8 + 1.1, 'the whole voice and the silence that ended it');
+  r.capture.close();
+});
+
+test('another microphone picked in the middle of a sentence: the take goes on with it and stays one', async (t) => {
+  t.after(() => { rememberAudio({ input: undefined }); });
+  const r = rig();
+  await r.capture.open();
+  r.view('listening');
+  r.run(0, 600);
+  r.run(0.1, 800);
+  rememberAudio({ input: 'headset' });
+  await r.tick();
+  r.run(0.1, 800);
+  r.run(0, 1400);
+  await r.tick();
+  assert.deepEqual(r.utterances, ['file_1']);
+  assert.ok((await pcmOf(r.uploads[0].blob)).length / RATE >= 0.8 + 0.8 + 1.1, 'both halves are in it');
+  r.capture.close();
+});
+
+test('a take goes out for the rooms only when the chosen microphone took all of it, also when another window picks one', async (t) => {
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
+  t.after(() => { rememberAudio({ input: undefined }); Reflect.deleteProperty(globalThis, 'localStorage'); });
+  let opens = Promise.resolve();
+  const r = rig({ ticket: 'ticket', opens: () => opens });
+  await r.capture.open();
+  r.view('listening');
+  /** One take; `meanwhile` happens in the middle of its words. Its ticket. */
+  const take = async (meanwhile: () => unknown = () => undefined) => {
+    r.run(0, 600);
+    r.run(0.1, 425);
+    await meanwhile();
+    r.run(0.1, 425);
+    r.run(0, 1400);
+    await r.tick();
+    return r.tickets.at(-1);
+  };
+  assert.equal(await take(), 'ticket');
+
+  let opened = () => {};
+  opens = new Promise((done) => { opened = done; });
+  const elsewhere = () => { kept.set(AUDIO_KEY, JSON.stringify({ input: 'headset' })); };
+  assert.equal(await take(elsewhere), undefined, 'picked in another window: the next block already finds it');
+  assert.deepEqual(r.asked, [undefined, 'headset']);
+  assert.equal(await take(), undefined, 'the picked one still opens');
+  assert.equal(await take(() => { opened(); return r.tick(); }), undefined, 'and was not in use when this take began');
+  assert.equal(await take(), 'ticket', 'the first one it took whole');
+
+  assert.equal(await take(() => { rememberAudio({ input: 'desk' }); return r.tick(); }), undefined, 'begun on the microphone before');
+  assert.equal(await take(), 'ticket');
+  assert.equal(r.utterances.length, 7, 'the conversation itself got every one');
   r.capture.close();
 });
 

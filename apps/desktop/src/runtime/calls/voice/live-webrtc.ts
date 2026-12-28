@@ -289,7 +289,6 @@ export class LiveSideband implements LiveVoiceSession {
     this.userFlushed = true;
     this.turnFlushed = true;
     this.options.events.heard(text, 'person-mic');
-    if (!this.codex && !this.turns) this.options.events.inputTurnDone?.(); // public Live has only lines
   }
 
   /** A new answer: after a cut it is the voice's next words, so the leg plays again. */
