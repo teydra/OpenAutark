@@ -144,8 +144,8 @@ export class Adoption {
     const all = Promise.all(items.map(async ({ offer, from }) => {
       try {
         const login = await this.arrived(from!);
-        const now = this.offers(report).find((item) => item.offer.key === offer.key || item.login?.id === login.id);
-        if (now && !now.offer.declined && this.deps.starts?.()) this.brought.set(offer.key, this.takeShared(login).id);
+        const now = this.offers(report).filter((item) => item.offer.key === offer.key || item.login?.id === login.id);
+        if (now.length && !now.some((item) => item.offer.declined) && this.deps.starts?.()) this.brought.set(offer.key, this.takeShared(login).id);
       } catch (error) { this.deps.log?.warn('a plan of the user was not brought', { error: String(error) }); }
     }));
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -254,7 +254,7 @@ export class Adoption {
       if (this.used(rows, provider, email, who)) continue;
       if (out.some((item) => item.offer.provider === provider && sameEmail(item.offer.email, email) && oneLogin(item.who, who))) continue;
       const key = keyFrom(from);
-      if (rows.some((a) => a.id === this.brought.get(key))) continue; // its login may name no address
+      if (rows.some((a) => a.id === this.brought.get(key) && !(a.email && email))) continue; // a login may name no address; two that do are told apart above, as its home there may be signed in to another account since
       const declined = from.declined || gone.has(key) || (email && this.deps.dismissed.hasLogin(provider, email, who));
       out.push({ offer: {
         key, provider, where: 'other-device', device: from.name, ...(from.where === 'this-pc' ? { cli: true as const } : from.company ? { company: from.company } : {}),

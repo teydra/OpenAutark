@@ -31,7 +31,7 @@ import { heardFrom } from './plan-offers.ts';
 import { dirOf, siblings, type Here } from './profile-pc.ts';
 
 export interface OwnPlansDeps {
-  own: Pick<OwnDevices, 'devices' | 'trusts' | 'ask' | 'on' | 'changed'>;
+  own: Pick<OwnDevices, 'devices' | 'trusts' | 'sure' | 'ask' | 'on' | 'changed'>;
   offered(): OwnOffer[];
   here(): Here;
   timers: Timers;
@@ -133,7 +133,7 @@ export class OwnPlans {
     this.deps = deps;
     const { own } = deps;
     this.off = [
-      own.on('plan.offers', () => ({ plans: deps.offered().slice(0, MAX) })),
+      own.on('plan.offers', ({ from }) => ({ plans: own.sure(from) ? deps.offered().slice(0, MAX) : [] })),
       own.on('plan.removed', (told) => this.hearRemoved(told)),
       own.changed(() => { this.meet(); if (!this.closed) deps.came?.(); }),
     ];
@@ -159,7 +159,7 @@ export class OwnPlans {
     if (!devices.length) return;
     await Promise.all(devices.filter(({ online }) => online !== false).map(async ({ key }) => {
       const { no, body } = await own.ask(key, 'plan.offers', {}, ASK_MS);
-      if (this.closed || no || !own.trusts(key)) return;
+      if (this.closed || no || !own.sure(key)) return;
       const plans = heardFrom(body).plans.filter(({ provider }) => provider === 'claude' || provider === 'codex');
       kv.set(HEARD, key, { plans }, this.deps.now());
     }));
@@ -184,7 +184,7 @@ export class OwnPlans {
     const { numbers } = this.deps.here();
     const scope = [numbers?.device(1)?.key, numbers?.self()?.user];
     return devices.flatMap(({ key, name, online }) => {
-      if (!this.deps.own.trusts(key)) return [];
+      if (!this.deps.own.sure(key)) return [];
       const last = kv.get<{ plans: OwnOffer[] }>(HEARD, key);
       if (!last) return [];
       return stillOffered(last.plans, removed).map(({ travels, ...plan }) => ({ key, plan: plan.key, offer: {
@@ -208,7 +208,11 @@ export class OwnPlans {
     do {
       this.steps.set(key, false);
       this.again.delete(key);
-      try { await this.tell(key); await this.deps.logins?.meet(key); } catch {
+      try {
+        await this.tell(key);
+        if (this.deps.own.sure(key)) await this.deps.logins?.meet(key);
+        else this.later(key); // the person is asked whether it is theirs: no sign-in until they say so
+      } catch {
         this.later(key);
         this.deps.log?.warn('plans not told to another own device yet');
       }

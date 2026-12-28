@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { readNote, sharedLogins } from '../../../src/runtime/accounts/cli-homes.ts';
 import type { Handler } from '../../../src/runtime/person/own-devices.ts';
+import { AT_WORK } from '../../../src/runtime/person/talk.ts';
 import { otherPcs } from '../../../src/runtime/remote/other-pcs.ts';
 import { OwnLogins } from '../../../src/runtime/remote/own-logins.ts';
 import { personOffers, type OwnPlansDeps } from '../../../src/runtime/remote/own-plans.ts';
@@ -21,6 +22,11 @@ export class Line {
   unreadable?: string;
   /** Logins on their way wait for this. */
   slow?: Promise<void>;
+  /** The device whose removal is in question. */
+  inQuestion?: string;
+  /** The plan that cannot be dealt with, by its name on the line. */
+  failing?: string;
+  private readonly running = new Map<string, number>();
   private readonly ends = new Map<string, { name: string; on: boolean; out: boolean; deaf?: boolean; kinds: Map<string, Handler>; changed: Set<() => unknown> }>();
 
   /** Only one company on the PC holds the lines. Its siblings can still ask over them. */
@@ -28,23 +34,31 @@ export class Line {
     if (holds) this.ends.set(key, { name, on: true, out: false, kinds: new Map(), changed: new Set() });
     const here = this.ends.get(key)!;
     const others = () => [...this.ends].filter(([other, end]) => !here.out && other !== key && !end.out);
+    const trusts = (other: string) => other !== this.unreadable && others().some(([one]) => one === other);
     return {
       devices: () => others().map(([other, end]) => ({ key: other, name: end.name, ...(holds ? { online: here.on && end.on } : {}) })),
-      trusts: (other) => other !== this.unreadable && others().some(([one]) => one === other),
+      trusts,
+      sure: (other) => trusts(other) && other !== this.inQuestion,
       ask: async (to, kind, body) => {
         const end = this.ends.get(to);
         if (!end || end.out || !end.on || here.out || !here.on) return { no: 'away' };
         const text = JSON.stringify(body);
         this.sent.push({ from: key, to, kind, body: text });
         if (end.deaf) return { no: 'silent' };
-        if (kind === 'plan.login') await this.slow;
+        if (this.failing && text.includes(this.failing)) return { no: 'failed' };
+        const way = `${key} ${to}`;
+        const running = this.running.get(way) ?? 0;
+        if (running >= AT_WORK) return { no: 'busy' };
         const handler = end.kinds.get(kind);
         if (!handler) return { no: 'unknown' };
+        this.running.set(way, running + 1);
         try {
+          await Promise.resolve();
           const reply = JSON.stringify(await handler({ from: key, body: JSON.parse(text), ask: true }) ?? null);
           this.replies.push(reply);
+          if (kind === 'plan.login') await this.slow;
           return { body: JSON.parse(reply) };
-        } catch { return { no: 'failed' }; }
+        } catch { return { no: 'failed' }; } finally { this.running.set(way, this.running.get(way)! - 1); }
       },
       on: (kind, handler) => { if (holds) here.kinds.set(kind, handler); return () => { if (holds) here.kinds.delete(kind); }; },
       changed: (handler) => { if (holds) here.changed.add(handler); return () => { if (holds) here.changed.delete(handler); }; },
