@@ -69,8 +69,8 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 10,
-   "sha256": "a201de8011a8f35e40c0d853e052fceac1e02b01a2d75efb6141543f53ddfe9e",
+   "v": 11,
+   "sha256": "0240abede76d60c76bd7062a0c534e2377e4f48a6d4865177bb757d30ccbf28f",
    "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
