@@ -39,8 +39,6 @@ export interface AskCardProps {
   now: number;
   /** A list row: these words stand under the question instead of the whole context ('': none). */
   overview?: string;
-  /** More of the byline after the time (a row's menu button). */
-  meta?: ComponentChildren;
   /** The row's answer in place of the block (an "Open" button when the block needs its room). */
   controls?: ComponentChildren;
   /** A click on the question (opens the task at its line). */
@@ -66,7 +64,6 @@ export function AskCard(props: AskCardProps) {
         <span class="ask-card-who">{view.from} asks</span>
         {about && <button type="button" class="ask-card-about" title="Open the task" onClick={() => openTask(about.id)}>{about.title || 'Its task'}</button>}
         <span>{momentText(view.since, props.now, dayZone.value)}</span>
-        {props.meta}
       </div>
       {props.onOpen
         ? <button type="button" class="ask-card-q" title="Open the task" onClick={props.onOpen}>{view.question}<Icon name="caret-right" size={14} /></button>
