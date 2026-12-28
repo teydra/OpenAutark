@@ -25,7 +25,7 @@ const STUBS: Record<string, string> = {
     export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
   'lib/router.ts': `export const went = []; export const thingGone = () => {}; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
-  'lib/platform.ts': `export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
+  'lib/platform.ts': `export const openExternal = () => {}; export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
   'lib/rpc.ts': `import { signal } from '@preact/signals';
     export const desktopPort = undefined;
     export const rpc = { call: () => new Promise(() => {}), on: () => () => {}, onOpen: () => () => {}, status: signal('closed') };
@@ -542,6 +542,8 @@ test('New company takes the only named user on this PC even when this company\'s
 
   const first = form([{ current: true, profile: { id: 'own', name: '', username: 'own' } }]);
   assert.match(first.form.textContent, /New user/, 'nobody named yet: the first user is asked');
+  assert.match(first.form.textContent, /register My ID automatically/);
+  assert.match(first.form.textContent, /reserve a Company ID/);
   const [company, name] = first.form.byClass('input');
   first.fire(Object.assign(company!, { value: 'Acme' }), 'input');
   first.fire(Object.assign(name!, { value: 'Robin' }), 'input');

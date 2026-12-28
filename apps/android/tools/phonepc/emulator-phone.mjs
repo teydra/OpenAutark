@@ -356,6 +356,8 @@ export class EmulatorPhone {
    *  instead. Android reads the setting when the look changes, and what is shown already goes with its app. */
   async noForeignDialogs() {
     await shell('settings put global hide_error_dialogs 1');
+    // API 36: Gboard took a tap in the second name field for a pen and covered Create user with “Try out your stylus”.
+    await shell('settings put secure stylus_handwriting_enabled 0');
     for (const night of ['yes', 'no']) { await shell(`cmd uimode night ${night}`); await sleep(1000); }
     const home = (await shell('cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN | tail -n 1')).trim().split('/')[0];
     if (/^[\w.]+$/.test(home)) await shell(`am force-stop ${home}`);

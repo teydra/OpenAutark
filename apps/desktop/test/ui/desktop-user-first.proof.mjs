@@ -5,7 +5,7 @@
 // No WORKFORCE_TEST_DATA: that mode disables the native picker and launching a second company.
 
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
@@ -38,14 +38,14 @@ async function eventually(description, read, ms = 60_000) {
 
 // All processes that inherited this run's unique marker, including detached siblings.
 // No matching by executable alone, and no touching another session's Electron.
-function processes(base) {
+function fixturePids(base) {
   const result = [];
   for (const entry of readdirSync('/proc')) {
     if (!/^\d+$/.test(entry)) continue;
     try {
       const prefix = '/proc/' + entry;
       if (!readFileSync(prefix + '/environ', 'utf8').split('\0').includes('AUTARK_USERS_FIXTURE=' + base)) continue;
-      result.push({ pid: Number(entry), args: readFileSync(prefix + '/cmdline', 'utf8').split('\0') });
+      result.push(Number(entry));
     } catch { /* inaccessible or exited */ }
   }
   return result;
@@ -87,10 +87,10 @@ test('first PC user, selected company owner, restart and switch without mixing',
 
   const base = await mkdtemp(path.join(os.tmpdir(), 'autark-desktop-users-'));
   t.after(async () => {
-    for (const { pid } of processes(base)) {
+    for (const pid of fixturePids(base)) {
       try { process.kill(pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
     }
-    await eventually('isolated Electron processes ended', () => !processes(base).length, 10_000);
+    await eventually('isolated Electron processes ended', () => !fixturePids(base).length, 10_000);
     await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
 
@@ -142,7 +142,7 @@ test('first PC user, selected company owner, restart and switch without mixing',
   async function close({ app }) {
     const { pid } = app.process();
     await app.close();
-    await eventually('Electron quit', () => !processes(base).some(p => p.pid === pid), 20_000);
+    await eventually('Electron quit', () => !fixturePids(base).includes(pid), 20_000);
   }
 
   async function checkCompany(dir, user, company, since = 0) {
@@ -240,16 +240,23 @@ test('first PC user, selected company owner, restart and switch without mixing',
   const id = await eventually('the picker reserved a company', async () => (await numbered())[0]);
   const second = path.join(companies, id);
   const started = await runtimeInfo(second);
-  // A company starts as a detached Electron, not a Playwright window. Confirm the UI
-  // started it, then reopen that same folder under Playwright to drive its setup screens.
-  const main = await eventually('the picker launched a separate Electron', () =>
-    processes(base).find(({ args }) => args[1] === root && args.includes('--company=' + id)));
+  // The picker launches a detached Electron. Its main writes run-state before
+  // its utility process writes runtime.json. Linux /proc/cmdline need not keep
+  // the app path at argv[1]; use the new folder's actual lock holder instead.
+  const main = JSON.parse(readFileSync(path.join(second, 'run-state.json'), 'utf8'));
+  const firstPid = one.app.process().pid;
+  assert.equal(main.state, 'running');
+  assert.notEqual(main.pid, firstPid, 'the picker launched a separate Electron');
+  assert.notEqual(main.pid, started.pid, 'the runtime is a separate utility process');
+  assert.ok(fixturePids(base).includes(main.pid), 'the second company belongs to this fixture');
+  assert.equal(readlinkSync('/proc/' + main.pid + '/exe'), readlinkSync('/proc/' + firstPid + '/exe'));
   process.kill(main.pid, 'SIGTERM');
   await eventually('the first start of the second company ended', () =>
-    !processes(base).some(p => p.pid === main.pid || p.pid === started.pid), 30_000);
+    !fixturePids(base).some(pid => pid === main.pid || pid === started.pid), 30_000);
+  const restart = Date.now();
   const two = await launch(id, true);
   await finishCompany(two.page);
-  await checkCompany(second, blair, south);
+  await checkCompany(second, blair, south, restart);
   await close(two);
 
   t.diagnostic('Switch both ways, then reopen only the selected user’s company');
