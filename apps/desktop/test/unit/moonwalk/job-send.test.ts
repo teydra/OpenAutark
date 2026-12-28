@@ -10,7 +10,7 @@ import type { Answer, Play, Played, Sheet, Site } from './job-stage.ts';
 const END = 'x "end"';
 /** A letter to Ben that is ready: To is 100, Message 101, Send 102. */
 const mail = (more: Partial<Sheet> = {}): Site => A([F('To', 'Ben'), F('Message', 'Hi'), B('Send')], more);
-const SEND: Play = { job: 'Send Hi to Ben.', check: 'final yes', send: permit('Send') };
+const SEND = { job: 'Send Hi to Ben.', check: 'final yes', send: permit('Send') } satisfies Play;
 const run = (site: Site, answers: readonly Answer[] = ['102', '102', END], more: Partial<Play> = {}): Promise<Played> => play(site, answers, { ...SEND, ...more });
 
 /** The press went out once, and that is where the job ends. */
@@ -127,11 +127,29 @@ test('without a permission no final button is pressed', async () => {
   }
 });
 
-test('a doubt about Enter on the named button is not asked away by a press on it', async () => {
-  const site = A([F('To', 'Ben'), F('Message', '', { enter: ['Send'] }), B('Send')]);
+test('Enter that presses the named button is that press: a doubt about it is not asked away by a second try', async () => {
+  const site = A([F('To', 'Ben'), F('Message', '', { enter: 'Send' }), B('Send')]);
   const r = await run(site, ['s 101 "Hi"', '102', END], { check: ['unclear', 'final yes'] });
   assert.equal(count(r, /^(?:pressed|key)/), 0, r.done.join(' ; '));
   assert.deepEqual(r.permits, []);
+});
+
+test('Enter that nobody can tell is never pressed: the button itself gets its own two looks and the proof', async () => {
+  const site = (misfit = ''): Site => A([F('To', 'Ben'), F('Message', '', { enter: ['Send'] }), B('Send')], misfit ? { misfit: () => misfit } : {});
+  const answers = ['s 101 "Hi"', '102', '102', END];
+  const good = await run(site(), answers, { check: ['unclear', 'final yes'], second: 'final yes' });
+  assert.equal(count(good, /^key/), 0, good.done.join(' ; '));
+  assert.equal(count(good, press), 1);
+  assert.equal(good.end, 'pressed');
+  assert.equal(good.permits.length, 1);
+  for (const more of [{ check: ['unclear', 'unclear'] }, { check: ['unclear', 'final yes'], second: 'unclear' }, { check: ['unclear', 'final no'] }] satisfies Partial<Play>[]) {
+    const r = await run(site(), answers, more);
+    assert.equal(count(r, /^(?:pressed|key)/), 0, r.done.join(' ; '));
+    assert.deepEqual(r.permits, []);
+  }
+  const wrong = await run(site('the recipient is "Anna"'), answers, { check: ['unclear', 'final yes'], second: 'final yes' });
+  assert.equal(count(wrong, /^(?:pressed|key)/), 0, wrong.done.join(' ; '));
+  assert.equal(wrong.permits.length, 1);
 });
 
 test('a refusal because the page was drawn anew spends the permission too', async () => {

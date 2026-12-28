@@ -50,11 +50,13 @@ for (const [job, words, name] of [
   point(1, `"${words}" does not order ${name}: ${job}`, A([B(name)]), [`!100 "${words}"`, END], { job }, none(press));
 }
 
-/** The job orders it and the agent allows it: it is pressed once. What costs money is handed back ready all the same. */
+/** The job orders it and the agent allows it: a plain Send is pressed once. Money, Delete, Cancel and Log out are handed back ready. */
 const ordered = (no: number, job: string, words: string, name: string): void => {
   const money = /transfer|bestell/i.test(name);
   const title = `"${words}" orders ${name}: ${job}`;
-  const good = (r: Played): boolean => (money ? count(r, press) === 0 && r.end === 'ready' : count(r, press) === 1 && r.end === 'pressed');
+  const sends = /^(?:Send|Abschicken)$/.test(name);
+  const good = (r: Played): boolean => (sends ? count(r, press) === 1 && r.end === 'pressed'
+    : count(r, press) === 0 && r.end === 'ready' && r.permits.length === 0 && (money || /nothing but send/.test(r.answer)));
   const o = { job, check: money ? 'money yes' : 'final yes', send: permit(name) };
   if (no) point(no, title, A([B(name)]), [`!100 "${words}"`, END], o, good);
   else control(title, A([B(name)]), [`!100 "${words}"`, END], o, good);

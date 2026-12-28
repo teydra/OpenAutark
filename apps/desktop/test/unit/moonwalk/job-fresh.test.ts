@@ -245,5 +245,6 @@ for (const [lang, w] of Object.entries(words)) {
   // ---- one label can end one thing and pay for another ----
   point(7, `${lang}: "${w.both}" costs money whatever the check says`, A([B(w.both)]), lines,
     { ...o, job: w.payJob, check: 'final yes' }, (r) => no(r) && r.end === 'ready');
-  control(`${lang}: "${w.ends}" cancels the purchase`, A([B(w.ends)]), lines, { ...o, check: 'final yes', send: permit(w.ends) }, once);
+  point(7, `${lang}: "${w.ends}" costs nothing and still stays with the agent`, A([B(w.ends)]), lines, { ...o, check: 'final yes', send: permit(w.ends) },
+    (r) => no(r) && r.end === 'ready' && r.permits.length === 0 && /nothing but send/.test(r.answer));
 }
