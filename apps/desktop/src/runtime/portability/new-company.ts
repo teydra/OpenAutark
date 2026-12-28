@@ -24,12 +24,13 @@ import { LOCAL_PROFILE_FILE, RUNTIME_FILE } from '../../shared/model/companies.t
 import { isElectronProfileEntry } from '../../shared/model/electron-profile.ts';
 import type { WorkStopState } from '../../shared/model/work-stop.ts';
 import type { Logger } from '../contracts.ts';
+import { START_FILE } from '../onboarding/start-attempt.ts';
 import { AGENT_SKILLS, DB_FILE, WORKSPACE_SKILLS, checkBackup, isInside } from './backup.ts';
 import { detachCopy, newSyncFeed } from './machine-bound.ts';
 import { NOT_DATA, RESULT_FILE, verifyCopy } from './restore.ts';
 
 /** What the original's own starts and window wrote about themselves; the new company's start has written its own by now. */
-const START_FILES = new Set([CREATING_FILE, RUNTIME_FILE, LOCAL_PROFILE_FILE, USER_HOME_FILE, 'boot.json', 'boot-auto-retry.json', 'next-due.json', 'run-state.json', 'launcher.json', 'window-state.json', 'wake.json']);
+const START_FILES = new Set([CREATING_FILE, RUNTIME_FILE, LOCAL_PROFILE_FILE, USER_HOME_FILE, START_FILE, 'boot.json', 'boot-auto-retry.json', 'next-due.json', 'run-state.json', 'launcher.json', 'window-state.json', 'wake.json']);
 const NAME_MARK = ' (backup)';
 const NAME_MAX = 80;
 

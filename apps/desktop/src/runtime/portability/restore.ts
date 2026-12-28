@@ -19,6 +19,7 @@ import { persistChanges, persistCompletion } from '../../host/replacement-durabi
 import { replaceDatabase } from '../db/replacement.ts';
 import { companyOwnership, privateFile, REPLACING, RESTORE_FORMAT, RESTORE_MARKER, requireReplacement } from '../../host/company-ownership.ts';
 import { USER_HOME_FILE } from '../../host/user-home.ts';
+import { START_FILE } from '../onboarding/start-attempt.ts';
 import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -36,9 +37,10 @@ const MARKER_FORMAT = RESTORE_FORMAT;
 /**
  * Always moved aside: the database files, the settings, the look, the agent folders and the memory tree (the backup's copies
  * come back; a backup from before the folders gets them written from its database at the start). The mark of a folder that is
- * not set up yet goes too and never comes back: with the backup's data in, the folder is a company.
+ * not set up yet goes too and never comes back: with the backup's data in, the folder is a company. So does the file of a
+ * Start that broke off: it speaks of the rows that were here before.
  */
-const ALWAYS = ['settings.json', 'theme.css', 'agents', 'memory', USER_HOME_FILE];
+const ALWAYS = ['settings.json', 'theme.css', 'agents', 'memory', USER_HOME_FILE, START_FILE];
 /** Backup entries that are not data-folder entries (the manifest, the workspace's and its agents' skills, a v2 backup's own skills
  *  layout) or never put back (another PC's runtime.key, in a backup made before it was left out; an export's readable secrets). */
 export const NOT_DATA: ReadonlySet<string> = new Set([MANIFEST_FILE, WORKSPACE_SKILLS, AGENT_SKILLS, 'skills', MACHINE_KEY_FILE, EXPORT_SECRETS]);
@@ -152,7 +154,7 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
   if (!options.workspace && (sharedSkills || agentSkills)) {
     throw new WorkforceError('conflict', 'Restore requires a workspace for the backed-up skills.');
   }
-  const entries = contents.filter(name => ![LOCAL_PROFILE_FILE, USER_HOME_FILE].includes(name.toLowerCase()) && !NOT_DATA.has(name) && !source.files.includes(name));
+  const entries = contents.filter(name => ![LOCAL_PROFILE_FILE, USER_HOME_FILE, START_FILE].includes(name.toLowerCase()) && !NOT_DATA.has(name) && !source.files.includes(name));
   if (entries.some(name => name.endsWith('.workforce-lock') || name.endsWith(REPLACING) ||
       name.startsWith('before-') || [RESTORE_MARKER, RESULT_FILE, 'backups'].includes(name))) {
     throw new WorkforceError('conflict', 'Backup contains reserved recovery entries.');
