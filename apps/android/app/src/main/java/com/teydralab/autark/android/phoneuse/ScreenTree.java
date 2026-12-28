@@ -48,6 +48,9 @@ public final class ScreenTree {
         return out;
     }
 
+    /** Another window's rows behind those of the ones before it (MoonScreen). */
+    static void add(Node root, List<Map<String, Object>> out, List<Node> visited) { walk(root, -1, 0, out, visited); }
+
     /** phone.ui_tree with bubble: Autark's own overlay windows, then the app under them. Each overlay stands under a row
      *  that says whose elements these are and whether the AI's finger reaches them. They come first: the PC shows only the
      *  first lines of a long tree. */
@@ -122,6 +125,16 @@ public final class ScreenTree {
         if (out.size() >= MAX || depth > 60) return;
         if (!node.visible() && parent >= 0) return;
         int index = out.size();
+        out.add(row(node, parent, depth));
+        if (visited != null) visited.add(node);
+        for (int i = 0; i < node.childCount(); i++) {
+            Node child = node.child(i);
+            if (child != null) walk(child, index, depth + 1, out, visited);
+        }
+    }
+
+    /** What one node says of itself. */
+    static Map<String, Object> row(Node node, int parent, int depth) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("depth", depth);
         row.put("parent", parent);
@@ -144,12 +157,7 @@ public final class ScreenTree {
         flag(row, "focused", node.focused());
         flag(row, "selected", node.selected());
         flag(row, "password", password);
-        out.add(row);
-        if (visited != null) visited.add(node);
-        for (int i = 0; i < node.childCount(); i++) {
-            Node child = node.child(i);
-            if (child != null) walk(child, index, depth + 1, out, visited);
-        }
+        return row;
     }
 
     /** "android.widget.Button" → "Button". */
