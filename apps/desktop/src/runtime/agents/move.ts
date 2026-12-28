@@ -211,9 +211,9 @@ async function askHandover(s: RuntimeServices, agentId: string, from: string): P
     }
     if (homeElsewhere(s, agentId)) return false; // it left again meanwhile: its parts must not start here
     const late = !isArriving(s, agentId);
-    const places = placesIn((splits as { stays?: unknown } | null | undefined)?.stays);
+    const places = [...placesIn((splits as { stays?: unknown } | null | undefined)?.stays)?.values() ?? []];
     // before the parts: the place of one that stays moves the mark on from here
-    takeReads(s, agentId, reads, { late, pages, there: pcName(s, from), placed: new Set([...places?.values() ?? []].map((place) => place.conversationId)) });
+    takeReads(s, agentId, reads, { late, pages, there: pcName(s, from), placed: new Set(places.map((place) => place.conversationId)), owed: new Set(places.flatMap((place) => place.owed)) });
     takeSettled(s, agentId, orders); // before the parts: one that starts is shown the open lines
     takeSplits(s, agentId, from, splits, late);
     new KvRepo(s.db).delete(OWED_NS, agentId);

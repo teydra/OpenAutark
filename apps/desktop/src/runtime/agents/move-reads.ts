@@ -15,6 +15,8 @@
 //   sync advanced the mark automatically. Of those lines the ones that were unread there
 //   come as a note: with a wake when one of them is meant for the agent, else in its next turn. A chat with a part that stays
 //   is left to its place (splits/stay-move.ts).
+// - In time too, that part is given its unread lines by its place. A note would have the main part answer them as well, so it
+//   names only those the main part still owes, and the mark waits before the first that is the part's.
 // - All lines for the next turn go into one note, because only the newest few notes are kept (turn-finish.ts). It names every
 //   chat, with the place to read on from where its lines do not fit.
 // - A PC that never got the hand-over it was owed (the PC before it is off, or gone for good) knows only what the agent read
@@ -313,11 +315,11 @@ function giveUnseen(s: RuntimeServices, agentId: string, chats: Unseen[], there:
 
 /**
  * Takes what a hand-over answer says the agent had read. `late`: it has worked here since it came; `there`: the old PC's name;
- * `placed`: chats whose mark the place of a part that stays brings. From then on this PC vouches for the marks here, unless the
- * other one was unsure itself. Never throws.
+ * `placed`: chats whose mark the place of a part that stays brings; `owed`: the lines in them the main part has still to read.
+ * From then on this PC vouches for the marks here, unless the other one was unsure itself. Never throws.
  */
-export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { late, there, placed, pages }: {
-  late: boolean; there: string; placed: ReadonlySet<string>; pages?: ReadonlyMap<string, Extra>;
+export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { late, there, placed, owed, pages }: {
+  late: boolean; there: string; placed: ReadonlySet<string>; owed?: ReadonlySet<string>; pages?: ReadonlyMap<string, Extra>;
 }): void {
   const failed = (error: unknown, conversationId?: string) => s.log.warn('read lines of a moved agent not taken', { agentId, conversationId, error: String(error) });
   try {
@@ -352,18 +354,23 @@ export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { 
         const old = Math.max(since, (chat.gone ?? 0) - 1);
         // late: a line written here since it came is none of there, however far the reading there went on
         const set = markFor(s.db, agentId, chat, { after: late ? mark : 0, mark, old: came ? Math.min(old, came.at) : old });
-        if (set && late) s.chats.markRead(chat.id, agentId, set.to);
-        else if (set && convs.setRead(chat.id, agentId, set.to)) {
+        const early = linesOf(set?.early ?? []);
+        // The first of them that the main part does not owe is for the part that stays. Its place gives it that line and names the
+        // read ones after it; the mark waits before it, so that it is still unread when that part ends first.
+        const parts = placed.has(chat.id) ? early.find((line) => !owed?.has(line.id))?.seq : undefined;
+        const to = parts === undefined ? set?.to : parts - 1;
+        if (to !== undefined && late) s.chats.markRead(chat.id, agentId, to);
+        else if (to !== undefined && convs.setRead(chat.id, agentId, to)) {
           // If we wound a guessed mark back, a turn that reads those lines now is a real read.
-          if (arrival && set.to < mark) {
-            arrival.seqs[chat.id] = Math.min(arrival.seqs[chat.id] ?? 0, set.to);
-            trimFirstRanges(s.db, agentId, chat.id, set.to);
+          if (arrival && to < mark) {
+            arrival.seqs[chat.id] = Math.min(arrival.seqs[chat.id] ?? 0, to);
+            trimFirstRanges(s.db, agentId, chat.id, to);
           }
           moved++;
           s.bus.emit('conversation.upserted', s.chats.summary(chat.id));
         }
         if (arrival && chat.unsure !== undefined) (arrival.returned ??= []).push(chat.id);
-        const lines = [...missed, ...linesOf(set?.early ?? [])];
+        const lines = [...missed, ...early.filter((line) => parts === undefined || line.seq < parts)];
         if (!lines.length) continue;
         const members = s.chats.members(chat.id).filter((member) => !member.leftAt);
         const other = members.length === 2 ? members.find((member) => member.memberId !== agentId)?.memberId : undefined;
