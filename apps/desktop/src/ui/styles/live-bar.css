@@ -94,12 +94,15 @@ button.live-bar-line:hover { background: var(--hover); color: var(--text); }
   .live-bar.one-agent .live-bar-name:has(+ .live-bar-job) { display: none; }
   .live-bar.one-agent .live-bar-name + .live-bar-job::before { content: none; }
   .live-bar-row.needs .live-bar-text { min-width: 50%; }
-  .live-bar-moon .live-bar-name { max-width: 60%; } /* its agent's line above says the step too, only this one says which phone */
   .live-bar-line .live-bar-name { flex-shrink: 1; min-width: 0; }
   .live-bar-line .live-bar-job { min-width: 0; }
   /* The title stays one line. Under it, give the count its meter first; the full stage shares
      that line when it fits, or starts a new one instead of being clipped. */
-  .live-bar-line.has-progress { flex-wrap: wrap; height: auto; min-height: 42px; padding-block: 4px; row-gap: 2px; }
+  .live-bar-moon .live-bar-line, .live-bar-line.has-progress { flex-wrap: wrap; height: auto; min-height: 42px; padding-block: 4px; row-gap: 2px; }
+  /* The device and the step each need a line: “Moonwalk on Sams…” cannot identify the phone. */
+  .live-bar-moon .live-bar-name { flex: 1 1 0; max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  .live-bar-moon .live-bar-text { order: 1; flex: 0 0 100%; min-width: 0; }
+  .live-bar-moon .live-bar-text::before { content: none; }
   .live-bar-identity { flex: 1 1 0; max-width: none; }
   .live-bar-progress { flex: 0 0 100%; flex-wrap: wrap; order: 1; row-gap: 2px; white-space: normal; }
   .live-bar-progress > :is(.live-bar-text, .live-bar-amount) {
