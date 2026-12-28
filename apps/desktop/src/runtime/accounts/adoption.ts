@@ -9,9 +9,10 @@
 // own, cli-homes.ts found, as before) or "Not here" (declineFound = the dismissal "Add again" undoes). Accounts that exist stay.
 // 22.12.2026 (2.1.164): the logins the person's other PCs offer this company stand there too (remote/plan-offers.ts). "Use" of
 // one is done by the PC that holds it; its row and login arrive like any plan of the company, and this waits for the row.
-// On My ID alone (remote/own-plans.ts) only the name comes; Use starts an ordinary sign-in in ModelSetup instead.
 // 28.12.2026: in a company whose first run is open, the logins its user runs in their other companies on this PC come without
 // that click (bring, user-plans.ts): they said it there, and a new company without plans made them sign in to each one again.
+// So do those on their other devices of the same My ID (bringOwn); in their other companies here "Use" brings one, with no sign-in
+// (remote/own-logins.ts). Where a login cannot travel (providerSignIn), Use is an ordinary sign-in in ModelSetup.
 // Owns: the report cache, the offers and the consent steps. Never: scans itself (detect.ts), signs in or deletes, reads a token.
 
 import { KEY_GONE, foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type NotMyPc, type ProviderId } from '../../shared/model/providers.ts';
@@ -62,12 +63,14 @@ export interface AdoptionDeps {
   otherPcs?(): OtherPcs | undefined;
   /** The homes (homeKey, defaultKey) of the plans a new company starts with (user-plans.ts); may throw while another company cannot be read. */
   bring?(): ReadonlySet<string>;
-  /** How long "Use" waits for the row of a plan another PC made (tests shorten it). */
+  /** Whether this company still starts and so takes its user's plans by itself (user-plans.ts). */
+  starts?(): boolean;
+  /** How long "Use" waits for the row of a plan another PC made, and a new company for the plans of its user (tests shorten it). */
   arriveMs?: number;
 }
 
 /** A plan login a PC could offer this company, and whose it is (cli-homes.ts whoseLogin). */
-export type OwnOffer = Pick<FoundLogin, 'key' | 'provider' | 'email' | 'company' | 'declined'> & { where: 'this-pc' | 'other-company'; who?: string; resumedAfter?: number };
+export type OwnOffer = Pick<FoundLogin, 'key' | 'provider' | 'email' | 'company' | 'declined'> & { where: 'this-pc' | 'other-company'; who?: string; resumedAfter?: number; travels?: true };
 /** One of this PC's own with the homes that hold it (company-homes.ts homeKey, defaultKey): they stay on this PC. */
 export interface HomeOffer extends OwnOffer { homes: string[] }
 /** One that another PC of this person offers; `key` is that PC's own. */
@@ -86,10 +89,12 @@ export interface OtherPcs {
 }
 
 const ARRIVE_MS = 20_000;
+const BRING_MS = 8_000;
 const LOOK_MS = 200;
 // For My ID, device is already an opaque reference to this exact offer. The key of a home outside
 // this company must not go into the company's "Not here" list.
-const keyFrom = (offer: DeviceOffer): string => offer.providerSignIn ? `device:${offer.device}` : `device:${offer.device}:${offer.key}`;
+const overMyId = (offer: DeviceOffer): boolean => offer.device.startsWith('own:');
+const keyFrom = (offer: DeviceOffer): string => overMyId(offer) ? `device:${offer.device}` : `device:${offer.device}:${offer.key}`;
 const tail = (key: string): string => key.slice(key.indexOf(':') + 1);
 
 /** 11.12.2026 (review of #676): the same server whether an account saved it as a root (before 0.3.55) or as root + /v1 – both read through endpointFor. */
@@ -127,7 +132,33 @@ export class Adoption {
   async detect(force: boolean): Promise<DetectionReport> {
     const [report] = await Promise.all([this.scan(force), this.deps.demo ? undefined : this.deps.otherPcs?.()?.refresh()]);
     this.bring(report);
+    await this.bringOwn(report);
     return this.view(report);
+  }
+
+  /** The same for the logins on their other devices. What takes longer than a look may wait comes after it. */
+  private async bringOwn(report: DetectionReport): Promise<void> {
+    if (this.deps.demo || !this.deps.starts?.()) return;
+    const items = this.offers(report).filter(({ offer, from }) => from && overMyId(from) && !offer.providerSignIn && !offer.off && !offer.declined);
+    if (!items.length) return;
+    const all = Promise.all(items.map(async ({ offer, from }) => {
+      try {
+        const login = await this.arrived(from!);
+        const now = this.offers(report).find((item) => item.offer.key === offer.key || item.login?.id === login.id);
+        if (!now?.offer.declined) this.brought.set(offer.key, this.takeShared(login).id);
+      } catch (error) { this.deps.log?.warn('a plan of the user was not brought', { error: String(error) }); }
+    }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([all, new Promise<void>((resolve) => { timer = setTimeout(resolve, this.deps.arriveMs ?? BRING_MS); })]);
+    clearTimeout(timer);
+  }
+
+  /** The login of an offer over My ID, in its home on this PC. */
+  private async arrived(from: DeviceOffer): Promise<SharedLogin> {
+    const id = await this.deps.otherPcs!()!.use(from, false);
+    const login = this.deps.shared().find((one) => one.id === id && one.provider === from.provider);
+    if (!login) throw new WorkforceError('unavailable', `The plan did not arrive from ${from.name}. Try again.`);
+    return login;
   }
 
   /** A new company starts with its user's plans: what "Use" does, for each login they run in another company here. One that fails stays an offer. */
@@ -205,8 +236,8 @@ export class Adoption {
 
   /**
    * This PC's offers, then those of the person's other PCs for logins neither used nor found here. None whose login is no file on
-   * this PC (it could not arrive), or with an address used here, on the company route. A My ID offer instead starts
-   * sign-in here: compare workspaces, not the name of a folder on an unrelated PC.
+   * this PC (it could not arrive), or with an address used here, on the company route. For a My ID offer
+   * compare workspaces, not the name of a folder on an unrelated PC.
    */
   private offers(report: DetectionReport): Candidate[] {
     const out = this.here(report);
@@ -215,7 +246,7 @@ export class Adoption {
     const gone = new Set(this.deps.dismissed.list());
     for (const from of this.deps.otherPcs?.()?.list() ?? []) {
       const { provider, email, who } = from;
-      if (!from.providerSignIn) {
+      if (!overMyId(from)) {
         if (!loginFiles(provider).length || rows.some((a) => a.provider === provider && a.auth === 'cli' && sameEmail(a.email, email))) continue;
         const id = tail(from.key);
         if (rows.some((a) => a.id === id || (a.home !== undefined && path.basename(a.home) === id))) continue;
@@ -223,6 +254,7 @@ export class Adoption {
       if (this.used(rows, provider, email, who)) continue;
       if (out.some((item) => item.offer.provider === provider && sameEmail(item.offer.email, email) && oneLogin(item.who, who))) continue;
       const key = keyFrom(from);
+      if (rows.some((a) => a.id === this.brought.get(key))) continue; // its login may name no address
       const declined = from.declined || gone.has(key) || (email && this.deps.dismissed.hasLogin(provider, email, who));
       out.push({ offer: {
         key, provider, where: 'other-device', device: from.name, ...(from.where === 'this-pc' ? { cli: true as const } : from.company ? { company: from.company } : {}),
@@ -278,7 +310,7 @@ export class Adoption {
    * "Use": the offered login becomes an account here – a default-home one switched on and checked (a Codex login on a copy in a
    * home of its own), another company's one on its home, switched on and checked – one login, one home, every company.
    * A declined offer works too (the person changed their mind). Idempotent: a second click returns the account.
-   * Another PC's (`device:…`) is made there, `everyone` with it: its row may come later than this waits.
+   * Another PC's (`device:…`) is made there, `everyone` with it: its row may come later than this waits. Over My ID the login itself comes.
    */
   async useFound(key: string, everyone = false): Promise<Account> {
     const item = await this.find(key);
@@ -310,7 +342,8 @@ export class Adoption {
 
   /** A login another PC holds: that PC makes the account, whose row comes here with the company's sync. */
   private async takeFrom(item: Candidate, from: DeviceOffer, everyone: boolean): Promise<Account> {
-    const id = await this.deps.otherPcs!()!.use(from, everyone);
+    const own = overMyId(from) ? await this.arrived(from) : undefined;
+    const id = own ? this.takeShared(own).id : await this.deps.otherPcs!()!.use(from, everyone);
     for (const alias of item.keys) this.deps.dismissed.delete(alias);
     if (from.email) this.deps.dismissed.deleteLogin(from.provider, from.email, item.who);
     for (let left = Math.ceil((this.deps.arriveMs ?? ARRIVE_MS) / LOOK_MS); ; left--) {

@@ -63,8 +63,8 @@ export function keepKeychainCheck(db: Db, account: Account, enabled: boolean, no
 }
 const NOTE = '.autark-login.json';
 
-/** The app's own note in a home of its own: whose login it is (`who`: the workspace that came with it from another PC, planWho), when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it, `pid` and `by` which program of which company runs it). A CLI's default home has the same note elsewhere (signer.ts placeOf). */
-export interface HomeNote { email?: string; who?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string; pid?: number; by?: string }
+/** The app's own note in a home of its own: whose login it is (`who`: the workspace that came with it from another PC, planWho), when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it, `pid` and `by` which program of which company runs it), and by what name this person's other devices know it (`line`, remote/own-logins.ts; `at`: since when). A CLI's default home has the same note elsewhere (signer.ts placeOf). */
+export interface HomeNote { email?: string; who?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string; pid?: number; by?: string; line?: { id: string; at: number } }
 
 export function readNote(home: string): HomeNote {
   try {
@@ -78,6 +78,7 @@ export function readNote(home: string): HomeNote {
       ...(typeof value?.stamp === 'string' ? { stamp: value.stamp } : {}),
       ...(typeof value?.pid === 'number' ? { pid: value.pid } : {}),
       ...(typeof value?.by === 'string' ? { by: value.by } : {}),
+      ...(((line) => typeof line?.id === 'string' && typeof line.at === 'number' ? { line: { id: line.id, at: line.at } } : {})(value?.line as HomeNote['line'])),
     };
   } catch { return {}; }
 }

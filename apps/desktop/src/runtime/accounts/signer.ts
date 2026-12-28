@@ -54,7 +54,7 @@ type Whose = 'own' | 'other' | 'unclear';
 export interface Here { db: Db; app?: App; numbers?: Lists; env?: NodeJS.ProcessEnv; homeDir?: string }
 
 /** The folder with the note of a plan's home; a CLI's default home is the PC's one, so all companies here share its note. Undefined: without companies a default home needs none. */
-function placeOf(app: App | undefined, { provider, home }: Pick<Plan, 'home' | 'provider'>): string | undefined {
+export function placeOf(app: App | undefined, { provider, home }: Pick<Plan, 'home' | 'provider'>): string | undefined {
   return home ?? (app?.companies && path.join(app.companies.dir, '.profiles', 'defaults', provider));
 }
 

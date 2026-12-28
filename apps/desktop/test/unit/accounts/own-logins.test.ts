@@ -1,0 +1,105 @@
+// The logins of a person's plans between their own PCs that share no company (remote/own-logins.ts): brought by a new company or by
+// "Use", kept fresh on both sides, never another person's, gone with Remove. Every login here is invented.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { herPc, Line, pair, type T } from './own-plans-rig.ts';
+import { calm, claudeLogin, EMAIL, HOUR, soon, T1 } from './plans-rig.ts';
+
+const fileLogin = { skip: process.platform === 'darwin' };
+const at = (hours: number) => T1 + hours * HOUR;
+
+/** The laptop's company is being set up; the office has the plan. */
+function linked(t: T, step = 'ai') {
+  const line = new Line();
+  const office = herPc(t, line, 'office', 'Office PC', { studio: true, logins: true });
+  office.teamPlan('plan-1', 'fixture-1');
+  const laptop = herPc(t, line, 'laptop', 'Laptop', { settings: true, logins: true });
+  laptop.store!.update({ onboarding: { step } } as never);
+  return { line, office, laptop };
+}
+
+test('a company that starts has the plans of its user\'s other device, signed in, for them alone', fileLogin, async (t) => {
+  const { office, laptop } = linked(t);
+  office.studioPlan('other', 'fixture-other', 'other', 'someone@example.com');
+  assert.deepEqual(await laptop.others(), [], 'nothing is left to click');
+  const [plan, ...more] = laptop.accounts.repo.list();
+  assert.deepEqual([plan?.provider, plan?.email, plan?.enabled, plan?.thisPcOnly, more], ['claude', EMAIL, true, true, []]);
+  assert.equal(laptop.came().text, office.login('plan-1'));
+  await laptop.others();
+  assert.equal(laptop.accounts.repo.list().length, 1);
+});
+
+test('a company that is set up only gets the offer, and Use needs no sign-in', fileLogin, async (t) => {
+  const { office, laptop } = linked(t, 'done');
+  const [offer, ...more] = await laptop.others();
+  assert.deepEqual([offer?.device, offer?.providerSignIn, offer?.off, more, laptop.accounts.repo.list()], ['Office PC', undefined, undefined, [], []]);
+  const [plan, again] = await Promise.all([laptop.service.useFound(offer!.key), laptop.service.useFound(offer!.key)]);
+  assert.equal(plan.id, again.id);
+  assert.equal(laptop.came().text, office.login('plan-1'));
+  assert.deepEqual(await laptop.others(), []);
+});
+
+test('a renewal goes to the other PC from either side, also after days apart, and an old login never comes back', fileLogin, async (t) => {
+  const { line, office, laptop } = linked(t);
+  await laptop.others();
+  for (const pc of [office, laptop]) pc.look();
+  laptop.came().renew(claudeLogin('fixture-2', at(10)));
+  await soon(() => office.came().text === claudeLogin('fixture-2', at(10)));
+  await calm();
+  office.came().renew(claudeLogin('fixture-3', at(20)));
+  await soon(() => laptop.came().text === claudeLogin('fixture-3', at(20)));
+
+  line.set('laptop', { on: false });
+  office.came().renew(claudeLogin('fixture-4', at(30)));
+  await calm();
+  assert.equal(laptop.came().text, claudeLogin('fixture-3', at(20)));
+  line.set('laptop', { on: true });
+  await soon(() => laptop.came().text === claudeLogin('fixture-4', at(30)));
+
+  // Both renewed the same login while apart: the newer one holds on both, also where the CLI emptied its file
+  line.set('laptop', { on: false });
+  office.came().renew(claudeLogin('fixture-5', at(40)));
+  laptop.came().renew(JSON.stringify({ claudeAiOauth: { accessToken: '', refreshToken: '', expiresAt: 0, scopes: [] } }));
+  await calm();
+  line.set('laptop', { on: true });
+  await soon(() => laptop.came().text === claudeLogin('fixture-5', at(40)));
+  assert.equal(office.came().text, claudeLogin('fixture-5', at(40)));
+});
+
+test('a device that is not the user\'s gets no login, whatever it asks', fileLogin, async (t) => {
+  const { line, office, laptop } = linked(t);
+  await laptop.others();
+  office.studioPlan('other', 'fixture-other', 'other', 'someone@example.com');
+  const ask = (body: unknown) => line.own('laptop', 'Laptop', false).ask('office', 'plan.login', body, 1000);
+  assert.deepEqual((await ask({ want: 'claude:other' })).body, {}, 'another person\'s plan on that PC');
+  assert.deepEqual((await ask({ id: 'made-up' })).body, {});
+  const before = line.sent.length;
+  line.set('laptop', { out: true });
+  office.came().renew(claudeLogin('fixture-2', at(10)));
+  await calm();
+  assert.equal(line.sent.slice(before).some(({ to }) => to === 'laptop'), false);
+  assert.equal(laptop.came().text.includes('fixture-2'), false);
+});
+
+test('Remove on one PC takes the login from the other, and it does not come back', fileLogin, async (t) => {
+  const { office, laptop } = linked(t);
+  await laptop.others();
+  for (const pc of [office, laptop]) pc.later(HOUR);
+  const [plan] = laptop.accounts.repo.list();
+  await laptop.service.remove(plan!.id, { everywhere: true });
+  await soon(() => !office.accounts.repo.get('plan-1'));
+  await calm();
+  assert.deepEqual([await laptop.others(), laptop.accounts.repo.list(), office.accounts.repo.list(), await office.others()], [[], [], [], []]);
+});
+
+test('with the other PC off, or one with an older Autark, the plan keeps the provider\'s sign-in', fileLogin, async (t) => {
+  const { line, laptop } = linked(t, 'done');
+  await laptop.others();
+  line.set('office', { on: false });
+  assert.deepEqual((await laptop.others()).map((offer) => [offer.providerSignIn, offer.off]), [[true, undefined]]);
+  const old = pair(t);
+  old.office.teamPlan('plan-1', 'fixture-1');
+  assert.equal((await old.laptop.others())[0]?.providerSignIn, true);
+  old.line.checkMetadata();
+});
