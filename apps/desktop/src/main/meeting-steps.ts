@@ -12,6 +12,8 @@ export interface MeetingWords {
   waiting: string; refused: string; ended: string; signin: string; passcode: string; noShare: string;
   /** A way out can already show in front of the door: with a name field or a join button still there, the seat is not in. */
   door?: true;
+  /** The page's words while it is still on its way in, though the meeting's bar already shows: the seat is not in yet. */
+  busy?: string;
   /** A person joins in this window: the page is only read, and an empty name field filled once. */
   byHand?: true;
 }
@@ -49,7 +51,9 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
     leave: '^leave$', confirm: '^leave meeting$',
     present: ['^share( screen)?$'],
     camera: '^start (my )?video',
-    waiting: 'host (will|has not|to) (let you in|start|joined)[^.]{0,40}|waiting for the host|please wait[^.]{0,60}host|(meeting|webinar) has not started',
+    // Zoom shows its meeting bar for a moment before the waiting room or the meeting is there.
+    busy: 'joining meeting',
+    waiting: 'host (will|has not|to) (admit you|let you in|start|joined)[^.]{0,40}|we.ve let them know you.re here|waiting for the host|please wait[^.]{0,60}host|(meeting|webinar) has not started',
     refused: 'maximum number of attendees|(meeting|link) (id )?is (not valid|invalid)|invalid meeting|has expired|host has another meeting|automated bots aren.?t allowed',
     ended: '(meeting|it) (has been|was|is) ended|ended (this|the) meeting|removed (you )?(by|from)[^.]{0,30}|you have been removed',
     signin: 'sign in to join|authorized attendees|requires? authentication', passcode: '(incorrect|wrong|enter (the )?(meeting )?)passcode|passcode (wrong|incorrect)',
@@ -255,6 +259,8 @@ export function lookAtMeeting(words: MeetingWords, robot: string, name: string, 
       const found = says(words[phase], leave ? dialogs : read(document.body));
       if (found) return { phase, words: found };
     }
+    const back = leave ? undefined : says(words.waiting, read(document.body)); // the host sent the guest back to the door
+    if (back) return { phase: 'waiting', words: back };
     return { phase: leave ? 'in' : 'ended' };
   }
   const text = read(document.body);
@@ -272,7 +278,7 @@ export function lookAtMeeting(words: MeetingWords, robot: string, name: string, 
   const field = [...document.querySelectorAll<HTMLInputElement>(words.name)].find((input) => input.checkVisibility());
   const joins = buttons.filter((one) => matches(words.enter, one.label) && one.element.checkVisibility());
   const bars = (...texts: string[]): boolean => matches(rules.forbidden, ...texts.map((text) => text.replace(new RegExp(rules.declined, 'gi'), ' ')));
-  if (leave && !(words.door && (field || joins.length))) return { phase: 'in' };
+  if (leave && !(words.door && (field || joins.length)) && !(words.busy && says(words.busy, text))) return { phase: 'in' };
   if (field && (words.byHand ? !field.value && !field.dataset.autark : field.value !== name)) {
     if (words.byHand) field.dataset.autark = 'named'; // once: what the person types there stays
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, name); // React sees only the native setter
