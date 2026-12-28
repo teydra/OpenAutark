@@ -157,13 +157,14 @@ over 127.0.0.1. No PC and no server in between, and no sign-in is moved for it (
 - **Who chooses.** The app, by itself (`phoneuse/MoonWay`, `UseLink.routed`): the phone first; when it says no before the job began (no
   account that can work, phone use not ready) the PC the app is linked to, as before. When the answer to a start was lost it is not
   started again, because it may have begun. When neither can, the bubble says in one sentence what to turn on.
-- **A running job stays where it began**, also when the page moves to another PC: its state with the question it asks (`ask`), and the person's
-  answers, go and stop (`moonwalk.state`, `say`, `go`, `stop`) take the way of its id. What it does in the PC's browser stays the PC's.
+- **A running job stays where it began**, also when the page moves to another PC: the words the person adds in the live session (`MoonSession`),
+  their answers to its question (`ask`) and stop take the way of its id. The session hears the jobs of both runtimes together, so it
+  never takes a job for over because the other runtime does not know it. What it does in the PC's browser stays the PC's.
 - **The way.** While the page rides a channel to a PC, `PhoneConnection.openBeside` holds a second, direct one to the runtime inside the phone.
   The page never gets its frames. In a company that lives only on the phone the page's own channel is that way already.
 - **One at a screen.** While one runtime's Moonwalk job works, steps that come from the other are refused; after a minute without a sign of
   life they are not.
-- **Warm.** Under proot a program's start costs more than a question. So `moonwalk.warm` starts the plan's program when the moon is opened
+- **Warm.** Under proot a program's start costs more than a question. So `moonwalk.warm` starts the plan's program when the session opens, and again after each job
   (`runtime/phone/moon-ahead.ts`); the job takes it over, and nobody's is closed after two minutes. A key needs no program.
 - **Where the seconds go.** The runtime that does the job writes the times into its own `logs/runtime.log`, here under `~/.autark` in the
   phone's Linux: `moonwalk warm` once (`start` the program's start, `saved` the part of it that was over before the job) and

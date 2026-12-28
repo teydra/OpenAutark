@@ -1,18 +1,21 @@
 // Where the person's Moonwalk runs: in the runtime inside this phone when that is there, otherwise on the PC the app is linked to
 // (28.12.2026, docs/PHONE_RUNTIME.md). A job for this phone's own apps starts here, and only when the phone cannot do it – no
 // account that can work, phone use not ready – does it start on the PC, as before. What belongs to a running job (more words, an
-// answer, go, stop) goes to the runtime that runs it.
+// answer, stop) goes to the runtime that runs it.
 // It also keeps the two from pressing on one screen at once: while one's Moonwalk job works, the other's steps are refused.
+// Whoever follows the jobs hears those of both at once, so a job is never taken for over because the other runtime does not know it.
 // Owns: which runtime runs which job. Pure Java, any thread. Never: calls anyone (UseLink), starts one job in two places.
 package com.teydralab.autark.android.phoneuse;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 final class MoonWay {
-    static final String JOB = "moonwalk:", WARM = "moonwalk.warm";
+    static final String JOB = "moonwalk:", WARM = "moonwalk.warm", STATE = "moonwalk.state";
     static final String TAKEN = "Another Moonwalk job is working on this phone right now.";
     /** No step and no sign of life for so long: the job no longer keeps the other runtime from the screen. */
     static final long QUIET_MS = 60_000;
@@ -21,6 +24,8 @@ final class MoonWay {
     private static final class Side {
         String job;
         long at;
+        /** Its Moonwalk jobs as it told them last. */
+        List<?> jobs = List.of();
         boolean works(long now) { return job != null && now - at < QUIET_MS; }
     }
 
@@ -35,7 +40,7 @@ final class MoonWay {
         if (!ready) return false;
         if (WARM.equals(method)) return !pc.works(now);
         if (isStart(method)) return Boolean.TRUE.equals(params.get("phone")) && !pc.works(now);
-        if ("moonwalk.state".equals(method)) return !jobsHere.isEmpty();
+        if (STATE.equals(method)) return !jobsHere.isEmpty();
         return jobsHere.contains(params.get("id"));
     }
 
@@ -45,12 +50,24 @@ final class MoonWay {
      *  answer was lost (`lost`), because then the job may have begun. */
     static boolean pcMayStart(String code, boolean lost) { return !lost && !"conflict".equals(code); }
 
-    /** The jobs of the runtime inside this phone as it tells them (its answers and its moonwalk.state). */
-    synchronized void heard(Object state) {
+    /** One runtime told its jobs (an answer or its moonwalk.state); gives the same back with the other's behind its own. `only`: the
+     *  app is linked to no PC but to the phone itself, so what a PC told before counts no more. */
+    synchronized Object heard(boolean here, Object state, boolean only) {
         Object jobs = state instanceof Map ? ((Map<?, ?>) state).get("jobs") : null;
-        if (!(jobs instanceof List)) return;
+        if (!(jobs instanceof List)) return state;
+        side(here).jobs = (List<?>) jobs;
+        if (only) pc.jobs = List.of();
+        if (here) keepIds((List<?>) jobs);
+        List<Object> all = new ArrayList<>((List<?>) jobs);
+        all.addAll(side(!here).jobs);
+        Map<Object, Object> both = new HashMap<>((Map<?, ?>) state);
+        both.put("jobs", all);
+        return both;
+    }
+
+    private void keepIds(List<?> jobs) {
         jobsHere.clear();
-        for (Object one : (List<?>) jobs) {
+        for (Object one : jobs) {
             if (!(one instanceof Map) || ((Map<?, ?>) one).get("end") != null) continue;
             Object id = ((Map<?, ?>) one).get("id");
             if (id instanceof String) jobsHere.add((String) id);

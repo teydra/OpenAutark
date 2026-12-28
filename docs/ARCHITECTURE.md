@@ -2582,7 +2582,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   no plan's login (neither sent nor taken, B-080), one login is checked and written at a time, a sign-out mark (the home's
   `.autark-login.json`, kv `accounts.signed-out`) takes none until a new sign-in here; a folder watch makes a CLI's refresh
   a change within a second. The workspace of a Claude Code login is told along (`who`), no change of its own. A plan that
-  arrives while one of its CLI is being taken out here is asked for again (`accounts/taking-out.ts`). Antigravity, Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel. **Plan
+  arrives while one of its CLI is being taken out here is asked for again (`accounts/taking-out.ts`). Antigravity, Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel.
+  Between a person's own devices without a common company the same unit runs over the My ID line
+  (`remote/own-logins.ts`, Claude Code and Codex only, owner 28.12.): `remote/own-plans.ts` says which plans there are,
+  `accounts/adoption.ts` switches them on, `Only me`, in a company being set up and offers them in the person's others. **Plan
   readings** (`kinds/readings.ts`): a plan's limits are the plan's – the newest reading time wins in the write (turned into
   this PC's clock by the link's ping offset), so a PC whose own read fails shows what another read; state and cooling stay
   each PC's own. **Files** (`kinds/files.ts`, CEO users' PCs only): the root `data` – `theme.css`, `prompts/`, `modes/`,

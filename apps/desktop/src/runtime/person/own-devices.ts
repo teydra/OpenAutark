@@ -45,6 +45,8 @@ export interface Attached {
   timers: Timers;
   /** Throws when the record cannot be read at the moment. */
   look(): Look;
+  /** Whether a device that is out says this one is out too, and the person has not answered yet (companies/claims.ts). */
+  blocks(key: string): boolean;
   kept(): Pick<Kept, 'cards' | 'company'>;
   /** Only in the process that speaks. */
   links(): Links | undefined;
@@ -88,6 +90,9 @@ export class OwnDevices {
       return is === 'in' && list !== undefined && key !== me && standingOf(list).in.has(key);
     } catch { return false; }
   }
+
+  /** Trusted, and its removal is not in question: only such a device gets a sign-in. */
+  sure(key: string): boolean { return this.trusts(key) && this.#at?.blocks(key) === false; }
 
   // ---------------------------------------------------------------- what goes over the lines
 

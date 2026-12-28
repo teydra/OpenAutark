@@ -31,7 +31,7 @@ public final class EndSignalTest {
         String bubble = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
         check(bubble.contains("void finished() { main.post(() -> end(true)); }"), "the PC's end goes the done way");
         check(bubble.contains("private final Runnable hide = () -> end(false);"), "the 2-minute end has no PC confirmation");
-        check(bubble.contains("void close() { main.post(() -> { main.removeCallbacks(hide); remove(); }); }"), "✕ closes at once, silently");
+        check(bubble.contains("void close() { main.post(() -> { main.removeCallbacks(hide); if (session != null) rest(); else remove(); }); }"), "✕ closes at once, silently; only the person's own open Moonwalk session keeps the bubble");
         check(bubble.contains("endSignal.ending(question != null, view != null, confirmed)"), "UseBubble asks EndSignal");
 
         check("No connection to Autark – the AI can't do anything right now".equals(EndSignal.lost(" ")), "English lost line without a name");

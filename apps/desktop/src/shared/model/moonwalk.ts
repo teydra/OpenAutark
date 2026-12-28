@@ -36,8 +36,6 @@ export function moonwalkLimits(settings: MoonwalkSettings | undefined): { calls:
 export type MoonwalkEndKind =
   /** It brought something back. */
   | 'answer'
-  /** All is prepared; one press that costs money or can't be taken back is the person's. */
-  | 'ready'
   /** The person stopped it, or it handed the job back with its reason. */
   | 'stopped'
   /** Its steps, its time or its money ran out. */
@@ -84,8 +82,6 @@ export interface MoonwalkJob {
   step: string;
   /** It asks the person this and waits. Their next words ('moonwalk.say') are the answer. */
   ask?: { text: string };
-  /** Never set any more: the job asks with `ask`. The bar still reads it until its own part is out. */
-  review?: { text: string; until: number };
   /** It takes words the person adds while it runs ('moonwalk.say'). */
   hears?: true;
   startedAt: number;
@@ -148,8 +144,6 @@ declare module '../api/methods.ts' {
     'moonwalk.warm': { params: void; result: { ready: boolean } };
     /** Ends one job, an agent's too; without an id all of them. */
     'moonwalk.stop': { params: { id?: string }; result: MoonwalkState };
-    /** The person looked at what it is about to send or delete: no need to wait any longer. */
-    'moonwalk.go': { params: { id: string }; result: MoonwalkState };
     /** Words the person adds to a running job that `hears`. */
     'moonwalk.say': { params: { id: string; text: string }; result: MoonwalkState };
     /** The person has read how their job ended. */

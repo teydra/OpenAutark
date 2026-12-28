@@ -117,7 +117,7 @@ export function WorkView(props: { chat: Pick<ConversationSummary, 'id'> }) {
       {lines.map((job) => row(job, 'line'))}
       {short.rest.length > 0 && (
         <button type="button" class="work-rest" aria-expanded={all} onClick={() => { unfolded.value = flipped(unfolded.peek(), chatId); }}>
-          {!all && <span class="work-faces" aria-hidden="true">{faces.map((id) => <AgentAvatar key={id} agentId={id} size={16} />)}</span>}
+          <span class="work-faces" aria-hidden="true">{!all && faces.map((id) => <AgentAvatar key={id} agentId={id} size={16} />)}</span>
           <span class="work-rest-words">{all ? 'Show less' : short.words}</span>
         </button>
       )}

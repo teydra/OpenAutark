@@ -106,6 +106,9 @@ public final class UseService extends AccessibilityService {
     /** The run that asked `asking` (set with it, under the state lock): only a line for that run answers it. */
     private volatile UseState.Run askRun;
     private volatile TodoButton todo;
+
+    /** The bubble that stands while an AI uses this phone; the person's Moonwalk session lives in it too. */
+    UseBubble agentBubble() { return bubble; }
     private final Object shooting = new Object();
     private volatile Awake awake;
     /** Locks a phone the AI opened again, and its black cover; null while the service is off. */
@@ -449,6 +452,12 @@ public final class UseService extends AccessibilityService {
         synchronized (state) { holds = state.ownsBubble(holder); open = asking; openRun = askRun; }
         Runnable lost = () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); };
         if (button == null || !holds || holder.job == null) { lost.run(); return; }
+        if (holder.job.startsWith(MoonWay.JOB)) { // the person's own job, whose session is closed: the words go into it
+            UseLink pc = UseLink.linked();
+            if (pc == null) { lost.run(); return; }
+            new BubbleMoon(pc, button.main()).say(holder.job.substring(MoonWay.JOB.length()), words, (now, problem, code) -> { if (problem != null) lost.run(); });
+            return;
+        }
         Runnable taken = () -> {
             boolean answers;
             synchronized (state) {

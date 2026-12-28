@@ -84,6 +84,7 @@ public final class UseLink {
     private static volatile Runnable linkChanged;
     private static volatile Runnable reachChanged;
     private static volatile java.util.function.Consumer<Map<String, Object>> draftEar;
+    private static volatile java.util.function.Consumer<Map<String, Object>> moonEar;
 
     private final Context context;
     private final String origin;
@@ -170,6 +171,9 @@ public final class UseLink {
     /** `listener` hears (any thread) when the unsent line on the linked company's PC changed: {store, rev, save}. */
     static void onDraft(java.util.function.Consumer<Map<String, Object>> listener) { draftEar = listener; }
 
+    /** `listener` hears (any thread) what the linked company's Moonwalk jobs do now (moonwalk.state): the open session in the bubble. */
+    static void onMoon(java.util.function.Consumer<Map<String, Object>> listener) { moonEar = listener; }
+
     private static void tellLinked() {
         Runnable listener = linkChanged;
         if (listener != null) listener.run();
@@ -243,15 +247,17 @@ public final class UseLink {
 
     /** A request from a UI surface: queue the write on this link's step thread. */
     public void callAsync(String method, Map<String, Object> params, Answer answer) {
-        if (!steps.post(() -> routed(method, params, answer, () -> call(method, params, answer)))) answer.error(UNLINKED);
+        Answer told = method.startsWith("moonwalk.") ? moonAnswer(false, answer) : answer;
+        if (!steps.post(() -> routed(method, params, answer, () -> call(method, params, told)))) answer.error(UNLINKED);
     }
 
-    /** One call to the runtime inside this phone; what it says of its Moonwalk jobs is kept (MoonWay). */
+    /** One moonwalk.* call to the runtime inside this phone. */
     private void hereCall(String method, Map<String, Object> params, Answer answer) {
         if (stopped) { answer.error(UNLINKED); return; }
+        Answer told = moonAnswer(true, answer);
         link.hereCall(method, params, new PageLink.Answer() {
-            @Override public void result(Object result) { if (method.startsWith("moonwalk.")) moon.heard(result); answer.result(result); }
-            @Override public void error(String message, String code) { answer.error(message, code); }
+            @Override public void result(Object result) { told.result(result); }
+            @Override public void error(String message, String code) { told.error(message, code); }
         });
     }
 
@@ -260,7 +266,11 @@ public final class UseLink {
         Object channel = hereReady;
         boolean ready = channel != null && channel == link.herePeer();
         if (!method.startsWith("moonwalk.") || !moon.here(method, params, ready, now())) { toPc.run(); return; }
-        if (!MoonWay.isStart(method)) { hereCall(method, params, answer); return; }
+        if (!MoonWay.isStart(method)) {
+            hereCall(method, params, answer);
+            if (MoonWay.STATE.equals(method) && link.linked() && !link.pageIsHere()) toPc.run(); // both tell theirs; each answer holds all
+            return;
+        }
         hereCall(method, params, new Answer() {
             @Override public void result(Object result) { answer.result(result); }
             @Override public void error(String message) { error(message, null); }
@@ -305,9 +315,10 @@ public final class UseLink {
     /** This tap is for the link and device channel checked on the screen, never a later one. */
     void callCurrentAsync(String method, Map<String, Object> params, Answer answer) {
         Pinned channel = pinned();
+        Answer told = method.startsWith("moonwalk.") ? moonAnswer(false, answer) : answer;
         if (!steps.post(() -> {
             if (linked != this) { answer.error(UNLINKED); return; }
-            routed(method, params, answer, () -> channel.call(method, params, answer));
+            routed(method, params, answer, () -> channel.call(method, params, told));
         })) answer.error(UNLINKED);
     }
 
@@ -520,14 +531,31 @@ public final class UseLink {
             if (draft != null && linked == this) draft.accept(data);
             return;
         }
-        if ("moonwalk.state".equals(event) && link.pageIsHere()) moon.heard(data);
+        if ("moonwalk.state".equals(event)) moonState(link.pageIsHere(), data);
         Events ear = events;
         if (ear != null) ear.event(event, data);
     }
 
+    /** What one runtime's Moonwalk jobs do now, to the open session, together with the other's: a job that one does not know is not over. */
+    @SuppressWarnings("unchecked")
+    private void moonState(boolean here, Map<String, Object> data) {
+        Object all = moon.heard(here, data, link.pageIsHere());
+        java.util.function.Consumer<Map<String, Object>> ear = moonEar;
+        if (ear != null && linked == this) ear.accept((Map<String, Object>) all);
+    }
+
+    /** The answer of a moonwalk.* call, with the jobs of both runtimes in it. */
+    private Answer moonAnswer(boolean here, Answer answer) {
+        return new Answer() {
+            @Override public void result(Object result) { answer.result(moon.heard(here || link.pageIsHere(), result, link.pageIsHere())); }
+            @Override public void error(String message) { answer.error(message); }
+            @Override public void error(String message, String code) { answer.error(message, code); }
+        };
+    }
+
     /** A live frame of the runtime inside this phone while the page is on a PC: only what its Moonwalk jobs say and how one ended. */
     private void hereLive(String event, Map<String, Object> data) {
-        if ("moonwalk.state".equals(event)) { moon.heard(data); live(event, data); }
+        if ("moonwalk.state".equals(event)) moonState(true, data);
         else if ("notify".equals(event) && "moonwalk".equals(Json.str(data, "tag"))) live(event, data);
     }
 

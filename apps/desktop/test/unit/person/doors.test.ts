@@ -192,7 +192,8 @@ const KNOWN = [
   'remote/give-load.ts', // only the ask, reply and tie types for admission in this company
   'remote/load-check.ts', // only the pure ask verifier and types, never a service or signer
   'remote/other-pcs.ts', // gives own-plans.ts the one door, ownDevices(services)
-  'remote/own-plans.ts', // only the type of that door: devices, trusts, ask, on, changed, for plan.offers and plan.removed
+  'remote/own-logins.ts', // only the type of that door: sure, ask, on, for plan.login
+  'remote/own-plans.ts', // only the type of that door: devices, trusts, sure, ask, on, changed, for plan.offers and plan.removed
   'root/local-users.ts', // only whether a local profile already has a linked My ID, never a signer
   'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
   'rpc/handlers/companies.ts', // myId.stopLoad and, with My ID on, profiles.join check the screen only, without keeping the press; companiesOfPerson reads names; profiles.open checks the screen form, no key
