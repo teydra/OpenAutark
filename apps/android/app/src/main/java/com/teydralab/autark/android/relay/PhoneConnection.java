@@ -236,6 +236,8 @@ public final class PhoneConnection {
     private volatile Runnable removed;
     private volatile Runnable letGo;
     private volatile Runnable served;
+    private volatile Runnable unlisted;
+    private final Unlisted unlistedAsks = new Unlisted();
     /** 2.1.118: the meeting server knows a device key once, a second registration ends the first. So a connection that shares
      *  its key with the one on screen uses that one's link (lender, lent), and that one pins the other's PCs as well (guests). */
     private volatile java.util.function.Supplier<PhoneConnection> lender = () -> null;
@@ -389,6 +391,10 @@ public final class PhoneConnection {
     /** Runs on the channel's thread at the first frame of the one frame set on each channel: a PC serves this phone, so it is in the company. */
     public void onServed(Runnable listener) { served = listener; }
 
+    /** Runs on the connection's thread when a runtime on this phone is missing in the list of PCs (Unlisted): the listener asks the
+     *  linked PC for the list again (updatePcs). It must not wait there. */
+    public void onUnlisted(Runnable listener) { unlisted = listener; }
+
     /** While `lender` names another connection (one with this device key), its meeting-server link is used and never closed here. */
     void through(java.util.function.Supplier<PhoneConnection> lender) { this.lender = lender; }
 
@@ -512,13 +518,14 @@ public final class PhoneConnection {
                 long now = System.currentTimeMillis();
                 long rest = Math.min(Math.min(CHECK_MS, links.nextRetry(now)), Math.min(directAgain.waitMs(Door.nowMs()), door.waitMs()));
                 rest = Math.min(rest, Math.max(1_000, knownPcs.waitMs(links.toOpen(order, fp -> Known.dialable(fp, addressesOf(fp)) && !online(current, fp), now))));
+                rest = untilAsked(rest);
                 pause(asking == null ? rest : Math.min(rest, asking.waitMs(now)));
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
                 String here = OnThisPhone.waiting(order());
                 if (!pageCarried() && !openDirect(true)) whenUnlinked(here != null ? here : error.getMessage() == null ? "Connection failed." : error.getMessage());
                 openBeside(order());
-                pause(backoff(attempt++, front));
+                pause(untilAsked(backoff(attempt++, front)));
             }
         }
         closeChannels(); // stop() may have come while a link or channel was being made: what I made last ends here
@@ -739,7 +746,19 @@ public final class PhoneConnection {
     private static final long BESIDE_MS = 2_000;
     private long besideFrom;
 
+    /** 28.12.2026: that runtime may have joined the company after this phone's list of PCs came: then the list is asked for again. */
+    private void askForUnlisted() {
+        Runnable ask = unlisted;
+        if (ask == null || stopped || errand || links.used() == null) return;
+        java.util.Map<String, Integer> missing = OnThisPhone.besides();
+        missing.keySet().removeIf(this::pinned);
+        if (unlistedAsks.due(missing, Door.nowMs())) ask.run();
+    }
+
+    private long untilAsked(long rest) { return links.used() == null ? rest : Math.min(rest, unlistedAsks.waitMs(Door.nowMs())); }
+
     private void openBeside(List<String> order) {
+        askForUnlisted();
         PeerChannel now = null;
         for (String fp : order) {
             if (stopped || errand || !pinned(fp) || !OnThisPhone.isBeside(fp)) continue;
