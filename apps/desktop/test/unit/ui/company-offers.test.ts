@@ -18,8 +18,9 @@ const names = () => offerRows.value?.map((row) => row.name);
 
 beforeEach(() => {
   resetNativePort();
-  offerRows.value = undefined;
   offerSteps.value = new Map();
+  takeOffers([]); // the order of the last test's rows goes too
+  offerRows.value = undefined;
   offersFailed.value = null;
   leaveOffers();
 });

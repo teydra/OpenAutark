@@ -16,7 +16,7 @@ import type { RelayState } from '../../shared/model/relay.ts';
 import { codeText, type RemoteOutgoing, type RemoteSelf } from '../../shared/model/remote.ts';
 import { inTime } from '../lib/in-time.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
+import { can, negotiated, sessionConnection } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
@@ -154,7 +154,15 @@ function JoinAs(props: { out: RemoteOutgoing }) {
 
 /** The Company ID and My ID (each once this device has it), each with its QR on show and Copy; `only` shows just one of them.
  *  Where My ID stands in the profile menu, nothing here shows or names it. */
-export function IdRows(props: { self?: RemoteSelf; relay?: RelayState; only?: 'company' | 'my' }) {
+export function IdRows(props: IdRowsProps) {
+  void negotiated.value; // drawn again when the link is cut or a new one has answered
+  return <LinkIdRows key={sessionConnection()} {...props} />;
+}
+
+interface IdRowsProps { self?: RemoteSelf; relay?: RelayState; only?: 'company' | 'my' }
+
+/** The rows of one link: a QR code goes with the link that gave it. */
+function LinkIdRows(props: IdRowsProps) {
   const self = props.self;
   const inMenu = myIdHere();
   const qr = useAsync(() => (can('remote.qr') ? rpc.call('remote.qr') : Promise.resolve(undefined)), [self?.companyId, self?.myId]);

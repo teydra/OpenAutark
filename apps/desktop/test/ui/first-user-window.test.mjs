@@ -95,6 +95,8 @@ test('the first start asks for the user, then shows the menu without a company',
         case 'myId.connect': window.mine = { ...window.mine, home: { begin: 'connect' }, joining: { digits: '48', until: Date.now() + 300_000 } }; return copy(window.mine);
         case 'myId.cancel': window.mine = { ...window.mine, home: window.mine.home.name ? { name: window.mine.home.name } : {}, joining: undefined }; return copy(window.mine);
         case 'myId.qr': return null;
+        case 'myId.companies': return [];
+        case 'myId.loads': return { loads: [], waiting: [] };
         case 'agents.activity': case 'calendar.sources': return [];
         case 'calls.live': case 'calls.recent': return { calls: [] };
         default: return /(?:^|\\.)list$/.test(method) ? [] : { ok: true };
@@ -217,7 +219,8 @@ test('the first start asks for the user, then shows the menu without a company',
     await menu();
     assert.deepEqual((await calls('myId.newUser')).at(-1), { name: 'Alex Berger' });
     await alone('the menu');
-    for (const words of ['Alex Berger', 'No company yet']) await page.locator('.home-menu').getByText(words, { exact: true }).waitFor({ timeout: 5000 });
+    // "No company yet" only once the look on the person's other devices has ended, which takes 6 seconds.
+    for (const words of ['Alex Berger', 'No company yet']) await page.locator('.home-menu').getByText(words, { exact: true }).waitFor({ timeout: 15_000 });
     for (const label of [/New company/, /Connect to an existing company/, /Import a company/, /Settings/]) assert.equal(await item(label).count(), 1, `${label} stands there once`);
     assert.equal(await page.locator('.home-menu').evaluate((one) => getComputedStyle(one).overflowX), 'clip', 'the line under the user bar ends at the menu’s edge');
     await shoot('3-menu');

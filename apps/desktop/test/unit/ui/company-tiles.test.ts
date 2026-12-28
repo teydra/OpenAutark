@@ -51,15 +51,15 @@ const bundle = async (on: boolean): Promise<string> => (await build({
         return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
       });
       esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: path.join(UI, path.dirname(args.path)) }));
-      if (on) esbuild.onLoad({ filter: /[\\/]shared[\\/]model[\\/]my-id\.ts$/ }, ({ path: file }) => {
+      esbuild.onLoad({ filter: /[\\/]shared[\\/]model[\\/]my-id\.ts$/ }, ({ path: file }) => {
         const parts = readFileSync(file, 'utf8').split(SWITCH);
         assert.equal(parts.length, 2, 'the switch stands there once');
-        return { contents: parts.join(SWITCH.replace('false', 'true')), loader: 'ts' };
+        return { contents: parts.join(`export const MY_ID_ON: boolean = ${on};`), loader: 'ts' };
       });
     },
   }],
 })).outputFiles[0]!.text;
-const SWITCH = 'export const MY_ID_ON: boolean = false;';
+const SWITCH = /export const MY_ID_ON: boolean = (?:true|false);/;
 const OFF = await bundle(false);
 const ON = await bundle(true);
 

@@ -11,10 +11,10 @@
 // Methods / EventMap). Never: keys, signatures, the value inside the QR code, or the old My ID of one company (remote.ts).
 
 /**
- * Off until joining works on PC and phone. While it is off nothing changes for anybody: no key and no record is made, no
- * connection opened, myId.* answers 'unavailable', and every screen looks as it did. Tests turn it on through their own deps.
+ * On in the same release as the Android app's Parts.ON. Where it is off nothing of it is there: no key and no record is made, no
+ * connection opened, and myId.* answers 'unavailable'. Tests name what they turn on or off through their own deps.
  */
-export const MY_ID_ON: boolean = false;
+export const MY_ID_ON: boolean = true;
 
 /** The user comes before the company: a device asks first who is there, and a user without a company has a home (host/user-home.ts). */
 const HOME_ON: boolean = false;
@@ -22,10 +22,10 @@ const HOME_ON: boolean = false;
 export const homeOn = ({ home = HOME_ON, myId = MY_ID_ON }: { home?: boolean; myId?: boolean } = {}): boolean => home && myId;
 
 /**
- * Off until a device can scan the QR code of My ID. While it is off the screens show the number alone: no code, no place for
+ * The QR code of My ID, which the Android app scans. Where it is off the screens show the number alone: no code, no place for
  * one, no camera, and no sentence that sends somebody to a code. It changes nothing while MY_ID_ON is off.
  */
-export const MY_ID_QR_ON: boolean = false;
+export const MY_ID_QR_ON: boolean = true;
 
 /** Same gate in main, runtime and wf. An isolated fixture can stand in for the two build switches. */
 export const userHomes = { on: homeOn() };

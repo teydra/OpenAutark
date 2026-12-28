@@ -7,7 +7,8 @@
 # in an app on a screen of its own, while the person writes in theirs and while the phone is locked, and in Autark's own app (screen.mjs).
 # And what starts a call on the phone: the app's own ways, not an address (calls.mjs); and an agent's own code in the app, allowed by the
 # person and kept from the app's files and parts (code.mjs). A device that asks to join the person's company rings on their phone,
-# whichever of their PCs holds the request (asks.mjs). The plan bubble in the app's top row is drawn as the page means it, read from the
+# whichever of their PCs holds the request (asks.mjs), and a PC joins the person's own devices by the phone's number or its QR code, under
+# their finger alone (my-id.mjs). The plan bubble in the app's top row is drawn as the page means it, read from the
 # points of the WebView's own picture (bubble.mjs). And the voice with the office PC switched off: dictation, a call that is answered
 # aloud, and "Hey Autark" to the locked phone (voice.mjs), the call also over a ChatGPT login, whose sound goes by WebRTC
 # (voice.mjs --live). Beside it, on both processors a phone can have, the gate that keeps the app's files from that code is attacked
@@ -142,6 +143,14 @@ jobs:
           mkdir "$RUNNER_TEMP/again" && tar -xzf "$RUNNER_TEMP/proot/autark-android-proot-source.tar.gz" -C "$RUNNER_TEMP/again"
           env https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9 bash "$RUNNER_TEMP/again/autark-android-proot-source/build.sh" "$RUNNER_TEMP/proot-again"
           diff -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/proot-again" && echo 'the same bytes: programs, notice and archive'
+      # My ID always asks the meeting server it was built with, whatever a company was given (person/start.ts, person/Start.java). In what is
+      # tested here that one is on the emulator's own machine, for the app and the PC alike, so no proof can reach the real one (my-id.mjs
+      # looks into the APK before it starts it).
+      - name: A meeting server of this machine for the test app and its PC
+        run: |
+          for file in apps/android/app/src/main/java/com/teydralab/autark/android/ConnectionAddress.java apps/desktop/src/shared/model/relay.ts; do
+            sed -i -E "s#(DEFAULT_RELAY *= *)(['\"])[^'\"]+['\"]#\1\2ws://127.0.0.1:23417\2#" "$file" && grep -qE "DEFAULT_RELAY *= *['\"]ws://127.0.0.1:23417['\"]" "$file"
+          done
       - name: The headless runtime, and the app's own interface (as build.ps1 lays it)
         working-directory: apps/desktop
         run: |
@@ -184,10 +193,11 @@ jobs:
   # turns: agents inside the app, without a company. join: "Run agents on this phone", from the first tap to Remove. switch: the one
   # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. screen: a second screen for that
   # company's agents (Android 14 and newer). calls: what starts a call. code: an agent's own code in the app (phone.script), with the
-  # person's yes. asks: a device asks to join, and the phone rings. bubble: the plan bubble, read from its picture. voice: a joined phone
-  # is spoken to and listened to with its PC off, once over a voice service with a key and once over the ChatGPT login (--live, WebRTC).
-  # These eight run on Android 16 alone: switch, own, screen, calls, asks, bubble and voice need the page, own and screen from the first
-  # questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
+  # person's yes. asks: a device asks to join, and the phone rings. my-id: a PC joins the person's own devices. bubble: the plan bubble,
+  # read from its picture. voice: a joined phone is spoken to and listened to with its PC off, once over a voice service with a key and
+  # once over the ChatGPT login (--live, WebRTC).
+  # These nine run on Android 16 alone: switch, own, screen, calls, asks, my-id, bubble and voice need the page, own and screen from the
+  # first questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
   emulator:
     needs: build
     runs-on: ubuntu-24.04
@@ -197,7 +207,7 @@ jobs:
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: bubble }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: my-id }, { api: 36, proof: bubble }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -242,10 +252,11 @@ jobs:
         run: |
           PATH="$JAVA_HOME_17_X64/bin:$PATH" bash apps/android/tools/phonepc/voice/live-apk.sh "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/live"
           echo "LIVE=$RUNNER_TEMP/live" >>"$GITHUB_ENV"
-      - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, calls start, a request to join rings, its plan bubble is read from its picture, or it is spoken to
+      - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, calls start, a request to join rings, a PC joins the person's own devices, its plan bubble is read from its picture, or it is spoken to
         if: matrix.proof != 'turns'
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
+          [ "${{ matrix.proof }}" != my-id ] || npm ci --prefix apps/desktop --ignore-scripts --no-fund --no-audit # its PCs are the desktop's own code
           mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
           node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "${LIVE:-$RUNNER_TEMP/pc}/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "${LIVE:-$RUNNER_TEMP/phonepc}/phonepc.apk" ${{ matrix.more }}
       - name: What the emulator itself says

@@ -17,13 +17,20 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   do instead. I never send the person to another download or a page offering one from inside the Play app.
 - If Settings › Devices › This phone shows **Whole version**, **Get** adds phone use. Only the Lite app that updates itself
   has that button. I suggest it only when I know the person has that edition.
-- Joining is the same for every device: on any device of the company, the profile menu shows the person's **My ID** under
-  the name (a tap makes its QR code large), and Team, **+** the **Company ID**. Before 0.3.77 both stood in Settings ›
-  Devices. In the app the person chooses **Enter ID**
-  and types their My ID (the phone becomes one of their devices) or the Company ID, then taps **Connect**. Or they
-  choose **Scan QR code** in Autark. After a Company ID the Android app asks **Who joins?**: one of the phone's accounts or a new
-  one; the iPhone app does not ask and joins as a new person named after the phone, so there My ID is the way for
-  somebody the company already has. The phone shows 4 digits when Autark itself scans a QR code with the company key,
+- The person's **own** phone joins with their one My ID: on their PC the profile menu shows the person's **My ID** under the
+  name (a tap makes it large, with its QR code). On the phone they open the profile menu in the app and **Scan** the code, or type the nine digits and
+  **Connect**; the phone shows two numbers, and they type them on the PC, where the profile menu opens with **A new phone wants to join** – or, in Trust AI mode, tell
+  me the two numbers, and I let it in with `devices.add_mine`. An app that still asks for a code only (an older one) takes
+  the one behind **iPhone or older Autark app**, on My ID large.
+- An Android phone that is in **no company yet** has no profile menu, so My ID comes second there: it joins its first company under
+  **Enter ID** with the **Company ID**. If the person is already in that company, they type their name as it stands there under
+  **Create new account** and tap **I'm already in this company**, not **Join**: then it becomes their device, not a new
+  person. After that, My ID stands in its profile menu too.
+- One company alone, and anybody else's phone: any device of the company shows under Team, **+** the **Company ID**. In the app
+  the person chooses **Enter ID**, types it and taps **Connect**, or chooses **Scan QR code** in Autark. The Android app then asks
+  **Who joins?**: one of the phone's accounts or a new
+  one; the iPhone app does not ask and joins as a new person named after the phone, so the code behind **iPhone or older Autark
+  app** is the way for somebody the company already has. The phone shows 4 digits when Autark itself scans a QR code with the company key,
   8 after a typed ID or when the camera or another app opened the link.
   The person types it on a device of the company, in the row that asks to join, and chooses **Accept** – or, in Trust AI
   mode, tells me the code their phone shows and I accept with `devices.decide` (`devices.requests` lists who asks, without
@@ -57,8 +64,9 @@ Autark in front, so the first open sends Autark behind and the next waits until 
 other settings page I tell them the way through the Settings app. The way in, the
 same code as Android:
 1. On the iPhone, the person installs the app from the App Store and opens it.
-2. In Autark they choose **Scan QR code** for the QR code of My ID (profile menu on a device of the
-   company, before 0.3.77 Settings › Devices). Or they choose **Enter a code instead**, type their 9-digit My ID and tap **Connect**.
+2. On a device of the company they open the profile menu, tap My ID and then **iPhone or older Autark app**: the iPhone app knows
+   that code, not yet the My ID above it. In Autark on the iPhone they choose **Scan QR code** for its QR code. Or they choose
+   **Enter a code instead**, type its 9 digits and tap **Connect**. It opens the company that is open on that device.
 3. The app shows 4 digits after an in-app scan with the company key, 8 after a typed ID or a link opened from another
    app. The person types the code on a device of the company, in the row that asks
    to join, and chooses **Accept** (in Trust AI mode I can accept with `devices.decide` once they tell me the code). From then on the
@@ -66,7 +74,7 @@ same code as Android:
 4. Notifications: they turn them on when iOS asks.
 
 **Nobody needs a PC for that:** the company can live on an Android phone. With the app from the website (not the Play version) a 64-bit
-phone that has no company yet offers **Start without a PC**; the iPhone then joins with the My ID that phone shows, as above, and the code
+phone that has no company yet offers **Start without a PC**; the iPhone then joins with the code behind **iPhone or older Autark app** on that phone, as above, and the code
 the iPhone shows is typed on that phone, then **Accept**. The iPhone is a screen of the company and keeps no copy of it, so the Android
 phone stays on and online, best on its charger. If it goes offline, the iPhone tries to reconnect automatically. An iPhone alone cannot hold a company.
 
@@ -75,4 +83,4 @@ To take a company off the iPhone: the ⋯ behind it in the app's profile menu, *
 There is no other way in: a browser on a PC's own web app went with identity-sync P5 (such a page says how phones
 join), so a tailnet, a LAN address or a forwarded port opens nothing for a phone. Entering the code on the phone is
 the person's own step, so I tell them where – My ID in the profile menu, the Company ID under Team, +. Accepting it is theirs too in Secure
-mode; in Trust AI mode I accept with `devices.decide` once they tell me the code the phone shows.
+mode; in Trust AI mode I accept once they tell me what the phone shows: two numbers with `devices.add_mine`, a longer code with `devices.decide`.

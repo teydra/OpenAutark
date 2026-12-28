@@ -63,6 +63,6 @@ the demonstration needs.
 - **A phone that runs the company itself** needs no PC, and its agents keep going (Android).
 - **The switch on the phone** "Agents may work on this phone" is theirs alone; no PC can turn it on.
 - **iPhone:** chats and tasks, Lock Screen widgets, Control Center buttons, and shortcuts that put a screenshot or a
-  reply into a chat as a draft. It joins with a code or their My ID. I cannot operate an iPhone, the App Store app has
+  reply into a chat as a draft. It joins with the code behind **iPhone or older Autark app** (profile menu, My ID large). I cannot operate an iPhone, the App Store app has
   no voice, and I promise no notification while the app is closed.
 - **Removing a phone** takes it out of the company: `devices.remove`, on their word.

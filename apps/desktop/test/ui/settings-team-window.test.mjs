@@ -133,15 +133,9 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
 
     await go('#/team/person/human');
     await person.getByRole('textbox', { name: 'Name', exact: true }).waitFor();
-    // your own entry: "Add a device" opens the small window with My ID
-    await person.getByRole('button', { name: 'Add a device', exact: true }).click();
-    const deviceWindow = page.getByRole('dialog', { name: 'Add a device', exact: true });
-    await deviceWindow.waitFor();
-    await deviceWindow.getByText('My ID', { exact: true }).waitFor();
-    assert.equal(await deviceWindow.getByText('Company ID', { exact: true }).count(), 0, 'another device gets My ID only');
+    // your own entry offers no device: My ID in the profile menu does (ui/shell/my-id)
     await page.waitForTimeout(600);
-    if (process.env.SCREENSHOTS) await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `person-plus-window-${width}.png`) });
-    await page.keyboard.press('Escape');
-    await deviceWindow.waitFor({ state: 'detached' });
+    assert.equal(await person.getByRole('button', { name: 'Add a device', exact: true }).count(), 0, 'one place adds a device of your own');
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `person-own-${width}.png`) });
   }
 });

@@ -119,7 +119,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('profiles.join', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'This company goes to another profile on this PC: its name, calendar, phones and plan sign-ins. profileId: profile.id in companies.list, checked by the companies that use it – names can be the same. From an agent only in Trust AI mode, when the person asked for exactly this.',
+    description: 'This company goes to another profile on this PC: its name, calendar, phones and plan sign-ins. profileId: profile.id in companies.list, checked by the companies that use it – names can be the same. The person does this themselves, in Autark on this PC.',
     properties: { profileId: { type: 'string', maxLength: 36 } }, required: ['profileId'], additionalProperties: false,
   } }, (params, ctx) => {
     if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Join profiles on the PC.');

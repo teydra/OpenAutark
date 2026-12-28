@@ -43,10 +43,11 @@ import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
 import { IncomingRow } from './connect-incoming.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { ADD_OWN_HINT, ADD_PERSON_HINT, AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, heldHint, hereMark, INSIDE_THIS, insideHint, keepBody, linkHint, NOBODYS_DEVICES, OTHER_USERS, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { addOwnHint, ADD_PERSON_HINT, AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, heldHint, hereMark, INSIDE_THIS, insideHint, keepBody, linkHint, NOBODYS_DEVICES, OTHER_USERS, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { phoneOffers } from './company-offers.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { SyncedFolders } from './SyncedFolders.tsx';
+import { myIdHere } from '../shell/my-id/door.ts';
 import { apart, countDevices, devicePeople, type DeviceNode, type DevicePerson } from './device-people.ts';
 import { START, STARTING, startPc, startView, useWaiting } from './device-start.ts';
 import { keepDevices, keptDevices, unreachableView } from './device-wake.ts';
@@ -271,7 +272,7 @@ function AddRows(props: { remote?: RemoteState }) {
   const incoming = props.remote?.incoming ?? [];
   const invites = Boolean(self?.findable && self.companyId) && can('remote.invite');
   const own = session.value?.kind !== 'person' && can('remote.qr') && self?.myId; // the profile menu here shows it
-  const where = [own && ADD_OWN_HINT, self?.companyId && ADD_PERSON_HINT].filter(Boolean).map((line) => `${line}.`).join(' '); // more words follow each
+  const where = [own && addOwnHint(myIdHere()), self?.companyId && ADD_PERSON_HINT].filter(Boolean).map((line) => `${line}.`).join(' '); // more words follow each
   if (!incoming.length && !invites && !where) return null;
   return (
     <Group title="Add a device" id="settings-add-device" hint={<>{where} <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>}>

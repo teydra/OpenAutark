@@ -9,15 +9,15 @@ import { shortcutHint } from '../../lib/hotkeys.ts';
 import { Icon } from '../../lib/icons.tsx';
 import { toastError } from '../../lib/toasts.ts';
 import { groupDigits } from '../../settings/connect-text.ts';
-import { BackRow, whole } from './bar.tsx';
+import { BackRow, OldRow, whole } from './bar.tsx';
 import { qrOn } from './door.ts';
 import { qrFailed } from './state.ts';
 import { largeLine, NO_CODE, tooMany } from './words.ts';
 
 const COPIED_MS = 1600;
 
-/** `coming`: the code stands here or is on its way, so the sentence already speaks of it. */
-export function QrView(props: { number: string; qr?: string; coming: boolean; full?: MyIdAsking['kind']; onBack: () => void; onSettings: () => void }) {
+/** `coming`: the code stands here or is on its way, so the sentence already speaks of it. `onOld`: to the code an older app asks for. */
+export function QrView(props: { number: string; qr?: string; coming: boolean; full?: MyIdAsking['kind']; onBack: () => void; onOld?: () => void; onSettings: () => void }) {
   const [copied, setCopied] = useState(false);
   const fallback = !props.coming && props.full ? tooMany(props.full, false) : '';
   const digits = groupDigits(props.number);
@@ -42,6 +42,7 @@ export function QrView(props: { number: string; qr?: string; coming: boolean; fu
         </div>
       </div>
       <div class="menu-section my-id-steps">
+        {props.onOld && <OldRow onPress={props.onOld} />}
         <button type="button" class="menu-item" onClick={props.onSettings}><span class="menu-label">Settings</span>{keys && <span class="menu-hint">{keys}</span>}</button>
       </div>
     </>

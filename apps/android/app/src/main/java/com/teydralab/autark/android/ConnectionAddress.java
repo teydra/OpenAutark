@@ -26,7 +26,7 @@ public final class ConnectionAddress {
 
     /** The code a person's own device shows for a new device of theirs (My ID; the desktop's shared/person/scan-code.ts SCAN_START). It joins no company. */
     private static final String MY_ID_CODE = "https://openautark.com/my-id/#id1.";
-    private static final String MY_ID_WORDS = "This code belongs to a My ID.";
+    public static final String MY_ID_WORDS = "This code belongs to a My ID.";
 
     /** A web address as it stands in a message: up to the next space or line, without the full stop or bracket behind it. */
     private static final Pattern ADDRESS = Pattern.compile("(?i)https?://[^\\s\\p{Z}]*[a-z0-9]");

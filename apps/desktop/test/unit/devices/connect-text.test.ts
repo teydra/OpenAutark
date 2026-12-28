@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptDeviceLine, awayText, deviceFacts, deviceState, enterCodeHint, findCodeHint, groupDigits, heldHint, hereMark, HOME_CODE_HINT, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, ownPhoneHint, readCode, teamAddHelp, typedCode, typedDigits, wholeCode, wrongCodeLine,
+  acceptDeviceLine, addOwnHint, awayText, deviceFacts, deviceState, enterCodeHint, findCodeHint, groupDigits, heldHint, hereMark, HOME_CODE_HINT, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, ownPhoneHint, readCode, teamAddHelp, typedCode, typedDigits, wholeCode, wrongCodeLine,
   ADD_OWN_HINT, ADD_PERSON_HINT, COMPANY_ID_HINT, ENTER_CODE_HINT, FIND_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, OWN_PHONE_HINT, PHONE_IN_USE_MS, TEAM_ADD_HELP, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import { folderHint, keepWords, memberNote, memberState, moreConflicts, versionsHint } from '../../../src/ui/settings/folder-text.ts';
@@ -52,7 +52,7 @@ test('"Enter a code": a whole code only with its check digit – a typo is said 
 });
 
 // 26.12.2026: once My ID stands in the profile menu, the fields speak of the company's codes alone. Only what leads there names
-// it: the line under Add a device (ADD_OWN_HINT), and the answer to a My ID typed as a company's code.
+// it: the line under Add a device (addOwnHint), and the answer to a My ID typed as a company's code.
 test('with My ID in the profile menu the code fields speak of the company alone, read the same codes, and send a typed My ID to that menu', () => {
   const STATUSES = ['confirm', 'waiting', 'accepted', 'declined', 'expired', 'cancelled', 'failed'] as const;
   const lines = STATUSES.flatMap((status) => (['company', 'personal', undefined] as const).map((kind) => joinLine(out(status, kind ? { kind } : {}), true)));
@@ -68,7 +68,11 @@ test('with My ID in the profile menu the code fields speak of the company alone,
     assert.deepEqual(readCode(typed), { problem: 'A digit is off – check the code' }, 'until then as today');
   }
   // Until then every word is today's.
-  assert.deepEqual([enterCodeHint(false), findCodeHint(false), teamAddHelp(false), ownPhoneHint(false)], [ENTER_CODE_HINT, FIND_CODE_HINT, TEAM_ADD_HELP, OWN_PHONE_HINT]);
+  assert.deepEqual([enterCodeHint(false), findCodeHint(false), teamAddHelp(false), ownPhoneHint(false), addOwnHint(false)], [ENTER_CODE_HINT, FIND_CODE_HINT, TEAM_ADD_HELP, OWN_PHONE_HINT, ADD_OWN_HINT]);
+  // An Android phone without a company has no profile menu: both lines lead it in by the Company ID, never only away from it.
+  assert.match(addOwnHint(true), /new Android phone first joins with the Company ID$/);
+  assert.match(ownPhoneHint(true), /Android: under “Create new account”, type your name as it stands here and tap “I’m already in this company”/);
+  assert.match(ownPhoneHint(true), /iPhone: use the code under “iPhone or older Autark app”/);
   assert.equal(OWN_PHONE_HINT, 'Your own phone? Decline and scan My ID on it instead – it then uses your account.');
 });
 

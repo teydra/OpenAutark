@@ -19,7 +19,13 @@ export const whoseQuestion = (profiles: number): string =>
 export const whoseLabel = (name: string | undefined, companies: string): string =>
   `${name?.trim() ? `Yes, I am ${name.trim()}` : 'Yes, it is mine'}${companies ? ` (${companies})` : ''}`;
 export const WHAT_JOINS = 'With Yes, this company goes to that profile and shares its name, calendar, phones and plan sign-ins. Every device of that My ID can then open it.';
+/** Under My devices, on a PC that offers users of its own (main/local-users-window.ts). */
+export const EACH_USER = 'Each user of this PC has a My ID of their own.';
 export const JOINED_PROFILE = 'Done. Your My ID appears here in a moment.';
+/** The way to the open company's own code, which an iPhone and an older app still ask for (company-code.tsx). */
+export const OLD_ROW = 'iPhone or older Autark app';
+export const oldLine = (company?: string): string => `On an iPhone or in an older Autark app, scan or type this${company ? ` to open ${company} there` : ''}.`;
+export const NO_OLD_CODE = 'This code is not here right now. Go back and try again.';
 export const NO_CODE = 'The code is not here yet. Type My ID instead.';
 export const NOT_YOURS = 'Only if you are adding a device right now. Not yours? Tap Decline.';
 /** After requests nobody answered. Opening the code makes them ring again; without one they stand in the menu, still silent. */

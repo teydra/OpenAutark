@@ -152,6 +152,6 @@ test('a removal that would finish the My ID: the screen hears "full", the agent 
 });
 
 test('without the switch no tool of My ID is registered at all', (t) => {
-  const app = open(t, root(t), { seed: ONE, start: { on: undefined } });
+  const app = open(t, root(t), { seed: ONE, start: { on: false } });
   assert.deepEqual([...app.seen.tools.keys()], []);
 });

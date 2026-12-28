@@ -187,7 +187,7 @@ public class PersonBesideTest {
      */
     private static final Set<String> KNOWN = new TreeSet<>(Arrays.asList(
         "KeepAlive.java [Parts, Start]", "LoadedCompanies.java [Start]", "MainActivity.java [Parts, Start]", "MyIdScreen.java [OwnInput, PersonPage, Start, Timers]",
-        "MyIdCamera.java [PersonPage]", "MyIdNotice.java [\"my-id\", MyIdService]", "PairScreens.java [Parts]", "RelayPeers.java [Person]",
+        "MyIdCamera.java [PersonPage]", "MyIdNotice.java [\"my-id\", MyIdService]", "PairScreens.java [Parts]", "PairWords.java [PersonProof]", "RelayPeers.java [Person]",
         "LeaveHeard.java [Keys, Signatures]", "Proofs.java [Keys, Signatures]"));
 
     /** Off by one switch: only the files in KNOWN know My ID, no company's code does, and it knows no company. */

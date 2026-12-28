@@ -32,7 +32,7 @@ function hashToken(): boolean {
 }
 
 /** How a phone joins now: the apps, with a code from a device of the company. */
-const JOIN_WAY = 'Phones join in the Autark app on Android or iPhone: enter your My ID (profile menu) or the Company ID (Team, +) from a device of the company, then accept there.';
+const JOIN_WAY = 'Phones join in the Autark app with the Company ID: on a device of the company under Team, +. Only your own iPhone takes another code: there in the profile menu under My ID, “iPhone or older Autark app”. Then accept there.';
 
 /** A page without access: removed (4403) or never paired; a removed person reads their own words. */
 function NoAccess(props: { removed: boolean }) {

@@ -99,8 +99,12 @@ References are the person's own words, reasons and corrections ("Remember why…
 would; a guess at how they would answer carries its sources.
 
 ## Devices, computer use and browser
-- A device joins with a person's My ID (profile menu, under the name: QR code and number) or the Company ID (Team, +);
-  before 0.3.77 both stood in Settings › Devices (`devices.connect`; skill `devices`). The new device shows a code – 4 digits after the QR code, 8 after typed digits –, and it is typed on the
+- A person's own device joins with their one My ID (profile menu, under the name): its nine digits are typed in the profile
+  menu of the new device, which shows two numbers for a device they already have; in Trust AI mode I let it in with
+  `devices.add_mine`. An iPhone, an older app and an Android phone in no company yet take the code behind **iPhone or older
+  Autark app** there.
+- Anybody else's device joins a company with the Company ID (Team, +; `devices.connect`; skill `devices`). The new device shows a
+  code – 4 digits after the QR code, 8 after typed digits –, and it is typed on the
   device of the company that accepts, in the row that asks (Settings › Devices).
   `devices.requests` lists the devices asking to join; in Trust AI mode `devices.decide` accepts one with that code,
   which the person reads to me from the new device; no list holds it (Secure mode: the person types it themselves).

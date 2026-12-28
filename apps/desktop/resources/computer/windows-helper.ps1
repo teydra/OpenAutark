@@ -421,6 +421,7 @@ namespace WorkforceHelper
         [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
         [DllImport("kernel32.dll")] public static extern uint GetTickCount();
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowLong(IntPtr hwnd, int index);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
@@ -552,8 +553,20 @@ namespace WorkforceHelper
                 throw new HelperException("bad_request", "The point (" + x + ", " + y + ") is outside the screen (" + vs.Left + "," + vs.Top + " " + vs.Width + "x" + vs.Height + ").");
         }
 
-        /// A press or release at (x, y).
-        public static void Point(int x, int y, long cleared)
+        /// The way on after a refusal. Both steps in one call: the person may answer an agent's question in Autark's window,
+        /// so that window can be in front again when the next call comes.
+        const string WayOn = " For another window, send both in one call: steps with focus_window first, then this step.";
+
+        /// A normal app window (title bar, not kept on top, takes the keyboard): a press brings it to the front. The touch
+        /// keyboard, the clipboard panel and other overlays are none.
+        static bool ComesForward(IntPtr top)
+        {
+            const int CAPTION = 0x00C00000, TOPMOST = 0x00000008, NOACTIVATE = 0x08000000;
+            return (Native.GetWindowLong(top, -16) & CAPTION) == CAPTION && (Native.GetWindowLong(top, -20) & (TOPMOST | NOACTIVATE)) == 0; // GWL_STYLE, GWL_EXSTYLE
+        }
+
+        /// A press or release at (x, y). `still`: the step has begun, so no window is brought to the front any more.
+        public static void Point(int x, int y, long cleared, bool still = false)
         {
             OnScreen(x, y);
             Native.POINT p = new Native.POINT();
@@ -564,6 +577,12 @@ namespace WorkforceHelper
             IntPtr root = AppRoot(under);
             bool front = root == IntPtr.Zero && FrontToo;
             if (front) root = AppRoot(Native.GetForegroundWindow());
+            IntPtr top = Native.GetAncestor(under, 2); // GA_ROOT
+            if (front && root != IntPtr.Zero && !still && ComesForward(top))
+            {
+                Windows.Focus(top); // the press would do it anyway: it comes first, then the window in front is read anew
+                root = AppRoot(Native.GetForegroundWindow());
+            }
             if (root == IntPtr.Zero || root.ToInt64() == cleared) return;
             Dictionary<string, object> app = Hit(root);
             Dictionary<string, object> at = new Dictionary<string, object>();
@@ -571,8 +590,8 @@ namespace WorkforceHelper
             at["y"] = y;
             app["point"] = at;
             throw new AppWindowException(front
-                ? "Autark's own window is in front, and a press on another one may still type into it; it stays closed to computer use in this company. Bring the window you mean to the front first (focus_window), then press there."
-                : "That point is on Autark's own window, which stays closed to computer use in this company.", app);
+                ? "Autark's own window is in front, and a press on another one may still type into it; it stays closed to computer use in this company." + WayOn
+                : "That point is on Autark's own window, which stays closed to computer use in this company." + WayOn, app);
         }
 
         /// Keys and typed text go to the window in front.
@@ -584,7 +603,7 @@ namespace WorkforceHelper
             if (root == IntPtr.Zero || root.ToInt64() == cleared) return;
             Dictionary<string, object> app = Hit(root);
             app["keyboard"] = true;
-            throw new AppWindowException("Autark's own window has the keyboard, and it stays closed to computer use in this company.", app);
+            throw new AppWindowException("Autark's own window has the keyboard, and it stays closed to computer use in this company." + WayOn, app);
         }
 
         /// An element action in a window of the app: the element's rectangle is checked first.
@@ -615,7 +634,7 @@ namespace WorkforceHelper
         public static void PointStill(int x, int y, long cleared)
         {
             if (!LookAgain) return;
-            try { Point(x, y, cleared); } catch (AppWindowException) { throw CameInFront(); }
+            try { Point(x, y, cleared, true); } catch (AppWindowException) { throw CameInFront(); }
         }
 
         public static void ForegroundStill(long cleared)

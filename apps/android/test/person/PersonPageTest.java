@@ -62,8 +62,8 @@ public final class PersonPageTest {
     private static int size(Object rows) { return ((List<?>) rows).size(); }
 
     private static void whileItIsOffNothingIsAsked() {
-        check(!Parts.ON, "My ID is off in the app");
-        equal(null, Parts.open(Parts.ON, () -> { throw new AssertionError("a folder"); }, () -> { throw new AssertionError("a key store"); }, () -> { throw new AssertionError("the time"); },
+        check(Parts.ON, "My ID is on in the app");
+        equal(null, Parts.open(false, () -> { throw new AssertionError("a folder"); }, () -> { throw new AssertionError("a key store"); }, () -> { throw new AssertionError("the time"); },
                 length -> { throw new AssertionError("a key"); }), "off: nothing is there, and nothing is asked for");
         Phone phone = new Phone();
         Parts parts = Parts.open(true, () -> phone.disk, () -> phone.seal, () -> phone.clock, length -> new byte[length]);

@@ -159,6 +159,15 @@ test('/pair/ stays out of search, keeps the typed ID and offers the Android app 
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
 });
 
+test('/my-id/ stays out of search, sends the phone to the app and does nothing with the code it was opened with', async () => {
+  const start = /SCAN_START = '([^']+)'/.exec(readFileSync(join(root, '..', 'desktop', 'src', 'shared', 'person', 'scan-code.ts'), 'utf8'))?.[1];
+  assert.equal(new URL(start).pathname, '/my-id/', 'the address in the QR code is this page');
+  const html = (await import('../src/pages/my-id.mjs')).default(rel);
+  assert.ok(html.includes('noindex') && html.includes('No, connect it to my other device') && html.includes('Company ID'));
+  assert.ok(!html.includes('data-pair') && !/location|intent:/.test(html.slice(html.indexOf('<h1'), html.indexOf('</section>', html.indexOf('class="pair"')))));
+  assert.match(readFileSync(join(root, 'src', 'config.mjs'), 'utf8'), /export const unlisted = \[[^\]]*'my-id'/);
+});
+
 test('/pair/ Copy: the nine digits, which every app\'s code field takes, also from a link with the company\'s key', async () => {
   const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
   const from = js.indexOf("const pairId = $('[data-pair-id]');");

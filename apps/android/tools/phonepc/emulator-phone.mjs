@@ -1,4 +1,4 @@
-// The phone of join.mjs, switch.mjs, own.mjs, screen.mjs, calls.mjs, asks.mjs and bubble.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
+// The phone of join.mjs, switch.mjs, own.mjs, screen.mjs, calls.mjs, asks.mjs, my-id.mjs and bubble.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
 // The page is reached over the WebView's DevTools (TestPhoneReceiver opens them, build type phonepc only) and used by touch at the
 // place where the thing is drawn. An emulator's WebView can be too old for Autark's page (PAGE_FROM; a real phone's comes from the
 // store): there the same receiver flips the switch, and what is shown is what Android itself shows.

@@ -68,12 +68,12 @@ const frame = {
 };
 
 /** Runs in the page before the app's script: a drawn picture, the bridge of the PC window, and the stand-in for My ID. */
-function setUp({ phone }) {
+function setUp({ phone, users }) {
   const drawn = (paint) => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 96; paint(canvas.getContext('2d')); return canvas.toDataURL('image/jpeg', 0.85); };
   const disc = (c, color, x, y, r) => { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
   window.portrait = (back, shirt, hair) => drawn((c) => { c.fillStyle = back; c.fillRect(0, 0, 96, 96); disc(c, shirt, 48, 104, 38); disc(c, hair, 48, 38, 23); disc(c, '#e8b796', 48, 45, 18); });
   window.logo = (back, front) => drawn((c) => { c.fillStyle = back; c.fillRect(0, 0, 96, 96); c.fillStyle = front; c.fillRect(24, 26, 48, 10); c.fillRect(43, 26, 10, 46); });
-  if (!phone) window.workforce = { connect() {}, platform: 'win32', files: { pickFolder: async () => undefined } };
+  if (!phone) window.workforce = { connect() {}, platform: 'win32', files: { pickFolder: async () => undefined }, ...(users ? { showLocalUsers: async () => undefined } : {}) };
   window.phoneTest = phone;
 
   window.myIdCalls = [];
@@ -83,6 +83,8 @@ function setUp({ phone }) {
   window.answers = {}; // method → what it says instead, one after the other: {error} | {result, state}
   const keep = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
   window.playMyId = async (method, params) => {
+    if (method === 'myId.companies') return []; // the menu of a PC looks for both every two seconds: no company elsewhere, no news
+    if (method === 'myId.loads') return { loads: [], waiting: [] };
     window.myIdCalls.push({ method, params: keep(params) });
     const { made } = window;
     const picture = method === 'myId.qr' && { number: window.mine.number, failure: window.noCode[params.size] };
@@ -211,8 +213,8 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
 
   /** A window or phone page with the menu closed and `mine` as this device's My ID. `at`: the real phone frame on that route;
    *  `late`: the app has not said its 'status' yet, window.online() says it. `code`: My ID has a QR code in this build.
-   *  `clock`: page.clock can move the time on. */
-  const start = async ({ phone = false, mine, falls, on = true, code = true, can = true, pad = false, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false, clock = false }) => {
+   *  `clock`: page.clock can move the time on. `users`: this PC offers users of its own. */
+  const start = async ({ phone = false, mine, falls, on = true, code = true, can = true, pad = false, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false, clock = false, users = false }) => {
     const viewport = { width: width ?? (phone ? 360 : 760), height: height ?? (phone ? 740 : 720) };
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2 * zoom, ...(phone ? { hasTouch: true, userAgent: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' } : {}) });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -225,7 +227,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript(setUp, { phone });
+    await page.addInitScript(setUp, { phone, users });
     if (clock) await page.clock.install();
     await page.goto('http://127.0.0.1/');
     await page.addStyleTag({ content: style.text });
@@ -395,6 +397,133 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await popover.waitFor({ state: 'detached', timeout: 5000 });
     const { view, section } = await page.evaluate(() => window.app.route.value);
     assert.deepEqual([view, section], ['settings', 'devices']);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('a device that asks before the menu\'s first paint shows too', async (phone) => {
+    const { page, errors, button, item, popover, open } = await start({ phone, on: false });
+    await link(page, phone ? 'device' : 'owner', OWN);
+    await open();
+    await button(shownAs(OWN)).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await popover.waitFor({ state: 'detached', timeout: 5000 });
+    await page.evaluate(async () => {
+      const paint = window.requestAnimationFrame;
+      const waiting = [];
+      window.requestAnimationFrame = (fn) => waiting.push(fn); // no paint yet
+      document.querySelector('button[aria-label="Profile menu"]').click();
+      await new Promise((done) => { setTimeout(done, 0); });
+      window.say('remote.updated', { self: {}, hosts: [], incoming: [{ id: 'r1', kind: 'personal', deviceKind: 'phone', name: 'Test Phone' }] });
+      window.requestAnimationFrame = paint;
+      for (const fn of waiting) paint(fn);
+    });
+    await item('Test Phone asks to join').waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
+  await both('an iPhone or an older app: the open company\'s own code, one step behind the large My ID', async (phone, at) => {
+    const { page, errors, button, item, popover, open, see, fits, shoot } = await start({ phone, mine: inOne() });
+    await link(page, phone ? 'device' : 'owner', OWN);
+    await open();
+    await button(SMALL).click();
+    await button('Back').waitFor({ timeout: 5000 });
+    assert.deepEqual([await asked(page, 'remote.qr'), await asked(page, 'remote.state')], [0, 0], 'nothing of it is read before it is wanted');
+    await fits('the large My ID with the row');
+    await button('iPhone or older Autark app').click();
+    const large = page.getByRole('img', { name: 'QR code of Older My ID' });
+    await large.waitFor({ timeout: 5000 });
+    await see('On an iPhone or in an older Autark app, scan or type this to open Harbor Lab there.');
+    await see(grouped(OWN));
+    await askedFor(page, 'remote.state', 1); // with the code on show a device can join
+    await fits('the older code');
+    await shoot(`${at}-older-code`);
+    await shoot(`${at}-older-code-dark`, 'dark');
+    await page.evaluate(() => {
+      window.incoming = [{ id: 'r1', kind: 'personal', deviceKind: 'phone', name: 'Test Phone' }]; // it still asks when the view comes back
+      window.say('remote.updated', { self: {}, hosts: [], incoming: window.incoming });
+    });
+    await item('Test Phone asks to join').waitFor({ timeout: 5000 });
+    await fits('a device asks, over the older code');
+    for (const leave of [() => button('Back to My ID').click(), () => button('Back').click(), () => page.keyboard.press('Escape')]) {
+      await leave();
+      await large.waitFor({ state: 'detached', timeout: 5000 });
+      await see(grouped(MINE));
+      await button('iPhone or older Autark app').click();
+      await large.waitFor({ timeout: 5000 });
+    }
+    await item('Test Phone asks to join').click();
+    await popover.waitFor({ state: 'detached', timeout: 5000 });
+    const { view, section } = await page.evaluate(() => window.app.route.value);
+    assert.deepEqual([view, section], ['settings', 'devices']);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('while there is no number yet, the older code is there without one: nobody makes a My ID for an iPhone', async (phone, at) => {
+    for (const [name, mine] of [['asks', none('ask')], ['waits', inOne({ number: undefined, waits: 'offline' })], ['sealed', none('sealed')]]) {
+      const { page, errors, button, open, see, fits, shoot } = await start({ phone, mine });
+      await link(page, phone ? 'device' : 'owner', OWN);
+      await open();
+      const row = button('iPhone or older Autark app');
+      await row.waitFor({ timeout: 5000 });
+      assert.equal(await row.count(), 1);
+      assert.deepEqual([await asked(page, 'remote.qr'), await asked(page, 'remote.state')], [0, 0], 'nothing of it is read before it is wanted');
+      await fits(`${name}, with the row`);
+      await shoot(`${at}-older-row-${name}`);
+      await row.click();
+      await page.getByRole('img', { name: 'QR code of Older My ID' }).waitFor({ timeout: 5000 });
+      await see(grouped(OWN));
+      await button('Back').click();
+      await row.waitFor({ timeout: 5000 });
+      await page.waitForFunction(() => document.activeElement?.textContent === 'iPhone or older Autark app', undefined, { timeout: 5000 });
+      const calls = await page.evaluate(() => window.myIdCalls.map(({ method }) => method));
+      assert.ok(!calls.includes('myId.first') && !calls.includes('myId.connect'), `${name}: no My ID is made or joined for it`);
+      assert.deepEqual(errors, []);
+    }
+    if (!phone) return;
+    const guest = await start({ phone, mine: none('ask') });
+    await link(guest.page, 'person', OWN);
+    await guest.open();
+    await guest.see('Is this your first device?');
+    assert.equal(await guest.button('iPhone or older Autark app').count(), 0, 'somebody else\'s PC: their code stays theirs');
+    assert.deepEqual(guest.errors, []);
+  });
+
+  await both('no older code: it says so, and a page of somebody else\'s PC does not offer it', async (phone) => {
+    const own = await start({ phone, mine: inOne() });
+    await link(own.page, phone ? 'device' : 'owner');
+    await own.open();
+    await own.button(SMALL).click();
+    await own.button('iPhone or older Autark app').click();
+    await own.see('This code is not here right now. Go back and try again.');
+    await own.button('Back').click();
+    await own.see(grouped(MINE));
+    assert.deepEqual(own.errors, []);
+    if (!phone) return;
+    const guest = await start({ phone, mine: inOne() });
+    await link(guest.page, 'person', OWN);
+    await guest.open();
+    await guest.button(SMALL).click();
+    await guest.button('Back').waitFor({ timeout: 5000 });
+    assert.equal(await guest.button('iPhone or older Autark app').count(), 0);
+    assert.deepEqual(guest.errors, []);
+  });
+
+  await t.test('the small windows under Team: a QR code goes with the link that gave it', async () => {
+    const { page, errors } = await start({ on: false, rows: true });
+    const picture = page.locator('#root').getByRole('img', { name: 'QR code of the My ID' });
+    const next = await QRCode.toDataURL('https://example.test/the-next-link', { margin: 1, width: 480 });
+    await link(page, 'owner', OWN);
+    await picture.waitFor({ timeout: 5000 });
+    const before = await asked(page, 'remote.qr');
+    await page.evaluate(() => { window.holds['remote.qr'] = new Promise((done) => { window.release = done; }); window.unlink(); });
+    await picture.waitFor({ state: 'detached', timeout: 5000 });
+    await page.evaluate((url) => { window.companyCode = { ...window.companyCode, qrDataUrl: url }; window.link('owner'); }, next);
+    await page.waitForFunction((had) => window.rpcCalls.filter(({ method }) => method === 'remote.qr').length > had, before, { timeout: 5000 });
+    await page.waitForTimeout(200);
+    assert.equal(await picture.count(), 0, 'the new link has not answered yet');
+    await page.evaluate(() => window.release());
+    await picture.waitFor({ timeout: 5000 });
+    assert.equal(await picture.getAttribute('src'), next);
     assert.deepEqual(errors, []);
   });
 
@@ -1726,6 +1855,42 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await waitCalls('enter', 2);
     assert.deepEqual((await calls('enter')).map(({ params }) => params), [{ digits: '48', group: first }, { digits: '61', group: second }]);
     assert.deepEqual(errors, []);
+  });
+
+  await t.test('Android: while the answer is on its way and the request is gone, no keys stand under "Checking…"', async () => {
+    const group = 'a'.repeat(32);
+    const { page, errors, open, put, answer, waitCalls, see } = await start({ phone: true, pad: true, mine: inOne({ asking: asks({ entry: { group } }) }) });
+    const pad = (mode) => page.waitForFunction((wanted) => {
+      const last = window.shellMessages.filter((msg) => msg.t === 'myId.pad').at(-1);
+      return last && (last.mode ?? null) === wanted ? last.id : false;
+    }, mode, { timeout: 5000 }).then((found) => found.jsonValue());
+    await open();
+    await see('Enter its two numbers.');
+    const id = await pad('enter');
+    await page.evaluate(() => { window.holds['myId.enter'] = new Promise((done) => { window.release = done; }); });
+    await answer('enter', { result: { no: 'no-match' } });
+    await page.evaluate((said) => window.toPage({ t: 'myId.pressed', ...said }), { id, call: 'enter', value: '61' });
+    await waitCalls('enter', 1);
+    await see('Checking…');
+    await put({ asking: undefined });
+    await pad(null);
+    await see('Checking…');
+    await page.evaluate(() => window.release());
+    await see(/did not match/);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('My devices says that each user of this PC has a My ID of their own, only where a PC offers users', async () => {
+    for (const [phone, users] of [[false, true], [false, false], [true, false]]) {
+      const { page, errors, button, open, text, fits, shoot } = await start({ phone, users, mine: inOne() });
+      await open();
+      await button('Your account').click();
+      await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
+      assert.equal((await text()).includes('Each user of this PC has a My ID of their own.'), users);
+      await fits('My devices');
+      if (users) await shoot('pc-devices-users');
+      assert.deepEqual(errors, []);
+    }
   });
 
   await t.test('the PC: only a waiting entry has Cancel, also after full; a scan needs both digits afresh', async () => {

@@ -82,6 +82,8 @@ export const COMPANY_ID_HINT = 'For new people – they scan it or type the numb
 export const MY_ID_HINT = 'For more devices of the same person – your own phone or PC';
 /** Settings › Devices, "Add a device": where the code for it stands. */
 export const ADD_OWN_HINT = 'Your own phone or PC joins with My ID in the profile menu';
+/** The same where that menu holds the one My ID: an Android phone without a company has no such menu yet. */
+export const addOwnHint = (inMenu: boolean): string => (inMenu ? 'Your own devices join with My ID in the profile menu. A new Android phone first joins with the Company ID' : ADD_OWN_HINT);
 export const ADD_PERSON_HINT = 'A new person joins with the Company ID: Settings › Team, Add a person';
 export const ADD_PERSON_HELP = 'A new person scans this QR or types the Company ID on their device. Their request shows up here – accept it with the code their device shows.';
 export const ADD_DEVICE_HELP = 'Another phone or PC of the same person scans this QR or types My ID. Its request shows up here – accept it with the code it shows.';
@@ -207,7 +209,7 @@ export const waitsForNameLine = (device: string): string => `${device.trim() || 
 /** Under Accept when a phone came with the Company ID: it makes a new person, the own phone is added another way. */
 export const OWN_PHONE_HINT = 'Your own phone? Decline and scan My ID on it instead – it then uses your account.';
 /** The same where My ID stands in the profile menu (`inMenu`, as teamAddHelp). */
-export const ownPhoneHint = (inMenu: boolean): string => (inMenu ? 'Your own phone? Decline, and add it as another device of yours instead – it then uses your account.' : OWN_PHONE_HINT);
+export const ownPhoneHint = (inMenu: boolean): string => (inMenu ? 'Your own phone? Decline and join again. Android: under “Create new account”, type your name as it stands here and tap “I’m already in this company”. iPhone: use the code under “iPhone or older Autark app” in your profile menu.' : OWN_PHONE_HINT);
 
 /** Under Accept when a Company ID join named someone who is in the company already: the name is only that device's word. */
 export const existingPersonHint = (name: string): string => `It then opens everything ${name.trim()} can open here. Accept only if it is ${name.trim()}’s device.`;

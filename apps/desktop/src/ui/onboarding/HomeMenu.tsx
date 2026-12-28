@@ -43,7 +43,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
   const all = companyList.items.value;
   const me = all.find((entry) => entry.current)?.profile?.id;
   const my = useMyIdMenu({
-    open: true, gear, show: nothing, close: nothing, settings: () => go.settings(), devices: nothing, openCompany: (id) => openCompany({ id }),
+    open: true, home: true, gear, show: nothing, close: nothing, settings: () => go.settings(), devices: nothing, openCompany: (id) => openCompany({ id }),
     nameOf: (id) => all.find((entry) => entry.id === id)?.label,
   });
   const account = my.top === 'account';

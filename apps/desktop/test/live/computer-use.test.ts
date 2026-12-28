@@ -161,3 +161,44 @@ test('B-044: a guarded control of the app\'s own window refuses an agent, the re
   });
   await computer.act({ ref: ref(/window "WF-CU-Check" \[ref=(e\d+)\]/) ?? field, action: 'window_close' });
 });
+
+test('Autark in front: a click on a normal window behind it brings that window forward and lands, all else stays refused', { skip: input ? false : 'moves the real mouse and keyboard: set WORKFORCE_LIVE=1 and WORKFORCE_LIVE_COMPUTER=1', timeout: 120_000 }, async (t) => {
+  const open = (...args: string[]) => spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'fixtures', 'cu-form.ps1'), ...args], { stdio: 'ignore' });
+  // "Own" stands in for Autark's window, "Other" is an ordinary app window, "Overlay" is kept on top like a touch keyboard.
+  const own = open('-Title', 'WF-CU-Own', '-Normal', '-Left', '40', '-Top', '60');
+  const other = open('-Title', 'WF-CU-Other', '-Normal', '-Left', '40', '-Top', '320');
+  const overlay = open('-Title', 'WF-CU-Overlay', '-Left', '40', '-Top', '540');
+  const log = new MemoryLogger();
+  const helper = new WindowsHelper({ supervisor: new Supervisor({ log }), scriptPath: path.join(root, 'resources', 'computer', 'windows-helper.ps1'), log });
+  t.after(async () => { await helper.dispose(); for (const form of [own, other, overlay]) form.kill(); });
+
+  const windows = () => helper.call<Win[]>('windows', {}, { timeoutMs: 60_000 });
+  const found = async (title: string): Promise<{ hwnd: number; mark: { x: number; y: number } }> => {
+    for (let i = 0; i < 60; i++) {
+      const win = (await windows()).find((w) => w.title === title);
+      const rect = win && (await helper.call<{ nodes: Node[] }>('tree', { hwnd: win.hwnd, depth: 4, max: 80 })).nodes.find((n) => n.role === 'button' && n.name === 'Mark')?.rect;
+      if (win && rect) return { hwnd: win.hwnd, mark: { x: Math.round(rect[0] + rect[2] / 2), y: Math.round(rect[1] + rect[3] / 2) } };
+      await delay(500);
+    }
+    throw new Error(`window "${title}" did not appear`);
+  };
+  const [mine, app, top] = [await found('WF-CU-Own'), await found('WF-CU-Other'), await found('WF-CU-Overlay')];
+  const inFront = async () => (await windows()).find((w) => w.foreground)?.hwnd;
+  const title = async (hwnd: number) => (await windows()).find((w) => w.hwnd === hwnd)?.title;
+  const ownInFront = async () => { await helper.call('focus_window', { hwnd: mine.hwnd }); assert.equal(await inFront(), mine.hwnd); };
+  const wayOn = /steps with focus_window first/;
+  await helper.call('config', { appPids: [own.pid!], apps: null, front: true, again: true });
+
+  await ownInFront();
+  await helper.call('click', app.mark);
+  await delay(400);
+  assert.match(await title(app.hwnd) ?? '', /^Done 1/, 'the click landed');
+  assert.equal(await inFront(), app.hwnd, 'and its window is in front');
+
+  await ownInFront();
+  await assert.rejects(helper.call('type', { text: 'x' }), wayOn);
+  await assert.rejects(helper.call('click', mine.mark), wayOn);
+  await assert.rejects(helper.call('click', top.mark), wayOn);
+  await delay(400);
+  assert.deepEqual([await title(mine.hwnd), await title(top.hwnd)], ['WF-CU-Own', 'WF-CU-Overlay'], 'nothing was pressed there');
+});

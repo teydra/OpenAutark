@@ -15,6 +15,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
+import { addMine } from '../../../src/runtime/person/join-tool.ts';
+import { loadMine } from '../../../src/runtime/person/load-tool.ts';
+import { removeMine } from '../../../src/runtime/person/remove-tool.ts';
 import { signInTool } from '../../../src/runtime/computer/signin.ts';
 import { settingsTools } from '../../../src/runtime/settings/pages-tool.ts';
 import { coreNames } from '../../../src/runtime/tools/core-sets.ts';
@@ -36,7 +39,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 function allTools(): ToolDef[] {
   return [
     ...builtinTools(), ...deviceTools({ computer: stub, browser: stub, phone: stub, link: stub, removal: stub }),
-    signInTool(stub), ...settingsTools(stub),
+    signInTool(stub), ...settingsTools(stub), addMine(), removeMine(), loadMine(),
   ];
 }
 

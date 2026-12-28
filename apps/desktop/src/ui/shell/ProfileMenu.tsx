@@ -57,6 +57,7 @@ import { inNativeApp } from '../pwa/native.ts';
 import { addCompany, phoneCompanies, switchCompany } from '../pwa/phone-companies.ts';
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
+import { myIdHere } from './my-id/door.ts';
 import { useMyIdMenu } from './my-id/menu.tsx';
 
 /** The PC's way into Settings, under the companies. The phone's is the gear in its top row, beside its plans (MobileShell.tsx). */
@@ -72,7 +73,7 @@ export function openCompany(params: { id: string | null }): void {
 
 const addItems = (form: (mode: 'new' | 'join') => void): MenuItem[] => [
   { label: 'New company', icon: 'plus', description: 'Start a new one on this device', onSelect: () => form('new') },
-  { label: 'Connect to an existing company', icon: 'plugs', description: 'Enter its Company ID or your My ID', onSelect: () => form('join') },
+  { label: 'Connect to an existing company', icon: 'plugs', description: myIdHere() ? 'Enter its Company ID' : 'Enter its Company ID or your My ID', onSelect: () => form('join') },
   { label: 'Import a company', icon: 'download-simple', description: 'An Autark export, as a new company', onSelect: () => { void importCompany(); } }, // 16.11.2026
 ];
 

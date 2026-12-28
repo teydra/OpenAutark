@@ -1,7 +1,10 @@
 # Disposable test window for the computer-use live check (closes itself after 3 minutes).
+# -Title and -Left tell several apart; -Normal: not kept on top, like an ordinary app window.
+param([string]$Title = 'WF-CU-Check', [int]$Left = -1, [int]$Top = 60, [switch]$Normal)
 Add-Type -AssemblyName System.Windows.Forms
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'WF-CU-Check'; $form.Width = 520; $form.Height = 220; $form.StartPosition = 'CenterScreen'; $form.TopMost = $true
+$form.Text = $Title; $form.Width = 520; $form.Height = 220; $form.StartPosition = 'CenterScreen'; $form.TopMost = -not $Normal
+if ($Left -ge 0) { $form.StartPosition = 'Manual'; $form.Left = $Left; $form.Top = $Top }
 $box = New-Object System.Windows.Forms.TextBox; $box.Name = 'Input'; $box.AccessibleName = 'Input'; $box.Left = 20; $box.Top = 20; $box.Width = 460
 $button = New-Object System.Windows.Forms.Button; $button.Text = 'Mark'; $button.AccessibleName = 'Mark'; $button.Left = 20; $button.Top = 60; $button.Width = 120
 $label = New-Object System.Windows.Forms.Label; $label.Left = 20; $label.Top = 110; $label.Width = 460; $label.Height = 40; $label.Font = New-Object System.Drawing.Font('Segoe UI', 16); $label.Text = 'Waiting'

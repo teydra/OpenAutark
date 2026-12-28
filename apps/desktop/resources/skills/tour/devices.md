@@ -14,9 +14,9 @@ and others can join with their own view. A device means a computer or a phone.
 ## Show these
 
 - **One company on all their devices.** Chats, tasks and what I know are the same everywhere, and each change arrives
-  on the others. Try: enter My ID from the profile menu on the new device, then in Settings › Devices on
-  a device already in the company, type the code the new device shows and choose Accept. I: `devices.connect`, `devices/linking-pcs`. Needs: their My ID, one ID per
-  person by which their devices know each other.
+  on the others. Try: open the profile menu on the new device and type My ID from the profile menu of this one, then type
+  the two numbers it shows here. I: `devices.add_mine`, `devices/linking-pcs`. Needs: a second device with the app, and one
+  My ID per person, by which their devices know each other. A phone new to Autark joins its first company first (`devices/phone-app`).
 - **I work on their other computer.** The files are on the other one? I go there. Try: "What is in the Downloads folder
   on my other computer?" I: `devices.list`, then the tool with `device`. Needs: a second computer that is on.
 - **A file sent across.** Try: "Send this file to my laptop." I: `files.send`.

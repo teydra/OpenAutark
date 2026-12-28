@@ -164,14 +164,15 @@ public final class ShellWiringTest {
         check(pair.contains("import android.widget.ScrollView;") && start.contains("put(scrolling(page), look.bg, look.bg);") && !start.contains("put(page,"), "the first level is put on a scroll view, not as a bare column");
         String scanner = between(pair, "private static void scan()", "private static void code()");
         String typed = between(pair, "private static void code(boolean keyboardUp)", "EditText[] field");
-        check(start.contains("Parts.ON ? ID_HELP : \"Your own PC: My ID in the profile menu") && typed.contains("Parts.ON ? \"Enter the 9 digits. \" + ID_HELP : \"My ID from the profile menu")
-                && pair.contains("an older My ID from Settings") && pair.contains("If My ID is in your profile menu"), "the company field distinguishes a My ID in Settings from the one in the profile menu");
-        check(scanner.contains("Parts.ON ? \"Scan a code from Settings › Devices\" : \"Point at the QR code of a Company ID or My ID\""), "the scanner explains which codes it takes on each phone");
+        check(start.contains("Parts.ON ? PairWords.help(!cancelable) : \"Your own PC: My ID in the profile menu") && typed.contains("Parts.ON ? \"Enter the 9 digits. \" + PairWords.help(!cancelable) : \"My ID from the profile menu"),
+                "both levels say what fits a phone with or without a company (PairWordsTest)");
+        check(scanner.contains("Parts.ON ? \"Scan a Company ID or an older My ID\" : \"Point at the QR code of a Company ID or My ID\""), "the scanner explains which codes it takes on each phone");
         String reads = between(pair, "private static boolean scanned(", "private static void picked(");
         check(reads.contains("ConnectionAddress.scanned(text)") && reads.contains("go(id);")
                 && reads.contains("String why = refusal(text,") && reads.contains("!why.contentEquals(message.getText())) status(why);"), "old codes still proceed and repeated frames say the same sentence once");
         check(between(pair, "private static void picked(", "private static void typedId(").contains("refusal(text,")
-                && pair.contains("ConnectionAddress.refused(text, null)") && pair.contains("Parts.ON ? \"Use this My ID in your profile menu"), "the scanner and the gallery give the same directions for a personal code");
+                && between(pair, "private static void pasted(", "static void whoJoins(").contains("status(refusal(address,") && between(pair, "private static void typedId(", "private static void go(").contains("status(refusal(")
+                && pair.contains("Parts.ON ? PairWords.refusal(text, !cancelable, other) : ConnectionAddress.refused(text, other)"), "scanned, picked, pasted or typed: the same directions for a personal code");
         int scrollAt = pair.indexOf("private static ScrollView scrolling(");
         check(scrollAt > 0 && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("setFillViewport(true)") && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("scroll.addView(page"), "the scroll view fills the viewport and holds the page");
         check(start.indexOf("look.primary(\"Enter ID\"") > 0 && start.indexOf("look.quiet(\"Scan QR code\"") > start.indexOf("look.primary(\"Enter ID\""), "the ID is the first way, the scan stays below it on the scrolled first level");

@@ -114,7 +114,7 @@ export function AskView(props: { asking?: MyIdAsking; asked: Asked; onAdded: (de
       {full ? <p class="my-id-lead">{whole(many)}</p>
         : unavailable && !submitting ? asking && <p class="my-id-lead">This request can’t be answered here. Reopen My ID on the device that received it.</p> : <>
         <p class="my-id-lead" role="status">{busy ? 'Checking…' : enterLine(asked)}</p>
-        {ownPad() ? <PhonePad mode="enter" group={group} busy={busy || !group} press={(_, digits) => void type(digits)} />
+        {ownPad() ? group && <PhonePad mode="enter" group={group} busy={busy} press={(_, digits) => void type(digits)} />
           : <TwoDigits value={typed} label="The two numbers" busy={busy} onType={type} />}
       </>}
       <p class="my-id-error" role="alert">{whole(problem)}</p>

@@ -2,7 +2,7 @@
 // QR code, and under it the number as text. Code and number are one button, which shows both large (qr.tsx). They stand below
 // the name, so a long name may shorten and never touches the number. While there is no QR code in this build (door.ts qrOn) the
 // number stands there alone. Where this device has no My ID to show: what is the case, with its question or button.
-// Owns: these parts and the pieces the My ID views share (Back, Show, the two choices, a sentence). Never: which view stands (menu.tsx).
+// Owns: these parts and the pieces the My ID views share (Back, Show, the older code's row, the two choices, a sentence). Never: which view stands (menu.tsx).
 
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
@@ -14,7 +14,7 @@ import { useSubmit } from '../../settings/controls.tsx';
 import { onPhone, qrOn } from './door.ts';
 import { beFirst, loadMyId, myId, myIdQr, qrFailed } from './state.ts';
 import { Whose } from './whose.tsx';
-import { asksFirst, FIRST_HELP, FIRST_QUESTION, givesUp, noticeLine, numberLine } from './words.ts';
+import { asksFirst, FIRST_HELP, FIRST_QUESTION, givesUp, noticeLine, numberLine, OLD_ROW } from './words.ts';
 
 /** The window that speaks for this device's key, when it is another one: only there the buttons that sign work. */
 export interface Speaker { name?: string; show: () => void }
@@ -30,6 +30,11 @@ export function freshKey(event: KeyboardEvent): void {
 
 export function BackRow(props: { onBack: () => void }) {
   return <button type="button" class="menu-item" onClick={props.onBack}><Icon name="arrow-left" size={18} /><span class="menu-label">Back</span></button>;
+}
+
+/** To the open company's own code (company-code.tsx), which an iPhone and an older app ask for. */
+export function OldRow(props: { button?: RefObject<HTMLButtonElement>; onPress: () => void }) {
+  return <button ref={props.button} type="button" class="menu-item" onClick={props.onPress}><span class="menu-label">{OLD_ROW}</span><Icon name="caret-right" size={14} /></button>;
 }
 
 /** Brings the window to the front that can do it. */

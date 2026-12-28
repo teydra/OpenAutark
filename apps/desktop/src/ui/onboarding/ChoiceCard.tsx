@@ -1,10 +1,12 @@
 // B-085: the first run's first card (step 'tour', FirstRun.tsx): "Set up a new company"
 // (→ the AI card) or, where this window can connect, "Connect to an existing company" (→ the Connect card; identity-sync
-// P5: one field "Enter a code" – the Company ID joins the company, a person's My ID joins as one of their devices).
+// P5: one field "Enter a code" – the Company ID joins the company; a My ID joins as one of their devices, or in the profile menu
+// once this device has the one My ID).
 // Owns: this card's sentence, its two choices. Never: the step rules (first-run-model.ts), the Connect card or the tour.
 
 import { useState } from 'preact/hooks';
 import { toastError } from '../lib/toasts.ts';
+import { myIdHere } from '../shell/my-id/door.ts';
 import { nextStep, TOUR_STEP } from './first-run-model.ts';
 import { goStep } from './first-run.ts';
 import { Card, Choice } from './parts.tsx';
@@ -26,7 +28,7 @@ export function ChoiceCard(props: { onConnect?: () => void }) {
       <p class="first-run-lead">{WELCOME_TEXT}</p>
       <div class="first-run-choices">
         <Choice primary title={SET_UP_TITLE} text={SET_UP_TEXT} disabled={busy} onClick={setUp} />
-        {props.onConnect && <Choice title="Connect to an existing company" text="Enter its Company ID – or your My ID to add this device to your devices." disabled={busy} onClick={props.onConnect} />}
+        {props.onConnect && <Choice title="Connect to an existing company" text={myIdHere() ? 'Enter its Company ID. For your own other device, use My ID in the profile menu.' : 'Enter its Company ID – or your My ID to add this device to your devices.'} disabled={busy} onClick={props.onConnect} />}
       </div>
     </Card>
   );

@@ -312,8 +312,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 15,
-   "sha256": "1ca18bc65cca2f24b033cac26c96e746cb7bd945a8edc4f372c1abbedd681efd",
+   "v": 16,
+   "sha256": "c96b66311469467abac785f3d999776c57c71d2c7f15f8bb9a0d2807a3072b36",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",
@@ -325,6 +325,7 @@
     "browser.show",
     "chat.update",
     "companies.list",
+    "devices.add_mine",
     "devices.connect",
     "devices.decide",
     "devices.remove",
@@ -594,10 +595,11 @@
    ]
   },
   "skills/devices/linking-pcs.md": {
-   "v": 4,
-   "sha256": "0bde69e79a8854264984ed3ecf522e507d60caac38b144eebd833fe8ce8ce978",
+   "v": 5,
+   "sha256": "f973b0c345d18288d72b84839ba344761465cc57fcd2ae0a5839a8d346520166",
    "minApp": "0.3.76",
    "uses": [
+    "devices.add_mine",
     "devices.connect",
     "devices.decide",
     "devices.invite",
@@ -606,10 +608,11 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 11,
-   "sha256": "e8b3cb4582efa8f08175087d463e8ebe9b7141fd3eba8bf5bf3200606c9c114a",
+   "v": 13,
+   "sha256": "5dececcfe6f1b475066a6818194583c61aa3b0438caadfc9917f596e8b7b95f5",
    "minApp": "0.3.76",
    "uses": [
+    "devices.add_mine",
     "devices.decide",
     "devices.remove",
     "devices.requests",
@@ -1149,14 +1152,14 @@
    ]
   },
   "skills/tour/devices.md": {
-   "v": 6,
-   "sha256": "43811653cd27ea612de29e1f1b770181a06f501397ef74792e5ae6dc55729678",
+   "v": 7,
+   "sha256": "8c9bac72f3bff76fb02fbb62841d15156ff9817c2d4d8416156955d34442719f",
    "minApp": "0.3.76",
    "uses": [
     "cloud.job",
     "cloud.run",
     "companies.list",
-    "devices.connect",
+    "devices.add_mine",
     "devices.invite",
     "devices.list",
     "devices.remove",
@@ -1217,8 +1220,8 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 9,
-   "sha256": "646ac2391c836ee885a31a17b777fbd7ffe93d11a0de47bd37c7deba6197f3be",
+   "v": 10,
+   "sha256": "60235f56d6601bd6d4b77e0d64e88753ef7471502ea8df97694dcabd439d878b",
    "minApp": "0.3.76",
    "uses": [
     "devices.list",

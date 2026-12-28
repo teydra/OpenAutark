@@ -20,12 +20,12 @@ const rest = () => new Promise((resolve) => { setTimeout(resolve, 400); });
 const besideFile = (dir: string) => path.join(dir, 'my-id-beside.json');
 const beside = (company: Company) => JSON.parse(readFileSync(besideFile(company.dir), 'utf8')) as unknown;
 
-test('while it is off nothing begins: no key, no file, no connection, no timer, no tool, every call is unavailable, and there is no line to lend', async (t) => {
-  assert.equal(MY_ID_ON, false, 'joining comes first; the change that turns it on changes this line');
-  assert.equal(MY_ID_QR_ON, false, 'no QR code before a device can scan it');
+test('where it is off, as in the demo, nothing begins: no key, no file, no connection, no timer, no tool, every call is unavailable, and there is no line to lend', async (t) => {
+  assert.equal(MY_ID_ON, true, 'it is on, with the Android app’s Parts.ON');
+  assert.equal(MY_ID_QR_ON, true, 'its QR code too: the Android app scans it');
   const between = new HandlerTable();
   register(between);
-  for (const start of [{ on: undefined }, { on: false }]) {
+  for (const start of [{ on: undefined, demo: true }, { on: false }]) {
     const server = await meetingServer(t);
     const at = root(t);
     const before = server.lines.length;
@@ -54,6 +54,16 @@ test('not on a phone\'s own runtime, not without a folder for all companies', (t
     const app = open(t, root(t), { host });
     assert.deepEqual([app.s.myId, app.s.ownDevices, app.seen.listeners, app.seen.tools.size], [undefined, undefined, 0, 0]);
   }
+});
+
+test('a copy made for a test calls only this PC, also where it may use the network', async (t) => {
+  const were = { WORKFORCE_TEST_DATA: process.env.WORKFORCE_TEST_DATA, WORKFORCE_TEST_LAN: process.env.WORKFORCE_TEST_LAN };
+  t.after(() => { for (const [name, was] of Object.entries(were)) if (was === undefined) delete process.env[name]; else process.env[name] = was; });
+  Object.assign(process.env, { WORKFORCE_TEST_DATA: 'test', WORKFORCE_TEST_LAN: '1' });
+  const urls: string[] = [];
+  open(t, root(t), { start: { relay: { random: () => 0, socket: (url) => { urls.push(url); throw new Error('not in a test'); } } } }); // no address given
+  await until('it tries', () => urls.length);
+  assert.deepEqual([...new Set(urls)], ['ws://127.0.0.1:9']);
 });
 
 test('alone: it takes its number by itself, keeps it over a restart, and a second company of the PC is the same device', { timeout: 90_000 }, async (t) => {

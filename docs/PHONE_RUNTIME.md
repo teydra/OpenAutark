@@ -813,6 +813,10 @@ anywhere else in the Linux.
   notification either way, and it goes with the answer, given once on the PC that holds the request and once on the other. With the app
   in front there is no notification: the page says it, as a row in Settings › Devices and elsewhere as a toast. How often Android
   called for attention is only reported;
+- on Android 16, My ID (`my-id.mjs`): PCs, each the desktop's own My ID service, join the person's devices by the phone's number and by the
+  QR code on its screen. A program's taps and wrong digits let nobody in, the right two digits under a finger do; a removed PC is out on
+  both sides; and with the meeting server cut off a PC still gets in over the phone's own network. The app is built with a meeting server
+  of the test machine. A camera, a real Wi-Fi and a PC that finds the phone in it by itself are not tried;
 - on Android 16, the plan bubble in the top row (`bubble.mjs`): the PC holds three made-up plans, and in light and in dark the points of the
   picture the WebView draws are read, not what the page says of itself: the bubble has its colour and the words of every plan that fits, and the
   title and the icons of the row are drawn before it opens and after Back. It is the emulator's WebView, a phone's can be newer;

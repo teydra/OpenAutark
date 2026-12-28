@@ -352,7 +352,7 @@ stubs = {
         public static void let(String who) {}
     """,
     package + ".LoadedCompanies": "",
-    package + ".person.Parts": "public static final boolean ON = false;",
+    package + ".person.Parts": "public static final boolean ON = true;",
     package + ".MyIdNotice": "static java.util.function.Consumer<String> at(android.content.Context app) { return kind -> {}; }",
     package + ".MyIdScreen": "void close() {}",
     package + ".phoneuse.Hotword": "public static void off(Object context) {}",
@@ -397,8 +397,8 @@ stubs = {
         private Object view, routeWatch, callSound;
         private String ridden;
         private boolean voice;
-        /** As in the app while My ID is off. */
-        private final MyIdScreen myId = null;
+        /** As in the app: My ID stands beside the share and closes with the page. */
+        private final MyIdScreen myId = new MyIdScreen();
         private boolean capability() { return false; }
         /** What the page was told, in order. */
         final java.util.List<String> sent = new java.util.ArrayList<>();

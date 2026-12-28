@@ -45,8 +45,6 @@ import java.util.function.Supplier;
 
 public final class PairScreens {
     private static final int START = 1, SCAN = 2, CODE = 3, WAIT = 4, WHO = 5, NAME = 6, CHECK = 7;
-    // Before the first company there may not be a profile menu yet. A code from Settings still works either way.
-    private static final String ID_HELP = "Use a Company ID or an older My ID from Settings › Devices. If My ID is in your profile menu, link your own devices there.";
     private static Activity activity;
     private static FrameLayout host;
     private static PairLook look;
@@ -227,7 +225,7 @@ public final class PairScreens {
         page.addView(new View(activity), PairLook.fill());
         page.addView(look.icon(), look.centred(96));
         page.addView(look.text("Connect to Autark", 26, look.ink, true), look.spaced(24, 0));
-        page.addView(look.text(Parts.ON ? ID_HELP : "Your own PC: My ID in the profile menu there – this phone then uses the same account. Another company: its Company ID (Team, +). Older versions show both in Settings › Devices.", 15, look.muted, false), look.spaced(8, 0));
+        page.addView(look.text(Parts.ON ? PairWords.help(!cancelable) : "Your own PC: My ID in the profile menu there – this phone then uses the same account. Another company: its Company ID (Team, +). Older versions show both in Settings › Devices.", 15, look.muted, false), look.spaced(8, 0));
         page.addView(new View(activity), PairLook.fill());
         if (usageOn != null && usageSet != null) page.addView(look.check(UsageText.TITLE, UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
         TextView status = slot();
@@ -274,7 +272,7 @@ public final class PairScreens {
         FrameLayout.LayoutParams backAt = new FrameLayout.LayoutParams(look.dp(48), look.dp(48), Gravity.TOP | Gravity.START);
         backAt.setMargins(look.dp(8), look.dp(8), 0, 0);
         camera.addView(look.back(0xFFFFFFFF, PairScreens::back), backAt);
-        TextView hint = look.text(Parts.ON ? "Scan a code from Settings › Devices" : "Point at the QR code of a Company ID or My ID", 15, 0xFFFFFFFF, true);
+        TextView hint = look.text(Parts.ON ? "Scan a Company ID or an older My ID" : "Point at the QR code of a Company ID or My ID", 15, 0xFFFFFFFF, true);
         FrameLayout.LayoutParams hintAt = new FrameLayout.LayoutParams(-1, look.dp(48), Gravity.TOP);
         hintAt.setMargins(look.dp(56), look.dp(8), look.dp(56), 0);
         camera.addView(hint, hintAt);
@@ -302,7 +300,7 @@ public final class PairScreens {
         LinearLayout page = look.column(look.bg);
         page.addView(look.topRow(look.back(look.ink, PairScreens::back), null), PairLook.row(look.dp(48)));
         page.addView(look.text("Enter ID", 26, look.ink, true), look.spaced(24, 0));
-        page.addView(look.text(Parts.ON ? "Enter the 9 digits. " + ID_HELP : "My ID from the profile menu or the Company ID under Team, +, on a device of the company. Older versions: Settings › Devices.", 15, look.muted, false), look.spaced(8, 0));
+        page.addView(look.text(Parts.ON ? "Enter the 9 digits. " + PairWords.help(!cancelable) : "My ID from the profile menu or the Company ID under Team, +, on a device of the company. Older versions: Settings › Devices.", 15, look.muted, false), look.spaced(8, 0));
         TextView link = look.text(OpenedLink.LINE, 15, look.ink, true); // above the field: under it the keyboard would cover it
         link.setVisibility(opened.held() ? View.VISIBLE : View.GONE);
         page.addView(link, look.spaced(16, 0));
@@ -340,7 +338,7 @@ public final class PairScreens {
         field.setText(code == null ? "" : ConnectionAddress.digits(code));
         field.setSelection(field.length());
         line.setVisibility(opened.held() ? View.VISIBLE : View.GONE);
-        if (code == null) status(ConnectionAddress.refused(address, "Enter the 9-digit Company ID or My ID."));
+        if (code == null) status(refusal(address, "Enter the 9-digit Company ID or My ID."));
     }
 
     /** The code is a Company ID: which account joins? One already on this phone (name, false) or a new one (name, true). UI thread. */
@@ -487,9 +485,7 @@ public final class PairScreens {
     // ------------------------------------------------------------------ what the levels do
 
     private static String refusal(String text, String other) {
-        String personal = ConnectionAddress.refused(text, null);
-        if (personal == null) return other;
-        return Parts.ON ? "Use this My ID in your profile menu if available. Here, use a Company ID." : personal;
+        return Parts.ON ? PairWords.refusal(text, !cancelable, other) : ConnectionAddress.refused(text, other);
     }
 
     private static boolean scanned(String text) {
@@ -512,7 +508,7 @@ public final class PairScreens {
 
     private static void typedId(EditText field) {
         String id;
-        try { id = ConnectionAddress.code(field.getText().toString()); } catch (IllegalArgumentException wrong) { status(wrong.getMessage()); return; }
+        try { id = ConnectionAddress.code(field.getText().toString()); } catch (IllegalArgumentException wrong) { status(refusal(field.getText().toString(), wrong.getMessage())); return; }
         keyboard().hideSoftInputFromWindow(field.getWindowToken(), 0);
         typed = id;
         go(opened.go(id));

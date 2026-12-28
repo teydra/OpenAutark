@@ -169,7 +169,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       },
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
       nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),
-      relay: { ...(inTest ? { url: NOWHERE } : {}), ...start.relay },
+      relay: { ...(process.env.WORKFORCE_TEST_DATA ? { url: NOWHERE } : {}), ...start.relay }, // also where a test may use the network
     });
     own.attach({ app, timers, look: () => store.look(), kept: () => myId.kept(), links: () => myId.links, ...(start.call ? { call: start.call } : {}) });
     s.personCompanies = new PersonCompanies({ own, timers, store, loads, myId, app, person: person!, ...(start.identity ? { identity: start.identity } : {}) });

@@ -131,8 +131,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     await connectButton.click();
     await connectCard.waitFor({ timeout: 10_000 });
   });
-  // identity-sync P5: one field for a Company ID or a My ID, no role; no code of its own – a company not set up yet has none
-  await connectCard.locator('.remote-enter-row').getByRole('textbox', { name: 'Company ID or My ID' }).waitFor({ timeout: 15_000 });
+  // One field for a company's code, no role; My ID has its own place in the profile menu. No code of its own – a company not set up yet has none
+  await connectCard.locator('.remote-enter-row').getByRole('textbox', { name: 'Code', exact: true }).waitFor({ timeout: 15_000 });
   assert.equal((await connectCard.locator('.remote-enter-row .set-row-label').textContent())?.trim(), 'Enter a code');
   assert.equal(await connectCard.getByRole('button', { name: 'Join' }).isDisabled(), true, 'Join waits for a whole code');
   assert.equal(await connectCard.locator('.remote-id').count(), 0, 'no Company ID or My ID before the company exists');
