@@ -363,7 +363,15 @@ test('the first start asks for the user, then shows the menu without a company',
     await menu();
     await page.evaluate(() => { const { settings } = window.app; settings.value = { ...settings.value, onboarding: { ...settings.value.onboarding, step: 'about' } }; });
     await title('Your new company');
-    assert.equal(await page.getByLabel('Your name').count(), 0, 'the user has a name already');
+    // exact: the text of "Trust AI" says "in your name" too
+    const nameField = page.getByLabel('Your name', { exact: true });
+    assert.equal(await nameField.count(), 0, 'the user has a name already');
+    const named = (name) => page.evaluate((given) => { const { settings } = window.app; settings.value = { ...settings.value, profile: { ...settings.value.profile, name: given } }; }, name);
+    await named('');
+    await nameField.waitFor({ timeout: 5000 }); // the look above finds the field where there is one
+    await named('Alex Berger');
+    await title('Your new company');
+    assert.equal(await nameField.count(), 0);
     assert.equal(await button('Start').isDisabled(), true, 'no company without a name');
     await page.getByLabel('Company name').fill('Harbor Lab');
     assert.equal(await button('Start').isDisabled(), false);
