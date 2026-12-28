@@ -86,7 +86,7 @@
 // and "Hey Autark"): in Off the bubble goes while the keyguard shows or the screen is off (the screen and unlock broadcasts and
 // BubbleSettings' change call sync); else it stays, shows nothing of an agent – no message, name or count – and no picture of the
 // gallery. What is sent there goes with the note, or waits (Outbox.marks): what is not sent yet stands one under the other above the
-// line on the unlocked phone (renderWaits), each to send, to change on the Tasks page (BubbleTasks) or to delete. A call from there starts once the phone is unlocked (whenOpen).
+// line on the unlocked phone (renderWaits), each to send, to change on the Tasks page (BubbleTasks) or to delete. A call from there starts once the phone is unlocked (whenOpen), one asked by voice at once in Send.
 // "Hey Autark" (task 2.1.29, 16.12.2026; Hotword): with the phone's switch on, a WakeWord listens until the person
 // puts the bubble away (WakeWhen, 23.12.2026), unless something else of Autark uses the microphone (followWake); at the words light
 // runs out from the bubble (WakeGlow), the panel opens and the listener's own open microphone becomes the mic's take (wakeDictate),
@@ -507,7 +507,7 @@ final class TodoButton {
     /** BubbleSettings (or the gear strip) changed the lock-screen choice: the bubble follows at once. Held here: the
      *  preferences keep only a weak reference to it. */
     private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice = (preferences, key) -> {
-        boolean lock = BubbleLock.KEY.equals(key) || BubbleLock.OLD_EAR.equals(key) || BubbleLock.CALLS_KEY.equals(key);
+        boolean lock = BubbleLock.KEY.equals(key) || BubbleLock.OLD_EAR.equals(key);
         if (lock) {
             BubbleTyping.lockChanged(false);
             main.post(this::lockChoiceChanged);
@@ -3262,8 +3262,6 @@ final class TodoButton {
     private void renderSettings() {
         // R27 (#83): the gear's strip changes everything in place – a tap moves the lock-screen choice on, no dialog
         quick.addView(quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true));
-        // the same setting's second half: a tap opens its dialog, which warns before calls are allowed (BubbleSettings)
-        quick.addView(quickRow(BubbleLock.callsRow(place.getString(BubbleLock.CALLS_KEY, null)), this::openLockSettings, true));
         // 28.11.2026 "Include phone audio": a tap switches it; where Android cannot, the row only says so (greyed)
         if (PhoneAudio.available()) quick.addView(quickRow(PhoneAudioText.row(PhoneAudio.on(service)), this::togglePhoneAudio, true));
         else quick.addView(quickRow(PhoneAudioText.row(false), null, false));
@@ -3418,13 +3416,6 @@ final class TodoButton {
         if (locked()) { say(UNLOCK); return; }
         BubbleSettings.choose(place, BubbleLock.next(lockChoiceNow()));
         switched(); // the row shows the new choice; no explaining sentence (the owner, 20.12.2026)
-    }
-
-    /** The lock-screen dialog – unlocked only, as the row above it. The panel folds, it would cover it. */
-    private void openLockSettings() {
-        if (locked()) { say(UNLOCK); return; }
-        collapse();
-        BubbleSettings.open(service);
     }
 
     private ImageView icon(int actionId, int drawable, String says, Runnable action) { return icon(new ImageView(service), actionId, drawable, says, action); }
@@ -4755,9 +4746,7 @@ final class TodoButton {
             callByVoice(link, chat, chatRef, name, dark);
         }
 
-        @Override public BubbleLock.Calls calls() { return lockedCalls(); }
-
-        @Override public void askCalls() { askLockedCalls(); }
+        @Override public boolean calls() { return lockedCalls(); }
 
         @Override public void hangUp() {
             if (stopWord != this) return;
@@ -5994,18 +5983,12 @@ final class TodoButton {
         } else callInApp();
     }
 
-    /** Whether "Hey Autark" may call from the locked phone: the owner's choice (BubbleLock.Calls). */
-    private BubbleLock.Calls lockedCalls() { return BubbleLock.calls(place.getString(BubbleLock.CALLS_KEY, null)); }
+    /** Whether "Hey Autark" calls from the locked phone: the one setting for it (BubbleLock.calls). */
+    private boolean lockedCalls() { return BubbleLock.calls(lockChoiceNow(), place.getString(BubbleLock.OLD_CALLS, null)); }
 
-    /** He never chose: the settings' dialog asks him once the phone is unlocked. Not for a phone an agent holds open. */
-    private void askLockedCalls() {
-        if (locked()) whenOpen(() -> { collapse(); BubbleSettings.askCalls(service); });
-        else if (!guarded()) { collapse(); BubbleSettings.askCalls(service); } // unlocked while the PC still answered
-    }
-
-    /** "Hey Autark, call …" or "join …". On the locked phone it starts at once only where the owner allowed that; else once the phone
-     *  is unlocked (whenOpen): whoever unlocks it is the owner. Never chosen: nothing is dialled, he is asked. The turn said all that
-     *  already (SpokenTurn). A phone an agent holds open is not unlocked by him. */
+    /** "Hey Autark, call …" or "join …". On the locked phone it starts at once in Send (lockedCalls); else once the phone is
+     *  unlocked (whenOpen): whoever unlocks it is the owner. The turn said that already (SpokenTurn). A phone an agent holds open
+     *  is not unlocked by him. */
     private void callByVoice(UseLink link, String chat, String chatRef, String name, boolean dark) {
         String route = PhoneRoutes.spoken(chat, chatRef);
         spokenCall = dark;
@@ -6014,10 +5997,8 @@ final class TodoButton {
         if (route == null) { callUnheard("This chat cannot be called.", "Diesen Chat kann ich nicht anrufen."); return; }
         if (!guarded()) { spokenCall = false; startCall(link, chat, name, route, true); return; }
         if (!locked()) { callUnheard("An agent is working on this phone. Try the call again when it is done.", "Gerade arbeitet ein Agent am Handy. Versuch den Anruf danach noch einmal."); return; }
-        BubbleLock.Calls calls = lockedCalls();
-        if (calls == BubbleLock.Calls.ASK) { endStopWord(); askLockedCalls(); return; }
         // A page behind the lock takes it; without one the app would have to open, and Android asks for the unlock first (callInApp).
-        if (calls == BubbleLock.Calls.ALLOW) { startCall(link, chat, name, route, true); return; }
+        if (lockedCalls()) { startCall(link, chat, name, route, true); return; }
         whenOpen(() -> {
             spokenCall = false;
             UseLink now = UseLink.linked();
