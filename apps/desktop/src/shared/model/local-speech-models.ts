@@ -262,8 +262,9 @@ export function fitLocalSpeech(hardware: SpeechHardware, language = 'en', instal
   return rows;
 }
 
-/** voice.localModels: the rows, and whether the local speech engine runs on this PC at all (`error`: why not). */
-export interface LocalSpeechModels { models: LocalSpeechOffer[]; engine: { ready: boolean; error?: string } }
+/** voice.localModels: the rows, whether the local speech engine runs on this PC at all (`error`: why not), and whether anything set up – a login,
+ *  a service, a model here or another PC of the person – turns speech into text now (`hears`; SpeechToText.state). */
+export interface LocalSpeechModels { models: LocalSpeechOffer[]; engine: { ready: boolean; error?: string }; hears?: 'ready' | 'off' | 'missing' }
 
 /** Progress of one voice.pullLocal (event 'voice.pull'): bytes so far and in all, then 'done' or 'failed'. */
 export interface LocalSpeechPull {

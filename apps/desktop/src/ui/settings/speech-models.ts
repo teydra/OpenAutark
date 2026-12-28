@@ -39,6 +39,7 @@ export function readLocalModels(): Promise<void> {
 /** Starts the one 'voice.pull' listener of this window (idempotent). */
 export function watchSpeechPulls(): void {
   if (listening) return;
+  rpc.onOpen(() => { speechPulls.value = {}; }); // an end during the break was never heard; a download still running reports again
   listening = rpc.on('voice.pull', (event) => {
     if (!event?.id) return;
     speechPulls.value = { ...speechPulls.peek(), [event.id]: event };

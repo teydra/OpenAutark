@@ -31,6 +31,7 @@ import { restoreTextSizes, setSize, TEXT, textPx, zoomKey } from '../lib/text-si
 import { hotkey } from '../lib/hotkeys.ts';
 import { toggleSettings } from '../lib/router.ts';
 import { ConfirmHost } from '../lib/dialog.tsx';
+import { HearChoice } from '../onboarding/HearChoice.tsx';
 import { PanelHost, panelOpen } from '../lib/panel.tsx';
 import { paletteOpen } from '../lib/shell-state.ts';
 import { FeedbackCell, toggleSidebar, WorkspaceCell } from './WindowBar.tsx';
@@ -102,6 +103,7 @@ function Overlays() {
       {!bareWindow() && <CommandPalette />}
       <ShortcutsDialog />
       <ConfirmHost />
+      <HearChoice />
       <SignInSheet />
       <RegionDialog />
       <FeedbackPanel />

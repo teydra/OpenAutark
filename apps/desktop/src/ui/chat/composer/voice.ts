@@ -27,6 +27,7 @@ import { pushToast, toastError } from '../../lib/toasts.ts';
 import { checkAuthor, localAuthor } from '../../lib/draft-author.ts';
 import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote, recordingProblem } from '../../lib/dictation.ts';
 import { heldKey } from '../../lib/take-store.ts';
+import { hearFirst } from '../../settings/hear-choice.ts';
 import type { MarkedText } from '../../../shared/voice/marks.ts';
 import { draftFor, draftsSeeded, draftTarget, isBlank, updateDraft } from './draft.ts';
 import { markDictated } from './draft-speech.ts';
@@ -178,6 +179,7 @@ export async function startDictation(conversationId: string, at?: DictationTarge
   settleAuthor();
   // A take of this chat still being transcribed comes first: its text lands in the draft before a new one (the iPhone Store build has no dictation).
   if (iosStoreTextOnly() || dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
+  const asked = hearFirst(() => startDictation(conversationId, at, options), options.attach !== false, conversationId); if (asked) return asked; // nothing hears: what to use?
   const mine = Symbol(conversationId); // this start: a cancelled one's late end touches neither the spinner nor the next start's target
   const chatRef = options.attach !== false ? draftTarget(conversationId)?.chatRef : undefined;
   if (options.attach !== false && !chatRef && !conversationId.startsWith('local:')) return;

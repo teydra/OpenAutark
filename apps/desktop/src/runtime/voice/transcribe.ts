@@ -67,7 +67,7 @@ import { missOf, NoWay, tryWays, type Miss, type WaysResult, type Way } from '..
 import { LinkedHearing, NO_LINKED_PC } from './linked-hearing.ts';
 import { HEARD_TAKE_HOLD_MS, recognitionFile } from './recognition-file.ts';
 import {
-  chainReason, doubtedHearing, hearingLogin, hearingWays, shapeHearing, storedHearing, storeHearing, withPartialNote, type HearingWay, type Hearing, type HearOptions,
+  chainReason, doubtedHearing, hearerRests, hearingLogin, hearingWays, shapeHearing, storedHearing, storeHearing, withPartialNote, type HearingWay, type Hearing, type HearOptions,
 } from './hear-file.ts';
 
 export { audioExtension, languageCode, MAX_AUDIO_BYTES } from './transcribe-endpoint.ts';
@@ -416,7 +416,10 @@ export class Transcriber implements VoiceApi, SpeechToText {
 
   canHearRoom(): boolean { return canHearRoom(this.deps); }
   hearRoom(bytes: Uint8Array, signal: AbortSignal): Promise<string> { return hearRoom(this.deps, bytes, signal); }
-  localModels(): LocalSpeechModels { return this.localSpeech().models(); }
+  localModels(): LocalSpeechModels {
+    const state = this.state();
+    return { ...this.localSpeech().models(), hears: state === 'missing' && hearerRests(this.deps.services()) ? 'ready' : state };
+  }
   hearLocal(bytes: Uint8Array): Promise<string> { return this.localSpeech().hearWav(bytes); }
   /**
    * SpeechToText.warm: when this PC's model is one of the ways that hear (not with hearing off or another choice without it).
