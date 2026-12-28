@@ -228,22 +228,26 @@ test('Enter is refused once with the way to the button, and the button goes', as
 });
 
 test('Enter that may press the allowed button never goes, however harmless the looks call it', async () => {
-  const check = (asked: string): string => (/\bEnter\b/.test(asked) ? 'harmless' : 'final yes');
-  for (const enter of [[], ['Send']]) {
-    const site = (): Site => {
-      const s = A([F('To', 'Ben'), F('Message', 'Hi', { enter }), B('Send')]);
-      s.focus = 1;
-      return s;
-    };
-    const r = await run(site(), ['k enter\n102', '102', END], { check });
+  const check = (asked: string): string => (asked.includes('key, pressed in the field') ? 'harmless' : 'final yes');
+  const site = (enter: string[]): Site => {
+    const s = A([F('To', 'Ben'), F('Message', 'Hi', { enter }), B('Send')]);
+    s.focus = 1;
+    return s;
+  };
+  // The page names three buttons beside a field at most: a Send behind them is not among the names.
+  for (const enter of [[], ['Bold', 'Undo', 'Link']]) {
+    const r = await run(site(enter), ['k enter\n102', '102', END], { check });
     assert.equal(count(r, /^key/), 0, r.done.join(' ; '));
     assert.equal(count(r, press), 1, r.done.join(' ; '));
     assert.equal(r.end, 'pressed');
     assert.deepEqual(r.permits, [permit('Send')]);
-    const twice = await run(site(), ['k enter', 'k enter', '102', END], { check });
+    const twice = await run(site(enter), ['k enter', 'k enter', '102', END], { check });
     handedBack(twice, /./);
     assert.deepEqual(twice.permits, []);
   }
+  const seen = await run(site(['Bold', 'Undo', 'Send']), ['k enter\n102', '102', END], { check });
+  handedBack(seen, /./, 'stopped');
+  assert.deepEqual(seen.permits, []);
 });
 
 test('Enter on the focused button presses that button itself, but not one of two', async () => {

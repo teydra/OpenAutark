@@ -346,18 +346,21 @@ test('the browser hands over what was named and nothing else', { timeout: 60_000
 
 test('Enter beside the allowed button never sends, however harmless it looks', { timeout: 60_000 }, async (t) => {
   const { page, visit } = await open(t);
-  const tools = '<button type="button">Bold</button><button type="button">Undo</button>';
-  const body = `<form>${to()}${note}${tools}<button type="button" onclick="this.form.requestSubmit()">Send</button></form>
+  const tool = (name) => `<button type="button">${name}</button>`;
+  const body = (tools) => `<form>${to()}${note}${tools.map(tool).join('')}<button type="button" onclick="this.form.requestSubmit()">Send</button></form>
     <script>document.querySelector('input').focus();</script>`;
   const check = (asked) => (asked.includes('Enter, beside') ? 'harmless' : 'final yes');
-  for (const [lines, sent] of [[(n) => [`k enter\n${n}`, `${n}`], 1], [() => ['k enter', 'k enter'], 0]]) {
-    const tab = await visit(body + EARS);
+  // The page names three buttons beside a field at most, so a Send behind three tools is not among the names.
+  const three = ['Bold', 'Undo', 'Link'];
+  const thenSend = (n) => [`k enter\n${n}`, `${n}`];
+  for (const [tools, lines, sent, end] of [[three, thenSend, 1, 'pressed'], [three, () => ['k enter', 'k enter'], 0, 'ready'], [['Bold'], thenSend, 0, 'stopped']]) {
+    const tab = await visit(body(tools) + EARS);
     try {
       await tab.look();
       const { ask } = models([...lines(ref(tab, 'Send')), 'x "end"'], { check });
       const result = await moonwalk({ page: tab, ask, job: `Send "${TEXT}" to ${BEN}.`, send: PERMIT, guesses: 0, limits: { seconds: 20 } });
       assert.equal((await heard(page)).filter((x) => x === 'submit').length, sent, report(result));
-      assert.equal(result.end, sent ? 'pressed' : 'ready', report(result));
+      assert.equal(result.end, end, report(result));
     } finally { await tab.close(); }
   }
 });
