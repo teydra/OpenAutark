@@ -3,7 +3,8 @@
 # shell and git, and become a PC of a throwaway company whose only other PC and meeting server run beside the emulator (join.mjs).
 # On the same emulator the phone's own switch for agents: off refuses their step on the phone itself, and in the PC's own Wi-Fi the app
 # reaches the PC without the meeting server (switch.mjs). And the phone alone:
-# "Start without a PC" makes a company that lives only there, with no PC and no meeting server at all (own.mjs), and an agent of it works
+# "Start without a PC" makes a company that lives only there, with no PC or meeting server (own.mjs). Two owners keep separate companies after restart (two-hosts.mjs).
+# An agent works
 # in an app on a screen of its own, while the person writes in theirs and while the phone is locked, and in Autark's own app (screen.mjs).
 # And what starts a call on the phone: the app's own ways, not an address (calls.mjs); and an agent's own code in the app, allowed by the
 # person and kept from the app's files and parts (code.mjs). A device that asks to join the person's company rings on their phone,
@@ -17,7 +18,7 @@
 # When: a pull request that touches the phone's own part, the plan bubble or a file that decides what is in the runtime's archive and
 # how it starts.
 # The rest of apps/desktop/src/runtime changes in most pull requests, and build.gradle in every release; for those, and for what Alpine
-# puts into its branch without any change here, the nightly run on main is the check – nineteen jobs a day instead of nineteen per change.
+# puts into its branch without any change here, the nightly run on main is the check – one nightly run instead of one per change.
 # Never: uses a secret, signs with a release key, or publishes; the APK stays a short-lived run artifact.
 name: Phone as a PC
 
@@ -32,6 +33,8 @@ on:
       - apps/android/app/src/main/java/com/teydralab/autark/android/AppNotices.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/BatteryExempt.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/ForgetJournal.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/HomePage.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/HomeRule.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/MainActivity.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/NativePort.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/pair/PairScreens.java
@@ -40,6 +43,9 @@ on:
       - apps/android/app/src/main/java/com/teydralab/autark/android/relay/PhoneConnection.java
       - apps/android/test/phonepc/**
       - apps/android/tools/phonepc/**
+      - apps/desktop/src/ui/onboarding/PhoneHome.tsx
+      - apps/desktop/src/ui/onboarding/PhoneHomeMenu.tsx
+      - apps/desktop/src/ui/onboarding/phone-home.ts
       - apps/desktop/resources/phone-display/**
       - apps/desktop/resources/skills/devices/phone-script.md
       - apps/desktop/scripts/runtime-tarball.mjs
@@ -207,7 +213,7 @@ jobs:
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: my-id }, { api: 36, proof: first-start }, { api: 36, proof: bubble }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: two-hosts }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: my-id }, { api: 36, proof: first-start }, { api: 36, proof: bubble }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

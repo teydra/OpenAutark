@@ -286,9 +286,11 @@ async function main() {
     await stands('create');
     await phone.write('.first-run-field input', NAME);
     await phone.tap('button', 'Create user');
-    await yes(async () => { const words = phone.words(await phone.onScreen()); return words.length > 20 && !words.includes('Create user') && !words.includes('No company yet'); }, 'the pairing screen of the link', ASKS);
-    await sleep(2000);
-    fact(`9: a link waits for the name, Back from there stays Back, and after "Create user" the app shows: ${masked(phone.words(await phone.onScreen())).slice(0, 240)}`);
+    await yes(async () => {
+      const words = phone.words(await phone.onScreen());
+      return words.includes('Enter ID') && words.includes('A link filled this in.');
+    }, 'the pairing screen with the incoming link filled in', ASKS);
+    fact('9: a link waits for the name, Back stays Back, and Create user opens Enter ID with the link filled in');
     for (let go = 0; go < 4 && !await phone.attach().then(screen, () => ''); go += 1) await back();
     await stands('home');
     fact('9: Back leads from there to the menu');
