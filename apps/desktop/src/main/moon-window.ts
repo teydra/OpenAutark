@@ -60,7 +60,7 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
   function prepare() {
     const own = electron.session.fromPartition('wf-moon', { cache: false });
     own.setPermissionRequestHandler((_contents, permission, callback, details) => {
-      callback(permission === 'media' && 'mediaTypes' in details && details.mediaTypes.every(type => type === 'audio'));
+      callback(permission === 'media' && 'mediaTypes' in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
     });
     own.setPermissionCheckHandler((_contents, permission) => permission === 'media');
     own.setDevicePermissionHandler(() => false);

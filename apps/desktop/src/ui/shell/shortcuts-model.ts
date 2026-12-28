@@ -15,6 +15,7 @@ export interface ShortcutsHere {
   enterSends: boolean;
   /** This PC shows the floating bubble. */
   bubble: boolean;
+  moonKeys: boolean;
   /** Keys that work from any app: the desktop window on a session that has global shortcuts (not Wayland). */
   global: boolean;
   /** This window may stop agent work. */
@@ -36,7 +37,7 @@ export function shortcutGroups(here: ShortcutsHere): { groups: ShortcutGroup[]; 
   ] };
   const global: ShortcutGroup = { title: 'From any app on this computer', rows: [] };
   if (here.global && here.bubble) global.rows.push({ label: 'Open or close the bubble', keys: label(FLOAT_KEYS.replace('CommandOrControl', 'mod').toLowerCase()) });
-  if (here.global && here.bubble) global.rows.push({ label: 'Open Moonwalk', keys: label(MOON_KEYS.replace('CommandOrControl', 'mod').toLowerCase()) });
+  if (here.global && here.moonKeys) global.rows.push({ label: 'Open Moonwalk', keys: here.mac ? '⌃⌥M' : MOON_KEYS.replace('Control', 'Ctrl') });
   // Control on macOS too (main/work-stop.ts)
   if (here.global && here.stopWork) global.rows.push({ label: 'Stop all agent work, while agents work', keys: here.mac ? '⌃⌥⇧X' : WORK_STOP_KEYS });
   return {
