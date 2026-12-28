@@ -36,6 +36,9 @@ export interface SectionInfo {
   file: SettingsPageInfo['file'];
 }
 
+/** What the search finds "Add a person" on Team by (team/TeamNav.tsx keeps that row for them). */
+const ADD_PERSON_WORDS = ['company id', 'add a person', 'new person', 'add a colleague', 'qr'];
+export const asksToAddPerson = (text: string): boolean => text.toLowerCase().split(/\s+/).filter(Boolean).every((word) => ADD_PERSON_WORDS.some((words) => words.includes(word)));
 const APPEARANCE_WORDS = ['appearance', 'text size', 'labels'];
 /** The person's own rows on General (PersonPrefs.tsx), in the PC window too. */
 const PREFERENCE_WORDS = ['theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications', 'ringtone', 'ring tone', 'ring',
@@ -60,9 +63,9 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   ] },
   // This phone, browser or PC
   { id: 'devices', icon: 'monitor', requires: [], keywords: [
-    'this pc', 'company id', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
+    'this pc', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
     'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'agents off', 'wake',
-    'device name', 'add a colleague', 'agents may work on this phone', 'phone use', 'whole version', 'full version', 'lite', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
+    'device name', 'agents may work on this phone', 'phone use', 'whole version', 'full version', 'lite', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
   ] },
   // This user
   { id: 'calendar', icon: 'calendar-blank', requires: ['calendar.sources'], keywords: [
@@ -73,7 +76,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'meetings', 'meeting', 'teams', 'zoom', 'google meet', 'webex', 'address', 'meeting id', 'meeting link', 'guest', 'guest link', 'invite', 'without app',
   ] },
   // This company
-  { id: 'team', icon: 'users-three', requires: [], keywords: ['team', 'people', 'agents'] },
+  { id: 'team', icon: 'users-three', requires: [], keywords: ['team', 'people', 'agents', ...ADD_PERSON_WORDS] },
   // Listed everywhere (B-078: it holds the former Voice page); its providers show where accounts.detect is allowed.
   { id: 'models', icon: 'plugs', requires: [], keywords: [
     'codex', 'claude', 'plan', 'account', 'provider', 'login', 'sign in', 'api key', 'openai', 'anthropic', 'openrouter', 'gemini', 'google plan', 'antigravity', 'google account', 'deepinfra', 'mistral',

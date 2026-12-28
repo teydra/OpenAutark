@@ -26,11 +26,11 @@ async function three(t: TestContext) {
     let hear: (message: unknown) => void = () => undefined;
     let closed = false;
     const channel = { peerPub: fromB64url(key), onMessage: (next: typeof hear) => { hear = next; }, onClose: () => undefined, send: (message: { t: string }) => { sent.push(message); }, close: () => { closed = true; } } as unknown as SecureChannel;
-    new Line(channel, {
+    const line = new Line(channel, {
       store, notes, clock: { now: () => 1_000 } as LineDeps['clock'], card: () => ({ name: 'Tablet', kind: 'pc' }), changed: () => undefined, noted: () => undefined,
       speaker: { give: () => given, take: () => ({ news: 0, refused, useless: 0 }), hear: () => undefined, trusts: () => true } as unknown as LineDeps['speaker'],
     }, { may: () => true, spend: () => true }, turn);
-    return { says: (message: object) => hear(message), sent, closed: () => closed };
+    return { line, says: (message: object) => hear(message), sent, closed: () => closed };
   };
   return { office: office.pc.me, laptop: laptop.pc.me, tablet, me: tablet.pc.me, notes, from, list: () => store.look().list ?? [] };
 }
@@ -125,6 +125,25 @@ test('a list is answered once, and words this version does not know are left alo
   assert.deepEqual(known.sent.map(({ t: kind }) => kind), ['have']);
   for (const odd of [undefined, null, 'list', 7, [], {}, { t: 'pair' }, { t: 'sign', data: 'x' }]) known.says(odd as object);
   assert.equal(known.sent.length, 1);
+});
+
+test('a second notice, already waiting when the turns end or still on its way: the same removal is answered once', async (t) => {
+  const { laptop, office, tablet, from, list } = await three(t);
+  await tablet.service.remove({ key: laptop, asked: [], mine: [] }, press());
+  const removal = list().find((entry) => entry.t === 'remove')!;
+  const notice = { t: 'notice', v: 1, notice: { removal } };
+  for (const queued of [true, false]) {
+    const other = from(office, { turn: () => undefined });
+    if (!queued) other.line.removed(removal);
+    other.says({ t: 'list', v: 1, list: list() });
+    other.says({ t: 'notice', v: 1, notice: { removal: { ...removal, sig: '' } } });
+    assert.deepEqual(other.sent, []);
+    other.says(notice);
+    if (queued) other.line.removed(removal);
+    assert.deepEqual(other.sent, [{ t: 'heard', v: 1 }]);
+    other.says(notice);
+    assert.equal(other.sent.length, 1);
+  }
 });
 
 test('what waits for its turn has an end: with one more the line closes, and nothing of what waited is heard', async (t) => {

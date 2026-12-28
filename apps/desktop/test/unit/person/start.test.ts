@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { MY_ID_ON } from '../../../src/shared/model/my-id.ts';
+import { MY_ID_ON, MY_ID_QR_ON } from '../../../src/shared/model/my-id.ts';
 import { register } from '../../../src/runtime/rpc/handlers/remote.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import { added, ANNA, belongs, BEN, folder, ONE, open, root, shared, TWO, WINDOW, type Company, type Root } from './app.ts';
+import { added, ANNA, belongs, BEN, folder, ONE, open, registers, root, shared, TWO, WINDOW, type Company, type Root } from './app.ts';
 import { until } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
@@ -22,6 +22,7 @@ const beside = (company: Company) => JSON.parse(readFileSync(besideFile(company.
 
 test('while it is off nothing begins: no key, no file, no connection, no timer, no tool, every call is unavailable, and there is no line to lend', async (t) => {
   assert.equal(MY_ID_ON, false, 'joining comes first; the change that turns it on changes this line');
+  assert.equal(MY_ID_QR_ON, false, 'no QR code before a device can scan it');
   const between = new HandlerTable();
   register(between);
   for (const start of [{ on: undefined }, { on: false }]) {
@@ -59,7 +60,7 @@ test('alone: it takes its number by itself, keeps it over a restart, and a secon
   const server = await meetingServer(t);
   const at = root(t);
   // The company of another user of this PC counts for nothing here, whatever is beside it.
-  added(t, at, BEN);
+  registers(at, BEN);
   writeFileSync(besideFile(folder(at, 'company-7', BEN)), '{"v":1,"others":3}');
   writeFileSync(besideFile(folder(at, 'company-2', ANNA)), '{"v":1,"others":0}');
   const one = open(t, at, { server });

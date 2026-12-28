@@ -59,9 +59,16 @@ export function folder(at: Root, id: string | null, person?: string): string {
 }
 export const belongs = (dir: string, person: string): void => writeFileSync(path.join(dir, '.local-profile.json'), JSON.stringify({ id: person, storeId: person }));
 
-/** `person` is a user added on this PC; `picker`: it shows its users and tells them apart. */
+/** This PC knows the person as a user of their own (root/local-users.ts), so that nobody else's company can be theirs. */
+export function registers(at: Root, person: string): void {
+  const dir = path.join(at.dir, '.profiles', 'local', person);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'profile.json'), JSON.stringify({ version: 1, id: person, name: 'Test' }));
+}
+
+/** The same, and `picker`: whether this PC shows its users and tells them apart there. */
 export function added(t: TestContext, at: Root, person: string, picker = true): void {
-  mkdirSync(path.join(at.dir, '.profiles', 'local', person), { recursive: true });
+  registers(at, person);
   usersApart.on = picker;
   t.after(() => { usersApart.on = LOCAL_USERS_ON; });
 }

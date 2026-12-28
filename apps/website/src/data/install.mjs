@@ -40,8 +40,8 @@ const androidFile = (button, file) => `
       <li><strong>Open the file.</strong> When the download finishes, tap ${tap('open')}.<br><span class="step-aside">Message gone? In Chrome tap ⋮, then ${tap('downloads')}, then <code>${file}</code>.</span></li>
       <li><strong>Allow it, only the first time.</strong> If Android asks whether your browser may install apps, tap ${tap('settings')}, switch on ${tap('allow')} and go back.</li>`;
 const androidConnect = `
-      <li><strong>Connect your phone.</strong> Open ${app.name}, tap <em>Enter ID</em>, type your <em>My ID</em> from <em>Settings › Devices</em> on your computer and tap <em>Connect</em>. Or tap <em>Scan QR code</em> and point the camera at the code next to <em>My ID</em>.<br><span class="step-aside">Joining someone else’s company? Enter its <em>Company ID</em> instead, choose or create your account and ask them to type the code your phone shows.</span></li>
-      <li><strong>Back on the computer,</strong> type the full code shown on the phone and choose <em>Accept</em>.</li>`;
+      <li><strong>Connect your phone.</strong> Open ${app.name}, tap <em>Enter ID</em>, type your <em>My ID</em> from the <em>profile menu</em> on your computer (before version 0.3.77: <em>Settings › Devices</em>) and tap <em>Connect</em>. Or tap <em>Scan QR code</em> and point the camera at the code next to <em>My ID</em>.<br><span class="step-aside">Joining someone else’s company? Enter its <em>Company ID</em> instead, choose or create your account and ask them to type the code your phone shows.</span></li>
+      <li><strong>Back on the computer,</strong> open <em>Settings › Devices</em>, type the full code shown on the phone and choose <em>Accept</em>.</li>`;
 // Samsung's Auto Blocker refuses every app that is not from a store, and its later updates. Samsung's own help says: if the app
 // is safe, switch it off for a moment and try again (samsung.com, uk and de, read 25.12.2026). Google Play Protect is another
 // check, and nothing here ever asks to switch that one off.
@@ -132,8 +132,8 @@ export const installSteps = {
   iphone: () => `
     <ol>
       <li><strong>Install the app</strong> from the <a href="${stores.apple}" rel="noopener">App Store</a> on the iPhone and open it.</li>
-      <li><strong>Connect with My ID.</strong> On a PC where you’re already signed in, open <em>Settings → Devices</em>. On the iPhone, tap <em>Scan QR code</em> and point the camera at the code next to <em>My ID</em>. Or tap <em>Enter a code instead</em>, type the 9 digits and tap <em>Connect</em>.${iphoneCodeNote && ` ${iphoneCodeNote}`}</li>
-      <li><strong>Back on the PC,</strong> type the full code shown on the iPhone and choose <em>Accept</em>. Your iPhone is now part of your company. The connection is encrypted end to end, whether direct or through the meeting server.</li>
+      <li><strong>Connect with My ID.</strong> On a PC where you’re already signed in, open the <em>profile menu</em>: <em>My ID</em> stands under your name (before version 0.3.77: <em>Settings → Devices</em>). On the iPhone, tap <em>Scan QR code</em> and point the camera at the code next to <em>My ID</em>. Or tap <em>Enter a code instead</em>, type the 9 digits and tap <em>Connect</em>.${iphoneCodeNote && ` ${iphoneCodeNote}`}</li>
+      <li><strong>Back on the PC,</strong> open <em>Settings → Devices</em>, type the full code shown on the iPhone and choose <em>Accept</em>. Your iPhone is now part of your company. The connection is encrypted end to end, whether direct or through the meeting server.</li>
       <li><strong>Turn notifications on</strong> when iOS asks.</li>
     </ol>
     <p><strong>What an iPhone cannot do:</strong> agents cannot use other iPhone apps for you. iOS offers no way for any third-party app to read the screen or tap. Chats, tasks, notifications and the microphone work.</p>`,

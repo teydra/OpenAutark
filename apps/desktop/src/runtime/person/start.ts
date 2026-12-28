@@ -24,12 +24,12 @@ import { heldKey } from '../remote/company-keys.ts';
 import { LoadHolder } from './companies/holder.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
-import { companyFolder, listCompanies, type callCompany } from '../root/companies.ts';
-import { whoseBeside } from '../root/local-users.ts';
+import type { callCompany } from '../root/companies.ts';
 import { bindingFile, bound } from '../root/person.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import { alone, othersOf } from './alone.ts';
-import { besideIn, personIn, sayBeside } from './beside.ts';
+import { besideIn, sayBeside } from './beside.ts';
+import { checkCompanies } from './companies.ts';
 import { nearFor } from './join/near-ask.ts';
 import { Near, NEAR_PORT, type NearDeps } from './near.ts';
 import type { Card } from './notes.ts';
@@ -37,7 +37,7 @@ import { ownDevices } from './own-devices.ts';
 import { MyIdService, type MyIdDeps } from './service.ts';
 import { addMine } from './join-tool.ts';
 import { removeMine } from './remove-tool.ts';
-import { personStore } from './index.ts';
+import { personStore, type PersonStore } from './index.ts';
 
 declare module '../contracts.ts' {
   interface RuntimeServices {
@@ -78,19 +78,14 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   let settling: ReturnType<Timers['set']> | undefined;
   let watched: string | undefined;
 
-  const folders = () => listCompanies(app).flatMap(({ id }) => companyFolder(app, id) ?? []);
-  /** What the companies on this PC say about devices beside this one, those of another user left out. One that is not proved to
-   * be anybody's says nothing: one person's older companies can carry different profiles, and each would take a number of its
-   * own, so that person is asked (root/local-users.ts whoseBeside). */
-  const counts = (): Array<number | undefined> => {
-    const whose = person === undefined ? () => undefined : whoseBeside(app, person);
-    return folders().flatMap((folder) => {
-      const is = path.resolve(folder) === here ? 'theirs' : whose(folder);
-      return is === 'apart' ? [] : [is === 'theirs' ? besideIn(folder) : undefined];
-    });
+  const stores = new Map<string, PersonStore>();
+  const hasOne = (profile: string): boolean => {
+    const store = stores.get(profile) ?? personStore(app, s.host, s.clock, profile)!;
+    stores.set(profile, store);
+    const { is, joining } = store.look();
+    if (is === 'newer' || is === 'lost' || is === 'damaged' || joining?.by) throw new Error('Cannot tell whose My ID this is.');
+    return is === 'in';
   };
-  /** How many companies show this person's My ID: one of another profile has its own. */
-  const companies = () => folders().map((folder) => (path.resolve(folder) === here ? person : personIn(folder))).filter((whose) => whose === undefined || whose === person).length;
   const card = (): Card => ({ name: ownName(s), kind: 'pc' });
   let shown = card().name;
 
@@ -129,9 +124,13 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     try { next = bound(app)?.id; } catch { return; } // read again at the next change
     if (next === person && (s.myId || !next)) return;
     end();
+    const moved = person !== undefined;
     person = next;
-    const store = person ? personStore(app, s.host, s.clock, person) : undefined;
+    if (!next) return;
+    const profile = next;
+    const store = personStore(app, s.host, s.clock, profile);
     if (!store) return;
+    const mine = () => checkCompanies(app, profile);
     const may = inTest ? () => Promise.resolve(true) : firewallAsksNobody();
     const claims = new Claims(store);
     const loads = new Loads(store, () => s.clock.now(), changed);
@@ -142,8 +141,21 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         return tried;
       },
       store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed, kinds: own.kinds,
-      alone: () => kind === 'electron' && alone(counts()),
-      companies,
+      // Only companies of this very profile can say so. With any other among them, or one that cannot be read, the person is asked.
+      alone: () => {
+        if (kind !== 'electron') return false;
+        const { companies, incomplete } = mine();
+        return !incomplete && alone(companies.map(({ folder, whose }) => (whose === profile ? besideIn(folder) : undefined)));
+      },
+      companies: () => Math.max(1, mine().companies.filter(({ whose }) => whose === profile).length),
+      profiles: () => {
+        const { companies, incomplete } = mine();
+        if (incomplete) return { incomplete };
+        try {
+          const others = [...new Set(companies.map(({ whose }) => whose))].filter((id) => id !== profile && hasOne(id));
+          return others.length ? { others } : {};
+        } catch { return { incomplete: 'other' }; }
+      },
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
       nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),
       relay: { ...(inTest ? { url: NOWHERE } : {}), ...start.relay },
@@ -167,6 +179,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     watched = store.notes;
     watchFile(watched, { persistent: false, interval: lookMs }, onNotes);
     void myId.start();
+    if (moved) changed(); // what stood on the screen was the other profile's
   };
 
   for (const tool of [addMine(), removeMine(), loadMine()]) s.tools.register(tool);

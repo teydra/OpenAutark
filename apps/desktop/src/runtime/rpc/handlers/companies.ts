@@ -32,6 +32,7 @@ import '../../../shared/model/companies.ts'; // the method shapes (module augmen
 import { WorkforceError } from '../../../shared/errors.ts';
 import { pairText } from '../../../shared/company/index.ts';
 import { isCompanyId, isCompanyStart, REMOVED_FILE, type CompanyEntry, type LocalProfile, type LocalUserCard, type LocalUserHome } from '../../../shared/model/companies.ts';
+import { companiesOfPerson } from '../../person/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
 import { callCompany, callResting, companyFolder, listCompanies, notThere, onceUp, START_MS, withOtherFacts, withPictures } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
@@ -113,8 +114,11 @@ export function register(table: HandlerTable): void {
     properties: { profileId: { type: 'string', maxLength: 36 } }, required: ['profileId'], additionalProperties: false,
   } }, (params, ctx) => {
     if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Join profiles on the PC.');
+    // With My ID on, that profile's own devices can open this company from then on: a step for the person alone.
+    if (ctx.services.myId) requireOwnScreen(ctx.scope);
     const { app } = ctx.services.host;
-    const joined = joinProfile(app, profileEntries(app, seen(ctx)), params.profileId);
+    const choices = ctx.services.myId ? companiesOfPerson(app) : seen(ctx);
+    const joined = joinProfile(app, profileEntries(app, choices), params.profileId);
     ctx.services.settings.update({ profile: { name: joined.name } });
     return joined;
   });

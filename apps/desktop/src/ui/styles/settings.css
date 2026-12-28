@@ -43,6 +43,7 @@
 .set-group-actions .button.ghost:last-of-type, .set-row > .set-row-control > .button.ghost:last-child, .set-row > :is(.set-row-control, .set-inline) > .set-inline > .button.ghost:last-child, .set-row > .set-inline > .button.ghost:last-child { margin-right: -12px; }
 .set-group-hint { margin: 0 0 8px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; text-wrap: pretty; }
 .set-rows { border-top: 1px solid var(--line); }
+.set-rows:empty { display: none; } /* a group that is only its hint (Add a device) */
 .set-group > .set-rows:first-child { border-top: 0; } /* a group without title or hint: no stray line above its first row */
 .set-row {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px;

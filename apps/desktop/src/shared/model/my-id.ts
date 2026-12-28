@@ -21,6 +21,12 @@ const HOME_ON: boolean = false;
 /** The one place that says whether HOME_ON counts: only together with MY_ID_ON. Tests name what they turn on. */
 export const homeOn = ({ home = HOME_ON, myId = MY_ID_ON }: { home?: boolean; myId?: boolean } = {}): boolean => home && myId;
 
+/**
+ * Off until a device can scan the QR code of My ID. While it is off the screens show the number alone: no code, no place for
+ * one, no camera, and no sentence that sends somebody to a code. It changes nothing while MY_ID_ON is off.
+ */
+export const MY_ID_QR_ON: boolean = false;
+
 /** The tag of the one notification that a new device asks to join: it carries no id and no name, and a tap opens the request. */
 export const MY_ID_TAG = 'my-id';
 
@@ -118,6 +124,11 @@ export interface MyId {
   devices: MyDevice[];
   /** Companies on this device: every device of the My ID it joins can open them. The person is told before typing one. */
   companies: number;
+  /** While this device is in none, for the window of this PC: the other local profiles here that have a My ID and may be the
+   *  same person's. "Is it yours?" comes before the first device then: yes is profiles.join, no is `apart` of myId.first. */
+  others?: string[];
+  /** A local window can't safely offer a new My ID until these profiles can be checked. */
+  incomplete?: 'current' | 'other';
   /** With `out`: the device that removed this one. */
   outBy?: string;
   asking?: MyIdAsking;
@@ -193,8 +204,9 @@ declare module '../api/methods.ts' {
     'myId.load': { params: { key: string }; result: MyLoadResult };
     'myId.loads': { params: void; result: MyLoads };
     'myId.mine': { params: { key: string; by: string }; result: { ok: boolean } };
-    /** Own screen or this device's agent: "Yes", this is the first device. `instead`: it leaves its present My ID with this. */
-    'myId.first': { params: { instead?: boolean }; result: MyId };
+    /** Own screen or this device's agent: "Yes", this is the first device. `instead`: it leaves its present My ID with this.
+     *  `apart`: the profiles of `others` the person said are somebody else's; one that is missing there refuses the step. */
+    'myId.first': { params: { instead?: boolean; apart?: string[] }; result: MyId };
     /** Own screen or this device's agent: joins the My ID typed (`number`) or scanned (`url`). `instead` as above, once the new one has proved. */
     'myId.connect': { params: { number?: string; url?: string; instead?: boolean }; result: MyId };
     /** Own screen: "New numbers" – a new request with new digits, in the place of the last one. */

@@ -1,35 +1,51 @@
-// Which view of My ID stands in the profile menu, and the parts ProfileMenu.tsx puts into its bar, its rows and its account view.
-// The views lie on each other: Back, Escape and the phone's Back take one away, the gear and the QR code go straight to theirs.
-// A new device's request opens in place of the QR code at once, and once when the menu is opened; left without an answer it
-// stays as a line in the menu. When too many ask at once, only the code helps: it stays, with that line above it. An own request
+// Which view of My ID stands in the profile menu, and the parts ProfileMenu.tsx puts under its bar, into its rows and its account
+// view. The views lie on each other: Back, Escape and the phone's Back take one away, the gear goes straight to its own. My ID
+// stands small in the menu's first view alone: the account view with the devices and every other view go without it.
+// A new device's request opens in place of the large My ID at once, and once when the menu is opened; left without an answer it
+// stays as a line in the menu. When too many ask and a phone can scan the code, it stays, with that line above it. An own request
 // comes back whenever the menu opens, until it ends; leaving its view inside the menu ends it, also while the press is still on
-// its way, closing the menu does not. Without My ID here there is only the account view, and everything looks as before.
+// its way, closing the menu does not. While the open company still has its own code for this person (company-code.tsx), that one stands
+// under the name, small and large, and a device that asks is answered in Settings › Devices.
 // Owns: the order of the views, where the focus goes between them, how long the QR code is asked for. Never: a call or a word.
 
 import type { ComponentChildren, RefObject } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { MyDevice, MyId, MyIdAsking } from '../../../shared/model/my-id.ts';
 import { Icon } from '../../lib/icons.tsx';
 import type { MenuSection } from '../../lib/popover.tsx';
 import { AskRow, AskView } from './ask.tsx';
 import type { Asked } from './ask.tsx';
-import { BackRow, Notice, NumberLine, QrButton } from './bar.tsx';
+import { BackRow, freshKey, MyIdButton, Notice, WaitsLine } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
+import { AsksToJoin, LargeCode, SmallCode, useCompanyCode } from './company-code.tsx';
 import { freshNews, MyDevices, RemoveView } from './devices.tsx';
+import { qrOn } from './door.ts';
 import { ChoiceView, ConnectView } from './join.tsx';
 import { QrView } from './qr.tsx';
 import { loadNews } from '../../settings/company-load.ts';
 import { LoadNotices } from './LoadNotices.tsx';
-import { hasLeft, leaveRequest, loadMyId, myId, requestWaits, requestWanted, showQr, useMyId } from './state.ts';
-import { askTitle, QUIET } from './words.ts';
+import { deskRound, endQr, hasLeft, leaveRequest, loadMyId, myId, myIdQr, qrFailed, requestWaits, requestWanted, showQr, useMyId } from './state.ts';
+import { askTitle, quietLine } from './words.ts';
 
 type View = 'account' | 'qr' | 'ask' | 'added' | 'connect' | 'other' | 'again' | 'remove';
 const LABEL: Record<View, string> = { account: 'Your account', qr: 'My ID', ask: 'My ID', added: 'My ID', connect: 'My ID', other: 'My ID', again: 'My ID', remove: 'Remove a device' };
 
 /** The request the person has already seen: it does not open by itself a second time. */
 let seen = '';
-const requestOf = (asking: MyIdAsking): string => `${asking.until}:${asking.count}`;
+const requestOf = (asking: MyIdAsking): string => `${asking.until}:${asking.count}:${asking.entry?.group ?? ''}`;
 const isNew = (state: MyId | null): boolean => !!state?.asking && !state.elsewhere && requestOf(state.asking) !== seen;
+
+/** Whether the window or the app is in view. */
+function useInView(): boolean {
+  const [inView, setInView] = useState(() => !document.hidden);
+  useLayoutEffect(() => {
+    const update = () => setInView(!document.hidden);
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  return inView;
+}
 
 export interface MyIdMenuProps {
   open: boolean;
@@ -37,6 +53,10 @@ export interface MyIdMenuProps {
   show: () => void;
   close: () => void;
   settings: () => void;
+  /** Settings › Devices, where a device that asks for the open company is let in. */
+  devices: () => void;
+  /** The open company's name, where this page knows it. */
+  company?: string;
   /** A company of this device: its name, and its window to the front. */
   nameOf: (company: string | null) => string | undefined;
   openCompany: (company: string | null) => void;
@@ -46,20 +66,40 @@ export interface MyIdMenuProps {
 export function useMyIdMenu(props: MyIdMenuProps) {
   const state = useMyId();
   const [views, setViews] = useState<View[]>([]);
-  const [asked, setAsked] = useState<Asked>({ count: 1, kind: 'pc' }); // the last request, while its answer still stands
+  const stands = props.open ? views.at(-1) : undefined;
+  const company = useCompanyCode(props.open, !stands || stands === 'qr'); // none once this device has the one My ID
+  const [asked, setAsked] = useState<Asked & { group?: string }>({ count: 1, kind: 'pc' }); // the last request, while its answer still stands
   const [added, setAdded] = useState('');
   const [removing, setRemoving] = useState<MyDevice>();
-  const qr = useRef<HTMLButtonElement>(null);
+  const small = useRef<HTMLButtonElement>(null);
+  const last = useRef<View>(); // the view before this one: the focus goes back to where it was opened
   const body = useRef<HTMLDivElement>(null);
   const before = useRef<MyId | null>(state);
   const number = state?.is === 'in' ? state.number : undefined;
-  const stands = props.open ? views.at(-1) : undefined;
-  const top = stands === 'qr' && !number ? undefined : stands; // no code without a number
+  const top = stands === 'qr' && !number && !company?.code ? undefined : stands; // nothing to show large without a number
   const asking = state?.asking;
   const joining = state?.joining;
+  // A new group gets a fresh field and buttons. When the last request ends keep its view for an answer already coming.
+  const group = asking ? asking.entry?.group : asked.group;
+  const round = deskRound.value;
+  const latest = useRef(views);
+  latest.current = views;
+  const previous = useRef(round);
+  useLayoutEffect(() => {
+    if (previous.current === round) return;
+    previous.current = round;
+    seen = '';
+    before.current = null;
+    setRemoving(undefined);
+    setAdded('');
+    setAsked({ count: 1, kind: 'pc' });
+    // The account and the QR view can show fresh data. Never restore an unanswered form, even over the same number.
+    setViews((stack) => stack.filter((view) => view === 'account' || view === 'qr'));
+  }, [round]);
 
   /** The one way from a view to another: a name typed in the account view is saved, a request this device made ends. */
   const to = (next: View[]) => {
+    if (latest.current !== views || round !== deskRound.peek()) return; // a reply after Back or a new connection
     if (top === 'account') (document.activeElement as HTMLElement | null)?.blur?.();
     if (top === 'connect' && !next.includes('connect')) leaveRequest();
     setViews(next);
@@ -69,12 +109,9 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     const left = views.at(-1);
     to(views.slice(0, -1));
     if (left === 'account') props.gear.current?.querySelector('button')?.focus({ preventScroll: true });
-    if (left === 'qr') qr.current?.focus({ preventScroll: true });
   };
-  const toggle = (view: 'account' | 'qr') => {
-    if (top === view) back();
-    else to(view === 'qr' && top === 'account' ? ['account', 'qr'] : [view]);
-  };
+  /** The gear. */
+  const toggle = () => { if (top === 'account') back(); else to(['account']); };
   /** What stands there as the menu opens. */
   const begin = () => {
     const now = myId.peek();
@@ -94,7 +131,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     if (!wanted) return undefined;
     let here = true;
     void loadMyId().then(() => {
-      if (!here) return;
+      if (!here || round !== deskRound.peek()) return;
       requestWanted.value = false;
       const now = myId.peek();
       show.current();
@@ -103,18 +140,27 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     return () => { here = false; };
   }, [wanted]);
 
-  // The code is asked for while the menu shows it, and runs out with the menu.
-  const size = props.open && number ? (top === 'qr' ? 'large' : 'small') : null;
-  useEffect(() => { showQr(size); }, [size]);
-  useEffect(() => () => showQr(null), []);
+  // The code is asked for while it stands on the screen: small under the bar, large in its own view. Every other view, a closed
+  // menu and a hidden window end it; what comes back is a fresh one. Without a code in this build nothing is asked. At once with
+  // the view, not after the next paint: news between the two would ask for a code that no longer stands there.
+  const seenNow = useInView();
+  const size = props.open && seenNow && number && qrOn.value ? (!top ? 'small' : top === 'qr' ? 'large' : null) : null;
+  useLayoutEffect(() => { showQr(size); }, [size, round]);
+  useLayoutEffect(() => endQr, [props.open]);
 
+  // Only the picture for this number: while a new one loads the old one may still be here. Where no picture stands, the way to it
+  // is offered unless the last try failed (`canShow`).
+  const code = myIdQr.value;
+  const qr = size && code && code.number === number ? code.qrDataUrl : undefined;
+  const canShow = !!number && qrOn.value && !qrFailed.value;
+  const keepQr = !!asking?.full && asking.kind !== 'pc' && canShow;
   const request = asking ? requestOf(asking) : '';
   useEffect(() => {
     if (!asking) return;
-    setAsked({ count: asking.count, kind: asking.kind });
-    if (top === 'qr' && isNew(state) && !asking.full) add('ask'); // too many ask: the code is what helps, so it stays
+    setAsked({ count: asking.count, kind: asking.kind, group: asking.entry?.group });
+    if (top === 'qr' && isNew(state) && !keepQr) add('ask');
     if (top === 'ask') seen = request;
-  }, [request, top]);
+  }, [request, top, keepQr]);
 
   // An own request that began while the rows stood there (the phone app's scanner) shows; one that ended well leads to the devices.
   useEffect(() => {
@@ -129,27 +175,31 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   // would stand there lit up as if it were meant.
   const step = joining && `${joining.stop ?? ''}:${joining.digits ?? ''}:${joining.proved ?? ''}`;
   useEffect(() => {
-    if (!props.open || !state) return;
+    const came = last.current;
+    last.current = top;
+    if (!props.open || (!state && top !== 'qr' && came !== 'qr')) return;
     const first = body.current?.querySelector<HTMLElement>('[data-first]');
     if (first) { first.focus({ preventScroll: true }); return; }
     const at = document.activeElement;
     if (at?.closest('.popover')) return;
     if (at && at !== document.body) return;
-    (top === 'qr' ? qr.current : props.gear.current?.querySelector('button'))?.focus({ preventScroll: true });
-  }, [top, props.open, step]);
+    ((came === 'qr' && small.current) || props.gear.current?.querySelector('button'))?.focus({ preventScroll: true });
+  }, [top, props.open, step, top === 'ask' ? group : undefined]);
 
   const speaker: Speaker | undefined = state?.elsewhere && {
     name: props.nameOf(state.elsewhere.company),
     show: () => { props.close(); props.openCompany(state.elsewhere!.company); },
   };
-  const row = asking && !state?.quiet ? <AskRow asking={asking} speaker={speaker} onOpen={() => add('ask')} /> : undefined;
+  const joins = !state && company?.asking.length ? <AsksToJoin asking={company.asking} onOpen={() => { props.close(); props.devices(); }} /> : undefined;
+  // Silent requests wait behind the QR code; without one they stand here, or nobody would find them.
+  const row = joins ?? (asking && !(state?.quiet && (top ? canShow : qr)) ? <AskRow asking={asking} speaker={speaker} onOpen={() => add('ask')} /> : undefined);
   const news = state?.is === 'in' ? freshNews(state) : undefined;
 
   const view = (): ComponentChildren => {
-    if (!state) return undefined;
+    if (!state) return top === 'qr' && company?.code && <>{joins}<LargeCode code={company.code} company={props.company} note={company.note} onBack={back} /></>;
     switch (top) {
-      case 'qr': return number && <>{asking && (asking.full || !isNew(state)) && <AskRow asking={asking} speaker={speaker} onOpen={() => add('ask')} />}<QrView number={number} onBack={back} onSettings={() => { props.close(); props.settings(); }} /></>;
-      case 'ask': return <AskView asking={asking} asked={asking ?? asked} onLeave={back} onQr={() => to(['qr'])} onAdded={(device) => { setAdded(device); to(['added']); }} />;
+      case 'qr': return number && <>{asking && (keepQr || !isNew(state)) && <AskRow asking={asking} speaker={speaker} onOpen={() => add('ask')} />}<QrView number={number} qr={qr} coming={canShow} full={asking?.full ? asking.kind : undefined} onBack={back} onSettings={() => { props.close(); props.settings(); }} /></>;
+      case 'ask': return <AskView key={group} asking={asking} asked={asking ?? asked} onLeave={back} onQr={canShow ? () => to(['qr']) : undefined} onAdded={(device) => { setAdded(device); to(['added']); }} />;
       case 'added': return <><BackRow onBack={back} /><p data-first tabIndex={-1} class="my-id-added" role="status"><Icon name="check-circle" size={20} /><span>{added} was added.</span></p></>;
       case 'connect': return <ConnectView state={state} onBack={back} />;
       case 'other':
@@ -166,19 +216,24 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   if (news || state?.quiet) {
     sections.push({ items: [], above: <>
       {news && <button type="button" role="menuitem" class="menu-item my-id-line" onClick={() => add('account')}>{news}</button>}
-      {state?.quiet && number && <button type="button" role="menuitem" class="menu-item my-id-line" onClick={() => add('qr')}>{QUIET}</button>}
+      {state?.quiet && number && (qr
+        ? <button type="button" role="menuitem" class="menu-item my-id-line" onClick={() => add('qr')}>{quietLine(true)}</button>
+        : <p class="my-id-line">{quietLine(false)}</p>)}
     </> });
   }
 
   return {
     /** The view that stands in the place of the rows; the account view is ProfileMenu's own. */
     top, begin, end, back, toggle,
-    body: shown ? <div ref={body} class="my-id-view">{shown}</div> : undefined,
+    body: shown ? <div ref={body} class="my-id-view" onKeyDownCapture={freshKey}>{shown}</div> : undefined,
     label: top && (top === 'ask' ? askTitle(asking ?? asked) : LABEL[top]),
     /** Instead of the name while a request is answered. */
     title: top === 'ask' ? askTitle(asking ?? asked) : undefined,
-    line: top === 'qr' ? undefined : <NumberLine state={state} />,
-    qr: top === 'ask' ? undefined : <QrButton state={state} button={qr} pressed={top === 'qr'} onPress={() => toggle('qr')} />,
+    line: <WaitsLine state={state} />,
+    /** Under the bar: the person's own My ID, or the open company's code while this device has none. */
+    small: top ? undefined : state
+      ? <MyIdButton state={state} button={small} onPress={() => to(['qr'])} />
+      : company && <SmallCode code={company.code} button={small} onPress={() => to(['qr'])} />,
     notice: !top || top === 'account' ? <Notice state={state} speaker={speaker} onFirst={() => to([])} onConnect={() => add('connect')} onSetUpAgain={() => add('again')} /> : undefined,
     request: row,
     sections,

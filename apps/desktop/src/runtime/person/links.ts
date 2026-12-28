@@ -12,10 +12,11 @@
 import type { Timers } from '../devices/mesh.ts';
 import { acceptSecure, connectSecure, type SecureChannel, type SocketLike } from '../devices/channel.ts';
 import type { PersonWire } from '../devices/person-setup.ts';
-import { noticeFor, standingOf, type Remove } from '../../shared/person/index.ts';
+import { noticeFor, standingOf } from '../../shared/person/index.ts';
 import { b64url, fromB64url } from '../devices/keys.ts';
 import { Knocks, type From } from './knocks.ts';
 import { Line, type LineDeps } from './line.ts';
+import type { Look } from './look.ts';
 import { Kinds, Talk, type Answered, type News } from './talk.ts';
 import { Account, HEAVY, OPENING, Patience, type Purse } from './patience.ts';
 import { Turns } from './turns.ts';
@@ -198,13 +199,15 @@ export class Links {
    * its line stands for its own notice of this removal and nothing else (line.ts, `removed`). All others end now. `done` comes
    * when no line is left, after LAST_MS at the latest.
    */
-  end(done: () => void): void {
+  end({ is, me, list }: Look, done: () => void): void {
     if (this.#stopped) return;
     this.#silent();
-    const { removal, there } = this.#removal();
+    const removal = is === 'out' && me && list ? noticeFor(list, me)?.removal : undefined;
+    const peers = removal && list ? standingOf(list).in : undefined;
     for (const { line } of [...this.#lines.values()]) {
       if (line.last) continue;
-      if (removal && there.has(line.peer)) line.removed(removal); else line.close();
+      if (removal && peers?.has(line.peer)) line.removed(removal);
+      else line.close();
     }
     this.#done = done;
     this.#next = this.#deps.timers.set(() => { for (const { line } of [...this.#lines.values()]) line.close(); }, LAST_MS);
@@ -230,16 +233,6 @@ export class Links {
     this.#rested();
     if (this.#next !== undefined) this.#deps.timers.clear(this.#next);
     this.#next = undefined;
-  }
-
-  /** What took this device out, and who is in by the same list. */
-  #removal(): { removal?: Remove; there: ReadonlySet<string> } {
-    try {
-      const { is, me, list } = this.#deps.store.look();
-      const removal = is === 'out' && me && list ? noticeFor(list, me)?.removal : undefined;
-      if (removal) return { removal, there: standingOf(list!).in };
-    } catch { /* it cannot be read now: every line ends */ }
-    return { there: new Set() };
   }
 
   #ended(): void {

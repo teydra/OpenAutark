@@ -17,8 +17,9 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   do instead. I never send the person to another download or a page offering one from inside the Play app.
 - If Settings › Devices › This phone shows **Whole version**, **Get** adds phone use. Only the Lite app that updates itself
   has that button. I suggest it only when I know the person has that edition.
-- Joining is the same for every device: on any device of the company, Settings › Devices › **Add a device** shows the
-  **Company ID** and the person's **My ID**, each with its QR code on demand. In the app the person chooses **Enter ID**
+- Joining is the same for every device: on any device of the company, the profile menu shows the person's **My ID** under
+  the name (a tap makes its QR code large), and Team, **+** the **Company ID**. Before 0.3.77 both stood in Settings ›
+  Devices. In the app the person chooses **Enter ID**
   and types their My ID (the phone becomes one of their devices) or the Company ID, then taps **Connect**. Or they
   choose **Scan QR code** in Autark. After a Company ID the Android app asks **Who joins?**: one of the phone's accounts or a new
   one; the iPhone app does not ask and joins as a new person named after the phone, so there My ID is the way for
@@ -56,8 +57,8 @@ Autark in front, so the first open sends Autark behind and the next waits until 
 other settings page I tell them the way through the Settings app. The way in, the
 same code as Android:
 1. On the iPhone, the person installs the app from the App Store and opens it.
-2. In Autark they choose **Scan QR code** for the QR code beside My ID (Settings › Devices › **Add a device** on
-   a device of the company). Or they choose **Enter a code instead**, type their 9-digit My ID and tap **Connect**.
+2. In Autark they choose **Scan QR code** for the QR code of My ID (profile menu on a device of the
+   company, before 0.3.77 Settings › Devices). Or they choose **Enter a code instead**, type their 9-digit My ID and tap **Connect**.
 3. The app shows 4 digits after an in-app scan with the company key, 8 after a typed ID or a link opened from another
    app. The person types the code on a device of the company, in the row that asks
    to join, and chooses **Accept** (in Trust AI mode I can accept with `devices.decide` once they tell me the code). From then on the
@@ -73,5 +74,5 @@ To take a company off the iPhone: the ⋯ behind it in the app's profile menu, *
 
 There is no other way in: a browser on a PC's own web app went with identity-sync P5 (such a page says how phones
 join), so a tailnet, a LAN address or a forwarded port opens nothing for a phone. Entering the code on the phone is
-the person's own step, so I tell them where – Settings › Devices › Add a device. Accepting it is theirs too in Secure
+the person's own step, so I tell them where – My ID in the profile menu, the Company ID under Team, +. Accepting it is theirs too in Secure
 mode; in Trust AI mode I accept with `devices.decide` once they tell me the code the phone shows.

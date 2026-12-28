@@ -224,6 +224,33 @@ test('a removed device that was off for months hears it, also through one that h
   assert.deepEqual(a.links.pins().map(({ pub }) => pub).includes(phone.me), false, 'nobody has to tell it again');
 });
 
+test('the laptop tells first, then the office that removed the phone: both hear it, and the phone stays out', async (t) => {
+  const { office, laptop, phone } = await people(t, ['office'], ['laptop', 'office'], ['phone', 'office']) as Record<'office' | 'laptop' | 'phone', Pc>;
+  const at = net();
+  const [a, b, p] = [site(t, at, office), site(t, at, laptop), site(t, at, phone)];
+  for (const one of [a, b, p]) one.links.reach();
+  await at.pass(MINUTE);
+  assert.ok(p.links.online(office.me) && p.links.online(laptop.me));
+
+  removes(office, phone.me);
+  laptop.speaker.take(office.me, list(office));
+  b.links.tell();
+  await at.pass(1_000);
+  assert.equal(phone.is, 'out');
+  assert.ok(b.notes.read().told[phone.me]);
+  assert.equal(a.notes.read().told[phone.me], undefined);
+  const held = list(phone);
+  a.links.tell();
+  await at.pass(1_000);
+  assert.ok(a.notes.read().told[phone.me], 'the one that removed it hears it too');
+  for (const one of [a, b]) {
+    assert.equal(one.pc.speaker.trusts(phone.me), false);
+    assert.ok(!one.links.pins().some(({ pub }) => pub === phone.me));
+  }
+  assert.ok(a.links.online(laptop.me));
+  assert.deepEqual([phone.is, list(phone), p.seen.ends, p.links.pins()], ['out', held, 1, []]);
+});
+
 /** The office removes the phone and never answers its last word. The phone has a line to the laptop as well. */
 async function unanswered(t: TestContext) {
   const { office, laptop, phone } = await people(t, ['office'], ['laptop', 'office'], ['phone', 'office']) as Record<'office' | 'laptop' | 'phone', Pc>;
@@ -267,6 +294,14 @@ test('the lines on which a removed device has its last word stand until the othe
   other.b.links.tell();
   await other.at.pass(1_000);
   assert.equal(other.p.seen.ends, 1, 'closed by the other sides: done at once');
+
+  const gone = await unanswered(t);
+  gone.line.channel.close();
+  await gone.at.settle();
+  assert.equal(gone.p.seen.ends, 0, 'one more line stands');
+  gone.b.links.stop();
+  await gone.at.settle();
+  assert.equal(gone.p.seen.ends, 1, 'the laptop closes without a word: done at once, too');
 });
 
 test('a removed device tells every device it has a line to that it heard it, not only the first one, and none looks for it any more', async (t) => {

@@ -154,5 +154,5 @@ test('through a local meeting server with LAN discovery off: found by its code, 
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     text = await c.client.call('remote.connect', { code: aState.self.myId }).then((result) => `a request went out: ${JSON.stringify(result)}`, (cause) => cause.message);
   }
-  assert.match(text, /^No device with this code is online\. Open Autark on a device of that company – its Devices page shows the Company ID and My ID\.$/);
+  assert.match(text, /^No device with this code is online\. Open Autark on a device of that company and check the code there\.$/);
 });

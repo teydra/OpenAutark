@@ -1,6 +1,6 @@
 // This device joins a My ID (design 1.4 and 1.7): first the number, with what every device of that My ID can then open here,
-// then the two digits to type on the other device. A request that stands still says why and what helps; on a PC it never says
-// to scan. Back ends the request, closing the menu does not.
+// then the two digits to type on the other device. A request that stands still says why and what helps; where this device can't
+// scan (door.ts canScan) nothing here offers or names it. Back ends the request, closing the menu does not.
 // Owns: the view of the new device and the one behind "Use another My ID" and "Set up again". Never: joining by itself.
 
 import { useState } from 'preact/hooks';
@@ -14,9 +14,9 @@ import { useSubmit } from '../../settings/controls.tsx';
 import { TwoDigits } from './ask.tsx';
 import { BackRow, Choices, whole } from './bar.tsx';
 import { plainDigits } from './digits.ts';
-import { onPhone } from './door.ts';
+import { canScan, qrOn } from './door.ts';
 import { connectTo, digitsSince, newNumbers, scanTo, usePassed } from './state.ts';
-import { companiesLine, givesUp, NOTHING_ARRIVES, SET_UP_AGAIN, stopOf, TYPE_THEM } from './words.ts';
+import { companiesLine, givesUp, nothingArrives, SET_UP_AGAIN, stopOf, TYPE_THEM } from './words.ts';
 
 const ARRIVES_MS = 20_000;
 
@@ -37,7 +37,7 @@ function NumberForm(props: { state: MyId; said?: string }) {
   const form = useSubmit();
   const code = readMyNumber(typed);
   const instead = givesUp(props.state);
-  const warning = companiesLine(props.state.companies);
+  const warning = companiesLine(props.state.companies, !!props.state.incomplete);
   const connect = () => { const { number } = code; if (number) void form.submit(() => connectTo(number, instead)); };
   return (
     <form class="my-id-form" onSubmit={(event) => { event.preventDefault(); connect(); }}>
@@ -46,7 +46,7 @@ function NumberForm(props: { state: MyId; said?: string }) {
       <div class="my-id-field">
         <input data-first class="input" autoComplete="off" inputMode="numeric" aria-label="Type My ID" placeholder="Type My ID" value={typed} disabled={form.busy}
           onInput={(event) => { const field = event.currentTarget; const shown = typedCode(plainDigits(field.value)); field.value = shown; setTyped(shown); form.clear(); }} />
-        {onPhone() && !typed
+        {canScan() && !typed
           ? <Button key="scan" disabled={form.busy} onClick={() => void form.submit(() => scanTo(instead))}>Scan</Button>
           : <Button key="connect" type="submit" variant="primary" busy={form.busy} disabled={!code.number}>Connect</Button>}
       </div>
@@ -62,7 +62,7 @@ function Digits(props: { digits: string }) {
     <>
       <TwoDigits value={props.digits} label="Your two numbers" />
       <p class="my-id-lead">{TYPE_THEM}</p>
-      <p class="my-id-small" role="status">{late ? whole(NOTHING_ARRIVES) : ''}</p>
+      <p class="my-id-small" role="status">{late ? whole(nothingArrives(qrOn.value)) : ''}</p>
     </>
   );
 }
@@ -71,12 +71,12 @@ function Stopped(props: { joining: MyIdJoining; instead: boolean; left: boolean 
   const form = useSubmit();
   const { again, stop } = props.joining;
   const waits = !usePassed(again ?? 0);
-  const { line, button } = stopOf(stop!, onPhone(), again && waits ? time(again) : undefined, props.left);
+  const { line, button } = stopOf(stop!, canScan(), again && waits ? time(again) : undefined, props.left);
   return (
     <div class="my-id-stopped">
       <p data-first tabIndex={-1} role="alert">{whole(line)}</p>
       <div class="my-id-buttons">
-        {onPhone() && <Button disabled={form.busy} onClick={() => void form.submit(() => scanTo(props.instead))}>Scan</Button>}
+        {canScan() && <Button disabled={form.busy} onClick={() => void form.submit(() => scanTo(props.instead))}>Scan</Button>}
         <Button variant="primary" busy={form.busy} disabled={waits} onClick={() => void form.submit(newNumbers)}>{button}</Button>
       </div>
       {form.error && <p class="my-id-error" role="alert">{form.error}</p>}
@@ -87,7 +87,7 @@ function Stopped(props: { joining: MyIdJoining; instead: boolean; left: boolean 
 export function ConnectView(props: { state: MyId; onBack: () => void }) {
   const { joining } = props.state;
   const left = props.state.is === 'left';
-  const stop = joining?.stop && stopOf(joining.stop, onPhone(), undefined, left);
+  const stop = joining?.stop && stopOf(joining.stop, canScan(), undefined, left);
   const types = !joining || stop?.next === 'type';
   return (
     <>

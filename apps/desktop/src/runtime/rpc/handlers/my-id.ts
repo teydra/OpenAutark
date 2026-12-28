@@ -98,12 +98,13 @@ export function register(table: HandlerTable): void {
 
   table.add('myId.first', { agent: 'person', params: {
     type: 'object',
-    description: 'Own screen: this is the person\'s first device, so it takes a My ID. instead: it leaves its present one with this.',
-    properties: { instead: { type: 'boolean' } },
+    description: 'Own screen: this is the person\'s first device, so it takes a My ID. instead: it leaves its present one with this. apart: the profiles in others that are somebody else\'s.',
+    properties: { instead: { type: 'boolean' }, apart: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: MAX_KEYS } },
   } }, (params, ctx) => {
     const myId = service(ctx);
     const press = requireOwnScreen(ctx.scope);
-    return myId.first({ instead: optBool(input(params ?? {}), 'instead') ?? false }, press);
+    const o = input(params ?? {});
+    return myId.first({ instead: optBool(o, 'instead') ?? false, apart: o.apart === undefined ? [] : keys(o, 'apart') }, press);
   });
 
   table.add('myId.connect', { agent: 'person', params: {

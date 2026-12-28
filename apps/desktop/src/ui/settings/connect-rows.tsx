@@ -1,5 +1,5 @@
-// Joining a company (identity-sync §3.4): IdRows are the Company ID and My ID on Settings › Devices, each with its QR on
-// show (remote.qr) and Copy. JoinCode is "Enter a code" for the first run's "Connect to an existing company" card
+// Joining a company (identity-sync §3.4): IdRows are the Company ID and My ID in Team's small windows (AddPanel.tsx), each with
+// its QR on show (remote.qr) and Copy. JoinCode is "Enter a code" for the first run's "Connect to an existing company" card
 // (onboarding/ConnectCard.tsx) – a Company ID, or a person's My ID to join as one of their devices, typed or pasted as its
 // QR's link (remote.connect, my profile name going with it as the name I propose for my person); a code already typed under
 // "+" › Connect (remote.state `enter`) fills it in and goes out by itself, once – and, while this device's own request
@@ -19,8 +19,8 @@ import { settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { act, Row, useAsync, useBusy, useSubmit } from './controls.tsx';
-import { useNumberShown } from '../shell/my-id/state.ts';
-import { COMPANY_ID_HINT, ENTER_CODE_HINT, groupDigits, idHint, joinAsHint, joinLine, MY_ID_HINT, readCode, typedCode, type JoinLine } from './connect-text.ts';
+import { myIdHere } from '../shell/my-id/door.ts';
+import { COMPANY_ID_HINT, enterCodeHint, groupDigits, idHint, joinAsHint, joinLine, MY_ID_HINT, readCode, typedCode, type JoinLine } from './connect-text.ts';
 
 /** A value kept current by an event (`on` returns its unsubscribe) and read again after every reconnect (useAsync). */
 export function useLive<T>(readable: boolean, load: () => Promise<T>, on?: (set: (next: T) => void) => () => void) {
@@ -51,8 +51,10 @@ let sentGiven = false;
 function EnterCode({ given }: { given?: string }) {
   const [typed, setTyped] = useState('');
   const form = useSubmit();
-  const code = readCode(typed);
+  const inMenu = myIdHere();
+  const code = readCode(typed, inMenu);
   const problem = form.error || code.problem;
+  const says = problem ?? enterCodeHint(inMenu);
   const join = () => code.code && void form.submit(async () => {
     const name = profileName();
     await rpc.call('remote.connect', { code: code.code!, ...(name ? { name } : {}) }); // remote.updated brings the request
@@ -65,8 +67,8 @@ function EnterCode({ given }: { given?: string }) {
     join();
   }, [given, code.code]);
   return (
-    <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status" title={problem ?? ENTER_CODE_HINT}>{problem ?? ENTER_CODE_HINT}</span>}>
-      <input class="set-input remote-code-input" aria-label="Company ID or My ID" placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
+    <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status" title={says}>{says}</span>}>
+      <input class="set-input remote-code-input" aria-label={inMenu ? 'Code' : 'Company ID or My ID'} placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
         onInput={(event) => { setTyped(typedCode((event.currentTarget as HTMLInputElement).value)); form.clear(); }}
         onKeyDown={(event) => { if (event.key === 'Enter') join(); }} />
       <Button variant="primary" class="small" busy={form.busy} disabled={!code.code} onClick={join}>Join</Button>
@@ -75,7 +77,7 @@ function EnterCode({ given }: { given?: string }) {
 }
 
 function JoinRunning(props: { out: RemoteOutgoing }) {
-  const line = joinLine(props.out);
+  const line = joinLine(props.out, myIdHere());
   const [busy, run] = useBusy();
   const yes = () => void run(() => rpc.call('remote.confirm'));
   const end = () => void act(() => rpc.call('remote.cancel'), line.act === 'close' ? 'Could not close' : 'Could not cancel');
@@ -129,10 +131,11 @@ function JoinAs(props: { out: RemoteOutgoing }) {
   );
 }
 
-/** The Company ID and My ID (each once this device has it), each with its QR on show and Copy; `only` shows just one of them. */
+/** The Company ID and My ID (each once this device has it), each with its QR on show and Copy; `only` shows just one of them.
+ *  Where My ID stands in the profile menu, nothing here shows or names it. */
 export function IdRows(props: { self?: RemoteSelf; relay?: RelayState; only?: 'company' | 'my' }) {
   const self = props.self;
-  const inMenu = useNumberShown(); // the new My ID stands in the profile menu: two of them here would only be mixed up
+  const inMenu = myIdHere();
   const qr = useAsync(() => (can('remote.qr') ? rpc.call('remote.qr') : Promise.resolve(undefined)), [self?.companyId, self?.myId]);
   return (
     <>

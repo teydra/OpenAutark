@@ -104,7 +104,7 @@ export class Line {
 
   /** This side's challenge for adding a company. Never carried across a reconnect, not even to the same device. */
   companyNonce(): string | undefined {
-    if (!this.#met || !this.#introduced || this.last || this.#over) return undefined;
+    if (!this.#met || !this.#introduced || this.last || this.#removal || this.#over) return undefined;
     return this.#nonce ??= randomBytes(16).toString('base64url');
   }
 
@@ -117,6 +117,7 @@ export class Line {
     channel.onMessage((message) => {
       if (this.#over) return;
       if (!purse.spend({})) { this.close(); return; }
+      if (this.last) return;
       if (this.#removal) { this.#repeat(message); return; }
       if (this.#waits.push(message) > MAX_WAITING) { this.close(); return; }
       const heard = deps.further?.came(this);
