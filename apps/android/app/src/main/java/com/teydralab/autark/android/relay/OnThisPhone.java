@@ -70,6 +70,13 @@ public final class OnThisPhone {
         return now != null && now.beside;
     }
 
+    /** Every runtime on this phone beside a company that lives on other PCs, with its port. */
+    static java.util.Map<String, Integer> besides() {
+        java.util.Map<String, Integer> out = new java.util.HashMap<>();
+        for (Here each : HERE.values()) if (each.beside) out.put(each.fingerprint, each.port);
+        return out;
+    }
+
     /** True when `fp` belongs on this phone, also while it cannot be dialed. */
     static boolean belongs(String fp) {
         Here now = fp == null ? null : HERE.get(fp);

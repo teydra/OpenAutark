@@ -429,6 +429,9 @@ public final class UseLink {
         steps.post(this::attachHere);
     }
 
+    /** This phone's list of PCs misses the runtime that runs in here: phoneUse.attach brings the list (any thread). */
+    public void listAgain() { if (!stopped) steps.post(this::attach); }
+
     private Map<String, Object> screen() {
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         return Json.map("model", model(), "ready", ready(UseService.current()),
