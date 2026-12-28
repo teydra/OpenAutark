@@ -14,7 +14,7 @@ import { endedByOther } from '../../company/heard.ts';
 import { listedDevices } from '../../company/rules.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
-import { buriedBy, pastOf } from './buried.ts';
+import { buriedBy, goneBefore, pastOf } from './buried.ts';
 import { goesAgain, removedChat, roomOfLine } from './chat-ref.ts';
 import { SHORT, withoutSetup } from './agent-setup.ts';
 import { withdrawnAt } from './employee.ts';
@@ -53,8 +53,8 @@ type Side = Pick<Peer, 'user'>;
 export const whoOf = (asker: Side, answerer: Side): Who => [asker, answerer].map(({ user }) => `${user.ref}:${user.role}`) as Who;
 export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said) && said[0] === here[0] && said[1] === here[1];
 
-/** A request for lines, and its answer. `chats`: how far the asker's chats are; an answer with it brings only chats, and `next` stays; null: no chat is missing. `chatsFirst`: they go ahead of the other lines (chats-first.ts). */
-export interface Ask { holding?: boolean; after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; relist?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
+/** A request for lines, and its answer. `chats`: how far the asker's chats are; an answer with it brings only chats, and `next` stays; null: no chat is missing. `chatsFirst`: they go ahead of the other lines (chats-first.ts). `past`: the asker weighs what a line says of its number's earlier things (buried.ts). */
+export interface Ask { holding?: boolean; after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; relist?: boolean; past?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
 /** `skipped`: unread lines and continuations of a note's links – the asker asks for them again (`retry`). */
 export interface Page { scanning?: true; rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]>; chats?: ChatsPlace | null }
 /**
@@ -145,6 +145,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
       if (past) wire.past = past;
     }
     const dues = outgoing(sync.s, wire, self, peer);
+    if (peer.device.kind === 'pc' && peer.user.n === self.user.n && ask.past !== true) dues.unshift(...goneBefore(sync.s.db, line));
     // Someone else's PC hears no names. It can still hold what was deleted under this number: what lives here says so along with
     // itself, and where that does not go there, the removal goes in its place, under its own version.
     const buried = wire.s && peer.user.n !== self.user.n ? buriedBy(sync.s.db, kind, key) : undefined;

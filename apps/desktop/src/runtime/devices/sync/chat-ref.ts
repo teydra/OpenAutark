@@ -105,8 +105,17 @@ function madeBefore(db: Db, { k, id, at, s, chatRef, roomTaskAt }: Wire): boolea
 
 /** The other way round: a task or chat that comes and began after the one removed here is another one under its number.
  * That removal says nothing about it, whatever the versions say, and must not go out again above it. A removal that names
- * this very one is about it, however far a clock is off; a room opened twice is named by its task's beginning. */
+ * this very one is about it, however far a clock is off; a room opened twice is named by its task's beginning.
+ * The notes of a chat have its number, so those that went with another chat say nothing about the notes of the one here. */
 export function laterOne(db: Db, { k, id, s: row, roomTaskAt }: Wire, line: Entry): boolean {
+  if ((k === 'chat_notes' || k === 'messages') && row && line.gone) {
+    const chat = String(row.conversation_id), went = removedChat(line), here = went && thingHere(db, 'conversations', chat);
+    if (!here) return false;
+    const same = sameThing(db, 'conversations', chat, went, here);
+    // Where the names do not say, as between a room and a chat: a chat that began after that removal is another one.
+    const began = here.roomTaskAt ?? (roomTaskAt === undefined && taskRoom(db, chat) ? undefined : here.chatCreatedAt);
+    return same === false || (same === undefined && Number(began ?? 0) > line.at + SKEW_MS);
+  }
   if ((k !== 'tasks' && k !== 'conversations') || !row || !line.gone || !isStamp(id)) return false;
   const named = removedChat(line);
   if (named && k === 'tasks' && named.roomTaskAt === row.created_at) return false;

@@ -252,7 +252,7 @@ for (const gap of [0, 1_000]) test(`a restored PC gives a second chat the same n
   net.calls.length = 0;
   a.h.chats.remove(id);
   await settled();
-  assert.equal(c.h.chats.get(id), undefined);
+  for (const pc of [a, c]) assert.deepEqual([refOn(pc, id), ...said(pc, id), getNotes(pc.h.services, id).text], [first.ref, 'First', 'First'], 'the one that lives has the number now, on every PC');
   if (gap) assert.ok(net.calls.some(call => call.method === 'rows' && call.from === c.id && call.to === b.id && unitsIn(call, 'conversations').includes(null)));
   check(b, first, 'First draft');
 });

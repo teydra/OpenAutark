@@ -11,6 +11,7 @@ import { restamp } from '../../../src/runtime/numbers/restamp.ts';
 import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import type { Page } from '../../../src/runtime/devices/sync/serve.ts';
 import { chatRefOf } from '../../../src/shared/model/chat-ref.ts';
+import { getNotes, saveNotes } from '../../../src/runtime/notes/store.ts';
 import { agent } from '../chat/harness.ts';
 import { AGENT, company, settled } from './ceo-net.ts';
 import { joinToday, link, makePc, Net, type Pc } from './sync-net.ts';
@@ -70,10 +71,13 @@ async function withLena(t: TestContext) {
 
 /** Something called `title` begins on `pc` under the number. */
 function make(pc: Pc, kind: Kind, title: string): void {
-  const line = () => pc.h.chats.send({ conversationId: NUMBER, authorId: 'human', authorKind: 'human', body: `${title}: a line` });
+  const line = () => {
+    pc.h.chats.send({ conversationId: NUMBER, authorId: 'human', authorKind: 'human', body: `${title}: a line` });
+    saveNotes(pc.h.services, NUMBER, `${title}: a note`, 'human');
+  };
   if (kind === 'chat') {
     pc.h.chats.create({ id: NUMBER, agentIds: [AGENT], createdBy: 'human', title });
-    return void line();
+    return line();
   }
   const now = pc.h.clock.now();
   new TaskRepo(pc.h.db).insert({ ...pc.h.tasks.create({ title: 'Other', assigneeKind: 'human', createdBy: 'human' }), id: NUMBER, title, createdAt: now, updatedAt: now });
@@ -86,13 +90,14 @@ function remove(pc: Pc, kind: Kind): void {
   if (pc.h.chats.get(NUMBER)) pc.h.chats.remove(NUMBER);
 }
 function rename(pc: Pc, kind: Kind, title: string): void {
-  if (kind === 'chat') pc.h.chats.update(NUMBER, { title });
+  if (kind === 'chat') pc.h.chats.update(NUMBER, { title }, 'human');
   else pc.h.tasks.update(NUMBER, { title }, 'human');
 }
-/** What a person sees under the number: its title, and the lines written there. */
+/** What a person sees under the number: its title, the lines written there and its notes. */
 const seen = (pc: Pc, kind: Kind) => [(kind === 'chat' ? pc.h.chats : pc.h.tasks).get(NUMBER)?.title,
-  ...pc.h.db.all<{ body: string }>("SELECT body FROM messages WHERE conversation_id = ? AND author_kind = 'human' ORDER BY seq", [NUMBER]).map(({ body }) => body)];
-const whole = (kind: Kind, title: string | undefined) => (!title ? [undefined] : kind === 'task' ? [title] : [title, 'Garden: a line']);
+  ...pc.h.db.all<{ body: string }>("SELECT body FROM messages WHERE conversation_id = ? AND author_kind = 'human' ORDER BY seq", [NUMBER]).map(({ body }) => body),
+  getNotes(pc.h.services, NUMBER).text].filter((text) => text !== '');
+const whole = (kind: Kind, title: string | undefined) => (!title ? [undefined] : kind === 'task' ? [title] : [title, 'Garden: a line', 'Garden: a note']);
 /** Every line a page of its own: a room comes without its to-do, and the link can go down between them. */
 const oneByOne = (pcs: Pc[]) => { for (const pc of pcs) (pc.sync.core as unknown as { pageSize: number }).pageSize = 1; };
 
@@ -120,7 +125,7 @@ for (const { name, copy, deed, end } of DEEDS) for (const kind of KINDS) for (co
       for (let i = 0; i < 3; i++) await round();
       const said = order.map((pair) => pair.join('')).join(' ');
       for (const pc of [a, b, c]) assert.deepEqual(seen(pc, kind), whole(kind, end), `${pc.id} after ${said}`);
-      const seqs = () => [a, b, c].map((pc) => pc.h.db.get<{ n: number }>("SELECT MAX(seq) AS n FROM feed WHERE kind IN ('tasks', 'conversations', 'messages')")!.n);
+      const seqs = () => [a, b, c].map((pc) => pc.h.db.get<{ n: number }>("SELECT MAX(seq) AS n FROM feed WHERE kind IN ('tasks', 'conversations', 'messages', 'chat_notes')")!.n);
       const still = seqs();
       await round();
       assert.deepEqual(seqs(), still, `nothing goes round for ever after ${said}`);
@@ -149,6 +154,7 @@ test('a chat that keeps everything comes in over a deleted room of its number, w
   later(10 * MINUTE);
   c.h.chats.create({ id: NUMBER, agentIds: [AGENT], createdBy: 'human', title: 'Garden', settings: { history: 'full', keep: 'always' } });
   c.h.chats.send({ conversationId: NUMBER, authorId: 'human', authorKind: 'human', body: 'Garden: a line' });
+  saveNotes(c.h.services, NUMBER, 'Garden: a note', 'human');
   for (let i = 0; i < 3; i++) await meet(b, c);
   for (const pc of [c, b]) assert.deepEqual(seen(pc, 'chat'), whole('chat', 'Garden'), pc.id);
 });
@@ -165,6 +171,21 @@ for (const first of ['b', 'c'] as const) test(`the other CEO still has the delet
   await (first === 'b' ? meet(b, c) : meet(c, b));
   for (let i = 0; i < 3; i++) { await meet(b, lena); await meet(c, lena); await meet(b, c); }
   for (const pc of [b, c, lena]) assert.deepEqual(seen(pc, 'chat'), whole('chat', 'Garden'), pc.id);
+});
+
+for (const kind of KINDS) for (const first of ['c', 'lena'] as const) test(`the other CEO never had the deleted one and heard only that something went: ${kind}, ${first} asks first`, async (t) => {
+  const { b, c, lena, meet, later } = await withLena(t);
+  make(c, kind, 'Garden');
+  later(MINUTE);
+  make(b, kind, 'Paint');
+  later(DAY);
+  remove(b, kind);
+  for (let i = 0; i < 3; i++) {
+    await meet(b, lena);
+    await meet(b, c);
+    await (first === 'c' ? meet(c, lena) : meet(lena, c));
+  }
+  for (const pc of [b, c, lena]) assert.deepEqual(seen(pc, kind), whole(kind, 'Garden'), pc.id);
 });
 
 test('a private to-do does not go to the other CEO, the deletion of the other one does', async (t) => {
@@ -200,6 +221,36 @@ for (const kind of ['task', 'room'] as const) for (const edits of [1, 60]) test(
 });
 
 // Her app may be an earlier one, which passes over what the line says of the deleted one (`over`).
+for (const kind of KINDS) for (const both of [false, true]) test(`an older app on C, which still has Paint: ${kind}, ${both ? 'both deleted' : 'Paint deleted'}`, async () => {
+  await Promise.all(ORDERS.map(async (order) => {
+    const trio = await apart(), { a, b, c, meet, later } = trio;
+    for (const pc of [a, b, c]) { // it names what it removes, but neither says nor hears what else had the number
+      const pull = pc.handlers.get(PULL_METHOD)!;
+      pc.handlers.set(PULL_METHOD, async (params, from) => {
+        const older = pc === c || from === c.id;
+        const page = await pull(older ? { ...(params as object), past: undefined } : params, from) as Page;
+        if (older) page.rows = page.rows.map(({ past: _past, ...wire }) => wire);
+        return page;
+      });
+    }
+    make(a, kind, 'Garden');
+    later(MINUTE);
+    make(b, kind, 'Paint');
+    await meet(b, c);
+    later(DAY);
+    remove(b, kind);
+    later(MINUTE);
+    if (both) remove(a, kind);
+    const said = order.map((pair) => pair.join('')).join(' ');
+    for (let i = 0; i < 4; i++) for (const [x, y] of order) { later(MINUTE); await meet(trio[x], trio[y]); }
+    for (const pc of [a, b, c]) assert.deepEqual(seen(pc, kind), whole(kind, both ? undefined : 'Garden'), `${pc.id} after ${said}`);
+    const lines = () => [a, b, c].map((pc) => pc.sync.core.feed.latest());
+    const quiet = lines();
+    for (const [x, y] of order) await meet(trio[x], trio[y]);
+    assert.deepEqual(lines(), quiet, `nothing goes round any more after ${said}`);
+  }));
+});
+
 for (const kind of KINDS) test(`the other CEO's earlier app costs nobody what lives: ${kind}`, async (t) => {
   const { b, c, lena, meet, later } = await withLena(t);
   let said = 0;

@@ -50,7 +50,8 @@ for (const opened of [true, false]) for (const relay of [false, true]) {
     await a.sync.receive([{ ...drop, l: before.l + 100 }], from.id);
     a.restart();
     assert.equal(a.h.tasks.get(id)?.title, 'Garden');
-    assert.deepEqual(a.sync.core.feed.get('tasks', id), before);
+    const after = a.sync.core.feed.get('tasks', id)!;
+    assert.ok(!after.gone && after.l > drop.l, 'it goes out again above the removal, which would win on an older app');
     if (room) assert.equal(threadOf(a.h.services, id).chatRef, room.chatRef);
   });
 }
