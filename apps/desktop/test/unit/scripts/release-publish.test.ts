@@ -1,13 +1,14 @@
 // scripts/release-publish.mjs: a release goes public only inside publish-release.yml on main. An official version only after
 // Stanislaus approved that run in the environment "release" (owner 17.12.2026 #271: no release without his word); a beta
-// without it (owner 22.12.2026, task 2.1.108), with every other gate the same. Synthetic API answers; no network.
+// without it (owner 22.12.2026, task 2.1.108), with every other gate the same; and only once the files people fetch are all
+// there. Synthetic API answers; no network.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { publishRelease, ReleasePublishError } from '../../../scripts/release-publish.mjs';
+import { neededFiles, publishRelease, ReleasePublishError } from '../../../scripts/release-publish.mjs';
 
 const script = fileURLToPath(new URL('../../../scripts/release-publish.mjs', import.meta.url));
 const ACTIONS = {
@@ -20,13 +21,51 @@ const DRAFT = [{ id: 7, tag_name: 'v0.3.71', draft: true, prerelease: false }];
 const BETA = 'v0.3.76-beta.1';
 const BETA_DRAFT = [{ id: 8, tag_name: BETA, draft: true, prerelease: true }];
 
-function github({ run = RUN, approvals = APPROVED, releases = DRAFT } = {}) {
+type Asset = { id: number; name: string; state: string; size: number; text?: string };
+/** Names and sizes as in v0.3.77-beta.2 (a beta) and v0.3.76 (an official version), beside the interface files, named by their hash. */
+const BETA_FILES: Record<string, number> = {
+  'autark-android-lite.apk': 16032666, 'autark-android-proot-source.tar.gz': 1311801, 'autark-android.apk': 16032666,
+  'autark-linux-x64.AppImage': 158521618, 'autark-linux-x64.deb': 133808752, 'autark-runtime-linux-x64.tar.gz': 3921624,
+  'autark-runtime-linux-x64.tar.gz.sha256': 98, 'autark-windows-x64.exe': 142000944, 'autark-windows-x64.exe.blockmap': 150225,
+  'compiled-v0.3.77-beta.2.zip': 22124727, 'install-runtime.sh': 9172, 'latest-android-lite.json': 337, 'latest-android.json': 315,
+  'latest-linux.yml': 531, 'latest.yml': 349, 'native-linux.json': 676, 'native-linux.png': 47550, 'ui.json': 35170, 'ui.json.sig': 64,
+};
+const OFFICIAL_FILES: Record<string, number> = {
+  'Autark-0.3.76-mac-universal-notarized.dmg': 311664956, 'autark-android-lite.apk': 15979418, 'autark-android-proot-source.tar.gz': 1311801,
+  'autark-android.apk': 15979418, 'autark-linux-x64.AppImage': 158431379, 'autark-linux-x64.deb': 133718852,
+  'autark-mac-universal-notarized.zip': 278363317, 'autark-runtime-linux-x64.tar.gz': 3874990, 'autark-runtime-linux-x64.tar.gz.sha256': 98,
+  'autark-windows-x64.exe': 141918888, 'autark-windows-x64.exe.blockmap': 149987, 'compiled-v0.3.76.zip': 21821535, 'install-runtime.sh': 9172,
+  'latest-android-lite.json': 323, 'latest-android.json': 301, 'latest-linux.yml': 524, 'latest-mac.yml': 368, 'latest.yml': 342,
+  'native-linux.json': 662, 'native-linux.png': 47550, 'ui.json': 35170, 'ui.json.sig': 64,
+};
+const UI = Array.from({ length: 295 }, (_, i) => ({ sha256: i.toString(16).padStart(64, '0'), bytes: 1000 + i }));
+const FEEDS: Record<string, string[]> = {
+  'latest.yml': ['autark-windows-x64.exe'], 'latest-linux.yml': ['autark-linux-x64.AppImage', 'autark-linux-x64.deb'],
+  'latest-mac.yml': ['autark-mac-universal-notarized.zip'],
+};
+
+/** Every asset of a complete release of `tag`, the lists with the text the build writes. */
+function complete(tag: string): Asset[] {
+  const files = tag.includes('-beta.') ? BETA_FILES : OFFICIAL_FILES;
+  const text = (name: string) => name === 'ui.json' ? JSON.stringify({ n: 1, shell: 2, files: Object.fromEntries(UI.map((f, i) => [`f${i}.js`, f])) })
+    : FEEDS[name] && `version: ${tag.slice(1)}\nfiles:\n${FEEDS[name].map((url) => `  - url: ${url}\n    sha512: AbC/+==\n    size: ${files[url]}\n${url.endsWith('.AppImage') ? '    blockMapSize: 166000\n' : ''}`).join('')}path: ${FEEDS[name][0]}\nsha512: AbC/+==\nreleaseDate: '2026-12-28T03:50:00.000Z'\n`;
+  const named = Object.entries(files).map(([name, size]) => ({ name: name.replace('0.3.76', tag.slice(1)), size, text: text(name) }));
+  return [...UI.map((f) => ({ name: f.sha256, size: f.bytes })), ...named].map((f, i) => ({ id: 1000 + i, state: 'uploaded', ...f }));
+}
+const without = (assets: Asset[], ...names: string[]) => assets.filter((a) => !names.includes(a.name));
+const changed = (assets: Asset[], name: string, change: Partial<Asset>) => assets.map((a) => (a.name === name ? { ...a, ...change } : a));
+
+function github({ run = RUN, approvals = APPROVED, releases = DRAFT, assets = complete(releases[0]?.tag_name ?? BETA) } = {}) {
   const calls: Array<{ method: string; url: string; body?: unknown }> = [];
   const call = async (method: string, url: string, body?: unknown) => {
     calls.push({ method, url, body });
     if (url.endsWith('/approvals')) return approvals;
     if (url.includes('/actions/runs/')) return run;
     if (url.includes('/releases?')) return releases;
+    const page = /\/releases\/\d+\/assets\?per_page=100&page=(\d+)$/.exec(url);
+    if (page) return assets.slice((Number(page[1]) - 1) * 100, Number(page[1]) * 100).map(({ text: _, ...asset }) => asset);
+    const file = /\/releases\/assets\/(\d+)$/.exec(url);
+    if (file) return assets.find((a) => a.id === Number(file[1]))?.text;
     if (method === 'PATCH') return {};
     throw new Error(`unexpected ${method} ${url}`);
   };
@@ -130,6 +169,70 @@ test('every other gate holds for a beta too', async () => {
     await assert.rejects(publishRelease({ tag: BETA, env: { ...ACTIONS, ...env }, call: gh.call, sourceGate: gate }), reason, name);
     assert.equal(gh.patches().length, 0, name);
   }
+});
+
+/** Refused as a dry run and as a real one, nothing published, with this reason. */
+async function refusedFor(tag: string, assets: Asset[], reason: RegExp) {
+  for (const dryRun of [true, false]) {
+    const gh = github({ releases: tag === BETA ? BETA_DRAFT : DRAFT, assets });
+    await assert.rejects(publishRelease({ tag, env: ACTIONS, dryRun, call: gh.call, sourceGate }), (error: Error) => {
+      assert.ok(error instanceof ReleasePublishError);
+      assert.match(error.message, reason);
+      return true;
+    });
+    assert.equal(gh.patches().length, 0);
+  }
+}
+
+test('a file still being uploaded is refused, whether GitHub lists it as "starter" or leaves it out (0.3.77-beta.2)', async () => {
+  await refusedFor(BETA, without(complete(BETA), 'autark-windows-x64.exe'), /autark-windows-x64\.exe is missing/);
+  await refusedFor(BETA, changed(complete(BETA), 'autark-windows-x64.exe', { state: 'starter' }), /autark-windows-x64\.exe is not uploaded \(starter\)/);
+  await refusedFor(BETA, changed(complete(BETA), 'native-linux.png', { state: 'starter' }), /native-linux\.png is not uploaded/);
+});
+
+test('each file people fetch is needed and may not be empty; the Mac files only in an official version', async () => {
+  const both = ['autark-windows-x64.exe', 'autark-windows-x64.exe.blockmap', 'latest.yml', 'autark-linux-x64.AppImage', 'autark-linux-x64.deb', 'latest-linux.yml',
+    'install-runtime.sh', 'autark-runtime-linux-x64.tar.gz', 'autark-runtime-linux-x64.tar.gz.sha256', 'autark-android.apk', 'autark-android-lite.apk',
+    'latest-android.json', 'latest-android-lite.json'];
+  const mac = ['latest-mac.yml', 'autark-mac-universal-notarized.zip', 'Autark-0.3.71-mac-universal-notarized.dmg'];
+  assert.deepEqual(neededFiles(BETA), both);
+  assert.deepEqual(neededFiles('v0.3.71'), [...both, ...mac]);
+  for (const tag of [BETA, 'v0.3.71']) {
+    for (const name of neededFiles(tag)) {
+      await refusedFor(tag, without(complete(tag), name), new RegExp(`: ${name.replaceAll('.', '\\.')} is missing`));
+      await refusedFor(tag, changed(complete(tag), name, { size: 0 }), new RegExp(`: ${name.replaceAll('.', '\\.')} is empty`));
+    }
+  }
+  await refusedFor(BETA, [], /autark-windows-x64\.exe is missing.* and 3 more/);
+});
+
+test('a page GitHub answers short does not end the list: the starter asset behind it is found', async () => {
+  const assets = changed(complete(BETA), 'autark-linux-x64.deb', { state: 'starter' });
+  const gh = github({ releases: BETA_DRAFT, assets });
+  const short = async (method: string, url: string, body?: unknown) => {
+    const answer = await gh.call(method, url, body);
+    return url.endsWith('&page=1') ? (answer as unknown[]).slice(1) : answer;
+  };
+  await assert.rejects(publishRelease({ tag: BETA, env: ACTIONS, call: short, sourceGate }), /autark-linux-x64\.deb is not uploaded/);
+});
+
+test('a list that does not fit the files beside it is refused: replaced, missing or unreadable', async () => {
+  await refusedFor(BETA, changed(complete(BETA), 'autark-windows-x64.exe', { size: 141985392 }), /latest\.yml names autark-windows-x64\.exe with 142000944 bytes, the release has 141985392/);
+  await refusedFor(BETA, changed(complete(BETA), 'autark-linux-x64.deb', { size: 5 }), /latest-linux\.yml names autark-linux-x64\.deb/);
+  await refusedFor('v0.3.71', changed(complete('v0.3.71'), 'autark-mac-universal-notarized.zip', { size: 5 }), /latest-mac\.yml names autark-mac-universal-notarized\.zip/);
+  await refusedFor(BETA, without(complete(BETA), UI[3].sha256), new RegExp(`ui\\.json names ${UI[3].sha256} with 1003 bytes, the release has none`));
+  await refusedFor(BETA, changed(complete(BETA), 'latest.yml', { text: 'version: 0.3.76\n' }), /latest\.yml names no file/);
+  await refusedFor(BETA, changed(complete(BETA), 'ui.json', { text: '{' }), /ui\.json names no file/);
+  await refusedFor(BETA, changed(complete(BETA), 'ui.json', { text: '{"files":{"a.js":{}}}' }), /ui\.json names undefined/);
+});
+
+test('ui.json and its signature come together; held back on purpose (0.3.76) both may be absent, and the answer says so', async () => {
+  await refusedFor(BETA, without(complete(BETA), 'ui.json'), /ui\.json is missing/);
+  await refusedFor(BETA, without(complete(BETA), 'ui.json.sig'), /ui\.json\.sig is missing/);
+  const gh = github({ assets: without(complete('v0.3.71'), 'ui.json', 'ui.json.sig') });
+  const { note, ...rest } = await publishRelease({ tag: 'v0.3.71', env: ACTIONS, call: gh.call, sourceGate });
+  assert.deepEqual(rest, { tag: 'v0.3.71', approvedBy: 'teydra', published: true });
+  assert.match(note!, /without ui\.json/);
 });
 
 test('a tag that only looks like a beta is no release tag', async () => {

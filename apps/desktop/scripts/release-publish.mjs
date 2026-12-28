@@ -5,6 +5,8 @@
 // only inside the workflow .github/workflows/publish-release.yml on main: an official version (--latest) in the job that waits
 // on the GitHub environment `release`, and only after the reviewer named in RELEASE_APPROVERS approved exactly this run there;
 // a beta (vX.Y.Z-beta.N, --prerelease) without his review, with every other gate the same.
+// The files people fetch must all be there first: 0.3.77-beta.2 went public while its Windows installer was still uploading,
+// and for five minutes the download answered 404.
 //   node scripts/release-publish.mjs --tag vX.Y.Z[-beta.N] [--dry-run]
 // Run anywhere else (a PC, another workflow, another branch; for an official version also a run nobody approved) it refuses
 // with the reason and exit 1, --dry-run included: a dry run checks every gate and only leaves out the last PATCH.
@@ -70,17 +72,78 @@ export function publishBody(beta) {
   return beta ? { draft: false, prerelease: true, make_latest: 'false' } : { draft: false, prerelease: false, make_latest: 'true' };
 }
 
+/** What the app's updater, the download page and the cloud PCs fetch from every release. A build adds a file here once people need it. */
+const NEEDED = [
+  'autark-windows-x64.exe', 'autark-windows-x64.exe.blockmap', 'latest.yml',
+  'autark-linux-x64.AppImage', 'autark-linux-x64.deb', 'latest-linux.yml',
+  'install-runtime.sh', 'autark-runtime-linux-x64.tar.gz', 'autark-runtime-linux-x64.tar.gz.sha256',
+  'autark-android.apk', 'autark-android-lite.apk', 'latest-android.json', 'latest-android-lite.json',
+];
+
+/** The files `tag` needs. A beta has no Mac run; an official version becomes releases/latest, where every Mac looks for its update. */
+export function neededFiles(tag) {
+  return isBeta(tag) ? [...NEEDED] : [...NEEDED, 'latest-mac.yml', 'autark-mac-universal-notarized.zip', `Autark-${tag.slice(1)}-mac-universal-notarized.dmg`];
+}
+
+const refuseFiles = (tag, problems) => {
+  if (problems.length) refuse(`The files of ${tag} are not complete: ${problems.slice(0, 10).join('; ')}${problems.length > 10 ? `; and ${problems.length - 10} more` : ''}`);
+};
+
+/** The files a list names, with their size: ui.json by their hash, an updater's latest*.yml by their name. */
+function namedIn(list, text) {
+  if (list !== 'ui.json') {
+    return String(text).split(/^ *- url: */m).slice(1).map((part) => ({ name: part.split('\n')[0].trim().replace(/^(['"])(.*)\1$/, '$2'), size: Number(/^ +size: *(\d+)/m.exec(part)?.[1]) }));
+  }
+  try { return Object.values(JSON.parse(text).files).map((f) => ({ name: f.sha256, size: f.bytes })); } catch { return []; }
+}
+
+/** Every file people need is uploaded and not empty, no other is half uploaded, and the lists fit the files beside them.
+ *  Returns a line for the log when the interface files are held back. */
+async function requireFiles(request, id, tag) {
+  const assets = new Map();
+  // Until an empty page: GitHub can leave a file that is still uploading out of its answer, so a short page is not the last one.
+  for (let page = 1; ; page += 1) {
+    const found = await request('GET', `/repos/${REPOSITORY}/releases/${id}/assets?per_page=100&page=${page}`);
+    if (!Array.isArray(found)) refuse(`Cannot read the files of ${tag}`);
+    if (!found.length) break;
+    for (const asset of found) assets.set(asset.name, asset);
+  }
+  // The phones' interface can be held back on purpose (0.3.76), but a ui.json without its signature, or the reverse, is a broken upload.
+  const ui = ['ui.json', 'ui.json.sig'];
+  const heldBack = !ui.some((name) => assets.has(name));
+  const needed = heldBack ? neededFiles(tag) : [...neededFiles(tag), ...ui];
+  refuseFiles(tag, [
+    ...needed.filter((name) => !assets.has(name)).map((name) => `${name} is missing`),
+    ...[...assets.values()].filter((a) => a.state !== 'uploaded').map((a) => `${a.name} is not uploaded (${a.state})`),
+    ...needed.filter((name) => assets.get(name)?.state === 'uploaded' && !(assets.get(name).size > 0)).map((name) => `${name} is empty`),
+  ]);
+  // A file replaced without its list (or the reverse) is uploaded and still fails every update.
+  const wrong = [];
+  for (const list of ['latest.yml', 'latest-linux.yml', 'latest-mac.yml', 'ui.json'].filter((name) => assets.has(name))) {
+    const named = namedIn(list, await request('GET', `/repos/${REPOSITORY}/releases/assets/${assets.get(list).id}`));
+    if (!named.length) wrong.push(`${list} names no file`);
+    for (const { name, size } of named) {
+      const has = assets.get(name)?.size;
+      if (!has || has !== size) wrong.push(`${list} names ${name} with ${size} bytes, the release has ${has ?? 'none'}`);
+    }
+  }
+  refuseFiles(tag, wrong);
+  return heldBack ? 'without ui.json: phones keep the interface they have' : undefined;
+}
+
 async function api(token, method, url, body) {
+  // The address of one asset answers with the file itself only when asked for it; the updaters' lists are text.
+  const file = method === 'GET' && /\/releases\/assets\/\d+$/.test(url);
   const response = await fetch(`https://api.github.com${url}`, {
     method,
     headers: {
-      accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28',
+      accept: file ? 'application/octet-stream' : 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28',
       ...(body ? { 'content-type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!response.ok) refuse(`${method} ${url} answered ${response.status}`);
-  return response.json();
+  return file ? response.text() : response.json();
 }
 
 /** All gates in order; publishes unless dryRun. `call(method, url, body)` is the GitHub API (injected in tests). */
@@ -95,9 +158,11 @@ export async function publishRelease({ tag, env = process.env, dryRun = false, c
   const approvedBy = isBeta(tag) ? null : approvalOf(await request('GET', `/repos/${REPOSITORY}/actions/runs/${runId}/approvals`)).login;
   sourceGate({ tag, headMustBeTag: false });
   const draft = draftOf(await request('GET', `/repos/${REPOSITORY}/releases?per_page=100`), tag);
-  if (dryRun) return { tag, approvedBy, published: false };
+  const note = await requireFiles(request, draft.id, tag);
+  const result = { tag, approvedBy, published: !dryRun, ...(note ? { note } : {}) };
+  if (dryRun) return result;
   await request('PATCH', `/repos/${REPOSITORY}/releases/${draft.id}`, publishBody(draft.beta));
-  return { tag, approvedBy, published: true };
+  return result;
 }
 
 function option(args, name) {
@@ -108,7 +173,7 @@ function option(args, name) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   publishRelease({ tag: option(args, '--tag'), dryRun: args.includes('--dry-run') }).then(
-    (r) => console.log(`${r.published ? 'Published' : 'Dry run passed, not published:'} ${r.tag} (${r.approvedBy ? `approved by ${r.approvedBy}` : 'a beta: no approval needed'})`),
+    (r) => console.log(`${r.published ? 'Published' : 'Dry run passed, not published:'} ${r.tag} (${r.approvedBy ? `approved by ${r.approvedBy}` : 'a beta: no approval needed'})${r.note ? `, ${r.note}` : ''}`),
     (error) => {
       console.error(`Release publish refused: ${error instanceof Error ? error.message : String(error)}`);
       process.exit(1);
