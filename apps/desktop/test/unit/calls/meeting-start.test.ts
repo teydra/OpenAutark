@@ -11,7 +11,7 @@ import { watchEmpty } from '../../../src/runtime/calls/empty-call.ts';
 import { meetingAtCompany, reserveMeeting } from '../../../src/runtime/calls/meeting-start.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
-import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
+import { PeopleService } from '../../../src/runtime/people/service.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { ClockTimers } from './live-fixture.ts';
@@ -30,7 +30,7 @@ function setup(seat = false) {
   repo.upsert(pc('dev_lena', seat ? { self: true } : { personId: 'per_lena' }));
   const s = h.services as RuntimeServices;
   h.db.run("INSERT INTO people (id, name, status, created_at, updated_at) VALUES ('per_lena', 'Lena', 'active', 0, 0)");
-  Object.assign(s, { people: new PeopleRepo(h.db), devices: { online: () => true } });
+  Object.assign(s, { people: new PeopleService({ db: h.db, clock: h.clock, bus: s.bus, log: s.log, settings: s.settings, services: () => s }), devices: { online: () => true } });
   const timers = new ClockTimers(h.clock);
   const log = new CallLog(() => s, timers);
   watchEmpty(s, log, timers);

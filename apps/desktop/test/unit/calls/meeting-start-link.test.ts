@@ -5,7 +5,7 @@ import { test, type TestContext } from 'node:test';
 import { callDevices, callHolder, callRecord, callState } from '../../../src/shared/model/call.ts';
 import { soundLeg } from '../../../src/shared/model/call-audio.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
-import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
+import { PeopleService } from '../../../src/runtime/people/service.ts';
 import { register } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { HandlerTable, type Handler, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { link, makePc, Net, settle, type Pc } from '../devices/sync-net.ts';
@@ -32,7 +32,7 @@ async function meeting(t: TestContext) {
     const { services, db, clock } = pc.h;
     // link sets FakeNumbers; call legs prove their person from the corresponding stored device row.
     for (const peer of [kim, lena]) db.run('UPDATE devices SET user_n = ? WHERE id = ?', [peer.device.user, peer.id]);
-    Object.assign(services, { people: new PeopleRepo(db) });
+    Object.assign(services, { people: new PeopleService({ db, clock, bus: services.bus, log: services.log, settings: services.settings, services: () => services }) });
     Object.assign(services.devices, { register: pc.handlers.set.bind(pc.handlers) });
     createCalls(services, { timers: new ClockTimers(clock) });
     t.after(() => { stopCalls(services); pc.detach(); });
