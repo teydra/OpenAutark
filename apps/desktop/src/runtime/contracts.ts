@@ -80,7 +80,8 @@ export interface SettingsService {
 }
 
 export interface OrgService {
-  spaces(): Space[];
+  /** includeArchived: archived spaces too – their agents and person scopes keep the id. */
+  spaces(includeArchived?: boolean): Space[];
   saveSpace(input: Partial<Space> & { name: string }): Space;
   /** includeArchived: with the archived agents that left a trace; untouched (06.12.2026) also those that left none. */
   list(options?: { includeArchived?: boolean; untouched?: boolean }): Agent[];

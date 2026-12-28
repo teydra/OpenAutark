@@ -24,7 +24,7 @@ import { devices, holdDevices } from '../lib/devices.ts';
 import { can } from '../lib/session.ts';
 import { accounts, agents } from '../lib/store.ts';
 import { plugins, pluginsLoad } from '../plugins/plugins.ts';
-import { teamPeople } from '../team/org-state.ts';
+import { activeSpaces, ensureSpaces, teamPeople } from '../team/org-state.ts';
 import { appList, secretGroupList, secretList, skillList } from './settings-lists.ts';
 import type { PageWords } from './sections.ts';
 
@@ -44,7 +44,8 @@ export const deviceWords = (devices: Iterable<string>): string => text([...devic
 
 /** The words of every page this session may read (sections.ts PageWords) – from the lists the pages show. */
 export const settingsWords = computed<PageWords>(() => ({
-  team: text([...agents.value.filter((agent) => !agent.archivedAt).map((agent) => agent.name), ...teamPeople.value.map((person) => person.name)]),
+  team: text([...agents.value.filter((agent) => !agent.archivedAt).map((agent) => agent.name), ...teamPeople.value.map((person) => person.name),
+    ...(can('spaces.save') ? ['Spaces', ...activeSpaces().map((space) => space.name)] : [])]),
   ...(can('secrets.list') ? { secrets: secretWords(secretList.items.value, can('secrets.groups') ? secretGroupList.items.value : []) } : {}),
   ...(can('apps.list') ? { apps: appWords(appList.items.value) } : {}),
   ...(can('skills.list') ? { skills: skillWords(skillList.items.value) } : {}),
@@ -55,6 +56,7 @@ export const settingsWords = computed<PageWords>(() => ({
 
 /** Holds every list the words come from until the returned release (each list counts its holders; a list this session may not call is never read). */
 export function holdSettingsWords(): () => void {
+  if (can('spaces.save')) ensureSpaces(); // the space names: loaded once, then followed by team/org-state.ts itself
   const releases = [secretList.hold(), secretGroupList.hold(), appList.hold(), skillList.hold(), pluginsLoad.hold(), holdDevices()];
   return () => { for (const release of releases) release(); };
 }

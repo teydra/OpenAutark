@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.77-beta.3
+- Spaces: you can now create, rename and archive one yourself, on PC and phone, in Settings › Team. Before, only an agent could. Other agents can't search work from chats started in a private space; older chats stay searchable. An agent's page has a new row, Space, to move it. An archived space can't be brought back; its agents keep working. Nothing to repair.
 - Invited people get one silent “Meeting started · Join” notice when a meeting starts. Tapping it opens the meeting; the microphone stays off until you join. Update all linked PCs and phones. Nothing to repair.
 - Agents in a meeting can now look at the screen or camera of someone on another linked PC, also when nobody is at the PC holding the meeting. That person sees that the agent looked. Update all linked PCs. Nothing to repair.
 - On a PC, selecting “New” or the same meeting’s settings again brings that form back to the front without losing what you typed. Nothing to repair.

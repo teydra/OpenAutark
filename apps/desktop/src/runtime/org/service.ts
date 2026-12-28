@@ -113,8 +113,8 @@ export class Org implements OrgService {
 
   // ---------------------------------------------------------------- spaces (org/spaces.ts)
 
-  spaces(): Space[] {
-    return this.spaceBook.list();
+  spaces(includeArchived = false): Space[] {
+    return this.spaceBook.list(includeArchived);
   }
 
   saveSpace(input: Partial<Space> & { name: string }): Space {
@@ -225,7 +225,7 @@ export class Org implements OrgService {
 
   /**
    * Brings an archived agent back (idempotent for an active one): under its old manager while that
-   * one is active, else under the person; its space while active; its name unless another active
+   * one is active, else under the person; its space while active or private; its name unless another active
    * agent has it now (then "Name 2"). Its former reports stay where they are.
    */
   restore(id: string, _by?: ChangeBy): Agent {

@@ -3,7 +3,8 @@
 // side pane (chat/ChatDetails.tsx) never shows these: they belong to the agent, not to one chat.
 // Owns: the profile's layout. Never: chooses a chat scope or key.
 import type { ComponentChildren } from 'preact';
-import type { Agent } from '../../shared/model/org.ts';
+import { useEffect } from 'preact/hooks';
+import type { Agent, Space } from '../../shared/model/org.ts';
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import { isHealthy } from '../../shared/model/account-order.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -27,6 +28,7 @@ import { Inline } from './Inline.tsx';
 import { Portrait } from './Portrait.tsx';
 import { managerOf, managerOptions, personIds } from './people-model.ts';
 import { chatsWith, mayEditCompany, voiceChoices } from './profile-model.ts';
+import { activeSpaces, ensureSpaces, spaces } from './org-state.ts';
 import { chatTitle, personLabel } from '../lib/chat-naming.ts';
 import { pcs, runsOn } from './runs-on.ts';
 
@@ -176,6 +178,27 @@ function Voice({ agent, editable }: { agent: Agent; editable: boolean }) {
   );
 }
 
+const spaceLabel = (space: Space) => `${space.name}${space.kind === 'private' ? ' · Private' : ''}${space.archivedAt === undefined ? '' : ' (archived)'}`;
+
+/** The space the agent stands in (Spaces.tsx makes them); no row while there is none to choose. An archived private space
+ *  stays named, greyed out: its agents stay private until the person moves them. */
+function SpaceRow({ agent, editable }: { agent: Agent; editable: boolean }) {
+  useEffect(() => { ensureSpaces(); }, []);
+  const list = activeSpaces();
+  const current = spaces.value.find((space) => space.id === agent.spaceId && (space.archivedAt === undefined || space.kind === 'private'));
+  if (editable ? !list.length && !current : !current) return null;
+  const options = [{ value: '', label: 'None' },
+    ...(current?.archivedAt !== undefined ? [{ value: current.id, label: spaceLabel(current), disabled: true }] : []),
+    ...list.map((space) => ({ value: space.id, label: spaceLabel(space) }))];
+  return (
+    <div class="profile-row profile-field">
+      <span>Space</span>
+      {editable ? <Select class="set-select space-select" label="Space" value={current?.id ?? ''} options={options} onChange={(spaceId) => { void patchAgent(agent.id, { spaceId: spaceId || null }); }} />
+        : <span>{current && spaceLabel(current)}</span>}
+    </div>
+  );
+}
+
 function Team({ agent, editable }: { agent: Agent; editable: boolean }) {
   // Whom they report to from this connection's side: no manager is the top (you; on a person's device the CEO).
   const personSession = isPersonSession();
@@ -196,6 +219,7 @@ function Team({ agent, editable }: { agent: Agent; editable: boolean }) {
           <AgentAvatar agentId={id} size={24} />
         </button>}
       </div>
+      <SpaceRow agent={agent} editable={editable} />
       {reports.length > 0 && <div class="profile-reports">
         <span>Direct reports</span>
         <div>{reports.map((report) => <button key={report.id} type="button" class="profile-report" aria-label={report.name} title={report.name} onClick={() => go.agent(report.id)}>
