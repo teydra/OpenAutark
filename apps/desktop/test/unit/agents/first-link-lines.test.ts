@@ -5,6 +5,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { marksHere, readsOut, takeReads } from '../../../src/runtime/agents/move-reads.ts';
 import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { TOM } from '../splits/stay-mail-rig.ts';
 import { done, readMark, twoPcs, type TwoPc } from '../splits/two-pcs.ts';
@@ -74,4 +75,33 @@ test('the rig: once the first run has ended, a line written on the new PC while 
   await says(b, 'Please order one cable.');
   await two.link(true);
   assert.deepEqual(two.heard('Please order one cable.'), ['a main input']);
+});
+
+test('a request the old PC answered after the agent had come to the new one does not run again there, nor back on the old one', async (t) => {
+  const two = twoPcs(t, done, false);
+  const { a, b } = two;
+  const chat = a.w.chats.create({ agentIds: [TOM], createdBy: 'human', title: 'Daily' }).id;
+  await two.settle();
+  const says = async (body: string, more?: { silent: true }) => { a.w.clock.advance(1000); a.w.says(chat, body, more); await two.settle(); };
+  for (let n = 1; n <= 60; n++) await says(`Line ${n}.`, quiet);
+  await says('Old and read.');
+  (a.core as { pageSize: number }).pageSize = 10;
+  const pull = a.handlers.get(PULL_METHOD)!;
+  let pages = 0;
+  a.handlers.set(PULL_METHOD, async (params, from) => { if (++pages > 4) two.net.up = false; return pull(params, from); });
+  await two.link(true);
+  await two.link(false);
+  a.handlers.set(PULL_METHOD, pull);
+  assert.ok(here(b, chat).length > 0 && !here(b, chat).includes('Old and read.'), `the rig: b's first run broke off (${here(b, chat).length})`);
+  b.w.clock.advance(Math.max(0, a.w.clock.now() - b.w.clock.now()));
+  marksHere(b.w.services, TOM, a.id); // the agent comes to b; a has not heard of it, and its hand-over will not come through
+  await says('Order one cable.');
+  await says('Pending.', quiet);
+  await two.link(true);
+  assert.ok(here(b, chat).includes('Pending.'), 'the rig: all lines are here');
+  assert.deepEqual(unread(b, chat), [], 'only a knows what was answered: the hand-over decides');
+  const wire = readsOut(b.w.services, TOM);
+  assert.deepEqual([wire[0]?.read, wire[0]?.unread], [[], []], 'b vouches for neither');
+  takeReads(a.w.services, TOM, wire, { late: false, there: b.id, placed: new Map() });
+  assert.deepEqual(unread(a, chat), ['Pending.']);
 });

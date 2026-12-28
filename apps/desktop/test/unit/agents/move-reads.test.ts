@@ -350,7 +350,7 @@ test('the link breaks in the middle of the first sync and the agent moves then: 
   two.clear();
   await two.link(true);
   assert.ok(here().includes('A second alert after the move.'), 'the rig: all lines are here');
-  assert.deepEqual(unread(b, chat), ['A second alert after the move.'], 'first sync passed the line from before the two were linked, not the one written after');
+  assert.deepEqual(unread(b, chat), [], 'first sync passed both lines, even the one written after arrival');
   await says(b, 'Are you there?');
   assert.deepEqual(two.heard('The backups are full.'), ['b main input']);
   assert.deepEqual(two.heard('A second alert after the move.'), ['b main input']);
