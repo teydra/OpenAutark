@@ -36,7 +36,7 @@ function chosen(callId: string): { conversationId: string; tiles: LookTile[]; re
   const state = liveStates.value.find((one) => one.callId === callId);
   const conversationId = state?.conversationId ?? '';
   if (!state || state.state === 'ended' || (state.voice?.engine !== VOICE_VIDEO_ENGINE &&
-      !(state.voice?.engine === 'gpt-live' && state.voice.model === 'gpt-live-1.2'))) return { conversationId, tiles: [] };
+      !(state.voice?.engine === 'gpt-live' && state.voice.apiVideo && state.voice.model === 'gpt-live-1.2'))) return { conversationId, tiles: [] };
   if (state.voiceFocus) {
     const { tile, revision } = state.voiceFocus;
     const available = tile && (tile.pictureAgent

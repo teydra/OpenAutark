@@ -194,9 +194,7 @@ export class CallLive implements CallLiveHub {
     if (!entry) return;
     stopDirect(entry);
     if (entry.state.voiceFocus?.tile) focusVideo(this, entry);
-    // The person hung up right after speaking – the voice still gets the transcript of those last
-    // words (LAST_WORDS_MS) and its silent last turn (voice/last-turn.ts); until then the entry stays, so that line and a
-    // last hand-over reach the agents like any other before the end.
+    // Keep the entry for LAST_WORDS_MS and the silent last turn, so the final transcript and hand-over still reach the agents.
     const drain = handOver && !entry.closing ? drained(entry.session, this.deps.timers) : undefined;
     if (drain) {
       entry.closing = true;

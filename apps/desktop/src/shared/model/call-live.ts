@@ -73,6 +73,7 @@ export interface VoiceEngineOffer {
 }
 
 export interface CallVoiceState {
+  apiVideo?: true; // explicit paid video choice for this session
   engine: VoiceEngineId;
   model: string;
   transport: VoiceTransport;

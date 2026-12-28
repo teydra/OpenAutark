@@ -122,7 +122,7 @@ export function nameSpeaker(s: RuntimeServices, held: Held, label: string, heard
 
 export function voiceState(held: Held, candidate: EngineCandidate): CallVoiceState {
   return { engine: held.engine, model: held.model, transport: TRANSPORT[held.engine], ...(candidate.account ? { account: candidate.account.label } : {}), paid: candidate.offer.paid,
-    mode: 'live', wordsSpoken: 0,
+    mode: 'live', wordsSpoken: 0, ...(candidate.apiVideo ? { apiVideo: true as const } : {}),
     ...(held.own ? { agentId: held.agentId } : {}) }; // a device's realtime session
 }
 
