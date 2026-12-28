@@ -1,0 +1,448 @@
+// The people in a call hear each other live, like a phone call app: compact, good quality, as fast as the link allows. Each PC window in the call holds one WebRTC peer connection (Chromium's: Opus, echo cancellation, noise
+// suppression and auto gain on the microphone, congestion control picks the bitrate) to every other person's PC window
+// the runtime names (calls.peers – in a call never another device of this person; in a meeting room every joined leg,
+// with audio on one device per person). Direct between the PCs over UDP, or through the meeting server's relay where no
+// direct way exists (media-relay.ts names it); the SDP goes through the runtimes' mesh link (calls.signal → runtime/calls/call-peer.ts → the event calls.signal there).
+// Who offers: the smaller id (callHolder form) of a pair; the larger says hello when it sees the other, and a hello
+// makes the smaller offer anew – so a signal that arrived before the other side knew the call heals by itself. An answer names
+// the offer it is for: a hello and an offer that cross make two offers, and the first one's answer must not land on the second. No
+// trickle: an SDP goes out with its candidates (≤ GATHER_MS of gathering, with a relay ≤ RELAY_GATHER_MS more until its candidate is there). The SDP that goes out asks the other side to
+// send Opus mono with in-band FEC and DTX at ≤ AUDIO_MAX_BPS (people-sdp.ts); the sender caps itself the same way. No
+// buffering of our own: the remote track plays as it comes (Chromium's jitter buffer only). A failed connection, or one that broke off for LOST_MS, is offered
+// again by the offerer for as long as the peer is in the call, and a signal that did not go out is sent again, up to RETRIES times,
+// both on the one waiting rule (shared/flow/again.ts); a peer that never answered is greeted again every CONNECT_MS, and
+// `state` says all along how each link stands, so nobody sits before a silent tile. Once this window's own link is back, every peer it is not connected to is greeted anew. Mute (mute.ts) disables the microphone track; leaving closes every
+// connection and the microphone.
+// Audio and video. The same connection also carries the agents' live voice this window plays and
+// its camera, screen or both (people-media.ts: three slots made with the first offer, swapped without negotiating again;
+// camera and screen each have their own slot). Mute stays the microphone's alone; that it is on is said on the media channel
+// ("mute:1", which an older app ignores), so everybody sees who is muted; so is which agents see the peer's video
+// ('seen:["Ava"]'), to that peer alone. A second channel (SIDE_CHANNEL, only where the
+// caller asks for it) carries what the meeting's guests need between two members' windows (meeting/guest-people.ts).
+// Owns: the peer connections of this window's call and their negotiation. Never: who is in the call (the runtime), what
+// goes on the slots (people-call.ts hands it in) or the voice a live engine hears (media-leg.ts: its own microphone only).
+
+import { PACE, againIn } from '../../../shared/flow/again.js';
+                                                                          
+import { ARRIVED_MS, arrived, bindMedia, projected, publish, publishSeen,                                   } from './people-channel.js';
+import { LOOK_MS, LargePicture,               } from './people-large.js';
+import { PeerSlots,                                                             } from './people-media.js';
+import { AUDIO_MAX_BPS, answerTo, iceName, offerOf, tunedOpus } from './people-sdp.js';
+
+/** How long an SDP waits for its candidates before it goes out with those it has. */
+export const GATHER_MS = 1_500;
+/** How much longer it waits for a relay's candidate: without it a pair with no direct way could not meet. */
+export const RELAY_GATHER_MS = 3_500;
+/** How long a link may take before its peer's tile says that there is none. */
+export const CONNECT_MS = 15_000;
+/** A connection that broke off and is not back after this is made anew: its relay or its network is gone. The browser itself would wait 30 s. */
+export const LOST_MS = 8_000;
+/** Tries of a signal in a row, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4, 8, 16 s) – about as long as a PC keeps a dropped device in the call. */
+export const RETRIES = 5;
+
+const MEDIA_CHANNEL = 'autark-media-state-v1';
+const SIDE_CHANNEL = 'autark-guests-v1';
+
+/** What carries the microphone on a connection (the browser's RTCRtpSender). */
+                                                                                                                                                                                                   
+
+/** The part of RTCPeerConnection this file uses (the browser's, or a test's fake). */
+                                                      
+                                                    
+                                     
+                                   
+                                  
+                                                 
+                                               
+                                                                               
+                                                                      
+                                                                                                                           
+                                                                    
+                                                         
+                                                          
+                                                                                  
+                                                                                              
+                
+ 
+
+/** How the link to a peer stands. `failed` holds until it is connected, also while the next try runs. */
+                                                              
+
+                                  
+                   
+                                                                                    
+                      
+                                                                        
+                                                        
+                                                                                                                                                    
+                              
+                                                                                                                       
+                     
+                                               
+                                                         
+                                                                                                 
+                                                        
+                                                                        
+                                                
+                                                                                                                  
+                  
+                                                                                    
+                 
+                                                                                             
+                                     
+                            
+                                                                       
+                            
+                                                                                                                  
+                                                                                                                               
+                                                       
+                                   
+ 
+
+                                  
+               
+                   
+                
+                 
+                                                                                     
+                         
+                     
+                      
+ 
+
+export class PeopleAudio {
+                   deps                 ;
+          me = '';
+          peers = new Set        ();
+                   links = new Map              ();
+                   stands = new Map                              ();
+          stream                                   ;
+          before                                   ; // the microphone before it: a connection may still send it while setMic swaps
+          muted = false;
+          alone = false;
+          tab                   ;
+  get takesTabSound()          { return [...this.links.values()].some((link) => link.farTab && (!this.tab || link.swapping || link.slots.installed.tabSound)); }
+          sending           = { voice: null, video: null };
+          seen                                        = () => [];
+          closed = false;
+
+  constructor(deps                 ) { this.deps = deps; }
+
+  /** Who this window is and whom it hears now: new peers are greeted, gone ones closed. `relinked`: its link to its PC was down, signals may be lost – whoever is not connected is greeted too. */
+  update(me        , peers                     , relinked = false)       {
+    if (this.closed) return;
+    this.me = me;
+    const next = new Set(peers.map((peer) => peer.id).filter((id) => id !== me));
+    for (const id of [...this.links.keys()]) if (!next.has(id)) { void this.deps.send(id, { op: 'bye' }).catch(() => false); this.drop(id); }
+    for (const id of [...this.stands.keys()]) if (!next.has(id)) this.stand(id, null);
+    const added = [...next].filter((id) => !this.peers.has(id) || (relinked && this.links.get(id)?.pc.connectionState !== 'connected'));
+    this.peers = next;
+    for (const id of added) this.greet(id);
+  }
+
+  /** A signal from a peer (the event calls.signal); one from a window that is no peer now is left alone (its hello heals it). */
+  receive(from        , data            )       {
+    if (this.closed || !this.peers.has(from)) return;
+    if (data.op === 'hello') { if (this.offers(from)) void this.offer(from).catch(() => undefined); }
+    else if (data.op === 'offer') void this.answer(from, data.sdp).catch(() => undefined);
+    else if (data.op === 'answer') void this.answered(from, data.sdp);
+    else if (data.op === 'bye') { this.drop(from); this.stand(from, null); }
+  }
+
+  setMuted(on         )       {
+    this.muted = on;
+    for (const mic of [this.stream, this.before]) void mic?.then((stream) => { for (const track of stream?.getAudioTracks() ?? []) track.enabled = !on; });
+    for (const link of this.links.values()) publish(link, this.muted);
+  }
+
+  /** Another microphone from now on, on every connection as it stands; the old one stays its maker's to close. */
+  async setMic(stream             )                {
+    const track = stream.getAudioTracks()[0];
+    if (this.closed || !track) return;
+    for (const one of stream.getAudioTracks()) one.enabled = !this.muted;
+    [this.before, this.stream] = [this.stream, Promise.resolve(stream)];
+    await Promise.all([...this.links].map(async ([id, link]) => {
+      if (link.mic === undefined) return; // still opening: it takes the new one (open())
+      const swapped = await link.mic?.replaceTrack?.(track).then(() => true, () => false) ?? false;
+      if (!swapped && this.links.get(id) === link) this.greet(id); // it had no microphone: only a new connection carries one
+    }));
+  }
+
+  /** The agents' voice this window plays, for every peer (null: none). The track stays its maker's. */
+  setVoice(track                         )       {
+    if (this.sending.voice !== track) this.change({ ...this.sending, voice: track });
+  }
+
+  /** This window's camera or screen (null: neither). With both on, screen first. Tracks stay their maker's. */
+  setVideo(video                   , extraCamera                    , tabSound                   )       {
+    const tab = video?.kind === 'screen' ? tabSound : undefined;
+    const camera = video?.kind === 'screen' && extraCamera?.kind === 'camera' ? extraCamera : null;
+    if (this.sending.video?.track !== video?.track || this.sending.video?.kind !== video?.kind || this.sending.extraCamera?.track !== camera?.track || this.tab !== tab) {
+      this.tab = tab;
+      this.change({ voice: this.sending.voice, video, extraCamera: camera });
+    }
+  }
+
+  /** Whether this window's camera goes to one device alone, whoever else it is connected to counted: that one gets it large, if it takes it and its line carries it. */
+  setAlone(on         )       {
+    this.alone = on;
+    for (const [id, link] of this.links) this.size(id, link);
+  }
+
+  /** The camera's size on this link: small, or for as long as it may be large what the line carries (people-large.ts). */
+          size(id        , link      )       {
+    const may = () => this.alone && !!link.farLarge && this.sending.video?.kind === 'camera' && this.links.get(id) === link;
+    if (may()) void link.line.watch(link.pc, may, () => this.wait(LOOK_MS), (on) => link.slots.enlarge(on));
+    else { link.line.stop(); link.slots.enlarge(false); } // the watching may outlive a moment without: it only sees `may` at its looks
+  }
+
+  /** Which agents see a peer's video here now, by name: each peer hears it of its own. */
+  setSeen(seen                                       )       {
+    this.seen = seen;
+    for (const [id, link] of this.links) publishSeen(link, this.seen(id));
+  }
+
+  /** This window leaves the call: every connection and the microphone close. */
+  close()       {
+    if (this.closed) return;
+    this.closed = true;
+    for (const id of [...this.links.keys()]) { void this.deps.send(id, { op: 'bye' }).catch(() => false); this.drop(id); }
+    for (const id of [...this.stands.keys()]) this.stand(id, null);
+    void this.stream?.then((stream) => { for (const track of stream?.getTracks() ?? []) track.stop(); });
+  }
+
+  /** The peer connection to `id` while it stands (tests read its state). */
+  link(id        )                       { return this.links.get(id)?.pc; }
+
+          offers(id        )          { return this.me < id; }
+
+          change(next          )       {
+    this.sending = next;
+    if (this.closed) return;
+    for (const [id, link] of this.links) {
+      this.sync(id, link);
+      this.size(id, link);
+    }
+  }
+
+          sync(id        , link      )       {
+    const swap = link.swapping = link.slots.send(projected(link, this.sending, this.tab));
+    void swap.then(() => {
+      if (link.swapping !== swap || this.links.get(id) !== link) return;
+      if (link.slots.installed.unwanted) {
+        // Detaching failed twice. Retire only this connection, not a capture used by other people.
+        this.drop(id);
+        if (!this.closed && this.peers.has(id)) this.greet(id);
+        return;
+      }
+      delete link.swapping;
+      publish(link, this.muted);
+      if (this.tab && !this.takesTabSound) this.deps.listenersChanged?.();
+    });
+  }
+
+  /** Says how the link to `id` stands and, until it is connected, watches over it. */
+          stand(id        , state                  )       {
+    const now = this.stands.get(id);
+    if (!this.deps.state || state === (now?.state ?? null) || (state === 'connecting' && now?.state === 'failed')) return;
+    if (state === null) this.stands.delete(id);
+    else if (state === 'failed' && now) now.state = state;
+    else { const next = { state }; this.stands.set(id, next); if (state !== 'connected') void this.watch(id, next); }
+    this.deps.state(id, state);
+  }
+
+          async watch(id        , waiting                      )                {
+    for (;;) {
+      await this.wait(CONNECT_MS);
+      if (this.closed || this.stands.get(id) !== waiting) return;
+      this.stand(id, 'failed');
+      if ((this.links.get(id)?.pc.connectionState ?? 'new') === 'new') this.greet(id); // nobody answered yet
+    }
+  }
+
+          greet(id        )       {
+    this.stand(id, 'connecting');
+    if (this.offers(id)) void this.offer(id).catch(() => undefined);
+    else void this.say(id, { op: 'hello' });
+  }
+
+  /** Sends a signal, again while it does not go out – only as long as the link to `id` is the one it was for. */
+          async say(id        , data            )                {
+    const link = this.links.get(id);
+    for (let tries = 1; !this.closed && this.peers.has(id) && this.links.get(id) === link; tries++) {
+      if (await this.deps.send(id, data).catch(() => false) || tries > RETRIES) return;
+      await this.wait(againIn(tries, PACE.link));
+    }
+  }
+
+          microphone()                                   {
+    this.stream ??= this.deps.mic().then((stream) => { for (const track of stream.getAudioTracks()) track.enabled = !this.muted; return stream; }, () => undefined);
+    return this.stream;
+  }
+
+  /** A fresh connection to `id` (the old one closes) with this window's microphone on it. */
+          async open(id        , offerer         , tries = 0)                            {
+    this.drop(id);
+    const pc = this.deps.peer();
+    const link       = { pc, offerer, tries, slots: new PeerSlots(pc, () => this.deps.videoCodecs?.() ?? [], this.deps.sendOnly), saidMuted: false, farMuted: false, line: new LargePicture(), saidSeen: '[]', farSeen: [] };
+    this.links.set(id, link);
+    this.stand(id, 'connecting');
+    const bind = (channel              ) => {
+      if (channel.label === SIDE_CHANNEL && this.deps.side && !link.side && this.links.get(id) === link) { this.bindSide(id, link, channel); return; }
+      if (this.links.get(id) !== link || channel.label !== MEDIA_CHANNEL || link.channel) { channel.close(); return; }
+      bindMedia(link, channel, {
+        takesTab: !!this.deps.takesTab?.(id),
+        both: !!this.deps.both, large: !!this.deps.large, current: () => this.links.get(id) === link,
+        opened: () => { publish(link, this.muted); publishSeen(link, this.seen(id)); },
+        sync: () => {
+          if (this.sending.extraCamera || this.tab) this.sync(id, link);
+          this.deps.listenersChanged?.();
+        },
+        size: () => this.size(id, link), report: () => this.report(id, link),
+      });
+    };
+    if (offerer && pc.createDataChannel) {
+      bind(pc.createDataChannel(MEDIA_CHANNEL, { ordered: true }));
+      if (this.deps.side) bind(pc.createDataChannel(SIDE_CHANNEL, { ordered: true }));
+    }
+    if (!offerer) pc.ondatachannel = (event) => bind(arrived(event.channel, this.wait(ARRIVED_MS)));
+    pc.ontrack = (event) => {
+      if (this.links.get(id) !== link) return;
+      const role = link.slots.role(event.transceiver, event.track?.kind);
+      if (!role) return;
+      if (role === 'mic') { if (event.streams[0]) this.deps.play(id, event.streams[0]); return; }
+      if (!event.track) return;
+      link.slots.got(role, this.deps.stream?.(event.track) ?? new MediaStream([event.track]));
+      this.report(id, link);
+    };
+    pc.onconnectionstatechange = () => {
+      if (this.links.get(id) !== link) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        link.slots.select('off', false);
+        this.report(id, link);
+      }
+      if (pc.connectionState === 'connected') link.tries = 0;
+      if (pc.connectionState === 'connected' || pc.connectionState === 'failed') this.stand(id, pc.connectionState);
+      if (pc.connectionState === 'disconnected') { this.stand(id, 'connecting'); void this.lost(id, link).catch(() => undefined); }
+      if (pc.connectionState === 'failed') void this.again(id, link).catch(() => undefined);
+    };
+    let asked = this.microphone();
+    let stream = await asked;
+    while (asked !== this.stream) { asked = this.microphone(); stream = await asked; } // another one was chosen meanwhile
+    if (this.links.get(id) !== link) return undefined;
+    const track = stream?.getAudioTracks()[0];
+    if (!track || !stream) {
+      link.mic = null;
+      // The incoming offer already creates the answerer's receive-only mic slot. Adding another leaves an unnegotiated one.
+      if (offerer) pc.addTransceiver('audio', { direction: 'recvonly' });
+    } else {
+      const sender = pc.addTrack(track, stream);
+      link.mic = sender;
+      const parameters = sender.getParameters?.();
+      if (parameters && sender.setParameters) {
+        const encodings = parameters.encodings?.length ? parameters.encodings : [{}];
+        void sender.setParameters({ ...parameters, encodings: encodings.map((encoding) => ({ ...encoding, maxBitrate: AUDIO_MAX_BPS, priority: 'high', networkPriority: 'high' })) }).catch(() => undefined);
+      }
+    }
+    // the answerer takes the three slots from the offer once it is set (answer())
+    if (offerer) { link.slots.make(); await link.slots.send(projected(link, this.sending, this.tab)); }
+    return this.links.get(id) === link ? link : undefined;
+  }
+
+          async offer(id        , tries = 0)                {
+    const link = await this.open(id, true, tries);
+    if (!link) return;
+    await link.pc.setLocalDescription(await link.pc.createOffer());
+    await this.out(id, link, 'offer');
+  }
+
+          async answer(id        , sdp        )                {
+    const link = await this.open(id, false);
+    if (!link) return;
+    await link.pc.setRemoteDescription({ type: 'offer', sdp });
+    link.slots.take();
+    await link.slots.send(projected(link, this.sending, this.tab));
+    await link.pc.setLocalDescription(await link.pc.createAnswer());
+    await this.out(id, link, 'answer', iceName(sdp));
+    await link.slots.tune();
+  }
+
+          async answered(id        , sdp        )                {
+    const link = this.links.get(id);
+    if (!link?.offerer || link.pc.signalingState !== 'have-local-offer') return;
+    const offer = offerOf(sdp);
+    if (offer && offer !== iceName(link.pc.localDescription?.sdp)) return; // to an offer before this one; ours is still being answered
+    await link.pc.setRemoteDescription({ type: 'answer', sdp }).catch(() => undefined);
+    await link.slots.tune();
+  }
+
+  /** The description goes out once its candidates are there (or GATHER_MS passed and, with a relay, the relay's own). */
+          async out(id        , link      , op                    , offer         )                {
+    const { pc } = link;
+    if (pc.iceGatheringState !== 'complete') {
+      await Promise.race([
+        new Promise      ((resolve) => { pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(); }; }),
+        this.wait(GATHER_MS),
+      ]);
+      const step = 250;
+      for (let left = this.deps.relayed?.() ? RELAY_GATHER_MS : 0; left > 0 && pc.iceGatheringState !== 'complete' && !pc.localDescription?.sdp.includes(' typ relay '); left -= step) await this.wait(step);
+    }
+    const sdp = pc.localDescription?.sdp;
+    if (!sdp || this.links.get(id) !== link) return;
+    await this.say(id, { op, sdp: tunedOpus(offer ? answerTo(offer, sdp) : sdp, this.deps.takesTab?.(id)) });
+  }
+
+          async again(id        , link      )                {
+    if (!link.offerer) return;
+    await this.wait(againIn(link.tries + 1, PACE.link));
+    if (this.links.get(id) === link && !this.closed && link.pc.connectionState !== 'connected') await this.offer(id, link.tries + 1);
+  }
+
+          async lost(id        , link      )                {
+    const broke = link.broke = (link.broke ?? 0) + 1;
+    await this.wait(LOST_MS);
+    if (link.broke === broke && link.pc.connectionState === 'disconnected') await this.again(id, link);
+  }
+
+          report(id        , link      )       {
+    this.deps.media?.(id, { ...link.slots.media(), ...(link.farMuted ? { muted: true          } : {}), ...(link.farSeen.length ? { seenBy: link.farSeen } : {}) });
+  }
+
+          bindSide(id        , link      , channel              )       {
+    const side = this.deps.side ;
+    link.side = channel;
+    let told = false;
+    const open = () => {
+      if (told || this.links.get(id) !== link || channel.readyState !== 'open') return;
+      told = true;
+      side.open(id, (text) => {
+        if (channel.readyState !== 'open') return false;
+        try { channel.send(text); return true; } catch { return false; } // closing
+      });
+    };
+    channel.onopen = open;
+    channel.onmessage = (event) => {
+      if (this.links.get(id) !== link || typeof event.data !== 'string') return;
+      open();
+      side.message(id, event.data);
+    };
+    channel.onclose = () => { if (this.links.get(id) === link && told) { told = false; side.open(id, null); } };
+  }
+
+          drop(id        )       {
+    const link = this.links.get(id);
+    if (!link) return;
+    this.links.delete(id);
+    link.slots.close();
+    if (link.farTab) this.deps.listenersChanged?.();
+    link.channel?.close();
+    if (link.side) { link.side.close(); this.deps.side?.open(id, null); }
+    try { link.pc.close(); } catch { /* closed already */ }
+    this.deps.play(id, null);
+    this.deps.media?.(id, null);
+  }
+
+          wait(ms        )                {
+    return this.deps.wait?.(ms) ?? new Promise((resolve) => setTimeout(resolve, ms));
+  }
+}

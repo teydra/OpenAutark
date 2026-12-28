@@ -33,9 +33,9 @@ test('an admitted Chrome guest receives a member reading once and stops on inter
   });
   const me = 'member01';
   // Direct admission needs WebRTC on both sides. The member hosts the meeting in its browser.
-  const member = await openGuest(browser, relay, 'https://openautark.com/meet/', {}, seen, [local]);
+  const member = await openGuest(browser, relay, 'https://openautark.com/meet/2/', {}, seen, [local]);
   const url = await member.evaluate(async (me) => {
-    const { hostGuests } = await import('/meet/ui/meeting/guest-link.js');
+    const { hostGuests } = await import('/meet/2/ui/meeting/guest-link.js');
     const link = Promise.withResolvers();
     window.host = await hostGuests({
       ready: link.resolve, guests(list) { window.guestId = list.find((g) => g.state === 'in')?.id; },

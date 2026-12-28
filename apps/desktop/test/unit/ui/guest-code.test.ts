@@ -8,7 +8,7 @@ import { b64url, fromB64url, random, utf8 } from '../../../src/shared/bytes.ts';
 import { companyIdOf } from '../../../src/shared/company/codes.ts';
 import { fingerprint, newDeviceKey, sign } from '../../../src/shared/link/crypto.ts';
 import { boxText, newBox } from '../../../src/shared/link/seal.ts';
-import { guestCode, guestInvitation, guestNumber, hostOf, newToken, readGuestCode } from '../../../src/ui/meeting/guest-code.ts';
+import { guestCode, guestInvitation, guestLink, guestNumber, hostOf, newToken, readGuestCode } from '../../../src/ui/meeting/guest-code.ts';
 
 async function host() {
   const device = await newDeviceKey();
@@ -32,6 +32,15 @@ test('the same key and word make the same code: links that are out stay good', a
   const code = await guestCode(new Uint8Array(32).fill(7), b64url(Uint8Array.of(0, 1, 2, 3, 4, 5)));
   assert.equal(code, 'RgjWGAYHFjRYzpeeTPMCnTN');
   assert.equal(readGuestCode(code)!.token, b64url(Uint8Array.of(0, 1, 2, 3, 4, 5)));
+});
+
+test('a link says before its code that the host connects directly; the code is the same without the mark', () => {
+  const code = 'RgjWGAYHFjRYzpeeTPMCnTN';
+  const link = new URL(guestLink(code));
+  assert.equal(link.href, 'https://openautark.com/meet/#2-' + code, 'the path stays: Autark from Google Play opens no other');
+  assert.deepEqual(guestInvitation(link.hash.slice(1)), readGuestCode(code));
+  assert.deepEqual(guestInvitation(code), readGuestCode(code));
+  for (const wrong of ['2-', '2-2-' + code, '1-' + code, '2' + code]) assert.equal(guestInvitation(wrong), undefined, wrong);
 });
 
 test('what is no code is none: too short, too long, a letter never used, a number no code reaches', async () => {

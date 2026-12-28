@@ -21,7 +21,7 @@ import type { GuestWire } from './guest-direct.ts';
 import { callSignal, type CallSignal } from '../../shared/model/call.ts';
 import { mediaRelays, type GuestRelays, type MediaRelay, type MediaRelayLogin } from '../../shared/model/media-relay.ts';
 import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
-import { guestCode, guestInvitation, guestNumber, hostOf, newToken } from './guest-code.ts';
+import { guestCode, guestInvitation, guestLink, guestNumber, hostOf, newToken } from './guest-code.ts';
 import { endpoint, identity, MAX_GUESTS, type Json } from './guest-endpoint.ts';
 
 export const GUEST_PROTOCOL = 2;
@@ -217,7 +217,7 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
       drops = 0;
       if (linked) return;
       linked = true;
-      events.ready(`https://openautark.com/meet/#${code}`);
+      events.ready(guestLink(code));
     },
     down() {
       if (over) return;

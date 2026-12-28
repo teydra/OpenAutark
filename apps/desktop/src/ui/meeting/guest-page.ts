@@ -1,6 +1,6 @@
 // The meeting as a guest sees it in a plain browser: name, camera preview and switches, a calm wait until the host
 // lets them in, then the app's own meeting screen (stage.ts, meeting.css) with Mute, Speaker, Camera, Share, Chat and Leave.
-// Started by apps/website/public/meet/index.html, which is the only place that loads it; the website ships it with its
+// Started by apps/website/public/meet/2/index.html, which is the only place that loads it; the website ships it with its
 // types stripped, so it is written with h() instead of JSX.
 // Owns: this page's screens. Never: the call itself (guest-room.ts) or a second look for the stage.
 
