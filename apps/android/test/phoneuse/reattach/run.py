@@ -59,6 +59,7 @@ stubs = {
     """,
     "android.util.DisplayMetrics": "public int widthPixels = 360, heightPixels = 720;",
     "android.util.Log": "public static void w(String tag, String line) { System.err.println(line); }",
+    "android.os.SystemClock": "public static long elapsedRealtime() { return System.nanoTime() / 1_000_000; }",
     "android.os.Build": 'public static String MANUFACTURER = "Synthetic", MODEL = "Phone";',
     package + ".AgentsHere": """
         public static volatile Boolean said; // null: nobody touched the phone's own switch
@@ -153,6 +154,10 @@ stubs = {
         public static void end(String device) {}
         public static void stopped() {}
     """,
+    package + ".phonepc.PhonePc": """
+        public static boolean wanted(Object context) { return false; }
+        public static java.util.Map<String,Object> state(Object context, Object activity) { return null; }
+    """,
     package + ".phoneuse.EnablePrompt": "static void show(Object context) {}",
     package + ".phoneuse.RecordSession": 'static boolean busy() { return false; } static String ALREADY_OPEN = "";',
     package + ".phoneuse.KeptLogins": "static Object of(Object context) { return null; }",
@@ -174,7 +179,7 @@ with TemporaryDirectory() as out:
     sources = [here / "ConsentReattachTest.java", app / "UpdatePhoneGate.java", app / "AgentsRule.java",
                app / "relay/Json.java", app / "relay/PageLink.java"]
     sources.extend(phone / (name + ".java") for name in
-                   ("UseLink", "UseState", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder"))
+                   ("UseLink", "MoonWay", "UseState", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder"))
     for name, body in stubs.items():
         qualified, _, base = name.partition(" extends ")
         namespace, _, cls = qualified.rpartition(".")
