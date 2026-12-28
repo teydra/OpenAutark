@@ -17,7 +17,7 @@ import { showVoiceState } from '../../../src/ui/chat/composer/voice-state.ts';
 import { rowPreview } from '../../../src/ui/chat/row-preview.ts';
 import { time } from '../../../src/ui/lib/format.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { messagesFor } from '../../../src/ui/lib/store.ts';
+import { conversations, messagesFor, removeById, removeChat, upsertById } from '../../../src/ui/lib/store.ts';
 import { dismissToast, pushToast, toastError, toasts } from '../../../src/ui/lib/toasts.ts';
 import { visibleNotices } from '../../../src/ui/shell/notices.ts';
 
@@ -26,7 +26,7 @@ const source = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`,
 
 test('no Join while the page\'s PC does not answer – and it is offered again when the PC answers', (t) => {
   const calls = liveCalls as unknown as { value: LiveCall[] }; // the test plays the runtime's 'calls.live' answer
-  const off = registerCallNotices({ answer: () => undefined, talking: () => false });
+  const off = registerCallNotices({ answer: () => undefined, talking: () => false, leave: () => undefined });
   t.after(() => { off(); calls.value = []; rpc.status.value = 'connecting'; });
   const offered = () => visibleNotices.value.flatMap((notice) => (notice.actions ?? []).map((action) => `${notice.text} [${action.label}]`));
   rpc.status.value = 'open';
@@ -42,6 +42,17 @@ test('no Join while the page\'s PC does not answer – and it is offered again w
   // the chat header's button and the Calls page take their Join from the same list
   for (const file of ['chat/call/CallHeader.tsx', 'calls/CallsPage.tsx']) assert.match(source(file), /offeredCalls\.value\.(find|some)\(/, file);
   for (const file of ['calls/CallsPage.tsx', 'chat/call/CallTranscript.tsx', 'chat/row-preview.ts']) assert.match(source(file), /callLost\(/, `and ${file} says Connection lost`);
+});
+
+test('removed from a chat: this device leaves its call at once, and a late removal for a previous chat does not', (t) => {
+  const left: string[] = [];
+  const off = registerCallNotices({ answer: () => undefined, talking: () => false, leave: (id) => left.push(id) });
+  t.after(() => { off(); removeById(conversations, 'ch_left'); });
+  upsertById(conversations, { id: 'ch_left', chatRef: 'now', settings: {}, members: [] } as unknown as ConversationSummary);
+  removeChat('ch_left', 'previous');
+  assert.deepEqual(left, []);
+  removeChat('ch_left', 'now');
+  assert.deepEqual(left, ['ch_left']);
 });
 
 test('the chat list\'s line of a running call: its start and no clock, and what its card says while the PC does not answer', (t) => {

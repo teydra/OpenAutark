@@ -63,7 +63,7 @@ const socketLog = (page) => page.evaluate(() => {
   return log ? { forbidden: [...log.forbidden], closes: [...log.closes] } : { forbidden: [], closes: [] };
 });
 
-/** Task ids in this device's offline copy (IndexedDB 'workforce-pwa' / kv / 'offline', ui/pwa/device-copy.ts), [] when none. */
+/** Task ids in this device's offline copy (IndexedDB 'workforce-pwa' / kv / 'offline-bound-v2', ui/pwa/device-copy.ts), [] when none. */
 const snapshotIds = (page) => page.evaluate(() => new Promise((resolve) => {
   const open = indexedDB.open('workforce-pwa', 1);
   open.onupgradeneeded = () => open.result.createObjectStore('kv');
@@ -71,7 +71,7 @@ const snapshotIds = (page) => page.evaluate(() => new Promise((resolve) => {
   open.onsuccess = () => {
     const db = open.result;
     try {
-      const request = db.transaction('kv', 'readonly').objectStore('kv').get('offline');
+      const request = db.transaction('kv', 'readonly').objectStore('kv').get('offline-bound-v2');
       // Einfach-Runde 2 point 14: the copy keeps one task list (the rows of the lists are computed from it).
       request.onsuccess = () => { db.close(); resolve((request.result?.tasks ?? []).map((item) => item.id)); };
       request.onerror = () => { db.close(); resolve([]); };

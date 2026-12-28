@@ -32,6 +32,7 @@ import { soundLeg } from '../../../shared/model/call-audio.ts';
 import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import { checkChatTarget } from '../chat-target.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
+import { companyMeeting, meetingAtCompany } from '../../calls/meeting-start.ts';
 import { callMeansJoin } from '../../calls/call-attach.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
@@ -168,6 +169,8 @@ export function register(table: HandlerTable): void {
     const conversationId = place.conversationId;
     if (conversationId !== requested) mayCall(ctx, conversationId);
     const chatRef = params.chatRef === undefined && !scope ? undefined : ctx.services.chats.get(conversationId)?.chatRef;
+    const shared = !take && !log.inCall(conversationId, device.key) ? meetingAtCompany(ctx.services, conversationId, ctx.signal) : undefined;
+    if (shared) take = await shared.ready;
     const answer = (callId: string, say?: string, live?: CallLiveState) => {
       checkChatTarget(ctx.services, conversationId, chatRef);
       const holder = log.who(device.key);
@@ -203,6 +206,7 @@ export function register(table: HandlerTable): void {
       if (ctx.signal?.aborted) throw new WorkforceError('unavailable', 'The connection closed before the call moved.');
     }
     checkChatTarget(ctx.services, conversationId, chatRef);
+    shared?.check();
     const attached = log.attach(conversationId, take, device, { signal: ctx.signal, handoff: handoff !== false, ...(there ? { there } : {}) });
     if (attached.kind === 'join') return answer(attached.callId);
     const taken = attached.taken!;
@@ -353,7 +357,11 @@ export function register(table: HandlerTable): void {
     const conversationId = id(o, 'conversationId');
     mayCall(ctx, conversationId);
     checkChatTarget(ctx.services, conversationId, params.chatRef);
-    return realtimeOf(ctx.services).open(conversationId, device, ctx.signal, optText(o, 'callId', { max: 64 }), optBool(o, 'there') === true);
+    const take = optText(o, 'callId', { max: 64 });
+    const there = optBool(o, 'there') === true;
+    // A linked member cannot hold this meeting's live voice. Fall back to calls.start before opening any leg.
+    if (!take && companyMeeting(ctx.services, conversationId)) throw new WorkforceError('unavailable', 'The company PC holds this meeting.');
+    return realtimeOf(ctx.services).open(conversationId, device, ctx.signal, take, there);
   });
   table.add('calls.realtimeSend', { agent: 'open', params: {
     type: 'object',

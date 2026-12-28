@@ -15,6 +15,7 @@ import type { Person, PersonScopes } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import '../../contracts/people.ts';
 import '../../contracts/numbers.ts'; // RuntimeServices.numbers
+import { listedDevices } from '../../company/rules.ts';
 import { registerPersonBase } from '../../people/rpc-base.ts';
 import { registerPersonChats } from '../../people/rpc-chats.ts';
 import { registerPersonTasks } from '../../people/rpc-tasks.ts';
@@ -55,7 +56,7 @@ function target(ctx: HandlerContext, who: Actor, idOf: string): string {
 /**
  * 2.1.83: the devices of person `ref` in the company's devices list – a PC that joined for them, a phone by its key – leave
  * the company everywhere, as Settings › Devices › Remove takes one (company.remove: signed on a CEO's device, their links end
- * at once); `only`: just that row. A revoked person's PC stayed in the list before (ORENDA device 9). How many went.
+ * at once); `only`: just that row. One held here goes like every other. A revoked person's PC stayed in the list before (ORENDA device 9). How many went.
  */
 function devicesGo(ctx: HandlerContext, ref: string, only?: string): number {
   const numbers = ctx.services.numbers;
@@ -63,7 +64,7 @@ function devicesGo(ctx: HandlerContext, ref: string, only?: string): number {
   const company = ctx.extras?.company;
   if (!numbers || !user || !company) return 0;
   const self = numbers.self()?.device;
-  const theirs = numbers.devices().filter((device) => device.user === user.n && device.key && device.n !== self && (only === undefined || device.ref === only));
+  const theirs = listedDevices(numbers).filter((device) => device.user === user.n && device.key && device.n !== self && (only === undefined || device.ref === only));
   for (const device of theirs) company.remove(device.key);
   return theirs.length;
 }

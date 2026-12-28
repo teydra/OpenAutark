@@ -104,12 +104,11 @@ export class DeviceSync {
     }
     return { id: selfId(this.s.db), device, user };
   }
-
-  /** A linked device by its mesh id: its number (by its key) and its user; undefined when removed or unknown here. */
+  /** A linked device by its mesh id: its number (by its key) and its user; undefined when removed, held or unknown here – so an answer still on its way when it was held is not taken. */
   peer(id: string): Peer | undefined {
     const record = new DevicesRepo(this.s.db).get(id);
     const device = record?.publicKey ? this.numbers.deviceByKey(record.publicKey) : undefined;
-    if (!device || device.removedAt !== undefined) return undefined;
+    if (!device || device.removedAt !== undefined || this.numbers.held?.(device)) return undefined;
     const user = this.numbers.user(device.user);
     if (!user || user.status === 'removed') return undefined;
     return { id, device, user };
@@ -382,7 +381,8 @@ export class DeviceSync {
       const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, who, deviceUse: true, relist: true, ...order } satisfies Ask)) as Page;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next) || typeof page.epoch !== 'string') throw new Error('no list from that device');
       const now = this.who(id);
-      if (!now || !sameWho(page.who, now)) { // one of us decided what the other has not heard: the lists once more, and no row until both say the same
+      if (!now) return []; // no lists either while the peer is on hold
+      if (!sameWho(page.who, now)) { // one of us decided what the other has not heard: the lists once more, and no row until both say the same
         this.agreements.delete(id);
         if (asked) throw new WorkforceError('forbidden', UNAGREED);
         asked = true;
@@ -403,8 +403,8 @@ export class DeviceSync {
       }
       const answered = await chats.took(page, this.ready);
       if (moves !== this.feed.moves) { chats.news = true; continue; } // ids moved meanwhile, and this answer names the old ones: once more from the same place, the chats first again
-      const from = this.peer(id) ?? peer;
-      const own = this.self()?.user;
+      const from = this.peer(id), own = this.self()?.user; // chats.took may have waited for ready
+      if (!from) return [];
       const failed = await this.apply(page.rows, from, position.first, answered);
       if (!current()) return []; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);

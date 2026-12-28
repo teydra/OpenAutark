@@ -122,16 +122,16 @@ function ChatVideo(props: VideoProps & { field?: ReturnType<typeof messageField>
   if (!clip && onPhoneLink() && (away || failed)) solo.current = true;
   const alone = solo.current && (!clip || clip.fileId === props.fileId) ? props.fileId : undefined;
   let stage;
-  if (alone) stage = <MediaPlayer key={alone} src={alone} fileId={alone} kind="video" />;
+  if (alone) stage = <MediaPlayer key={alone} src={alone} fileId={alone} originalSize={clip?.size} kind="video" />;
   else if (!clip && away && onPhoneLink()) stage = <p class="pane-note">{ON_PC}</p>;
   else if (!clip) stage = rows === null && !failed ? <Spinner label="Loading videos" /> : <p class="pane-note">{failed || 'The videos agents make in this chat show up here.'}</p>;
-  else if (url && url === broken) stage = <CantShow kind="video" save={false} />;
+  else if (url && url === broken) stage = <CantShow kind="video" originalSize={clip.size} save={false} />;
   else if (url) {
     const track = (event: Event) => { playhead.value = (event.currentTarget as HTMLVideoElement).currentTime * 1000; };
     stage = <video ref={player} key={clip.fileId} class="pane-video-player" src={url} controls preload="metadata" playsInline {...playerGuard(url)}
       onTimeUpdate={track} onSeeked={track} onError={() => setBroken(url)}
       onLoadedMetadata={(event) => { const at = resumeAt.current; resumeAt.current = null; if (at !== null) event.currentTarget.currentTime = Math.min(at, event.currentTarget.duration || at); track(event); }} />;
-  } else stage = <MediaPlayer key={clip.fileId} src={playId ?? clip.fileId} fileId={playId ?? clip.fileId} kind="video" />; // no stream route here (the relay's phone app): the light copy is the smaller load
+  } else stage = <MediaPlayer key={clip.fileId} src={playId ?? clip.fileId} fileId={playId ?? clip.fileId} originalSize={clip.size} kind="video" />; // no stream route here (the relay's phone app): the light copy is the smaller load
 
   const versions = shown?.render.versions ?? [];
   return (

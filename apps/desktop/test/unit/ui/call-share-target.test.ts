@@ -134,11 +134,23 @@ test('a linked meeting member sends camera to people without announcing or attac
   assert.equal(p.opened(), 1, 'a refusal is not a new seat');
 });
 
-test('a linked seat permits neither a screen nor a camera on conflicting holder state', async (t) => {
+test('a linked meeting member sends a screen to people the same way, until the seat is gone', async (t) => {
   const p = await member(t);
   await p.reply(true);
   await toggleShare(CHAT, 'screen');
+  assert.deepEqual(videoFor(CHAT, CALL), { kind: 'screen', track: p.track });
+  assert.deepEqual(p.announcements, []);
+  p.calls.value = [{ ...p.row, device: 'another device' }];
+  await p.reply(false);
+  assert.equal(p.track.stopped, true);
+  assert.equal(videoFor(CHAT, CALL), null);
+});
+
+test('a linked seat permits neither a screen nor a camera on conflicting holder state', async (t) => {
+  const p = await member(t);
+  await p.reply(true);
   live(OTHER);
+  await toggleShare(CHAT, 'screen');
   await p.start();
   assert.equal(p.opened(), 0);
   assert.deepEqual(p.announcements, []);

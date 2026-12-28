@@ -25,10 +25,11 @@ import { pluginLabel } from './plugin-author.ts';
 import { dayZone, loadDay, setDaySession, setDayZone } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { isSending } from './chat-order.ts';
 import { putNewest, putPreview, same } from './chat-previews.ts';
 import { canReadLines, forgetChat, forgetLines, legacyHere, messages, newEpoch, refreshSoon } from './chat-lines.ts';
-import { conversationMap, conversations } from './chat-map.ts';
+import { chatRemoved, conversationMap, conversations } from './chat-map.ts';
 import { readsLocal } from './local-store.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { seedDrafts } from '../chat/composer/draft.ts';
@@ -186,7 +187,7 @@ export function removeChat(id: string, chatRef?: string): void {
       const row = conversationMap.peek().get(id);
       if (row?.chatRef !== chatRef) return;
       removeById(conversations, id);
-      if (row) leaveRemovedMeeting(id); // removing the row alone leaves the stage open
+      if (row) { leaveRemovedMeeting(id); chatRemoved(id); } // removing the row alone leaves the stage open and the call's devices on
     });
   });
 }
@@ -355,7 +356,7 @@ export async function loadAll(): Promise<void> {
         // Compare only after replay: the list we just read may still name the last occupant of this number.
         const next = conversationMap.peek();
         for (const [id, chat] of previous) {
-          if (!next.has(id)) forgetChat(id);
+          if (!next.has(id)) { forgetChat(id); if (isMeeting(chat.settings)) chatRemoved(id); } // removed while away: meetings are always listed
           else if (next.get(id)?.chatRef !== chat.chatRef || (!chat.chatRef && !canReadLines(id))) forgetLines(id);
         }
         for (const chat of snapshot.chats) if (!chat.chatRef && next.has(chat.id) && !next.get(chat.id)?.chatRef) legacyHere(chat.id);

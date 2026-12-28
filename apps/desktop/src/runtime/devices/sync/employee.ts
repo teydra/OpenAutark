@@ -207,6 +207,13 @@ function ledHere(db: Db, origin: string): boolean {
   return row?.n !== undefined && !row.employer;
 }
 
+/** The company PC that sent this meeting to its member, even if the link has since closed. As for an agent,
+ * a promotion to CEO makes the former employer's meeting local; the mark stays in case they become a member again. */
+export function meetingFromEmployer(db: Db, conversationId: string): string | undefined {
+  const pc = cameFrom(db, `conversations/${conversationId}`);
+  return pc && !ownRoom(db, conversationId) && !ledHere(db, pc) ? pc : undefined;
+}
+
 /**
  * 21.11.2026: on an employee's PC (and their other PCs), an agent of the company they work for: it came from there. It
  * runs only on the company's PCs – never here, and a wake for it here is void (the company delivers the person's line).
