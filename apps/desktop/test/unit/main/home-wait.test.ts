@@ -9,8 +9,8 @@ import { test } from 'node:test';
 import { readHome, USER_HOME_FILE, writeHome } from '../../../src/host/user-home.ts';
 import { homeWait } from '../../../src/main/home-wait.ts';
 import { markSetUp } from '../../../src/runtime/devices/connect.ts';
-import { companyWaits } from '../../../src/runtime/onboarding/home-steps.ts';
-import { leaveHome } from '../../../src/runtime/onboarding/user-home.ts';
+import { companyWaits, homeSteps } from '../../../src/runtime/onboarding/home-steps.ts';
+import { inHome, leaveHome } from '../../../src/runtime/onboarding/user-home.ts';
 import { userHomes } from '../../../src/shared/model/my-id.ts';
 import { homePc } from '../host/home-fixture.ts';
 
@@ -190,7 +190,7 @@ test('desktop.ts starts what belongs to a company only by those moments', () => 
   };
   only('bubble.start()', /const home = homeWait\(paths\.data, \{ bubble: \(\) => bubble\.start\(\)/);
   only('workStop.start()', /const home = homeWait\(.* workStop: \(\) => \{ void workStop\.start\(\)/);
-  only('home.up()', /if \(status\.state === 'up'\) \{ home\.up\(status\.waits\); void screenCursor\.start\(\).*; void companyMenus\?\.refresh\(\); \}/); // the order from before there were homes
+  only('home.up(', /if \(status\.state === 'up'\) \{ home\.up\(status\.waits\); void screenCursor\.start\(\).*; void companyMenus\?\.refresh\(\); \}/); // the order from before there were homes
   only('startSleeper(waker)', /!home\.isHome\(\) && startSleeper\(waker\)/);
   only('dueFollower(', /dueFollower\(\(\) => !home\.waits\(\) && /);
   only('task.write(', /if \(registers && .*applyLauncher\(inHome \? 'off' : /);
@@ -205,6 +205,7 @@ test('the runtime says whether a company runs: what stands in the folder for a m
   const pc = homePc(t);
   pc.home(1);
   const { s, db } = pc.boot(1);
+  homeSteps({ ...s, log: { warn: () => {} } } as never, inHome(db)); // as at the runtime's start: its word comes from here
   const { home, did } = main(pc.folder(1));
   home.shown();
   writeFileSync(path.join(pc.folder(1), 'settings.json'), JSON.stringify(done)); // saved from outside, not read yet
