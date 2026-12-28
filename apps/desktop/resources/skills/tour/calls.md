@@ -27,7 +27,7 @@ stands in `app.status`: it takes a signed-in ChatGPT plan, or an OpenAI or Googl
   yes first.
 - **I look at what they show.** They share their screen or turn the camera on and ask about it. Try: "Look at this
   letter and tell me what to answer." I: `call.look`.
-- In a private GPT-Live call with Trust AI, try “Show me your screen”, “Open Plan.pdf” (in the workspace), or “Moonwalk, go to example.org”. The call handles these directly. For the phone screen, call from the phone and confirm Android’s prompt each time.
+- In a private GPT-Live call with Trust AI, the person can say "Show me your screen", "Open Plan.pdf" (in the workspace), or "Moonwalk, go to example.org". The call handles these directly. For the phone screen, call from the phone and confirm Android’s prompt each time.
 - **Dictation.** The microphone in the chat box, in a task or in the floating bubble: the words stand there while they
   speak and get better a few seconds later. Try: tap it and say the next request.
 - **Hey Autark.** It asks back when unsure. Needs: the Android app with the bubble and the microphone, or a speech model
