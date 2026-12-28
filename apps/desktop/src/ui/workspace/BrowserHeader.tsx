@@ -12,7 +12,7 @@
 // (BrowserLive.tsx).
 // Owns: the row and the address field. Never: opens pages itself (pages.ts) or touches page content.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { GLOBAL_SPACE, type WorkspaceBrowserPage } from '../../shared/api/workspace-browser.ts';
 import { bridge, isMobile } from '../lib/platform.ts';
 import { IconButton } from '../lib/ui.tsx';
@@ -41,8 +41,9 @@ function Address(props: { id: string | undefined; page: WorkspaceBrowserPage | u
   const [draft, setDraft] = useState(url);
   const asked = addressFocus.value;
   const editable = blank || editing;
-  useEffect(() => { if (!editing) setDraft(url); }, [url, id, editing]);
-  useEffect(() => { setEditing(false); setDraft(url); }, [id]); // the row stays while the tabs change: a new tab's empty field is not the next tab's address, nor is Ctrl+L's old one the new tab's
+  // Both before the first key can come: after the paint they emptied what was typed right after a new tab opened.
+  useLayoutEffect(() => { if (!editing) setDraft(url); }, [url, id, editing]);
+  useLayoutEffect(() => { setEditing(false); setDraft(url); }, [id]); // the row stays while the tabs change: a new tab's empty field is not the next tab's address, nor is Ctrl+L's old one the new tab's
   useEffect(() => {
     if (asked.space !== space || asked.ask === handledFocus) return;
     handledFocus = asked.ask;
