@@ -160,8 +160,7 @@ export class MyIdService {
       look, kept, number, card: card(), companies: companies(), alone: alone(),
       silent: this.#sealed, opened: this.#opened, elsewhere, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false,
     });
-    const home = this.#deps.home?.();
-    return { ...view, ...(home ? { home } : {}), ...joinViewOf(this.#joining, window, elsewhere, kept, this.#deps.clock.now()) };
+    return { ...view, ...this.#deps.home?.(), ...joinViewOf(this.#joining, window, elsewhere, kept, this.#deps.clock.now()) };
   }
 
   falls(key: string): MyIdFalls[] { return fallsOf(this.#look(), this.#notes.read(), key); }

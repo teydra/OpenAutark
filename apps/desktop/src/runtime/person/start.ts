@@ -142,7 +142,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         if (!home) return alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined)));
         return home.begin === 'new' && !!home.name;
       },
-      home: () => homeHere(app),
+      home: () => { const home = homeHere(app); return home ? { home } : {}; },
       companies: () => mine().length,
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
       nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),

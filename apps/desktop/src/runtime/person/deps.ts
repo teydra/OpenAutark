@@ -1,7 +1,7 @@
 // What My ID needs from the Autark around it: the record on disk, the clock, this device's name, and the two ways to its others.
 // Owns: the shape only. Never: who fills it in (start.ts; the tests), and what is done with it (service.ts, joining.ts).
 
-import type { MyIdHome } from '../../shared/model/my-id.ts';
+import type { MyId } from '../../shared/model/my-id.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { Timers } from '../devices/mesh.ts';
 import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
@@ -23,7 +23,7 @@ export interface MyIdDeps {
   /** This device has no other own device beside it in any company (alone.ts). */
   alone(): boolean;
   /** This folder is not a company yet: what is known of its user (home.ts). */
-  home?(): MyIdHome | undefined;
+  home?(): Pick<MyId, 'home'>;
   /** Companies of this person on this device. */
   companies(): number;
   changed(): void;
