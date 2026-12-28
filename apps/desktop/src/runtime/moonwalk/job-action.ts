@@ -104,8 +104,8 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
   }
   // Here `meant` is an Enter that may press the named button. The looks see only what the field shows, so their "harmless" is no answer.
   if (!meant && !isFinal(press.floor, said)) return 'go';
-  // A switch the lists know nothing against and the job orders can be switched back.
-  if (!meant && page.apps && !press.floor && c.do === 'press' && c.n !== undefined && /^(?:box|pick)$/.test(page.kinds[c.n] ?? '')) return 'go';
+  // A switch the lists know nothing against and the job orders can be switched back. A box, a choice or an answer may act for good.
+  if (!meant && page.apps && !press.floor && c.do === 'press' && c.n !== undefined && page.kinds[c.n] === 'box' && page.how[c.n] !== 'tick') return 'go';
   if (send && byKey && !walk.again.has('once')) {
     walk.again.add('once');
     walk.refuse(line, `Enter may send this, and only a press on "${send.button}" is allowed: press that button itself. To go on in the form, press what you need or leave the field with k tab`);

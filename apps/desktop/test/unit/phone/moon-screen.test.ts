@@ -39,7 +39,7 @@ test('a line of the settings and the switch at its end are one box', () => {
     { in: 1, cls: 'TextView', text: 'Wi-Fi', bounds: [0, 100, 500, 300] },
     { in: 1, cls: 'Switch', checkable: true, checked: true, bounds: [800, 100, 1000, 300] },
   ]);
-  assert.deepEqual(shown(at), ['<box Wi-Fi on tick>']);
+  assert.deepEqual(shown(at), ['<box Wi-Fi on>']);
   assert.deepEqual(readScreen(at).rows, [1]);
 });
 
@@ -50,7 +50,7 @@ test('a switch that takes a touch of its own stays apart from its row and is cal
     { in: 1, cls: 'TextView', text: 'Bluetooth', bounds: [0, 100, 500, 300] },
     { in: 1, cls: 'Switch', checkable: true, clickable: true, bounds: [800, 100, 1000, 300] },
   ]);
-  assert.deepEqual(shown(at), ['<Bluetooth row> <box Bluetooth off tick>']);
+  assert.deepEqual(shown(at), ['<Bluetooth row> <box Bluetooth off>']);
 });
 
 test('a field tells its hint as name, an empty one is empty, a secret one never tells what it holds', () => {

@@ -200,7 +200,8 @@ class Reader {
     const id = this.id(i);
     const name = words[0] ?? ((kind !== 'press' && this.before(i)) || (tells(id) ? `(${id})` : ''));
     const state = kind === 'press' ? (node.selected ? 'on' : '') : box.checked ? 'on' : 'off';
-    const how = kind !== 'press' || /Tab$/.test(node.cls ?? '') ? 'tick' : words.length > 1 || this.holds(i) ? 'row' : '';
+    // Only what calls itself a switch is one: apps also build answers, votes and buttons out of what can be ticked.
+    const how = kind === 'box' && /Switch$/.test(box.cls ?? '') ? '' : kind !== 'press' || /Tab$/.test(node.cls ?? '') ? 'tick' : words.length > 1 || this.holds(i) ? 'row' : '';
     return { kind: kind === 'press' ? '' : kind ?? '', name: clip(name, NAME_MAX), about: '', state: (state + off).trim(), how, floor: this.least(i, how) };
   }
 

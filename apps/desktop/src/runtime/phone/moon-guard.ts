@@ -37,7 +37,7 @@ const mixed = (text: string): boolean => text.split(/[^\p{L}\p{M}]+/u)
 const PAYS = word(
   '(?:zahlung|kauf|bestellung|auftrag|überweisung|buchung|abo|lastschrift|transaktion) (?:jetzt )?(?:bestätigen|freigeben|ausführen|autorisieren|genehmigen|senden|absenden|abschicken)',
   '(?:abo|abonnement|mitgliedschaft) (?:jetzt )?(?:starten|abschließen|verlängern|aktivieren)|automatisch(?:e)? verlänger(?:n|ung)|auto-?renew(?:al)?',
-  'guthaben (?:jetzt )?(?:aufladen|kaufen)|top ?up|geld (?:senden|schicken|überweisen)|send money',
+  'guthaben (?:jetzt )?(?:aufladen|kaufen)|automatische?s? (?:aufladen|aufladung)|auto-?aufladung|top[- ]?up|geld (?:senden|schicken|überweisen)|send money',
   '(?:confirm|approve|authori[sz]e) (?:the |my |your )?(?:order|payment|purchase|transfer|transaction|subscription)',
 );
 /** Paying and buying in the languages of phones the shared lists don't know. */
@@ -161,6 +161,9 @@ export const RISKY = word(
   'zugriff auf alle dateien|all files access|systemeinstellungen ändern|modify system settings',
 );
 
+/** A switch that says of itself that it can't be switched back. */
+const LASTS = /nicht (?:mehr )?(?:rückgängig|widerrufen|wiederhergestellt)|endgültig|unwiderruflich|für immer|(?:can(?:no|['’])t|cannot) be (?:undone|reversed|restored)|permanently|irreversible/iu;
+
 export interface PhoneThing {
   /** button: one text, or a button by its class; row: it opens or holds something; switch: it acts at once; tick: a box or a choice; tab: a page. */
   is: 'button' | 'row' | 'switch' | 'tick' | 'tab';
@@ -200,6 +203,7 @@ export function pressFloor(thing: PhoneThing): Floor {
   const all = named.join(' ');
   if (thing.is === 'switch') {
     if (paid) return 'money';
+    if (LASTS.test(all)) return 'final';
     return strictest([deed(named[0] ?? '', paid), ...named.map((text) => onlyDeed(text, paid)), risky]);
   }
   if (thing.secret && /^\d(?:\s*(?:\+|[A-Z]{3,4}))?$/.test(all)) return 'final';
