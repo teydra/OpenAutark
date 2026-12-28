@@ -63,7 +63,7 @@ export function PluginDiscover(props: DiscoverProps) {
           why={offline ? `Not connected to ${thePc}, so the store cannot be searched.` : 'This device cannot search the plugin store.'} />}
       <Group title="Get a new plugin" id="settings-plugins-discover" hint={`${props.what} ${DASHBOARD_READS} ${DASHBOARD_WEB} A plugin with a program of its own can do far more.`}>
         {offline && <Row label={<Note>Not connected to {thePc}. Adding a plugin needs the connection.</Note>} />}
-        {other && <Row label="Other ways to add a plugin" hint="For local options, select this device in the list above" />}
+        {other && <Row label="Other ways to add a plugin" hint="For local options, choose this device under Device" />}
         {!other && canBuild && (
           <Row label="Build one with AI" hint="Opens a chat with your request begun: say what you want to see and send it">
             <ActionButton label="Build" disabled={offline} onClick={() => void buildWithAi(words)} />

@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.5
+- Settings › Plugins: while you search, the matches now stand directly under the search field, and the Device choice and the explanations come after them. So on a phone the first match shows above the open keyboard. With another device chosen, the title above the matches on Installed names it. Nothing to repair.
+
 ## 0.3.77-beta.4
 - Settings › Plugins: the search field now stays at the top while you scroll through many plugins, and a new search starts at the first match. If a plugin you ordered for another device could not be installed there, the search now says so and why, instead of “Ordered, not there yet”. If you choose another device or type something else while a folder is still being copied in, the page stays where you are and a notice leads to the new plugin. With another device chosen, words that a link put into the search field now go along when you tap “Look in Installed”. Nothing to repair.
 

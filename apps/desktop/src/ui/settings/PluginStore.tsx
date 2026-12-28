@@ -157,7 +157,7 @@ export function PluginStore(props: { entry: PluginEntry; installed: readonly Plu
   if (found ? found.notYet : !expected) return <SearchHits text={text} why={found?.notYet && 'The public plugin store is not open yet.'} other={otherDevice.value} toInstalled={props.toInstalled} />;
   const here = (plugin: StorePlugin) => (installed ? installed.some((one) => one.store?.id === plugin.id) : plugin.installed !== undefined);
   return (
-    <Group title="In the store" id="settings-plugin-search" hint={several.value && can('plugins.install') ? `${STORE_HINT} ${DEVICES_HINT}` : STORE_HINT}>
+    <Group title="In the store" id="settings-plugin-search" hint={several.value && can('plugins.install') ? `${STORE_HINT} ${DEVICES_HINT}` : STORE_HINT} hintLast={!!text.trim()}>
       {!error && (
         <div class="set-row stack plugin-search">
           <div class="set-row-hint" role="status">{status}</div>

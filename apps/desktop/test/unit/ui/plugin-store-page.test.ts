@@ -160,6 +160,7 @@ test('Install first shows what it can access; with a program nothing goes on bef
   assert.match(at.text(), /Install Tides by maria-k\?/);
   for (const sentence of accessOf({ dashboard: true, program: true, internet: false }, 'this PC')) assert.ok(at.text().includes(sentence), sentence);
   assert.match(at.text(), /Its program starts as soon as it is installed\..*I trust maria-k with this/);
+  assert.match(at.text().slice(at.text().indexOf('Install Tides by')), /No person read its code\..*Each new install is added to a public list, without your name: the plugin, the time and a key that is the same for everything this Autark adds there\./, 'also where a search put the explanation under the matches');
   assert.equal(at.off('Install'), true, 'not before the tick');
   await at.tick();
   assert.equal(at.off('Install'), false);
@@ -181,6 +182,7 @@ test('what it asks to be filled in stands in the question, with what happens to 
   const newer = await page({ list: [fromStore({ update: { since: '2027-01-12' } })], store: () => answer([]), install: [look({ update, asks: asks.slice(0, 1) })] });
   await newer.click('New version of Tides');
   assert.match(newer.text(), /It now also asks you for: "your town"\./);
+  assert.doesNotMatch(newer.text(), /public list|No person read/, 'an update is not added');
   assert.doesNotMatch(newer.text(), /keeps the key/);
 });
 
