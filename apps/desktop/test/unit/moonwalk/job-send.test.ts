@@ -72,6 +72,20 @@ test('a question of the browser after the press stays unanswered', async () => {
   }
 });
 
+test('a shared tab that asks whether to leave the page after the press: pressed once, and the agent hears of the question', async () => {
+  const site = mail();
+  const page = new StagePage(site);
+  const settle = page.settle.bind(page);
+  const QUESTION = 'The browser asks whether to leave this shared tab. I left the question open.';
+  page.settle = () => (site.permits.length ? Promise.reject(new MoonRefused(QUESTION)) : settle()); // as runtime/browser/moon-side.ts does
+  const r = await moonwalk({ job: SEND.job, page, send: permit('Send'), guesses: 0, ask: models(['102', '102', END], { check: 'final yes' }).ask });
+  assert.equal(site.done.filter((x) => press.test(x)).length, 1);
+  assert.equal(r.end, 'pressed');
+  assert.equal(r.unused, undefined);
+  assert.deepEqual(r.said, [QUESTION]);
+  assert.match(report(r), /^PRESSED ONCE: [^]*Nobody has checked whether it worked[^]*The page then said: "The browser asks whether to leave/);
+});
+
 test('a question that stands open already is no place for the press', async () => {
   const site = mail();
   const r = await run(site, ['102', END], { check: () => { site.asks('confirm', 'Leave the page?'); return 'final yes'; } });

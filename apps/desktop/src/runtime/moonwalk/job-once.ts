@@ -61,6 +61,7 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
     pressed(page.ask ? [`(a question, not answered) ${page.dialog?.text ?? ''}`.slice(0, 200)]
       : [...fresh.filter(isTrouble), ...fresh.filter((l) => !isTrouble(l))].slice(0, 6));
   } catch (error) {
+    if (error instanceof MoonRefused) pressed([error.message]); // a browser that asks whether to leave the page still holds the letter back
     if (ends(error)) throw error;
   }
 }
