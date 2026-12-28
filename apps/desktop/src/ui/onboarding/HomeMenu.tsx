@@ -16,7 +16,7 @@ import { Button, Icon, MenuRows } from '../lib/ui.tsx';
 import type { MenuSection } from '../lib/ui.tsx';
 import { loadNews } from '../settings/company-load.ts';
 import { offerRows, offersFailed, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
-import { joinStarts, useConnectState } from '../settings/connect-rows.tsx';
+import { joinFailed, joinStarts, useConnectState } from '../settings/connect-rows.tsx';
 import { companyList } from '../settings/settings-lists.ts';
 import { AccountView } from '../shell/AccountView.tsx';
 import { CompanyTiles } from '../shell/CompanyTiles.tsx';
@@ -35,7 +35,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
   const [busy, setBusy] = useState(false);
   const { remote } = useConnectState();
   const outgoing = remote.data?.outgoing;
-  const starts = joinStarts.value;
+  const starts = joinStarts.value || !!remote.data?.starting; // a window that was loaded again did not begin it itself
   const holds = joinHolds(outgoing, starts);
   const known = remote.data !== undefined || !can('remote.state');
   const all = companyList.items.value;
@@ -76,11 +76,14 @@ export function HomeMenu(props: { onConnect: () => void }) {
     { items: mine, ...(tiles ? { below: tiles } : none ? { above: <p class="home-none">No company yet</p> } : {}) },
     ...my.sections,
     {
-      above: !known && remote.error
-        ? <div class="home-stop" role="alert"><span>Autark could not check whether this device is joining a company.</span><Button class="small" variant="secondary" busy={remote.loading} onClick={() => void remote.reload()}>Try again</Button></div>
-        : holds && (pressed || holds === 'joins')
-        ? <div class="home-stop" role="alert"><span>{HOLDS_LINE[holds]}</span>{holds === 'open' && <Button class="small" variant="secondary" busy={busy} onClick={cancel}>Cancel</Button>}</div>
-        : <button ref={first} type="button" role="menuitem" class="button primary home-new" disabled={busy || !known} onClick={start}><Icon name="plus" size={18} />New company</button>,
+      above: <>
+        {joinFailed.value && !holds && <div class="home-stop" role="alert"><span>Could not connect to the company. {joinFailed.value}</span><Button class="small" variant="secondary" onClick={() => { joinFailed.value = null; }}>OK</Button></div>}
+        {!known && remote.error
+          ? <div class="home-stop" role="alert"><span>Autark could not check whether this device is joining a company.</span><Button class="small" variant="secondary" busy={remote.loading} onClick={() => void remote.reload()}>Try again</Button></div>
+          : holds && (pressed || holds === 'joins')
+            ? <div class="home-stop" role="alert"><span>{HOLDS_LINE[holds]}</span>{holds === 'open' && <Button class="small" variant="secondary" busy={busy} onClick={cancel}>Cancel</Button>}</div>
+            : <button ref={first} type="button" role="menuitem" class="button primary home-new" disabled={busy || !known} onClick={start}><Icon name="plus" size={18} />New company</button>}
+      </>,
       items: [
         ...(can('remote.connect') ? [{ label: 'Connect to an existing company', icon: 'plugs' as const, description: connectLine(outgoing, starts), onSelect: props.onConnect }] : []),
         { label: 'Import a company', icon: 'download-simple' as const, description: 'An Autark export, as a new company', onSelect: () => { void importCompany(); } },

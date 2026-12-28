@@ -65,10 +65,19 @@ export class RemoteJoiner {
   outgoing(): RemoteOutgoing | undefined { return this.current?.view ?? this.last; }
   joining(): boolean { return this.starting || this.current !== undefined; } // also while it still looks for the company: outgoing() says nothing of it yet
 
+  /** That look alone, for a window that did not begin it itself: there is no request yet, and nothing to cancel. */
+  looking(): boolean { return this.starting && this.current === undefined; }
+
   async connect(input: ConnectInput): Promise<RemoteOutgoing> {
     if (this.starting) throw new WorkforceError('conflict', 'A request is starting already. Try again in a moment.');
     this.starting = true;
-    try { return await this.start(input); } finally { this.starting = false; }
+    try {
+      this.deps.changed();
+      return await this.start(input);
+    } finally {
+      this.starting = false;
+      if (!this.current) this.deps.changed(); // it found nothing; a request has said so itself
+    }
   }
 
   /** Cancels the open request (the other device's row closes) or closes the last outcome. */
