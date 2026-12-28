@@ -1,0 +1,57 @@
+// Which screen a device without a company shows (ui/onboarding/home-model.ts), told from what My ID says of it.
+// Owns: these assertions only. Never: a DOM, signals or the runtime's side (test/unit/person/new-user.test.ts).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { companyWaits, connectLine, homeStage, isHome, NAME_MAX, typedName } from '../../../src/ui/onboarding/home-model.ts';
+import type { MyId } from '../../../src/shared/model/my-id.ts';
+
+const state = (part: Partial<MyId>): MyId => ({ is: 'none', devices: [], ...part }) as unknown as MyId;
+const joining = (part: object = {}) => ({ ...part }) as unknown as NonNullable<MyId['joining']>;
+
+test('switched off, in a company, or without an answer it stays the first start of before', () => {
+  assert.equal(homeStage(false, state({ home: {} }), true), 'today', 'switched off: no home, whatever My ID says');
+  assert.equal(homeStage(true, state({}), true), 'today', 'a company folder');
+  assert.equal(homeStage(true, null, true), 'today', 'My ID gave no answer: nobody is left before an empty window');
+  assert.equal(homeStage(true, null, false), 'waiting', 'not asked yet: nothing is drawn');
+});
+
+test('first who uses the device, then the way that was pressed, and Back asks again', () => {
+  const fresh = state({ home: {} });
+  assert.equal(homeStage(true, fresh, true), 'who');
+  assert.equal(homeStage(true, fresh, true, 'create'), 'create');
+  assert.equal(homeStage(true, fresh, true, 'connect'), 'connect');
+  assert.equal(homeStage(true, fresh, true, 'who'), 'who');
+});
+
+test('a start in the middle opens the same screen again, and Back stands over what the device remembers', () => {
+  assert.equal(homeStage(true, state({ home: { begin: 'new' } }), true), 'create');
+  assert.equal(homeStage(true, state({ home: { begin: 'connect' } }), true), 'connect');
+  assert.equal(homeStage(true, state({ home: {}, joining: joining() }), true), 'connect', 'a request runs');
+  assert.equal(homeStage(true, state({ home: { begin: 'connect' } }), true, 'who'), 'who');
+  assert.equal(homeStage(true, state({ home: { begin: 'connect' }, joining: joining({ proved: true }) }), true, 'who'), 'connect', 'proved: the user is on the way, no other is begun');
+});
+
+test('once there is a user the menu stands, whatever was pressed before', () => {
+  assert.equal(homeStage(true, state({ home: { name: 'Ada', begin: 'new' } }), true, 'create'), 'home');
+  assert.equal(homeStage(true, state({ home: { begin: 'connect' }, is: 'in' }), true, 'connect'), 'home', 'connected, the name has not come over yet');
+});
+
+test('only the home\'s own screens take the frame away', () => {
+  assert.deepEqual((['waiting', 'today', 'who', 'create', 'connect', 'home'] as const).filter(isHome), ['who', 'create', 'connect', 'home']);
+});
+
+test('a name is saved without spaces around it and never empty or too long', () => {
+  assert.equal(typedName('  Ada Lovelace '), 'Ada Lovelace');
+  assert.equal(typedName('   '), undefined);
+  assert.equal(typedName('x'.repeat(200))?.length, NAME_MAX);
+});
+
+test('an open request to join a company holds the folder; an ended one does not', () => {
+  assert.equal(companyWaits({ status: 'waiting' }), true);
+  assert.equal(companyWaits({ status: 'accepted' }), true);
+  assert.equal(companyWaits({ status: 'denied' }), false);
+  assert.equal(companyWaits(null), false);
+  assert.equal(connectLine({ status: 'waiting' }), 'Waiting for the company');
+  assert.equal(connectLine(undefined), 'Enter its Company ID');
+});

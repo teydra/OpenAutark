@@ -8,6 +8,7 @@
 import type { MyId } from '../../../shared/model/my-id.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isPersonNumber, readScan, scanText } from '../../../shared/person/index.ts';
+import { beginConnect, endConnect, newUser } from '../../person/home.ts';
 import type { Target } from '../../person/join/run.ts';
 import { inThisWindow, requireOwnScreen } from '../../person/own-screen.ts';
 import type { MyIdService } from '../../person/service.ts';
@@ -37,7 +38,7 @@ function target(o: Record<string, unknown>): Target {
 }
 
 /** What this window shows after a step of this device's own request. */
-async function shown(ctx: HandlerContext, step: Promise<void> | void): Promise<MyId> {
+async function shown(ctx: HandlerContext, step?: Promise<void> | void): Promise<MyId> {
   await step;
   return service(ctx).get({ window: inThisWindow(ctx.scope) });
 }
@@ -107,6 +108,20 @@ export function register(table: HandlerTable): void {
     return myId.first({ instead: optBool(o, 'instead') ?? false, apart: o.apart === undefined ? [] : keys(o, 'apart') }, press);
   });
 
+  table.add('myId.newUser', { agent: 'person', params: {
+    type: 'object',
+    description: 'Own screen, only while this device has no company: creates its user with this name and picture.',
+    properties: { name: { type: 'string', maxLength: 80 }, picture: { type: 'string', maxLength: 48000 } },
+    required: ['name'],
+  } }, async (params, ctx) => {
+    const myId = service(ctx);
+    const press = requireOwnScreen(ctx.scope);
+    const o = input(params);
+    const picture = optText(o, 'picture', { max: 48_000 });
+    await newUser(ctx.services, myId, { name: text(o, 'name', { max: 80 }), ...(picture ? { picture } : {}) }, press);
+    return shown(ctx);
+  });
+
   table.add('myId.connect', { agent: 'person', params: {
     type: 'object',
     description: 'Own screen: this device asks to join the My ID typed (number) or scanned (url), one of the two. instead: it leaves its present one once the new one has proved.',
@@ -115,7 +130,9 @@ export function register(table: HandlerTable): void {
     const myId = service(ctx);
     const press = requireOwnScreen(ctx.scope);
     const o = input(params);
-    return shown(ctx, myId.join(target(o), { instead: optBool(o, 'instead') ?? false }, press));
+    const to = target(o);
+    beginConnect(ctx.services.host.app);
+    return shown(ctx, myId.join(to, { instead: optBool(o, 'instead') ?? false }, press));
   });
 
   table.add('myId.again', { agent: 'person', params: {
@@ -132,7 +149,10 @@ export function register(table: HandlerTable): void {
     const myId = service(ctx);
     const press = requireOwnScreen(ctx.scope);
     const o = input(params);
-    return shown(ctx, myId.joinCancel(press, 'waiting' in o ? text(o, 'waiting', { max: 64 }) : undefined));
+    const waiting = 'waiting' in o ? text(o, 'waiting', { max: 64 }) : undefined;
+    myId.joinCancel(press, waiting);
+    if (waiting === undefined) endConnect(ctx.services.host.app);
+    return shown(ctx);
   });
 
   table.add('myId.enter', { agent: 'person', params: {

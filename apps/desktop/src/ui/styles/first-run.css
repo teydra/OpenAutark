@@ -86,6 +86,14 @@
 .first-run-note-head { color: var(--text); }
 .first-run-moved { overflow-wrap: anywhere; } /* 04.12.2026: a long data folder path at phone width */
 
+/* The menu of a user without a company: the profile menu's content as the page's one panel */
+.home-menu { width: min(360px, 100%); margin: 24px auto 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.home-new { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 40px; margin-bottom: 4px; }
+.home-none { margin: 0; padding: 10px 12px; color: var(--muted); }
+.home-stop { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; color: var(--text); }
+.home-stop .button { flex: none; }
+.home-connect { max-width: 360px; width: 100%; margin: 0 auto; }
+
 @media (max-width: 640px) {
   .first-run-card { padding: 16px; }
   .first-run-actions { margin: 0 -16px -16px; padding: 12px 16px 16px; }

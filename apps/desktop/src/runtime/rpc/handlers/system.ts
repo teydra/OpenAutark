@@ -32,6 +32,7 @@ import { id, input, isIdLike, optBool, optText, text } from '../params.ts';
 import { onDevice } from './files-path.ts'; // B-081: system.root of a linked CEO PC
 import { systemEnvironment } from '../../settings/defaults.ts';
 import { fromMain } from './security.ts'; // 16.11.2026: system.prepareRestart answers main's own link only
+import { leaveHome } from '../../onboarding/user-home.ts';
 import { actingAs, actorOf, readSecurityChanges } from '../../settings/security-log.ts'; // 16.11.2026: Settings › Security's change log
 import { topicsOf } from '../scopes.ts';
 import { actorOf as callerOf, mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
@@ -139,7 +140,8 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse, and the company note, are a CEO's word (security/pc-security.ts)
   const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
   const mode = securityOf(services.settings.get()).mode;
-  const updated = actingAs(by, patch, () => services.settings.update(patch));
+  const update = () => actingAs(by, patch, () => services.settings.update(patch));
+  const updated = patch.onboarding?.step === 'done' ? leaveHome(services.db, update) : update();
   if (securityOf(services.settings.get()).mode !== mode) endFullAutark(services, services.clock.now()); // it was signed for the mode before
   return settingsReply(updated, ctx.scope);
 }

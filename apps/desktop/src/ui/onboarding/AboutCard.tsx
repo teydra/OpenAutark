@@ -53,6 +53,7 @@ import { USAGE_LINE } from '../settings/usage-count.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { aboutDefaults, asksNames, cannotUseTools, libraryPatch, noToolsLine, secureAsks, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
 import { finishFirstRun, goStep, newCompany } from './first-run.ts';
+import { inHome } from './home.ts';
 import { Card, StatusLine } from './parts.tsx';
 import { DiskAccessNote } from './DiskAccessNote.tsx';
 
@@ -79,7 +80,9 @@ export function AboutCard() {
   const [typedName, setNameState] = useState(draft.name ?? profile?.name ?? '');
   const [typedCompany, setCompanyState] = useState(draft.company ?? profile?.company ?? '');
   const names = asksNames(newCompany.value, profile); // "New company" asked both already
-  const name = names ? typedName : profile!.name;
+  const home = inHome();
+  const known = home && !!profile?.name?.trim(); // the first start asked for the user already: only the company is new
+  const name = names && !known ? typedName : profile!.name;
   const company = names ? typedCompany : profile!.company;
   const defaults = aboutDefaults(settings.value, conversations.value); // read each render: the chats may arrive after the card
   const [chosenMode, setModeState] = useState<SecurityMode | undefined>(draft.mode);
@@ -142,7 +145,7 @@ export function AboutCard() {
     } catch (failure) { toastError(failure, 'Could not go back'); } finally { setBusy(null); }
   };
   return (
-    <Card id="first-run-about" title="About you" status={<><StatusLine text={error ?? (noTools ? noToolsLine(model ?? '') : model && `Your Manager answers with ${model}.`)} tone={error || noTools ? 'error' : undefined} />{noTools && !error && manager && <AgentModelPicker agent={manager} required={1} label="Choose another model" className="button secondary small model-limit-pick" />}</>} actions={<>
+    <Card id="first-run-about" title={known ? 'Your new company' : 'About you'} status={<><StatusLine text={error ?? (noTools ? noToolsLine(model ?? '') : (model && !home ? `Your Manager answers with ${model}.` : undefined))} tone={error || noTools ? 'error' : undefined} />{noTools && !error && manager && <AgentModelPicker agent={manager} required={1} label="Choose another model" className="button secondary small model-limit-pick" />}</>} actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => void back()}>Back</Button>
       <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>{secureNote ? SECURE_START : 'Start'}</Button>
     </>}>
@@ -160,17 +163,17 @@ export function AboutCard() {
         <span class="first-run-access-text"><span class="first-run-access-title">{SHARE_TITLE}</span> – {SHARE_TEXT}</span>
       </label>
       {names && <div class="first-run-fields">
-        <label class="first-run-field">
+        {!known && <label class="first-run-field">
           <span class="field-label">Your name</span>
           <input class="input" required autocomplete="name" maxLength={120} value={name} onInput={(event) => setName(value(event))} />
-        </label>
+        </label>}
         <div class="first-run-field">
           <label class="field-label" for="first-run-company">Company name</label>
           <input id="first-run-company" required class="input" aria-describedby="first-run-company-help" autocomplete="organization" maxLength={200} placeholder="e.g. Studio North" value={company} onInput={(event) => setCompany(value(event))} />
           <small id="first-run-company-help" class="first-run-access-note">Your agents use this name to know who they work for.</small>
         </div>
       </div>}
-      {names && account && <Photo name={name} photo={photo === null ? account.photo : photo} change={(value, file) => { setPhoto(value); setOriginal(file); }} />}
+      {names && !known && account && <Photo name={name} photo={photo === null ? account.photo : photo} change={(value, file) => { setPhoto(value); setOriginal(file); }} />}
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
       <DiskAccessNote />
       {secureNote && (

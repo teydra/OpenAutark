@@ -79,6 +79,9 @@ async function change(ask: () => Promise<MyId | null>): Promise<MyId | null> {
  *  My ID and are somebody else's, as the person said. */
 export const beFirst = (instead: boolean, apart: string[] = []) => change(() => askMyId('myId.first', { ...(instead ? { instead } : {}), ...(apart.length ? { apart } : {}) }));
 
+/** The device's first user: the name, the picture, and with them My ID. */
+export const createUser = (name: string, picture?: string) => change(() => askMyId('myId.newUser', { name, ...(picture ? { picture } : {}) }));
+
 /** The last press that asks another device, until its answer is here; `left` once the person went back meanwhile. */
 let press = { left: false, done: true };
 
@@ -104,7 +107,7 @@ export const hasLeft = (): boolean => press.left && !press.done;
 /** Back out of the view of an own request: ends it, also one that is only on its way. One that is proved goes on. */
 export function leaveRequest(): void {
   const joining = myId.peek()?.joining;
-  if (joining?.proved || (press.done && !joining)) return;
+  if (joining?.proved || (press.done && !joining && myId.peek()?.home?.begin !== 'connect')) return; // a first start remembers the way it took
   if (!press.done) press.left = true;
   void change(() => askMyId('myId.cancel')).catch((cause) => {
     if (!onPhone()) toastError(cause, 'Your My ID request may still be open. Check My ID.');

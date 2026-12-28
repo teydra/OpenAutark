@@ -10,6 +10,11 @@ import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlit
 export type Row = Record<string, unknown>;
 export type Params = Record<string, SQLInputValue> | SQLInputValue[];
 
+/** The rows are kept or gone: nothing a caller waiting for that does may turn it into an error, or keep the next one from its turn. */
+function told(what: string, act: () => void): void {
+  try { act(); } catch (error) { console.error(`[db] after ${what}`, error); }
+}
+
 export class Db {
   private readonly ownership?: CompanyOwnership;
   readonly raw: DatabaseSync;
@@ -17,7 +22,7 @@ export class Db {
   private depth = 0;
   private guard?: { before(): void; after(): void };
   /** What waits for the open transaction to be kept (afterCommit). */
-  private later: Array<() => void> = [];
+  private later: Array<{ act: () => void; undone?: () => void }> = [];
 
   constructor(path: string, options: { readonly?: boolean } = {}) {
     if (path !== ':memory:') {
@@ -89,18 +94,19 @@ export class Db {
     this.raw.exec(outer ? 'BEGIN IMMEDIATE' : `SAVEPOINT ${name}`);
     this.depth++;
     let result: T;
+    let dropped: typeof this.later = [];
     try {
       result = fn();
       this.raw.exec(outer ? 'COMMIT' : `RELEASE ${name}`);
     } catch (error) {
-      this.later.length = before; // what was undone is not acted on
+      dropped = this.later.splice(before); // what was undone is not acted on
       try { this.raw.exec(outer ? 'ROLLBACK' : `ROLLBACK TO ${name}; RELEASE ${name}`); } catch { /* already rolled back by SQLite */ }
       throw error;
     } finally {
       this.depth--;
+      for (const { undone } of dropped) if (undone) told('a rollback', undone);
     }
-    // The rows are kept: nothing a caller waiting for them does may turn that into an error, or keep the next one from its turn.
-    if (outer) for (const act of this.later.splice(0)) try { act(); } catch (error) { console.error('[db] after a commit', error); }
+    if (outer) for (const { act } of this.later.splice(0)) told('a commit', act);
     return result;
   }
 
@@ -108,10 +114,12 @@ export class Db {
    * Runs `act` once the rows written up to here are kept: at once without an open transaction, else right after the outer
    * COMMIT, in the order asked. A rollback, also of the nested tx() it was asked in, drops it. For whatever leaves the
    * database because of a row (a run that starts, an event): begun before the COMMIT, it stays when the row does not.
+   * `undone` runs instead when it is dropped, right after that rollback. A transaction further out can still be open then:
+   * what depends on that one too asks afterCommit again.
    */
-  afterCommit(act: () => void): void {
+  afterCommit(act: () => void, undone?: () => void): void {
     if (this.depth === 0) act();
-    else this.later.push(act);
+    else this.later.push({ act, ...(undone ? { undone } : {}) });
   }
 
   /** 25.12.2026 (3.1.8): what has to happen right before and right after this connection closes (the pre-update copy, upgrade.ts). */

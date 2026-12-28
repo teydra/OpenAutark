@@ -34,17 +34,17 @@ export function storedCompanyKey(dir: string): string | undefined {
 
 /** Why this company folder may not join the company with key `company`: another folder here holds it already; else undefined. */
 export function alreadyHere(app: CompanyApp, company: string, read: (dir: string) => string | undefined = storedCompanyKey): string | undefined {
-  const entries = listCompanies(app);
+  const entries = listCompanies(app).filter((entry) => !entry.home);
   const at = holder(app, entries, company, read);
   if (at < 0) return undefined;
-  const own = companiesOfUser(app);
+  const own = companiesOfUser(app).filter((entry) => !entry.home);
   const which = own.findIndex((entry) => entry.id === entries[at].id);
   return which < 0 ? WITH_ANOTHER_USER : alreadyHereText(companyNames(own)[which]);
 }
 
 /** The id of the other folder here that holds this company (null: the first one); without a key the id of this very folder. */
 export function heldBy(app: CompanyApp, company?: string): string | null | undefined {
-  const entries = listCompanies(app);
+  const entries = listCompanies(app).filter((entry) => !entry.home);
   return entries[company === undefined ? entries.findIndex((entry) => entry.current) : holder(app, entries, company, storedCompanyKey)]?.id;
 }
 

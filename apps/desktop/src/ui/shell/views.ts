@@ -20,6 +20,7 @@ import { ChatView } from '../chat/ChatView.tsx';
 import { ChatList, chatListHeader } from '../chat/ChatList.tsx';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { firstRunActive } from '../onboarding/first-run.ts';
+import { inHome } from '../onboarding/home.ts';
 import { FIRST_RUN_TITLE } from '../onboarding/first-run-model.ts';
 import { TasksPage } from '../tasks/TasksPage.tsx';
 import { TaskChat } from '../tasks/TaskChat.tsx';
@@ -130,7 +131,8 @@ function taskBody(id: string): ZoneView {
 
 /** The desktop frame's side and main zones for a route. */
 export function desktopViews(current: Route): DesktopViews {
-  return { side: sideView(current), main: mainView(current) };
+  // A user without a company has one screen and the settings: a link into a chat or a dashboard leads to that screen.
+  return { side: sideView(current), main: inHome() && current.view !== 'settings' ? tasksBody() : mainView(current) };
 }
 
 /** The top row's title of a tab: the destination's name, Settings for the settings list. */

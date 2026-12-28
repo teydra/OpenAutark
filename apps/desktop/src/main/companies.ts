@@ -20,6 +20,9 @@
 // Never: imports electron, reads a company's settings (the runtime names them: runtime/root/companies.ts), quits
 // anything, logs or keeps a token.
 
+import { homeIn, pendingHome, userOfFolder } from '../host/home-folder.ts';
+import { homeOf } from '../host/user-home.ts';
+import { userHomes } from '../shared/model/my-id.ts';
 import { loadingOf } from '../host/company-loading.ts';
 import { startupOwnership } from '../host/company-ownership.ts';
 import { CREATING_FILE, holdsCompanyAt } from '../host/company-folder.ts';
@@ -31,6 +34,7 @@ import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { isCompanyId, isCompanyStart, isReservedFolder, nextCompanyId, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyStart } from '../shared/model/companies.ts';
+import { firstHome } from './first-home.ts';
 import { startAfterQuit } from './app-relaunch.ts';
 import { BACKGROUND_FLAG, REST_ONLY_FLAG, readRunState } from './launcher.ts';
 
@@ -84,7 +88,10 @@ export const isRemoved = (dir: string): boolean => existsSync(path.join(dir, REM
 const isCompany = (dir: string): boolean => isDir(dir) && !isRemoved(dir) && holdsCompanyAt(dir);
 
 /** The companies on this PC without the removal mark, the first one (null) first, the others by id. */
-export function remainingCompanies(companies: { first: string; dir: string }): Array<string | null> {
+type Places = { first: string; dir: string };
+const place = (companies: Places, id: string | null) => id === null ? companies.first : path.join(companies.dir, id);
+
+function folderIds(companies: Places): Array<string | null> {
   const ids = folders(companies.dir).filter((id) => isCompanyId(id) && isCompany(path.join(companies.dir, id)));
   ids.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   return [...(isRemoved(companies.first) ? [] : [null]), ...ids];
@@ -95,10 +102,38 @@ export function severalCompanies(companies: { first: string; dir: string }): boo
   return remainingCompanies(companies).filter((id) => !loadingOf(id === null ? companies.first : path.join(companies.dir, id))).length > 1;
 }
 
-/** The first ready company in the caller's order. If all are loading, a plain start still shows a window. */
-export function toOpen(companies: { first: string; dir: string }, ids: Array<string | null>): string | null | undefined {
-  for (const id of ids) if (!loadingOf(id === null ? companies.first : path.join(companies.dir, id))) return id;
-  return ids[0];
+/** Menus and counts include loading companies, not homes. */
+export function remainingCompanies(companies: Places): Array<string | null> {
+  const ids = folderIds(companies);
+  return userHomes.on ? ids.filter((id) => !homeIn(place(companies, id))) : ids;
+}
+
+/** For start and removal only. Do not hand a window over to another user, even a running one. */
+export function ourFolders(companies: Places, from: string): Array<string | null> {
+  const ids = folderIds(companies);
+  if (!userHomes.on) return ids;
+  const own = userOfFolder(companies.dir, from);
+  return own === undefined ? [] : ids.filter((id) => {
+    const dir = place(companies, id);
+    return !(id !== null && pendingHome(dir)) && userOfFolder(companies.dir, dir) === own;
+  });
+}
+
+/** Ready in the caller's order, then the user's home, then a loading folder so a plain start still shows a window. */
+export function toOpen(companies: Places, ids: Array<string | null>): string | null | undefined {
+  const homes: { id: string | null; dir: string; user: string }[] = [];
+  let loading: string | null | undefined;
+  for (const id of ids) {
+    const dir = place(companies, id);
+    const mark = homeIn(dir);
+    if (mark) homes.push({ id, dir, user: mark.user });
+    else if (!loadingOf(dir)) return id;
+    else if (loading === undefined) loading = id;
+  }
+  // ourFolders pins the set of this user's folders. Recheck both the mark and the binding at selection.
+  const home = homeOf(homes, (user) => homes.some((folder) => folder.user === user));
+  if (home && homeIn(home.dir)?.user === home.user) return home.id;
+  return loading;
 }
 
 /**
@@ -106,10 +141,27 @@ export function toOpen(companies: { first: string; dir: string }, ids: Array<str
  * to the next one left; undefined – a flagged company that is gone or being removed (its own start at sign-in, say), or
  * a reserved folder beside the companies (logins, person-memory), whatever it holds – means nothing to start.
  */
-export function startingCompany(flag: string | null, companies: { first: string; dir: string }, restOnly = false): string | null | undefined {
-  if (flag !== null) return isCompanyId(flag) && isCompany(path.join(companies.dir, flag)) ? flag : undefined;
-  if (!isRemoved(companies.first) && (restOnly || !loadingOf(companies.first))) return null;
-  return restOnly ? undefined : toOpen(companies, remainingCompanies(companies)) ?? null; // never redirect an automatic wake
+export function startingCompany(flag: string | null, companies: Places, restOnly = false, automatic = false): string | null | undefined {
+  const wake = restOnly || (userHomes.on && automatic);
+  if (flag !== null) {
+    if (!isCompanyId(flag)) return;
+    const dir = place(companies, flag);
+    return isCompany(dir) && !(wake && (pendingHome(dir) || homeIn(dir))) ? flag : undefined;
+  }
+  const first = companies.first;
+  const removed = isRemoved(first);
+  const home = !removed && homeIn(first);
+  if (wake) return removed || home ? undefined : null; // never redirect an automatic wake
+  if (!removed && !home && !loadingOf(first)) return null;
+  return toOpen(companies, ourFolders(companies, first)) ?? null;
+}
+
+/** Complete the choice before Electron takes the lock: a removed first folder must not itself open again. */
+export function launchCompany(flag: string | null, companies: Places, flags: { restOnly?: boolean; launcher: boolean; signIn: boolean }): string | null | undefined {
+  const picked = startingCompany(flag, companies, flags.restOnly, flags.launcher || flags.signIn);
+  if (picked !== null || !isRemoved(companies.first)) return picked;
+  if (flags.launcher || flags.restOnly) return;
+  return userHomes.on ? firstHome(companies) : newCompanyFolder(companies.dir);
 }
 
 /** What starts this app again: the AppImage itself on Linux (execPath lies in this process's own mount, which ends with

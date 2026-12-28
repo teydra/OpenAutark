@@ -12,7 +12,7 @@ import type { IconName } from './icons.tsx';
 export { Icon } from './icons.tsx';
 export type { IconName } from './icons.tsx';
 export { Avatar, AgentAvatar, HumanAvatar, paletteIndex } from './avatar.tsx';
-export { Popover, Menu } from './popover.tsx';
+export { Popover, Menu, MenuRows } from './popover.tsx';
 export type { MenuItem, MenuSection } from './popover.tsx';
 export { Select } from './select.tsx';
 export { Dialog, DialogActions, askText, confirm } from './dialog.tsx';

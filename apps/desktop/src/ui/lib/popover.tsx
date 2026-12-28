@@ -16,7 +16,7 @@
 // and the phone's Back then take one step back to the rows (onBack), a press outside still closes the whole. A part inside
 // can take a smaller step first (useBackStep: an open question closes, a half-typed name goes back to the saved one).
 // Owns: placement, dismissal, menu keyboard navigation. Never: holds business logic.
-import { createContext, type ComponentChildren, type JSX } from 'preact';
+import { createContext, type ComponentChildren, type JSX, type RefObject } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from './icons.tsx';
@@ -240,6 +240,65 @@ export interface MenuSection {
   below?: ComponentChildren;
 }
 
+const ROWS = 'button[role^=menuitem]:not(:disabled)';
+
+/** A menu's rows with their arrow keys: inside a popover (Menu), or standing in a page (label names it there), where a pressed row closes nothing. */
+export function MenuRows(props: { sections: MenuSection[]; onClose?: () => void; list?: RefObject<HTMLDivElement>; label?: string }) {
+  const own = useRef<HTMLDivElement>(null);
+  const listRef = props.list ?? own;
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const items = [...(listRef.current?.querySelectorAll<HTMLButtonElement>(ROWS) ?? [])];
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === 'ArrowDown' ? (index + 1) % items.length : (index - 1 + items.length) % items.length;
+    items[next]?.focus();
+  };
+  return (
+    <div ref={listRef} onKeyDown={onKeyDown} {...(props.label ? { role: 'menu', 'aria-label': props.label } : {})}>
+      {props.sections.map((section, sectionIndex) => (
+        <div class="menu-section" key={sectionIndex}>
+          {section.title && <div class="menu-title">{section.title}</div>}
+          {section.above}
+          {section.items.map((item, index) => {
+            const key = `${sectionIndex}:${index}`; // by place, not label: two rows can read the same (two companies of one name)
+            const row = (
+              <button
+                type="button"
+                role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} // a row with a tick says whether it is ticked
+                aria-checked={item.checked}
+                class={`menu-item${item.danger ? ' danger' : ''}`}
+                disabled={item.disabled}
+                title={item.title}
+                key={key}
+                onClick={() => { props.onClose?.(); item.onSelect(); }}
+              >
+                {item.lead ?? (item.icon && <Icon name={item.icon} size={18} />)}
+                <span class="menu-label">
+                  <span>{item.label}</span>
+                  {item.description && <small>{item.description}</small>}
+                </span>
+                {item.hint && <span class="menu-hint">{item.hint}</span>}
+                {item.checked && <Icon name="check" size={16} class="menu-check" />}
+              </button>
+            );
+            const more = item.more;
+            return more ? (
+              <div class="menu-row" key={key}>
+                {row}
+                <button type="button" class="icon-button small menu-more" aria-label={more.label} title={more.label} aria-haspopup="menu" onClick={() => { props.onClose?.(); more.onSelect(); }}>
+                  <Icon name="dots-three" size={16} />
+                </button>
+              </div>
+            ) : row;
+          })}
+          {section.below}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Keyboard-navigable menu inside a popover. `view`, while given, stands in the place of the rows, at least as tall as they
  *  were: the header above it moves only where the view needs more room. */
 export function Menu(props: Omit<PopoverProps, 'children'> & { sections: MenuSection[]; header?: ComponentChildren; footer?: ComponentChildren; view?: ComponentChildren }) {
@@ -248,63 +307,14 @@ export function Menu(props: Omit<PopoverProps, 'children'> & { sections: MenuSec
   useLayoutEffect(() => { if (listRef.current) rowsHeight.current = listRef.current.offsetHeight; });
   useEffect(() => {
     if (!props.open) return;
-    const first = listRef.current?.querySelector<HTMLButtonElement>('button[role^=menuitem]:not(:disabled)');
+    const first = listRef.current?.querySelector<HTMLButtonElement>(ROWS);
     requestAnimationFrame(() => first?.focus({ preventScroll: true }));
   }, [props.open]);
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const items = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('button[role^=menuitem]:not(:disabled)') ?? [])];
-    const index = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = event.key === 'ArrowDown' ? (index + 1) % items.length : (index - 1 + items.length) % items.length;
-    items[next]?.focus();
-  };
 
   return (
     <Popover {...props} floats role={props.view ? 'dialog' : 'menu'} class={`menu${props.class ? ` ${props.class}` : ''}`}>
       {props.header}
-      {props.view ? <div key="view" style={{ minHeight: `${rowsHeight.current}px` }}>{props.view}</div> : <div key="rows" ref={listRef} onKeyDown={onKeyDown}>
-        {props.sections.map((section, sectionIndex) => (
-          <div class="menu-section" key={sectionIndex}>
-            {section.title && <div class="menu-title">{section.title}</div>}
-            {section.above}
-            {section.items.map((item, index) => {
-              const key = `${sectionIndex}:${index}`; // by place, not label: two rows can read the same (two companies of one name)
-              const row = (
-                <button
-                  type="button"
-                  role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} // a row with a tick says whether it is ticked
-                  aria-checked={item.checked}
-                  class={`menu-item${item.danger ? ' danger' : ''}`}
-                  disabled={item.disabled}
-                  title={item.title}
-                  key={key}
-                  onClick={() => { props.onClose(); item.onSelect(); }}
-                >
-                  {item.lead ?? (item.icon && <Icon name={item.icon} size={18} />)}
-                  <span class="menu-label">
-                    <span>{item.label}</span>
-                    {item.description && <small>{item.description}</small>}
-                  </span>
-                  {item.hint && <span class="menu-hint">{item.hint}</span>}
-                  {item.checked && <Icon name="check" size={16} class="menu-check" />}
-                </button>
-              );
-              const more = item.more;
-              return more ? (
-                <div class="menu-row" key={key}>
-                  {row}
-                  <button type="button" class="icon-button small menu-more" aria-label={more.label} title={more.label} aria-haspopup="menu" onClick={() => { props.onClose(); more.onSelect(); }}>
-                    <Icon name="dots-three" size={16} />
-                  </button>
-                </div>
-              ) : row;
-            })}
-            {section.below}
-          </div>
-        ))}
-      </div>}
+      {props.view ? <div key="view" style={{ minHeight: `${rowsHeight.current}px` }}>{props.view}</div> : <MenuRows key="rows" list={listRef} sections={props.sections} onClose={props.onClose} />}
       {props.footer}
     </Popover>
   );

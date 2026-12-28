@@ -1216,8 +1216,8 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 8,
-   "sha256": "116491902a3bcdf2423ed6b329622d014f8b0ac0e84fef11d0b24bc332b54315",
+   "v": 9,
+   "sha256": "646ac2391c836ee885a31a17b777fbd7ffe93d11a0de47bd37c7deba6197f3be",
    "minApp": "0.3.76",
    "uses": [
     "devices.list",

@@ -24,13 +24,14 @@ const ARRIVES_MS = 20_000;
 /** The number as typed in groups (spaces or dashes), or the one in a pasted QR link (https://openautark.com/pair/#482913076). */
 const numberIn = (value: string): string => /\/pair\/?#(\d{9})(?!\d)/.exec(value)?.[1] ?? value.trim().replace(/[\s-]/g, '');
 
+const NO_USER_NUMBER = 'This is a Company ID, or your other device needs an update.';
 /** What the field holds: a whole My ID, or why it cannot be one (nothing while it is incomplete). */
 export function readMyNumber(value: string): { number?: string; problem?: string } {
   const digits = numberIn(plainDigits(value));
   if (!/^\d*$/.test(digits) || digits.length > 9) return { problem: 'My ID has 9 digits' };
   if (digits.length < 9) return {};
   if (isPersonNumber(digits)) return { number: digits };
-  return { problem: validRemoteId(digits) ? 'This is a Company ID, or your other device needs an update.' : 'A digit is off – check the number' };
+  return { problem: validRemoteId(digits) ? NO_USER_NUMBER : 'A digit is off – check the number' };
 }
 
 function NumberForm(props: { state: MyId; said?: string }) {
@@ -57,6 +58,7 @@ function NumberForm(props: { state: MyId; said?: string }) {
           : <Button key="connect" type="submit" variant="primary" busy={form.busy} disabled={!code.number}>Connect</Button>}
       </div>}
       <p class="my-id-error" role="alert">{code.problem ?? form.error}</p>
+      {props.state.home && !props.state.home.name && code.problem === NO_USER_NUMBER && <p>To join a company, create a user first.</p>}
     </form>
   );
 }

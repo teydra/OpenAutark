@@ -69,7 +69,8 @@ test('a ticked level reads as ticked: rows with `checked` are menuitemcheckbox, 
   const popover = read('lib/popover.tsx');
   assert.match(popover, /role=\{item\.checked === undefined \? 'menuitem' : 'menuitemcheckbox'\}/);
   assert.match(popover, /aria-checked=\{item\.checked\}/);
-  assert.equal(popover.match(/button\[role\^=menuitem\]:not\(:disabled\)/g)?.length, 2, 'focus-first and the arrow keys take both roles');
+  assert.match(popover, /const ROWS = 'button\[role\^=menuitem\]:not\(:disabled\)';/);
+  assert.equal(popover.match(/<HTMLButtonElement>\(ROWS\)/g)?.length, 2, 'focus-first and the arrow keys take both roles');
   assert.doesNotMatch(popover, /button\[role=menuitem\]/);
 });
 

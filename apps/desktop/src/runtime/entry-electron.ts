@@ -14,6 +14,7 @@ import type { AppInfo } from '../shared/api/host-bridge.ts';
 import type { EventName } from '../shared/api/events.ts';
 import { createElectronHost, HostBridgeClient } from './host-electron.ts';
 import { createRuntime, type Runtime } from './main.ts';
+import { companyWaits } from './onboarding/home-steps.ts';
 import type { RpcConnection } from './rpc/connection.ts';
 import { guardedBoot } from './repair/boot.ts';
 import { BootJournal } from './repair/journal.ts';
@@ -100,7 +101,7 @@ async function boot(token: string, app: AppInfo, personToken?: string): Promise<
     void host.notify({ title: 'Autark is waiting for your system keyring', body: 'Answer the password window on this PC.', tag: 'keyring', silent: true }).catch(() => undefined);
   }
   for (const pending of pendingPorts.splice(0)) serve(pending.port, pending.client);
-  parentPort!.postMessage({ type: 'ready', token, protocol: HOST_BRIDGE_PROTOCOL });
+  parentPort!.postMessage({ type: 'ready', token, protocol: HOST_BRIDGE_PROTOCOL, ...(runtime ? { waits: companyWaits(runtime.services.db) } : {}) });
 }
 
 parentPort.on('message', (event) => {

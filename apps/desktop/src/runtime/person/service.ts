@@ -165,7 +165,7 @@ export class MyIdService {
       silent: this.#sealed, opened: this.#opened, elsewhere, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false,
     });
     const profiles = window ? this.#profiles() : {};
-    return { ...view, ...(view.is !== 'in' || profiles.incomplete ? profiles : {}), ...joinViewOf(this.#joining, window, elsewhere, kept, this.#deps.clock.now()) };
+    return { ...view, ...(view.is !== 'in' || profiles.incomplete ? profiles : {}), ...this.#deps.home?.(), ...joinViewOf(this.#joining, window, elsewhere, kept, this.#deps.clock.now()) };
   }
 
   falls(key: string): MyIdFalls[] { return fallsOf(this.#look(), this.#notes.read(), key); }

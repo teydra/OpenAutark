@@ -105,7 +105,7 @@ export type IpcResult<T> = { ok: true; value: T } | { ok: false; error: { code: 
 
 export type RuntimeStatus =
   | { state: 'starting' }
-  | { state: 'up' } // call connect() again after every 'up' (a restarted runtime closed the old port)
+  | { state: 'up'; waits?: boolean } // `waits`: no company yet, see RuntimeReady; call connect() again after every 'up' (a restarted runtime closed the old port)
   | { state: 'restarting'; inMs: number }
   | { state: 'stopped' };
 

@@ -15,6 +15,8 @@ import { finishGrant, type GrantDeps } from '../../../src/runtime/remote/grant.t
 import { deviceEntryOf, settleRows, userEntryOf } from '../../../src/runtime/company/rows.ts';
 import { joinedCompany, resumeFirstRun } from '../../../src/runtime/devices/connect.ts';
 import { LOCAL_PROFILE_FILE } from '../../../src/shared/model/companies.ts';
+import { homePc } from '../host/home-fixture.ts';
+import { readHome } from '../../../src/host/user-home.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import { joinCompany } from '../../../src/runtime/company/joined.ts';
@@ -139,6 +141,32 @@ for (const [way, enter] of Object.entries(WAYS)) {
     }
   });
 }
+
+test('an accepted join that rolls back restores the home; a retry leaves it before committing', async (t) => {
+  const place = await company();
+  const answer = await caught(place, WAYS['with the Company ID']!);
+  const p = homePc(t);
+  p.home(1, undefined, 'connect');
+  copyFileSync(saved(place.b.db), path.join(p.first, 'workforce.db'));
+  const { db } = p.boot(1);
+  const dev = await place.world.add('Beta', BETA, { db, setUp: false });
+  dev.mesh.linked = () => undefined;
+  assert.equal(readHome(p.first)?.begin, 'connect');
+  const run = db.run.bind(db);
+  db.run = (sql, params) => {
+    if (Array.isArray(params) && params[1] === 'joining') {
+      assert.ok(!readHome(p.first));
+      throw new Error('disk full');
+    }
+    return run(sql, params);
+  };
+  await assert.rejects(apply(dev, answer), /disk full/);
+  db.run = run;
+  assert.equal(readHome(p.first)?.begin, 'connect');
+  await apply(dev, answer);
+  assert.ok(!readHome(p.first));
+  assert.ok(keyIn(db));
+});
 
 test('the previous key survives a rollback; numbers announce only after the new key is held; a PC from before joins without taking a key', async () => {
   const place = await company(), { a, b } = place;

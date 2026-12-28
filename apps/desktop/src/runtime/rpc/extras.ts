@@ -77,6 +77,10 @@ export interface OnboardingApi {
   reset(): void;
   /** B-044: the first-run cards are through – step 'done' and the app's start text as the person's line in the Manager's first chat. */
   start(): { conversationId: string };
+  /** The PCs whose agents this one still waits for; none once an agent is here. */
+  waiting(): { pcs: string[] };
+  /** Waits no longer: a Manager of this PC's own, in his first chat. */
+  startWithout(): { conversationId: string };
 }
 
 export interface SystemApi {

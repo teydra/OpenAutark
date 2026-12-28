@@ -16,7 +16,7 @@ export interface PlanCompany { label: string; runs(home: string): boolean }
  *  without a name. `own`: this one too; `after`: only plans added later than that. */
 export function planCompanies(app: CompanyApp, { own = false, after }: { own?: boolean; after?: number } = {}): PlanCompany[] {
   return companiesOfUser(app).flatMap((entry) => {
-    if (entry.current && !own) return [];
+    if (entry.home || (entry.current && !own)) return [];
     const dir = entry.current ? app.dataDir : companyFolder(app, entry.id);
     if (!dir) return [];
     const at = homeKey(dir);

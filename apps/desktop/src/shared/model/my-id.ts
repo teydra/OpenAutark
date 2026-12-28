@@ -27,6 +27,9 @@ export const homeOn = ({ home = HOME_ON, myId = MY_ID_ON }: { home?: boolean; my
  */
 export const MY_ID_QR_ON: boolean = false;
 
+/** Same gate in main, runtime and wf. An isolated fixture can stand in for the two build switches. */
+export const userHomes = { on: homeOn() };
+
 /** The tag of the one notification that a new device asks to join: it carries no id and no name, and a tap opens the request. */
 export const MY_ID_TAG = 'my-id';
 
@@ -115,8 +118,13 @@ export interface MyIdJoining {
  */
 export type MyIdIs = 'ask' | 'in' | 'left' | 'out' | 'finished' | 'lost' | 'copied' | 'sealed' | 'newer';
 
+/** This device's user has no company yet. `begin`: what was pressed on "Who uses this device?", as long as it is not done. */
+export interface MyIdHome { begin?: 'new' | 'connect'; name?: string }
+
 export interface MyId {
   is: MyIdIs;
+  /** Only while no company is set up in this folder: the screens for a user without one stand then. */
+  home?: MyIdHome;
   /** Nine digits. Only once the server has said yes to it, twice. */
   number?: string;
   /** No number yet: 'offline' = "Appears when you are online", 'soon' = "Appears soon". */
@@ -207,6 +215,8 @@ declare module '../api/methods.ts' {
     /** Own screen or this device's agent: "Yes", this is the first device. `instead`: it leaves its present My ID with this.
      *  `apart`: the profiles of `others` the person said are somebody else's; one that is missing there refuses the step. */
     'myId.first': { params: { instead?: boolean; apart?: string[] }; result: MyId };
+    /** Own screen, only without a company: "Create user". The name and the picture are saved first; My ID follows, also by itself later. */
+    'myId.newUser': { params: { name: string; picture?: string }; result: MyId };
     /** Own screen or this device's agent: joins the My ID typed (`number`) or scanned (`url`). `instead` as above, once the new one has proved. */
     'myId.connect': { params: { number?: string; url?: string; instead?: boolean }; result: MyId };
     /** Own screen: "New numbers" – a new request with new digits, in the place of the last one. */

@@ -174,6 +174,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   // The focus follows the view: into its field or to its sentence, else to where it was lost from. Never onto Back, which
   // would stand there lit up as if it were meant.
   const step = joining && `${joining.stop ?? ''}:${joining.digits ?? ''}:${joining.proved ?? ''}`;
+  const last = useRef(top);
   useEffect(() => {
     const came = last.current;
     last.current = top;
