@@ -51,6 +51,8 @@ export interface MoonJob {
   review?: (text: string) => Promise<boolean>;
   /** The person's own job: what they add while it runs belongs to the job. */
   listen?: (take: (text: string) => void) => void;
+  /** The JOB may have been spoken and reach us in parts: the worker can wait for the rest of a sentence. Only with `listen`. */
+  parts?: boolean;
 }
 
 /** The agent stopped the job. */
@@ -61,6 +63,8 @@ export class JobState {
   readonly review: MoonJob['review'];
   /** What the person added since the model was asked last. */
   private readonly heard: string[] = [];
+  private wake: (() => void) | null = null;
+  protected parts: boolean;
   readonly page: MoonPage;
   readonly ask: MoonAsk;
   readonly logins: MoonLogins | null;
@@ -117,8 +121,9 @@ export class JobState {
   lastOne: MoonLine | null = null;
   protected told = false;
 
-  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, send = null, rules, signal, log, onStep, review, listen }: MoonJob) {
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, send = null, rules, signal, log, onStep, review, listen, parts = false }: MoonJob) {
     this.job = job;
+    this.parts = parts && !!listen;
     this.review = review;
     this.page = page;
     this.logins = logins;
@@ -146,11 +151,28 @@ export class JobState {
     this.at = { page, last: { head: '', lines: [], url: '', login: false }, fill: new Map(), typed: new Set(), links: new Map(), mine, lastPress: '' };
     this.looks = new Looks({ job, ask: this.ask, bill: this.bill, guesses, note: (x) => this.note(x) });
     this.loginsOf = { logins, named: mine, job, ask: this.ask, bill: this.bill, chosen: new Map() };
-    listen?.((text) => { if (text.trim()) this.heard.push(text.trim()); });
+    listen?.((text) => {
+      if (!text.trim()) return;
+      this.heard.push(text.trim());
+      this.wake?.();
+    });
   }
 
   /** Words of the person nobody has worked on yet. */
   protected get waiting(): boolean { return this.heard.length > 0; }
+
+  /** Waits for the person's next words, `ms` at most. Whether some came; a stop ends the wait like every other. */
+  protected async more(ms: number): Promise<boolean> {
+    if (this.waiting) return true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await this.wait(new Promise<void>((done) => { this.wake = done; timer = setTimeout(done, Math.min(ms, this.rest())); }));
+    } finally {
+      clearTimeout(timer);
+      this.wake = null;
+    }
+    return this.waiting;
+  }
 
   /** Makes them part of the job, also for the second looks: what the person adds is as much their order as the first words. */
   protected takeHeard(): string {

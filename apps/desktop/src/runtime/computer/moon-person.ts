@@ -22,14 +22,16 @@ export const PC_READING = 'looking at the window';
 const MOTION: Record<ReturnType<typeof moonwalkSpeed>, MotionStyle> = { deliberate: 'human', balanced: 'glide', fast: 'instant' };
 
 /** Starts the job and comes back at once; the promise ends with it (nobody but a test has to wait for it). */
-export function startPcMoon(services: RuntimeServices, words: string, options: MoonLineOptions & { computer?: PcMoonComputer } = {}): Promise<void> {
-  const { computer = working(services), ...line } = options;
+export function startPcMoon(services: RuntimeServices, words: string, options: MoonLineOptions & { computer?: PcMoonComputer; begun?: MoonHandle } = {}): Promise<void> {
+  const { computer = working(services), begun, ...line } = options;
   const list = moonLiveOf(services);
-  if (list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
+  if (!begun && list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
   moonWords(services, words);
   personSeats(services);
   const job = words.trim();
-  const live = list.begin({ job, program: '', step: PC_READING });
+  const live = begun ?? list.begin({ job, program: '', step: PC_READING });
+  live.program('');
+  live.listen(); // opening the program takes seconds: what they say meanwhile is kept for the job
   return work(services, computer, job, live, line).catch((error: unknown) => {
     services.log.warn('moonwalk: the person\'s job on the PC ended early', { error: error instanceof Error ? error.message : String(error) });
     return failedEnd(services, error, { stopped: live.signal.aborted });
@@ -49,7 +51,7 @@ async function work(services: RuntimeServices, computer: PcMoonComputer, job: st
     computer, caller: callerOf({ agent: { id: HUMAN_ID, name: 'Moonwalk' } }), asked: true, live,
     motion: MOTION[moonwalkSpeed(own)], pointer: own?.pointer,
     job: withInstructions(job, own), signal: live.signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: moonwalkLimits(own),
-    onStep: live.step, review: (text) => live.review(text, REVIEW_MS), listen: live.listen,
+    onStep: live.step, review: (text) => live.review(text, REVIEW_MS), listen: live.listen, parts: true,
   }, line);
   return endOf(services, worked);
 }

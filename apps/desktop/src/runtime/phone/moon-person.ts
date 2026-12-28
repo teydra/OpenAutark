@@ -42,6 +42,7 @@ export function startPhoneMoon(services: RuntimeServices, words: string, device:
   personSeats(services);
   const job = words.trim();
   const live = list.begin({ job, phone: device.name, device: device.id, step: PHONE_READING });
+  live.listen(); // the phone still opens: what they say meanwhile is kept for the job
   const hand: Hand = { paused: false, ended: false };
   return work(services, screen, { job: order, id: device.id }, live, hand, options).catch((error: unknown) => {
     services.log.warn('moonwalk: the person\'s job on the phone ended early', { error: error instanceof Error ? error.message : String(error) });
@@ -82,7 +83,7 @@ async function onPhone(services: RuntimeServices, screen: Screen, job: string, i
   const worked = await workPhoneMoon(services, {
     job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, step, signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
-    review: (text) => live.review(text, REVIEW_MS), listen: live.listen,
+    review: (text) => live.review(text, REVIEW_MS), listen: live.listen, parts: true,
   }, options);
   return endOf(services, worked, yours());
 }

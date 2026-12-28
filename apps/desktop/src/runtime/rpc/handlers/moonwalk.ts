@@ -8,7 +8,8 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { moonLiveOf } from '../../browser/moon-live.ts';
 import { startPersonMoon } from '../../browser/moon-person.ts';
 import { startPcMoon } from '../../computer/moon-person.ts';
-import { choosePc } from '../../computer/moon-place.ts';
+import { placeNow } from '../../computer/moon-place.ts';
+import { maybePart, startInParts } from '../../computer/moon-start.ts';
 import { moonMarksOf } from '../../moonwalk/marks.ts';
 import { startPhoneMoon } from '../../phone/moon-person.ts';
 import { callerDeviceName } from '../device-name.ts';
@@ -56,11 +57,15 @@ export function register(table: HandlerTable): void {
       void startPhoneMoon(ctx.services, job, callersPhone(ctx), {}, earlier && { earlier });
       return moonLiveOf(ctx.services).state();
     }
-    if (await choosePc(ctx.services, { job, url, tab, pc })) {
-      void startPcMoon(ctx.services, job);
-      return moonLiveOf(ctx.services).state();
-    }
-    void startPersonMoon(ctx.services, { job, ...(url ? { url } : {}), ...(tab ? { tab } : {}) }, { openTab: (address) => openInPane(ctx.services, address) });
+    const openTab = (address: string): Promise<string | undefined> => openInPane(ctx.services, address);
+    const place = await placeNow(ctx.services, { job, url, tab, pc });
+    if (place === 'pc') void startPcMoon(ctx.services, job);
+    else if (!place && maybePart(job)) {
+      void startInParts(ctx.services, job, {
+        pc: (whole, begun) => startPcMoon(ctx.services, whole, { begun }),
+        tab: (whole, begun) => startPersonMoon(ctx.services, { job: whole }, { openTab, begun }),
+      });
+    } else void startPersonMoon(ctx.services, { job, ...(url ? { url } : {}), ...(tab ? { tab } : {}) }, { openTab });
     return moonLiveOf(ctx.services).state();
   });
 
