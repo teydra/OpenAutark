@@ -19,20 +19,20 @@ import type { Self } from './access.ts';
 import { afterFiles, scanBatch } from './after-files.ts';
 import { notAgreed, UNAGREED } from './agreement.ts';
 import { leftAgainIn, pullAgainIn } from './again-in.ts';
-import { applyLines, hashState, type Answered } from './apply.ts';
+import { applyLines, type Answered } from './apply.ts';
 import { errorText, unref } from '../basics.ts';
 import { ChatsRun } from './chats-run.ts';
 import { dropDeletedChats } from './deleted-chats.ts';
-import { Feed, moveOf, type Entry } from './feed.ts';
+import { Feed, moveOf } from './feed.ts';
 import { selfId } from './home.ts';
 import { FeedNotices } from './notices.ts';
 import { keepOne } from './keep-one.ts';
-import { ASSIGNED, leftOut } from './kinds/assigned.ts';
+import { ASSIGNED } from './kinds/assigned.ts';
 import { LackingCards } from './lacking-cards.ts';
-import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
+import { Unreadable, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { followMoves, switchTo, takeLists } from './lists.ts';
-import { firstOf, lookThrough } from './look-through.ts';
-import { type FileClock, Looks } from './looks.ts';
+import { type Clock, lookThrough, note, watchKinds } from './look-through.ts';
+import { Looks } from './looks.ts';
 import { asksWithPlan } from './plan-owner.ts';
 import { othersNext, positionOf, savePage, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
@@ -48,8 +48,6 @@ export { POSITION_NS } from './position.ts';
 export type { Has, Page } from './serve.ts';
 /** Lines of one answer at most. */
 export const PAGE = 500;
-
-interface Clock { next: number; files?: FileClock }
 
 export class DeviceSync {
   readonly notices: FeedNotices;
@@ -167,31 +165,7 @@ export class DeviceSync {
       this.feed.bump(['home', 'browser'], agent.id);
       this.poke();
     }));
-    const changed: Changed = (kind, key, gone, quiet) => { void this.touch(kind, key, gone, quiet); };
-    const known = new Set(this.feed.names());
-    for (const kind of this.kinds.values()) {
-      const table = TABLE.has(kind.name); // its rows are noted by their triggers, so the event only says "tell the others"
-      for (const [event, gone, field = 'id'] of kind.events ?? []) {
-        offs.push(this.s.bus.on(event, (data: unknown) => {
-          const row = data as Record<string, unknown> | undefined; // with `twinOf` a plan's twin row, which went here only (accounts/twins.ts)
-          if (table) { if (row?.twinOf) this.feed.hereOnly(kind.name, String(row.id)); else this.poke(); return; }
-          const value = row?.twinOf ? [] : row?.[field];
-          for (const key of Array.isArray(value) ? value : [value]) changed(kind.name, String(key ?? ''), gone);
-        }));
-      }
-      if (kind.listen) {
-        // What a kind reports while it starts, before it has any line, is what was here already: look() notes it at 0.
-        let starting = true;
-        const heard = (clock?: Clock): Changed => (name, key, gone, quiet) => {
-          if (!starting || known.has(name)) void this.touch(name, key, gone, quiet, clock);
-        };
-        offs.push(kind.listen(heard(), () => {
-          const files = this.looks.fileClock;
-          return heard({ next: files?.next ?? this.feed.clock(), files });
-        }));
-        starting = false;
-      }
-    }
+    offs.push(...watchKinds(this, this.looks));
     this.looks.start();
     return () => { this.stopped = true; this.looks.stop(); for (const off of offs) off(); };
   }
@@ -215,7 +189,7 @@ export class DeviceSync {
     }
     const failed = (error: unknown) => this.s.log.warn('sync change not noted', { kind: name, key, error: errorText(error) });
     if (!kind.async) {
-      try { this.note(kind, key, gone, gone ? undefined : kind.read(key) as State | undefined, quiet, clock); } catch (error) { failed(error); }
+      try { note(this, kind, key, gone, gone ? undefined : kind.read(key) as State | undefined, quiet, clock); } catch (error) { failed(error); }
       return Promise.resolve();
     }
     const id = `${name}/${key}`;
@@ -224,7 +198,7 @@ export class DeviceSync {
       try {
         const state = gone ? undefined : await kind.read(key);
         if (this.stopped) return;
-        this.note(kind, key, gone, state, quiet, clock);
+        note(this, kind, key, gone, state, quiet, clock);
         // It reads again: the others' positions are past its line, so that goes to the end of the list.
         if (this.stuck.clear('unreadable', name, key) && !gone) { this.feed.bump([name], key); this.poke(); }
       } catch (error) {
@@ -234,27 +208,6 @@ export class DeviceSync {
     this.looking.set(id, next);
     void next.then(() => { if (this.looking.get(id) === next) this.looking.delete(id); });
     return next;
-  }
-
-  private note(kind: Kind, key: string, goneHere: boolean, state: State | undefined, quiet: boolean, clock?: Clock): void {
-    let gone = goneHere;
-    if (!gone && !state) {
-      const line = this.feed.get(kind.name, key);
-      if (!kind.retract || !line || line.gone || !kind.has(key)) return; // it stays here now (a login kept on this device): gone for the others
-      gone = true;
-    }
-    if (state && kind.removal?.(state)) gone = true;
-    this.stuck.clear('refused', kind.name, key); // a change here replaces what another device sent
-    const h = state ? hashState(kind, state) : '';
-    if (quiet) { this.feed.settle(kind.name, key, h); return; }
-    const by = selfId(this.s.db);
-    const own = clock ? (old?: Entry) => {
-      const saved = gone ? undefined : kind.savedAt?.(key);
-      const l = Math.max(clock.files?.forSave(saved) ?? clock.next, (old?.l ?? 0) + 1);
-      clock.next = l + 1;
-      return { l, at: saved ?? this.s.clock.now(), by };
-    } : kind.since && ((old?: Entry) => (old ? { l: Math.max(2, old.l + 1, leftOut(this.s.db, key) + 1), at: this.s.clock.now(), by } : firstOf(this, kind, key, true)));
-    if (this.feed.touch(kind.name, key, { gone, h, by }, own)) this.poke();
   }
 
   /** Only clocks shared in the ordinary exchange count on both PCs. A held file (or an

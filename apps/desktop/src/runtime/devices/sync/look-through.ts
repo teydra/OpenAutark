@@ -1,10 +1,12 @@
 // Look through what has no table, once on startup and again on a link-up.
-// Owns: what gets a first line and when. Never: scheduling the two parts (looks.ts) or sending lines (pull.ts).
+// Owns: how a scan or listener gives a local change its version. Never: scheduling the two parts (looks.ts) or sending lines (pull.ts).
 
 import { errorText } from '../basics.ts';
 import { hashState } from './apply.ts';
 import { selfId } from './home.ts';
-import type { Kind, State } from './kinds/kind.ts';
+import type { Entry } from './feed.ts';
+import { leftOut } from './kinds/assigned.ts';
+import type { Changed, Kind, State } from './kinds/kind.ts';
 import { FileClock, type LatePart, type Looks } from './looks.ts';
 import type { DeviceSync } from './pull.ts';
 import { TABLE } from './tables.ts';
@@ -78,7 +80,62 @@ export async function lookThrough(sync: DeviceSync, looks: Looks, stopped: () =>
 }
 
 /** The version of a thing's first line: 0, so any real change wins – or 1 for the decision a kind knows of (Kind.since); one made here is never below 2 (note). */
-export function firstOf(sync: DeviceSync, kind: Kind, key: string, heard: boolean): { l: number; at: number; by: string } {
+function firstOf(sync: DeviceSync, kind: Kind, key: string, heard: boolean): { l: number; at: number; by: string } {
   const since = kind.since?.(key, heard);
   return since ? { l: 1, ...since } : { l: 0, at: 0, by: selfId(sync.s.db) };
+}
+
+export interface Clock { next: number; files?: FileClock }
+
+/** Listen before the first look, so a save during the scan cannot fall between the two. */
+export function watchKinds(sync: DeviceSync, looks: Looks): Array<() => void> {
+  const offs: Array<() => void> = [];
+  const changed: Changed = (kind, key, gone, quiet) => { void sync.touch(kind, key, gone, quiet); };
+  const known = new Set(sync.feed.names());
+  for (const kind of sync.kinds.values()) {
+    const table = TABLE.has(kind.name); // its rows are noted by their triggers, so the event only says "tell the others"
+    for (const [event, gone, field = 'id'] of kind.events ?? []) {
+      offs.push(sync.s.bus.on(event, (data: unknown) => {
+        const row = data as Record<string, unknown> | undefined; // with `twinOf` a plan's twin row, which went here only (accounts/twins.ts)
+        if (table) { if (row?.twinOf) sync.feed.hereOnly(kind.name, String(row.id)); else sync.poke(); return; }
+        const value = row?.twinOf ? [] : row?.[field];
+        for (const key of Array.isArray(value) ? value : [value]) changed(kind.name, String(key ?? ''), gone);
+      }));
+    }
+    if (kind.listen) {
+      // What a kind reports while it starts, before it has any line, is what was here already: look() notes it at 0.
+      let starting = true;
+      const heard = (clock?: Clock): Changed => (name, key, gone, quiet) => {
+        if (!starting || known.has(name)) void sync.touch(name, key, gone, quiet, clock);
+      };
+      offs.push(kind.listen(heard(), () => {
+        const files = looks.fileClock;
+        return heard({ next: files?.next ?? sync.feed.clock(), files });
+      }));
+      starting = false;
+    }
+  }
+  return offs;
+}
+
+/** Note a local change, using the clock at the save for a delayed scan. */
+export function note(sync: DeviceSync, kind: Kind, key: string, goneHere: boolean, state: State | undefined, quiet: boolean, clock?: Clock): void {
+  let gone = goneHere;
+  if (!gone && !state) {
+    const line = sync.feed.get(kind.name, key);
+    if (!kind.retract || !line || line.gone || !kind.has(key)) return; // it stays here now (a login kept on this device): gone for the others
+    gone = true;
+  }
+  if (state && kind.removal?.(state)) gone = true;
+  sync.stuck.clear('refused', kind.name, key); // a change here replaces what another device sent
+  const h = state ? hashState(kind, state) : '';
+  if (quiet) { sync.feed.settle(kind.name, key, h); return; }
+  const by = selfId(sync.s.db);
+  const own = clock ? (old?: Entry) => {
+    const saved = gone ? undefined : kind.savedAt?.(key);
+    const l = Math.max(clock.files?.forSave(saved) ?? clock.next, (old?.l ?? 0) + 1);
+    clock.next = l + 1;
+    return { l, at: saved ?? sync.s.clock.now(), by };
+  } : kind.since && ((old?: Entry) => (old ? { l: Math.max(2, old.l + 1, leftOut(sync.s.db, key) + 1), at: sync.s.clock.now(), by } : firstOf(sync, kind, key, true)));
+  if (sync.feed.touch(kind.name, key, { gone, h, by }, own)) sync.poke();
 }
