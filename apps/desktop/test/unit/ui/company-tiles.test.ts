@@ -138,7 +138,7 @@ test('Settings › Devices has no companies: the profile menu and the menu of a 
   for (const file of readdirSync(UI, { recursive: true }) as string[]) {
     if (/\.tsx?$/.test(file) && /\b(useOffers|offerRows)\b/.test(readFileSync(path.join(UI, file), 'utf8'))) users.push(file.split(path.sep).join('/'));
   }
-  assert.deepEqual(users.sort(), ['onboarding/HomeMenu.tsx', 'settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
+  assert.deepEqual(users.sort(), ['onboarding/HomeMenu.tsx', 'onboarding/PhoneHomeMenu.tsx', 'settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
   assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies/);
   const leadsTo = (section: string, words: string) => searchSections(words).some(({ id }) => id === section);
   assert.ok(leadsTo('team', 'company id') && !leadsTo('devices', 'company id'), 'the Company ID stands under Team, at its +');

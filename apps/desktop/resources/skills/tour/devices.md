@@ -17,7 +17,7 @@ and others can join with their own view. A device means a computer or a phone.
   on the others. On **Who uses this device?**, choose **Connect to my other device** on PC or **Connect with My ID**
   on Android. To use a local user instead, choose **Choose a user** on PC or select their name on Android.
   Enter the My ID from the other device's profile menu, then enter the two numbers shown on the new device on the
-  other one. Pick the company under **On your other devices**, then **Add to this device**.
+  other one. Pick the company under "On your other devices", then **Add to this device**.
   I: `devices.add_mine`, `devices/linking-pcs`, `devices/phone-app`.
 - **Another user or a new company.** On a PC or Android phone, **+** in the profile menu opens the user picker.
   Choose an existing user, create one (**Add another user** on PC, **Create a new user** on Android) or link one

@@ -12,8 +12,8 @@ A person's **own** other PC joins with their one My ID: on the new PC they choos
 on a device they already have, where the profile menu opens with
 **A new PC wants to join** – or, in Trust AI mode, tell me the two numbers they see, and I let it in with
 `devices.add_mine`. That one joining links the person's devices; their companies then stand in the company list under
-**On your other devices** in the profile menu. Pick one and choose **Add to this device**. A PC that has no other
-device takes its My ID by itself; if the app asks **Is this your first device?**, choose **Yes** on one device only.
+"On your other devices" in the profile menu. Pick one and choose **Add to this device**. A PC that has no other
+device takes its My ID by itself; if the app asks "Is this your first device?", choose **Yes** on one device only.
 For another user on this PC, use **+** in the profile menu, then **Link with My ID**. To change the current user's
 My ID instead, use the gear › **Use another My ID** › **No, connect it to my other device**.
 

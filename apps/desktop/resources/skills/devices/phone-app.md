@@ -17,13 +17,13 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   do instead. I never send the person to another download or a page offering one from inside the Play app.
 - If Settings › Devices › This phone shows **Whole version**, **Get** adds phone use. Only the Lite app that updates itself
   has that button. I suggest it only when I know the person has that edition.
-- The person's **own** Android phone joins with their one My ID. On the other device, open the profile menu and tap
-  **My ID** to show the QR code. On the new phone, choose **Connect with My ID** on **Who uses this device?**.
+- The person's **own** Android phone joins with their one My ID. On the other device, the profile menu shows the person's **My ID**.
+  A tap on it shows the QR code. On the new phone, choose **Connect with My ID** on **Who uses this device?**.
   If adding another user to an Android phone already in use, open the profile menu and tap **+** for that picker.
   Only to change the current user's My ID, use the gear › **Use another My ID** › **No, connect it to my other device**.
   Tap **Scan** inside Autark, or type the nine digits and tap **Connect**. The phone shows two numbers: type them
   on the other device in **A new phone wants to join**. In Trust AI mode they can tell me the numbers and I let the
-  phone in with `devices.add_mine`. On the phone, pick a company under **On your other devices**, then **Add to this device**.
+  phone in with `devices.add_mine`. On the phone, pick a company under "On your other devices", then **Add to this device**.
 - The same picker lists existing users and offers **Create a new user**. Adding or linking a user does not need a company.
   From the user's menu **Connect to an existing company** opens Company ID entry. On a supported phone running the
   website app, **New company** in the picker asks who will own it, then continues with that user to **Company name**

@@ -21,7 +21,7 @@ the demonstration needs.
 
 - **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: tap the QR code under their name
   in the profile menu. On a fresh Android phone choose **Connect with My ID**, then **Scan**. Type the two
-  numbers from the phone on the first device. On the phone, pick a company under **On your other devices**
+  numbers from the phone on the first device. On the phone, pick a company under "On your other devices"
   and tap **Add to this device**. For iPhone use **iPhone or older Autark app**.
   Needs: the Android app from openautark.com or the iPhone app from the
   App Store, and a PC or Android phone that runs the company. `devices/phone-app`.
