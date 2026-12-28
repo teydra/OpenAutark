@@ -86,6 +86,8 @@ export interface MoonPage {
   files: Record<string, string>;
   /** A phone: `u` names an app, not an address. */
   readonly apps?: boolean;
+  /** A PC, with `apps`: what is opened is a program, and a step is told in the words of a mouse. */
+  readonly pc?: boolean;
 }
 
 /** What one call to a model used. `dollars` is left out when a plan pays and no price is known. */

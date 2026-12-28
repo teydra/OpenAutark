@@ -177,7 +177,7 @@ test('the phone\'s own hands refuse a step with a permission, whoever sends it',
   const page = await new MoonTabPage(new MoonPhone(phoneSide({ phone: asDriver(driverOf(phone)), signal: new AbortController().signal })).run, { apps: true, now: () => 0 }).open();
   await page.look();
   const n = Number(Object.keys(page.names).find((key) => page.names[Number(key)] === 'Send'));
-  assert.match(await page.do({ do: 'press', n, permit: PERMIT }) ?? '', /takes no permission for a final press/);
+  assert.match(await page.do({ do: 'press', n, permit: PERMIT }) ?? '', /no permission for a final press counts here/);
   assert.deepEqual(phone.did, []);
 });
 

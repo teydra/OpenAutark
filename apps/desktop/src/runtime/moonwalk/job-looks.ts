@@ -47,7 +47,7 @@ export class Looks {
   running = 0;
   /** What was pressed, and the links seen on pages before: no guess for those. */
   readonly met = new Set<string>();
-  private readonly of: LooksOf;
+  readonly of: LooksOf;
   /** The same press on the same page is not asked twice. */
   private readonly looks = new Map<string, Look>();
 

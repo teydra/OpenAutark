@@ -23,6 +23,7 @@ export function typesText(keys = ''): boolean {
 
 export const openingStep = (address: string): string => `opening ${said(siteOf(address)) || 'the page'}`;
 export const readingStep = (host: string): string => `reading ${said(host) || 'the page'}`;
+export const LISTENING_STEP = 'listening for the rest';
 export const signingInStep = (host: string): string => `signing in on ${said(host)}`;
 
 /** The second look before a press that may matter. An address can carry more than its site, so only the site is named. */
@@ -50,6 +51,16 @@ export function stepOf(c: MoonLine, name: string, onto = ''): string {
     case 'key': return `pressing ${typesText(c.keys) ? 'a key' : c.keys}`;
     default: return 'working on the page';
   }
+}
+
+// ---- on a PC ----
+
+export const pcCheckingStep = (c: MoonLine, name: string): string => (c.do === 'address' ? 'checking the program first' : checkingStep(c, name));
+
+/** As in a browser, but with a program in place of an address and a window in place of the page. */
+export function pcStepOf(c: MoonLine, name: string, onto = ''): string {
+  if (c.do === 'address') return `opening ${named(c.text ?? '', 'a program')}`;
+  return stepOf(c, name, onto).replace(/the page$/, 'the window');
 }
 
 // ---- on a phone ----

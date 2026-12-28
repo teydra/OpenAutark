@@ -13,7 +13,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { openingStep, readingStep } from '../moonwalk/job-steps.ts';
 import { sitesIn } from '../moonwalk/job-text.ts';
-import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
+import { endOf, failedEnd, MOON_BUSY, personSeats, REVIEW_MS } from '../moonwalk/person-end.ts';
 import { personGate } from './moon-gate.ts';
 import { moonLiveOf, type MoonHandle } from './moon-live.ts';
 import { sideMoon } from './moon-side.ts';
@@ -32,18 +32,23 @@ export interface PersonMoonOptions extends MoonLineOptions {
   /** Opens a tab of the person's panel at this address and gives its id (rpc/handlers/side-view.ts openInPane). */
   openTab: (url: string) => Promise<string | undefined>;
   wait?: (ms: number) => Promise<void>;
+  /** The job stands in the list already (computer/moon-start.ts). */
+  begun?: MoonHandle;
 }
 
 /** Starts the job and comes back at once; the promise ends with it (nobody but a test has to wait for it). */
 export function startPersonMoon(services: RuntimeServices, args: MoonwalkStart, options: PersonMoonOptions): Promise<void> {
   const list = moonLiveOf(services);
-  if (list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
+  if (!options.begun && list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
   const url = moonStart(services, args);
   personSeats(services);
   const job = args.job.trim();
   const own = args.tab === undefined;
   const start = url ?? (own ? homeOf(services, job) : undefined);
-  const live = list.begin({ job, tab: args.tab, step: start ? openingStep(start) : readingStep('') });
+  const step = start ? openingStep(start) : readingStep('');
+  const live = options.begun ?? list.begin({ job, tab: args.tab, step });
+  live.step(step);
+  live.listen(); // the page still opens: what they say meanwhile is kept for the job
   const hand = { theirs: false };
   return work(services, { job, start, tab: args.tab }, live, hand, options).then(live.end, (error: unknown) => {
     services.log.warn('moonwalk: the person\'s job ended early', { error: error instanceof Error ? error.message : String(error) });
@@ -60,7 +65,7 @@ function homeOf(services: RuntimeServices, job: string): string {
 }
 
 async function work(services: RuntimeServices, job: { job: string; start?: string; tab?: string }, live: MoonHandle, hand: { theirs: boolean }, options: PersonMoonOptions): Promise<MoonwalkEnd> {
-  const { openTab, wait = pause, ...line } = options;
+  const { openTab, wait = pause, begun: _begun, ...line } = options;
   const { signal } = live;
   let { tab, start } = job;
   if (tab === undefined) {
@@ -75,6 +80,7 @@ async function work(services: RuntimeServices, job: { job: string; start?: strin
   const worked = await workMoon(services, {
     job: withInstructions(job.job, own), url: start, signal, run, gate: personGate(services), payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(own), human: moonwalkSpeed(own) === 'deliberate', onStep: live.step,
+    review: (text) => live.review(text, REVIEW_MS), listen: live.listen, parts: true,
   }, line);
   return endOf(services, worked, hand.theirs && !signal.aborted ? YOURS : undefined);
 }

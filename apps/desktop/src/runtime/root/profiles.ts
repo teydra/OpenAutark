@@ -174,13 +174,13 @@ export function reserveFollow(app: App, own: CompanyEntry, reserve: (stage: stri
 /** Reserve a new folder and choose the plan home before the new runtime starts. A name alone is a new user, registered as
  * such where this PC tells its users apart; with `own` it is the name of the user who is here – if nobody knows it yet, the
  * new company has no card, like one that main opens, and asks for it when it is set up. */
-export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput): string {
+export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput, anyUser = false): string {
   const { dir, company } = destination(app, input);
   const start = { company, start: input.start, code: input.code };
   const own = input.own ? ownUser(app) : undefined;
   if (own) return ready(publish(dir, own, start));
-  // a user without a company yet: no entry to take them from, their registration is
-  if (input.profileId && !input.own && usersApart.on && !entries.some(({ profile }) => profile?.id === input.profileId)) return reserveLocalCompany(app, input.profileId, start);
+  // a user without a company yet: no entry to take them from, their registration is. Only for who sees every user (anyUser): for an agent, one missing from its entries may be another user
+  if (anyUser && input.profileId && !input.own && usersApart.on && !entries.some(({ profile }) => profile?.id === input.profileId)) return reserveLocalCompany(app, input.profileId, start);
   if (input.profileId && !(input.own && severalUsers(app) && !oneLocalUser(app, LEGACY, input.profileId))) {
     return createForPicked(app, chosen(app, entries, input.profileId), start);
   }

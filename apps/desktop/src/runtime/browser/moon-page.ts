@@ -37,6 +37,8 @@ export interface MoonPageOptions {
   now?: () => number;
   /** A phone: what is opened by its name is an app. */
   apps?: boolean;
+  /** With `apps`: a PC and its programs. */
+  pc?: boolean;
 }
 
 export class MoonTabPage implements MoonPage {
@@ -60,6 +62,7 @@ export class MoonTabPage implements MoonPage {
   floors: Record<number, 'final' | 'money' | null> = {};
   files: Record<string, string> = {};
   readonly apps: boolean;
+  readonly pc: boolean;
 
   private readonly run: MoonRun;
   private readonly options: MoonPageOptions;
@@ -77,6 +80,7 @@ export class MoonTabPage implements MoonPage {
     this.run = run;
     this.options = options;
     this.apps = options.apps === true;
+    this.pc = options.pc === true;
     this.now = options.now ?? (() => performance.now());
   }
 

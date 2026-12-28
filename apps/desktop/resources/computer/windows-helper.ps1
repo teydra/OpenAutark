@@ -1641,7 +1641,8 @@ namespace WorkforceHelper
             AutomationElement.IsScrollPatternAvailableProperty, AutomationElement.IsScrollItemPatternAvailableProperty,
             AutomationElement.IsRangeValuePatternAvailableProperty, AutomationElement.IsWindowPatternAvailableProperty,
             ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, ExpandCollapsePattern.ExpandCollapseStateProperty,
-            SelectionItemPattern.IsSelectedProperty, RangeValuePattern.ValueProperty
+            SelectionItemPattern.IsSelectedProperty, RangeValuePattern.ValueProperty,
+            ValuePattern.IsReadOnlyProperty, ScrollPattern.VerticallyScrollableProperty, ScrollPattern.VerticalScrollPercentProperty
         };
 
         static CacheRequest Request()
@@ -1712,7 +1713,10 @@ namespace WorkforceHelper
             return id;
         }
 
-        static Dictionary<string, object> Node(AutomationElement el, int depth, int parent)
+        const int JobText = 4000; // a job reads a field whole, an agent's tree only its beginning
+
+        // job: a Moonwalk job reads it (computer/moon-side.ts), which also needs to know what is secret, read-only and goes on below
+        static Dictionary<string, object> Node(AutomationElement el, int depth, int parent, bool job = false)
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["d"] = depth;
@@ -1742,7 +1746,23 @@ namespace WorkforceHelper
             {
                 patterns.Add("value");
                 string value = Cached(el, ValuePattern.ValueProperty) as string;
-                if (!string.IsNullOrEmpty(value)) d["value"] = password ? "********" : Args.Clip(value, 300);
+                if (!string.IsNullOrEmpty(value)) d["value"] = password ? "********" : Args.Clip(value, job ? JobText : 300);
+                if (job && CachedBool(el, ValuePattern.IsReadOnlyProperty, false)) d["readonly"] = true;
+            }
+            if (job && password) d["password"] = true;
+            else if (job && !d.ContainsKey("value") && ((string)d["role"] == "document" || (string)d["role"] == "edit"))
+            {
+                try
+                {
+                    object pattern;
+                    if (el.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
+                    {
+                        patterns.Add("text");
+                        string shown = ((TextPattern)pattern).DocumentRange.GetText(JobText);
+                        if (!string.IsNullOrEmpty(shown)) d["value"] = shown;
+                    }
+                }
+                catch (Exception) { }
             }
             if (CachedBool(el, AutomationElement.IsRangeValuePatternAvailableProperty, false))
             {
@@ -1767,7 +1787,16 @@ namespace WorkforceHelper
                 patterns.Add("select");
                 if (CachedBool(el, SelectionItemPattern.IsSelectedProperty, false)) d["selected"] = true;
             }
-            if (CachedBool(el, AutomationElement.IsScrollPatternAvailableProperty, false)) patterns.Add("scroll");
+            if (CachedBool(el, AutomationElement.IsScrollPatternAvailableProperty, false))
+            {
+                patterns.Add("scroll");
+                object at = Cached(el, ScrollPattern.VerticalScrollPercentProperty);
+                if (job && at is double && CachedBool(el, ScrollPattern.VerticallyScrollableProperty, false))
+                {
+                    if ((double)at > 0.5) d["up"] = true;
+                    if ((double)at < 99.5) d["down"] = true;
+                }
+            }
             if (CachedBool(el, AutomationElement.IsScrollItemPatternAvailableProperty, false)) patterns.Add("scroll_into_view");
             if (CachedBool(el, AutomationElement.IsWindowPatternAvailableProperty, false)) patterns.Add("window");
             if (patterns.Count > 0) d["patterns"] = patterns;
@@ -1797,20 +1826,65 @@ namespace WorkforceHelper
             using (request.Activate()) { return AutomationElement.FromHandle(hwnd); }
         }
 
+        /// Menus, lists that drop down and flyouts are windows of their own in front of the program's, most without a title:
+        /// the ones of the same program that lie above this window, the lowest first.
+        static List<IntPtr> Popups(IntPtr window)
+        {
+            List<IntPtr> found = new List<IntPtr>();
+            uint program;
+            Native.GetWindowThreadProcessId(window, out program);
+            Native.EnumWindows(delegate (IntPtr hwnd, IntPtr lParam)
+            {
+                if (hwnd == window) return false;
+                uint pid;
+                Native.GetWindowThreadProcessId(hwnd, out pid);
+                if (pid != program || !Native.IsWindowVisible(hwnd)) return true;
+                StringBuilder cls = new StringBuilder(256);
+                Native.GetClassName(hwnd, cls, cls.Capacity);
+                string name = cls.ToString();
+                bool menu = name == "#32768" || name == "ComboLBox" || name.IndexOf("Popup", StringComparison.OrdinalIgnoreCase) >= 0;
+                if ((!menu && Native.GetWindowTextLength(hwnd) > 0) || name == "SysShadow" || name.StartsWith("tooltips_") || name.StartsWith("MSCTFIME") || name == "IME") return true;
+                int cloaked;
+                if (Native.DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+                SD.Rectangle r = Screens.WindowRect(hwnd);
+                if (r.Width >= 24 && r.Height >= 16) found.Insert(0, hwnd);
+                return found.Count < 8;
+            }, IntPtr.Zero);
+            return found;
+        }
+
         public static Dictionary<string, object> Tree(Dictionary<string, object> a)
         {
             IntPtr hwnd = Hwnd(a, true);
             int maxDepth = Args.Clamp(Args.Int(a, "depth", 12), 1, 40);
             int maxNodes = Args.Clamp(Args.Int(a, "maxNodes", 400), 10, 3000);
+            bool job = Args.Get(a, "job") is bool && (bool)Args.Get(a, "job");
             CacheRequest request = Request();
             AutomationElement root = Root(hwnd, request);
             List<object> nodes = new List<object>();
             TreeWalker walker = new TreeWalker(Automation.ControlViewCondition);
             bool truncated = false;
             Walk(walker, request, root, 0, maxDepth, -1,
-                delegate (AutomationElement el, int depth, int parent) { nodes.Add(Node(el, depth, parent)); return nodes.Count - 1; },
+                delegate (AutomationElement el, int depth, int parent) { nodes.Add(Node(el, depth, parent, job)); return nodes.Count - 1; },
                 delegate () { return nodes.Count >= maxNodes; }, ref truncated);
             Dictionary<string, object> d = new Dictionary<string, object>();
+            if (job)
+            {
+                List<object> popups = new List<object>();
+                foreach (IntPtr popup in Popups(hwnd))
+                {
+                    int from = nodes.Count;
+                    try
+                    {
+                        Walk(walker, request, Root(popup, request), 0, maxDepth, -1,
+                            delegate (AutomationElement el, int depth, int parent) { nodes.Add(Node(el, depth, parent, job)); return nodes.Count - 1; },
+                            delegate () { return nodes.Count >= maxNodes; }, ref truncated);
+                    }
+                    catch (Exception) { } // it closed while it was read
+                    if (nodes.Count > from) popups.Add(new Dictionary<string, object> { { "hwnd", popup.ToInt64() }, { "from", from } });
+                }
+                d["popups"] = popups;
+            }
             d["hwnd"] = hwnd.ToInt64();
             d["title"] = CachedString(root, AutomationElement.NameProperty);
             d["nodes"] = nodes;

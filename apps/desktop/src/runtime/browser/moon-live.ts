@@ -23,15 +23,19 @@ export interface MoonHandle {
   tab(id: string): void;
   /** The name of the phone, once it is known: no job waits for it. */
   phone(name: string): void;
+  /** The program it works in now. */
+  program(name: string): void;
   /** Shows what comes next and holds: comes back after `ms` or once the person says go, throws at their Stop. */
   review(text: string, ms: number): Promise<void>;
-  /** From now on the person can add words while the job runs; each reaches `take`. */
-  listen(take: (text: string) => void): void;
+  /** From now on the person can add words while the job runs; each reaches `take`. Without it they are kept for the next `take`. */
+  listen(take?: (text: string) => void): void;
+  /** The person's order as it stands now, when it came in parts. */
+  order(job: string): void;
   /** The job is over. The person's own keeps its end; an agent's leaves the list, the agent tells what came of it. */
   end(end?: MoonwalkEnd): void;
 }
 
-interface Entry { job: MoonwalkJob; stop: AbortController; go?: () => void; take?: (text: string) => void }
+interface Entry { job: MoonwalkJob; stop: AbortController; go?: () => void; take?: (text: string) => void; kept?: string[] }
 
 export class MoonLive {
   private readonly entries = new Map<string, Entry>();
@@ -54,7 +58,7 @@ export class MoonLive {
     return [...this.entries.values()].find(({ job }) => !job.agentId && !job.end)?.job;
   }
 
-  begin(start: Pick<MoonwalkJob, 'agentId' | 'agent' | 'job' | 'tab' | 'phone' | 'device' | 'run' | 'step'>): MoonHandle {
+  begin(start: Pick<MoonwalkJob, 'agentId' | 'agent' | 'job' | 'tab' | 'phone' | 'program' | 'device' | 'run' | 'step'>): MoonHandle {
     if (!start.agentId) this.dropEnded();
     this.count += 1;
     // The phone keeps a tapped ✕ across runtime restarts. Never reuse that job's name.
@@ -81,11 +85,25 @@ export class MoonLive {
         entry.job.phone = name;
         this.schedule();
       },
+      program: (name) => {
+        if (!running() || entry.job.program === name || (!name && entry.job.program !== undefined)) return;
+        entry.job.program = name;
+        this.schedule();
+      },
       review: (text, ms) => this.review(entry, running, text, ms),
       listen: (take) => {
         if (!running()) return;
-        entry.take = take;
+        const kept = entry.kept ?? [];
+        entry.take = take ?? ((text) => { kept.push(text); });
+        entry.kept = take ? undefined : kept;
+        if (take) for (const text of kept) take(text);
+        if (entry.job.hears) return;
         entry.job.hears = true;
+        this.schedule();
+      },
+      order: (job) => {
+        if (!running() || entry.job.job === job) return;
+        entry.job.job = job;
         this.schedule();
       },
       end: (end) => {

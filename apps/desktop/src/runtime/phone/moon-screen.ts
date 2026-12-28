@@ -26,6 +26,8 @@ interface Words { row: number; box: Box; text: string }
 const NAME_MAX = 140;
 const ABOUT_MAX = 40;
 const VALUE_MAX = 300;
+/** A PC's document: enough to work on it, not the whole of it. */
+const LONG_MAX = 2000;
 const LINE_PARTS = 40;
 /** So many words on each side tell a thing from its like: a card can have a price and a line or two between the name and the button. */
 const NEAR = 4;
@@ -192,7 +194,7 @@ class Reader {
     const off = node.enabled === false ? ' (off)' : '';
     if (kind === 'field') {
       const name = both(node.hint, node.desc) || this.within(i)[0] || this.before(i) || this.id(i);
-      const value = held(clip(node.text ?? '', VALUE_MAX));
+      const value = held(clip(node.text ?? '', node.long ? LONG_MAX : VALUE_MAX));
       const state = this.secrets.has(i) ? ((node.password ? node.filled : value) ? 'filled, hidden' : 'empty, secret') : value ? `"${value}"` : 'empty';
       return { kind: 'field', name: clip(name, NAME_MAX), about: '', state: state + off };
     }

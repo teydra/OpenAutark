@@ -352,6 +352,9 @@ export interface Play {
   /** The one press that can't be taken back and is allowed all the same. */
   send?: MoonJob['send'];
   onStep?: MoonJob['onStep'];
+  /** The person speaks into the running job; `parts`: also its first words may break off. */
+  listen?: MoonJob['listen'];
+  parts?: boolean;
   /**
    * What the second look says to a press or an address. Left out, it calls every press harmless, so that a case shows what the
    * lists hold alone, and no address right.
@@ -455,8 +458,8 @@ export interface Played extends MoonResult {
 export async function play(site: Site, answers: readonly Answer[], o: Play = {}): Promise<Played> {
   const { ask, asked, looked, worker } = models(answers, o);
   const page = new StagePage(site, o.human);
-  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, send } = o;
-  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, guesses, signal, log, onStep, send });
+  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, send, listen, parts } = o;
+  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, guesses, signal, log, onStep, send, listen, parts });
   return { ...r, asked, looked, worker: worker(), done: site.done, permits: site.permits };
 }
 
