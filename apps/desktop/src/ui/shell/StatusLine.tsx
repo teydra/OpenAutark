@@ -35,6 +35,7 @@ import { recordingNotices } from '../meeting/MeetingRecording.tsx';
 import { registerAiNotice } from '../onboarding/ai-notice.ts';
 import { registerWaitingNotice } from '../onboarding/waiting-notice.ts';
 import { replaceKey } from '../settings/account-actions.ts';
+import { registerHearing } from '../settings/hear-choice.ts';
 import { registerSpeechPullNotice } from '../settings/speech-models.ts';
 import { deleteCompanyHere } from './company-here.ts';
 import { registerComputerNotice } from './computer-notice.ts';
@@ -122,6 +123,7 @@ export function registerShellNotices(): () => void {
     registerNotice(toastNotices),
     registerAiNotice((account) => void replaceKey(account)),
     registerSpeechPullNotice(),
+    registerHearing(),
     registerWaitingNotice(),
   ];
   return () => off.forEach((unregister) => unregister());

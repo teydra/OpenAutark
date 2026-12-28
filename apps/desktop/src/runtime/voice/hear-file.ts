@@ -14,7 +14,7 @@ import { againIn, PACE } from '../../shared/flow/again.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { loginChoice, useValue, USE_AUTO, USE_LOCAL, USE_OFF, PLAN_DICTATION } from '../../shared/model/models-uses.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import type { Account } from '../../shared/model/providers.ts';
+import { NO_TRANSCRIPTION, type Account } from '../../shared/model/providers.ts';
 import { functionStatus, loginsFor, STT_LOGINS, type SttLogin } from '../models/functions.ts';
 import { listenerBills } from './listen-transcribe.ts';
 import { markedForAgent, spansFromInline, type SpanMark, type Stamp } from '../../shared/voice/marks.ts';
@@ -106,6 +106,15 @@ export function hearingLogin(s: Hears): { login: SttLogin; account: Account; bef
   const pick = at < 0 ? undefined : loginsFor(s, STT_LOGINS, 'stt').picks[0];
   if (!pick) return undefined;
   return { ...pick, beforeListener: at < order.indexOf('listener'), beforeService: at < order.indexOf('service') || !functionStatus(s, 'stt').choice };
+}
+
+/** An account that hears is set up and only rests (a limit, a passing failure): nobody is asked what to use then. */
+export function hearerRests(s: Pick<RuntimeServices, 'accounts' | 'settings'>): boolean {
+  try {
+    if (useValue(s.settings.get().routing, 'stt') === USE_LOCAL) return false;
+    return s.accounts.list().some((account) => account.enabled && ['cooling', 'error', 'unreachable'].includes(account.state)
+      && (['codex', 'antigravity', 'google'].includes(account.provider) || !NO_TRANSCRIPTION.has(account.provider)));
+  } catch { return false; }
 }
 
 /** Tries a hearing job again at most this many times (a failure that may pass: busy, no network, a limit). */
