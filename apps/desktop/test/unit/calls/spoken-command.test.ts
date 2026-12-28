@@ -852,6 +852,16 @@ test('a message goes to nobody the words only say was called: told, it stays; co
   assert.deepEqual(await read({ words: 'Thomas, the tiles come on Monday. No, wait, Hanna.', places: true }, says('tell', 'Hanna')), { kind: 'ask', action: 'tell', among: [hanna, thomas], text: 'Thomas, the tiles come on Monday. No, wait, Hanna.' });
 });
 
+test('a call whose "no, wait" was lost is no message to the first one: both are asked about', async () => {
+  for (const words of ['kalde Thomas Snow. Hanna.', 'Call Thomas Snow. Hanna.', 'Call Thomas Snow. The one from work. Hanna.']) {
+    const { kind, action, among } = await read({ words, places: true }, says('tell', 'Thomas')) as { kind: string; action?: string; among?: { name: string }[] };
+    assert.deepEqual({ kind, action, among: among?.map((one) => one.name).sort() }, { kind: 'ask', action: 'call', among: ['Hanna', 'Thomas'] }, words);
+    assert.equal((await read({ words, places: true, amid: true }, says('tell', 'Thomas'))).kind, 'more', `nobody is asked while they speak: ${words}`);
+  }
+  // a message that only names somebody at its end still goes out
+  for (const words of ['Tell Thomas the tiles are here. Hanna.', 'Thomas, the tiles come on Monday. Hanna.']) assert.deepEqual(await read({ words, places: true }, says('tell', 'Thomas')), { kind: 'note', text: words, to: { kind: 'chat', id: 'c-thomas', name: 'Thomas' } }, words);
+});
+
 test('what was said beside the bare call goes along with the question: "no" does not lose it either', async () => {
   const thomas = { conversationId: 'c-thomas', name: 'Thomas' }, hanna = { conversationId: 'c-hanna', name: 'Hanna' };
   const asks = (among: object[], text?: string) => ({ kind: 'ask', action: 'call', among, ...(text ? { text } : {}) });
