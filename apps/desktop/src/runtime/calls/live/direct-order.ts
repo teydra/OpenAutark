@@ -28,7 +28,8 @@ export function directOrder(text: string): DirectOrder | undefined {
     return { kind: screen ? 'share' : 'look', phone, display: n === 'two' || n === 'zwei' ? 1 : Math.max(0, (Number(n) || 1) - 1) };
   }
   // The name is not an order. Require a positive imperative even with a Moonwalk prefix.
-  const job = words.replace(/^moon ?walk[,: ]+/iu, '').replace(/^(please|bitte)[, ]+/iu, '').trim();
+  const job = words.replace(/^moon ?walk[,: –—-]+/iu, '').replace(/^(please|bitte)[, ]+/iu, '').trim()
+    .replace(/^(go to|navigate to|gehe? zu|öffne die webseite) ([a-z0-9-]+) (?:dot|punkt) ([a-z]{2,12})\b/iu, '$1 $2.$3');
   if (job.length > 4000 || /\b(?:not|don['’]?t|never|nicht|kein(?:e|en|em|er|es)?|niemals|stop+p?|cancel)\b/iu.test(job)) return;
   const command = /^(?:click|tap|go to|navigate to|scroll|klicke?|tippe?|gehe? zu|öffne die webseite|scrolle?) .+/iu.test(job);
   const named = job !== words && /^(?:open|find|search|look up|show|fill|type|select|read|öffne|finde?|suche?|zeige?|füll[e]?|tippe?|wähle?|lies) .+/iu.test(job);

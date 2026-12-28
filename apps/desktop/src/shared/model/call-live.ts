@@ -239,7 +239,7 @@ export interface LiveVoiceEvents {
   /** They stopped, where the engine says so: words may follow, or it was only a sound. */
   speechEnded?(): void;
   /** Ordered Live input only. After all pieces, even when an answer cut the turn into several lines. */
-  inputTurnDone?(): void;
+  inputTurnDone?(transcript?: string): void;
   /** How loud one more piece of the person's own sound was (its highest sample, 0–32768), where the engine sends that sound back: it comes well before their first word. */
   micLevel?(peak: number): void;
   answerStarted(): void;
