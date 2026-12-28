@@ -1,7 +1,8 @@
 // The short progress line a job may get in the chat it works for (27.12.2026): "Testing the mobile form", "3 of 5
 // pages", "60%". A small helper model (day/helper.ts, low effort, never an account billed per use) reads the chat's last
-// lines and short work signals (updates, action categories, task and part titles), and picks one of a few forms per job – or leaves the
-// line alone, which then shows the run's own step as always.
+// lines and short work signals (updates, action categories, task and part titles), and says per job what is being done in the
+// person's own words, with a count or a percentage where one is real. Until it has answered, and when it cannot, the line shows
+// the step in plain words (shared/text/plain-step.ts); why it could not stands in the log.
 // It is asked only when somebody who is at their device has the chat before them (chats.look, ui/chat/glance.ts), and then
 // only when something changed and the pause it chose itself is over: work nobody looks at costs nothing, and the
 // first look after a while catches up. One question covers all jobs of the chat; one runs at a time in this runtime.
@@ -15,6 +16,7 @@
 import '../contracts/splits.ts'; // RuntimeServices.splits
 import type { RuntimeServices } from '../contracts.ts';
 import type { AgentActivity, RunGlance } from '../../shared/model/runs.ts';
+import { originChat } from '../../shared/model/origin.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { SPLIT_TERMINAL, type SplitGroupView } from '../../shared/model/splits.ts';
 import { oneLine, toolDoing } from '../../shared/text/step-label.ts';
@@ -31,8 +33,8 @@ export const FIRST_MS = 45_000;
 /** The helper chooses the pause until the next question within these bounds (minutes). */
 const NEXT_MIN = 2, NEXT_MAX = 10;
 /** After a failure the chat is left alone this long. */
-export const FAIL_MS = 10 * 60_000;
-/** A line outlives the pause by this much, then the run's own step shows again; while nobody says anything new, each look holds it on. */
+export const FAIL_MS = 3 * 60_000;
+/** A line outlives the pause by this much, then the step in plain words shows again; while nobody says anything new, each look holds it on. */
 const SPARE_MS = 2 * 60_000;
 const ASK_MS = 30_000;
 
@@ -40,14 +42,14 @@ const JOBS = 10, PART_CHARS = 2_560, NOTES = 4, NOTE_CHARS = 240, LINES = 6, LIN
 const STAGE_CHARS = 70, UNIT_CHARS = 20, TOTAL_MAX = 100_000;
 const CHATS_MAX = 200;
 
-export const SYSTEM_GLANCE = `You write the progress lines of a chat's work bar. A person has this chat open right now and sees one line per job. Without you a line shows the technical step of the moment ("Reading form.tsx"). Your line tells them, at a glance, how far their job is.
+export const SYSTEM_GLANCE = `You write the lines of a chat's work bar. A person has this chat open right now and sees one line per job. Often your words are all that stands there: from them alone they know which of their jobs this is and what is happening in it, as if a colleague told them across the table.
 
-For every job pick the one form that helps most:
-- leave: keep the line as it is. Right whenever the notes say nothing clearer than the step, or you are not sure.
-- stage: what the job is at, in 2 to 6 plain words, as the person would say it: "Testing the mobile form", "Comparing the offers". What happens for them, never the tool or the file.
+For every job write a stage: 3 to 8 plain words, as the person would say it: "Building the crop tool for the camera", "Testing the mobile form", "Comparing the offers". What it does for them, never the tool, the file or the technical step. The job's name and the chat are enough for that, a note makes it closer. Two jobs never get the same words. Where the name stands before your words already, say only what is being done in it.
+
+Then pick what goes with the words:
+- stage: the words alone. Right for most jobs.
 - count: prefer this for a real list of steps. Copy done, total and unit from Counted if present. A group count is for all parts together, never a percentage of this job. Describe only this part in stage. Otherwise use the newest explicit completed count from a note ("pages"). A part number, a date or a target is not a completed count.
 - percent: only when a note itself names a percentage of the job. Never work one out from a count, the time or a feeling: 3 of 5 pages is not 60 percent of the work.
-With count and percent, stage may say what is being done; leave it empty when the number says enough.
 
 Write stage and unit in the language the person writes in this chat. Describe the work only: never address the person, ask them for something or say that they are needed, that is shown elsewhere. No numbers in stage or unit. No names, links, paths or codes. Use the job name and recent action to describe work even without a note. Never infer a milestone or completion from an action or goal.
 next: in how many minutes a new look is worth it, 2 when the work moves fast, up to 10 when it goes on quietly.
@@ -62,7 +64,7 @@ export const GLANCE_SCHEMA = {
       items: {
         type: 'object', additionalProperties: false, required: ['job', 'show', 'stage', 'done', 'total', 'unit', 'percent'],
         properties: {
-          job: { type: 'string' }, show: { type: 'string', enum: ['leave', 'stage', 'count', 'percent'] },
+          job: { type: 'string' }, show: { type: 'string', enum: ['stage', 'count', 'percent'] },
           stage: nullable('string'), done: nullable('integer'), total: nullable('integer'), unit: nullable('string'), percent: nullable('integer'),
         },
       },
@@ -168,12 +170,12 @@ function jobsFor(s: GlanceServices, runs: AgentActivity[], now: number, readers:
     if (now - (group?.startedAt ?? group?.createdAt ?? run.startedAt) < FIRST_MS) continue;
     if (group && (taken.has(group.id) || runs.some((other) => other.runId === group?.parentRunId))) group = undefined;
     if (group) taken.add(group.id);
-    jobs.push(jobOf(s, run, now, group));
+    jobs.push(jobOf(s, run, now, chatId, group));
   }
   return jobs;
 }
 
-function jobOf(s: GlanceServices, run: AgentActivity, now: number, shared?: SplitGroupView): Job {
+function jobOf(s: GlanceServices, run: AgentActivity, now: number, chatId: string, shared?: SplitGroupView): Job {
   const said = saidBy(s, run.runId, NOTES);
   // Only a fixed phrase from the tool's name. Neither the live step (possibly a command or thought)
   // nor a tool's arguments, result or arbitrary name belong in this question.
@@ -194,8 +196,9 @@ function jobOf(s: GlanceServices, run: AgentActivity, now: number, shared?: Spli
   const counted = units.length >= 2 ? { done, total: units.length } : !run.split && task && task.progress.total >= 2 ? task.progress : undefined;
   const source = shared ?? group;
   const counter = source && units.length >= 2 ? `group:${source.id}` : `task:${run.runId}`;
+  const named = !run.split && task && (originChat(task.origin) === chatId || run.conversationId === chatId); // the bar's own rule (ui/chat/jobs.ts jobTitle)
   const lines = [
-    `Its name: ${oneLine(run.split?.title || task?.title || 'an answer in this chat', 160)}`,
+    `Its name${named ? ' (stands before your words)' : ''}: ${oneLine(run.split?.title || task?.title || 'an answer in this chat', 160)}`,
     ...(task?.doneWhen ? [`Done when: ${oneLine(task.doneWhen, 200)}`] : []),
     `At work for ${Math.max(0, Math.round((now - run.startedAt) / 60_000))} min${run.waiting ? ', waiting right now' : ''}`,
     ...(action ? [`Recent action: ${action}`] : []),
@@ -220,7 +223,7 @@ function chatLines(s: GlanceServices, chatId: string): string[] {
 
 /** Per runtime (by its bus): when each chat may be asked about again, what was known the last time, and whether a question runs. */
 interface Pause { next: number; seen: string; counters: Map<string, string | null> }
-interface Desk { asking: boolean; chats: Map<string, Pause> }
+interface Desk { asking: boolean; alone?: true; chats: Map<string, Pause> }
 
 /** A model chooses the form; the store supplies fresh values, even during the pause. A new counter
  *  without a decision (e.g. no available helper) can show the app's own labelled tally. */
@@ -273,9 +276,12 @@ export async function lookAt(s: GlanceServices, chatId: string): Promise<boolean
     }
     const helper = helperOf(s);
     if (!helper) {
+      if (!desk.alone) s.log.warn('chat: no model for the progress lines, the bar shows plain steps', { conversationId: chatId });
+      desk.alone = true;
       refresh(live, chatId, jobs, counters, SPARE_MS);
       return false;
     }
+    desk.alone = undefined;
     desk.asking = true;
     const prompt = [
       'Chat, its last lines:', ...chatLines(s, chatId), '',
@@ -306,12 +312,14 @@ export async function lookAt(s: GlanceServices, chatId: string): Promise<boolean
       }
       answers.set(job.run.runId, shown && { chatId, ...shown });
     }
+    const unsaid = jobs.filter((_, at) => !accepted(said.get(`J${at + 1}`), jobs[at])?.stage).map((job) => job.run.runId);
+    if (unsaid.length) s.log.info('chat: the helper had no words for some jobs', { conversationId: chatId, runs: unsaid.join(' '), of: jobs.length });
     refresh(live, chatId, current(), choices, gap + SPARE_MS, answers);
     keep(desk, chatId, { next: s.clock.now() + gap, seen, counters: choices });
     return true;
   } catch (error) {
     keep(desk, chatId, { next: s.clock.now() + FAIL_MS, seen: last?.seen ?? '', counters });
-    try { s.log.debug('chat: no progress line this time', { conversationId: chatId, error: String(error) }); } catch { /* nothing to report to */ }
+    try { s.log.warn('chat: no progress line this time', { conversationId: chatId, error: String(error) }); } catch { /* nothing to report to */ }
     return false;
   } finally {
     desk.asking = false;

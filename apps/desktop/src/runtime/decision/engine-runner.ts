@@ -234,7 +234,10 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
     }
     const { route, model, result } = done;
     // B-089: the log names the way that failed; 4F2: `modelId` lets a second try leave that model out
-    if (result.stop !== 'done') throw Object.assign(new Error(`structured runner: ${result.error?.message ?? result.stop} (${route.modelId})`), { modelId: route.modelId });
+    if (result.stop !== 'done') {
+      const said = (result.error?.details as { said?: unknown } | undefined)?.said; // the provider's own words (codex/turn.ts)
+      throw Object.assign(new Error(`structured runner: ${result.error?.message ?? result.stop}${typeof said === 'string' ? ` – ${said}` : ''} (${route.modelId})`), { modelId: route.modelId });
+    }
     return { text: result.text, structured: result.structured, by: route.modelId, effort: route.effort, efforts: model.efforts, ...(result.usage ? { usage: result.usage } : {}) };
   };
 }

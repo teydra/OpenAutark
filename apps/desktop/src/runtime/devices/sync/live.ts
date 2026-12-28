@@ -55,6 +55,7 @@ function display(values: unknown[]): AgentActivity[] {
       chats: Array.isArray(value.chats) ? value.chats.filter((chat): chat is string => typeof chat === 'string').slice(0, 20) : [],
     };
     if (str(value.step)) run.step = str(value.step).slice(0, 300);
+    if (run.step && str(value.plain)) run.plain = str(value.plain).slice(0, 300);
     for (const key of ['conversationId', 'taskId', 'model', 'modelName', 'effort', 'engine', 'queued']) {
       if (typeof value[key] === 'string') Object.assign(run, { [key]: value[key] });
     }

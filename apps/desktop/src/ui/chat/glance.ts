@@ -11,7 +11,7 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { atDevice } from '../lib/at-device.ts';
 import { WAITS_FOR_YOU } from '../tasks/asks.ts';
-import { doingText } from './live-text.ts';
+import { plainText } from './live-text.ts';
 
 /** `steps`: how many pieces the meter has when each can be seen on its own; without it the meter is one bar filled to `part` (0..1). */
 export interface Meter { part: number; done: number; steps?: number }
@@ -24,13 +24,13 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** Keep the count separate: the stage can end in an ellipsis without taking the count with it. */
 export function glanceLine(run: AgentActivity, chatId: string): { stage?: string; amount?: string; meter?: Meter } | undefined {
   const glance = run.glances?.find((entry) => entry.chatId === chatId);
-  if (!glance || run.fold || doingText(run) === WAITS_FOR_YOU) return undefined;
+  if (!glance || run.fold || plainText(run) === WAITS_FOR_YOU) return undefined;
   const group = glance.scope === 'group';
   if (run.waiting && !group) return undefined;
   const { done, total, percent } = glance;
   const counts = done !== undefined && total !== undefined && total > 0;
   const far = counts ? `${done} of ${total}${glance.unit ? ` ${glance.unit}` : ''}` : percent !== undefined ? `${percent}%` : '';
-  const stage = run.waiting ? doingText(run) : glance.stage ? capital(glance.stage) : undefined;
+  const stage = run.waiting ? plainText(run) : glance.stage ? capital(glance.stage) : undefined;
   if (!far && (!stage || run.waiting)) return undefined;
   const meter = counts ? { part: done / total, done, ...(total <= STEPS_MAX ? { steps: total } : {}) } : percent !== undefined ? { part: percent / 100, done: percent } : undefined;
   return { ...(stage ? { stage } : {}), ...(far ? { amount: group ? `Group: ${far}` : far, meter } : {}) };

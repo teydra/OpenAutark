@@ -15,7 +15,7 @@ import { isHeld, WAITS_FOR_YOU } from '../tasks/asks.ts';
 import { shortModelName } from '../lib/model-fit.ts';
 
 /** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open, or a chat turn whose held step's card stands in its chat, waits for the person, tasks/asks.ts). */
-type Doing = { runId?: string; chats?: readonly string[]; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string; split?: object };
+type Doing = { runId?: string; chats?: readonly string[]; step?: string; plain?: string; note?: string; fold?: true; thinking?: true; taskId?: string; split?: object };
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
 type LiveEntry = Doing & { agentId: string };
 type NameOf = (id: string) => string | undefined;
@@ -55,7 +55,14 @@ export function doingText(run: Doing): string {
   return capital(doingWords(run) || 'Working');
 }
 
-/** What a live bar line (LiveBar.tsx) says after the name: a part's label first, then what it does now (doingText). */
+/** What a live bar line says while no helper wrote one: the step in the person's own words, never a file, command or tool (28.12.2026). A linked PC of an older version sends none: "Working". */
+export function plainText(run: Doing & { waiting?: true }): string {
+  if (isHeld(run) || run.step === WAITS_FOR_YOU) return WAITS_FOR_YOU;
+  if (run.fold) return FOLD_TEXT;
+  return run.plain ?? (run.waiting ? 'Waiting for something to finish' : 'Working');
+}
+
+/** The exact step behind a live bar line, for its title (LiveBar.tsx): a part's label first, then what it does now (doingText). */
 export function lineText(run: Doing & { split?: Parameters<typeof partLabel>[0] }): string {
   const doing = doingText(run);
   return run.split ? `${partLabel(run.split)} · ${doing}` : doing;

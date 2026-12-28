@@ -185,12 +185,12 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
     return {
       fullCount: fits(amount),
       fullStage: fits(stage),
-      ownLine: amount.getBoundingClientRect().top >= label.getBoundingClientRect().bottom - 1,
-      stageWraps: stage.getBoundingClientRect().top >= meter.bottom - 1,
+      besideDot: bounds.left >= label.getBoundingClientRect().right - 1,
+      countBelow: amount.getBoundingClientRect().top >= stage.getBoundingClientRect().bottom - 1,
       meterBesideCount: meter.width > 0 && meter.left >= amount.getBoundingClientRect().right && meter.right <= bounds.right + 1,
     };
   });
-  assert.deepEqual(narrowProgress, { fullCount: true, fullStage: true, ownLine: true, stageWraps: true, meterBesideCount: true });
+  assert.deepEqual(narrowProgress, { fullCount: true, fullStage: true, besideDot: true, countBelow: true, meterBesideCount: true });
   const titleFits = await line(contact).evaluate((row) => {
     const title = row.querySelector('.live-bar-job') ?? row.querySelector('.live-bar-text');
     const body = row.querySelector('.live-bar-line');
