@@ -117,6 +117,13 @@
   --fade-to-surface: linear-gradient(to right, transparent, var(--surface));
   --fade-to-elevated: linear-gradient(to right, transparent, var(--elevated)); /* over the end of the phone's row of plans (plan-rings.css) */
 
+  /* the chat's work view (work-view.css): a bar and a column fill towards their full green, a stream of dots fades at both ends,
+     and a line's words fade under the buttons at its end */
+  --work-fill-row: linear-gradient(90deg, color-mix(in srgb, var(--success) 45%, transparent), var(--success));
+  --work-fill-column: linear-gradient(0deg, color-mix(in srgb, var(--success) 45%, transparent), var(--success));
+  --mask-work-flow: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  --fade-work-end: linear-gradient(90deg, transparent, var(--surface) 24px);
+
   --fade-above: linear-gradient(transparent, var(--surface)); /* over a pinned foot bar's edge: content scrolling under it fades out (first-run.css) */
 
   /* sizes */

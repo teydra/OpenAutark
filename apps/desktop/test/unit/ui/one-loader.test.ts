@@ -31,12 +31,15 @@ const FINE: Record<string, string> = {
 /** Every movement without an end that is not the loader, and the state it stands for. A new one belongs here only when nothing loads while it runs. */
 const STATES: Record<string, string> = {
   'desktop/src/main/float-bar-page.ts pulse': 'the bubble records or an agent works',
+  'desktop/src/main/moon-page.ts pulse': 'Moonwalk works on the order its line shows',
   'desktop/src/ui/styles/base.css avatar-working': 'an agent works',
   'desktop/src/ui/styles/call.css call-ringing': 'a call rings',
   'desktop/src/ui/styles/call.css call-speaking': 'someone speaks',
   'desktop/src/ui/styles/calls.css call-pulse': 'a call is recorded or runs',
   'desktop/src/ui/styles/chat.css wf-caret': 'where the next word appears',
   'desktop/src/ui/styles/widgets.css wf-rec': 'the microphone records',
+  'desktop/src/ui/styles/work-view.css work-flow': 'a job works',
+  'desktop/src/ui/styles/work-view.css work-now': 'a job works',
   'website/src/assets/home.css blink': 'the caret in a drawing',
   'website/src/assets/home.css ride': 'a drawing',
   'website/src/assets/styles.css drip': 'the line that says there is more below',
@@ -83,12 +86,16 @@ function loadingSigns(files: ReadonlyMap<string, string>): string[] {
 }
 // #endregion
 
-/** Every page source of the app and the website by its path under apps/. */
+/**
+ * Every page source of the app and the website by its path under apps/. Without the guests' page of 0.3.77-beta.5: it stays
+ * byte for byte as it was published, for the links already sent; the page for new links (meet/2) is read.
+ */
 function pages(): Map<string, string> {
   const files = new Map<string, string>();
   const walk = (dir: string) => {
     for (const entry of readdirSync(path.join(APPS, dir), { withFileTypes: true })) {
       const file = `${dir}/${entry.name}`;
+      if (dir === 'website/public/meet' && entry.name !== '2') continue;
       if (entry.isDirectory()) { if (entry.name !== 'vendor') walk(file); }
       else if (/\.(tsx?|css|html|m?js)$/.test(entry.name)) files.set(file, readFileSync(path.join(APPS, file), 'utf8'));
     }

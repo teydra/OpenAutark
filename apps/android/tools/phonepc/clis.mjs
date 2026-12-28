@@ -24,7 +24,7 @@ const say = (line) => console.log(`[${((Date.now() - began) / 1000).toFixed(1).p
 const PACKAGES = {
   claude: { name: '@anthropic-ai/claude-code-linux-' + process.arch + '-musl', version: '2.1.354' },
   codex: { name: '@openai/codex', version: '0.179.0-linux-' + process.arch },
-  copilot: { name: '@github/copilot-linuxmusl-' + process.arch, version: '1.0.129' },
+  copilot: { name: '@github/copilot-linuxmusl-' + process.arch, version: process.arch === 'arm64' ? '1.0.109' : '1.0.129' }, // as phone-install.ts does it, and why
   grok: { name: '@xai-official/grok-linux-' + process.arch, version: '1.0.116', file: 'grok.br' },
   kimi: { name: '@moonshot-ai/kimi-code', version: '2.11.1', file: 'main.mjs' },
   gemini: { name: '@google/gemini-cli', version: '0.74.1', file: 'gemini.js' },

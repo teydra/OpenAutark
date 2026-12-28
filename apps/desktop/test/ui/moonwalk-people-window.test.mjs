@@ -270,14 +270,14 @@ test('a person gives Moonwalk a job on the PC and on the phone, sees its step, s
   };
   await openSettings();
   const group = win.locator('#settings-moonwalk');
-  await group.getByRole('switch', { name: 'Slow enough to follow' }).click();
-  await until('the pace is kept', async () => (await rpc.call('settings.get')).moonwalk?.slow === true);
+  await group.getByRole('radio', { name: 'Deliberate', exact: true }).click();
+  await until('the pace is kept', async () => (await rpc.call('settings.get')).moonwalk?.speed === 'deliberate');
   await shot('11-settings');
   await win.reload();
   await win.waitForSelector('.shell', { timeout: 60_000 });
   await openSettings();
-  assert.equal(await group.getByRole('switch', { name: 'Slow enough to follow' }).getAttribute('aria-checked'), 'true', 'still set after a reload');
-  await rpc.call('settings.update', { moonwalk: { slow: false, minutes: 2 } });
+  assert.equal(await group.getByRole('radio', { name: 'Deliberate', exact: true }).getAttribute('aria-checked'), 'true', 'still set after a reload');
+  await rpc.call('settings.update', { moonwalk: { speed: 'balanced', minutes: 2 } });
   await until('the new length shows', async () => /2 minutes/.test(await group.textContent()));
   await rpc.call('moonwalk.clear');
   assert.deepEqual(errors, [], 'the window made no errors');

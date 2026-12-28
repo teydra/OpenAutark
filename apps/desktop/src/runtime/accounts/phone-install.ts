@@ -76,7 +76,8 @@ function packageOf(cli: OwnCli, arch: string): { newest: string; ending?: string
   switch (cli) {
     case 'claude': return latest(`${folder}-musl`);
     case 'codex': return { newest: `${OWN_PACKAGES.codex}/linux-${arch}`, ending: `-linux-${arch}`, folder }; // a version of Codex's one package, statically linked: one build for every C library
-    case 'copilot': return latest(`${OWN_PACKAGES.copilot}-linuxmusl-${arch}`);
+    // GitHub's musl builds for ARM end at once from 1.0.123 on (tried on 28.12.2026 up to 1.0.129, those for x64 start); 1.0.109 starts.
+    case 'copilot': { const folder = `${OWN_PACKAGES.copilot}-linuxmusl-${arch}`; return arch === 'arm64' ? { newest: `${folder}/1.0.109`, folder } : latest(folder); }
     case 'grok': return { newest: `${OWN_PACKAGES.grok}/latest`, folder, versionOnly: true }; // statically linked
     default: return latest(OWN_PACKAGES[cli]); // a Node.js script, the same everywhere
   }

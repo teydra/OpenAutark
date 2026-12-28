@@ -32,6 +32,7 @@ const STUBS: Record<string, string> = {
   'settings/connect-text.ts': `export const findCodeHint = () => ''; export const readCode = () => ''; export const typedCode = () => '';`,
   'shell/my-id/door.ts': 'export const myIdHere = () => false;',
   'settings/settings-lists.ts': `import { signal } from '@preact/signals';
+    export const pcUsers = signal(undefined);
     export const companyList = { items: signal([]), reload: () => { lab.reloads++; }, use() {} };`,
 };
 

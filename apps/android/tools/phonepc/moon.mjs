@@ -223,8 +223,13 @@ async function main() {
           await until(() => phone.page.text(), (text) => text?.includes('You stopped it.'), 'the stopped job in Autark');
           await phone.picture('person-stopped');
         } else {
-          fact('Answer over the shop: ' + await pill(/One thing is in the basket now/));
+          // The pill goes with the job; the person is in the shop, so the answer comes as Android's notification.
+          fact('Answer over the shop: ' + await until(() => phone.says('moonwalk'), (text) => /One thing is in the basket now/.test(text), 'the answer as a notification', 20_000));
+          await pill(/^hidden$/);
+          await shell('cmd statusbar expand-notifications');
+          await sleep(1500);
           await phone.picture('person-answer');
+          await shell('cmd statusbar collapse');
           await sleep(1800);
         }
         const adds = (await look('logcat -d -v brief -s PROBE:I')).match(/shop add .+/g) ?? [];

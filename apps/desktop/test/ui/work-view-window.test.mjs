@@ -158,7 +158,13 @@ test('work view: who works for the chat, above the composer; nothing in the hist
   await expectStable(page, fixed, async () => { await page.locator('.chat-header .chat-live').click(); await page.locator('.work-more').first().waitFor({ state: 'detached' }); });
   assert.equal(await page.locator('.work-view .work-more').count(), 0, 'closed again');
 
-  // Hover only colours a line.
+  // Hover only colours a line, once the view has glided to its closed height (useCalmHeight).
+  await page.waitForFunction(() => {
+    const top = document.querySelector('.work-view')?.getBoundingClientRect().top;
+    const still = top === window.workTop ? (window.workStill ?? 0) + 1 : 0;
+    window.workTop = top; window.workStill = still;
+    return still > 20;
+  }, undefined, { timeout: 10_000, polling: 'raf' });
   await expectStable(page, ['.work-view', '.work-tap', '.composer'], () => page.locator('.work-tap').first().hover());
 
   // A chat nothing comes from shows no bar.

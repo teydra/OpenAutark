@@ -233,7 +233,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     /** The view that stands in the place of the rows; the account view is ProfileMenu's own. */
     top, begin, end, back, toggle,
     body: shown ? <div ref={body} class="my-id-view" onKeyDownCapture={freshKey}>{shown}</div> : undefined,
-    label: top && (top === 'ask' ? askTitle(asking ?? asked) : !state ? DEVICE_CODE : LABEL[top]),
+    label: top && (top === 'ask' ? askTitle(asking ?? asked) : !state && top === 'qr' ? DEVICE_CODE : LABEL[top]),
     /** Instead of the name while a request is answered. */
     title: top === 'ask' ? askTitle(asking ?? asked) : undefined,
     line: <WaitsLine state={state} />,

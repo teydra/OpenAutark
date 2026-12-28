@@ -68,7 +68,7 @@ test('a guest link reaches just its meeting, never another one, and dies with th
   const net = await rig(t);
   const a = await net.host();
   const b = await net.host();
-  assert.match(a.url.href, /^https:\/\/openautark\.com\/meet\/#[1-9A-HJ-NP-Za-km-z]{23}$/);
+  assert.match(a.url.href, /^https:\/\/openautark\.com\/meet\/#2-[1-9A-HJ-NP-Za-km-z]{23}$/);
   const refused = async (fragment: string) => {
     const bad = await net.guest(fragment, 'Jo');
     await until('refused', () => bad.seen.gone !== undefined);

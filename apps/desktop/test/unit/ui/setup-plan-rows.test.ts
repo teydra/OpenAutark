@@ -163,7 +163,7 @@ const ON_PHONE = { phone: true as const, clis: [{ provider: 'claude', download: 
 
 test('on a phone (2.1.101): only what runs there has a tile, and Claude is fetched after a yes to its size, with its progress in the line', async () => {
   const page = await setup({ connections: true }, ON_PHONE);
-  assert.deepEqual(page.names(), ['Claude plan', 'ChatGPT plan', 'API key', 'Local server']);
+  assert.deepEqual(page.names(), ['Claude plan', 'ChatGPT plan', 'Grok Build', 'Kimi Code', 'Gemini CLI', 'Copilot CLI', 'API key', 'Local server']);
   page.tile('Claude plan').click();
   await until(() => Boolean(page.listeners.installed), 'the install was asked for');
   const said = page.calls.slice(-2) as string[][];

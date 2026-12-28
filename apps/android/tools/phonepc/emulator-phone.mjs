@@ -311,6 +311,11 @@ export class EmulatorPhone {
   async asked() { return new RegExp(`NotificationRecord\\([^\\n]*pkg=${APP.replaceAll('.', '\\.')} [^\\n]*\\bid=4107\\b`).test(await shell('dumpsys notification')); }
   /** Whether Android shows the app's notification with this tag (AppNotices); only their number leaves the phone, never what one says. */
   async notified(tag) { return Number(await look(`dumpsys notification --noredact | grep -cE 'NotificationRecord[(].*pkg=${APP.replaceAll('.', '[.]')} .* tag=${tag} '`)) > 0; }
+  /** Title and text of the app's notification with this tag; only for what a stand-in wrote. */
+  async says(tag) {
+    const text = await look(`dumpsys notification --noredact | grep -A 60 -E 'NotificationRecord[(].*pkg=${APP.replaceAll('.', '[.]')} .* tag=${tag} ' | grep -E 'android.title=|android.text=' | head -2`);
+    return clip(text.replace(/\s+/g, ' ').trim(), 400);
+  }
   /** How often the app gave Android the notification with this tag, and how often Android sounded, buzzed or lit for it (its event log). */
   async rang(tag) {
     const lines = async (pattern) => Number(await look(`logcat -b events -d | grep -cE '${pattern}'`));

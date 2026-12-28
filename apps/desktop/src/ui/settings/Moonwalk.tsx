@@ -109,7 +109,7 @@ export function MoonwalkSettings() {
         <Segmented label="Where Moonwalk's panel opens" value={own?.panel ?? 'center'} options={PLACES} onChange={(panel) => save({ panel })} />
       </Row>}
     </Group>
-    <Group title="Your instructions" hint="Moonwalk keeps to these in every job you give it.">
+    <Group title="Your instructions" hint="Moonwalk keeps to these in every job you give it">
       <Instructions value={own?.instructions ?? ''} />
     </Group>
     </>

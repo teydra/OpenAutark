@@ -45,7 +45,7 @@
 .work-mini { display: flex; align-items: center; gap: 5px; min-width: 0; height: 16px; }
 .work-tap.drawn > .work-mini:is(.bar, .steps, .flow) { flex: 0 1 220px; }
 .work-mini > .work-track { flex: 1 1 0; height: 5px; border-radius: 3px; }
-.work-mini > .work-track > i { min-width: 5px; background: linear-gradient(90deg, color-mix(in srgb, var(--glow) 45%, transparent), var(--glow)); }
+.work-mini > .work-track > i { min-width: 5px; background: var(--work-fill-row); }
 .work-mini > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--groove); }
 .work-mini > i.done { background: var(--glow); }
 .work-mini > i.now { background: var(--glow); animation: work-now 1.6s ease-in-out infinite alternate; }
@@ -53,8 +53,8 @@
 .work-mini.steps { gap: 3px; }
 .work-mini.steps > i { flex: 1 1 0; width: auto; height: 5px; border-radius: 3px; }
 .work-mini.chart { align-items: flex-end; gap: 3px; }
-.work-mini.chart > i { width: 6px; border-radius: 2px 2px 1px 1px; background: linear-gradient(0deg, color-mix(in srgb, var(--glow) 45%, transparent), var(--glow)); }
-.work-mini.flow { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+.work-mini.chart > i { width: 6px; border-radius: 2px 2px 1px 1px; background: var(--work-fill-column); }
+.work-mini.flow { overflow: hidden; -webkit-mask-image: var(--mask-work-flow); mask-image: var(--mask-work-flow); }
 .work-mini.flow > svg { flex: none; width: 288px; height: 12px; fill: none; stroke: var(--glow); stroke-width: 1.8; stroke-linecap: round; animation: work-flow 2.6s linear infinite; }
 @keyframes work-now { from { opacity: .35; } to { opacity: .9; } }
 @keyframes work-flow { to { transform: translateX(-24px); } }
@@ -66,7 +66,7 @@
 @media (hover: hover) { .work-tap:hover > .work-chip { text-decoration: underline; text-underline-offset: 3px; } }
 
 /* the line's end */
-.work-end { position: absolute; inset: 0 0 0 auto; display: flex; align-items: center; gap: 4px; padding-left: 28px; background: linear-gradient(90deg, transparent, var(--surface) 24px); opacity: 0; pointer-events: none; }
+.work-end { position: absolute; inset: 0 0 0 auto; display: flex; align-items: center; gap: 4px; padding-left: 28px; background: var(--fade-work-end); opacity: 0; pointer-events: none; }
 .work-end:has(> [data-waiting]) { position: static; padding-left: 8px; background: none; opacity: 1; } /* how long it waits belongs to its words */
 .work-act { display: flex; }
 .work-act > .stop-run { height: 24px; }

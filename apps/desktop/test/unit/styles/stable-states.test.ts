@@ -37,6 +37,9 @@ const ALLOWED: Array<{ file: string; selector: string; why: string }> = [
   { file: 'file-view-word.css', selector: '.word-p:has(> .word-way)', why: 'a document\'s contents line, whose link brings its own height: the shape of the text, fixed once the file is drawn' },
   { file: 'who-works.css', selector: '.device-row:has(+ .machine-jobs)', why: 'a machine\'s row and its results are one block, drawn together or not at all by the caller\'s rights: no click changes it' },
   { file: 'moon-bar.css', selector: '.workspace-pane > :has(+ .moon-bar)', why: 'the page above the Moonwalk strip fills the rest of the pane, as it does as the pane\'s last child (chat-area.css, team.css): the same box rule in both cases, no control changes its size' },
+  { file: 'work-view.css', selector: '.work-job.solo .work-mark:has(> .work-dot)', why: 'the mark of a single job is a dot or an icon, each with its own width: the job says which, no click changes it' },
+  { file: 'work-view.css', selector: '.work-end:has(> [data-waiting])', why: 'how long a job waits stands in the line itself, in place of the buttons over its end: the job says so, no click changes it' },
+  { file: 'work-view.css', selector: '.work-view:has(.work-mark) > .work-rest', why: 'the line for the remaining jobs starts under the words of those above, which have a mark or not: the shape of the list, no click changes it' },
 ];
 
 function violations(): string[] {

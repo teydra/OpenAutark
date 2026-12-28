@@ -43,13 +43,17 @@ async function main() {
   const selected = (ok, label, ms = 240_000) => until(() => phone.state(),
     (now) => now?.state === 'on' && now.installed && now.own && ok(now.own), label, ms, 1500);
   const hostIdentity = async (call) => {
-    const [state, { profile }] = await Promise.all([call('remote.state'), call('settings.get')]);
-    return { companyId: state.self.companyId, founder: profile.name, company: profile.company };
+    const [state, { profile }] = await Promise.all([
+      // Not the company's ID: that one exists once a meeting server confirmed it, and these two hosts have none.
+      until(() => call('remote.state'), (now) => Boolean(now?.self?.myId), 'the company to have its key'),
+      call('settings.get'),
+    ]);
+    return { myId: state.self.myId, founder: profile.name, company: profile.company };
   };
   const record = async (site, own) => {
     site.call = await phone.rpc(site.host);
     const identity = await hostIdentity(site.call);
-    need(identity.companyId && identity.founder && identity.company, 'the hosted runtime has no company identity');
+    need(identity.myId && identity.founder && identity.company, 'the hosted runtime has no company identity');
     if (site.founder) need(identity.founder === site.founder && identity.company === site.company, 'the new runtime has the wrong founder or company');
     Object.assign(site, identity, { own, origin: await origin(), chat: android.chat });
     const manager = (await site.call('agents.list')).find((agent) => agent.template === 'manager');
@@ -99,7 +103,7 @@ async function main() {
     // Both endpoints must answer without switching the UI or starting either host here.
     const identities = await Promise.all([A, B].map(async (site) => hostIdentity(await phone.rpc(site.host))));
     for (const [site, seen] of [[A, identities[0]], [B, identities[1]]]) {
-      need(seen.companyId === site.companyId && seen.company === site.company && seen.founder === site.founder,
+      need(seen.myId === site.myId && seen.company === site.company && seen.founder === site.founder,
         `host ${site.host} did not answer with its original company and founder`);
     }
   };
@@ -128,7 +132,7 @@ async function main() {
     await phone.attach();
     await android.firstQuestions(model, B);
     await record(B, state.own);
-    need(A.companyId !== B.companyId && A.origin !== B.origin, 'both company pages or both runtimes shared an identity');
+    need(A.myId !== B.myId && A.origin !== B.origin, 'both company pages or both runtimes shared an identity');
     const owners = () => look(`grep 'name="list"' /data/data/${APP}/shared_prefs/companies.xml | sed 's/&quot;/"/g' | grep -oE '"owner":[0-9]+' | sort`);
     await until(owners, (found) => found === '"owner":1\n"owner":2', 'two pairings, owned by users 2 and 3', 15_000);
     await writeNote(B, 'second');

@@ -180,7 +180,7 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
     await until(`${code} is told`, lines, (all) => all.some((line) => says.test(line)));
     await until(`${code} is on the stage`, () => stage.allInnerTexts(), (all) => all.length === 1 && says.test(all[0]));
     await page.locator('.meeting-outside-row').getByRole('button', { name: act, exact: true }).waitFor({ timeout: 10_000 });
-    await until(`${code}: its window ${stay ? 'waits for them' : 'is gone'}`, () => app.evaluate(({ BrowserWindow }, end) => BrowserWindow.getAllWindows().filter((one) => one.webContents.getURL().endsWith(end)).length, code), (open) => open === stay);
+    await until(`${code}: its window ${stay ? 'waits for them' : 'is gone'}`, () => app.evaluate(({ BrowserWindow }, end) => BrowserWindow.getAllWindows().filter((one) => URL.parse(one.webContents.getURL())?.pathname === `/${end}`).length, code), (open) => open === stay);
   }
   assert.equal((await openIt.textContent()).trim(), 'Open in Google Meet', 'turned away: the person opens the same link themselves');
   await page.screenshot({ path: path.join(shots, 'bridge-refused.png') });

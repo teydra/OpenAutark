@@ -101,7 +101,7 @@ struct NewCompanySheet: View {
                     .accessibilityIdentifier("new-company-name")
                 if let going = model.newCompany?.going {
                     HStack(spacing: 12) {
-                        ProgressView()
+                        AutarkLoader(size: 24, label: nil)
                         Text("Creating \(going). It opens here when it is ready.").font(.system(size: 15)).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.top, 12).accessibilityElement(children: .combine).accessibilityIdentifier("new-company-going")

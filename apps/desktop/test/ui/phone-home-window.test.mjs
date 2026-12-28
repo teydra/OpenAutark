@@ -423,7 +423,12 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
     await put({ ...joined, home: { name: 'Alex Berger' } }); // the same name, another picture
     await page.locator('.profile-head-row img').waitFor({ state: 'detached', timeout: 10_000 });
     assert.equal(await back(), true);
-    assert.equal(await item('New company').count(), 0, 'an app that cannot make one does not offer it');
+    assert.equal(await item('New company').count(), 1, 'a phone that hosts nothing creates it on the person\'s PC');
+    await page.waitForTimeout(500); // a second tap right after the first is not a press
+    await item('New company').click();
+    await shows(page.locator('#phone-company'));
+    assert.equal(await back(), true);
+    await page.waitForTimeout(500);
     await item('Nordwind').click();
     await shoot('8-company');
     await page.waitForTimeout(500); // a second tap right after the first is not a press

@@ -120,7 +120,7 @@ test('Copilot CLI: its musl build; Kimi Code and Gemini CLI: a script this runti
   ] as const) {
     const r = await rig(t, { version: '2.11.1', says: '2.11.1\n', files: { [program]: 'program' } });
     const exe = await installOnPhone(provider, r.deps);
-    assert.deepEqual(r.asked, [`${pkg}/latest`, 'pack.tgz']);
+    assert.deepEqual(r.asked, [`${pkg}/${provider === 'copilot' ? '1.0.109' : 'latest'}`, 'pack.tgz'], 'Copilot\'s newer builds for ARM do not start');
     assert.equal(path.normalize(exe), path.join(r.programs, id, '2.11.1', 'node_modules', ...pkg.split('/'), ...program.split('/')));
     const started = r.calls.at(-1)!;
     assert.equal(started.command === process.execPath, provider !== 'copilot', `${provider} starts with ${started.command}`);
