@@ -145,6 +145,7 @@ final class CompanyLink {
     void stop(Context context) {
         if (live == connection) live = null;
         NetworkWake.register(context, null);
+        use.depart(); // company navigation must stop offering this link before the next page or profile opens
         connection.closeEntrance();
         Thread closer = new Thread(() -> {
             try { use.stop(); connection.stop(); }

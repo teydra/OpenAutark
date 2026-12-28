@@ -83,11 +83,29 @@ final class HeldAudio {
 
     private HeldAudio(File folder) { this.folder = folder; }
 
+    // The local port identifies the permanent user/company pairing. Name it before
+    // the first durable piece so a killed process cannot leave it unowned.
+    static String ownerSuffix(String origin) {
+        String prefix = "http://127.0.0.1:";
+        return origin != null && origin.startsWith(prefix) && origin.substring(prefix.length()).matches("[0-9]+")
+                ? "@" + origin.substring(prefix.length()) : "";
+    }
+
+    static String ownerOf(String name) {
+        int at = name.lastIndexOf('@');
+        return at >= 0 ? "http://127.0.0.1:" + name.substring(at + 1) : "";
+    }
+
+    String origin() { return folder == null ? "" : ownerOf(folder.getName()); }
+
     /** A new take under `root`; its folder is made with its first piece (a take without voice leaves nothing behind). */
-    static HeldAudio take(File root, long now) {
+    static HeldAudio take(File root, long now) { return take(root, now, null); }
+
+    static HeldAudio take(File root, long now, String origin) {
+        String owner = ownerSuffix(origin);
         synchronized (LIVE) {
-            File folder = new File(root, "t" + now);
-            for (int n = 2; folder.exists() || LIVE.containsKey(folder.getPath()); n++) folder = new File(root, "t" + now + "-" + n);
+            File folder = new File(root, "t" + now + owner);
+            for (int n = 2; folder.exists() || LIVE.containsKey(folder.getPath()); n++) folder = new File(root, "t" + now + "-" + n + owner);
             HeldAudio take = new HeldAudio(folder);
             LIVE.put(folder.getPath(), take);
             return take;

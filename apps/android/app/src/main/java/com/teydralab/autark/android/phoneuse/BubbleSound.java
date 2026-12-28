@@ -29,13 +29,14 @@ final class BubbleSound {
         final boolean dictated;
         final long ms;
         Kept(File file, boolean dictated, long ms) { this.file = file; this.dictated = dictated; this.ms = ms; }
+        String origin() { return HeldAudio.ownerOf(file.getName().substring(0, file.getName().lastIndexOf('.'))); }
         String mime() { return dictated ? "audio/wav" : "audio/mp4"; }
     }
 
     static final String FOLDER = "bubble-sound";
     /** One recording's longest: the PC hears at most 20 minutes of one file (desktop AUDIO_DECODE_LIMITS), like its own bubble's take. */
     static final int PART_MS = 19 * 60_000;
-    private static final Pattern NAME = Pattern.compile("([0-9]{13,})-([0-9]{4})-(dictation|audio)-([0-9]+)\\.(wav|m4a)");
+    private static final Pattern NAME = Pattern.compile("([0-9]{13,})-([0-9]{4})-(dictation|audio)-([0-9]+)(@[0-9]+)?\\.(wav|m4a)");
 
     /** How many names one recording tries: under a .part name it would go with the next start (clean). */
     private static final int NAMES = 3;
@@ -56,9 +57,13 @@ final class BubbleSound {
 
     /** The finished `part` is a recording of the draft now; a name that is taken or fails makes way for the next one. */
     synchronized Kept keep(File part, boolean dictated, long ms, long now) throws IOException {
+        return keep(part, dictated, ms, now, null);
+    }
+
+    private synchronized Kept keep(File part, boolean dictated, long ms, long now, String origin) throws IOException {
         for (int name = 0; name < NAMES; name++) {
             made = (made + 1) % 10_000;
-            File file = new File(folder, String.format(Locale.ROOT, "%013d-%04d-%s-%d.%s", now, made, dictated ? "dictation" : "audio", ms, dictated ? "wav" : "m4a"));
+            File file = new File(folder, String.format(Locale.ROOT, "%013d-%04d-%s-%d%s.%s", now, made, dictated ? "dictation" : "audio", ms, HeldAudio.ownerSuffix(origin), dictated ? "wav" : "m4a"));
             if (!file.exists() && part.renameTo(file)) return new Kept(file, dictated, ms);
         }
         throw new IOException("recording not kept");
@@ -130,7 +135,7 @@ final class BubbleSound {
         List<Kept> out = new ArrayList<>();
         for (List<HeldAudio.Piece> part : parts(take.pieces(), PART_MS)) {
             File file = fresh();
-            try { out.add(keep(file, true, join(part, file), now)); }
+            try { out.add(keep(file, true, join(part, file), now, take.origin())); }
             catch (IOException | RuntimeException error) {
                 file.delete();
                 throw error;
@@ -189,8 +194,14 @@ final class BubbleSound {
     /** The takes under `takes` that nobody runs any more, their sound packed into the draft's recordings (list() has it
      *  now); the caller adds their words to the draft and then says taken(). */
     synchronized List<HeldAudio> recover(File takes, long now) {
-        List<HeldAudio> out = HeldAudio.left(takes);
-        for (HeldAudio take : out) {
+        return recover(takes, now, null);
+    }
+
+    synchronized List<HeldAudio> recover(File takes, long now, String origin) {
+        List<HeldAudio> out = new ArrayList<>();
+        for (HeldAudio take : HeldAudio.left(takes)) {
+            if (origin != null && !origin.equals(take.origin())) { take.leave(); continue; }
+            out.add(take);
             try { pack(take, now); }
             catch (IOException | RuntimeException noRoom) { /* the pieces stay in the take for the next start */ }
         }

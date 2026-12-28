@@ -160,6 +160,13 @@ final class Companies {
         return row == null ? null : shownName(row);
     }
 
+    /** A pairing keeps its own port and owner for its lifetime (add/accepts); a new one gets a new port. */
+    String nameAt(String origin) {
+        for (Map<String, Object> row : list)
+            if (com.teydralab.autark.android.relay.Entrance.originOf((int) num(row.get("port"), FIRST_PORT)).equals(origin)) return shownName(row);
+        return null;
+    }
+
     /** A row's name as the page shows it: the card's, else the company's own, else its first PC's. */
     private String shownName(Map<String, Object> row) {
         String name = (String) row.get("name");

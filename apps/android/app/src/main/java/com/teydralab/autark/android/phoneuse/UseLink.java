@@ -173,7 +173,7 @@ public final class UseLink {
         link.onUnlinked(this::unlinked);
         link.onUnlinked(UseLink::tellReach);
         if (link.linked()) steps.post(this::attach);
-        linked = this;
+        synchronized (UseLink.class) { linked = this; }
         tellLinked();
     }
 
@@ -189,7 +189,16 @@ public final class UseLink {
         AgentCode.end(deviceId);
         UseService service = UseService.current();
         if (service != null) service.link(owner, false);
-        if (linked == this) { linked = null; tellLinked(); }
+        depart();
+    }
+
+    /** Unpublish at the UI's switch, not after asynchronous socket cleanup. */
+    public void depart() {
+        synchronized (UseLink.class) {
+            if (linked != this) return;
+            linked = null;
+        }
+        tellLinked();
     }
 
     /** One request to the PC with this phone's rights (any thread: the write goes out on the link's own); `answer` hears its result or error once. */
@@ -204,6 +213,15 @@ public final class UseLink {
     /** A request from a UI surface: queue the write on this link's step thread. */
     public void callAsync(String method, Map<String, Object> params, Answer answer) {
         if (!steps.post(() -> call(method, params, answer))) answer.error(UNLINKED);
+    }
+
+    /** This tap is for the link and device channel checked on the screen, never a later one. */
+    void callCurrentAsync(String method, Map<String, Object> params, Answer answer) {
+        Pinned channel = pinned();
+        if (!steps.post(() -> {
+            if (linked != this) { answer.error(UNLINKED); return; }
+            channel.call(method, params, answer);
+        })) answer.error(UNLINKED);
     }
 
     /** A notice reply or outbox round uses one channel, including the check for an older PC. */

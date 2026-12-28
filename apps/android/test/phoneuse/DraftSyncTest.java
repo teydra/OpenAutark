@@ -226,6 +226,7 @@ public final class DraftSyncTest {
             missing();
             locked();
             companies();
+            draftOwner();
             forget();
             otherPcs();
             limits();
@@ -1047,6 +1048,42 @@ public final class DraftSyncTest {
         equal(3, BubbleCaret.keep("abc", -1, "abc"), "no caret is the end");
     }
 
+    private static void draftOwner() throws Exception {
+        Phone a = Phone.start();
+        a.text = "A's unsaved words";
+        a.sync.edited(A); // first edit, before any round
+        File capture = new File(root, "photo.jpg");
+        Files.write(capture.toPath(), new byte[500]);
+        Outbox outbox = new Outbox(new File(root, "owner-outbox"));
+        File copy = outbox.pick(capture);
+        a.files.add(new TodoPost.Item(TodoPost.Item.PHOTO, copy.getPath(), "photo.jpg", "image/jpeg",
+                500, 0, "", false, null, null));
+        a.keep();
+        Phone reopened = Phone.start(a.disk);
+        reopened.sync.restored();
+        reopened.sync.back();
+        Pc b = new Pc();
+        reopened.meet(b, B);
+        if (reopened.sync.maySubmit(B)) b.calls.add("moonwalk.start");
+        check(b.calls.isEmpty(), "after restart B receives neither draft sync nor Moonwalk");
+        check(reopened.text.equals(a.text) && reopened.sync.parked() && copy.isFile(), "the blocked attempt keeps A's words and photo");
+
+        if (reopened.sync.maySubmit(B)) b.calls.add("tasks.create");
+        if (reopened.sync.maySubmit(B)) b.calls.add("voice.sendDraft");
+        check(b.calls.isEmpty() && reopened.text.equals(a.text), "Send and voice auto-send cannot use another pairing's draft");
+        Pc pc = new Pc();
+        List<TodoPost.Item> returned = reopened.sync.picks(outbox, A, null, false);
+        check(returned.size() == 1, "the owner can reopen the same photo");
+        if (reopened.sync.maySubmit(A)) pc.calls.add("moonwalk.start");
+        check(pc.calls.equals(java.util.Collections.singletonList("moonwalk.start")), "switching back permits A's Moonwalk");
+        check(reopened.sync.maySubmit(A), "normal same-owner Send is allowed");
+        reopened.files.clear();
+        reopened.text = "";
+        reopened.sync.edited(A); // the durable outbox accepted it; draftSent clears the editor
+        reopened.keep();
+        check(Phone.start(reopened.disk).text.isEmpty(), "normal Send leaves a cleared draft even after restart");
+    }
+
     private static void wiring(String button, String link) {
         check(link.contains("if (\"task.draft\".equals(event)) {") && link.contains("if (draft != null && linked == this) draft.accept(data);"), "the linked PC's event reaches the draft");
         String start = between(button, "void start()", "void close()"), close = between(button, "void close()", "private void sync()");
@@ -1064,7 +1101,7 @@ public final class DraftSyncTest {
         String ended = between(button, "private void syncEnded(", "\n    }");
         check(ended.contains("if (syncAgain) syncDraft();") && ended.contains("else if (later) main.postDelayed(draftRound, Again.againIn(syncTries, Again.SEND));"), "what came meanwhile runs once more, what waits comes again");
         String recover = between(button, "private void recoverTakes()", "private String heldLine()");
-        check(recover.indexOf("attach(sound.list())") > 0 && recover.indexOf("attach(sound.list())") < recover.indexOf("shared.back();"), "the recordings are back before anything is compared");
+        check(recover.indexOf("attach(recordings)") > 0 && recover.indexOf("attach(recordings)") < recover.indexOf("shared.back();"), "the recordings are back before anything is compared");
         check(between(button, "private boolean attach(List", "private void dropFile").contains("item.pc = shared.known(one.file.getName());"), "a recording that was up stays the same one");
         String drop = between(button, "private void dropFile(", "\n    }");
         check(drop.contains("if (!item.here()) return;"), "a file of the PC has nothing to delete here");
@@ -1079,9 +1116,15 @@ public final class DraftSyncTest {
         check(!round.contains("recoverTakes()") && !round.contains("setText(") && !round.contains("attach("), "nothing of a refused task flows back into the draft");
         String alone = between(button, "private void waitAlone(String company,", "\n    }");
         check(alone.indexOf("put(company, text, said, null, voice,") > 0 && alone.indexOf("put(company, text, said, null, voice,") < alone.indexOf("if (done && taken != null) taken.run();") && alone.indexOf("putWords(text)") > alone.indexOf("if (stands) waitsChanged();"), "its take goes once the entry stands, and the draft has the words only when it does not");
-        String send = between(button, "private void submit(String text,", "private Outbox.Entry put(");
-        check(send.contains("boolean line = to == null && at <= 0 && text.equals(currentText().trim());") && send.contains("line ? shared.agreed(company()) : null, true);") && !send.contains("picture.omitted() &&") && send.indexOf("shared.sent(state);") > send.indexOf("entry = put(") && send.indexOf("shared.sent(state);") < send.indexOf("draftSent();"), "the line as agreed leaves the page too, with a screenshot as well");
+        String send = between(button, "private void submit(UseLink pc, String text,", "private Outbox.Entry put(");
+        check(send.contains("boolean line = to == null && at <= 0 && text.equals(currentText().trim());") && send.contains("line ? shared.agreed(pc.origin()) : null, true);") && !send.contains("picture.omitted() &&") && send.indexOf("shared.sent(state);") > send.indexOf("entry = put(") && send.indexOf("shared.sent(state);") < send.indexOf("draftSent();"), "the line as agreed leaves the page too, with a screenshot as well");
         check(between(button, "private Outbox.Entry put(", "\n    }").contains("boolean exact = same && body.equals(text) && parts.size() == from.files().size();"), "only with nothing added it goes under its one id");
+        String moon = between(button, "private void moonwalk()", "\n    }");
+        check(moon.indexOf("if (!mayUseDraft(pc)) return;") > 0 && moon.indexOf("if (!mayUseDraft(pc)) return;") < moon.indexOf("BubbleMoon.start"), "Moonwalk guards against the captured link before any RPC");
+        check(send.indexOf("!shared.maySubmit(pc.origin())") > 0 && send.indexOf("if (pc != UseLink.linked()) throw") > 0
+                && send.indexOf("if (pc != UseLink.linked()) throw") < send.indexOf("entry = put("), "normal Send checks the captured link again after waiting for the screenshot");
+        String voice = between(button, "private final class WakeHost", "private String turnLine;");
+        check(voice.contains("!shared.maySubmit(link.origin())") && between(button, "private final class MicDraft", "private void dictate()").contains("!shared.maySubmit(link.origin())"), "Hey Autark and dictated send orders cannot borrow a foreign draft");
         check(button.contains("new Outbox.Refused(refused.getMessage(), refused.code)"), "the outbox hears why");
     }
 

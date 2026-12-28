@@ -675,6 +675,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     public static int selectedUser() { return Start.selected(); }
 
+    /** The name of the bubble draft's company, even when no page for it is open. */
+    public static String draftCompanyName(Context context, String origin) { return CompanyLink.companies(context).nameAt(origin); }
+
     private void selectUser(int slot) {
         if (home == null) return;
         Start.select(this, slot, new LoadedCompanies());

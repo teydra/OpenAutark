@@ -10,7 +10,7 @@ final class BubbleMoon {
     private BubbleMoon() {}
 
     static void start(UseLink link, String text, Handler main, Consumer<String> done) {
-        link.callAsync("moonwalk.start", Json.map("phone", true, "job", text), new UseLink.Answer() {
+        link.callCurrentAsync("moonwalk.start", Json.map("phone", true, "job", text), new UseLink.Answer() {
             @Override public void result(Object result) { main.post(() -> done.accept(null)); }
             @Override public void error(String message) { main.post(() -> done.accept(message == null ? "Moonwalk did not answer." : message)); }
         });

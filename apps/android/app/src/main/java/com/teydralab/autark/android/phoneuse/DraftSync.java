@@ -36,6 +36,7 @@ final class DraftSync {
     interface Line {
         String text();
         List<TodoPost.Item> files();
+        default boolean hasShots() { return false; }
         /** Nothing is shown in it or saved from it now: it is being sent, or the phone is locked. */
         boolean held();
         void show(String text, List<TodoPost.Item> came, List<TodoPost.Item> went);
@@ -114,6 +115,36 @@ final class DraftSync {
     private final Map<String, Side> sides = new LinkedHashMap<>();
     /** The company the line belongs to; read from a send's thread, too. */
     private volatile String place;
+    /** Empty string records a recovered/offline draft with no proven source. Never guess its company. */
+    private static final String UNKNOWN = "";
+    private boolean hadDraft;
+
+    private boolean hasDraft() { return parked() || !line.text().isEmpty() || !line.files().isEmpty() || line.hasShots(); }
+
+    /** Pin before saving or scheduling sync, including the first keystroke. Never relabel a nonempty line. */
+    void edited(String at) {
+        boolean has = hasDraft();
+        if (has && !hadDraft) {
+            String origin = at == null ? UNKNOWN : at;
+            if (!origin.equals(place)) {
+                generation++;
+                stale = true;
+                off = false;
+                place = origin;
+            }
+        }
+        hadDraft = has;
+    }
+
+    /** Keep the persisted origin; a legacy draft with no proven origin is not a blank draft. */
+    void restored() {
+        hadDraft = hasDraft();
+        if (hadDraft && place == null) place = UNKNOWN;
+    }
+
+    boolean maySubmit(String at) { return !hasDraft() || at != null && !at.isEmpty() && isFor(at); }
+
+    String origin() { return place; }
     // Private attachment metadata is parked outside the editable line until its owner opens that row.
     private final List<Map<String, Object>> parked = new ArrayList<>();
     /** The PC's line may be another one than the agreed one. */
@@ -155,7 +186,7 @@ final class DraftSync {
     /** Pin a new pick even when the link is down and there is no text. Don't mix companies. */
     boolean bindPick(String company) {
         if (company == null || company.isEmpty()) return false;
-        if (place == null || parked.isEmpty() && line.text().isEmpty() && line.files().isEmpty()) {
+        if (place == null || !hasDraft()) {
             if (!company.equals(place)) {
                 generation++; // a reply still in flight for a previous empty line cannot change this one
                 stale = true;
@@ -279,6 +310,7 @@ final class DraftSync {
         awaited.clear();
         stay.clear();
         place = null;
+        hadDraft = false;
         stale = true;
         over = false;
     }
@@ -305,7 +337,7 @@ final class DraftSync {
             known.put(one.getKey(), entry);
         }
         List<Object> picks = new ArrayList<>(parked);
-        boolean waits = !parked.isEmpty() || !line.text().isEmpty(); // words or a recording the PC may not have yet: they keep their company
+        boolean waits = hasDraft(); // anything the phone has not sent yet keeps its company
         for (TodoPost.Item item : line.files()) {
             if (item.pickChat != null) {
                 picks.add(pick(item));
@@ -426,7 +458,7 @@ final class DraftSync {
     private boolean ready(String at) {
         if (off || !back || line.held()) return false;
         if (at.equals(place)) { leave(); return true; }
-        if (parked()) return false;
+        if (parked() || line.hasShots() || UNKNOWN.equals(place) && hasDraft()) return false;
         List<TodoPost.Item> files = line.files();
         if (place != null && (!line.text().isEmpty() || !files.isEmpty())) {
             Body now = mine();
@@ -526,10 +558,12 @@ final class DraftSync {
     // ------------------------------------------------------------------ the round (a worker thread)
 
     /** Reads, saves and uploads over the link of the company at `at` until both sides agree; true: not through, again later. */
-    boolean round(Outbox.Wire wire, String at) throws InterruptedException {
+    boolean round(Outbox.Wire wire, String at) throws InterruptedException { return round(wire, at, () -> true); }
+
+    boolean round(Outbox.Wire wire, String at, java.util.function.BooleanSupplier active) throws InterruptedException {
         AtomicReference<Long> begun = new AtomicReference<>();
         main.run(() -> begun.set(generation));
-        Round round = new Round(wire, at, begun.get());
+        Round round = new Round(wire, at, begun.get(), active);
         try {
             while (round.step()) { /* until nothing is left */ }
             return false;
@@ -548,9 +582,12 @@ final class DraftSync {
         private final Outbox.Wire wire;
         private final String at;
         private final long begun;
+        private final java.util.function.BooleanSupplier active;
         private int misses;
 
-        Round(Outbox.Wire wire, String at, long begun) { this.wire = wire; this.at = at; this.begun = begun; }
+        Round(Outbox.Wire wire, String at, long begun, java.util.function.BooleanSupplier active) {
+            this.wire = wire; this.at = at; this.begun = begun; this.active = active;
+        }
 
         /** One step towards the PC; false when nothing is left to do. */
         boolean step() throws Outbox.Waiting, Outbox.Refused, InterruptedException {
@@ -629,7 +666,7 @@ final class DraftSync {
         private <T> T on(Supplier<T> job) throws InterruptedException {
             AtomicReference<T> out = new AtomicReference<>();
             AtomicReference<Boolean> left = new AtomicReference<>(false);
-            main.run(() -> { if (generation != begun) left.set(true); else out.set(job.get()); });
+            main.run(() -> { if (generation != begun || !active.getAsBoolean()) left.set(true); else out.set(job.get()); });
             if (left.get()) throw new Left();
             return out.get();
         }

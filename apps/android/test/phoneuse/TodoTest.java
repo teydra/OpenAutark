@@ -209,7 +209,7 @@ public final class TodoTest {
         String back = part(button, "private void recoverTakes() {", "\n    }\n");
         check(back.contains("if (takeRuns()) { main.postDelayed(recover, RECOVER_MS); return; }") && back.contains("epoch != draftEpoch")
                 && back.contains("for (HeldAudio take : left) take.leave();"));
-        check(back.indexOf("setText(put.text, put.start);") < back.indexOf("afterDraft(take::taken)") && back.contains("attach(sound.list())"));
+        check(back.indexOf("setText(put.text, put.start);") < back.indexOf("afterDraft(take::taken)") && back.contains("attach(recordings)") && back.contains("origin.equals(one.origin())"));
         // the screen: the last word keeps it on, also long after the last touch
         String awake = part(button, "private void keepAwake() {", "\n    }\n");
         check(awake.contains("awake.spoke(dictation.spokeAt())") && awake.contains("awake.spoke(recording.spokeAt())"));
@@ -436,7 +436,7 @@ public final class TodoTest {
         check(button.contains("if (held) holdCut();"));
         String panelOpen = button.substring(button.indexOf("private void open()"), button.indexOf("private void collapse()"));
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
-        String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
+        String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(UseLink pc, String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
         check(button.contains("put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same)")
                 && button.contains("put(company, text, said, page, voice, marks, null, 0)")
@@ -483,7 +483,7 @@ public final class TodoTest {
                 && !outboxSource.contains("olderPc"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
-        String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
+        String sendPath = button.substring(button.indexOf("private void submit(UseLink pc, String text,"), button.indexOf("private Outbox.Wire wire("));
         check(sendPath.contains("chat = to == null ? null : BubbleNow.to(to);") && sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), chat, state, exact)") && sendPath.contains("outbox.round(wire(link), link.origin())")
                 && sendPath.contains("BubbleChat.receiverId(result)") && sendPath.contains("agentName(link, receiver)") && sendPath.contains("BubbleChat.taskTitle(result)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
@@ -529,7 +529,7 @@ public final class TodoTest {
                 && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("field.setSelection(BubbleCaret.at(caret, field.length()));"));
         // Send while recording: the words first, then it sends
-        check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture, to, toPlace, marks, 0);"));
+        check(button.contains("sendAfter = picture;") && button.contains("submit(pc, words, picture, to, toPlace, marks, 0);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
         check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
@@ -541,7 +541,7 @@ public final class TodoTest {
                 && !button.contains("reachable(link)") && !button.contains("waitForPc(") && !button.contains("Tap send when it is back"));
         check(!button.contains("RECONNECT_MS") && !button.contains("Thread.sleep(1000)") && link.contains("void reconnect() { probe.run(); }") && !link.contains("boolean alive("));
         // the draft empties only once its entry is on the phone (draftSent after put), never in the failure branches of submit()
-        String submitted = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Entry put("));
+        String submitted = button.substring(button.indexOf("private void submit(UseLink pc, String text,"), button.indexOf("private Outbox.Entry put("));
         check(submitted.indexOf("draftSent();") > submitted.indexOf("entry = put(") && submitted.indexOf("draftSent();") < submitted.indexOf("catch (Failed error)")
                 && !submitted.substring(submitted.indexOf("catch (Failed error)")).contains("draftSent()") && button.indexOf("post.clear();") > 0);
         TodoPost twice = new TodoPost();
@@ -715,7 +715,7 @@ public final class TodoTest {
         String sent = button.substring(button.indexOf("private void draftSent()"), button.indexOf("private void call()"));
         check(sent.contains("new File(item.path).delete()") && sent.indexOf("new File(item.path).delete()") < sent.indexOf("post.clear()"));
         // Send while audio records attaches it first; Send while dictating still waits for the words
-        String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
+        String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(UseLink pc, String"));
         check(sendTap.indexOf("stopAudio(true)") < sendTap.indexOf("captureAtSend()") && sendTap.contains("post.bare()") && sendTap.contains("sendAfter = picture;"));
         check(button.contains("(words.isEmpty() && post.bare())")); // nothing goes out only when no words and no file (a kept recording is a file of the draft)
         // one microphone at a time: dictation and the call end a recording first; collapsing attaches it
