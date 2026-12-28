@@ -87,7 +87,9 @@ export class Page {
     return result.value;
   }
   text() { return this.eval('document.body.innerText'); }
-  go(hash) { return this.eval(`void (location.hash = ${JSON.stringify(hash)})`); }
+  /** To that place of the page, once it has loaded. Android's WebView calls a page finished at a change of its hash too, however little of it is
+   *  there (AwWebContentsObserver); the app hands the page its port then, nobody listens yet, and the page never hears of the PC (28.12.2026). */
+  go(hash) { return this.eval(`new Promise((loaded) => { if (document.readyState === 'complete') loaded(); else addEventListener('load', () => loaded(), { once: true }); }).then(() => { location.hash = ${JSON.stringify(hash)}; })`); }
   /** Where that button, switch or menu item is on the screen and whether a finger would hit it. */
   find(role, name) { return this.spot(role === 'button' ? 'button:not([role])' : `[role="${role}"]`, name); }
   /** The same for anything a selector names; without a name the first one that is drawn. */

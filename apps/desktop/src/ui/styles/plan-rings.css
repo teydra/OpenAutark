@@ -58,7 +58,6 @@ body:has(.mobile-shell) .popover.plan-list::before { content: none; }
 .plan-bubble ul {
   display: flex; align-items: center; flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 0 0 10px; list-style: none;
   overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-left: 10px;
-  mask-image: var(--mask-fade-row-after); /* a plan cut by the edge fades: there is more */
 }
 .plan-bubble ul::-webkit-scrollbar { display: none; }
 .plan-bubble ul:focus-visible { outline-offset: -3px; border-radius: 22px; }
@@ -71,7 +70,12 @@ body:has(.mobile-shell) .popover.plan-list::before { content: none; }
 .plan-row-left { display: flex; align-items: baseline; gap: 5px; color: var(--secondary); font-size: calc(11px * var(--ui-text, 1)); white-space: nowrap; }
 .plan-row-left b { color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 650; }
 .plan-row-left b.low { color: var(--warn); }
-.plan-more { display: grid; place-items: center; flex: none; width: 36px; border-left: 1px solid var(--line); color: var(--secondary); }
+.plan-more { position: relative; display: grid; place-items: center; flex: none; width: 36px; border-left: 1px solid var(--line); color: var(--secondary); }
+/* A plan cut by the edge fades: there is more. Laid over the list's end, not a mask on the list: Android's WebView drew the masked list black. */
+.plan-more::before {
+  content: ''; position: absolute; inset: 0 calc(100% + 1px) 0 auto; width: 18px; pointer-events: none;
+  background: var(--fade-to-elevated);
+}
 .plan-more:hover { background: var(--hover); }
 .plan-more:focus-visible { outline-offset: -4px; }
 /* five cells beside a title: they close up, each keeping its own box */
