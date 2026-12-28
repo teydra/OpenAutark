@@ -60,7 +60,9 @@ final class Companies {
         Object gone = parse(store.get("forgotten"));
         if (gone instanceof List) for (Object pub : (List<?>) gone) if (pub instanceof String) forgotten.add((String) pub);
         if (store.get("list") == null) migrate(pairing);
-        if (byId(current) == null) current = list.isEmpty() ? null : (String) list.get(0).get("id");
+        // A saved empty choice means the user removed their last company. Older installs had no such marker.
+        if ("".equals(current)) current = null;
+        else if (byId(current) == null) current = list.isEmpty() ? null : (String) list.get(0).get("id");
     }
 
     private void migrate(Store pairing) {
@@ -144,8 +146,12 @@ final class Companies {
         return null;
     }
 
+    boolean belongsTo(String id, int user) {
+        return shows(id) && byId(id) != null && owner(id) == user;
+    }
+
     boolean onPage(String id) {
-        return shows(id) && byId(id) != null && owner(id) == owner(currentId());
+        return currentId() != null && belongsTo(id, owner(currentId()));
     }
 
     /** The name the company list shows for company `id` (Stanislaus 21.12.2026: what a Delete… says), or null: no such company. */
@@ -359,19 +365,29 @@ final class Companies {
         save();
     }
 
-    /** Removes one company; the first remaining one becomes current. Returns the new current id or null. */
+    /** Keep the choice inside the departing company’s user, or go back to the picker.
+     *  Use the saved choice, not an agent screen's temporary company. */
+    private void removeRow(String id) {
+        Map<String, Object> row = byId(id);
+        if (row == null) return;
+        drop(row);
+        if (!id.equals(current)) return;
+        current = null;
+        for (Map<String, Object> other : list) if (owner(other) == owner(row)) {
+            current = (String) other.get("id");
+            break;
+        }
+    }
+
     String remove(String id) {
-        drop(byId(id));
-        if (id != null && id.equals(current)) current = list.isEmpty() ? null : (String) list.get(0).get("id");
+        removeRow(id);
         save();
         return current;
     }
 
-    /** "Forget this phone": removes one company like remove(), and the list is on the disk before this returns – true once
-     *  it is; false leaves the removal in memory only, and the Forget's journal open for the next start (B2). */
+    /** The Forget journal stays open if this write fails. */
     boolean removeNow(String id) {
-        drop(byId(id));
-        if (id != null && id.equals(current)) current = list.isEmpty() ? null : (String) list.get(0).get("id");
+        removeRow(id);
         return store.putNow(saved());
     }
 
@@ -443,7 +459,7 @@ final class Companies {
     private Map<String, String> saved() {
         Map<String, String> out = new LinkedHashMap<>();
         out.put("list", Json.write(list));
-        out.put("current", current);
+        out.put("current", current == null && !list.isEmpty() ? "" : current);
         out.put("next", String.valueOf(next));
         out.put("forgotten", forgotten.isEmpty() ? null : Json.write(forgotten));
         return out;

@@ -28,10 +28,10 @@ final class HomeRule {
 
     static boolean on(boolean home, boolean myId) { return home && myId; }
 
-    /** A company that is there but not open is not "without a company", and an agent's own screen never shows a person's page.
+    /** No chosen company (including after a user's last removal) opens the picker, never on an agent screen.
      *  `silent`: the page said nothing in this run of the app, so the pairing screen stays. */
-    static boolean opens(int companies, String agentScreen, boolean silent) {
-        return companies == 0 && agentScreen == null && !silent;
+    static boolean opens(String current, String agentScreen, boolean silent) {
+        return current == null && agentScreen == null && !silent;
     }
 
     /** Whether the page the app talks to is the home's: its entrance stands, no company is linked, and the address is the entrance's. */

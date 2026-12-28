@@ -390,7 +390,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void follow(String code) {
         CompanyLink.waitingLink(this).clear();
         preferences.edit().putInt(LINK_TASK, getTaskId()).putString(LINKS_LIE, ConnectionAddress.taken(preferences.getString(LINKS_LIE, ""), code)).apply();
-        if (companies.size() > 0) showPair(code, true); else showStart(code);
+        if (companies.currentId() != null) showPair(code, true); else showStart(code);
     }
 
     /** A pair link, a place (notification, shortcut), a share or the phone-use upgrade's tap; `came`: when (Arrivals). True when it brought one of them. */
@@ -639,7 +639,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** A phone without a company: the person's page where it is switched on and stands, else the pairing levels. */
     private void showStart(String code) {
-        if (home == null || !HomeRule.opens(companies.size(), companies.screen(), HomePage.silent())) { showPair(code, false); return; }
+        if (home == null || !HomeRule.opens(companies.currentId(), companies.screen(), HomePage.silent())) { showPair(code, false); return; }
         if (atHome()) leaveWeb();
         selectUser(home.enter(false, code));
         openHome(code);
@@ -691,7 +691,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public boolean linked() { return link != null; }
     @Override public void pairFromHome(String code) { showPair(code, true, () -> openHome(null)); }
-    @Override public void homeSilent(String code) { showPair(code, companies.size() > 0); }
+    @Override public void homeSilent(String code) { showPair(code, companies.currentId() != null); }
     @Override public void chooseFromHome(int slot) {
         if (!atHome() || companies.screen() != null) return;
         leaveWeb();
@@ -1041,7 +1041,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (next != null) { open(next); return; }
         if (companies.screen() != null && companies.size() > 0) { showPair(null, false); return; } // the person's companies stay as they are
         KeepAlive.stop(this);
-        preferences.edit().remove("gate").apply();
+        if (companies.size() == 0) preferences.edit().remove("gate").apply();
         if (parked && joined == null) unpark(); else showStart(null);
     }
 
@@ -1245,7 +1245,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void card(String name, String avatar, String person, String logo) { companies.setCard(name, avatar, person, logo); sendCompanies(); }
 
-    @Override public void switchCompany(String id) { if (companies.onPage(id) && deleting == null && (link == null || !id.equals(companies.currentId()))) switchTo(id); } // a Delete… waits for its PC first
+    @Override public void switchCompany(String id) { if ((atHome() ? companies.belongsTo(id, Start.selected()) : companies.onPage(id)) && deleting == null && (link == null || !id.equals(companies.currentId()))) switchTo(id); } // a Delete… waits for its PC first
 
     @Override public void addCompany() {
         if (companies.screen() != null) told("Another company is added on the phone's own screen.");

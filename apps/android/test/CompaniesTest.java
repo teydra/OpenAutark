@@ -337,6 +337,16 @@ public final class CompaniesTest {
         check(users.add(first, false, 7) == null, "another user cannot replace a held company");
         equal("c2", users.currentId());
         equal(2, users.size());
+        PhoneConnection.Paired third = new PhoneConnection.Paired("wss://relay.test", seed, "dev_y", Arrays.asList(pc("PC C")));
+        equal("c3", users.add(third, false, 7));
+        equal("c2", users.remove("c3"));
+        equal("c2", new Companies(saved, new MapStore()).currentId());
+        check(users.removeNow("c2"));
+        users = new Companies(saved, new MapStore());
+        check(users.currentId() == null && users.current() == null && "[]".equals(users.listJson(null)), "restart waits for a user instead of opening another user's company");
+        check(users.firstFor(7) == null && "c1".equals(users.firstFor(4)) && !users.onPage("c1"), "the other user can still choose their company");
+        check(users.setCurrent("c1") && users.onPage("c1"));
+        check(users.removeNow("c1") && users.current() == null);
         companies.add(first);
         equal("c2", companies.add(extra, true));
         companies.setCurrent("c1");

@@ -38,10 +38,10 @@ public final class HomeRuleTest {
         check(HomeRule.on(), "the installed app starts with a user");
         check(HomeRule.on(true, true) && !HomeRule.on(true, false) && !HomeRule.on(false, true), "both switches together");
 
-        check(HomeRule.opens(0, null, false), "a phone without a company");
-        check(!HomeRule.opens(1, null, false), "a company that is there, open or not");
-        check(!HomeRule.opens(0, "agent", false), "an agent's own screen");
-        check(!HomeRule.opens(0, null, true), "a page that stayed silent");
+        check(HomeRule.opens(null, null, false), "a phone without a company");
+        check(!HomeRule.opens("c1", null, false), "a company that is there, open or not");
+        check(!HomeRule.opens(null, "agent", false), "an agent's own screen");
+        check(!HomeRule.opens(null, null, true), "a page that stayed silent");
 
         String home = "http://127.0.0.1:47919";
         check(HomeRule.stands(home, false, home), "the home's own page");
@@ -63,7 +63,8 @@ public final class HomeRuleTest {
         String port = new String(Files.readAllBytes(java.resolve("NativePort.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         String page = new String(Files.readAllBytes(java.resolve("HomePage.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(main.contains("if (HomeRule.on()) home = new HomePage("), "switched off there is no home");
-        inOrder(method(main, "private void showStart(String code)"), "the start page", "HomeRule.opens(companies.size(), companies.screen(), HomePage.silent())", "leaveWeb();", "home.open(code, gate)",
+        inOrder(method(main, "private void showStart(String code)"), "the start page", "HomeRule.opens(companies.currentId(), companies.screen(), HomePage.silent())", "leaveWeb();", "selectUser(home.enter(false, code))", "openHome(code)");
+        inOrder(method(main, "private void openHome(String code)"), "load the selected user", "home.open(code, gate)",
             "PhoneWeb.admit(origin, gate)", "loadPage(HomeRule.PATH)", "port.home()", "home.loading()");
         for (String head : new String[] { "private void open(PhoneConnection.Paired paired)", "private void teardown()", "private void leaveWeb()" })
             check(method(main, head).contains("leaveHome();"), "the home's entrance goes: " + head);
