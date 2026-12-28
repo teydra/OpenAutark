@@ -1,4 +1,5 @@
-// Before the first company: only a desktop can have a user home. Its binding, not a lingering mark, decides whose.
+// Before the first company: only a desktop makes a user home, and a runtime without a window leaves the one it runs in as it
+// is. Its binding, not a lingering mark, decides whose.
 // Owns: the mark's lifetime. Never: declares a company set up, changes its binding or deletes a folder.
 import { homeIn, pendingHome, unfinishedUser, userOfFolder } from '../../host/home-folder.ts';
 import { readHome, removeHome, writeHome, type UserHome } from '../../host/user-home.ts';
@@ -9,7 +10,7 @@ import { allFolders, companyFolder } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
 import { companyBegins, prepareCompany } from './home-steps.ts';
 
-// The synchronous grant commit and markSetUp both have the database. Only a desktop start registers one here.
+// The synchronous grant commit and markSetUp both have the database. Only a start in a home, or one that can make it, registers here.
 type Publish = (home: boolean, changing: boolean) => void;
 interface Desktop { dir: string; settings: Pick<RuntimeServices['settings'], 'get'>; publish?: Publish; leaving?: boolean; off?: () => void }
 const desktops = new WeakMap<Db, Desktop>();
@@ -31,10 +32,10 @@ export function publishHome(db: Db, publish: Publish): void {
 export function startHome(s: Pick<RuntimeServices, 'host' | 'db' | 'settings' | 'bus'>): void {
   if (!userHomes.on || s.host.noScreen) return;
   const { app } = s.host;
-  if (!app.companies) return;
+  if (!app.companies && !(app.dataDir && homeIn(app.dataDir))) return; // started without the app (cli.ts): it makes no home
   const desktop: Desktop = { dir: app.dataDir, settings: s.settings };
   desktops.set(s.db, desktop);
-  markHome(s, app.companies.dir);
+  if (app.companies) markHome(s, app.companies.dir);
   if (homeIn(desktop.dir)) desktop.off = s.bus.on('settings.updated', () => followStep(s.db, desktop));
 }
 

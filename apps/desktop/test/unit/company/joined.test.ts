@@ -11,8 +11,10 @@ import { anothersPlan, applySwitches } from '../../../src/runtime/accounts/switc
 import { joinCompany } from '../../../src/runtime/company/joined.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
+import { foundedHere } from '../../../src/runtime/devices/agents-come.ts';
 import { markOrigin } from '../../../src/runtime/devices/sync/employee.ts';
 import { createNumbers, type DeviceEntry, type UserEntry } from '../../../src/runtime/numbers/index.ts';
+import { userHomes } from '../../../src/shared/model/my-id.ts';
 import { T, clock } from '../numbers/rig.ts';
 import { row } from '../accounts/harness.ts';
 
@@ -52,6 +54,17 @@ test('a second CEO\'s PC joins: its plans are hers there, not the founder\'s, an
   for (const id of ['kept', 'opened']) assert.equal(anothersPlan(here.repo.get(id)!, here.numbers), false, `${id}: hers to remove`);
   assert.deepEqual(here.choose('kept', { thisPcOnly: true, ceos: true }), { was: BEA, at: T + 900 }, '"CEOs" opens it');
   assert.deepEqual(here.choose('opened', { thisPcOnly: true }), { ref: BEA, at: T + 900 }, '"Only me" takes it back');
+});
+
+test('the join notes that the company did not begin here, also for a PC let in again whose row names nobody', (t) => {
+  const was = userHomes.on;
+  userHomes.on = true;
+  t.after(() => { userHomes.on = was; });
+  const here = own({});
+  assert.equal(foundedHere(here.db), true);
+  here.join(1);
+  here.db.run('UPDATE devices SET added_by = NULL WHERE self = 1', []);
+  assert.equal(foundedHere(here.db), false);
 });
 
 test('the founder\'s next PC joins: nothing changes', () => {

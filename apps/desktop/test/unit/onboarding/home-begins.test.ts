@@ -455,6 +455,38 @@ test('the app is gone between "done" in the settings file and the rows: the next
   assert.equal(runtime.services.db.all('SELECT 1 FROM messages', []).length > 0, true, 'he greets');
 });
 
+test('a folder left unfinished before homes has a Manager without a word: a Start taken back there is made up for as well', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  userHomes.on = false; // the fixture puts back what it found
+  let runtime = await here.start();
+  const first = ids(runtime);
+  assert.equal(first.length, 1);
+  await runtime.shutdown('quit');
+  userHomes.on = true;
+  runtime = await here.start();
+  assert.throws(() => runtime.services.db.tx(() => { pressStart(runtime); throw new Error('taken back'); }), /taken back/);
+  await runtime.shutdown('quit');
+  const words = () => runtime.services.db.all('SELECT id FROM messages ORDER BY id', []);
+  runtime = await here.start();
+  assert.deepEqual([ids(runtime), chats(runtime)], [first, 2]);
+  const greeting = words();
+  assert.ok(greeting.length > 0, 'he greets');
+  await runtime.shutdown('quit');
+  runtime = await here.start();
+  assert.deepEqual([ids(runtime), chats(runtime), words()], [first, 2, greeting], 'once');
+});
+
+test('a home started without the app, from the command line, stays a home without an agent; Start makes the company', { timeout: 60_000 }, async (t) => {
+  const boot = runtimes(t);
+  const here = homePc(t);
+  here.home(1);
+  const runtime = await boot(here.first);
+  assert.deepEqual([inHome(runtime.services.db), agents(runtime), chats(runtime)], [true, 0, 0]);
+  pressStart(runtime);
+  assert.equal(readHome(here.first), undefined);
+  assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
+});
+
 test('a Start inside a transaction that is taken back: "done" is saved, so the company is made again, whole and once', { timeout: 60_000 }, async (t) => {
   const here = pc(t);
   const runtime = await here.start();
