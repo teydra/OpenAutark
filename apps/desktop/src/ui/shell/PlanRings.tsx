@@ -1,25 +1,29 @@
-// The plans in the phone's top row (Stanislaus 26.12.2026: beside the gear, not only behind the profile): one round icon –
-// the plans in use as arcs of what is left over each other on the outer ring, the ones that take over after them on the
-// rings inside (plan-rings.ts) – each provider in its one colour (lib/plan-ink.ts). A tap opens the list from the icon:
-// every plan in turn with what is left of its 5-hour and weekly (or monthly) limit and when each resets; a tap on a plan
-// opens its details, the same card as on the PC's rail (QuotaRail.tsx). A second tap on the icon, a tap beside the list or
-// Back closes it. A plan whose readings are unknown has a dashed ring and "–", never an arc.
-// Owns: the icon and the list. Never: works out a share or a turn (plan-rings.ts), invents a value, names a colour.
+// The plans in the phone's top row: one round icon, a ring with one line – what is left of the plan used first, in its
+// provider's one colour (lib/plan-ink.ts). A tap widens the icon into a bubble in the same row, over Settings and the
+// account: every plan with its ring, its percent and the time to its reset, the ones in use first; more plans than fit are a
+// swipe away, and nothing below the row moves. A tap on the bubble or beside it, Escape or the phone's Back makes it the
+// icon again; the arrow at its end opens every limit in Settings › Models. A plan whose readings are unknown has a dashed
+// ring and "–", never a line.
+// 28.12.2026: before, all plans were arcs in one circle and the tap opened a large field under the row.
+// Owns: the icon and the bubble. Never: works out a share or a turn (plan-rings.ts), invents a value, names a colour.
 
-import { useRef, useState } from 'preact/hooks';
-import type { UsageSummary } from '../../shared/model/providers.ts';
-import { Popover } from '../lib/ui.tsx';
+import type { RefObject } from 'preact';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { Icon, Popover } from '../lib/ui.tsx';
 import type { HeaderCell } from '../lib/header.tsx';
+import { go } from '../lib/router.ts';
 import { usage } from '../lib/store.ts';
-import { limitSlots, quotaLabel, resetClock } from '../lib/limits.ts';
 import { refreshUsage } from '../lib/usage-refresh.ts';
 import { planInk } from '../lib/plan-ink.ts';
-import { Details, numbersFor, titled, useFreshUsage } from './QuotaRail.tsx';
-import { RINGS, planArcs, planTurns } from './plan-rings.ts';
+import { numbersFor, titled, useFreshUsage } from './QuotaRail.tsx';
+import { planNow, planTurns, waitInOne } from './plan-rings.ts';
 import type { PlanTurn } from './plan-rings.ts';
 
-const HEADINGS = ['Now', 'Next', 'After that'] as const;
-const SHORT: Record<string, string> = { '5h': '5h', weekly: 'Week', monthly: 'Month' };
+/** From this share down the percent has the warning colour. */
+const LOW = 10;
+/** The ring in a 24 px box. */
+const RADIUS = 10;
+const LENGTH = 2 * Math.PI * RADIUS;
 
 /** The top row's cell; none while no plan has a reading. */
 export function planCells(): HeaderCell[] {
@@ -30,88 +34,85 @@ export function planCells(): HeaderCell[] {
 const said = ({ entry, left }: PlanTurn, numbers: ReadonlyMap<string, number>): string =>
   `${titled(entry, numbers)}${entry.active ? ', in use' : ''}, ${left === undefined ? 'share unknown' : `${left}% left`}${entry.limits?.stale ? ', stale reading' : ''}`;
 
-function Rings(props: { plans: PlanTurn[] }) {
-  const rings = planArcs(props.plans);
+function Ring(props: { plan: PlanTurn }) {
+  const { entry, left } = props.plan;
   return (
-    <svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true">
-      {rings.map((arcs, turn) => {
-        const { r, width } = RINGS[turn]!;
-        const length = 2 * Math.PI * r;
-        return (
-          <g key={turn}>
-            <circle class={`plan-ring-track${arcs.length ? '' : ' unknown'}`} cx="15" cy="15" r={r} stroke-width={width} />
-            {arcs.map((arc) => arc.left > 0 && (
-              <circle
-                key={arc.plan.entry.accountId} class={`plan-ring-arc ${planInk(arc.plan.entry.provider)}${arc.plan.entry.limits?.stale ? ' stale' : ''}`} cx="15" cy="15" r={r}
-                stroke-width={arc.width} stroke-dasharray={`${(arc.left / 100) * length} ${length}`} transform="rotate(-90 15 15)"
-              />
-            ))}
-          </g>
-        );
-      })}
+    <svg class="plan-ring" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+      <circle class={`plan-ring-track${left === undefined ? ' unknown' : ''}`} cx="12" cy="12" r={RADIUS} />
+      {left !== undefined && left > 0 && (
+        <circle
+          class={`plan-ring-arc${entry.limits?.stale ? ' stale' : ''}`} cx="12" cy="12" r={RADIUS}
+          stroke-dasharray={`${(left / 100) * LENGTH} ${LENGTH}`} transform="rotate(-90 12 12)"
+        />
+      )}
     </svg>
   );
 }
 
-function Row(props: { plan: PlanTurn; open: boolean; onToggle: () => void; next?: UsageSummary; numbers: ReadonlyMap<string, number>; now: number }) {
-  const { entry } = props.plan;
-  const usedUp = quotaLabel(entry.limits, props.now);
+/** What the ring and the paler text say, in words for a screen reader. */
+const aside = ({ entry, left }: PlanTurn): string =>
+  `${entry.active ? ', in use' : ''}${left === undefined ? ', share unknown' : ''}${entry.limits?.stale ? ', stale reading' : ''}, `;
+
+function Plan(props: { plan: PlanTurn; numbers: ReadonlyMap<string, number>; now: number }) {
+  const { entry, turn, left, resetsAt } = props.plan;
   return (
-    <li class={`plan-row ${planInk(entry.provider)}${entry.limits?.stale ? ' stale' : ''}`}>
-      <button type="button" aria-expanded={props.open} onClick={props.onToggle}>
+    <li class={`plan-row ${planInk(entry.provider)}${turn > 0 ? ' later' : ''}${entry.limits?.stale ? ' stale' : ''}`}>
+      <Ring plan={props.plan} />
+      <span class="plan-row-text">
         <span class="plan-row-name">{titled(entry, props.numbers)}</span>
-        {entry.active && <span class="plan-row-used">in use</span>}
-        {limitSlots(entry.limits, props.now).map((slot) => (
-          <span class="plan-row-limit tabular" key={slot.name}>
-            <b>{SHORT[slot.name]} {slot.left === undefined ? '–' : `${slot.left}%`}</b>
-            {slot.left !== undefined && slot.resetsAt !== undefined ? ` · ${resetClock(slot.resetsAt, props.now)}` : ''}
-          </span>
-        ))}
-        {usedUp && <span class="plan-row-limit">{usedUp}</span>}
-      </button>
-      {props.open && <Details entry={entry} next={props.next} numbers={props.numbers} />}
+        <span class="sr-only">{aside(props.plan)}</span>
+        <span class="plan-row-left tabular">
+          <b class={left !== undefined && left <= LOW ? 'low' : undefined} aria-hidden={left === undefined}>{left === undefined ? '–' : `${left}%`}</b>
+          {left !== undefined && resetsAt !== undefined && <span><span class="sr-only"> left, resets in </span>{waitInOne(resetsAt, props.now)}</span>}
+        </span>
+      </span>
     </li>
+  );
+}
+
+function Bubble(props: { icon: RefObject<HTMLButtonElement>; plans: PlanTurn[]; numbers: ReadonlyMap<string, number>; now: number; onClose: () => void }) {
+  const own = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    if (!own.current || !props.icon.current) return;
+    // it grows out of the icon: how far the icon's right edge lies inside the bubble's
+    const inset = own.current.getBoundingClientRect().right - props.icon.current.getBoundingClientRect().right;
+    own.current.style.setProperty('--icon-right', `${Math.max(0, Math.round(inset))}px`);
+    list.current?.focus({ preventScroll: true }); // the arrow keys reach the plans that do not fit
+  }, []);
+  return (
+    <div ref={own} class="plan-bubble" onClick={props.onClose}>
+      <ul ref={list} tabIndex={-1}>
+        {props.plans.map((plan) => <Plan key={plan.entry.accountId} plan={plan} numbers={props.numbers} now={props.now} />)}
+      </ul>
+      <button type="button" class="plan-more" aria-label="Plan details in Settings" title="Plan details in Settings" onClick={() => go.settings('models')}>
+        <Icon name="caret-right" size={16} />
+      </button>
+      <button type="button" class="sr-only" tabIndex={-1}>Close</button>{/* its click is the bubble's */}
+    </div>
   );
 }
 
 export function PlanRings() {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [detail, setDetail] = useState<string>();
   useFreshUsage(); // the rail's part where there is no rail
   const now = Date.now();
   const plans = planTurns(usage.value, now);
   const numbers = numbersFor(usage.value);
-  const close = () => { setOpen(false); setDetail(undefined); };
-  const groups = HEADINGS.map((heading, group) => ({
-    heading, plans: plans.filter((plan) => Math.min(plan.turn, HEADINGS.length - 1) === group),
-  })).filter((group) => group.plans.length);
+  const shown = planNow(plans);
+  const close = () => { setOpen(false); button.current?.focus({ preventScroll: true }); }; // however it closes, the icon has the focus again
   return (
     <>
       <button
-        ref={button} type="button" class="plan-rings" aria-expanded={open} aria-haspopup="dialog"
+        ref={button} type="button" class={`plan-rings${shown ? ` ${planInk(shown.entry.provider)}` : ''}`} aria-expanded={open} aria-haspopup="dialog"
         aria-label={`Plans: ${plans.map((plan) => said(plan, numbers)).join('; ')}`}
-        onClick={() => { if (open) { close(); return; } refreshUsage(); setOpen(true); }}
+        onClick={() => { if (!open) refreshUsage(); setOpen(!open); }}
       >
-        <Rings plans={plans} />
+        {shown && <Ring plan={shown} />}
       </button>
-      <Popover anchor={button.current} open={open} onClose={close} floats placement="bottom-end" width={360} class="plan-list" label="Plans">
-        {groups.map((group) => (
-          <section key={group.heading}>
-            <h4>{group.heading}</h4>
-            <ul>
-              {group.plans.map((plan) => (
-                <Row
-                  key={plan.entry.accountId} plan={plan}
-                  // the plan that takes over from this one: its own provider's next in turn
-                  next={plans.find((other) => other.entry.provider === plan.entry.provider && other.turn > plan.turn)?.entry}
-                  numbers={numbers} now={now} open={detail === plan.entry.accountId}
-                  onToggle={() => setDetail(detail === plan.entry.accountId ? undefined : plan.entry.accountId)}
-                />
-              ))}
-            </ul>
-          </section>
-        ))}
+      <Popover anchor={button.current} open={open} onClose={close} floats class="plan-list" label="Plans">
+        <Bubble icon={button} plans={plans} numbers={numbers} now={now} onClose={close} />
       </Popover>
     </>
   );

@@ -1,29 +1,31 @@
-// The phone header's plan rings, as numbers (shell/PlanRings.tsx draws them). Stanislaus 26.12.2026: the plans in use on
-// the outer ring as arcs over each other, the largest share left underneath; the plans that take over when those are empty
-// on the ring inside, and so on. A plan's turn is its place among its provider's plans – the one in use first, then in the
-// router's order (UsageSummary.rank, runtime/accounts/monitor.ts). What an arc shows is what is left
-// before the plan stops: the smaller of its 5-hour and its weekly share. Unknown or a passed reset is no number, never a
-// full or an empty one.
-// Owns: the turns, the arcs and their widths. Never: draws, reads a store or names a colour.
+// The plans of the phone's top row, as numbers (shell/PlanRings.tsx draws them). A plan's turn is its place among its
+// provider's plans – the one in use first, then in the router's order (UsageSummary.rank, runtime/accounts/monitor.ts).
+// What a plan shows is what is left before it stops: the smaller of its 5-hour and its weekly share, with that limit's
+// reset. Unknown or a passed reset is no number, never a full or an empty one.
+// 28.12.2026: the closed icon has one line, the plan used first (planNow); the arcs of all plans in one circle could not be read.
+// Owns: the turns, the shares and which plan the icon shows. Never: draws, reads a store or names a colour.
 
 import type { UsageSummary } from '../../shared/model/providers.ts';
-import { fiveHourOf } from '../lib/limits.ts';
+import { fiveHourOf, shortWait } from '../lib/limits.ts';
 
-export interface PlanTurn { entry: UsageSummary; turn: number; left?: number }
+export interface PlanTurn { entry: UsageSummary; turn: number; left?: number; resetsAt?: number }
 
-/** The rings from the outside in: radius and stroke width in a 30 px box. A plan whose turn has no ring is in the list alone. */
-export const RINGS = [{ r: 13, width: 3.4 }, { r: 8.5, width: 2.8 }, { r: 4.25, width: 2.2 }] as const;
+interface Share { left: number; resetsAt?: number }
 
-/** Arcs closer than this would hide the one underneath, so the upper one is drawn narrower and both colours show. */
-const HIDES = 8;
-
-function leftNow(entry: UsageSummary, now: number): number | undefined {
+function leftNow(entry: UsageSummary, now: number): Share | undefined {
   const { weeklyRemainingPercent: week, weeklyResetsAt } = entry;
-  const shares = [
-    fiveHourOf(entry.limits, now)?.left,
-    week === undefined || (weeklyResetsAt !== undefined && weeklyResetsAt <= now) ? undefined : Math.max(0, Math.min(100, Math.round(week))),
-  ].filter((share): share is number => share !== undefined);
-  return shares.length ? Math.min(...shares) : undefined;
+  const shares: Share[] = [];
+  if (week !== undefined && (weeklyResetsAt === undefined || weeklyResetsAt > now)) {
+    shares.push({ left: Math.max(0, Math.min(100, Math.round(week))), ...(weeklyResetsAt === undefined ? {} : { resetsAt: weeklyResetsAt }) });
+  }
+  const five = fiveHourOf(entry.limits, now);
+  if (five && Number.isFinite(five.left)) shares.push({ left: five.left!, ...(five.resetsAt === undefined ? {} : { resetsAt: five.resetsAt }) });
+  const left = Math.min(...shares.map((share) => share.left));
+  // on a tie the later reset: the plan is not back before it. With nothing left, one unknown reset leaves the time unknown.
+  const open = left ? -Infinity : Infinity;
+  const resets = shares.filter((share) => share.left === left).map((share) => share.resetsAt ?? open);
+  const last = Math.max(...resets);
+  return shares.length ? { left, ...(Number.isFinite(last) ? { resetsAt: last } : {}) } : undefined;
 }
 
 /** The plans with a reading (as the rail shows them), the first turns first. */
@@ -35,24 +37,19 @@ export function planTurns(list: readonly UsageSummary[], now: number): PlanTurn[
     .map((entry) => {
       const turn = taken.get(entry.provider) ?? 0;
       taken.set(entry.provider, turn + 1);
-      const left = leftNow(entry, now);
-      return { entry, turn, ...(left === undefined ? {} : { left }) };
+      return { entry, turn, ...leftNow(entry, now) };
     })
     .sort((a, b) => a.turn - b.turn);
 }
 
-export interface Arc { plan: PlanTurn; left: number; width: number }
-
-/** One entry per ring drawn, outside in: its arcs in painting order (the largest first, underneath). */
-export function planArcs(plans: readonly PlanTurn[]): Arc[][] {
-  return RINGS.map((ring, turn) => {
-    const inTurn = plans.filter((plan) => plan.turn === turn);
-    if (!inTurn.length) return undefined;
-    const arcs: Arc[] = [];
-    for (const plan of inTurn.filter((one) => one.left !== undefined).sort((a, b) => b.left! - a.left!)) {
-      const under = arcs.at(-1);
-      arcs.push({ plan, left: plan.left!, width: under && under.left - plan.left! < HIDES ? under.width * 0.6 : ring.width });
-    }
-    return arcs;
-  }).filter((arcs): arcs is Arc[] => arcs !== undefined);
+const HOUR = 3_600_000;
+/** The time to a reset in one unit, rounded, as the bubble has room for: "42m", "2h", "6d". */
+export function waitInOne(resetsAt: number, now: number): string | undefined {
+  const hours = Math.round((resetsAt - now) / HOUR);
+  if (resetsAt - now < HOUR) return shortWait(resetsAt, now);
+  return hours < 24 ? `${hours}h` : `${Math.round((resetsAt - now) / (24 * HOUR))}d`;
 }
+
+/** The one plan the closed icon shows: the first in use whose share is known, else the first in turn. */
+export const planNow = (plans: readonly PlanTurn[]): PlanTurn | undefined =>
+  plans.find((plan) => plan.entry.active && plan.left !== undefined) ?? plans[0];
