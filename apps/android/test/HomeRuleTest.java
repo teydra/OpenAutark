@@ -73,6 +73,8 @@ public final class HomeRuleTest {
         inOrder(method(port, "private void receive(String data)"), "what a home may say", "!atHome() &&", "atHome() && !HomeRule.takes(", "return;", "switch (", "HomePage.refuse(");
         check(method(port, "void pageLoaded(").contains("hello(loaded, url, 0);"), "loading the page starts the port handshake");
         inOrder(method(port, "private void hello("), "no company's word at home", "myId.open(", "if (atHome()) {", "return;", "send(companies)");
+        inOrder(method(main, "private boolean arrive(Intent intent, long came)"), "what arrives while the home stands waits for the company", "boolean takes = pageUp && !atHome();",
+            "if (takes) toPage(route, came, false); else { pendingRoute = route;", "if (takes) port.share(shared.text, shared.files); else pendingShare = shared;");
         System.out.println("home rule: " + assertions + " checks");
     }
 }
