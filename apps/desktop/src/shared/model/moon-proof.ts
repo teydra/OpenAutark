@@ -182,7 +182,7 @@ export const MOON_PROOF = String.raw`
     const seen = (x) => shown(x) || items.some((y) => y.el === x); // a box may be hidden behind its drawn label
     const inner = (x) => x.getAttribute('name') || x.id || calls(x);
     /** Transparent, and still read out by the agent's own snapshot: kits lay the real box or list over the one they draw. A text that only repeats an allowed one measures it, when a field that is seen holds the same; without such an original it is the field itself, like the list of Vuetify, a colour or a slider. */
-    const told = (x) => holding(x) !== null && x.checkVisibility({ visibilityProperty: true }) && !nearest(x, '[aria-hidden=true]') && !(textual(x) && [permit.to, ...permit.fields.map((f) => f.text)].some((s) => bare(inked(s)) === bare(inked(rawOf(x)))) && [...inside].some((y) => y !== x && (editor(y) || y.matches(CONTROLS)) && seen(y) && bare(inked(rawOf(y))) === bare(inked(rawOf(x)))));
+    const told = (x) => holding(x) !== null && x.checkVisibility({ visibilityProperty: true }) && !nearest(x, '[aria-hidden=true]') && !(textual(x) && [permit.to, ...permit.fields.map((f) => f.text)].some((s) => bare(inked(s)) === bare(inked(rawOf(x)))) && [...inside].some((y) => y !== x && (editor(y) || y.matches(CONTROLS)) && seen(y) && tight(rawOf(y)) === tight(rawOf(x))));
     /** The search of the page; one that looks for a second recipient is a field like any other. */
     const seeking = (x) => searching(x) && !${WHO}.test(split(calls(x) + ' . ' + inner(x)));
     const priced = (s) => ${AMOUNT}.test(s) && /[1-9]/.test(s);

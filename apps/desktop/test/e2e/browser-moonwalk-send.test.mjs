@@ -98,6 +98,9 @@ const topic = '<div style="position:relative;width:120px;height:24px"><svg aria-
 const LAID = 'position:absolute;opacity:0;top:0;left:0;width:100%;height:100%;margin:0';
 const vuetify = (value, called = 'aria-label="Topic"') => `<div class="v-input v-select v-select--single"><div class="v-field v-field--dirty" style="position:relative;display:grid"><div class="v-field__input" style="display:flex;position:relative"><div class="v-select__selection"><span class="v-select__selection-text">${value}</span></div><input size="1" role="combobox" type="text" ${called} value="${value}" inputmode="none" aria-expanded="false" style="opacity:0;position:absolute;left:0;right:0;width:100%"></div><div class="v-field__append-inner"><i class="mdi-menu-down mdi v-icon" aria-hidden="true"></i></div></div></div>`;
 const laid = (type, name, value) => `<span style="position:relative;display:inline-block;width:80px;height:24px"><input type="${type}" aria-label="${name}" value="${value}" style="${LAID}"></span>`;
+/** A drawn editor and the transparent plain copy the form sends. The editor's own text has nothing between two paragraphs, the copy a line break. */
+const copied = (html, copy, own = 'aria-label="Message"', its = 'name="message"') => `<div style="position:relative"><div contenteditable role="textbox" ${own}>${html}</div><textarea ${its} required tabindex="-1" style="opacity:0;position:absolute;left:0;bottom:0;width:100%;height:1px;pointer-events:none">\n${copy}</textarea></div>`;
+const PARTS = '<p>Hi Ben</p><p>See you</p>'; const SAID = { ...CHAT, fields: [{ text: 'Hi Ben\nSee you' }] };
 /** The letter's permission with one more field, and the word that is drawn for it. */
 const plus = (name, text, ...also) => ({ ...PERMIT, fields: [...PERMIT.fields, { name, text }], also });
 /** Gravity Forms: "(Required)" is a part of each label, and the form carries what the plugin needs. */
@@ -184,6 +187,11 @@ const GOES = [
   ['a drawn list of Vuetify beside a text field that measures itself', `<form>${to()}${vuetify('Sales')}${grows(TEXT)}${clear(TEXT)}${send}</form>`, plus('Topic', 'Sales', 'Sales')],
   ['a transparent colour field, allowed by its name', letter('', laid('color', 'Colour', '#000000')), plus('Colour', '#000000')],
   ['a transparent slider, allowed by its name', letter('', laid('range', 'Size', '50')), plus('Size', '50')],
+  ['an editor of two paragraphs and its transparent copy', `<form>${to()}${copied(PARTS, 'Hi Ben\nSee you')}${send}</form>`, LINES],
+  ['an editor of two paragraphs and its transparent copy with an empty line', `<form>${to()}${copied(PARTS, 'Hi Ben\n\nSee you')}${send}</form>`, LINES],
+  ['an editor with a line break and its transparent copy', `<form>${to()}${copied('Hi Ben<br>See you', 'Hi Ben\nSee you')}${send}</form>`, LINES],
+  ['a chat whose editor and transparent copy have no name', under('Ben', `<form>${copied(PARTS, 'Hi Ben\nSee you', '', '')}${send}</form>`), SAID],
+  ['a chat whose editor has a name and a transparent copy', under('Ben', `<form>${copied(PARTS, 'Hi Ben\nSee you')}${send}</form>`), SAID],
 ];
 
 /** What must not reach the page at all: title, page, permission, reason, and what the page does before the press. */
@@ -363,6 +371,7 @@ const STAYS = [
   ['a drawn list of Vuetify allowed by its name, and the word it draws is not', letter('', vuetify('Sales')), plus('Topic', 'Sales'), /^the form also shows "Sales", and the permission does not name it$/],
   ['a drawn list of Vuetify with another entry', letter('', vuetify('Everyone')), plus('Topic', 'Sales', 'Everyone'), /the field "Topic" does not hold exactly what was allowed/],
   ['a transparent slider that stands elsewhere', letter('', laid('range', 'Size', '70')), plus('Size', '50'), /the field "Size" does not hold exactly what was allowed/],
+  ['a transparent copy that says more than its editor', `<form>${to()}${copied(PARTS, 'Hi Ben\nSee you\nAnna too')}${send}</form>`, LINES, /is filled in too/],
   ['a transparent copy field with the name of the open chat', under('Ben', `<form>${vuetify('Ben', 'aria-label="Cc"')}${note}${send}</form>`), CHAT, /"Cc" is filled in too/],
   ['a field without a name that deletes', letter('', '<input type="hidden" value="delete">'), PERMIT, /says "delete"/],
   ['words drawn on the button that readers do not hear', by('<button>Send <span aria-hidden="true">to everyone</span></button>'), PERMIT, /may do more than send/],
