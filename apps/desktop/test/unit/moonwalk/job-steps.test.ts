@@ -28,6 +28,19 @@ test('each step is told just before it happens, by the name on the page and with
   assert.ok(steps.every((step, i) => step !== steps[i - 1]), 'the same step is told once');
 });
 
+test('a second look is told by the place where something goes in, never by the entry, the file or the keys', async () => {
+  for (const [item, line, want] of [
+    [B('Project', '', 'choice', { state: '"Home" of Home / Private garden' }), 't 100 "Private garden"', 'checking "Project" first'],
+    [B('Attach', '', 'upload'), 'f 100 "private-letter.pdf"', 'checking "Attach" first'],
+    [B('More'), 'w "private words"', 'checking this step first'],
+    [B('More'), '100', 'checking "More" first'],
+  ] as const) {
+    const { steps } = await watched(A([item]), [line, SEEN]);
+    assert.ok(steps.includes(want), `${want}: ${steps.join(' | ')}`);
+    assert.doesNotMatch(steps.join(' | '), /private/i);
+  }
+});
+
 test('a stored login is told as such: neither its name, its user nor its password', async () => {
   const { r, steps } = await watched(A([F('User'), P(), B('Sign in')], { title: 'Sign in' }), ['p 100 @shop.user\np 101 @shop.password', '= "Signed in."'], { logins: shop() });
   assert.ok(r.done.some((x) => x.includes('geheim')), 'the login did reach the page');

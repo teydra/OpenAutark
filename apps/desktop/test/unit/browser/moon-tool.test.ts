@@ -109,6 +109,38 @@ test('the person stops an agent\'s job from the window: nothing more is pressed 
   assert.deepEqual(moonLiveOf(h.services).state().jobs, []);
 });
 
+test('the person stops a job that waits for their yes: the wait ends at once and nothing is pressed', async () => {
+  const next = { n: 100, i: 0, kind: '', state: '', name: 'Next', what: 'Next', how: '', to: '', enter: null };
+  const view: MoonView = { ...page, lines: ['[100 Next]'], things: [next] };
+  const t = toolCtx({ side: async ({ moon }) => {
+    const { op } = moon!.call;
+    if (op === 'aim') return { ok: true, moon: { target: { role: 'button', name: 'Send', url } } };
+    return { ok: true, moon: op === 'look' || op === 'settle' ? { view } : {} };
+  } });
+  const h = await company([entered('acc_key', 'anthropic')]);
+  const ended: string[] = [];
+  Object.assign(h.services, {
+    host: t.services.host, secrets: t.services.secrets,
+    security: {
+      check: () => 'ask',
+      gate: ({ signal }: { signal: AbortSignal }) => new Promise((resolve) => {
+        const end = (why: string) => { ended.push(why); clearTimeout(late); resolve({ ok: false, text: 'Still waiting for approval.' }); };
+        const late = setTimeout(end, 1000, 'nobody ended the wait');
+        signal.addEventListener('abort', () => end('stop'), { once: true });
+        moonLiveOf(h.services).stop();
+      }),
+    },
+  });
+  const mock = provider(({ body }) => answered(JSON.stringify(body.messages).includes('TODAY:') ? '100\n= "Sent."' : 'harmless'));
+  const tool = moonTool(scriptBrowser().browser, new Places(), { fetch: mock.fetch, pause: noPause });
+  const out = await tool.run({ job, where: 'chat' }, { ...t.ctx, services: h.services });
+  assert.deepEqual(ended, ['stop']);
+  assert.match(textOf(out), /STOPPED: The person stopped this job\./);
+  assert.ok(t.sideCalls.every((c) => c.moon!.call.op !== 'do'));
+  assert.equal(t.sideCalls.at(-1)?.moon!.call.op, 'end');
+  assert.deepEqual(moonLiveOf(h.services).state().jobs, []);
+});
+
 test('a shared tab asks to leave: keep the question open without passing it to a worker', async () => {
   for (const where of ['chat', 'global']) {
     for (const at of ['open', 'go', 'look', 'settle']) {

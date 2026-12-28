@@ -287,3 +287,12 @@ export function weigh(at: Stand, c: MoonLine): Press | null {
   }
   return button(at, n, c.do === 'right' ? ', pressed with the right mouse button' : '');
 }
+
+/**
+ * The press by a name everybody may read. An entry of a list, a file and typed keys carry what goes in as their name, so
+ * there it is the name of the place. Enter in a field is named by the button it presses.
+ */
+export function shownOf(page: MoonPage, c: MoonLine, press: Press): string {
+  const entry = c.n !== undefined && page.kinds[c.n] === 'choice' && /^(?:type|change|add)$/.test(c.do);
+  return entry || /^(?:upload|write)$/.test(c.do) ? nameOnly(page, press.at) : press.name;
+}
