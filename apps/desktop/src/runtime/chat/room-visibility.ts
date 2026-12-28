@@ -9,7 +9,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
 import type { Conversation, Message } from '../../shared/model/chat.ts';
 import { isRestricted, whenOf } from '../../shared/model/meeting.ts';
-import { roomEntry } from '../../shared/model/room-topics.ts';
+import { roomDefaults } from '../../shared/model/room-defaults.ts';
 import { AUDIENCE_CHANGED } from '../../shared/model/room-visibility.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { childrenOf } from './children.ts';
@@ -18,7 +18,7 @@ import { MessageRepo } from './message-repo.ts';
 import { ownChats } from './own-pair.ts';
 
 /** Only the fields of a plain meeting. In particular no links, images, apps, parent or hidden data. */
-const PLAIN = new Set(['meeting', 'when', 'roomEntry', 'roomMatching', 'guests', 'notifications', 'sound', 'keep', 'keepSince', 'peopleChat', 'ownOf']);
+const PLAIN = new Set(['meeting', 'when', 'roomEntry', 'automaticEntry', 'roomMatching', 'guests', 'notifications', 'sound', 'keep', 'keepSince', 'peopleChat', 'ownOf']);
 
 /** Call rows, recordings, transcripts and attachments are messages. lastSeq also counts silent and removed rows.
  * Check material that can exist before a first message, including files and scheduled work, separately. */
@@ -27,6 +27,7 @@ function used(s: RuntimeServices, chat: Conversation): boolean {
   if (chat.archivedAt !== undefined || chat.lastSeq !== 0 || chat.lastMessageAt !== undefined
     || !chat.titleNamed || !chat.title.trim() || !isRestricted(settings) || Object.keys(settings).some(k => !PLAIN.has(k))
     || settings.guests === 'direct' || settings.roomMatching || (settings.when && !whenOf(settings.when))
+    || (settings.automaticEntry !== undefined && settings.automaticEntry !== 'ask' && settings.automaticEntry !== 'open')
     || (settings.roomEntry !== undefined && settings.roomEntry !== 'ask' && settings.roomEntry !== 'open')) return true;
   if (db.get('SELECT 1 FROM tasks WHERE id = ? OR source = ? LIMIT 1', [id, 'chat:' + id]) || childrenOf(s, id).length
     || db.get('SELECT 1 FROM held_drafts WHERE chat_ref = ? LIMIT 1', [chat.chatRef ?? ''])
@@ -51,7 +52,9 @@ export function roomVisibility(s: RuntimeServices, chat: Conversation, actor: st
     throw new WorkforceError('conflict', 'Another PC may hold private meeting history. This meeting stays invite-only.');
   }
 
-  const entry = roomEntry(chat);
+  // An older PC can change Entry without clearing the mark. Preserve mismatches and unmarked saved choices.
+  const entry = settings.roomEntry === undefined || settings.roomEntry === settings.automaticEntry
+    ? roomDefaults(s.settings.get().calls?.roomDefaults).company : settings.roomEntry;
   const revision = createHash('sha256').update(JSON.stringify([chat, members, entry])).digest('hex');
   if (request.action === 'review') return { state: 'review', title: chat.title, entry, revision };
   if (request.action !== 'company' || request.revision !== revision) {
@@ -61,6 +64,7 @@ export function roomVisibility(s: RuntimeServices, chat: Conversation, actor: st
   const now = s.clock.now();
   const roomPublished = randomUUID();
   const next = { ...settings, room: true as const, everyone: true, roomEntry: entry, roomMatching: false, roomPublished };
+  delete next.automaticEntry;
   delete next.meeting;
   delete next.ownOf;
   delete next.peopleChat;
@@ -69,7 +73,7 @@ export function roomVisibility(s: RuntimeServices, chat: Conversation, actor: st
   // and a normal, unread system message tells the invitees without sending anyone's words or waking an agent.
   const notice: Message = {
     id: newId('msg', now), conversationId: id, seq: repo.nextSeq(id, now), authorId: SYSTEM_ID, authorKind: 'system',
-    kind: 'text', body: 'This meeting is now visible to the whole company. ' + (entry === 'ask' ? 'Joining still requires approval.' : 'People can join directly.'),
+    kind: 'text', body: 'This meeting is now visible to the whole company. ' + (entry === 'ask' ? 'Joining requires approval.' : 'People can join directly.'),
     attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: chat.chatRef }, createdAt: now,
   };
   if (!new MessageRepo(db).insert(notice)) throw new WorkforceError('conflict', 'Could not notify this meeting.');

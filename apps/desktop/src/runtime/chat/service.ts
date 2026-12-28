@@ -125,6 +125,7 @@ export class ChatServiceImpl implements ChatService {
     const image = conversation.settings.image;
     assertKeepsAccess(conversation, patch.settings);
     if (patch.settings) conversation.settings = cleanSettings(withKeep(conversation.settings, patch.settings, now));
+    if (patch.settings?.roomEntry !== undefined) delete conversation.settings.automaticEntry;
     if (renamed) { conversation.title = patch.title!.trim(); conversation.titleNamed = true; conversation.settings = { ...conversation.settings, namedBy: by }; }
     conversation.updatedAt = now;
     this.convs.update(conversation);

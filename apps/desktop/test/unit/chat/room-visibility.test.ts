@@ -8,6 +8,7 @@ import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { register as registerCalls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import { ConversationRepo } from '../../../src/runtime/chat/conversation-repo.ts';
 import { keepEveryoneIn } from '../../../src/runtime/chat/everyone.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { registerRoomVisibility } from '../../../src/runtime/rpc/handlers/chats-room-visibility.ts';
@@ -24,7 +25,7 @@ async function create(client: TestClient, people: string[] = []) {
   return { id, chatRef, review, publish, check: () => client.call<RoomVisibilityPreview>(method, review) };
 }
 
-test('only the creator confirms, entry stays unchanged, and linked views get the new audience on the same chat', async t => {
+test('only the creator confirms, entry is reviewed, and linked views get the new audience on the same chat', async t => {
   const r = setup();
   t.after(() => r.cleanup());
   const s = r.services as RuntimeServices;
@@ -43,7 +44,8 @@ test('only the creator confirms, entry stays unchanged, and linked views get the
   await assert.rejects(r.owner.call('chats.update', { id, settings: { room: true } }));
   await assert.rejects(r.owner.call('chats.update', { id, settings: { roomPublished: 'not-a-review' } }));
   const first = await check();
-  assert.equal(first.entry, 'ask');
+  assert.equal(first.entry, 'open');
+  assert.equal(s.chats.get(id)?.settings.roomEntry, 'ask', 'review does not open the private meeting');
   await r.owner.call('chats.update', { id, settings: { roomEntry: 'open' } });
   await assert.rejects(publish(first.revision));
   assert.equal(s.chats.get(id)?.settings.meeting, 'restricted');
@@ -81,13 +83,67 @@ test('only the creator confirms, entry stays unchanged, and linked views get the
   assert.equal(s.chats.messages(id).length, 3);
 });
 
-test('a person can share their own empty meeting without losing approval', async t => {
+test('a person can share their own empty meeting with the reviewed company entry', async t => {
   const r = setup();
   t.after(() => r.cleanup());
   const sam = await r.join('Sam');
   const room = await create(sam.client);
-  await room.publish((await room.check()).revision);
-  assert.equal((r.services as RuntimeServices).chats.get(room.id)?.settings.roomEntry, 'ask');
+  const before = await room.check();
+  assert.equal(before.entry, 'open');
+  await room.publish(before.revision);
+  const saved = r.chats.get(room.id)!.settings;
+  assert.equal(saved.roomEntry, 'open');
+  assert.equal(saved.automaticEntry, undefined);
+});
+
+test('a default changed between review and move requires another review, including when it opens entry', async t => {
+  const r = setup();
+  t.after(() => r.cleanup());
+  const room = await create(r.owner);
+  await r.owner.call('settings.update', { calls: { roomDefaults: { company: 'ask' } } });
+  const first = await room.check();
+  assert.equal(first.entry, 'ask');
+  await r.owner.call('settings.update', { calls: { roomDefaults: { company: 'open' } } });
+  await assert.rejects(room.publish(first.revision), { code: 'conflict' });
+  assert.equal(r.chats.get(room.id)?.settings.meeting, 'restricted');
+  const current = await room.check();
+  assert.equal(current.entry, 'open');
+  await room.publish(current.revision);
+  assert.equal(r.chats.get(room.id)?.settings.roomEntry, 'open');
+  assert.match(r.chats.messages(room.id)[0].body, /join directly/);
+});
+
+test('choosing Ask even when it matches the default survives a move; the internal mark is not a setting', async t => {
+  const r = setup();
+  t.after(() => r.cleanup());
+  const room = await create(r.owner);
+  assert.equal(r.chats.get(room.id)?.settings.automaticEntry, 'ask');
+  await r.owner.call('chats.update', { id: room.id, settings: { roomEntry: 'ask' } });
+  assert.equal(r.chats.get(room.id)?.settings.automaticEntry, undefined);
+  await assert.rejects(r.owner.call('chats.update', { id: room.id, settings: { automaticEntry: 'ask' } }));
+  const choice = await room.check();
+  assert.equal(choice.entry, 'ask');
+  await room.publish(choice.revision);
+  assert.equal(r.chats.get(room.id)?.settings.roomEntry, 'ask');
+  assert.match(r.chats.messages(room.id)[0].body, /requires approval/);
+});
+
+test('older private meetings: keep a saved choice, including edits that left a stale mark; missing means use the company default', async t => {
+  const r = setup();
+  t.after(() => r.cleanup());
+  const repo = new ConversationRepo((r.services as RuntimeServices).db);
+  for (const [saved, expected] of [[{}, 'open'], [{ roomEntry: 'ask' }, 'ask'], [{ roomEntry: 'ask', automaticEntry: 'open' }, 'ask']] as const) {
+    const room = await create(r.owner);
+    const chat = r.chats.get(room.id)!;
+    delete chat.settings.roomEntry;
+    delete chat.settings.automaticEntry;
+    repo.update({ ...chat, settings: { ...chat.settings, ...saved } });
+    const preview = await room.check();
+    assert.equal(preview.entry, expected);
+    await room.publish(preview.revision);
+    assert.equal(r.chats.get(room.id)?.settings.roomEntry, expected);
+    assert.equal(r.chats.get(room.id)?.settings.automaticEntry, undefined);
+  }
 });
 
 test('a failed notice rolls the audience change back before any member sees it', async t => {

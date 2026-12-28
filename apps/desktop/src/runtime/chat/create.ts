@@ -76,6 +76,7 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
   const access = accessOf(settings);
   if (access && !settings.temporary && !settings.source && !settings.roomEntry) {
     settings.roomEntry = roomDefaults(deps.settings?.get().calls?.roomDefaults)[access];
+    if (access === 'restricted') settings.automaticEntry = settings.roomEntry;
   }
   const spaceId = input.spaceId ?? (agentIds.length ? org?.get(agentIds[0])?.spaceId : undefined);
   if (spaceId) conversation.spaceId = spaceId;

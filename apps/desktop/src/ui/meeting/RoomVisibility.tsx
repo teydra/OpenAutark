@@ -48,7 +48,7 @@ function Review({ id, chatRef, title }: { id: string; chatRef: string; title: st
   }
   const hint = preview
     ? 'Everyone in the company will see “' + preview.title + '”, its time, members and all future messages. '
-      + (preview.entry === 'ask' ? 'Joining still requires approval.' : 'People can join directly.') + ' You cannot undo this.'
+      + (preview.entry === 'ask' ? 'Entry: Ask to join. The host must approve requests.' : 'Entry: Join directly. No approval is needed.') + ' You cannot undo this.'
     : error || 'Only invited people and agents.';
   return (
     <Row label="Visible to" hint={hint} stack>

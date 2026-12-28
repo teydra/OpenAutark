@@ -86,7 +86,7 @@ function MeetingEntry({ editor }: { editor: Editor }) {
     </Row>
   );
   return (
-    <Group title="Entry for new meetings" hint="Applies to everyone in this company. Existing meetings stay as they are. Only invited members can enter private meetings.">
+    <Group title="Entry for new meetings" hint="Applies to everyone in this company. Moving a private meeting to Company also uses the company setting unless someone chose Entry for that meeting.">
       {choice('restricted', 'Private meetings')}
       {choice('company', 'Company meetings')}
     </Group>

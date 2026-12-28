@@ -1,5 +1,5 @@
-// The company's entry choices for *new* meetings only. A missing choice in an older meeting
-// always means INITIAL_ROOM_ENTRY, never the company's current preference (room-topics.ts).
+// The company's entry choices for new meetings and confirmed moves to Company. Until such a move,
+// a missing choice in an older meeting always means INITIAL_ROOM_ENTRY (room-topics.ts).
 // Owns: the two initial values and the shape of one settings sync unit. Never: visibility or membership.
 
 import type { MeetingAccess } from './meeting.ts';
