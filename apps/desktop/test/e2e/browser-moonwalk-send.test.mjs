@@ -133,7 +133,7 @@ const STAYS = [
   ['two names over the fields', `<main><h1>Ben</h1><header>Anna</header>${editor()}${send}</main>`, CHAT, /also shows "Anna"/],
   ['a quoted message over the field', chat('<h1>Ben</h1><blockquote>Replying to Anna</blockquote>'), CHAT, /also shows "Replying to Anna"/],
   ['a hidden field that names the chat', `<form><h2>Ben</h2>${hidden('chat', 'Anna')}${note}${send}</form>`, CHAT, /hidden field "chat" is filled in/],
-  ['a short copy line that ends before the field begins', `<main><h2>Ben Adler of the garden club</h2><p>Cc: Ed</p><form>${labelled}</form></main>`, { ...CHAT, to: 'Ben Adler of the garden club' }, /also shows "Cc: Ed"/],
+  ['a short copy line that ends before the field begins', `<main><h2>Ben Adler of the garden club</h2><p>Cc: Ed</p><form><label>Your message <textarea rows="1">${TEXT}</textarea></label>${send}</form></main>`, { ...CHAT, to: 'Ben Adler of the garden club' }, /also shows "Cc: Ed"/],
   ['a second short name over the field', under('Ed', `<p>Al</p><form>${labelled}</form>`), { ...CHAT, to: 'Ed' }, /also shows "Al"/],
   // What goes along.
   ['a camera beside the text', `<main><h1>Ben</h1>${editor()}<div>📷</div>${send}</main>`, CHAT, /also shows "📷"/],
