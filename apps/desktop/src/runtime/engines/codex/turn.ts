@@ -413,7 +413,7 @@ export async function runCodexTurn(args: {
     if (billingText(said) || (typeof info === 'string' && /payment|billing/i.test(info))) return { ...result, stop: 'error', error: billingError('OpenAI', said) }; // 06.12.2026: a payment problem of the plan
     if (info === 'contextWindowExceeded') return { ...result, stop: 'error', error: ERR.rebase('The conversation is too long for this session.') };
     if (codexDown(info)) return { ...result, stop: 'error', error: ERR.unavailable(providerDownMessage('OpenAI')) }; // B-059 #184: an outage, not a model failure
-    return { ...result, stop: 'error', error: ERR.failed() };
+    return { ...result, stop: 'error', error: { ...ERR.failed(), ...(said ? { details: { said: said.slice(0, 300) } } : {}) } }; // its own words, for the log
   } finally {
     clearTimeout(quiet);
     input.signal.removeEventListener('abort', onAbort);

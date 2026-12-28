@@ -6,7 +6,7 @@
 // - `step`: the run journal's current step (itemStep, thoughtStep; a thought headline also sets `thinking`), or the
 //   agent's own first sentence of its newest working note, held against tool steps for SAID_HOLD_MS. A step that waits
 //   (kind 'wait', 2.1.189) shows at once, also under such a sentence, with `waiting` until its call's result is there; the
-//   same wait taken up again keeps its time.
+//   same wait taken up again keeps its time. `plain` says the same step in the person's words, for the live bar.
 // - `chats`: its own chat (a split part's: its group's), a chat whose person's line was steered into it, the chat its
 //   task was started from (handedChat), and for a run without a chat the chat it posted into last. Nothing else.
 // Announced as agent.activity (rpc/server.ts allActivity) – a change at once, further ones together after GAP_MS;
@@ -23,6 +23,7 @@ import { originChat } from '../../shared/model/origin.ts';
 import { runsFor, type AgentActivity, type RunGlance, type RunItem } from '../../shared/model/runs.ts';
 import { chatBlocks } from '../agents/chat-out.ts';
 import { firstSentence, oneLine, parsedArgs, reasoningHeadline, stepLabel, stepText, type StepKind } from '../../shared/text/step-label.ts';
+import { PLAIN_THINKING, plainSentence, plainStep } from '../../shared/text/plain-step.ts';
 
 /** At most one announcement of a change the dispatcher did not announce itself per this many ms. */
 export const GAP_MS = 500;
@@ -69,12 +70,19 @@ export function stepOf(item: RunItem): string | undefined {
   return undefined;
 }
 
+/** The same item in the person's own words: the live bar's line while no helper wrote one. */
+export function plainOf(item: RunItem): string {
+  if (item.kind === 'reasoning') return PLAIN_THINKING;
+  if (item.kind === 'tool_call') return plainStep(itemStep(item), (parsedArgs(item.data.args) as { why?: unknown } | null)?.why);
+  return plainSentence(stepOf(item)) ?? 'Working';
+}
+
 /** What this PC knows of one of its running runs beyond the dispatcher's entry. `said`: when the step became the agent's
  *  own sentence; `steered`: chats whose lines were folded into it; `handed`: the chat its work was started from
  *  (read once per task – `handedFor`); `lastPosted`: the chat it posted into last; `stepAt`: when `step` became its step
  *  (b1 G3: "19 Minuten den gleichen Kommand" – the same step again keeps its time); `waiting`: the call whose wait is the step; `waited`: the
  *  last wait that ended, and since when it had waited; `glances`: its short progress line per chat and until when it holds (chat/glance.ts). */
-interface Work { step?: string; stepAt?: number; waiting?: string; waited?: { step: string; at: number }; thought?: true; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string; glances?: Map<string, { glance: RunGlance; until: number }> }
+interface Work { step?: string; plain?: string; stepAt?: number; waiting?: string; waited?: { step: string; at: number }; thought?: true; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string; glances?: Map<string, { glance: RunGlance; until: number }> }
 
 /** The chat a running run's work was started from: its task's origin chat (a part's: its group's task's). */
 export type HandedChat = (activity: AgentActivity) => string | undefined;
@@ -245,7 +253,7 @@ export class ChatLive {
     const callId = str(item.data.callId);
     if (item.kind === 'tool_result' && work.waiting !== undefined && work.waiting === callId) { // the wait is over: what it does next is not known yet
       work.waited = { step: work.step ?? '', at: work.stepAt ?? at };
-      work.step = work.stepAt = work.waiting = undefined;
+      work.step = work.plain = work.stepAt = work.waiting = undefined;
       this.changed();
       return;
     }
@@ -253,6 +261,7 @@ export class ChatLive {
     if (step && step === work.step && waits) work.waiting = callId;
     if (!step || step === work.step || (work.said !== undefined && !said && !waits && at - work.said < SAID_HOLD_MS)) return;
     work.step = step;
+    work.plain = plainOf(item);
     work.stepAt = waits && work.waited?.step === step ? work.waited.at : at;
     work.waiting = waits ? callId : undefined;
     if (item.kind === 'tool_call') work.waited = undefined;
@@ -275,7 +284,7 @@ export class ChatLive {
     const work = this.work.get(run.runId);
     const now = this.now();
     const glances = here ? [...work?.glances?.values() ?? []].filter((entry) => entry.until > now).map((entry) => entry.glance) : [];
-    return { ...run, ...(work?.step ? { step: work.step, ...(work.stepAt ? { stepSince: work.stepAt } : {}) } : {}), ...(work?.step && work.thought ? { thinking: true as const } : {}), ...(work?.step && work.waiting !== undefined ? { waiting: true as const } : {}), ...(glances.length ? { glances } : {}), chats: chatsOf(run, work) };
+    return { ...run, ...(work?.step ? { step: work.step, ...(work.plain ? { plain: work.plain } : {}), ...(work.stepAt ? { stepSince: work.stepAt } : {}) } : {}), ...(work?.step && work.thought ? { thinking: true as const } : {}), ...(work?.step && work.waiting !== undefined ? { waiting: true as const } : {}), ...(glances.length ? { glances } : {}), chats: chatsOf(run, work) };
   }
 
   /** The chat `run`'s work was given away from, when it is another than its own. */

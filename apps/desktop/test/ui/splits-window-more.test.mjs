@@ -198,7 +198,7 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
 
   // (a) The live bar: the running part's line opens to its steps and its group's split rows in place.
   const bar = page.locator('.live-bar');
-  const partLine = bar.locator('.live-bar-item', { has: page.locator('.live-bar-text', { hasText: '#1 Draft the landing copy' }) });
+  const partLine = bar.locator('.live-bar-item', { has: page.locator('.live-bar-job', { hasText: 'Draft the landing copy' }) });
   const barParts = partLine.locator('.live-bar-parts');
   const openPart = async () => {
     await go(`#/chat/${launch.id}`, '.message-scroller');

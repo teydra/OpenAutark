@@ -1,6 +1,6 @@
 // The chat's live bar right above its composer (owner 13.11.2026: "eine Leiste über dem Textfeld … dass eine KI
-// arbeitet"): one slim line per agent – or part of a split agent – working for this chat right now, "● Lena · Reading
-// invoices.pdf · 2 min" (a part: "● Lena · #2 Press DACH · …"). The lines are the chat's running runs (lib/working.ts
+// arbeitet"): one slim line per agent – or part of a split agent – working for this chat right now, "● Lena · Looking
+// through files · 2 min" (a part: "● Lena · Press DACH · …"). The lines are the chat's running runs (lib/working.ts
 // runsIn); where a run shows is the runtime's one rule (runtime/chat/live.ts, the run's `chats`): the work came from this
 // chat, took in a line of it, or was given away from it (Felix on the task Konrad gave him here). Its Stop names the line's agent and this chat (StopRun.tsx). A line is a button to
 // the agent's Work page with its activity log (the log lives there since F11, 16.11.2026); its title says what it runs on (model · effort · temperature). Feedback F21
@@ -24,8 +24,11 @@
 // 27.12.2026: a line is a job (jobs.ts) and names
 // it, so five jobs of one agent are five lines, each with its own Stop. A job that needs the person stands first, in the
 // attention colour with a bell, also while nothing runs; its tap goes to the question. What waits, is paused or is open folds
-// under one quiet line (LiveBarJobs.tsx). Normal work looks as before – or, while somebody looks, says how far it is in a few
-// words, a count or a percentage with a small meter (glance.ts) in place of the technical step, which its title keeps.
+// under one quiet line (LiveBarJobs.tsx). Normal work says, while somebody looks, what is being done
+// in a few words, with a count or a percentage and a small meter where one is real (glance.ts).
+// 28.12.2026 ("Konrad, Create Compact, Konrad, One, blablabla"): the line is in the person's words. The helper's words stand
+// in place of a part's title, which one agent wrote for another; without them the title stands without its number and the step
+// in plain words after it (live-text.ts plainText). An agent's name stands once above its rows. The exact step is in the title and behind ▾.
 // 28.12.2026: a Moonwalk job a run does on a phone has its own row right under that run's line, with its own Stop (MoonRow.tsx).
 // Owns: the bar's markup, which lines are open, its kept height and its clock. Never: invents a step, or shows work this chat's jobs do not list.
 
@@ -42,12 +45,11 @@ import { LiveBarMore } from './LiveBarMore.tsx';
 import { MoonRow } from './MoonRow.tsx';
 import { FoldLine, GlanceMeter, JobRow, NeedsBell, openNeed } from './LiveBarJobs.tsx';
 import { glanceLine, useLook } from './glance.ts';
-import { partLabel } from '../splits/split-text.ts';
 import { dayClock, dayZone } from '../lib/day-store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { heldIn } from '../tasks/asks.ts';
 import { chatJobs, foldJobs, foldStands, foldText, jobTitle } from './jobs.ts';
-import { barStopPart, barStopRun, keptHeight, lineText, modelLine, openLines, runTimes, shownOf, timePieces, withTemperature } from './live-text.ts';
+import { barStopPart, barStopRun, keptHeight, lineText, modelLine, openLines, plainText, runTimes, shownOf, timePieces, withTemperature } from './live-text.ts';
 import type { KeptBar } from './live-text.ts';
 
 const TICK_MS = 30_000;
@@ -133,21 +135,23 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
   return (
     <div class={`live-bar${lines || unfolds ? ' open' : ''}${oneAgent ? ' one-agent' : ''}`} style={height ? { height: `${height}px` } : undefined} onClickCapture={keep}
       role="status" aria-label={runs.length ? 'Working now' : 'Jobs from this chat'}>
-      {rows.map((job) => {
+      {rows.map((job, at) => {
         const run = job.run;
         if (!run) return <JobRow key={job.key} chatId={props.chat.id} job={job} now={now} zone={zone} />;
         const needs = job.state === 'needs-you';
         const title = jobTitle(job, props.chat.id);
         const name = agentName(run.agentId);
-        const step = lineText(run);
-        const line = needs ? undefined : glanceLine(run, props.chat.id); // a short progress line in place of the step, which its title keeps
-        const label = title ?? (line && run.split ? partLabel(run.split) : undefined);
-        const text = line ? [line.amount, line.stage].filter(Boolean).join(' · ') : step;
+        const step = lineText(run); // exact, for the title
+        const said = needs ? undefined : glanceLine(run, props.chat.id);
+        const line: NonNullable<typeof said> = said ?? { stage: plainText(run) };
+        const label = title ?? (said?.stage && !run.waiting ? undefined : run.split?.title); // the helper's words name a part better than its title
+        const text = [line.stage, line.amount].filter(Boolean).join(' · ');
+        const again = at > 0 && (rows[at - 1].run?.agentId ?? rows[at - 1].task?.assigneeId) === run.agentId;
         const model = withTemperature(modelLine(run), shownOf(run));
         const part = barStopPart(run, partStops);
         const stop = part ?? barStopRun(run, stops);
         const isOpen = open.has(run.runId);
-        const times = runTimes(line && !run.waiting ? { ...run, stepSince: undefined } : run, now); // b1 G3: the whole run, and one step that runs long – named only beside that step
+        const times = runTimes(said && !run.waiting ? { ...run, stepSince: undefined } : run, now); // b1 G3: the whole run, and one step that runs long – named only beside that step
         const time = timePieces(times.text, text);
         const identity = <>
           {needs ? <NeedsBell /> : <span class={`live-bar-dot${run.waiting ? ' waiting' : ''}`} aria-hidden="true" />}
@@ -156,18 +160,18 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
         </>;
         return (
           <div key={run.runId} class="live-bar-item">
-            <div class={`live-bar-row${needs ? ' needs' : ''}`}>
+            <div class={`live-bar-row${needs ? ' needs' : ''}${again ? ' again' : ''}`}>
               <button type="button" class="live-bar-caret" aria-expanded={isOpen} aria-controls={`live-more-${run.runId}`}
                 aria-label={isOpen ? `Close what ${name} does` : `Open what ${name} does`} onClick={() => toggle(run.runId)}>
                 <Icon name={isOpen ? 'caret-up' : 'caret-down'} size={12} />
               </button>
-              <button type="button" class={`live-bar-line${line ? ' has-progress' : ''}`} data-run-id={run.runId} onClick={() => (needs ? openNeed(props.chat.id, job) : go.work(run.agentId))}
-                title={[[name, label, text].filter(Boolean).join(' · '), line && step, times.title, model].filter(Boolean).join('\n')}>
-                {line ? <>
+              <button type="button" class={`live-bar-line${needs ? '' : ' has-progress'}${label ? '' : ' lead'}${said ? '' : ' plain'}`} data-run-id={run.runId} onClick={() => (needs ? openNeed(props.chat.id, job) : go.work(run.agentId))}
+                title={[[name, label, text].filter(Boolean).join(' · '), step, times.title, model].filter(Boolean).join('\n')}>
+                {!needs ? <>
                   <span class="live-bar-identity">{identity}</span>
                   <span class="live-bar-progress">
-                    {line.amount && <span class="live-bar-amount tabular">{line.amount}</span>}
                     {line.stage && <span class="live-bar-text">{line.stage}</span>}
+                    {line.amount && <span class="live-bar-amount tabular">{line.amount}</span>}
                     {line.meter && <GlanceMeter meter={line.meter} />}
                   </span>
                 </> : <>{identity}<span class="live-bar-text">{text}</span></>}
