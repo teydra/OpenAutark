@@ -69,10 +69,11 @@ export function address(a: string | null | undefined, here: string | null | unde
 
 /**
  * One line of the model. Beside what the hands can do (MoonCommand) there are lines only the job loop answers:
- * ready = the costly press is left to the other AI, lines = show lines with these words, done and stop = the end.
+ * ready = the costly press is left to the other AI, lines = show lines with these words, more = the JOB breaks off and its rest
+ * is still being spoken, done and stop = the end.
  */
 export interface MoonLine extends Omit<MoonCommand, 'do'> {
-  do: MoonCommand['do'] | 'ready' | 'lines' | 'done' | 'stop';
+  do: MoonCommand['do'] | 'ready' | 'lines' | 'more' | 'done' | 'stop';
   /** press: words after the number that belong to no command. */
   tail?: string;
   /** The model marked the step itself as one that can't be taken back, and what it said about it. */
@@ -117,6 +118,7 @@ export function parse(line: string): MoonLine | null {
   if ((r = m('v(?: (\\d{3,4}))?( up)?'))) return { do: 'scroll', ...(r[1] ? { n: +r[1] } : {}), ...(r[2] ? { up: true } : {}) };
   if ((r = m(`l ${Q}`))) return { do: 'lines', text: un(r[1]) };
   if (s === 'b') return { do: 'back' };
+  if (s === '...' || s === '…') return { do: 'more' };
   if ((r = m(`u ${Q}`) ?? m('u (\\S+)'))) return { do: 'address', text: un(r[1]) };
   if ((r = m(`([=x]) ${Q}(?: ${Q})?`) ?? /^([=x]) "(.*?)"(?: "(.*)")?$/.exec(s))) return { do: r[1] === '=' ? 'done' : 'stop', text: un(r[2]), shown: un(r[3]) };
   return null;

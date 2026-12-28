@@ -80,7 +80,8 @@ async function moon(s: RuntimeServices, entry: LiveEntry, order: Extract<DirectO
   const phone = order.phone || (focus?.tile ? focus.tile.kind === 'screen' && focus.device === phoneId && !!phoneId : previous?.phone);
   const device = phone && phoneId ? s.devices.list().find((one) => one.id === phoneId) : undefined;
   if (phone && !device) { entry.session?.tell('Start this phone job in a call on that phone.'); return; }
-  const pc = !device && await choosePc(s, { job: order.job, after: previous?.pc ? 'pc' : previous?.page ? 'tab' : undefined });
+  const place = !device && choosePc(s, { job: order.job, after: previous?.pc ? 'pc' : previous?.page ? 'tab' : undefined });
+  const pc = typeof place === 'boolean' ? place : await place;
   if (!current() || work.get(entry) !== previous) return;
   let tab: string | undefined;
   if (!device && !pc && !sitesIn(order.job).length && previous?.page) {

@@ -37,21 +37,36 @@ function namesOpen(job: string, windows: readonly WindowInfo[]): boolean {
   });
 }
 
-/** True: in the programs of this PC. What names a tab, an address or the web stays in the browser, and so does what names neither. */
-export function belongsOnPc({ job, url, tab, pc, after }: PlaceAsk, windows: readonly WindowInfo[] = []): boolean {
-  if (pc !== undefined) return pc;
-  if (url || tab !== undefined || sitesIn(job).length || WEB.test(job)) return false;
-  return after === 'pc' || PC.test(job) || NAMES.test(job) || WRITTEN.test(job) || (after !== 'tab' && HANDS.test(job.trim())) || namesOpen(job, windows);
+export type MoonPlace = 'pc' | 'tab';
+
+/** Where the words put the job. Undefined: they name neither. */
+function placeOf({ job, url, tab, pc, after }: PlaceAsk, windows: readonly WindowInfo[] = []): MoonPlace | undefined {
+  if (pc !== undefined) return pc ? 'pc' : 'tab';
+  if (url || tab !== undefined || sitesIn(job).length || WEB.test(job)) return 'tab';
+  return after === 'pc' || PC.test(job) || NAMES.test(job) || WRITTEN.test(job) || (after !== 'tab' && HANDS.test(job.trim())) || namesOpen(job, windows) ? 'pc' : undefined;
 }
+
+/** True: in the programs of this PC. What names a tab, an address or the web stays in the browser, and so does what names neither. */
+export const belongsOnPc = (ask: PlaceAsk, windows: readonly WindowInfo[] = []): boolean => placeOf(ask, windows) === 'pc';
 
 const LIST_MS = 1500;
 
-/** The same with the windows as they stand now. A PC that can't be worked here keeps the browser, unless the person asked for the PC. */
-export async function choosePc(services: RuntimeServices, ask: PlaceAsk): Promise<boolean> {
+/** With the windows as they stand now, for a job that may still be missing words. A PC that can't be worked leaves only the browser. */
+export async function placeNow(services: RuntimeServices, ask: PlaceAsk): Promise<MoonPlace | undefined> {
+  const said = placeOf(ask);
+  if (said === 'tab' || ask.pc !== undefined) return said;
+  const computer = computerFor(services);
+  if (!computer?.canControl()) return 'tab';
+  return said ?? computer.windows(AbortSignal.timeout(LIST_MS)).then((windows) => placeOf(ask, windows), () => undefined);
+}
+
+/** The same with the windows as they stand now. A PC that can't be worked here keeps the browser, unless the person asked for the PC.
+ *  Only a job whose words leave it open waits for the list of windows: the rest is answered at once. */
+export function choosePc(services: RuntimeServices, ask: PlaceAsk): boolean | Promise<boolean> {
   if (ask.pc !== undefined) return ask.pc;
   const computer = computerFor(services);
   if (!computer?.canControl()) return false;
   if (belongsOnPc(ask)) return true;
   if (ask.url || ask.tab !== undefined || sitesIn(ask.job).length || WEB.test(ask.job)) return false;
-  try { return belongsOnPc(ask, await computer.windows(AbortSignal.timeout(LIST_MS))); } catch { return false; }
+  return computer.windows(AbortSignal.timeout(LIST_MS)).then((windows) => belongsOnPc(ask, windows), () => false);
 }

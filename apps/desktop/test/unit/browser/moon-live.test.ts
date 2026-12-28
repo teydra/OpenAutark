@@ -89,3 +89,17 @@ test('what the window gets can not change the list, and a listener that fails do
   const broken = new MoonLive({ now: () => 1, emit: () => { throw new Error('gone'); } });
   assert.doesNotThrow(() => broken.begin({ job: 'x', step: 'b' }).end());
 });
+
+test('words said before the job can take them are kept and reach it in order', () => {
+  const { live } = rig();
+  const job = live.begin({ job: 'Can you please', step: 'listening' });
+  job.listen();
+  live.say(job.id, 'open Notepad');
+  live.say(job.id, 'and write milk');
+  const got: string[] = [];
+  job.listen((text) => got.push(text));
+  live.say(job.id, 'and eggs');
+  assert.deepEqual(got, ['open Notepad', 'and write milk', 'and eggs']);
+  job.order('Can you please open Notepad');
+  assert.equal(live.mine()!.job, 'Can you please open Notepad');
+});

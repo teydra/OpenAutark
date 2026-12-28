@@ -13,7 +13,7 @@ import { nameOf } from './job-press.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import { linesOf, notYet, place } from './job-shown.ts';
-import { openingStep, PHONE_READING, readingStep } from './job-steps.ts';
+import { LISTENING_STEP, openingStep, PHONE_READING, readingStep } from './job-steps.ts';
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
 import type { MoonBill } from './types.ts';
@@ -28,6 +28,10 @@ export type { MoonJob } from './job-state.ts';
 /** A second look that was still open at the end is paid all the same: its middle price. */
 const OPEN_LOOK: MoonBill = { model: 'a look still open at the end, at its middle price', in: 0, write: 0, read: 0, out: 0, dollars: 0.0009, first: 0, ms: 0, check: true };
 
+/** So long the worker waits for the rest of a sentence before it goes by the words it has. */
+export const REST_MS = 12_000;
+const PARTS = 'THE JOB MAY BE SPOKEN and come in parts. Only when it breaks off in the middle, so that what to do or with what is still missing, do what is certain already and then send ... as your last line: the rest comes next. Never guess it. A JOB that can be done as it stands is complete.\n';
+
 /** Works one job until it is done, handed back, stopped or out of its limits. It always answers, also after an error. */
 export async function moonwalk(job: MoonJob): Promise<MoonResult> {
   const walk = new Walk(job);
@@ -39,6 +43,9 @@ export async function moonwalk(job: MoonJob): Promise<MoonResult> {
 }
 
 class Walk extends JobState {
+  /** The worker waits for the rest of the JOB. */
+  private open = false;
+
   async run(): Promise<MoonResult> {
     // An error must not lose the bill and what was done so far.
     try {
@@ -71,7 +78,7 @@ class Walk extends JobState {
   private async line(line: string): Promise<void> {
     const { page, at } = this;
     this.alive();
-    if (this.end || this.failed.length) return;
+    if (this.end || this.failed.length || this.open) return;
     const c = parse(line);
     if (!c) {
       if (/^[:*>–—-]* ?[A-Z]\S*( \S+){3}/.test(line)) this.note({ talk: line });
@@ -80,6 +87,11 @@ class Walk extends JobState {
     }
     if (c.tail && !(bare(c.tail).includes(bare(nameOf(page, c.n)).slice(0, 30)) || bare(nameOf(page, c.n)).includes(bare(c.tail)))) {
       this.note({ talk: line });
+      return;
+    }
+    if (c.do === 'more') {
+      if (this.parts) this.open = true;
+      else this.failed.push('... : no more words come, do the JOB as it stands or stop with x');
       return;
     }
     if (this.dirty && !['done', 'stop', 'ready'].includes(c.do)) {
@@ -195,7 +207,7 @@ class Walk extends JobState {
     await this.signIn();
     const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const files = Object.keys(page.files);
-    let head = `JOB: ${this.job}\nTODAY: ${today}${files.length ? `\nFILES: ${files.join(', ')}` : ''}\n`;
+    let head = `JOB: ${this.job}\nTODAY: ${today}${files.length ? `\nFILES: ${files.join(', ')}` : ''}\n${this.parts ? PARTS : ''}`;
     while (!this.end) {
       const content = await this.content(head);
       head = '';
@@ -214,16 +226,28 @@ class Walk extends JobState {
         this.end = null; // the person added something while the last answer came: that is still to be done
         continue;
       }
+      const waited = this.open;
+      if (waited) await this.restOfJob();
       if (this.acted) {
         await this.settle();
         const now = await this.look();
         for (const l of this.woes) if (!now.lines.includes(l)) this.woes.delete(l);
         if (this.wrote || before.head === now.head) for (const l of now.lines) if (isTrouble(l) && !before.lines.includes(l)) this.woes.add(l);
         await this.signIn();
+      } else if (waited) {
+        await this.look(); // the person may have moved something while they spoke
       } else if (!this.failed.length && !this.extra.length) {
         this.failed.push('no command came');
       }
     }
+  }
+
+  private async restOfJob(): Promise<void> {
+    this.open = false;
+    this.step(LISTENING_STEP);
+    if (await this.more(REST_MS)) return;
+    this.parts = false; // one wait in vain is enough
+    this.failed.push('... : the person said no more, do the JOB as it stands or stop with x and say what is missing');
   }
 
   /** The lines of an answer set the end while it streams. */

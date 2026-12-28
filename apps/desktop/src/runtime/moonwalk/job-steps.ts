@@ -23,6 +23,7 @@ export function typesText(keys = ''): boolean {
 
 export const openingStep = (address: string): string => `opening ${said(siteOf(address)) || 'the page'}`;
 export const readingStep = (host: string): string => `reading ${said(host) || 'the page'}`;
+export const LISTENING_STEP = 'listening for the rest';
 export const signingInStep = (host: string): string => `signing in on ${said(host)}`;
 
 /** The second look before a press that may matter. An address can carry more than its site, so only the site is named. */

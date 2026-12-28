@@ -42,6 +42,7 @@ export interface MoonWork {
   /** Only a person's own job: the pause before a press that can't be taken back, and the words they add (job-state.ts). */
   review?: MoonJob['review'];
   listen?: MoonJob['listen'];
+  parts?: MoonJob['parts'];
   /** The page is open; from here on the job may act. */
   opened?(): void;
   /** What a stop leaves open: for the agent, and for the person who ordered the job. */
@@ -73,7 +74,7 @@ export function moonActive(signal: AbortSignal): void {
 }
 
 export async function workJob(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
-  const { job, url, send, page, signal, rules, limits, onStep, review, listen } = work;
+  const { job, url, send, page, signal, rules, limits, onStep, review, listen, parts } = work;
   moonActive(signal);
   moonWords(services, job);
   const prices: AttemptCost[] = [];
@@ -97,7 +98,7 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     work.opened?.();
     const result = await moonwalk({
       job, url, send, page, signal,
-      ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(listen ? { listen } : {}),
+      ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(listen ? { listen, parts } : {}),
       ...(review ? { review: (text: string) => review(moonSafe(services, text)) } : {}),
       ...(onStep ? { onStep: (step: string) => onStep(moonSafe(services, step)) } : {}),
       ask: (question, bill) => line.ask({
