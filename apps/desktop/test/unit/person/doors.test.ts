@@ -123,7 +123,7 @@ test('reading is for this device\'s person too: a phone, a linked PC, another pe
 });
 
 test('none of these ways is in the table\'s own rule for people and linked devices', () => {
-  for (const method of ['myId.load', 'myId.stopLoad', 'myId.mine', 'myId.remove', 'myId.first', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
+  for (const method of ['myId.load', 'myId.stopLoad', 'myId.mine', 'myId.remove', 'myId.first', 'myId.newUser', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
     const { rule } = table.get(method)!;
     for (const scope of [{ kind: 'peer', deviceId: 'd' }, { kind: 'agent', agentId: 'a', runId: 'r' }, { kind: 'person', personId: 'p', deviceId: 'd', secure: true, role: 'ceo' }] as ClientScope[]) {
       assert.notEqual(scopeDenial(rule, scope), undefined, `${method} ${scope.kind}`);

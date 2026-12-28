@@ -10,8 +10,7 @@
 import { unwatchFile, watchFile } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { homeIn } from '../../host/home-folder.ts';
-import { localProfile } from '../root/profiles.ts';
+import { homeHere } from './home.ts';
 import { MY_ID_ON } from '../../shared/model/my-id.ts';
 import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -139,10 +138,11 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed, kinds: own.kinds,
       alone: () => {
         if (kind !== 'electron') return false;
-        const home = homeIn(here);
+        const home = homeHere(app);
         if (!home) return alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined)));
-        try { return home.begin === 'new' && !!localProfile(app)?.name.trim(); } catch { return false; }
+        return home.begin === 'new' && !!home.name;
       },
+      home: () => homeHere(app),
       companies: () => mine().length,
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
       nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),

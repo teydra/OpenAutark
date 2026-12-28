@@ -13,7 +13,7 @@ import { ANNA, belongs, BEN, folder, ONE, open, root, shared, TWO, WINDOW, type 
 import { until } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
-const METHODS: Array<[string, object]> = [['myId.companies', {}], ['myId.loads', {}], ['myId.mine', { key: 'k', by: 'b' }], ['myId.get', {}], ['myId.first', {}], ['myId.connect', { number: '123456789' }], ['myId.again', {}], ['myId.cancel', {}], ['myId.enter', { digits: '12' }], ['myId.decline', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
+const METHODS: Array<[string, object]> = [['myId.companies', {}], ['myId.loads', {}], ['myId.mine', { key: 'k', by: 'b' }], ['myId.get', {}], ['myId.first', {}], ['myId.newUser', { name: 'Ada' }], ['myId.connect', { number: '123456789' }], ['myId.again', {}], ['myId.cancel', {}], ['myId.enter', { digits: '12' }], ['myId.decline', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
 const says = (code: string) => (error: unknown) => error instanceof WorkforceError && error.code === code;
 /** Long enough for everything that would begin by itself: the rests are 60 ms here. */
 const rest = () => new Promise((resolve) => { setTimeout(resolve, 400); });
