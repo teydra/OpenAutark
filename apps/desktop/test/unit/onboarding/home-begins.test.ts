@@ -21,6 +21,7 @@ import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
 import { START_FILE } from '../../../src/runtime/onboarding/start-attempt.ts';
 import { companyWaits } from '../../../src/runtime/onboarding/home-steps.ts';
 import { inHome } from '../../../src/runtime/onboarding/user-home.ts';
+import { homeHere } from '../../../src/runtime/person/home.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { PowerEvent } from '../../../src/shared/api/host-bridge.ts';
@@ -552,7 +553,7 @@ test('an old company whose person closed every chat and never had a meeting stay
   }
 });
 
-test('a Start was taken back, and the person has written since: nobody greets them now, and the mark goes', { timeout: 60_000 }, async (t) => {
+test('a Start was taken back, and the person has written since: nobody greets them now, only the meeting comes, and the mark goes', { timeout: 60_000 }, async (t) => {
   const here = pc(t);
   let runtime = await here.start();
   await runtime.shutdown('quit');
@@ -560,11 +561,12 @@ test('a Start was taken back, and the person has written since: nobody greets th
   runtime = await here.start();
   const [chat] = runtime.services.chats.list({ includeHidden: true });
   runtime.services.chats.send({ conversationId: chat!.id, body: 'Hello', authorId: HUMAN_ID, authorKind: 'human', deliver: false });
-  const said = rows(runtime);
+  const lines = () => runtime.services.db.all('SELECT id FROM messages ORDER BY id', []);
+  const said = lines();
   await runtime.shutdown('quit');
   cutOff(here.first);
   runtime = await here.start();
-  assert.deepEqual(rows(runtime), said);
+  assert.deepEqual([agents(runtime), chats(runtime), lines()], [1, 2, said]);
   assert.deepEqual(marks(runtime, here.first), [false, false]);
 });
 
@@ -710,6 +712,70 @@ test('the settings file cannot be replaced at Start: it keeps every word, the ho
   pressStart(runtime);
   assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
   assert.equal(runtime.services.settings.get().profile.company, 'Dojo');
+});
+
+test('another save in a home does not empty the settings file either when it cannot be replaced', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  const file = path.join(here.first, 'settings.json');
+  const runtime = await here.start();
+  patch(runtime, { profile: { name: 'Alex', company: 'Dojo' }, onboarding: { completed: false, step: 'ai' } });
+  const text = readFileSync(file, 'utf8');
+  const free = keepPlace(t, file);
+  const real = fs.writeFileSync as (...args: unknown[]) => void;
+  const full = t.mock.method(fs, 'writeFileSync', ((...args: unknown[]) => {
+    if (args[0] !== file) return real(...args);
+    real(file, ''); // written over in its place, and then the disk gives up
+    throw Object.assign(new Error('EIO'), { code: 'EIO' });
+  }) as never);
+  syncBuiltinESMExports();
+  t.after(() => { full.mock.restore(); syncBuiltinESMExports(); });
+  await assert.rejects(async () => patch(runtime, { profile: { company: 'Studio' } }), /could not be saved/);
+  assert.equal(readFileSync(file, 'utf8'), text);
+  full.mock.restore();
+  free();
+  syncBuiltinESMExports();
+  patch(runtime, { profile: { company: 'Studio' } });
+  assert.equal(JSON.parse(JSON.stringify(runtime.services.settings.latest())).profile.company, 'Studio');
+});
+
+test('a mark that cannot be read just now is no answer to who uses this device', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  const file = path.join(here.first, USER_HOME_FILE);
+  writeFileSync(file, JSON.stringify({ version: 1, user: readHome(here.first)!.user, begin: 'connect' }));
+  const free = hold(t, file);
+  runtime = await here.start();
+  const { app } = runtime.services.host;
+  assert.equal(inHome(runtime.services.db), true);
+  assert.throws(() => homeHere(app), { code: 'unavailable' });
+  free();
+  assert.equal(homeHere(app)?.begin, 'connect');
+});
+
+test('an older folder whose Start cannot be made up for, and somebody writes meanwhile: the meeting still comes, without a late greeting', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  userHomes.on = false; // the fixture puts back what it found
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  userHomes.on = true;
+  runtime = await here.start();
+  runtime.services.db.exec("CREATE TRIGGER no_room BEFORE INSERT ON conversations WHEN NEW.id = 'ch_default_company_room' BEGIN SELECT RAISE(ABORT, 'not now'); END");
+  await runtime.shutdown('quit');
+  cutOff(here.first);
+  writeFileSync(path.join(here.first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' }, onboarding: { completed: true, step: 'done' } }));
+  runtime = await here.start();
+  const has = () => [agents(runtime), chats(runtime), runtime.services.db.all<{ body: string }>('SELECT body FROM messages', []).map(({ body }) => body), marks(runtime, here.first)[0]];
+  assert.deepEqual(has(), [1, 1, [], true]);
+  const [chat] = runtime.services.chats.list({ includeHidden: true });
+  runtime.services.chats.send({ conversationId: chat!.id, body: 'Hello', authorId: HUMAN_ID, authorKind: 'human', deliver: false });
+  await runtime.shutdown('quit');
+  runtime = await here.start();
+  assert.deepEqual(has(), [1, 1, ['Hello'], true], 'still not possible: asked again at the next start');
+  runtime.services.db.exec('DROP TRIGGER no_room');
+  await runtime.shutdown('quit');
+  runtime = await here.start();
+  assert.deepEqual(has(), [1, 2, ['Hello'], false]);
 });
 
 for (const again of ['the next change of the settings', 'the next start'] as const) {

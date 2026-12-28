@@ -101,6 +101,8 @@ export class SettingsStore implements SettingsService {
   private noticeText: string | undefined;
   /** Why the file cannot be used at all (undefined: it can). */
   private whole: string | undefined;
+  /** While it says yes, no save writes over the file in its place (keepWhole). */
+  private wholeWhile: (() => boolean) | undefined;
   private offWatch?: () => void;
   private readonly shared?: SharedValues;
   /** Keys whose value came from another company of this PC since drainAdopted was last asked. */
@@ -177,6 +179,9 @@ export class SettingsStore implements SettingsService {
   valueBefore(key: string): unknown {
     return this.shared?.before(key);
   }
+
+  /** While `when` holds, a save that cannot take the file's place fails and leaves the file as it is, as with update's `whole`. */
+  keepWhole(when: () => boolean): void { this.wholeWhile = when; }
 
   update(patch: SettingsPatch, how: { synced?: boolean; whole?: boolean } = {}): Settings {
     checkPatchShape(patch);
@@ -399,7 +404,7 @@ export class SettingsStore implements SettingsService {
       return;
     }
     try {
-      doc.write(text, undefined, whole);
+      doc.write(text, undefined, whole || (!!this.cache && !!this.wholeWhile?.())); // it may ask get(), which has an answer only then
     } catch (error) {
       this.deps.log?.warn('settings.json not written', { error: String(error) });
       if (strict) throw new WorkforceError('unavailable', 'The settings could not be saved: settings.json in the Autark folder cannot be written.');

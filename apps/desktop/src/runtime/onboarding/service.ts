@@ -94,13 +94,20 @@ export class Onboarding {
  * says how it went; undefined: there was nothing to make. After 'failed' nothing else may make the Manager: with him alone the
  * greeting would never come. Only for a company this PC founded: another one's come from its PCs. A folder from before homes has its
  * Manager and his empty chat before any Start: there the first words and the meeting are missing. Where somebody has gone on
- * without them since, that Start is over.
+ * without them since, only the meeting still comes, and that Start is over.
  */
 export function resumeStart(s: RuntimeServices): 'made' | 'failed' | undefined {
   if (!ownDone(s)) return undefined;
   const { dataDir } = s.host.app;
   const id = owed(s);
   if (id === undefined) {
+    try {
+      // Somebody wrote to the Manager of an older folder before its Start was made up for: too late for a greeting, but the meeting is still missing.
+      if (startTakenBack(s.db, dataDir) !== undefined && foundedHere(s.db) && managerAgent(s.org.list()) && !hadCompanyRoom(s)) s.db.tx(() => createCompanyRoom(s));
+    } catch (error) {
+      s.log.warn('could not make the meeting of the first run', { error: String(error) });
+      return undefined; // asked again at the next start
+    }
     forgetStart(s.db, dataDir);
     return undefined;
   }
