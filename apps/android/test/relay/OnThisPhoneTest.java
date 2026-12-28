@@ -18,6 +18,8 @@ public final class OnThisPhoneTest {
     private static final long MUST_MS = 30_000;
     /** Below the 15 s a silent meeting server is waited for: longer, and a page that did wait for it would pass. */
     private static final long BLOCKED_MS = 10_000;
+    /** From the port of the runtime on this phone to the page, whatever the meeting server does. */
+    private static final long PAGE_MS = 3_000;
     private static int assertions;
 
     public static void main(String[] args) throws Exception {
@@ -125,7 +127,9 @@ public final class OnThisPhoneTest {
                     long elapsed = System.nanoTime() - start;
                     check(came && elapsed < 1_000_000_000L, "the loopback dial must start in under a second while the server is silent");
                     System.out.println("OnThisPhoneTest: loopback request within " + elapsed / 1_000_000 + " ms of the port coming up.");
-                    check(until(BLOCKED_MS, () -> connection.used() != null && runtime.stood.get() == 1), "the page did not wait for the meeting server: " + said);
+                    boolean stands = until(PAGE_MS - elapsed / 1_000_000, () -> connection.used() != null && runtime.stood.get() == 1);
+                    check(stands, "the page is up within " + PAGE_MS + " ms of the port, without the meeting server: " + said);
+                    System.out.println("OnThisPhoneTest: page up within " + (System.nanoTime() - start) / 1_000_000 + " ms of the port coming up.");
                     check(connection.used().direct() && fp.equals(connection.usedPc()) && runtime.stood.get() == 1, "on one direct channel to it");
                 }
             } finally { connection.stop(); OnThisPhone.gone(); }
