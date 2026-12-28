@@ -1,5 +1,5 @@
 // 3.1.8: at every start the sync looks for things without a line in the change list. It asked for each one by itself: with 137,403
-// synced files that took 10 to 18 s of every start, with the window empty. Now one query finds them.
+// synced files that took 10 to 18 s of every start, with the window empty. Check in pages, outside the synchronous part of startup.
 // Owns: how often a start asks, and that what has no line still gets one. Never: times.
 
 import assert from 'node:assert/strict';
@@ -24,7 +24,7 @@ function device(t: TestContext): Pc {
   return pc;
 }
 
-test('a start asks once for all synced files, notes those without a line and leaves the others as they are', async (t) => {
+test('a start checks synced files in batches, notes those without a line and leaves the others as they are', async (t) => {
   const pc = device(t);
   const { db } = pc.h;
   const store = new FolderStore(db, () => T);
@@ -35,6 +35,8 @@ test('a start asks once for all synced files, notes those without a line and lea
   assert.equal(lines().length, 0);
 
   pc.restart();
+  assert.equal(lines().length, 0, 'the folder index does not block startup');
+  await pc.sync.core.ready;
   await settle();
   const first = lines();
   assert.equal(first.length, FILES, 'each has a line now');

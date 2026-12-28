@@ -154,10 +154,21 @@ export class FolderStore {
     return this.db.all<{ id: string }>("SELECT folder || '/' || member || '/' || rel AS id FROM folder_files").map(({ id }) => id);
   }
 
-  /** The rowKeys without a line in the change list; asked in one query, for a folder can hold hundreds of thousands of files. */
-  unlisted(): string[] {
-    return this.db.all<{ id: string }>(`SELECT id FROM (SELECT folder || '/' || member || '/' || rel AS id FROM folder_files) f
-      WHERE NOT EXISTS (SELECT 1 FROM feed WHERE feed.kind = '${FILES}' AND feed.id = f.id)`).map(({ id }) => id);
+  /** Check a bounded number of rows, not a bounded number of gaps: usually none are missing.
+   *  Resume in primary-key order without keeping a SQLite reader open between pages. */
+  *missingPages(): Generator<string[]> {
+    const limit = 256;
+    let after = ['', '', ''];
+    for (;;) {
+      const rows = this.db.all<{ folder: string; rel: string; member: string; missing: number }>(
+        `SELECT folder, rel, member, NOT EXISTS (SELECT 1 FROM feed
+            WHERE kind = '${FILES}' AND id = f.folder || '/' || f.member || '/' || f.rel) AS missing
+         FROM folder_files f WHERE (folder, rel, member) > (?, ?, ?) ORDER BY folder, rel, member LIMIT ?`, [...after, limit]);
+      yield rows.filter(row => row.missing).map(row => `${row.folder}/${row.member}/${row.rel}`);
+      if (rows.length < limit) return;
+      const last = rows[rows.length - 1]!;
+      after = [last.folder, last.rel, last.member];
+    }
   }
 
   /** The rows of a path, of the present members only. */

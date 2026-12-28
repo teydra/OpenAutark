@@ -67,6 +67,8 @@ export interface Kind {
   keys(): string[];
   /** Those of `keys` without a line in the change list, where one query can say so: asked at every start (feed.ts unlisted). */
   unlisted?(): string[];
+  /** A large synchronous index not needed by phones: page through it before the PC sync is ready. */
+  missingPages?(): Iterable<string[]>;
   /**
    * A kind whose things are versioned by their own decisions only: a change here counts one more than that thing's own line,
    * not than the whole list, and at least 2: more than a decision from before the kind had lines, noted at 1. Says when
