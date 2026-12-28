@@ -25,6 +25,7 @@
 // companies before its folder goes to the bin.
 
 import { commitStop } from '../host/company-loading.ts';
+import { homeIn, removedUser } from '../host/home-folder.ts';
 import { companyOwnership } from '../host/company-ownership.ts';
 import { withdrawBeforeBin } from '../host/leave-withdrawal.ts';
 import { handOver, LEAVING_DIR, stopWaits } from '../host/stop-mark.ts';
@@ -36,7 +37,7 @@ import { timersOf, type TimerHooks } from './timers.ts';
 import { FIRST_FOLDER, folderOf, isCompanyId, LOCAL_PROFILE_FILE, REMOVED_FILE } from '../shared/model/companies.ts';
 import { LOCAL_USERS_ON } from '../shared/model/local-user-picker.ts';
 import { isElectronProfileEntry } from '../shared/model/electron-profile.ts';
-import { companyArgs, folders, isRemoved, newCompanyFolder, remainingCompanies, runtimeOf, toOpen } from './companies.ts';
+import { companyArgs, folders, isRemoved, newCompanyFolder, ourFolders, runtimeOf, toOpen } from './companies.ts';
 import { BACKGROUND_FLAG } from './launcher.ts';
 
 type Companies = { first: string; dir: string };
@@ -83,7 +84,8 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
   const dir = folderFor(deps.companies, id);
   const self = id === deps.current;
   if (!self && (!isDir(dir) || isRemoved(dir))) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
-  const left = remainingCompanies(deps.companies).filter((other) => other !== id);
+  const left = ourFolders(deps.companies, dir).filter((other) => other !== id);
+  if (homeIn(dir)) throw new WorkforceError('bad_request', 'This is not a company yet.');
   if ('stop' in raw) {
     if (!self && typeof raw.stop === 'string' && runtimeOf(dir)) await deps.call(dir, id, raw.stop);
     const goes = !self && (!isDir(dir) || isRemoved(dir)); // it decided by itself, and another sweep may have been faster
@@ -91,13 +93,14 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
       if (stopWaits(dir, raw.stop)) throw new WorkforceError('unavailable', 'This company is busy. Please try again in a moment.');
       throw new WorkforceError('conflict', 'This company is no longer being added.');
     }
-  } else if (!isRemoved(dir)) writeFileSync(path.join(dir, REMOVED_FILE), `${JSON.stringify({ at: deps.now(), ...(name ? { name } : {}) })}\n`);
+  } else if (!isRemoved(dir)) writeFileSync(path.join(dir, REMOVED_FILE), `${JSON.stringify({ at: deps.now(), ...(id === null ? removedUser(dir) : {}), ...(name ? { name } : {}) })}\n`);
   if (self) {
     const visible = deps.visible();
     if (visible || !left.length) {
       const running = left.filter((other) => runtimeOf(folderFor(deps.companies, other)) !== null);
       try {
-        const next = left.length ? toOpen(deps.companies, [...running, ...left])! : inItsPlace(deps.companies.dir, dir, deps.usersOn ?? LOCAL_USERS_ON); // the first company's id is null: no ?? here
+        const picked = toOpen(deps.companies, [...running, ...left]);
+        const next = picked !== undefined ? picked : inItsPlace(deps.companies.dir, dir, deps.usersOn ?? LOCAL_USERS_ON); // the first company's id is null: no ?? here
         deps.spawn([...companyArgs(next), ...(visible ? [] : [BACKGROUND_FLAG])]);
       } catch { /* the person opens it from the tray; this one still goes */ }
     }

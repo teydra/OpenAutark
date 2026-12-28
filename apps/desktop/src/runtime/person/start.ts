@@ -10,6 +10,8 @@
 import { unwatchFile, watchFile } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { homeIn } from '../../host/home-folder.ts';
+import { localProfile } from '../root/profiles.ts';
 import { MY_ID_ON } from '../../shared/model/my-id.ts';
 import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -78,7 +80,8 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   let watched: string | undefined;
 
   /** This person's companies on this PC. One that does not say whose it is counts, and does not say who is beside it. */
-  const mine = () => listCompanies(app).flatMap(({ id }) => {
+  const mine = () => listCompanies(app).flatMap(({ id, home }) => {
+    if (home) return [];
     const folder = companyFolder(app, id);
     const whose = folder && (path.resolve(folder) === here ? person : personIn(folder));
     return folder && (whose === undefined || whose === person) ? [{ folder, whose }] : [];
@@ -134,7 +137,12 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         return tried;
       },
       store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed, kinds: own.kinds,
-      alone: () => kind === 'electron' && alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined))),
+      alone: () => {
+        if (kind !== 'electron') return false;
+        const home = homeIn(here);
+        if (!home) return alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined)));
+        try { return home.begin === 'new' && !!localProfile(app)?.name.trim(); } catch { return false; }
+      },
       companies: () => mine().length,
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
       nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),

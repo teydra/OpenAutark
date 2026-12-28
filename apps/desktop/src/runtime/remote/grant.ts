@@ -16,6 +16,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { certOk, rowOk, type RowDevice, type RowUser } from '../../shared/company/index.ts';
 import type { Company } from '../company/index.ts';
 import { restoreHolds, writeJoined } from '../company/heard.ts';
+import { leaveHome } from '../onboarding/user-home.ts';
 import { joinCompany } from '../company/joined.ts';
 import { deviceEntryOf, settleRows, userEntryOf } from '../company/rows.ts';
 import type { Numbers } from '../numbers/types.ts';
@@ -100,7 +101,7 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
     }),
   };
   follow?.check();
-  joinCompany(deps.db, numbers, { users: people, devices: valid.map(deviceEntryOf) }, me, () => {
+  leaveHome(deps.db, () => joinCompany(deps.db, numbers, { users: people, devices: valid.map(deviceEntryOf) }, me, () => {
     if (follow) {
       follow.current();
       new KvRepo(deps.db).set('company', 'loading', follow.operation, Date.now());
@@ -112,7 +113,7 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
     const kv = new KvRepo(deps.db);
     kv.delete('company', 'after-rejoin'); // a new admission supersedes even the leaves made since the last one
     kv.set('company', 'joining', rest, Date.now());
-  });
+  }));
   restoreHolds(deps.db, numbers); // after the commit: it ends and makes links. After a crash the start does it (company/index.ts)
   await finishGrant(deps);
   const repo = new DevicesRepo(deps.db);

@@ -21,6 +21,7 @@ import type { Account, NotMyPc, ProviderId } from '../../shared/model/providers.
 import { PROVIDER_NAMES } from '../../shared/model/providers.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { homeIn } from '../../host/home-folder.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { DeviceOffer, HomeOffer, OtherPcs, OwnOffer } from '../accounts/adoption.ts';
 import { removedFrom, type RemovedLogin } from '../accounts/removed-logins.ts';
@@ -119,7 +120,8 @@ export class PlanOffers implements OtherPcs {
 
   /** Whether this PC's person is a CEO of this company, or the company knows of none yet. */
   forCeo(): boolean {
-    const { numbers } = this.deps.here();
+    const { numbers, app } = this.deps.here();
+    if (app && homeIn(app.dataDir)) return false;
     const ceos = (numbers?.users() ?? []).filter(isCeo);
     const me = numbers?.self()?.user;
     return !ceos.length || ceos.some((user) => user.n === me);

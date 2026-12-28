@@ -10,12 +10,13 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
+import { personId as valid } from '../../shared/home-user.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { LOCAL_PROFILE_FILE, REMOVED_FILE } from '../../shared/model/companies.ts';
 import { homesIn, homesOf, otherCompanies } from '../accounts/company-homes.ts';
 import { DB_FILE } from '../portability/backup.ts';
 import { parseText } from '../settings/schema.ts';
-import { companyFolder, listCompanies } from './companies.ts';
+import { companyFolder, allFolders } from './companies.ts';
 import { addRun, hadOwners, hasOwners, keepSeen, keepStarted, readOwners, seenIn, withOwners, type Seen } from './home-owners.ts';
 import { ROOT_SETTINGS } from './layout.ts';
 import { statFile, writeAtomic } from './text-doc.ts';
@@ -26,7 +27,6 @@ export const LEGACY = 'legacy';
 export const bindingFile = (data: string) => path.join(data, LOCAL_PROFILE_FILE);
 export const profileFile = (dir: string, id: string) => path.join(dir, '.profiles', id + '.json');
 export const readJson = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
-const valid = (id: unknown): id is string => typeof id === 'string' && /^(legacy|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(id);
 
 /** `start`, `code`: made under "+" › Connect (profiles.ts madeToJoin, handedCode). `written`: as it stands in the company's folder – whole, or by an older version that did not name the store; `failed`: not known while the PC's record cannot be read. */
 export interface Bound { id: string; storeId: string; company?: string; start?: string; code?: string; written?: 'whole' | 'older'; failed?: boolean }
@@ -100,7 +100,7 @@ function look(app: App): { seen: Seen; clear: boolean; lost: boolean } {
   const old: string[] = [];
   let lost = hadOwners(dir);
   let chosen = false;
-  for (const entry of listCompanies(app)) {
+  for (const entry of allFolders(app)) {
     const dataDir = companyFolder(app, entry.id)!;
     if (!used(dataDir)) continue;
     try {

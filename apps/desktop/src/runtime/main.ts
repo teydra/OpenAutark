@@ -8,7 +8,7 @@
 
 import { settleHeld } from './agents/held-turns.ts';
 import { recoverTurns } from './agents/turn-wakes.ts';
-import { startupOwnership } from '../host/company-ownership.ts';
+import { privateFile, startupOwnership } from '../host/company-ownership.ts';
 import { adoptSchedules } from './tasks/old-schedules.ts';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -40,6 +40,7 @@ import { giveFeedTasks } from './texts/tasks.ts';
 import { endSecondOnes } from './tasks/once.ts';
 import { endCopyTasks, giveCopyTask, startDataTasks } from './db/quarantine-task.ts';
 import { finishPreUpdateCopy } from './db/upgrade.ts';
+import { publishHome, startHome } from './onboarding/user-home.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
@@ -129,6 +130,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const coreMs = Date.now() - coreAt;
   const links = laps(); // 23.12.2026: 18 s of one start lay between the core and the reconciliation, in no number
   const s = core.services;
+  startHome(s);
   const offProfile = followProfile(options.host.app, (name, company) => {
     const current = s.settings.get().profile;
     const initial = company && !current.company ? { company } : {};
@@ -212,7 +214,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // ---- serve
   const listening = await network.http.listen();
   port = listening.port;
-  writeRuntimeInfo(paths.data, port, options.launchToken);
+  publishHome(s.db, (home, changing) => writeRuntimeInfo(paths.data, port, options.launchToken, home, changing));
 
   // ---- start the event-driven parts
   const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
@@ -318,8 +320,9 @@ export function afterPower(event: PowerEvent, parts: {
 }
 
 /** Local discovery for the CLI/tests (owner token, loopback port). 0600, inside the data dir. */
-function writeRuntimeInfo(dataDir: string, port: number, token: string): void {
-  try {
-    writeFileSync(path.join(dataDir, 'runtime.json'), JSON.stringify({ port, token, pid: process.pid, at: new Date().toISOString() }), { mode: 0o600 });
-  } catch { /* discovery is optional */ }
+function writeRuntimeInfo(dataDir: string, port: number, token: string, home: boolean, changing: boolean): void {
+  const file = path.join(dataDir, 'runtime.json');
+  if (changing && !privateFile(file)) return; // a deleted publication stays deleted
+  const info = { port, token, pid: process.pid, at: new Date().toISOString(), ...(home ? { home: true } : {}) };
+  writeFileSync(file, JSON.stringify(info), { mode: 0o600, flush: changing });
 }

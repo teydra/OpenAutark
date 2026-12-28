@@ -21,6 +21,9 @@ const HOME_ON: boolean = false;
 /** The one place that says whether HOME_ON counts: only together with MY_ID_ON. Tests name what they turn on. */
 export const homeOn = ({ home = HOME_ON, myId = MY_ID_ON }: { home?: boolean; myId?: boolean } = {}): boolean => home && myId;
 
+/** Same gate in main, runtime and wf. An isolated fixture can stand in for the two build switches. */
+export const userHomes = { on: homeOn() };
+
 /** The tag of the one notification that a new device asks to join: it carries no id and no name, and a tap opens the request. */
 export const MY_ID_TAG = 'my-id';
 

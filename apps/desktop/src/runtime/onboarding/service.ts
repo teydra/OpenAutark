@@ -15,6 +15,7 @@
 // the start line, writes as the Manager anything but its first message, wakes anyone, invents profile facts, changes
 // accounts or a SYSTEM.md.
 
+import { leaveHome } from './user-home.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../../shared/model/onboarding.ts'; // the first-run methods (module augmentation)
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -50,6 +51,10 @@ export class Onboarding {
    */
   start(): { conversationId: string } {
     const s = this.deps.services();
+    return leaveHome(s.db, () => this.begin(s));
+  }
+
+  private begin(s: RuntimeServices): { conversationId: string } {
     const manager = managerAgent(s.org.list()) ?? s.org.ensureSeed(); // none yet: made to connect, then set up as its own
     if (!manager) throw new WorkforceError('not_found', 'There is no Manager on the team.');
     const conversationId = managerFirstChat(withoutOthers(s, s.chats.list()), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
