@@ -42,6 +42,7 @@ function Address(props: { id: string | undefined; page: WorkspaceBrowserPage | u
   const asked = addressFocus.value;
   const editable = blank || editing;
   useEffect(() => { if (!editing) setDraft(url); }, [url, id, editing]);
+  useEffect(() => { setEditing(false); }, [id]); // the row stays while the tabs change: a new tab's empty field is not the next tab's address
   useEffect(() => {
     if (asked.space !== space || asked.ask === handledFocus) return;
     handledFocus = asked.ask;

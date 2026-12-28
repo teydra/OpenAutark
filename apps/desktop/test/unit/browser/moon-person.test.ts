@@ -11,7 +11,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import { MOON_HOME, startPersonMoon } from '../../../src/runtime/browser/moon-person.ts';
 import { profileZone, stampText } from '../../../src/runtime/context/time.ts';
-import { entered, T0 } from '../models/harness.ts';
+import { account, entered, T0 } from '../models/harness.ts';
 import { answered, company, noPause, plan, provider, type Sent } from '../moonwalk/ask-company.ts';
 import { cleanupB055, toolCtx } from './b055-fakes.ts';
 
@@ -198,7 +198,7 @@ test('without an account that can work now it says in their words what is missin
   assert.equal((await says([plan('acc_plan', 'codex')]))[0], connect);
   const [full, services] = await says([used('acc_late', 9), used('acc_soon', 2)]);
   assert.equal(full, `Your Claude plan is at its limit until ${stampText(T0 + 2 * 3_600_000, profileZone(services), T0)}. Moonwalk can work again then.`);
-  assert.equal((await says([entered('acc_key', 'anthropic')], false))[0], 'Only an account that is billed per use could run Moonwalk now, and paid use is off.');
+  assert.equal((await says([account('acc_key', 'anthropic', { secretId: 'sec_acc_key' })], false))[0], 'Only an account that is billed per use could run Moonwalk now, and paid use is off.');
 });
 
 test('a tab closed before the first look, or a hand that stays, is told without the words meant for an agent', async () => {
@@ -208,6 +208,16 @@ test('a tab closed before the first look, or a hand that stays, is told without 
   const hand = await rig({ side: (_call, op) => (op === 'begin' ? BUSY : undefined) });
   await hand.start({ job, tab: 'web-1' });
   assert.equal(hand.end()!.text, 'You used the page yourself, so I stopped.');
+});
+
+test('a question about unsaved work ends the job with that question, not as their hand on the page', async () => {
+  const asks: MoonView = { ...page, dialog: { type: 'beforeunload', text: '' } };
+  const r = await rig({ side: (call, op) => (op === 'look' ? { ok: true, tab: call.tab, moon: { view: asks } } : undefined) });
+  await r.start({ job, tab: 'web-1' });
+  const end = r.end()!;
+  assert.deepEqual([end.kind, end.yours], ['failed', undefined]);
+  assert.match(end.text, /unsaved work/);
+  assert.equal(r.mock.sent.length, 0);
 });
 
 test('going on keeps their words once, however often', () => {

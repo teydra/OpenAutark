@@ -12,7 +12,7 @@ export function MoonwalkSettings() {
   const offered = OFFERED.includes(minutes) ? OFFERED : [...OFFERED, minutes].sort((a, b) => a - b); // set by hand in the file
   const options = offered.map((n) => ({ value: String(n), label: n === 1 ? '1 minute' : `${n} minutes` }));
   return (
-    <Group title="Moonwalk" id="settings-moonwalk" hint="You say what to do on a web page, it clicks and types. Start it with the moon in the browser beside the chat.">
+    <Group title="Moonwalk" id="settings-moonwalk" hint="You say what to do on a web page, it clicks and types. Start it with the moon in Autark's browser.">
       <Row label="Longest job" hint="Then it stops and says how far it got; it can go on from there">
         <Select label="Longest Moonwalk job" value={String(minutes)} options={options}
           onChange={(value) => void act(() => updateSettings({ moonwalk: { minutes: Number(value) } }), 'Could not save')} />

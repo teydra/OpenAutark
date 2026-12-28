@@ -120,6 +120,7 @@ test('the person sees which agent works in the browser with Moonwalk, at what st
   assert.match(await stopped.answer(), /The person stopped this job/, 'the agent hears who stopped it');
   await until('a strip without her line', async () => await line.count() === 0);
   world.go();
+  await until('the address of her tab, not the empty field of the new one', async () => /\/shop/.test(await pane.getByRole('button', { name: 'Website address' }).textContent({ timeout: 2_000 }).catch(() => '')));
   await shot('32-agent-stopped');
 
   // ---- 3. run through ----

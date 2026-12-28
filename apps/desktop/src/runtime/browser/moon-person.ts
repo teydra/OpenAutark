@@ -50,9 +50,10 @@ export function startPersonMoon(services: RuntimeServices, args: MoonwalkStart, 
   const own = args.tab === undefined;
   const start = url ?? (own ? homeOf(services, job) : undefined);
   const live = list.begin({ job, tab: args.tab, step: start ? openingStep(start) : readingStep('') });
-  return work(services, { job, start, tab: args.tab }, live, options).then(live.end, (error: unknown) => {
+  const hand = { theirs: false };
+  return work(services, { job, start, tab: args.tab }, live, hand, options).then(live.end, (error: unknown) => {
     services.log.warn('moonwalk: the person\'s job ended early', { error: error instanceof Error ? error.message : String(error) });
-    live.end(failed(services, error, live.signal));
+    live.end(failed(services, error, live.signal, hand.theirs));
   });
 }
 
@@ -76,7 +77,7 @@ function homeOf(services: RuntimeServices, job: string): string {
   return MOON_HOME;
 }
 
-async function work(services: RuntimeServices, job: { job: string; start?: string; tab?: string }, live: MoonHandle, options: PersonMoonOptions): Promise<MoonwalkEnd> {
+async function work(services: RuntimeServices, job: { job: string; start?: string; tab?: string }, live: MoonHandle, hand: { theirs: boolean }, options: PersonMoonOptions): Promise<MoonwalkEnd> {
   const { openTab, wait = pause, ...line } = options;
   const { signal } = live;
   let { tab, start } = job;
@@ -87,7 +88,6 @@ async function work(services: RuntimeServices, job: { job: string; start?: strin
     start = undefined; // the tab opened there and has loaded
   }
   const caller: SideCaller = { services, agent: { id: HUMAN_ID, name: 'Moonwalk' }, conversationId: undefined, person: true };
-  const hand = { theirs: false };
   const run = afterHand(sideMoon(caller, { tab, space: GLOBAL_SPACE }, { onTab: live.tab }), hand, signal, wait);
   const own = services.settings.get().moonwalk; // read as each job starts: a change counts from the next one
   const worked = await workMoon(services, {
@@ -130,8 +130,8 @@ function endOf(services: RuntimeServices, { result: r, dollars }: MoonWorked, th
 }
 
 /** It never got to work: the stop, a tab that is gone, or the person's hand that stayed on the page. */
-function failed(services: RuntimeServices, error: unknown, signal: AbortSignal): MoonwalkEnd {
-  const theirs = error instanceof WorkforceError && error.code === 'conflict' && !signal.aborted;
+function failed(services: RuntimeServices, error: unknown, signal: AbortSignal, hand: boolean): MoonwalkEnd {
+  const theirs = hand && !signal.aborted;
   const known = unseated(services, error);
   const why = known instanceof Error ? known.message : String(known);
   const text = signal.aborted ? 'You stopped it.' : theirs ? YOURS : /^There is no side-browser tab /.test(why) ? 'This tab was closed.' : moonSafe(services, why);
