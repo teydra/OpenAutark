@@ -5,7 +5,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { readPiece } from '../../../src/runtime/devices/files/index.ts';
@@ -91,6 +91,72 @@ test('a removed folder with an emoji in its name reports its files gone', async 
   for (const name of folders) { rmSync(path.join(data, 'memory', name), { recursive: true }); notify('memory', [name]); }
   await until(() => gone.includes('data:memory/abc/a.md')); // the last one scanned
   assert.deepEqual(gone.sort(), ['data:memory/abc/a.md', 'data:memory/🚀/a.md']);
+});
+
+test('one folder notice dates every moved file, even below a subfolder, but not a separately reported edit', async (t) => {
+  let notify!: Parameters<WatcherTap>[0];
+  const { pc, data, kind, scan } = await receiver(t, { tap: (listener) => { notify = listener; return () => {}; } });
+  const dir = path.join(data, 'memory', 'notes');
+  const draft = path.join(data, 'draft');
+  for (const root of [draft, dir]) {
+    mkdirSync(path.join(root, 'more'), { recursive: true });
+    for (const file of ['a.md', 'more/b.md', 'edit.md']) writeFileSync(path.join(root, file), root === draft ? 'old draft' : 'before');
+  }
+  await scan();
+  const at = (file: string) => kind.savedAt!(`data:memory/notes/${file}`);
+  const moved = Math.ceil(Date.now() / 1000) * 1000 + 60_000; // whole seconds even on filesystems that round utimes down
+  pc.h.clock.advance(moved - pc.h.clock.now());
+  renameSync(dir, path.join(data, 'away'));
+  renameSync(draft, dir);
+  notify('memory', ['notes']);
+  pc.h.clock.advance(60_000);
+  notify('memory', []); // a broader notice does not take the nearer one's place
+  const edited = moved + 10_000;
+  const file = path.join(dir, 'edit.md');
+  writeFileSync(file, 'changed');
+  utimesSync(file, edited / 1000, edited / 1000);
+  notify('memory', ['notes', 'edit.md']);
+  await scan();
+  assert.deepEqual([at('a.md'), at('more/b.md'), at('edit.md')], [moved, moved, edited]);
+
+  renameSync(dir, path.join(data, 'bin'));
+  const removed = pc.h.clock.now();
+  notify('memory', ['notes']);
+  pc.h.clock.advance(60_000);
+  await scan();
+  assert.deepEqual([at('a.md'), at('more/b.md'), at('edit.md')], [removed, removed, removed]);
+});
+
+test('a later notice of a folder still there does not date a missing file by a sibling change', async (t) => {
+  let notify!: Parameters<WatcherTap>[0];
+  const { data, kind, scan } = await receiver(t, { tap: (listener) => { notify = listener; return () => {}; } });
+  const dir = path.join(data, 'memory', 'notes');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'a.md'), 'before');
+  await scan();
+  rmSync(path.join(dir, 'a.md')); // no notice, e.g. while shut down
+  writeFileSync(path.join(dir, 'b.md'), 'new sibling');
+  notify('memory', ['notes']);
+  assert.ok((await scan()).includes('data:memory/notes/a.md'));
+  assert.equal(kind.savedAt!('data:memory/notes/a.md'), undefined);
+});
+
+test('with no watcher, changed bytes older than the last entry can have come in with the folder', async (t) => {
+  const { pc, data, kind, scan } = await receiver(t);
+  const dir = path.join(data, 'memory', 'notes');
+  const draft = path.join(data, 'draft');
+  mkdirSync(draft);
+  writeFileSync(path.join(draft, 'a.md'), 'draft');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'a.md'), 'before');
+  await scan();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  renameSync(dir, path.join(data, 'away'));
+  renameSync(draft, dir);
+  pc.h.clock.advance(Date.now() + 60_000 - pc.h.clock.now());
+  await scan();
+  const file = statSync(path.join(dir, 'a.md'));
+  assert.equal(kind.savedAt!('data:memory/notes/a.md'), Math.floor(Math.max(statSync(dir).ctimeMs, file.ctimeMs, file.mtimeMs)));
 });
 
 test('bytes changed under the same size and mtime are found; an entry from before is hashed once more', async (t) => {

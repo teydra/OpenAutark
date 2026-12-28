@@ -112,16 +112,27 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const kv = new KvRepo(s.db);
   const turns = keyedQueue();
   // A full scan can reach this path before the watcher's own pass. Keep the time and the
-  // clock of the last named notification by path, not by pass or parent directory.
-  type Notice = { at: number; changed: Changed };
+  // clock of the last named notification by path. Moving a whole folder can name
+  // just that folder, leaving even the change times of the files inside untouched.
+  type Notice = { rel: string; at: number; changed: Changed };
   const notices = new Map<string, Notice>();
-  type Local = Seen & { heard?: number };
+  const noticeFor = (rel: string): Notice | undefined => {
+    if (!notices.size) return;
+    for (;;) {
+      const match = notices.get(rel);
+      if (match) return match; // a file's own save before a notice of its folder
+      const end = rel.lastIndexOf('/');
+      if (end < 0) return;
+      rel = rel.slice(0, end);
+    }
+  };
+  type Local = Seen & { heard?: number; moved?: number };
   const savedAt = (entry?: Local): number | undefined => {
     if (!entry?.sha) return entry?.heard; // a removal only has a time if the watcher saw it
     // A copy or rename can keep an old mtime. A late notification is not itself a
     // later save. Neither a future date nor a queue can postpone a known change.
     const now = s.clock.now();
-    const disk = Math.max(entry.mtime, entry.ctime ?? 0);
+    const disk = Math.max(entry.mtime, entry.ctime ?? 0, entry.moved ?? 0);
     // A second edit can reach the disk before its own notification reaches us.
     if (entry.ctime && entry.ctime <= now && entry.ctime > (entry.heard ?? now)) return Math.floor(entry.ctime);
     return Math.floor(Math.min(now, entry.heard ?? now, disk));
@@ -137,14 +148,26 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   });
 
   /** The guard of the folder a path lies in (<data>, or the workspace for skills/) – one per job. */
-  const guards = (): ((rel: string) => Guard) => {
+  const guards = () => {
     const made = new Map<string, Guard>();
-    return (rel) => {
+    const guardOf = (rel: string) => {
       const base = DATA.base(s.paths, rel);
       let guard = made.get(base);
       if (!guard) made.set(base, (guard = new Guard(base, DATA)));
       return guard;
     };
+    // Only after lookAt has checked the path. One stat per moved folder per pass,
+    // even if the watcher named a folder with thousands of files under it.
+    const folders = new Map<string, number | 'gone' | undefined>();
+    const folder = async (dir: string) => {
+      if (!folders.has(dir)) {
+        const file = path.join(guardOf(dir).root, ...dir.split('/'));
+        const info = await lstat(file).catch((e) => (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'gone' as const : undefined);
+        folders.set(dir, info === 'gone' ? info : info?.isDirectory() ? info.ctimeMs : undefined);
+      }
+      return folders.get(dir);
+    };
+    return { guardOf, folder };
   };
 
   /** A security topic file's bytes when they are the app's accepted text (undefined: missing, and the app has none); false: not (yet), or unreadable. */
@@ -167,29 +190,42 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   };
 
   /**
-   * Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. `heard`: whether the
-   * change is still taken – if not, no entry is written, or no later look would tell of it.
+   * Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. A pass
+   * reports it with the clock of the notice it used, before looking at anything else.
    */
-  const check = async (rel: string, guardOf = guards(), heard = () => true): Promise<boolean> => {
+  const check = async (rel: string, pass = guards(), changed?: Changed): Promise<boolean> => {
     if (!DATA.carries(rel)) return false;
+    let notice = noticeFor(rel);
     const old = kv.get<Seen>(NS, rel);
-    const notice = notices.get(rel);
-    const now = await lookAt(rel, old, guardOf(rel));
-    if (now === undefined || now === 'skip' || !heard()) return false;
-    if (notice && notices.get(rel) === notice) notices.delete(rel); // own writes and unchanged files too
-    if (now === 'gone') {
-      if (!old?.sha) return false;
-      kv.set(NS, rel, { sha: '', size: 0, mtime: 0, heard: notice?.at }, s.clock.now());
-      return true;
+    const now = await lookAt(rel, old, pass.guardOf(rel));
+    if (now === undefined || now === 'skip') return false;
+    if (notice && notices.get(rel) === notice) notices.delete(rel); // not a folder shared by its other files
+    if (now === 'gone' && !old?.sha) return false;
+    if (now !== 'gone' && old?.sha === now.sha && old.size === now.size && old.mtime === now.mtime && old.ctime === now.ctime) return false;
+    let moved: number | undefined;
+    if (notice && notice.rel !== rel) {
+      // A sibling can also set off a folder notice. Never date a missing file
+      // by that notice unless the named folder itself has disappeared.
+      if (now !== 'gone') moved = notice.at;
+      else if (await pass.folder(notice.rel) !== 'gone') notice = undefined;
+    } else if (!notice && now !== 'gone' && old?.sha && old.sha !== now.sha && old.ctime && now.ctime && now.ctime <= old.ctime && rel.includes('/')) {
+      // No watcher while closed. Different bytes with no newer change time can
+      // have come in with the folder. Never use a sibling's time for an ordinary edit.
+      const at = await pass.folder(rel.slice(0, rel.lastIndexOf('/')));
+      if (typeof at === 'number') moved = at;
     }
-    if (old?.sha === now.sha && old.size === now.size && old.mtime === now.mtime && old.ctime === now.ctime) return false;
-    kv.set(NS, rel, notice ? { ...now, heard: notice.at } : now, s.clock.now());
-    return old?.sha !== now.sha;
+    // Never update a stopped pass's manifest: no later look would report the change.
+    if (changed && ended) return false;
+    const entry = now === 'gone' ? { sha: '', size: 0, mtime: 0 } : now;
+    kv.set(NS, rel, { ...entry, heard: notice?.at, moved }, s.clock.now());
+    if (old?.sha === entry.sha) return false;
+    if (changed) (notice?.changed ?? changed)('file', PREFIX + rel, now === 'gone');
+    return true;
   };
 
   /** This PC's own state first: whether it saved the file later than the change made at `at` – the later writer wins. */
-  const savedLater = async (rel: string, at: number, guardOf = guards()): Promise<boolean> => {
-    if (!await check(rel, guardOf)) return false;
+  const savedLater = async (rel: string, at: number, pass = guards()): Promise<boolean> => {
+    if (!await check(rel, pass)) return false;
     const entry = kv.get<Local>(NS, rel);
     return !!entry?.sha && savedAt(entry)! >= at;
   };
@@ -202,10 +238,10 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const scan = async (root: string, changed: Changed): Promise<void> => {
     if (ended) return;
     const rels = new Set<string>();
-    const guardOf = guards();
+    const pass = guards();
     for (const top of DATA.tops.filter((name) => name === root || name.startsWith(`${root}/`) || root.startsWith(`${name}/`))) {
       const start = top.length >= root.length ? top : root;
-      const guard = guardOf(start);
+      const guard = pass.guardOf(start);
       if (!await guard.ok(start)) continue;
       const file = path.join(guard.root, ...start.split('/'));
       const info = await lstat(file).catch(() => undefined);
@@ -216,10 +252,8 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     for (const rel of kv.tree(NS, root)) rels.add(rel);
     for (const rel of rels) {
       if (ended) return;
-      try {
-        const tell = notices.get(rel)?.changed ?? changed;
-        if (await check(rel, guardOf, () => !ended)) tell('file', PREFIX + rel, !kv.get<Seen>(NS, rel)?.sha);
-      } catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
+      try { await check(rel, pass, changed); }
+      catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
     }
   };
   const scanRoots = scanLine(scan);
@@ -237,12 +271,12 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     const sha = String(state.sha ?? '');
     if (rel && !DATA.carries(rel)) return undefined; // one this PC no longer carries (an older peer's agents/<id>/context.md): left alone
     if (!rel || !SHA256.test(sha)) throw new Error('not a data file');
-    const guardOf = guards();
-    const later = await savedLater(rel, ctx.at, guardOf);
+    const pass = guards();
+    const later = await savedLater(rel, ctx.at, pass);
     const mine = kv.get<Seen>(NS, rel);
     if (mine?.sha === sha) return ctx.overtaken?.() ? 'overtaken' : undefined; // the same bytes: an older version of them does not set the newer line back
     if (later) return 'kept';
-    const guard = guardOf(rel);
+    const guard = pass.guardOf(rel);
     if (!await guard.ok(rel)) { s.log.info('synced file behind a link left alone', { rel }); return undefined; }
     const file = path.join(guard.root, ...rel.split('/'));
     const peers = [ctx.from.id, ...DATA.holders(s).filter((peer) => peer !== ctx.from.id && s.devices.online(peer))];
@@ -270,7 +304,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     }
     if (late) return 'overtaken';
     if (!stays) return undefined;
-    await check(rel, guardOf); // saved here while its pull ran: that file stays and goes back
+    await check(rel, pass); // saved here while its pull ran: that file stays and goes back
     return 'kept';
   };
 
@@ -288,7 +322,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     write: (key, state, ctx) => inTurn(relOf(key), () => write(key, state, ctx)),
     drop: (key, ctx) => inTurn(relOf(key), async () => {
       const rel = relOf(key);
-      const guard = guards()(rel);
+      const guard = guards().guardOf(rel);
       if (!DATA.carries(rel) || !await guard.ok(rel)) return undefined;
       if (await savedLater(rel, ctx.at)) return 'kept';
       if (ctx.overtaken?.()) return 'overtaken';
@@ -308,7 +342,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         if (!DATA.above(rel)) return;
         // The debounce and the queue behind a full scan can both outlive the scan's clock.
         const heard = batch ??= atEvent?.() ?? changed;
-        if (named) notices.set(rel, { at: s.clock.now(), changed: heard });
+        if (named) notices.set(rel, { rel, at: s.clock.now(), changed: heard });
         queued.set(rel, notices.get(rel));
         if (timer) return;
         timer = setTimeout(() => {
