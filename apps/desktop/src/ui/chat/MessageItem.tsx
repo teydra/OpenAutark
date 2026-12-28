@@ -10,7 +10,7 @@
 // The meta row every message reserves holds the markers (important, silent, Ultra, scheduled, voice, from a
 // messenger), the time and "edited"/"imported" – nothing moves on hover. The time's
 // title names what an agent's answer was written on (B-083: the model and effort the turn ended on, and its temperature).
-// 13.11.2026: only real messages are here – who works shows in the work view above the composer (WorkView.tsx); a row an
+// 13.11.2026: only real messages are here – who works shows in the work view after the last one (WorkView.tsx); a row an
 // older version left (meta.live / meta.lines, a stopped or streaming state) renders as its body.
 // Right-click (long press) opens the message's menu (MessageActions.tsx: Copy selection, Edit,
 // Delete); Edit swaps the body for the inline editor; a finger's long press selects text natively (FCMWSYY3). F30: the meta row

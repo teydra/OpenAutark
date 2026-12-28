@@ -154,24 +154,20 @@ test('nothing moves: searches, rail, workspace cell, details panel, chat area, c
   });
   await shot('stable-05-live-line');
   // A status line (the emergency stop) lies over the top of the main zone: nothing is pushed. The stop also ends both
-  // runs, so the work view above the composer leaves (WorkView renders only while someone works – work-view-window) and the
-  // message list grows downwards into its place: its top edge stays, its bottom reaches the composer's area.
-  const content = [...cells, '.composer'];
+  // runs, so the work view leaves the end of the message list (WorkView renders only while someone works – work-view-window);
+  // the list's own box stays.
+  const content = [...cells, '.composer', '.message-scroller'];
   const stopped = rpc.waitFor('work.state', (state) => state.stopped === true, 15_000);
   const stopLine = page.locator('.status-host .status-note[data-notice="work-stop"]');
-  const listTop = () => page.evaluate(() => document.querySelector('.message-scroller').getBoundingClientRect().top);
-  const topBefore = await listTop();
   await expectStable(page, content, async () => {
     await rpc.call('work.stop'); await stopped; await stopLine.waitFor({ timeout: 10_000 });
     await page.locator('.work-view').waitFor({ state: 'detached', timeout: 10_000 });
   });
-  assert.ok(Math.abs((await listTop()) - topBefore) <= 0.5, 'the stop line pushes the message list nothing down');
   const [noteBox, listBox] = await page.evaluate(() => [document.querySelector('.status-host .status-note[data-notice="work-stop"]'), document.querySelector('.message-scroller')].map((element) => element.getBoundingClientRect().toJSON()));
   assert.ok(noteBox.bottom > listBox.top && noteBox.top < listBox.bottom, `the stop line lies over the chat, not above it (${JSON.stringify({ noteBox, listBox })})`);
   await shot('stable-06-notice');
-  const content2 = [...content, '.message-scroller'];
   const resumed = rpc.waitFor('work.state', (state) => state.stopped === false, 15_000);
-  await expectStable(page, content2, async () => {
+  await expectStable(page, content, async () => {
     await stopLine.getByRole('button', { name: 'Resume' }).click();
     await resumed;
     await stopLine.waitFor({ state: 'detached', timeout: 10_000 });

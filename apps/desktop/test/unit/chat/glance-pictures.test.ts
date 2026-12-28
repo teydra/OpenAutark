@@ -37,6 +37,14 @@ test('parts come from this PC, the helper only chooses to show them', () => {
   assert.deepEqual(accepted({ show: 'parts', stage }, job()), { stage });
 });
 
+test('about two words name a graphic; a sentence is no label, and a label without a graphic is the line itself', () => {
+  const photos = job({ given: 'Back up the photos' });
+  assert.deepEqual(accepted({ show: 'flow', stage: null, label: 'Photo backup' }, photos), { label: 'Photo backup', flow: true });
+  assert.deepEqual(accepted({ show: 'flow', stage, label: 'Photo backup' }, photos), { stage, label: 'Photo backup', flow: true });
+  for (const label of ['Saving all of the photos', 'Datensicherungsvorbereitungen heute', '<b>Photos</b>', null]) assert.deepEqual(accepted({ show: 'flow', stage, label }, photos), { stage, flow: true }, String(label));
+  assert.deepEqual(accepted({ show: 'stage', stage: null, label: 'Photo backup' }, photos), { stage: 'Photo backup' });
+});
+
 test('one job leads; small ones are told together only when there are many and the sentence may be shown', () => {
   const at = (...places: string[]) => places.map((place) => ({ place }));
   assert.deepEqual(placed(at('lead'), null), [{}], 'a single job needs no place');

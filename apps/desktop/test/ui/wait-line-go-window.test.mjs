@@ -51,7 +51,7 @@ test('a long wait lets its agent go', { timeout: 900_000, skip }, async (t) => {
   const parts = await until(group, (one) => one?.splits[0]?.status === 'queued' && one.splits[0].run && one.splits[1]?.status === 'running', 'part 1 ended its turn and waits, part 2 works', 60_000);
   const item = page.locator('.work-job', { has: page.locator('.work-tap', { hasText: 'Write the notes' }) });
   await item.waitFor({ timeout: 20_000 });
-  expect(await item.locator('.work-tap .avatar.working').count() === 1, 'a part that works looks like one that waits');
+  expect(await item.locator('.work-tap .work-dot:not(.waiting)').count() === 1, 'a part that works looks like one that waits');
   const PART = /^Waiting for the new version of the app, since \d{1,2}[:.]\d{2}/;
   const row = item.locator('.work-group .split-row').nth(0);
   await looks('wait-06-part', SIZES, async (_size, where) => {
