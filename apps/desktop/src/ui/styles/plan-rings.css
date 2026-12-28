@@ -74,7 +74,7 @@ body:has(.mobile-shell) .popover.plan-list::before { content: none; }
 /* A plan cut by the edge fades: there is more. Laid over the list's end, not a mask on the list: Android's WebView drew the masked list black. */
 .plan-more::before {
   content: ''; position: absolute; inset: 0 calc(100% + 1px) 0 auto; width: 18px; pointer-events: none;
-  background: linear-gradient(to right, transparent, var(--elevated));
+  background: var(--fade-to-elevated);
 }
 .plan-more:hover { background: var(--hover); }
 .plan-more:focus-visible { outline-offset: -4px; }
