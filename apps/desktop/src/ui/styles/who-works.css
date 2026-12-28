@@ -1,7 +1,7 @@
 /* "Who is working" (ui/team/WhoWorks.tsx): the one quiet line that opens it – above the phone's tab bar, at the foot of the
    desktop's sidebar, no room taken while nobody works – and the view: a block per agent, its picture left, its lines right,
-   the times under each other, Stop as a square at a line's end. A step that changes only changes its words: every line keeps
-   its height. The dot and Stop are live-bar.css.
+   the times under each other, Stop with its word at a line's end, wide enough for "Stopping…", so a tap moves nothing. A step
+   that changes only changes its words: every line keeps its height. The dot and Stop are live-bar.css.
    Owns: .who-*. Never: colours outside tokens.css. */
 .who-entry {
   display: flex; flex: none; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 40px; padding: 0 12px;
@@ -49,14 +49,20 @@ button.who-line:hover { background: var(--hover); }
 .who-row.needs + .who-row.needs { margin-top: 4px; }
 .who-row.needs > .who-line:hover { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); }
 .who-row.needs .who-doing { color: var(--warn); font-weight: 600; white-space: normal; }
-.who-row > .stop-run { justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: var(--r-sm); }
-.who-row > .stop-run > span:not(.icon) { display: none; } /* its label says the word */
+.who-row > .stop-run { justify-content: center; box-sizing: border-box; width: 9ch; min-width: 44px; height: 32px; padding: 0; border-radius: var(--r-sm); }
+.who-row > .stop-run:disabled > .icon { display: none; } /* "Stopping…" takes its room */
 .who-under { padding: 2px 0 4px 12px; border-left: 2px solid var(--line); }
 .who-under > .stop-run { display: flex; width: fit-content; min-height: 32px; margin-left: -6px; }
+/* the way to what waits without anybody at work: the watches in Tasks */
+.who-watches { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 36px; margin-top: 12px; border-top: 1px solid var(--line); color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-align: left; }
+.who-watches:hover { color: var(--text); }
+.who-watches > .icon { flex: none; color: var(--muted); }
+.who-watches > .icon:last-child { margin-left: auto; }
 @media (pointer: coarse) {
   .who-line { min-height: 44px; }
   .who-name { min-height: 28px; }
-  .who-row > .stop-run { width: 44px; height: 44px; margin-right: -10px; }
+  .who-row > .stop-run { height: 44px; margin-right: -10px; }
+  .who-watches { min-height: 44px; }
   .who-under > .stop-run { min-height: 44px; }
 }
 
