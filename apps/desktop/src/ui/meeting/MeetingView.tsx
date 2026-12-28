@@ -26,6 +26,7 @@ import { captionView, knockingAgents, titleLine } from '../calls/in-call-model.t
 import { useNow } from '../calls/InCall.tsx';
 import { KnockChip } from '../calls/KnockChip.tsx';
 import { askPhoneRoutes } from '../calls/phone-route.ts';
+import { mirroredForAll } from '../camera/camera-picture.ts';
 import { agentPictures } from '../chat/call/agent-pictures.ts';
 import { micMeter, SPEAKER_FLOOR } from '../chat/call/levels.ts';
 import { callShares } from '../chat/call/call-view.ts';
@@ -283,7 +284,7 @@ function usePictures(conversationId: string, callId: string | undefined, joined:
   }, [fake]);
   const own = callShares.value.filter((one) => one.conversationId === conversationId && one.callId === callId);
   return [
-    ...(joined ? own.map(({ kind, stream }) => ({ personId: HUMAN_ID, kind, stream })) : []),
+    ...(joined ? own.map(({ kind, stream }) => ({ personId: HUMAN_ID, kind, stream, mirrored: mirroredForAll(stream) })) : []),
     ...(joined ? [...peopleVideo.value, ...(fake?.pictures ?? [])].filter((picture) => picture.callId === callId) : []),
     ...(joined ? agentPictures.value.filter((one) => one.callId === callId).map(({ agentId, stream, shown }) => ({ personId: agentId, kind: 'screen' as const, stream, shown })) : []),
   ];

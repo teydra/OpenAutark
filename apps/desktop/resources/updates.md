@@ -8,6 +8,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 
 ## 0.3.77-beta.5
 
+- Set your camera picture: turn it, mirror it, zoom in and drag the part you want to show. In a meeting, press the small arrow on the Camera button; in a call or before a video recording, press Adjust. The others, the agents and the recording get the picture as you set it. Autark remembers it for each camera on that device, and Reset brings the plain picture back. A video taken with the phone's own camera app stays as that app makes it. Nothing to repair.
 - Moonwalk on Android for you: tap the moon in Autark, or type or dictate a job in the floating bubble and tap its moon to work in the app you have open. The bubble shows each step and the answer. ✕ stops the job; a tap already under way may still land. Needs phone use on and a connected Claude account. Update both the PC and the phone. Nothing to repair.
 - With Hey Autark on, say “Hey Autark, Moonwalk, find the cheapest train to London.” A clear order starts your own job, not a task for an agent. On the PC it runs in the browser, on an unlocked Android phone in its apps unless you say “in the browser”. Update both ends. No migration.
 - From any PC app, press Ctrl+Alt+M (⌃⌥M on Mac) or choose Moonwalk in the tray. Type or dictate a web job, see the step, stop it or show its tab. Settings > Moonwalk has the ways to start, speed and time limit. Nothing to repair.

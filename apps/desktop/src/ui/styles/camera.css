@@ -1,0 +1,18 @@
+/* The settings of the own camera's picture (camera/CameraPicture.tsx): the picture, zoom, turn, mirror. */
+.popover.camera-picture { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.camera-picture p { margin: 0; font-size: calc(13px * var(--ui-text, 1)); }
+.camera-picture-error { color: var(--danger); }
+/* a fixed height: the card stays where it is while an upright picture comes and goes */
+.camera-picture-view { display: grid; place-items: center; height: 180px; overflow: hidden; border-radius: 10px; background: var(--media-backdrop); color: var(--media-mark-fg); }
+.camera-picture-view > video { display: block; min-width: 0; min-height: 0; max-width: 100%; max-height: 180px; }
+.camera-picture-view > video[hidden] { display: none; }
+.camera-picture-view > video.moves { cursor: move; touch-action: none; }
+.camera-picture-zoom { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: calc(13px * var(--ui-text, 1)); }
+.camera-picture-zoom > input { flex: 1; min-width: 0; accent-color: currentColor; }
+.camera-picture-actions { display: flex; gap: 6px; }
+.camera-picture-actions > .button { flex: 1 1 0; gap: 6px; min-width: 0; }
+.camera-picture-actions > .button.on { border-color: var(--text); color: var(--text); background: var(--hover); }
+@media (pointer: coarse) {
+  .camera-picture-zoom { min-height: 44px; }
+  .camera-picture-actions > .button { min-height: 44px; }
+}
