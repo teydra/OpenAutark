@@ -312,9 +312,9 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 16,
-   "sha256": "c96b66311469467abac785f3d999776c57c71d2c7f15f8bb9a0d2807a3072b36",
-   "minApp": "0.3.76",
+   "v": 17,
+   "sha256": "ad975efb07ad0ed206a832ac771ef92aa35ea63377ce000156f57770f72833e8",
+   "minApp": "0.3.77-beta.5",
    "uses": [
     "agents.archive",
     "agents.create",
@@ -595,9 +595,9 @@
    ]
   },
   "skills/devices/linking-pcs.md": {
-   "v": 5,
-   "sha256": "f973b0c345d18288d72b84839ba344761465cc57fcd2ae0a5839a8d346520166",
-   "minApp": "0.3.76",
+   "v": 6,
+   "sha256": "0be1bd2970e703164ca7cb2f1e4f4c759d6a4eba7ba2b4ab95c9e57160d16d05",
+   "minApp": "0.3.77-beta.5",
    "uses": [
     "devices.add_mine",
     "devices.connect",
@@ -608,9 +608,9 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 13,
-   "sha256": "5dececcfe6f1b475066a6818194583c61aa3b0438caadfc9917f596e8b7b95f5",
-   "minApp": "0.3.76",
+   "v": 14,
+   "sha256": "f96302640de1d251db7a098db7f424101b052faa612d9ad8fdef8bee795359cc",
+   "minApp": "0.3.77-beta.5",
    "uses": [
     "devices.add_mine",
     "devices.decide",
@@ -1152,9 +1152,9 @@
    ]
   },
   "skills/tour/devices.md": {
-   "v": 7,
-   "sha256": "8c9bac72f3bff76fb02fbb62841d15156ff9817c2d4d8416156955d34442719f",
-   "minApp": "0.3.76",
+   "v": 8,
+   "sha256": "e13ff55465173d11cf70fa88941e056509c4a056acb9bb06080642461c798e85",
+   "minApp": "0.3.77-beta.5",
    "uses": [
     "cloud.job",
     "cloud.run",
@@ -1220,9 +1220,9 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 10,
-   "sha256": "60235f56d6601bd6d4b77e0d64e88753ef7471502ea8df97694dcabd439d878b",
-   "minApp": "0.3.76",
+   "v": 11,
+   "sha256": "39b9f4abdd38c8cdda82cfb0badf599b871bdddff85f63090378c8c4fa4c47a9",
+   "minApp": "0.3.77-beta.5",
    "uses": [
     "devices.list",
     "devices.remove",

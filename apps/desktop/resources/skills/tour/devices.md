@@ -3,7 +3,7 @@ description: "I open this when I show several computers and phones, synced folde
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.5
 -->
 
 # Several devices, and other people
