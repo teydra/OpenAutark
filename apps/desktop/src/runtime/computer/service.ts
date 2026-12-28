@@ -33,7 +33,7 @@ import { registerWindowApps } from '../security/apps.ts';
 import { driverFor } from './drivers.ts';
 import { forbiddenCombo, parseCombo } from './keys.ts';
 import { helperShot, hostShot, type Screenshot } from './capture.ts';
-import { parseNodes, RefTable, renderTree, TREE_DEPTH, type RefCounter } from './tree.ts'; // B-080 wave 3: the one default depth
+import { parseNodes, RefTable, renderTree, TREE_DEPTH, type RefCounter, type RefTarget, type UiNode } from './tree.ts'; // B-080 wave 3: the one default depth
 import { bindComputerActivity, ComputerActivity } from './activity.ts';
 import { PointerLease, type ComputerCaller } from './lease.ts';
 import { WindowMemory } from './window-memory.ts';
@@ -72,6 +72,8 @@ export interface WindowInfo {
 
 export interface ScreenInfo { index: number; x: number; y: number; width: number; height: number; primary: boolean; name: string }
 
+/** A window as a Moonwalk job reads it. The rows of a menu or a list that dropped down follow the window's own, from `from` on. */
+export interface WindowNodes { hwnd: number; title: string; nodes: UiNode[]; popups: { hwnd: number; from: number }[]; truncated: boolean }
 type TreeInput = { window?: number; depth?: number; maxNodes?: number; signal?: AbortSignal; caller?: ComputerCaller };
 export interface UiTree { text: string; count: number; truncated: boolean; window: { hwnd: number; title: string }; shared?: string }
 
@@ -219,6 +221,22 @@ export class ComputerService {
 
   /** The same read with throwaway refs (computer/pay-check.ts): each observed ref keeps the name and role act() expects. */
   windowText(input: TreeInput = {}): Promise<UiTree> { return this.readTree(input, new RefTable()); }
+
+  /** The elements themselves with their whole field texts, for a job that reads and acts step by step (computer/moon-side.ts). */
+  async nodes(input: { window: number; signal?: AbortSignal; caller?: ComputerCaller }): Promise<WindowNodes> {
+    this.requireWindows('Reading a program'); if (this.recording) throw new WorkforceError('conflict', recordingWait('reading windows'));
+    const result = await this.helper().call<{ hwnd: number; title: string; nodes: unknown; popups?: unknown; truncated?: boolean }>('tree', { hwnd: input.window, depth: 40, maxNodes: 2000, job: true }, { signal: input.signal });
+    const hwnd = windowId(result?.hwnd, input.window);
+    const title = typeof result?.title === 'string' ? result.title : '';
+    this.windowMemory.title(hwnd, title);
+    this.windowMemory.note(input.caller, hwnd);
+    const popups = (Array.isArray(result?.popups) ? result.popups as { hwnd?: unknown; from?: unknown }[] : [])
+      .flatMap((one) => (typeof one?.hwnd === 'number' && typeof one.from === 'number' ? [{ hwnd: one.hwnd, from: one.from }] : []));
+    return { hwnd, title, nodes: parseNodes(result?.nodes), popups, truncated: result?.truncated === true };
+  }
+
+  /** The ref by which act() finds an element of such a reading again. */
+  refTo(target: RefTarget, caller?: ComputerCaller): string { return this.refsOf(caller).ref(target); }
 
   async find(input: { window?: number; name?: string; automationId?: string; role?: string; max?: number; signal?: AbortSignal; caller?: ComputerCaller }): Promise<{ text: string; count: number; truncated: boolean }> {
     this.requireWindows('Finding elements'); if (this.recording) throw new WorkforceError('conflict', recordingWait('computer.find'));

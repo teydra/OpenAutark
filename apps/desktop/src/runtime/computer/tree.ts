@@ -34,6 +34,11 @@ export interface UiNode {
   toggle?: string;
   expand?: string;
   selected?: boolean;
+  /** Only in a job's reading (ComputerService.nodes): a secret field, one nobody can write in, and whether a list goes on above or below. */
+  password?: boolean;
+  readonly?: boolean;
+  up?: boolean;
+  down?: boolean;
 }
 
 export interface RefTarget {
@@ -201,6 +206,7 @@ export function parseNodes(value: unknown): UiNode[] {
       toggle: typeof node.toggle === 'string' ? node.toggle : undefined,
       expand: typeof node.expand === 'string' ? node.expand : undefined,
       selected: node.selected === true || undefined,
+      ...Object.fromEntries((['password', 'readonly', 'up', 'down'] as const).filter((key) => node[key] === true).map((key) => [key, true])),
     });
   }
   return out;

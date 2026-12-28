@@ -20,7 +20,7 @@ export interface MoonPhoneStep {
    *  phone does so by itself. */
   still?: true;
   seen?: number;
-  act?: 'open' | 'tap' | 'hold' | 'drag' | 'text' | 'enter' | 'scroll' | 'back';
+  act?: 'open' | 'tap' | 'hold' | 'drag' | 'text' | 'enter' | 'scroll' | 'back' | 'double' | 'key';
   row?: number;
   x?: number;
   y?: number;
@@ -33,6 +33,8 @@ export interface MoonPhoneStep {
   old?: string;
   /** scroll: towards the beginning. */
   up?: boolean;
+  /** key: the keys as the worker names them ("ctrl+s"). Only a PC has it, and `double`. */
+  keys?: string;
   /** open: the app, by the name under its icon. Its first still screen comes in the same answer. */
   app?: string;
 }
@@ -42,6 +44,8 @@ export interface MoonPhoneSide {
   step(step: MoonPhoneStep): Promise<unknown>;
   /** Why nothing is touched in this app; undefined: it may be worked. */
   closed?(pkg: string): string | undefined;
+  /** The program of a PC, read as a screen (computer/moon-side.ts): it takes every key and a double press. */
+  pc?: true;
 }
 
 const CHANGED = 'the screen changed: look again before continuing';
@@ -51,6 +55,7 @@ const SECRET = 'a secret field, only the person fills it: stop with x and say so
 const NO_PERMIT = 'a phone takes no permission for a final press: that one is the agent\'s, with phone.act';
 /** In a field of one line a break is Enter, and nobody weighed that. */
 const ONE_LINE = 'takes one line: write it without a line break';
+const NOT_HERE = 'this can\'t be done here: take another way or stop with x';
 const WHY_LENGTH = 300;
 const HIDDEN = '••••••••';
 /** The app's name for the keyboard among what lies over the app. */
@@ -145,7 +150,7 @@ export class MoonPhone {
 
   /** Opens the app a job begins in. It rejects with the phone's own reason. */
   async start(app: string): Promise<void> {
-    if (!(await this.send({ act: 'open', app })).done) throw new Error('The phone did not open the app.');
+    if (!(await this.send({ act: 'open', app })).done) throw new Error(this.side.pc ? 'The program did not open.' : 'The phone did not open the app.');
   }
 
   /** The screen as the last step left it, for whoever goes on from here. Null when nobody may read it or a step broke off after it. */
@@ -172,7 +177,7 @@ export class MoonPhone {
   }
 
   private view(screen: MoonScreen | null): MoonView {
-    if (!screen) throw new Error('The phone did not show its screen.');
+    if (!screen) throw new Error(this.side.pc ? 'The program did not show its window.' : 'The phone did not show its screen.');
     // A place no job works in is not read either: what a payment sheet or a question of Android says stays on the phone.
     const closed = this.side.closed?.(screen.pkg);
     const read = readScreen(closed ? { ...screen, nodes: [], title: '' } : screen);
@@ -245,6 +250,11 @@ export class MoonPhone {
       return BREAKS.test(text) && !screen.nodes[row]?.lines ? `the field with the cursor ${ONE_LINE}` : { act: 'text', row, mode: 'add', text };
     }
     const { last: key, held } = readKey(step.keys ?? '');
+    if (this.side.pc && (held || !/^(?:enter|pageup|pagedown)$/.test(key))) {
+      // Enter with a key held sends in many programs. It goes where the cursor is, so it needs the field it was weighed for.
+      if (key === 'enter' && (row < 0 || !this.enters(step.n, row, screen, now))) return row < 0 ? 'no field is chosen: press the thing itself' : CHANGED;
+      return { act: 'key', keys: step.keys ?? '', ...(row < 0 ? {} : { row }) };
+    }
     if (held) return `a phone has no key ${step.keys ?? ''}`;
     if (key === 'enter') return row < 0 ? 'no field is chosen: press the thing itself' : this.enters(step.n, row, screen, now) ? { act: 'enter', row } : CHANGED;
     if (key === 'pageup' || key === 'pagedown') return this.scroll(screen, null, key === 'pageup');
@@ -281,6 +291,11 @@ export class MoonPhone {
         const at = pointOf(screen, row);
         return at ? { act: step.do === 'press' ? 'tap' : 'hold', row, ...at } : this.covered(screen, row, n);
       }
+      case 'double': {
+        const at = pointOf(screen, row);
+        if (!this.side.pc) return NOT_HERE;
+        return at ? { act: 'double', row, ...at } : this.covered(screen, row, n);
+      }
       case 'type': case 'add': case 'change': {
         if (!node?.edit) return `${n} "${name}" is no field to write in`;
         if (read.secrets.has(row)) return `${n} "${name}" is ${SECRET}`;
@@ -301,7 +316,7 @@ export class MoonPhone {
         const edge = !bounds || !step.side ? end.y : step.side === 'before' ? bounds[1] + 2 : bounds[3] - 3;
         return { act: 'drag', row, ...from, toRow, toX: end.x, toY: Math.max(0, Math.min(screen.height - 1, edge)) };
       }
-      default: return 'a phone can\'t do this: take another way or stop with x';
+      default: return NOT_HERE;
     }
   }
 
@@ -325,7 +340,8 @@ export class MoonPhone {
       case 'text': return `${it} did not take the text`;
       case 'enter': return 'this phone has no Enter for a field: press the button beside it';
       case 'end': return NO_MORE;
-      case 'person': return 'Android broke the touch off, perhaps because the person touched the phone too: it may have had an effect, so look where it stands now';
+      case 'person': if (this.side.pc) return 'the person is using the mouse or the keyboard: look where it stands now, or stop with x';
+        return 'Android broke the touch off, perhaps because the person touched the phone too: it may have had an effect, so look where it stands now';
       case 'locked': return 'the phone is locked, only the person can open it: stop with x';
       default: return CHANGED;
     }
