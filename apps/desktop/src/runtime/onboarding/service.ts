@@ -15,7 +15,7 @@
 // the start line, writes as the Manager anything but its first message, wakes anyone, invents profile facts, changes
 // accounts or a SYSTEM.md.
 
-import { leaveHome } from './user-home.ts';
+import { inHome, leaveHome } from './user-home.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../../shared/model/onboarding.ts'; // the first-run methods (module augmentation)
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -23,6 +23,7 @@ import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.t
 import { createCompanyRoom } from '../chat/company-room.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { withoutOthers } from '../chat/own-pair.ts';
+import { agentsCome } from '../devices/agents-come.ts';
 import { isSetUp } from '../devices/connect.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { securityOf } from '../../shared/model/system.ts';
@@ -51,15 +52,21 @@ export class Onboarding {
    */
   start(): { conversationId: string } {
     const s = this.deps.services();
-    return leaveHome(s.db, () => this.begin(s));
+    const home = inHome(s.db); // asked before it is left
+    return leaveHome(s.db, () => {
+      // A home never holds an agent: there "set up" is saved first. What breaks off before leaves the home as it was, and
+      // after it the folder is a company, whose start makes a missing Manager and his chat (runtime/main.ts).
+      if (home) this.done(s, guidedBy(s));
+      return this.begin(s, home);
+    });
   }
 
-  private begin(s: RuntimeServices): { conversationId: string } {
+  private begin(s: RuntimeServices, home: boolean): { conversationId: string } {
     const manager = managerAgent(s.org.list()) ?? s.org.ensureSeed(); // none yet: made to connect, then set up as its own
-    if (!manager) throw new WorkforceError('not_found', 'There is no Manager on the team.');
+    if (!manager) throw new WorkforceError('not_found', agentsCome(s.db) ? 'This device has joined a company. Its agents are on their way here.' : 'There is no Manager on the team.');
     const conversationId = managerFirstChat(withoutOthers(s, s.chats.list()), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
     const { start, answer } = setupLines(s);
-    const guided = Boolean(answer && setupBrief(s));
+    const guided = guidedBy(s, answer);
     const last = s.chats.messages(conversationId, { limit: 1 }).at(-1);
     if (answer && !(last?.authorId === manager.id && last.body === answer)) {
       // The start note and greeting appear together or not at all.
@@ -68,11 +75,20 @@ export class Onboarding {
         s.chats.send({ conversationId, body: answer, authorId: manager.id, authorKind: 'agent', ...(guided ? { meta: { setupGreeting: true } } : {}) });
       });
     }
+    if (!home) this.done(s, guided);
+    s.log.info('first run done', { managerId: manager.id, conversationId });
+    return { conversationId };
+  }
+
+  private done(s: RuntimeServices, guided: boolean): void {
     if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
     // The greeting, not meeting creation, starts the question: a standalone phone already has its meeting
     // before its first Start. Never seed the shared user setting with a question in place of a real answer.
     s.settings.update({ onboarding: { completed: true, step: 'done', ...(guided && securityOf(s.settings.get()).mode === 'trust' ? { deviceSetup: true } : {}) } }); // only the Trust AI greeting asks about the devices
-    s.log.info('first run done', { managerId: manager.id, conversationId });
-    return { conversationId };
   }
+}
+
+/** The greeting asks about the devices, and the reply to it follows model-only instructions. */
+function guidedBy(s: RuntimeServices, answer = setupLines(s).answer): boolean {
+  return Boolean(answer && setupBrief(s));
 }

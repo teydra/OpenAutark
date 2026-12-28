@@ -38,6 +38,7 @@ import { cleanText } from './validate.ts';
 import { activePerson, personManagerId } from '../people/repo.ts';
 import { reportsUpTo } from '../people/manager.ts';
 import { giveUser, syncedId } from '../numbers/index.ts';
+import { agentsCome } from '../devices/agents-come.ts';
 import { commOnlyHere, placeRefusal } from '../devices/comm-only.ts';
 
 export interface OrgDeps {
@@ -257,7 +258,7 @@ export class Org implements OrgService {
    * resources/agents/manager.md; agents.update).
    */
   ensureSeed(): Agent | undefined {
-    if (this.agents.count() > 0 || commOnlyHere(this.deps.db)) return undefined; // P9: no agent is made where none runs
+    if (this.agents.count() > 0 || commOnlyHere(this.deps.db) || agentsCome(this.deps.db)) return undefined; // P9: no agent is made where none runs
     const template = this.template('manager');
     return this.create({
       template: template ? 'manager' : undefined,

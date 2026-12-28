@@ -12,7 +12,7 @@ import { userHomes } from '../shared/model/my-id.ts';
 import { CREATING_FILE } from './company-folder.ts';
 import { FOLLOW_FILE } from './company-loading.ts';
 import { companyOwnership, privateFile } from './company-ownership.ts';
-import { readHome, USER_HOME_FILE, type UserHome } from './user-home.ts';
+import { noMark, readHome, USER_HOME_FILE, type UserHome } from './user-home.ts';
 
 function directory(dir: string): boolean {
   const stat = lstatSync(dir, { throwIfNoEntry: false });
@@ -75,24 +75,48 @@ export function userOfFolder(root: string, dir: string): string | undefined {
   } catch { return undefined; }
 }
 
-/** Throws on doubt. A committed join is a company even when the app stopped before setting the step to done. */
+/** Throws on doubt. */
 export function unfinishedUser(dir: string): string | undefined {
   const binding = bindingIn(dir);
   if (!binding || binding.reserved || lstatSync(path.join(dir, FOLLOW_FILE), { throwIfNoEntry: false })
-    || lstatSync(path.join(dir, REMOVED_FILE), { throwIfNoEntry: false })) return;
+    || lstatSync(path.join(dir, REMOVED_FILE), { throwIfNoEntry: false }) || becameCompany(dir)) return;
+  return binding.user;
+}
+
+/** Throws on doubt. A committed join is a company even when the app stopped before setting the step to done. */
+function becameCompany(dir: string): boolean {
   const settings = contents(dir, 'settings.json');
   if (settings !== undefined) {
     const saved = JSON.parse(stripJsonc(settings));
-    if (!saved || typeof saved !== 'object' || Array.isArray(saved) || saved.onboarding?.step === 'done') return;
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved) || saved.onboarding?.step === 'done') return true;
   }
+  return companyInside(dir);
+}
+
+/** What the runtime itself wrote: "set up", or a join. */
+function companyInside(dir: string): boolean {
   const file = path.join(dir, 'workforce.db');
-  if (privateFile(file)) {
-    using lease = companyOwnership(dir, 'shared'); void lease;
-    using db = new DatabaseSync(file, { readOnly: true, timeout: 100 });
-    if (db.prepare(`SELECT 1 FROM kv WHERE (ns = 'company' AND key IN ('key', 'joining'))
-      OR (ns = 'company.state' AND key = 'setUp')`).get()) return;
-  }
-  return binding.user;
+  if (!privateFile(file)) return false;
+  using lease = companyOwnership(dir, 'shared'); void lease;
+  using db = new DatabaseSync(file, { readOnly: true, timeout: 100 });
+  return Boolean(db.prepare(`SELECT 1 FROM kv WHERE (ns = 'company' AND key IN ('key', 'joining'))
+    OR (ns = 'company.state' AND key = 'setUp')`).get());
+}
+
+/** For main, which waits in a home: a folder it cannot read has not become a company. The settings it knows from the runtime. */
+export function holdsCompany(dir: string): boolean {
+  try { return companyInside(dir); } catch { return false; }
+}
+
+/** What a folder is once its runtime is up, which marks a new home before that. Undefined: it cannot be told now. */
+export function folderKind(dir: string): 'home' | 'company' | undefined {
+  try {
+    if (noMark(dir)) return 'company';
+    const user = unfinishedUser(dir);
+    const home = readHome(dir);
+    if (user && !home) return;
+    return user && home?.user === user ? 'home' : 'company'; // an old mark, or somebody else's, holds nothing back
+  } catch { return undefined; }
 }
 
 /** Read the mark last as well: leaveHome takes it away before a join or set-up can commit. */

@@ -45,6 +45,12 @@ export function readHome(dir: string): UserHome | undefined {
 
 export const isHome = (dir: string): boolean => readHome(dir) !== undefined;
 
+/** Nothing stands under the mark's name. Throws when that cannot be told: an unreadable mark is not a missing one. */
+export function noMark(dir: string): boolean {
+  const found = lstatSync(path.join(dir, USER_HOME_FILE), { throwIfNoEntry: false });
+  return !found || found.isDirectory();
+}
+
 /**
  * The home of one user among `folders`, or undefined. `same` says whether a mark's id is this user: the one rule for that
  * stands with the registrations of the users, not here. With several homes of his it is always the same one, whatever order

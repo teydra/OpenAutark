@@ -7,26 +7,40 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { allFolders, companyFolder } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
+import { companyBegins, prepareCompany } from './home-steps.ts';
 
 // The synchronous grant commit and markSetUp both have the database. Only a desktop start registers one here.
 type Publish = (home: boolean, changing: boolean) => void;
-const desktops = new WeakMap<Db, { dir: string; publish?: Publish }>();
+interface Desktop { dir: string; settings: Pick<RuntimeServices['settings'], 'get'>; publish?: Publish; leaving?: boolean; off?: () => void }
+const desktops = new WeakMap<Db, Desktop>();
+
+/** This process's folder is a user's home at this moment. */
+export function inHome(db: Db): boolean {
+  const desktop = desktops.get(db);
+  return !!(desktop && homeIn(desktop.dir));
+}
 
 /** Runtime discovery is optional at startup. Only a desktop home can need another publication in this process. */
 export function publishHome(db: Db, publish: Publish): void {
   const desktop = desktops.get(db);
-  const home = !!(desktop && homeIn(desktop.dir));
+  const home = inHome(db);
   if (desktop && home) desktop.publish = publish;
   try { publish(home, false); } catch { /* the CLI can still ask for an explicit folder */ }
 }
 
-export function startHome(s: Pick<RuntimeServices, 'host' | 'db' | 'settings'>): void {
+export function startHome(s: Pick<RuntimeServices, 'host' | 'db' | 'settings' | 'bus'>): void {
   if (!userHomes.on || s.host.noScreen) return;
   const { app } = s.host;
   if (!app.companies) return;
-  const { dir: root } = app.companies;
+  const desktop: Desktop = { dir: app.dataDir, settings: s.settings };
+  desktops.set(s.db, desktop);
+  markHome(s, app.companies.dir);
+  if (homeIn(desktop.dir)) desktop.off = s.bus.on('settings.updated', () => followStep(s.db, desktop));
+}
+
+function markHome(s: Pick<RuntimeServices, 'host' | 'db' | 'settings'>, root: string): void {
+  const { app } = s.host;
   const dir = app.dataDir;
-  desktops.set(s.db, { dir });
   try {
     const kv = new KvRepo(s.db);
     if (kv.has('company.state', 'setUp') || kv.has('company', 'key') || kv.has('company', 'joining')
@@ -50,20 +64,44 @@ export function startHome(s: Pick<RuntimeServices, 'host' | 'db' | 'settings'>):
   } catch { /* a folder this start cannot verify and mark remains listed */ }
 }
 
+/** The step also changes in the settings file and from another device, where nobody calls leaveHome. */
+function followStep(db: Db, desktop: Desktop): void {
+  if (desktop.leaving) return; // leaveHome looks at what stands once its commit is through
+  const step = desktop.settings.get().onboarding?.step;
+  if (step === 'done') leaveHome(db, () => {});
+  else if (step && step !== 'tour') prepareCompany(db); // "New company" is open: its AI card shows what this PC has
+}
+
+/** Once "set up" stands, what waited for a company begins; the commit of a join alone is not that yet. */
+function settled(db: Db, desktop: Desktop): void {
+  const done = desktop.settings.get().onboarding?.step === 'done';
+  if (!done && !new KvRepo(db).has('company.state', 'setUp')) return;
+  const begin = () => { // safe to call twice
+    desktop.off?.();
+    delete desktop.off;
+    companyBegins(db);
+  };
+  db.afterCommit(begin);
+  if (done) setImmediate(begin); // the settings file keeps "done" also when the transaction around it is taken back
+}
+
 /** Everything from removal to commit must be synchronous. Never restore over a committed company or a new binding. */
 export function leaveHome<T>(db: Db, commit: () => T): T {
   const desktop = userHomes.on && desktops.get(db);
   if (!desktop) return commit();
-  const { dir, publish } = desktop;
+  const { dir, publish, leaving } = desktop;
   const home = homeIn(dir);
+  let result: T;
+  desktop.leaving = true;
   try {
     // A previous mark can reappear. Withdraw the independent CLI signal before a durable change, too.
     publish?.(false, true);
     removeHome(dir);
     delete desktop.publish;
-    return commit();
+    result = commit();
   } catch (error) {
     try {
+      settled(db, desktop); // a save that fails can have found "done" in the file first
       if (home && unfinishedUser(dir) === home.user) {
         if (!readHome(dir)) writeHome(dir, home);
         if (publish && homeIn(dir)?.user === home.user) {
@@ -73,5 +111,7 @@ export function leaveHome<T>(db: Db, commit: () => T): T {
       }
     } catch { /* listed until the next start; preserve the original error */ }
     throw error;
-  }
+  } finally { desktop.leaving = leaving; }
+  settled(db, desktop);
+  return result;
 }

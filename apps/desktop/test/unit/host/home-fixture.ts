@@ -60,12 +60,17 @@ export function homePc(t: TestContext) {
     const db = new Db(path.join(folder(n), 'workforce.db'));
     open.add(db);
     migrate(db);
+    let step = flags.step ?? 'tour';
+    const heard = new Set<() => void>();
     const s = {
       db, host: { app: { ...app(n), start: flags.start }, noScreen: flags.noScreen },
-      settings: { get: () => ({ onboarding: { step: flags.step ?? 'tour' } }) },
-    } as unknown as Pick<RuntimeServices, 'db' | 'host' | 'settings'>;
+      settings: { get: () => ({ onboarding: { step } }) },
+      bus: { on: (_event: string, run: () => void) => { heard.add(run); return () => { heard.delete(run); }; } },
+    } as unknown as Pick<RuntimeServices, 'db' | 'host' | 'settings' | 'bus'>;
     startHome(s);
-    return { s, db, close: () => { db.close(); open.delete(db); } };
+    /** The settings say another step, as after an edit of their file or a word from another device. */
+    const say = (next: string) => { step = next; for (const run of [...heard]) run(); };
+    return { s, db, say, listeners: () => heard.size, close: () => { db.close(); open.delete(db); } };
   };
   mkdirSync(first);
   mkdirSync(dir);
