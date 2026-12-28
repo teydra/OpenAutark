@@ -76,8 +76,7 @@ export function readNote(home: string): HomeNote {
       ...(['own', 'other', 'unclear', 'open'].includes(value?.signer as string) ? { signer: value!.signer as 'own' } : {}),
       ...(['own', 'other', 'unclear', 'none'].includes(value?.was as string) ? { was: value!.was as 'own' } : {}),
       ...(typeof value?.stamp === 'string' ? { stamp: value.stamp } : {}),
-      ...(typeof value?.pid === 'number' ? { pid: value.pid } : {}),
-      ...(typeof value?.by === 'string' ? { by: value.by } : {}),
+      ...(typeof value?.pid === 'number' ? { pid: value.pid } : {}), ...(typeof value?.by === 'string' ? { by: value.by } : {}),
       ...(((line) => typeof line?.id === 'string' && typeof line.at === 'number' ? { line: { id: line.id, at: line.at } } : {})(value?.line as HomeNote['line'])),
     };
   } catch { return {}; }
