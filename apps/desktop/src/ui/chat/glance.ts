@@ -4,13 +4,12 @@
 // minutes on after their last move, and at once when they come back. A window nobody sits at asks for nothing.
 // Owns: these texts, the meter's numbers and when this page asks. Never: a number of its own, or a line over what waits for the person.
 
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import '../../shared/api/methods-chat-work.ts'; // chats.look (module augmentation)
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { atDevice } from '../lib/at-device.ts';
-import { partLabel } from '../splits/split-text.ts';
 import { WAITS_FOR_YOU } from '../tasks/asks.ts';
 import { doingText } from './live-text.ts';
 
@@ -22,17 +21,19 @@ export const STEPS_MAX = 10;
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** The line's words and meter for this run in this chat; undefined: the line says its step (it waits, folds, needs the person, or has no progress line). */
-export function glanceLine(run: AgentActivity, chatId: string): { text: string; meter?: Meter } | undefined {
+/** Keep the count separate: the stage can end in an ellipsis without taking the count with it. */
+export function glanceLine(run: AgentActivity, chatId: string): { stage?: string; amount?: string; meter?: Meter } | undefined {
   const glance = run.glances?.find((entry) => entry.chatId === chatId);
-  if (!glance || run.waiting || run.fold || doingText(run) === WAITS_FOR_YOU) return undefined;
+  if (!glance || run.fold || doingText(run) === WAITS_FOR_YOU) return undefined;
+  const group = glance.scope === 'group';
+  if (run.waiting && !group) return undefined;
   const { done, total, percent } = glance;
   const counts = done !== undefined && total !== undefined && total > 0;
   const far = counts ? `${done} of ${total}${glance.unit ? ` ${glance.unit}` : ''}` : percent !== undefined ? `${percent}%` : '';
-  const words = [glance.stage ? capital(glance.stage) : '', far].filter(Boolean).join(' · ');
-  if (!words) return undefined;
+  const stage = run.waiting ? doingText(run) : glance.stage ? capital(glance.stage) : undefined;
+  if (!far && (!stage || run.waiting)) return undefined;
   const meter = counts ? { part: done / total, done, ...(total <= STEPS_MAX ? { steps: total } : {}) } : percent !== undefined ? { part: percent / 100, done: percent } : undefined;
-  return { text: run.split ? `${partLabel(run.split)} · ${words}` : words, ...(meter ? { meter } : {}) };
+  return { ...(stage ? { stage } : {}), ...(far ? { amount: group ? `Group: ${far}` : far, meter } : {}) };
 }
 
 /** While the person looks at the chat, this often the runtime hears it (it decides itself whether a new line is due). */
@@ -53,7 +54,7 @@ export interface LookPage {
 }
 
 /** Tells the runtime that somebody looks, until the returned stop runs. */
-export function watchChat(page: LookPage): () => void {
+export function watchChat(page: LookPage, changes?: { current?: (() => void) | undefined }): () => void {
   let last = -Infinity;
   let over = false;
   const look = () => {
@@ -65,12 +66,24 @@ export function watchChat(page: LookPage): () => void {
     });
   };
   const offs = [page.whenHere(look), page.every(LOOK_MS, look)];
-  return () => { over = true; for (const off of offs) off(); };
+  if (changes) changes.current = look;
+  return () => { over = true; if (changes) changes.current = undefined; for (const off of offs) off(); };
 }
 
-/** Asks for progress lines while the person has this chat before them and `works`: something runs in it. */
-export function useLook(chatId: string, works: boolean): void {
-  const may = works && can('chats.look');
+/** Only a handoff, not a new step or a refreshed line, warrants another look before the next tick. */
+export const liveSet = (runs: readonly AgentActivity[]) =>
+  runs.filter((run) => !run.queued && !run.fold).map((run) => run.runId).sort().join(' ');
+
+/** Keep the same watcher (including its inactivity deadline) while the work changes hands. */
+export function useLook(chatId: string, runs: readonly AgentActivity[]): void {
+  const may = runs.length > 0 && can('chats.look');
+  const changes = useRef<(() => void) | undefined>(undefined);
+  const active = liveSet(runs);
+  useEffect(() => {
+    if (!may || !changes.current) return;
+    const timer = setTimeout(changes.current, 250); // coalesce parts finishing together
+    return () => clearTimeout(timer);
+  }, [chatId, may, active]);
   useEffect(() => {
     if (!may) return;
     return watchChat({
@@ -78,6 +91,6 @@ export function useLook(chatId: string, works: boolean): void {
       whenHere: (fn) => atDevice().whenHere(fn),
       every: (ms, fn) => { const timer = setInterval(fn, ms); return () => clearInterval(timer); },
       look: () => rpc.call('chats.look', { id: chatId }),
-    });
+    }, changes);
   }, [chatId, may]);
 }
