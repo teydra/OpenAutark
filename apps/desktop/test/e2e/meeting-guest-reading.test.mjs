@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { beginGuestReading, guestReadingSide } from '../../src/ui/chat/call/guest-reading.ts';
-import { hostGuests } from '../../src/ui/meeting/guest-link.ts';
 import { startRelay } from '../unit/rendezvous/rig.ts';
 import { channel, guestBrowser, openGuest, until } from './lib/guest-rig.mjs';
 
@@ -23,44 +22,45 @@ function local() {
 
 test('an admitted Chrome guest receives a member reading once and stops on interruption', { skip: !channel, timeout: 75_000 }, async (t) => {
   const relay = await startRelay();
-  const link = Promise.withResolvers();
   const browser = await guestBrowser();
   const seen = { asked: [], errors: [] };
-  let member, host, guestId;
+  let guestId;
   const call = { conversationId: 'company', callId: 'meeting' };
   const side = guestReadingSide(call);
   t.after(async () => {
     if (guestId) side.open(guestId, null);
-    await browser.close(); host?.close(); await relay.close();
+    await browser.close(); await relay.close();
   });
   const me = 'member01';
-  host = await hostGuests({
-    ready: link.resolve, guests(list) { guestId = list.find((g) => g.state === 'in')?.id; },
-    line() {}, relay() {}, ended() {},
-    signal(from, to, data) {
-      if (to === me) void member.evaluate(([id, signal]) => window.memberAudio.receive(id, signal), [from, data]);
-    },
-  }, relay.url);
-  const url = await link.promise;
-  member = await openGuest(browser, relay, url, {}, seen, [local]);
-  const guest = await openGuest(browser, relay, url, {}, seen, [local]);
-  await member.exposeFunction('sendSignal', (to, signal) => host.signal(me, to, signal));
-  await member.evaluate(async () => {
+  // Direct admission needs WebRTC on both sides. The member hosts the meeting in its browser.
+  const member = await openGuest(browser, relay, 'https://openautark.com/meet/', {}, seen, [local]);
+  const url = await member.evaluate(async (me) => {
+    const { hostGuests } = await import('/meet/ui/meeting/guest-link.js');
+    const link = Promise.withResolvers();
+    window.host = await hostGuests({
+      ready: link.resolve, guests(list) { window.guestId = list.find((g) => g.state === 'in')?.id; },
+      line() {}, relay() {}, ended: link.reject,
+      signal(from, to, data) {
+        if (to === me) void window.memberAudio.receive(from, data);
+      },
+    });
     const { PeopleAudio } = await import('/meet/ui/chat/call/people-audio.js');
     window.memberAudio = new PeopleAudio({
       peer: () => new RTCPeerConnection({ iceServers: [] }),
       mic: () => navigator.mediaDevices.getUserMedia({ audio: true }),
-      play() {}, send: window.sendSignal,
+      play() {}, send: async (to, signal) => window.host.signal(me, to, signal),
       side: { open(id, send) { window.sendLine = send; }, message() {} },
     });
-  });
+    return link.promise;
+  }, me);
+  const guest = await openGuest(browser, relay, url, {}, seen, [local]);
   await guest.getByLabel('Your name', { exact: true }).fill('Jo');
   await guest.getByRole('button', { name: 'Join', exact: true }).click();
   await guest.getByText('Waiting to be let in', { exact: true }).waitFor();
-  host.direct(true);
-  await until('admitted', () => guestId, Boolean);
+  await member.evaluate(() => window.host.direct(true));
+  guestId = await until('admitted', () => member.evaluate(() => window.guestId), Boolean);
   await member.evaluate(([me, id]) => window.memberAudio.update(me, [{ id, name: 'Jo' }]), [me, guestId]);
-  host.people([{ id: me, name: 'Kim', media: true }]);
+  await member.evaluate((id) => window.host.people([{ id, name: 'Kim', media: true }]), me);
   await member.waitForFunction(() => !!window.sendLine);
   const sent = [];
   side.open(guestId, (frame) => {
