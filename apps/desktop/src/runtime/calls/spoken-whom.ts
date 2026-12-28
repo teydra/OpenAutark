@@ -4,7 +4,7 @@
 // Owns: who was named, who is asked about instead, and what of a dictation belongs to an order. Never: the model, the chats' data, or
 // what is done in the end (spoken-command.ts).
 
-import { heardNames } from './spoken-names.ts';
+import { heardNames, nearNames } from './spoken-names.ts';
 export { heardNames } from './spoken-names.ts';
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
@@ -269,6 +269,8 @@ export function refused(target: CallTarget, asked: readonly CallTarget[], all: r
   if (others.length && !left.length) return lone && said.some((word) => NO_ANSWER.test(word)) ? [] : undefined; // "Nicht Clara." leaves Thomas
   const nearly = nearlyNamed(yes ? said : ['nein', ...said], target, all);
   if (nearly.length) return nearly;
+  const near = said.length < plain(text).length ? [] : nearNames(said, all, yes).filter((one) => one !== target); // not "Klar, kein Problem."
+  if (near.length) return near;
   if (!said.some(no) || (instead && asksToRing(said))) return undefined;
   const uncall = said.some((word, n) => NOT.test(word) && no(word, n) && said.slice(Math.max(0, n - 2), n + 3).some(calling)); // "Don't call him."
   return yes || uncall || no(said.at(-1) ?? '', said.length - 1) || lone || !own(said.filter((word, n) => !no(word, n) && !NE_OFF.test(word))) ? [] : undefined;
