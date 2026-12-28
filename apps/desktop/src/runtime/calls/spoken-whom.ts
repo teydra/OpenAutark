@@ -153,7 +153,7 @@ function toldAt(target: CallTarget, all: readonly CallTarget[], cut: readonly st
 
 /**
  * Nobody asked to ring anybody, and hardly more than a name was said: the model guessed that call, however sure it is. "Hey Autark, sag Thomas …"
- * came as "Sak Tomasja." and "Thomas.", and he was rung, sure 0.84 and 0.74 (24.12.2026). In a longer wish the model may know better.
+ * came as "Sak Tomasja." and "Thomas.", and he was rung, sure 0.84 and 0.74 (24.12.2026). In a longer wish the model may know better, but not where only his name stands in front: "Thomas. It is about …" speaks to him.
  * Nor is it a call for now when the order is told (toldAt), when they are to ring him or are said to, when he is not to be rung (notRung), or later: "Call Thomas at nine."
  */
 export function uncalled(target: CallTarget, all: readonly CallTarget[], text: string): boolean {
@@ -164,7 +164,7 @@ export function uncalled(target: CallTarget, all: readonly CallTarget[], text: s
   const given = cut.some((piece, n) => parts[n].some(calling) && !rings.includes(piece));
   if (absentFromReport(target, cut, parts) || toldAt(target, all, cut) >= 0 || (!given && rings.length) || notRung(cut.findLast((_, n) => parts[n].some(calling) && heardNames(parts[n], [target]).length) ?? '')) return true;
   if (orders.length && orders.every(({ part, from, count }) => later(part.slice(from + count)) || later(part.slice(0, from).filter((word) => !small(word) && !calling(word))))) return true;
-  return !orders.length && !asksToRing(said) && own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS;
+  return !orders.length && !asksToRing(said) && ((hit?.from === 0 && parts[0].length === hit.count) || own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS);
 }
 
 /**
