@@ -76,7 +76,7 @@ button.who-line:hover { background: var(--hover); }
 .job-result { width: 100%; padding: 8px 0; color: var(--text); text-align: left; overflow-wrap: anywhere; }
 .job-result span { display: block; color: var(--secondary); font-weight: 400; }
 .job-result:hover, .machine-jobs .link:hover { background: var(--hover); border-radius: var(--r-sm); }
-.job-result[aria-expanded=true] { font-weight: 600; }
+.job-result[aria-expanded=true] { background: var(--hover); border-radius: var(--r-sm); }
 @media (pointer: coarse) {
   .job-detail .link, .machine-jobs .link { min-height: 44px; }
 }

@@ -14,6 +14,8 @@
 // 27.12.2026: members and CEOs set, move and clear the time of a meeting they started and still belong to, no other meeting's
 // (meetings.reschedule; who is refused: calendar/meeting-time.test.ts).
 // 28.12.2026: a CEO reads what agents bought (spend.list), over a secure transport alone; a member never does.
+// 28.12.2026: the person who made an invite-only meeting opens it to the whole company after a review, over a secure transport
+// alone, and not while it is in use (chats.roomVisibility; who is refused: rpc/handlers/chats-room-visibility.ts).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -46,7 +48,7 @@ const CEO = [
  *  (rpc/handlers/direct.ts), and the way gives the rights the tunnel gives. appCalls.report and .here (27.12.2026): the phone app
  *  says which calls its own person's phone shows; the handler takes a paired phone with its key alone (rpc/handlers/app-calls.ts).
  *  appCalls.list and .set are a person's own switches per app, and only over a secure connection .act presses a button of their own phone's call. */
-const SECURE = ['appCalls.act', 'appCalls.here', 'appCalls.report', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave'];
+const SECURE = ['appCalls.act', 'appCalls.here', 'appCalls.report', 'chats.roomVisibility', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave'];
 
 /** A CEO on a secure transport alone: the company's money (rpc/handlers/security.ts). */
 const CEO_SECURE = ['spend.list'];

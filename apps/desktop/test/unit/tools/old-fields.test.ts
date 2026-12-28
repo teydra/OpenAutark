@@ -12,7 +12,7 @@ import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
+import { localAgentTurn, type ToolDef, type ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 
 type Args = Record<string, unknown>;
@@ -37,7 +37,8 @@ function rig() {
     registry.register({ ...rest, run: async (args: Args) => { ran.push({ name: tool.name, args }); return { content: [{ type: 'text', text: 'ran' }] }; } } as unknown as ToolDef);
   }
   runs.start({ id: 'run_own', agentId: 'ag_tom', conversationId: h.chat.id, trigger: 'message' });
-  const ctx = { agent: h.org.require('ag_tom'), runId: 'run_own', mode: 'general', signal: new AbortController().signal, status: () => {} };
+  // A turn the runtime itself started: some tools take only such a one (localAgentOnly).
+  const ctx = { ...localAgentTurn(services, h.org.require('ag_tom'), 'run_own'), mode: 'general', signal: new AbortController().signal, status: () => {} };
   let n = 0;
   /** The call as the tool got it, or the refusal's text. */
   const call = async (name: string, args: Args): Promise<{ name: string; args: Args } | string> => {

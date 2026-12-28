@@ -11,7 +11,7 @@ import { navigate } from '../lib/router.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, session } from '../lib/session.ts';
 import { agentName, isMobile } from '../lib/store.ts';
-import { Icon } from '../lib/ui.tsx';
+import { Icon, Spinner } from '../lib/ui.tsx';
 import { useLoad } from '../lib/use-load.ts';
 import { closeWhoWorks, openWhoWorks } from './WhoWorks.tsx';
 
@@ -85,7 +85,7 @@ function Output({ job, machine, result }: { job: JobRef; machine?: string; resul
   }, [result, detail, error]);
   return (
     <div class="job-detail" ref={body}>
-      {error || detail?.note || (!detail ? 'Loading…' : !detail.output ? 'No output yet.' : '')}
+      {error || detail?.note || (!detail ? <Spinner inline /> : !detail.output ? 'No output yet.' : '')}
       {!error && detail?.output && <pre dir="auto">{detail.output}</pre>}
       {job.kind === 'command' && <button type="button" class="link" onClick={() => refresh(read + 1)}>Refresh output</button>}
       {machine && can('jobs.recent') && can('cloud.list') && (
@@ -121,7 +121,7 @@ function History({ machine }: { machine: string }) {
     load();
     return () => { last++; off(); removed(); };
   }, [machine]);
-  if (error || !jobs?.length) return <div class="job-detail" ref={list}>{error || (jobs ? 'No recent results here.' : 'Loading…')}</div>;
+  if (error || !jobs?.length) return <div class="job-detail" ref={list}>{error || (jobs ? 'No recent results here.' : <Spinner inline />)}</div>;
   return <div ref={list}>{jobs.map((job) => (
     <div key={job.id}>
       <button type="button" class="job-result" aria-expanded={job.id === open} onClick={() => select(open === job.id ? undefined : job.id)}>
