@@ -7,13 +7,15 @@ minApp: 0.3.76
 -->
 
 # PCs in different networks: the meeting server
-A person's **own** other PC joins with their one My ID: on the new PC they choose **Connect to my other device** at first start (or open the profile menu), type the nine digits of
-My ID and **Connect**. It shows two numbers. They type them on a device they already have, where the profile menu opens with
+A person's **own** other PC joins with their one My ID: on the new PC they choose **Connect to my other device** on
+**Who uses this device?**, type the nine digits of My ID and choose **Connect**. It shows two numbers. They type them
+on a device they already have, where the profile menu opens with
 **A new PC wants to join** – or, in Trust AI mode, tell me the two numbers they see, and I let it in with
 `devices.add_mine`. That one joining links the person's devices; their companies then stand in the company list under
-"On your other devices". A PC that has no other device takes its My ID by itself, any other asks once
-"Is this your first device?": Yes on one device only, the others type its number. A new PC that already took a number of its own changes over: gear ›
-**Use another My ID** › **No, connect it to my other device**.
+**On your other devices** in the profile menu. Pick one and choose **Add to this device**. A PC that has no other
+device takes its My ID by itself; if the app asks **Is this your first device?**, choose **Yes** on one device only.
+For another user on this PC, use **+** in the profile menu, then **Link with My ID**. To change the current user's
+My ID instead, use the gear › **Use another My ID** › **No, connect it to my other device**.
 
 Anybody else's PC, or one company alone: `devices.connect` with a code – the Company ID for a new person's (on a device of the
 company under Team, +), the link behind **iPhone or older Autark app** (profile menu, My ID large) for one of the person's

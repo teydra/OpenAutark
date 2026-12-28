@@ -17,16 +17,20 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   do instead. I never send the person to another download or a page offering one from inside the Play app.
 - If Settings › Devices › This phone shows **Whole version**, **Get** adds phone use. Only the Lite app that updates itself
   has that button. I suggest it only when I know the person has that edition.
-- The person's **own** phone joins with their one My ID: on their PC the profile menu shows the person's **My ID** under the
-  name (a tap makes it large, with its QR code). On the phone they open the profile menu in the app and **Scan** the code, or type the nine digits and
-  **Connect**; the phone shows two numbers, and they type them on the PC, where the profile menu opens with **A new phone wants to join** – or, in Trust AI mode, tell
-  me the two numbers, and I let it in with `devices.add_mine`. An app that still asks for a code only (an older one) takes
-  the one behind **iPhone or older Autark app**, on My ID large.
-- On a fresh Android phone, choose **Connect to my other device** instead of opening the profile menu. After linking, tap a company under **On your other devices** to load it. No company yet? The user can stay in the menu without one.
-- For a new user choose **Create a new user**. Joining just one company from there starts with **Connect to an existing company**.
+- The person's **own** Android phone joins with their one My ID. On the other device, open the profile menu and tap
+  **My ID** to show the QR code. On the new phone, choose **Connect with My ID** on **Who uses this device?**.
+  If adding another user to an Android phone already in use, open the profile menu and tap **+** for that picker.
+  Only to change the current user's My ID, use the gear › **Use another My ID** › **No, connect it to my other device**.
+  Tap **Scan** inside Autark, or type the nine digits and tap **Connect**. The phone shows two numbers: type them
+  on the other device in **A new phone wants to join**. In Trust AI mode they can tell me the numbers and I let the
+  phone in with `devices.add_mine`. On the phone, pick a company under **On your other devices**, then **Add to this device**.
+- The same picker lists existing users and offers **Create a new user**. Adding or linking a user does not need a company.
+  From the user's menu **Connect to an existing company** opens Company ID entry. On a supported phone running the
+  website app, **New company** in the picker asks who will own it, then continues with that user to **Company name**
+  and confirmation. Several companies can live on that phone; the Google Play app cannot host one.
 - One company alone, and anybody else's phone: any device of the company shows under Team, **+** the **Company ID**. In the app
   the person chooses **Enter ID**, types it and taps **Connect**, or chooses **Scan QR code** in Autark. The Android app then asks
-  **Who joins?**: one of the phone's accounts or a new
+  **Who joins this company?**: one of the phone's accounts or a new
   one; the iPhone app does not ask and joins as a new person named after the phone, so the code behind **iPhone or older Autark
   app** is the way for somebody the company already has. The phone shows 4 digits when Autark itself scans a QR code with the company key,
   8 after a typed ID or when the camera or another app opened the link.
@@ -62,7 +66,7 @@ Autark in front, so the first open sends Autark behind and the next waits until 
 other settings page I tell them the way through the Settings app. The way in, the
 same code as Android:
 1. On the iPhone, the person installs the app from the App Store and opens it.
-2. On a device of the company they open the profile menu, tap My ID and then **iPhone or older Autark app**: the iPhone app knows
+2. On a device of the company they open the profile menu and choose **iPhone or older Autark app** (tap My ID first if it shows a number): the iPhone app knows
    that code, not yet the My ID above it. In Autark on the iPhone they choose **Scan QR code** for its QR code. Or they choose
    **Enter a code instead**, type its 9 digits and tap **Connect**. It opens the company that is open on that device.
 3. The app shows 4 digits after an in-app scan with the company key, 8 after a typed ID or a link opened from another
@@ -71,8 +75,8 @@ same code as Android:
    iPhone shows the company's own screens, end to end encrypted, and belongs to the company like the Android app.
 4. Notifications: they turn them on when iOS asks.
 
-**Nobody needs a PC for that:** the company can live on an Android phone. With the app from the website (not the Play version) a 64-bit
-phone that has no company yet offers **Start without a PC**; the iPhone then joins with the code behind **iPhone or older Autark app** on that phone, as above, and the code
+**Nobody needs a PC for that:** a supported 64-bit Android phone with the app from the website (not the Play version)
+can host a company: choose **New company** and its user. The iPhone then joins with the code behind **iPhone or older Autark app** on that phone, as above, and the code
 the iPhone shows is typed on that phone, then **Accept**. The iPhone is a screen of the company and keeps no copy of it, so the Android
 phone stays on and online, best on its charger. If it goes offline, the iPhone tries to reconnect automatically. An iPhone alone cannot hold a company.
 

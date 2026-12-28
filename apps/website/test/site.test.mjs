@@ -174,10 +174,11 @@ test('/my-id/ is a browser help page, not a way to connect or pass a QR code to 
   assert.equal(new URL(start).pathname, '/my-id/', 'the address in the QR code is this page');
   const html = (await import('../src/pages/my-id.mjs')).default(rel);
   assert.match(html, /noindex/);
-  assert.match(html, /<em>Connect to my other device<\/em>/);
-  assert.match(html, /<em>No, connect it to my other device<\/em>/);
-  assert.match(html, /<em>Use another My ID<\/em>/);
-  assert.match(html, /<em>iPhone or older Autark app<\/em>/);
+  assert.match(html, /<em>Who uses this device\?<\/em>.*<em>Connect with My ID<\/em>.*tap <em>\+<\/em>/);
+  assert.match(html, /Tap <em>Scan<\/em>.*in-app camera at the original QR code/);
+  assert.match(html, /<em>Use another My ID<\/em>.*<em>No, connect it to my other device<\/em>/);
+  assert.match(html, /<em>On your other devices<\/em>.*<em>Add to this device<\/em>/);
+  assert.match(html, /<h2>On iPhone<\/h2>\s*<p>.*<em>iPhone or older Autark app<\/em>.*<em>Scan QR code<\/em>.*<em>Enter a code instead<\/em>.*accept the request/);
   assert.match(html, /Enter the two numbers shown on the phone on the device that displayed the QR code/);
   assert.doesNotMatch(html, /data-pair|intent:/);
   const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');

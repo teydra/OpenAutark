@@ -14,12 +14,15 @@ the demonstration needs.
 
 ## Show these
 
-- **A user first** (Android). On first start or with **+**, choose a user, create one or connect with My ID.
-  They can stop there. For **New company** the same user continues to the name and confirmation.
-  Only the app from openautark.com can host a company, one per phone. Connecting to an existing one still works.
+- **A user first** (Android). On first start or with **+** in the profile menu, choose an existing user,
+  **Create a new user**, or **Connect with My ID**. They can stop there. If they chose **New company** before
+  picking a user, they continue to the company name and confirmation. A supported phone can host several
+  companies with the app from openautark.com; the Google Play app can join existing companies but cannot host.
 
 - **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: tap the QR code under their name
-  in the profile menu. On a fresh Android phone choose **Connect to my other device**, scan it, then type the two numbers from the phone on the first device. Tap a company on the phone to load it. For iPhone use **iPhone or older Autark app**.
+  in the profile menu. On a fresh Android phone choose **Connect with My ID**, then **Scan**. Type the two
+  numbers from the phone on the first device. On the phone, pick a company under **On your other devices**
+  and tap **Add to this device**. For iPhone use **iPhone or older Autark app**.
   Needs: the Android app from openautark.com or the iPhone app from the
   App Store, and a PC or Android phone that runs the company. `devices/phone-app`.
 - **I use the phone for them** (Android). I open an app, read the screen, tap and type, as a person would; a small bubble

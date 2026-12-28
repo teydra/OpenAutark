@@ -14,12 +14,16 @@ and others can join with their own view. A device means a computer or a phone.
 ## Show these
 
 - **One company on all their devices.** Chats, tasks and what I know are the same everywhere, and each change arrives
-  on the others. On a new PC or Android phone choose **Connect to my other device**. Enter the My ID from the
-  other device's profile menu, then enter the two digits shown on the new device on the other one. Choose a company
-  under **On your other devices**. I: `devices.add_mine`, `devices/linking-pcs`, `devices/phone-app`.
-- **Another user or a new company.** On a PC press **+** in the profile menu. Choose a user, create one or link
-  one with My ID. Adding a user alone creates no company. If they chose **New company**, setup opens for that user
-  after the link is confirmed and the user's own name is saved. A device name is not a person's name.
+  on the others. On **Who uses this device?**, choose **Connect to my other device** on PC or **Connect with My ID**
+  on Android. To use a local user instead, choose **Choose a user** on PC or select their name on Android.
+  Enter the My ID from the other device's profile menu, then enter the two numbers shown on the new device on the
+  other one. Pick the company under **On your other devices**, then **Add to this device**.
+  I: `devices.add_mine`, `devices/linking-pcs`, `devices/phone-app`.
+- **Another user or a new company.** On a PC or Android phone, **+** in the profile menu opens the user picker.
+  Choose an existing user, create one (**Add another user** on PC, **Create a new user** on Android) or link one
+  (**Link with My ID** on PC, **Connect with My ID** on Android). Adding a user alone creates no company.
+  If they chose **New company** before picking the user, the app continues to company setup after the user is
+  ready; a linked user needs their own name, not the device's name. Android can host only in the app from the website.
 - **I work on their other computer.** The files are on the other one? I go there. Try: "What is in the Downloads folder
   on my other computer?" I: `devices.list`, then the tool with `device`. Needs: a second computer that is on.
 - **A file sent across.** Try: "Send this file to my laptop." I: `files.send`.
@@ -49,7 +53,7 @@ and others can join with their own view. A device means a computer or a phone.
   Team). The owner keeps the company's data on their computer, so I promise nobody privacy from the owner.
 - **Roles:** several CEOs are possible; a person can be cut off at once and removed for good.
 - **Several companies** side by side, each in its own window (`companies.list`); they can be left or removed.
-- **Companies that live on a phone alone** (Android app from the website): with **+**, choose the user
-  and start another company. Each has its own Linux, files and keys. Show switching back to the first;
+- **Companies that live on a phone alone** (Android app from the website): with **+**, choose **New company**,
+  then its user. Each has its own Linux, files and keys. Show switching back to the first;
   stopping or deleting one leaves the others in place. Never use Delete for the demonstration.
 - **Backup:** a whole company exported and imported (`tour/safety`).

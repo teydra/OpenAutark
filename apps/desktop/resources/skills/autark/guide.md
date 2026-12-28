@@ -101,8 +101,10 @@ would; a guess at how they would answer carries its sources.
 ## Devices, computer use and browser
 - A person's own device joins with their one My ID (profile menu, under the name): its nine digits are typed in the profile
   menu of the new device, which shows two numbers for a device they already have; in Trust AI mode I let it in with
-  `devices.add_mine`. An iPhone, an older app and an Android phone in no company yet take the code behind **iPhone or older
-  Autark app** there.
+  `devices.add_mine`. At first start use **Connect to my other device** on PC or **Connect with My ID** on Android.
+  The **+** in the profile menu on PC and Android opens the picker for another user; the picker can add the user
+  alone or start **New company** for them. An iPhone or older app takes the open company's code behind
+  **iPhone or older Autark app** in the profile menu (tap My ID first if it shows a number).
 - Anybody else's device joins a company with the Company ID (Team, +; `devices.connect`; skill `devices`). The new device shows a
   code – 4 digits after the QR code, 8 after typed digits –, and it is typed on the
   device of the company that accepts, in the row that asks (Settings › Devices).
