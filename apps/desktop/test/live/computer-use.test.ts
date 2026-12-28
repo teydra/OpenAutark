@@ -16,6 +16,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -102,6 +104,35 @@ test('computer use on a disposable window: UIA, OCR, close (keyboard and mouse w
   t.diagnostic(`computer-use live${input ? '' : ' (no keyboard/mouse)'}: ${numbers.join(', ')}`);
 });
 
+test('a save window takes the name set in its field, and a press does not wait for the question it opens', { skip: !live, timeout: 90_000 }, async (t) => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'wf-cu-save-'));
+  await writeFile(path.join(folder, 'wanted.txt'), 'old');
+  const form = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'fixtures', 'cu-save.ps1'), folder], { stdio: 'ignore' });
+  const log = new MemoryLogger();
+  const helper = new WindowsHelper({ supervisor: new Supervisor({ log }), scriptPath: path.join(root, 'resources', 'computer', 'windows-helper.ps1'), log, appPids: () => [process.pid] });
+  t.after(async () => { await helper.dispose(); form.kill(); await rm(folder, { recursive: true, force: true, maxRetries: 5 }); });
+
+  /** An element of the save window or of a question in front of it, by its automation id. */
+  const find = async (aid: string, role: string): Promise<{ hwnd: number; rid: string }> => {
+    for (let i = 0; i < 40; i++) {
+      for (const win of (await helper.call<(Win & { pid?: number })[]>('windows', {}, { timeoutMs: 60_000 })).filter((w) => w.pid === form.pid)) {
+        const { nodes } = await helper.call<{ nodes: (Node & { aid?: string })[] }>('tree', { hwnd: win.hwnd, depth: 40, maxNodes: 2000, job: true });
+        const found = nodes.find((n) => n.aid === aid && n.role === role);
+        if (found) return { hwnd: win.hwnd, rid: found.rid };
+      }
+      await delay(250);
+    }
+    throw new Error(`no ${role} with the id ${aid}`);
+  };
+  await helper.call('act', { ...(await find('1001', 'edit')), action: 'set_value', value: path.join(folder, 'wanted.txt') });
+  const save = await find('1', 'button');
+  const [, pressMs] = await timed(() => helper.call('act', { ...save, action: 'invoke', settleMs: 0 }));
+  await helper.call('act', { ...(await find('CommandButton_6', 'button')), action: 'invoke', settleMs: 0 });
+  for (let i = 0; i < 40 && form.exitCode === null; i++) await delay(250);
+  assert.equal(await readFile(path.join(folder, 'result.txt'), 'utf8'), 'OK wanted.txt');
+  assert.ok(pressMs < 3000, `the press came back after ${pressMs} ms`);
+  t.diagnostic(`press with a question behind it: ${pressMs} ms`);
+});
 test('B-044: a guarded control of the app\'s own window refuses an agent, the rest of it stays operable (real click with WORKFORCE_LIVE_COMPUTER=1)', { skip: !live, timeout: 120_000 }, async (t) => {
   const form = spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'fixtures', 'cu-form.ps1')], { stdio: 'ignore' });
   const log = new MemoryLogger();

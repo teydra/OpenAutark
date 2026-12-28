@@ -2,8 +2,9 @@
 # One short-lived Windows PowerShell 5.1 process, not the shared helper: an installed desktop broker of an older version needs no
 # update for it.
 #   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File windows-open.ps1 -Request <base64 JSON {"name":"..."}>
-# It looks in the Start menu first, then for the English names of Windows' own programs (a German PC calls Notepad "Editor"),
-# then in the list of installed programs (App Paths).
+# The exact name of one of Windows' own programs starts at once (listing the Start menu takes one to several seconds, and a
+# German PC calls Notepad "Editor"). Every other name is looked for in the Start menu, then among Windows' own programs in
+# another spelling, then in the list of installed programs (App Paths).
 # It writes one JSON line (ASCII) and exits: {"opened":true} or {"opened":false}; a failure is {"opened":false,"message":"..."}.
 # Never: runs a command line, a path or a file somebody names, passes arguments, or starts anything as administrator by itself.
 
@@ -27,10 +28,21 @@ $windowsOwn = @{
   'task manager' = 'taskmgr.exe'; 'control panel' = 'control.exe'; 'wordpad' = 'write.exe'; 'character map' = 'charmap.exe'
 }
 
+# False: this name is none of them, or this version of Windows has the program elsewhere (Paint) or no more (WordPad).
+function Start-WindowsOwn([string]$name) {
+  if (-not $windowsOwn.ContainsKey($name)) { return $false }
+  $file = Join-Path $env:SystemRoot $(if ($name -like '*explorer') { 'explorer.exe' } else { 'System32\' + $windowsOwn[$name] })
+  if (-not (Test-Path -LiteralPath $file)) { return $false }
+  Start-Process -FilePath $file
+  return $true
+}
+
 try {
   $ask = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Request)) | ConvertFrom-Json
   $want = Get-Plain ([string]$ask.name)
   if (-not $want) { Write-Answer $false; exit 0 }
+  # As it was written: "Notepad++" is another program.
+  if (Start-WindowsOwn ([string]$ask.name).Trim()) { Write-Answer $true; exit 0 }
 
   $removes = '^(un|de)install|uninstall$|deinstallieren$'
   $apps = @(Get-StartApps | Where-Object { $_.Name -and $_.AppID } | ForEach-Object {
@@ -47,11 +59,7 @@ try {
     Write-Answer $true
     exit 0
   }
-  if ($windowsOwn.ContainsKey($want)) {
-    Start-Process -FilePath (Join-Path $env:SystemRoot $(if ($want -like '*explorer') { 'explorer.exe' } else { 'System32\' + $windowsOwn[$want] }))
-    Write-Answer $true
-    exit 0
-  }
+  if (Start-WindowsOwn $want) { Write-Answer $true; exit 0 }
   $file = ($want -replace ' ', '') + '.exe'
   foreach ($hive in 'HKCU:', 'HKLM:') {
     $key = "$hive\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$file"

@@ -5,7 +5,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { sitesIn } from '../moonwalk/job-text.ts';
-import { worked } from './moon-side.ts';
+import { plain, worked } from './moon-windows.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 
 const computers = new WeakMap<object, ComputerService>();
@@ -24,8 +24,6 @@ const WRITTEN = /(?<![\p{L}\p{N}])(?:Word|Teams|Paint|Editor|Rechner|Einstellung
 /** One step on what is in front of them: they look at a window, not at a web page they would have to name. */
 const HANDS = /^(?:please\s+|bitte\s+)?(?:click|press|tap|type|select|fill|scroll|klicke?|drücke?|tippe?|wähle?|fülle?|scrolle?|markiere?)(?![\p{L}])/iu;
 const BROWSERS = new Set(['chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi', 'arc', 'iexplore']);
-
-const plain = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/\.exe$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /** Names an open window's program ("DaVinci Resolve", "autocad"). Short or everyday-looking names are left to the lists above. */
 function namesOpen(job: string, windows: readonly WindowInfo[]): boolean {
