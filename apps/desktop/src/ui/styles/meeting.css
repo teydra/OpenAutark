@@ -149,7 +149,13 @@
 .meeting-actions > .button { display: flex; flex: 1 1 auto; min-height: 44px; white-space: nowrap; cursor: pointer; }
 .meeting-actions > .button:hover { background: var(--hover); }
 .meeting-group + .meeting-group { margin-top: 8px; }
+.meeting-group > .calls-head { align-items: center; }
+.meeting-group .calls-day { margin-block: 8px; }
 .meeting-add { display: inline-flex; align-items: center; gap: 4px; }
+/* on a phone New is a finger high itself, so the groups need no gap of their own */
+.mobile-shell .meeting-group + .meeting-group { margin-top: 0; }
+.mobile-shell .meeting-add { min-height: 44px; }
+.mobile-shell .meeting-add::before { content: none; }
 /* an empty group's first meeting: as wide and high as a card, dashed because it is not there yet */
 .meeting-first { display: flex; align-items: center; gap: 10px; width: calc(100% - 20px); min-height: 60px; margin: 4px 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 14px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .meeting-first:hover { background: var(--hover); }

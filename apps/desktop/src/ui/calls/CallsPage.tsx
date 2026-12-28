@@ -254,7 +254,7 @@ function MeetingGroup(props: { group: (typeof GROUPS)[number]; ahead: UpcomingMe
       {none ? (
         <button type="button" class="meeting-first" onClick={create}>
           <span class="meeting-first-disc"><Icon name="plus" size={18} /></span>
-          <span class="calls-words"><span class="calls-title">{group.first}</span><span class="calls-line">{group.hint}</span></span>
+          <span class="calls-words"><span class="calls-title">{group.first}</span><span class="calls-line"><span>{group.hint}</span></span></span>
         </button>
       ) : (
         <ul class="calls-list" aria-label={group.title}>

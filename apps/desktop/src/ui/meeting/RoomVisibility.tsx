@@ -54,7 +54,7 @@ function Review({ id, chatRef, title }: { id: string; chatRef: string; title: st
     <Row label="Visible to" hint={hint} stack>
       {preview && <ActionButton label="Cancel" disabled={busy} onClick={() => show(undefined)} />}
       {error && !preview && <NewInstead title={title} />}
-      <ActionButton label={preview ? 'Move for everyone' : 'Move to company'} busy={busy} onClick={() => void change()} />
+      <ActionButton label={preview ? 'Yes, move to company' : 'Move to company'} busy={busy} onClick={() => void change()} />
     </Row>
   );
 }

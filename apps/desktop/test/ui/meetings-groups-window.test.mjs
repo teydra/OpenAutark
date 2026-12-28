@@ -65,7 +65,7 @@ before(async () => {
         if (method === 'chats.get') return null;
         if (method === 'chats.roomVisibility') {
           if (window.fixture.refuse) throw new Error(window.fixture.refuse);
-          return params.action === 'review' ? { state: 'review', title: conversations.value.find((chat) => chat.id === params.id).title, entry: 'open', revision: 'r1' } : { state: 'company' };
+          return params.action === 'review' ? { state: 'review', title: conversations.value.find((chat) => chat.id === params.id).title, entry: 'ask', revision: 'r1' } : { state: 'company' };
         }
         return {};
       };
@@ -117,6 +117,7 @@ async function open(t, width, theme = 'light', frame = 'phone') {
   return { page, errors };
 }
 const show = async (page, scene = {}) => { await page.evaluate((given) => window.show(given), scene); await page.locator('.calls-section[aria-label="Meetings"]').waitFor(); await page.waitForTimeout(150); };
+const largestText = (page) => page.evaluate(() => document.documentElement.style.setProperty('--ui-text', String(17 / 13)));
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const calls = (page, method) => page.evaluate((name) => window.rpcCalls.filter((call) => call.method === name).map((call) => call.params), method);
 
@@ -143,6 +144,12 @@ test('pictures of the Meetings page', { skip: !shots && 'only with SCREENSHOTS',
       await show(page, { settingsOf: 'm-budget' });
       await page.getByText(/This meeting has history/).scrollIntoViewIfNeeded();
       await shot('7-used');
+      if (width !== 360) continue;
+      await largestText(page);
+      await show(page);
+      await shot('8-list-largest-text');
+      await show(page, { ids: [] });
+      await shot('9-empty-largest-text');
     }
   }
 });
@@ -185,13 +192,61 @@ test('New opens the form for the group it stands in', { timeout: 120_000 }, asyn
   await button(page, 'Cancel').click();
   await page.locator('#new-meeting').waitFor({ state: 'detached' });
   const box = await button(page, 'New private meeting').boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y - 8); // a finger beside the small word still hits it
+  await page.mouse.click(box.x + box.width / 2, box.y + 4); // a finger above the small word still hits it
   assert.equal(await chosen(), 'restricted');
   await page.locator('#new-meeting-name').fill('Quiet talk');
   await button(page, 'Create').click();
   await page.waitForFunction(() => window.where().view === 'meeting');
   assert.deepEqual((await calls(page, 'chats.create')).map(({ title, access }) => ({ title, access })), [{ title: 'Quiet talk', access: 'restricted' }]);
   assert.deepEqual(errors, []);
+});
+
+test('beside the open form on a PC, the other New changes who it is for and keeps what is typed', { timeout: 120_000 }, async (t) => {
+  const { page, errors } = await open(t, 1000, 'light', 'pc');
+  await page.addStyleTag({ content: '.calls-page { width: 320px; }' }); // the list's place in the window, the form at its side
+  await show(page);
+  const form = () => page.evaluate(() => ({ who: document.querySelector('input[name="new-meeting-who"]:checked').value, name: document.querySelector('#new-meeting-name').value }));
+  await button(page, 'New company meeting').click();
+  await page.locator('#new-meeting-name').fill('Quiet talk');
+  assert.deepEqual(await form(), { who: 'company', name: 'Quiet talk' });
+  await button(page, 'New private meeting').click();
+  await page.waitForTimeout(150);
+  assert.deepEqual(await form(), { who: 'restricted', name: 'Quiet talk' });
+  await page.locator('input[name="new-meeting-who"][value="company"]').check();
+  await button(page, 'New private meeting').click();
+  await page.waitForTimeout(150);
+  assert.deepEqual(await form(), { who: 'restricted', name: 'Quiet talk' }, 'the same New again counts too');
+  await button(page, 'Settings for Budget talk').click();
+  await page.locator('.panel-host').getByRole('button', { name: 'New company meeting', exact: true }).click();
+  await page.waitForTimeout(150);
+  assert.deepEqual(await form(), { who: 'company', name: 'Budget talk' }, 'a name that comes along is taken');
+  assert.equal(await page.locator('#new-meeting').count(), 1);
+  assert.deepEqual(errors, []);
+});
+
+test('New is a finger high on a phone', { timeout: 120_000 }, async (t) => {
+  const { page } = await open(t, 360);
+  await show(page);
+  for (const name of ['New company meeting', 'New private meeting']) {
+    const high = await button(page, name).evaluate((one) => {
+      const box = one.getBoundingClientRect();
+      let hits = 0;
+      for (let y = box.top - 40; y < box.bottom + 40; y += 0.5) if (one.contains(document.elementFromPoint(box.left + box.width / 2, y))) hits += 1;
+      return hits / 2;
+    });
+    assert.ok(high >= 44, `${name}: ${high} px`);
+  }
+});
+
+test('an empty group says in full who can see its meetings', { timeout: 120_000 }, async (t) => {
+  for (const [frame, width, large] of [['pc', 320, false], ['pc', 320, true], ['phone', 360, false], ['phone', 360, true]]) {
+    const { page } = await open(t, width, 'light', frame);
+    if (large) await largestText(page);
+    await show(page, { ids: [] });
+    const cut = await page.locator('.meeting-first .calls-words, .meeting-first .calls-words *').evaluateAll((all) => all
+      .filter((one) => one.scrollWidth > one.clientWidth + 1 || one.scrollHeight > one.clientHeight + 1).map((one) => one.textContent));
+    assert.deepEqual(cut, [], `${frame} ${width}${large ? ', largest text' : ''}`);
+  }
 });
 
 test('an empty group offers its first meeting', { timeout: 120_000 }, async (t) => {
@@ -210,11 +265,11 @@ test('a private meeting moves to the company after a look and a yes', { timeout:
   const { page, errors } = await open(t, 360);
   await show(page, { settingsOf: 'm-ideas' });
   await button(page, 'Move to company').click();
-  await page.getByText(/Everyone in the company will see “Ideas for spring”/).waitFor();
+  await page.getByText(/Everyone in the company will see “Ideas for spring”.*Joining still requires approval/).waitFor();
   assert.deepEqual((await calls(page, 'chats.roomVisibility')).map((one) => one.action), ['review'], 'the first tap changes nothing');
   await button(page, 'Cancel').click();
   await button(page, 'Move to company').click();
-  await button(page, 'Move for everyone').click();
+  await button(page, 'Yes, move to company').click();
   await page.waitForFunction(() => window.rpcCalls.filter((call) => call.method === 'chats.roomVisibility').length === 3);
   assert.deepEqual((await calls(page, 'chats.roomVisibility')).at(-1), { id: 'm-ideas', chatRef: 'ref-m-ideas', action: 'company', revision: 'r1' });
   assert.deepEqual(errors, []);
