@@ -13,7 +13,7 @@ import { JOURNAL_CHARS, hideLinks, preview, safeRedact } from '../tools/outputs.
 import { boundOutput } from '../engines/output.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { turnCwd } from '../git/records.ts';
-import { accountFailure } from '../accounts/failure.ts';
+export { canFailover } from './turn-failover.ts';
 import { routeRequest } from './turn-prepare.ts';
 import { accountWatch } from './account-watch.ts';
 import { localRuntime, providerOutage } from '../engines/provider-outage.ts'; // B-059 #184
@@ -441,14 +441,4 @@ function accountSwitchedOff(services: RuntimeServices, accountId: string): boole
 /** The full length of a call's arguments as the journal would show them uncut (B-049 F9). */
 function argsLength(args: unknown): number {
   try { return typeof args === 'string' ? args.length : (JSON.stringify(args) ?? '').length; } catch { return 0; }
-}
-
-/**
- * Errors worth one retry on another account/model – an account failure (accounts/failure.ts): before
- * any tool call, or (PR3) after tool calls when every effect is known (`effectsKnown`) – the
- * continuation then gets them as its recap.
- */
-export function canFailover(attempt: AttemptResult, signal: AbortSignal, effectsKnown = false): boolean {
-  if (signal.aborted || (attempt.toolCalls > 0 && !effectsKnown)) return false;
-  return accountFailure(attempt.result) !== undefined;
 }

@@ -1,3 +1,4 @@
+// Owns: private call authority, dispatch and cancellation. Never: accepts a guest as the owner.
 // A Live hand-over that the call itself can carry out. Its authority comes from the owner's last
 // microphone line on the current leg, not the words the model handed over. A meeting can mix guests
 // into the same audio: there is no reliable speaker identity there, so it gets no direct controls.

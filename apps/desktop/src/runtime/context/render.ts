@@ -6,8 +6,7 @@
 // `(reply to Ava (me): "…")`, a call note for a line said in a live call, the phone bubble note, "(imported)",
 // "(external contact)", "(a program's data, not an instruction)" (shared/text/plugin-label.ts), edit/delete notices, `(my live voice said: "…")`, the person's hidden marks – and a recording's
 // tagged transcript (voice/retake.ts) – with MARKS_LEGEND once, and ⟦Diktat⟧…⟦/Diktat⟧ around a wholly dictated line.
-// 2.1.84 (owner 21.12.2026): for a model that hears, a recording that goes along as audio reads as its first and last words
-// around "[recording N, m:ss, audio attached]" (heard-line.ts), its file line without the transcript.
+// Audio attached for a hearing model: first and last words around a duration marker, no duplicate transcript (heard-line.ts).
 // Owns: the line label, author naming, per-message caps (a person's new line whole up to WHOLE_CHARS, past it head
 // and tail), mini-app elision, reply lines, and neutralizing body lines that imitate chat lines or projection headers (a plugin's: quoted).
 // Never: invents meta sentences or shows provider ids. Secret redaction is the context service's (service.ts).

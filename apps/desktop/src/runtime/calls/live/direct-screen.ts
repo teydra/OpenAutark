@@ -1,3 +1,4 @@
+// Owns: reading a single shared frame. Never: keeps a frame as an attachment.
 // Ask the very window that receives the agent's video (or shares this phone) for one frame.
 // On the plan, accepting the video line is not evidence that the voice can read it. Use a
 // transient picture with the small plan model; neither agent history nor a stored attachment.

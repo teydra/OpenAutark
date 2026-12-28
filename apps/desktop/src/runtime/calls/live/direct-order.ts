@@ -1,3 +1,4 @@
+// Owns: recognizing direct requests. Never: acts on the transcript.
 // Commands addressed to Live. Parse the owner's transcript, never a model's paraphrase or a caption.
 // A request outside this small vocabulary still belongs to the ordinary call bridge.
 

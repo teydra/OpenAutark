@@ -5,12 +5,9 @@
 // an AccessibilityService reads nothing until a request asks, and a bubble names the agent while it acts (feedback
 // 16.11.2026 F16, apps/android phoneuse/*): the person's Pause holds until Continue, their ✕ ends it for the job; their
 // own taps and typing change nothing (owner 20.11.2026) – my next look shows the screen as it is. `say` puts the AI's
-// line or question (✓ / ✕) in the bubble. `open` with `app` opens an app by the name under its icon (Konrad 19.11.2026
-// guessed SimplySign's package twice). An app below the update floor (0.3.21: before 0.3.15 no `say`, before 0.3.18 no
-// open by name) gets no words of its own – its refusal reaches the AI as it is (Einfach-Runde 2, 30.11.2026).
-// `say` with buttons (owner 19.11.2026) puts the AI's own labels there. When a run that used a phone is over
-// (run.upserted with its end), that phone hears 'done' and its bubble goes at once instead of lingering (owner 19.11.:
-// "sehe ich immer noch, dass sie gerade mein Handy verwendet, obwohl sie schon längst aufgehört hat").
+// line or question (✓ / ✕) in the bubble. Open apps by icon label, not guessed package. Older apps
+// (before 0.3.15 no say, before 0.3.18 no open by name) return their own refusal.
+// Custom buttons carry the AI’s labels. At run end the phone hears 'done' and its bubble disappears immediately.
 // The phone's refusals reach the AI in its own words. A type step brings back what the field reads afterwards (`text`): extra words show at once.
 // status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep; an agent's own code (18.1.3, script.ts): codeStep; a Moonwalk job (18.1.41, moon-run.ts): moon.
 // useOf tells the rest of the runtime (RuntimeServices.phones) whether an app phone is attached and its phone use on.
@@ -37,7 +34,9 @@ import type { PhoneApp, PhoneDriver, PhoneEntries, PhoneExpect, PhoneOpened, Pho
 import { MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type RawRecording } from '../secrets/input-sequence.ts';
 import { recordingOf } from './recording-of.ts';
 export { recordingOf } from './recording-of.ts';
-import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
+import type { PhoneDevice } from './uiautomator.ts';
+import { str, num, treeReply, woke } from './app-reply.ts';
+export { safeNode } from './app-reply.ts';
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
 import { sayButtons, sayLine } from './bubble-text.ts';
 import { phoneAway, phoneGone, phoneLate } from './late.ts';
@@ -47,7 +46,6 @@ export const APP_PHONE_TIMEOUT_MS = 20_000;
 export const APP_PHONE_ASK_TIMEOUT_MS = 75_000;
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
 export const FIELD_MAX = 300;
-const ANDROID_NODE_MAX = 1500; // the app stops walking here (ScreenTree.java): a reply this long may be cut, however few rows render
 
 /** What the phone says when phone use is not on yet (it shows the enable notification itself). */
 export const PHONE_USE_OFF = 'Phone use is off on this phone. The app showed the person a notification "Let the AI use this phone"; one tap opens Android\'s Accessibility settings (an app from outside the Play Store first needs Settings › Apps › Autark › ⋮ › Allow restricted settings). I try again once it is on.';
@@ -226,11 +224,7 @@ export class AppPhones implements PhoneDriver {
     const args = { ...(step?.passive ? { passive: true } : {}), ...(step?.bubble ? { bubble: true } : {}) };
     const tree = await this.ask(device, 'ui_tree', args, step) as { nodes?: unknown; screen?: { width?: unknown; height?: unknown }; bubble?: unknown };
     if (step?.bubble && tree?.bubble !== true) throw new WorkforceError('unavailable', NEEDS_BUBBLE_APP);
-    const sent = Array.isArray(tree?.nodes) ? tree.nodes : [];
-    const nodes = sent.slice(0, 3000).map(safeNode);
-    const rendered = renderDump(nodes);
-    const screen = tree?.screen && num(tree.screen.width) ? { width: num(tree.screen.width), height: num(tree.screen.height) } : screenOf(nodes);
-    return { serial: device, text: rendered.text, count: rendered.count, truncated: rendered.truncated || sent.length >= ANDROID_NODE_MAX, nodes, ...(screen ? { screen } : {}) };
+    return treeReply(device, tree);
   }
 
   /** With `bubble` a step of its own: an app that does not know it touches nothing, never the app under the bubble. */
@@ -450,29 +444,4 @@ export class AppPhones implements PhoneDriver {
       model: event.model ?? current?.model, screen: event.screen ?? current?.screen, ready: event.ready ?? current?.ready ?? false, sockets: (current?.sockets ?? 0) + 1,
     });
   }
-}
-
-/** Text cut to `max`; a pair half left at the end (cut here or already on the phone) goes. */
-const str = (value: unknown, max = 300) => (typeof value === 'string' ? value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') || undefined : undefined);
-const woke = (value: unknown): { woke?: true } => ((value as { woke?: unknown } | undefined)?.woke === true ? { woke: true } : {});
-const flag = (value: unknown) => (typeof value === 'boolean' ? value : undefined);
-
-/** One node of the phone's tree (apps/android phoneuse/ScreenTree) as uiautomator.ts renders it: order and parents checked. */
-export function safeNode(value: unknown, index: number): PhoneNode {
-  const node = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  const parent = Number.isInteger(node.parent) && (node.parent as number) >= 0 && (node.parent as number) < index ? node.parent as number : -1;
-  const b = Array.isArray(node.bounds) && node.bounds.length === 4 && node.bounds.every((n) => Number.isFinite(n)) ? node.bounds.map((n) => Math.round(n as number)) : undefined;
-  const out: PhoneNode = { index, depth: Number.isInteger(node.depth) ? Math.max(0, node.depth as number) : 0, parent };
-  const fields: Array<[keyof PhoneNode, unknown]> = [
-    ['text', str(node.text)], ['desc', str(node.desc)], ['id', str(node.id, 200)], ['cls', str(node.cls, 80)], ['pkg', str(node.pkg, 200)],
-    ['clickable', flag(node.clickable)], ['scrollable', flag(node.scrollable)], ['checkable', flag(node.checkable)], ['checked', flag(node.checked)],
-    ['enabled', flag(node.enabled)], ['focused', flag(node.focused)], ['selected', flag(node.selected)], ['password', flag(node.password)],
-  ];
-  for (const [key, field] of fields) if (field !== undefined) (out as unknown as Record<string, unknown>)[key] = field;
-  if (b && b[2] > b[0] && b[3] > b[1]) out.bounds = [b[0], b[1], b[2], b[3]];
-  return out;
-}
-
-function num(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }

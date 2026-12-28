@@ -49,8 +49,7 @@ import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
 import { cachedResult, doingStep, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate, waitingStep } from './journal.ts';
-import type { OfferEngine } from './core-sets.ts';
-import { CALL_TOOL, META_TOOLS, appTool, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
+import { type OfferEngine, CALL_TOOL, META_TOOLS, appTool, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
 import { workChat } from './builtin/util.ts';
 import { callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';

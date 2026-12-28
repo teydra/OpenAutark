@@ -45,33 +45,10 @@ import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysM
 import { byPlaceOrNumber, namesIn, shows } from './spoken-names.ts';
 import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, moonwalkJob, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
 
-type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
+import type { SpokenInput } from './spoken-input.ts';
+export type { SpokenInput } from './spoken-input.ts';
 
-export interface SpokenInput {
-  words: string;
-  /** The person has been quiet for long: no more comes. */
-  final?: boolean;
-  /** The words answer this question back. */
-  asked?: SpokenAsk;
-  /** This phone can send to a chat or a task, and at a time. */
-  places?: boolean;
-  /** A wake client which can override its selected chat for an explicit Tasks order. */
-  tasksDestination?: boolean;
-  /** The caller can start a job itself, without sending to Tasks. */
-  moonwalk?: boolean;
-  /** The phone could not make out its name in the words; they start where the take does. */
-  doubt?: boolean;
-  /** The phone knows its name by the sound, but the words, which start where the take does, hold only what was made of it. */
-  called?: boolean;
-  /** Anybody may have spoken. */
-  locked?: boolean;
-  /** Somebody still speaks: the phone did not wait for a pause to have an order read. */
-  amid?: boolean;
-  /** The person ended a take by tapping the mic, not by calling the phone. */
-  closingOnly?: boolean;
-  /** A draft a send order can take along. A Moonwalk order alone must not send it. */
-  draft?: boolean;
-}
+type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
 /** Of a longer dictation the model reads its start and its end: who it is for stands in one of them. */
 const START_CHARS = 300;
