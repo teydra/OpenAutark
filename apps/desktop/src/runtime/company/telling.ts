@@ -21,7 +21,7 @@ export const MAX_CONTRARY = 8;
 export interface RemovalWord { key: string; at: number; heard?: number; through?: Removal[] }
 
 /** `earlier`: removals the same devices were out by before (heard.ts Heard.first), signed and taken like every other one. */
-export interface StateMessage { key?: unknown; rows?: unknown[]; earlier?: unknown[]; removed?: unknown[]; vouched?: unknown[]; words?: unknown[]; listed?: unknown; former?: unknown; noted?: unknown; now?: unknown; against?: unknown[] }
+export interface StateMessage { key?: unknown; rows?: unknown[]; earlier?: unknown[]; removed?: unknown[]; vouched?: unknown[]; words?: unknown[]; listed?: unknown; former?: unknown; noted?: unknown; now?: unknown; started?: unknown; against?: unknown[] }
 
 /** A kept removal the way others hear it from here (index.ts passedOn). */
 export interface PassedOn { removed: Removal; vouched?: Removal }
@@ -32,7 +32,7 @@ export interface TellingDeps {
   numbers(): Numbers | undefined;
   /** This device's own key (base64url). */
   selfKey: string;
-  now(): number;
+  clocks(): { now: number; started?: number };
 }
 
 export class Telling {
@@ -82,7 +82,7 @@ export class Telling {
     const against = this.against();
     return {
       ...(key ? { key } : {}), ...(row ? { rows: [row] } : {}), ...(earlier.length ? { earlier } : {}), removed: said.map((one) => one.removed), ...(vouched.length ? { vouched } : {}),
-      ...(kept.length ? { words } : {}), ...(noted === undefined ? {} : { noted }), ...this.listed(), now: this.deps.now(), ...(against.length ? { against } : {}),
+      ...(kept.length ? { words } : {}), ...(noted === undefined ? {} : { noted }), ...this.listed(), ...this.deps.clocks(), ...(against.length ? { against } : {}),
     };
   }
 

@@ -20,7 +20,10 @@
 // it writes that down. From this each PC works out for itself which devices wait after a removal (origin.ts): nobody tells
 // another one that a device is held. `now` is the sender's clock. Where the two are more than SKEW_MS apart, it puts a removal
 // dated ahead where it belongs by the clock here (inTime), and a word about who came when later (origin.ts noteAccount). It only
-// ever holds more: no clock, and nobody who makes one up, lets a device in by it. Apps from before send and read none of it.
+// ever holds more than the words as written would: nobody gains by making a time up. A message read late looks like a clock that
+// is behind; a later one takes that back where `started`, when the sender's machine started by its clock, still reads the same
+// (origin.ts runOf). Two faults at once can fool that: a sender whose clock is behind and a machine here that stood still as long.
+// A restart on either side keeps what a late message held, until the person keeps it. Apps from before send and read none of it.
 // 28.12.2026: a removal that speaks against a kept one ends nothing here (contests.ts): it is noted, the device it names waits
 // where it would have counted, and a person is asked (asks.ts). `against` tells those words on, as they were signed first, so that
 // the other PCs of a person ask as well; from a device that is out or on hold here they are all that is heard (hearContrary).
@@ -40,7 +43,7 @@ import { againstOf, answered, firstSigner, noteAgainst, takenBack } from './cont
 import { broughtBy, contestsHere, HeardList, noteBefore, noteTold, removalsOf, restoreHolds, type Heard } from './heard.ts';
 import type { CompanyKeys } from './keys.ts';
 import { SKEW_MS } from './leave.ts';
-import { beginNotes, noteAccount, notedOf, originsOf } from './origin.ts';
+import { beginNotes, noteAccount, notedOf, originsOf, clocksOf } from './origin.ts';
 import { bringsBack, heldDevice, isBack, isCeoDevice, listedDevice, liveDevice, mayRemove } from './rules.ts';
 import { MAX_CONTRARY, Telling, type PassedOn, type RemovalWord, type StateMessage } from './telling.ts';
 
@@ -77,6 +80,8 @@ export interface StateDeps {
   /** What the link to the device with this key carries today (index.ts linkKindOf). */
   linkKind(key: string): 'ceo' | 'employee' | 'employer' | 'colleague' | undefined;
   now?(): number;
+  /** Ms since this machine started, sleep included, whatever the clock is set to. os.uptime() where not given. */
+  uptime?: (() => number) | undefined;
   /** The removal of `key` at `at`, signed by this device. Without it nothing is ended here in this device's own name. */
   signed?(key: string, at: number): Removal;
 }
@@ -101,7 +106,7 @@ export class CompanyState {
   private readonly telling: Telling;
   constructor(deps: StateDeps) {
     this.deps = deps;
-    this.telling = new Telling({ db: deps.db, keys: deps.keys, selfKey: deps.selfKey, numbers: () => deps.numbers(), now: () => this.now() });
+    this.telling = new Telling({ db: deps.db, keys: deps.keys, selfKey: deps.selfKey, numbers: () => deps.numbers(), clocks: () => this.clocks() });
   }
 
   /** Before any message is taken: who came how is written down from now on, and who waited when the app ended waits again. */
@@ -137,6 +142,8 @@ export class CompanyState {
   listed(): ReturnType<Telling['listed']> { return this.telling.listed(); }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
+
+  private clocks(): ReturnType<typeof clocksOf> { return clocksOf(this.now(), this.deps.uptime); }
 
   /** Keeps a row about this device (from the pairing grant or a linked device); the newest per signer, at most MAX_ROWS. */
   keepRow(row: SignedRow): boolean {
@@ -233,7 +240,8 @@ export class CompanyState {
       if (row && row.by === from && this.keepRow(row)) out.rows++;
     }
     const told: ToldBy = { from, words: message.words, listed: message.listed, now: message.now };
-    noteAccount(this.deps.db, from, message, this.now(), behind(message.now, this.now()));
+    const { now, started } = this.clocks();
+    noteAccount(this.deps.db, from, message, now, behind, started);
     noteTold(this.deps.db, from, message.listed, message.former);
     const tells = new Set(said.map((value) => (value as Partial<Removal> | null)?.key));
     takenBack(this.deps.db, from, (key) => Object.hasOwn(message.listed ?? {}, key) && !tells.has(key));

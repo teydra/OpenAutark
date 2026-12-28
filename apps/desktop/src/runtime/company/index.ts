@@ -83,7 +83,7 @@ export class Company {
     this.state = new CompanyState({
       db: deps.db, log: deps.log, keys: this.keys, numbers: () => deps.numbers(), selfKey: this.selfKey,
       removeHere: (key, at) => deps.removeHere(key, at), removedHere: (removal, first) => deps.removedHere?.(removal, first), linkKind: (key) => linkKindOf(deps.db, key),
-      now: () => deps.clock.now(), signed: (key, at) => this.signedRemoval(key, at),
+      now: () => deps.clock.now(), uptime: deps.clock.uptime?.bind(deps.clock), signed: (key, at) => this.signedRemoval(key, at),
     });
     const own = { db: deps.db, selfKey: this.selfKey, now: () => deps.clock.now(), sign: (text: string) => b64url(deps.identity.sign(Buffer.from(text, 'utf8'))) };
     this.questions = new Questions({
