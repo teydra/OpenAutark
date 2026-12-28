@@ -101,7 +101,13 @@ export class OnAndroid {
       await phone.write('.first-run-field input', 'Test Person');
       await phone.tap('button', 'Create user');
     }
-    await phone.tap('menuitem', 'New company');
+    const company = () => this.page.eval(`document.querySelector('[data-card="phone-company"] .first-run-lead')?.textContent`);
+    // Cancelling the native download question can leave the company card open.
+    if (!await company()) await phone.tap('menuitem', 'New company');
+    await until(company, (text) => text === 'For Test Person', 'the company card under the selected user', 30_000);
+    await phone.write('[data-card="phone-company"] input', 'Phone Company');
+    await phone.picture('own-founder');
+    await phone.tap('button', 'Continue');
     this.page?.close(); phone.page = undefined;
   }
 
