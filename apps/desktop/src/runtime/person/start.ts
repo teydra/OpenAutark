@@ -25,6 +25,7 @@ import { LoadHolder } from './companies/holder.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { companyFolder, listCompanies, type callCompany } from '../root/companies.ts';
+import { whoseBeside } from '../root/local-users.ts';
 import { bindingFile, bound } from '../root/person.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import { alone, othersOf } from './alone.ts';
@@ -77,12 +78,19 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   let settling: ReturnType<Timers['set']> | undefined;
   let watched: string | undefined;
 
-  /** This person's companies on this PC. One that does not say whose it is counts, and does not say who is beside it. */
-  const mine = () => listCompanies(app).flatMap(({ id }) => {
-    const folder = companyFolder(app, id);
-    const whose = folder && (path.resolve(folder) === here ? person : personIn(folder));
-    return folder && (whose === undefined || whose === person) ? [{ folder, whose }] : [];
-  });
+  const folders = () => listCompanies(app).flatMap(({ id }) => companyFolder(app, id) ?? []);
+  /** What the companies on this PC say about devices beside this one, those of another user left out. One that is not proved to
+   * be anybody's says nothing: one person's older companies can carry different profiles, and each would take a number of its
+   * own, so that person is asked (root/local-users.ts whoseBeside). */
+  const counts = (): Array<number | undefined> => {
+    const whose = person === undefined ? () => undefined : whoseBeside(app, person);
+    return folders().flatMap((folder) => {
+      const is = path.resolve(folder) === here ? 'theirs' : whose(folder);
+      return is === 'apart' ? [] : [is === 'theirs' ? besideIn(folder) : undefined];
+    });
+  };
+  /** How many companies show this person's My ID: one of another profile has its own. */
+  const companies = () => folders().map((folder) => (path.resolve(folder) === here ? person : personIn(folder))).filter((whose) => whose === undefined || whose === person).length;
   const card = (): Card => ({ name: ownName(s), kind: 'pc' });
   let shown = card().name;
 
@@ -134,8 +142,8 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         return tried;
       },
       store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed, kinds: own.kinds,
-      alone: () => kind === 'electron' && alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined))),
-      companies: () => mine().length,
+      alone: () => kind === 'electron' && alone(counts()),
+      companies,
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
       nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),
       relay: { ...(inTest ? { url: NOWHERE } : {}), ...start.relay },

@@ -9,7 +9,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { MY_ID_ON } from '../../../src/shared/model/my-id.ts';
 import { register } from '../../../src/runtime/rpc/handlers/remote.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import { ANNA, belongs, BEN, folder, ONE, open, root, shared, TWO, WINDOW, type Company, type Root } from './app.ts';
+import { added, ANNA, belongs, BEN, folder, ONE, open, root, shared, TWO, WINDOW, type Company, type Root } from './app.ts';
 import { until } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
@@ -58,7 +58,8 @@ test('not on a phone\'s own runtime, not without a folder for all companies', (t
 test('alone: it takes its number by itself, keeps it over a restart, and a second company of the PC is the same device', { timeout: 90_000 }, async (t) => {
   const server = await meetingServer(t);
   const at = root(t);
-  // Another person's company on this PC counts for nothing here, whatever is beside it.
+  // The company of another user of this PC counts for nothing here, whatever is beside it.
+  added(t, at, BEN);
   writeFileSync(besideFile(folder(at, 'company-7', BEN)), '{"v":1,"others":3}');
   writeFileSync(besideFile(folder(at, 'company-2', ANNA)), '{"v":1,"others":0}');
   const one = open(t, at, { server });
@@ -98,7 +99,8 @@ test('asked instead: another own device, a company that does not say, no window'
   const server = await meetingServer(t);
   const none = { v: 1, others: 0 };
   /** A second company on the PC that says `others`, and whose binding is `binding`. */
-  const with2 = (binding: string | undefined, others: number | undefined) => (at: Root): Company => {
+  const with2 = (binding: string | undefined, others: number | undefined, user?: string) => (at: Root): Company => {
+    if (user) added(t, at, user);
     const dir = folder(at, 'company-2');
     if (binding) writeFileSync(path.join(dir, '.local-profile.json'), binding);
     if (others !== undefined) writeFileSync(besideFile(dir), JSON.stringify({ v: 1, others }));
@@ -111,6 +113,10 @@ test('asked instead: another own device, a company that does not say, no window'
     ['another company of this person has one', with2(annas, 1), none],
     ['another company of this person has not run since the update', with2(annas, undefined), none],
     ['a company that does not say whose it is', with2(undefined, 0), none],
+    ['an older company of another profile, which may be this person\'s too', with2(JSON.stringify({ id: BEN, storeId: BEN }), 0), none],
+    ['the same, beside a user added on this PC', with2(JSON.stringify({ id: BEN, storeId: BEN }), 0, '0c0c0c0c-3333-4333-8333-0c0c0c0c0c0c'), none],
+    ['a record that names a user added on this PC, but is damaged', with2(JSON.stringify({ id: BEN, storeId: 'gone' }), 0, BEN), none],
+    ['a record that names this person, but is damaged', with2(JSON.stringify({ id: ANNA, storeId: 'gone' }), 0), none],
     ['a company with what 0.3.61 to 0.3.66 wrote, which names nobody', with2('{"id":"legacy"}', 0), none],
     ['no window, so nobody would see the number', (at) => open(t, at, { server, kind: 'node' }), none],
   ];
@@ -126,9 +132,10 @@ test('asked instead: another own device, a company that does not say, no window'
   assert.deepEqual([server.calls, server.records.size], [[], 0]);
 });
 
-test('another person\'s company on this PC says nothing about this person, and that person has a My ID of their own', { timeout: 90_000 }, async (t) => {
+for (const picker of [true, false]) test(`the company of a user added on this PC says nothing about this person, and that user has a My ID of their own (${picker ? 'picker shown' : 'no picker'})`, { timeout: 90_000 }, async (t) => {
   const server = await meetingServer(t);
   const at = root(t);
+  added(t, at, BEN, picker);
   writeFileSync(besideFile(folder(at, 'company-2', BEN)), JSON.stringify({ v: 1, others: 3 }));
   const anna = open(t, at, { server });
   const number = await until('her number', async () => (await anna.get()).number);

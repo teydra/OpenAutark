@@ -5,13 +5,14 @@
 // One that makes too much work gets no line for a while, whoever would open it (patience.ts). What is said on the lines, and what
 // is told on them, goes one thing after the other (turns.ts). Refusing somebody reads nothing from the disk: whom this device
 // knows is kept for SEEN_MS, and read anew at each change.
-// A device that is out ends all of them, the one with its last word only when the other side has it (`end`). The line to a device
+// A device that is out ends all of them, one to a device that is in only when that one has its last word (`end`). The line to one
 // that left by itself stands until that one closes it: only so it hears for sure that its leaving is known here (`#reach`).
 // Owns: these lines, and when to try again. Never: what is said on them (line.ts), how a way finds the other device.
 
 import type { Timers } from '../devices/mesh.ts';
 import { acceptSecure, connectSecure, type SecureChannel, type SocketLike } from '../devices/channel.ts';
 import type { PersonWire } from '../devices/person-setup.ts';
+import { noticeFor, standingOf, type Remove } from '../../shared/person/index.ts';
 import { b64url, fromB64url } from '../devices/keys.ts';
 import { Knocks, type From } from './knocks.ts';
 import { Line, type LineDeps } from './line.ts';
@@ -192,13 +193,19 @@ export class Links {
   }
 
   /**
-   * This device is out: it tells nothing more, and what it hears counts for nothing. Every line ends but one on which it has just
-   * said its last word; that one the other side closes. `done` comes when no line is left, after LAST_MS at the latest.
+   * This device is out: it tells nothing more, and what it hears counts for nothing. The line on which it has just said its last
+   * word is closed by the other side. Every other device that is in has to hear that word too, or it goes on looking for this one:
+   * its line stands for its own notice of this removal and nothing else (line.ts, `removed`). All others end now. `done` comes
+   * when no line is left, after LAST_MS at the latest.
    */
   end(done: () => void): void {
     if (this.#stopped) return;
     this.#silent();
-    for (const { line } of [...this.#lines.values()]) if (!line.last) line.close();
+    const { removal, there } = this.#removal();
+    for (const { line } of [...this.#lines.values()]) {
+      if (line.last) continue;
+      if (removal && there.has(line.peer)) line.removed(removal); else line.close();
+    }
     this.#done = done;
     this.#next = this.#deps.timers.set(() => { for (const { line } of [...this.#lines.values()]) line.close(); }, LAST_MS);
     this.#ended();
@@ -223,6 +230,16 @@ export class Links {
     this.#rested();
     if (this.#next !== undefined) this.#deps.timers.clear(this.#next);
     this.#next = undefined;
+  }
+
+  /** What took this device out, and who is in by the same list. */
+  #removal(): { removal?: Remove; there: ReadonlySet<string> } {
+    try {
+      const { is, me, list } = this.#deps.store.look();
+      const removal = is === 'out' && me && list ? noticeFor(list, me)?.removal : undefined;
+      if (removal) return { removal, there: standingOf(list!).in };
+    } catch { /* it cannot be read now: every line ends */ }
+    return { there: new Set() };
   }
 
   #ended(): void {

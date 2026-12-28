@@ -431,6 +431,8 @@ public final class ShellWiringTest {
                 && between(screen, "void close()", "void front()").contains("main.removeCallbacks(status)")
                 && between(screen, "void away()", "boolean asks()").contains("main.removeCallbacks(status)"), "a quick return rechecks availability only while the page is here");
 
+        check(main.contains("if (myId != null) optional(() -> Start.hold(") && main.contains("if (myId != null && !isChangingConfigurations()) optional(() -> Start.let(Start.PAGE));"), "with My ID off the page neither holds it nor lets go of it");
+
         String keys = source("MyIdPad.java");
         check(keys.contains("if (from < to && pad.getContentDescription() == null) explain(pad)")
                 && keys.contains("keys.setContentDescription(help)") && keys.contains("pad == keys && keys.isShown() && screen.reader()")

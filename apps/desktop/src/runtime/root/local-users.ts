@@ -201,6 +201,25 @@ export function companiesOfUser(app: App): CompanyEntry[] {
   return all.filter((entry) => entry.current || (own !== undefined && userOf(companyFolder(app, entry.id)!) === own));
 }
 
+/** Whose the company in a folder is beside a person of this PC: `theirs`, `apart` (another profile's, and at least one of the
+ * two was given to a user added here), or undefined: nothing proves either, because its record is missing, cannot be read, or
+ * both profiles are from before there were users to choose and may be one person's. The registrations on the disk alone
+ * decide, whether the picker shows or not, and what cannot be looked up proves nothing. */
+export function whoseBeside(app: App, person: string): (dataDir: string) => 'theirs' | 'apart' | undefined {
+  const binding = verifiedBindings(app);
+  const added = (id: string): boolean => {
+    const registry = path.join(app.companies!.dir, '.profiles', 'local');
+    try { return CREATED.test(id) && kept(registry) && directory(path.join(registry, id)); } catch { return false; }
+  };
+  return (dataDir) => {
+    try {
+      const id = binding(dataDir)?.id;
+      if (!id) return undefined;
+      return id === person ? 'theirs' : added(id) || added(person) ? 'apart' : undefined;
+    } catch { return undefined; }
+  };
+}
+
 /** Whether two profile ids are one user to the picker: ids that no registration names are, as in companiesOfUser. */
 export function oneLocalUser(app: App, a: string, b: string): boolean {
   if (a === b || !usersApart.on || !app.companies) return a === b;
