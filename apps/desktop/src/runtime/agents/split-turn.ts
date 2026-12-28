@@ -72,7 +72,7 @@ export function planSplit(services: RuntimeServices, request: TurnRequest, resol
     thread, ...(place ? { conversationId: place.conversationId } : {}), memberCursor: place?.seen ?? 0, ...(place?.came ? { came: place.came } : {}),
     focus: asked?.body ?? request.notes.map((note) => note.text).join('\n').slice(-FOCUS_CHARS),
     ...(on ? { on } : {}), ...(effort ? { effort } : {}), ...(split.temperature !== undefined ? { temperature: split.temperature } : {}), // B-083
-    needsVision: place !== undefined && unseenAttachments(services, { agentId: agent.id, conversationId: place.conversationId, sinceSeq: place.seen }).some((file) => file.mime.startsWith('image/')),
+    needsVision: place !== undefined && unseenAttachments(services, { agentId: agent.id, conversationId: place.conversationId, sinceSeq: place.seen, came: place.came }).some((file) => file.mime.startsWith('image/')),
     split,
   };
 }

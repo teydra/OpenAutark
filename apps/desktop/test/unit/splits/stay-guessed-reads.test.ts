@@ -127,6 +127,56 @@ test('older than what the other PC removed: one the part has read stays its own,
   assert.deepEqual([LOST, OTHER].map((words) => a.w.turns[0]!.input.includes(words)), [true, false]);
 });
 
+for (const turn of [false, true]) {
+  test(`the place comes only when the agent is back on the first PC, ${turn ? 'after' : 'before'} its next turn there: the main part gets it, once`, async (t) => {
+    const { two, a, b, chat, aside } = await guessed(t, true);
+    await begun(two, b, chat);
+    two.wire.change = undefined;
+    two.clear();
+    await two.link(false);
+    two.move(a);
+    await two.settle();
+    if (turn) a.w.says(aside, 'Work here.');
+    await two.link(true);
+    a.w.says(aside, 'Something else.');
+    await two.settle();
+    assert.deepEqual(by(two, LOST), ['a main']);
+    a.w.says(chat, 'And now?');
+    await two.settle();
+    assert.deepEqual([by(two, LOST), by(two, 'And now?')], [['a main'], ['a part']]);
+  });
+}
+
+for (const owes of [true, false]) {
+  test(`the place comes late, and only this PC guessed: the line that ${owes ? 'the main part still owes there reaches it' : 'the part there has not read, and that has not rung, reaches the main part'}, once`, async (t) => {
+    const two = twoPcs(t, done, false);
+    const { a, b } = two;
+    const [chat, aside] = ['Daily', 'Aside'].map((title) => a.w.chats.create({ agentIds: [TOM], createdBy: 'human', title }).id) as [string, string];
+    await two.settle();
+    const part = await begun(two, a, chat);
+    a.w.says(chat, LOST, { silent: true });
+    await two.settle();
+    const last = line(a, chat, LOST).seq;
+    assert.ok(readMark(a.w, chat) < last);
+    if (owes) { // as when the part came to stay only now: all lines up to here are the main part's, and it has not read the last one
+      const { rung: _rung, ...stay } = stayOf(a.w.db, part)!;
+      keepStay(a.w.services, { ...stay, from: last, seen: last, rung: last } as Stay);
+    }
+    await two.link(true); // b joins: all of it counts as read there
+    await two.link(false);
+    two.move(b, b);
+    await two.settle();
+    assert.ok(readMark(b.w, chat) >= line(b, chat, LOST).seq, 'b counts it as read');
+    await two.link(true);
+    b.w.says(aside, 'Something else.');
+    await two.settle();
+    assert.deepEqual(by(two, LOST), ['b main']);
+    b.w.says(chat, 'And now?');
+    await two.settle();
+    assert.deepEqual([by(two, LOST), by(two, 'And now?')], [['b main'], ['b part']]);
+  });
+}
+
 test('one that had rung wakes the main part, not the part', async (t) => {
   const world = await guessed(t, false);
   const { two, a, b, chat } = world;

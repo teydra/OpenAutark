@@ -297,7 +297,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     // Read again: the stay can have begun since this turn was planned. The part's own turn has all from its bookmark on.
     const until = plan.split ? undefined : mainSees(services, plan.agent.id, plan.conversationId);
     // Freshly attached PDFs/text files are extracted first, so the delta carries their text (a model that cannot hear: a recording's tagged one; not on a call).
-    try { await services.context.prepare?.({ agentId: plan.agent.id, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, until, ...(info && !plan.callId ? { model: info } : {}) }); } catch (error) {
+    try { await services.context.prepare?.({ agentId: plan.agent.id, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, until, came: plan.came, ...(info && !plan.callId ? { model: info } : {}) }); } catch (error) {
       services.log.warn('attachment extraction failed; the delta only names the files', { agentId: plan.agent.id, error: String(error) });
     }
     // 2.1.84: a model that hears reads a recording's first and last words and gets the sound (voiceInputs below)

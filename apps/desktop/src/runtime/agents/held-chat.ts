@@ -13,7 +13,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import { oneLine } from '../../shared/text/step-label.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts';
 import { GROUP_NOTE, NUDGE_MS, nudgeKey } from '../chat/group-wake.ts';
-import { DELTA_LIMIT } from '../context/delta.ts';
+import { DELTA_LIMIT, unseenLines } from '../context/delta.ts';
 import { commOnlyHere } from '../devices/comm-only.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { readAlong } from '../splits/stay-end.ts';
@@ -124,9 +124,8 @@ export function ringHeld(services: RuntimeServices, agentId: string, now = servi
 }
 
 /** The newest line of a person among those a turn that has read up to `after`, and `came`, gets of this chat (its delta's window). */
-export const newestAsk = (services: Pick<RuntimeServices, 'chats'>, conversationId: string, after: number, { until, came }: FoldWindow = {}): Message | undefined =>
-  services.chats.messages(conversationId, { limit: DELTA_LIMIT, ...(until === undefined ? {} : { beforeSeq: until + 1 }) })
-    .filter((message) => message.seq > after && message.authorKind === 'human' && message.kind !== 'status' && !came?.includes(message.id)).at(-1);
+export const newestAsk = (services: Pick<RuntimeServices, 'chats' | 'db'>, conversationId: string, after: number, { until, came }: FoldWindow = {}): Message | undefined =>
+  unseenLines(services, conversationId, after, until, came).findLast((message) => message.authorKind === 'human' && message.kind !== 'status');
 
 /** Where its turns do not run, its parts' do not either: the wakes wait as they are, for the un-pause or for its own PC. */
 export function worksHere(services: RuntimeServices, agentId: string): boolean {
