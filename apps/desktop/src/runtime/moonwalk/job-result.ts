@@ -18,6 +18,8 @@ export interface MoonEnd {
   claim?: string;
   /** The same for the person who ordered the job, where `answer` tells an agent what to do next. */
   plain?: string;
+  /** The worker's question that nobody answered. */
+  question?: string;
   /** Nothing the model says after it changes this end. */
   fixed?: boolean;
   /** The piece of the page that shows the answer, and the address it stands on. */

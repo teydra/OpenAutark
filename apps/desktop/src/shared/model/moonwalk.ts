@@ -50,6 +50,8 @@ export interface MoonwalkEnd {
   text: string;
   /** The words on the page that show the answer. */
   quote?: string;
+  /** It ended because nobody answered this question of its own. */
+  asked?: string;
   /** What it did, in order. */
   did: string[];
   /** Where the tab stands now. */
@@ -119,6 +121,10 @@ export function sessionOrder(earlier: readonly string[], job: string): string {
   const before = earlier.slice(-3).map((text) => text.replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean);
   return before.length ? `${job.trim()}${EARLIER}\n${before.map((text) => `- ${text}`).join('\n')}` : job.trim();
 }
+
+/** The same order once more, with the answer that came as the job gave up waiting for it: "the second one" needs its question. */
+export const answerOrder = (order: string, asked: string, words: string): string =>
+  `${order}\n\nYou stopped to ask me this: "${asked.replace(/\s+/g, ' ').trim()}"\nMy answer: ${words}${GO_ON}`;
 
 /**
  * The order for going on with a job that ended half way. It holds the person's own words and a fixed sentence only: what

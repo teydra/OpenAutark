@@ -14,6 +14,7 @@ import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { openingStep, readingStep } from '../moonwalk/job-steps.ts';
 import { sitesIn } from '../moonwalk/job-text.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
+import { withLateWords } from '../moonwalk/person-late.ts';
 import { personGate } from './moon-gate.ts';
 import { moonLiveOf, type MoonHandle } from './moon-live.ts';
 import { sideMoon } from './moon-side.ts';
@@ -50,11 +51,15 @@ export function startPersonMoon(services: RuntimeServices, args: MoonwalkStart, 
   live.step(step);
   live.listen(); // the page still opens: what they say meanwhile is kept for the job
   const hand = { theirs: false };
-  return work(services, { job, start, tab: args.tab }, live, hand, options).then(live.end, (error: unknown) => {
+  const at: At = { start, tab: args.tab };
+  return withLateWords(live, job, (order) => work(services, order, at, live, hand, options).catch((error: unknown) => {
     services.log.warn('moonwalk: the person\'s job ended early', { error: error instanceof Error ? error.message : String(error) });
-    live.end(failedEnd(services, closedTab(error), { stopped: live.signal.aborted, yours: hand.theirs ? YOURS : undefined }));
-  });
+    return failedEnd(services, closedTab(error), { stopped: live.signal.aborted, yours: hand.theirs ? YOURS : undefined });
+  })).then(live.end);
 }
+
+/** Where an order begins. The next one goes on in the tab of the last, on the page that stands there. */
+interface At { start?: string; tab?: string }
 
 /** The first site the job names, else a search page with nothing typed yet. */
 function homeOf(services: RuntimeServices, job: string): string {
@@ -64,21 +69,22 @@ function homeOf(services: RuntimeServices, job: string): string {
   return MOON_HOME;
 }
 
-async function work(services: RuntimeServices, job: { job: string; start?: string; tab?: string }, live: MoonHandle, hand: { theirs: boolean }, options: PersonMoonOptions): Promise<MoonwalkEnd> {
+async function work(services: RuntimeServices, job: string, at: At, live: MoonHandle, hand: { theirs: boolean }, options: PersonMoonOptions): Promise<MoonwalkEnd> {
   const { openTab, wait = pause, begun: _begun, ...line } = options;
   const { signal } = live;
-  let { tab, start } = job;
-  if (tab === undefined) {
-    tab = await Promise.race([openTab(start ?? MOON_HOME), stopped(signal)]);
-    if (!tab) throw new WorkforceError('unavailable', 'The browser opened no tab for this job.');
-    live.tab(tab);
+  let { start } = at;
+  at.start = undefined;
+  if (at.tab === undefined) {
+    at.tab = await Promise.race([openTab(start ?? MOON_HOME), stopped(signal)]);
+    if (!at.tab) throw new WorkforceError('unavailable', 'The browser opened no tab for this job.');
+    live.tab(at.tab);
     start = undefined; // the tab opened there and has loaded
   }
   const caller: SideCaller = { services, agent: { id: HUMAN_ID, name: 'Moonwalk' }, conversationId: undefined, person: true };
-  const run = afterHand(sideMoon(caller, { tab, space: GLOBAL_SPACE }, { onTab: live.tab }), hand, signal, wait);
+  const run = afterHand(sideMoon(caller, { tab: at.tab, space: GLOBAL_SPACE }, { onTab: (id) => { at.tab = id; live.tab(id); } }), hand, signal, wait);
   const own = services.settings.get().moonwalk; // read as each job starts: a change counts from the next one
   const worked = await workMoon(services, {
-    job: withInstructions(job.job, own), url: start, signal, run, gate: personGate(services), payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
+    job: withInstructions(job, own), url: start, signal, run, gate: personGate(services), payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(own), human: moonwalkSpeed(own) === 'deliberate', onStep: live.step,
     onAsk: live.ask, listen: live.listen, parts: true,
   }, line);

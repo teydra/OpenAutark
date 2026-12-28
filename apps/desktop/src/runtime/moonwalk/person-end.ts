@@ -41,6 +41,7 @@ export function endOf(services: RuntimeServices, { result: r, dollars }: MoonWor
     kind: yours ? 'stopped' : KINDS[r.end],
     text: yours ?? safe(r.plain ?? r.answer),
     ...(r.shown && !yours ? { quote: safe(r.shown) } : {}),
+    ...(r.question && !yours ? { asked: safe(r.question) } : {}),
     did: r.did.map(safe),
     ...(r.url ? { url: safe(r.url) } : {}),
     ms: r.ms,

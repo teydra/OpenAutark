@@ -31,8 +31,11 @@ export interface MoonHandle {
   program(name: string): void;
   /** The job asks the person this and waits for their words; null once it goes on. */
   ask(text: string | null): void;
-  /** From now on the person can add words while the job runs; each reaches `take`. Without it they are kept for the next `take`. */
-  listen(take?: (text: string) => void): void;
+  /** From now on the person can add words while the job runs; each reaches `take`. Without it they are kept for the next `take`,
+   *  behind `left`: what the last one took and did not work on. */
+  listen(take?: (text: string) => void, left?: readonly string[]): void;
+  /** The kept words, once the job itself is over. None: from here on it takes no more, so nobody is told theirs arrived. */
+  late(): string;
   /** The person's order as it stands now, when it came in parts. */
   order(job: string): void;
   /** The job is over. The person's own keeps its end; an agent's leaves the list, the agent tells what came of it. */
@@ -100,15 +103,20 @@ export class MoonLive {
         else entry.job.ask = { text };
         this.emitNow();
       },
-      listen: (take) => {
+      listen: (take, left = []) => {
         if (!running()) return;
-        const kept = entry.kept ?? [];
+        const kept = [...left, ...entry.kept ?? []];
         entry.take = take ?? ((text) => { kept.push(text); });
         entry.kept = take ? undefined : kept;
         if (take) for (const text of kept) take(text);
         if (entry.job.hears) return;
         entry.job.hears = true;
         this.schedule();
+      },
+      late: () => {
+        const words = entry.kept?.splice(0).join('\n') ?? '';
+        if (!words) { entry.take = undefined; entry.kept = undefined; }
+        return words;
       },
       order: (job) => {
         if (!running() || entry.job.job === job) return;

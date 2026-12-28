@@ -38,7 +38,7 @@ export interface MoonJob {
    *  nobody sits in front of the job, and a question ends it as its result. */
   onAsk?: (text: string | null) => void;
   /** The person's own job: what they add while it runs belongs to the job. */
-  listen?: (take: (text: string) => void) => void;
+  listen?: (take?: (text: string) => void, left?: readonly string[]) => void;
   /** The JOB may have been spoken and reach us in parts: the worker can wait for the rest of a sentence. Only with `listen`. */
   parts?: boolean;
 }
@@ -51,6 +51,7 @@ export class JobState {
   private readonly onAsk: MoonJob['onAsk'];
   /** What the person added since the model was asked last. */
   private readonly heard: string[] = [];
+  private readonly listen: MoonJob['listen'];
   private wake: (() => void) | null = null;
   protected parts: boolean;
   readonly page: MoonPage;
@@ -128,6 +129,7 @@ export class JobState {
     if (!this.start && this.host()) mine.add(this.host());
     this.at = { page, last: { head: '', lines: [], url: '', login: false }, mine };
     this.loginsOf = { logins, named: mine, job, ask: this.ask, bill: this.bill, chosen: new Map() };
+    this.listen = listen;
     listen?.((text) => {
       if (!text.trim()) return;
       this.heard.push(text.trim());
@@ -137,6 +139,9 @@ export class JobState {
 
   /** Words of the person nobody has worked on yet. Nothing more of an answer goes until the worker has read them. */
   get waiting(): boolean { return this.heard.length > 0; }
+
+  /** The job takes no more words: whoever started it gets those it did not work on, and all that still come (person-late.ts). */
+  protected handBack(): void { this.listen?.(undefined, this.heard.splice(0)); }
 
   /** Waits for the person's next words, `ms` at most and no longer than `most`. Whether some came; a stop ends the wait like every other. */
   protected async more(ms: number, most = this.rest()): Promise<boolean> {

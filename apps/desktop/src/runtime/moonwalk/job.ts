@@ -63,6 +63,7 @@ class Walk extends JobState {
         };
       }
     }
+    this.handBack();
     return this.result(this.end ?? { end: 'broke', answer: 'The work ended without an answer.' });
   }
 
@@ -240,7 +241,7 @@ class Walk extends JobState {
     if (await this.question(question)) return;
     this.end = {
       end: 'stopped', answer: 'The worker needs an answer before it goes on; nothing after this was done.', claim: question,
-      plain: `I still needed to know: ${question}`,
+      plain: `I still needed to know: ${question}`, question,
     };
   }
 

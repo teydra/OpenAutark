@@ -50,6 +50,11 @@ test('words without numbers, brackets and quotes', () => {
   assert.equal(bare('[923 Edit] | [field 924 Name] “Ben”  #2'), 'edit name ben 2');
   assert.equal(un('a\\nb\\"c\\\\'), 'a\nb"c\\');
   assert.equal(un(undefined), '');
+  // A path as a person writes it, and the same one escaped.
+  assert.equal(un('C:\\notes\\new list.txt'), 'C:\\notes\\new list.txt');
+  assert.equal(un('C:\\\\notes\\\\new list.txt'), 'C:\\notes\\new list.txt');
+  assert.equal(un('\\\\server\\notes'), '\\\\server\\notes');
+  assert.equal(un('see C:\\nBen'), 'see C:\nBen');
 });
 
 test('an address has one meaning for the check and for the browser', () => {

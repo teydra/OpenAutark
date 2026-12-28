@@ -33,7 +33,7 @@ test('a question waits for the person, and the answer comes with the page as it 
   let say = (_: string): void => {};
   const shown: (string | null)[] = [];
   const r = await play(site, ['? "Which report, May or June?"\n100', '101\nx "end"'], {
-    job: 'Delete the report.', url: null, listen: (take) => { say = take; },
+    job: 'Delete the report.', url: null, listen: (take) => { say = take ?? say; },
     onAsk: (text) => {
       shown.push(text);
       if (text === null) return;
@@ -67,7 +67,7 @@ test('nobody answers for five minutes: the job ends and says what it still neede
 test('new words of the person hold every step of the answer that is not pressed yet', async () => {
   let say = (_: string): void => {};
   const site = A([B('Red'), B('Blue')], { onPress: (_, i) => { if (i === 0) say('no, only red'); } });
-  const r = await play(site, ['100\n101', 'x "end"'], { job: 'Press Red and Blue.', url: null, listen: (take) => { say = take; } });
+  const r = await play(site, ['100\n101', 'x "end"'], { job: 'Press Red and Blue.', url: null, listen: (take) => { say = take ?? say; } });
   assert.deepEqual(site.done, ['pressed "Red" on shop.example']);
   assert.match(r.messages.at(-2)?.content ?? '', /no, only red/);
 });
