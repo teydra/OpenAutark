@@ -1238,6 +1238,11 @@ public final class SpokenTurnTest {
         check(SpokenRead.said((params) -> { times[0]++; return null; }, question("locked", "places")) == null && times[0] == 1, "asked once, and it stays no answer");
         // and what the turn makes of it
         Fake f = new Fake(false, true);
+        Object legacy = SpokenRead.said((params) -> {
+            if (params.containsKey("moonwalk")) throw new SpokenRead.Unknown();
+            return said("note", "tasks", true, "text", "Moonwalk, open prices");
+        }, question("moonwalk", "tasksDestination"));
+        check(Boolean.TRUE.equals(((Map<?, ?>) legacy).get("updateMoonwalk")), "no implicit task on an older PC");
         Object compatible = SpokenRead.said((params) -> {
             if (params.containsKey("tasksDestination")) throw new SpokenRead.Unknown();
             check(params.containsKey("amid") && params.containsKey("locked") && params.containsKey("places"), "keep the other safeguards");

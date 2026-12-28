@@ -33,8 +33,8 @@ final class SpokenRead {
                 if (read instanceof Map) {
                     Map<?, ?> result = (Map<?, ?>) read;
                     if ("note".equals(result.get("kind")) && Boolean.TRUE.equals(result.get("tasks"))
-                            && !"".equals(result.get("text")) && !Boolean.TRUE.equals(result.get("done"))) {
-                        return Json.map("kind", "request", "text", params.get("words"));
+                            && String.valueOf(result.get("text")).matches("(?isu).*\\b(moon|mun|muhn|mond)\\W*(walk|work|wok|werk|wolk)s?\\b.*")) {
+                        return Json.map("kind", "request", "text", params.get("words"), "updateMoonwalk", true);
                     }
                 }
                 return read;

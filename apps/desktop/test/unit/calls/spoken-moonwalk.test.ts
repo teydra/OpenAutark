@@ -1,5 +1,5 @@
-// "Hey Autark, Moonwalk, …": named first or last, the words go to the tasks by themselves, where an agent
-// gets them; what only speaks of Moonwalk is not sent by itself (runtime/calls/spoken-command.ts, spoken-words.ts moonwalk).
+// "Hey Autark, Moonwalk, …": named first or last, an order starts a job (on legacy clients it goes to Tasks);
+// what only speaks of Moonwalk is not sent by itself (runtime/calls/spoken-command.ts, spoken-words.ts moonwalk).
 // Owns: these assertions only. Never: a real model (the reading is a fake), an agent, a browser or a phone.
 
 import { test } from 'node:test';
@@ -53,7 +53,7 @@ test('only an immediate order from a clear wake can go straight to work', async 
 
 const suffixes = ['Scroll up, Moonwalk', 'Klick das, Moonwalk', 'Mach das Fenster zu, Moonwalk', 'Turn it on, Moonwalk'];
 
-test('both word orders go to the tasks, from the PC and from the phone', async () => {
+test('both word orders go to Tasks on legacy clients', async () => {
   for (const words of ['Moonwalk, open the page with the prices.', 'Klick auf den blauen Knopf, Moonwalk.', ...suffixes, LONG]) {
     assert.deepEqual(await read(words), { kind: 'note', text: words, tasks: true }, `final: ${words}`);
     assert.deepEqual(await read(words, { final: false }, { done: true }), { kind: 'note', text: words, tasks: true, done: true }, `at a pause: ${words}`);
