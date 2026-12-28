@@ -43,7 +43,7 @@ import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-mode
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { byPlaceOrNumber, namesIn, shows } from './spoken-names.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withoutWakeName } from './spoken-words.ts';
+import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -241,7 +241,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (!reading || !(reading.want === 'tell' || reading.want === 'add') || reading.place?.kind === 'task') return undefined;
     const heard = heardNames(plain(text), all).map((hit) => hit.target);
     const whom = reading.place ? all.filter((one) => one.id === reading.place?.id) : heard.length ? heard : all.filter((one) => unwritten(one, all, text)); // "do Thomasa"
-    const found = whom.map((one) => ({ target: one, held: unwritten(one, all, text) }));
+    const found = whom.map((one) => ({ target: one, held: unwritten(one, all, text) ?? unwritten(one, all, withCall(text, reading.called)) }));
     const { target, held } = found.find((one) => one.held && one.held.among.length > 1) ?? found[0] ?? {};
     if (!target || !held || found.some((one) => !one.held)) return undefined;
     if (!held.whom || input.amid || !(short || input.final || held.among.length > 1)) return {};

@@ -167,6 +167,12 @@ export function withoutWakeName(words: string, called = ''): string {
   return plain(rest).length && plain(called).join('').length < NAME_LETTERS ? words : rest;
 }
 
+/** "call" at the start of the words or at the end of the bent name, however it was heard. Not "cool": people say that before a name. */
+const CALT = '[ck](?:a|o|oa|au)l(?:l(?:e?d|s|ing)?|[dt]e?)';
+const CALT_FIRST = new RegExp(`^\\P{L}*${CALT}[\\s,]+`, 'iu'), CALT_LAST = new RegExp(`(?:^|\\P{L})${CALT}\\P{L}*$`, 'iu');
+/** `text` with the "call" that went with the bent name (`called`) or stands right behind it: "Heyaar kalt, Thomas Snow wei klar." was "call Thomas, no, wait, Clara", and Thomas got the rest as a message (28.12.2026). Only a reason to ask back: nobody is rung for it. Without a bent name the words stay: "Clara called, Thomas, she needs the key." */
+export const withCall = (text: string, called = ''): string => (!called ? text : CALT_LAST.test(called) ? `call ${withoutWakeName(text, called)}` : text.replace(CALT_FIRST, 'call '));
+
 /** How a word sounds, German or English, roughly: the same for the spellings a recognizer mixes up. */
 export function soundOf(word: string): string {
   return plain(word).join('')
