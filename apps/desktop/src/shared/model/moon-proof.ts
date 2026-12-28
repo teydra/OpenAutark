@@ -11,11 +11,11 @@
 // Known and left, because the agent sees no more of it, or a site that means well shows the same: a name under "also" counts
 // wherever it stands; what is further than 120 px away, in a frame above the form or in an open window beside it; the files of an
 // open chat in a column at its side; recipients folded into "…"; a free sentence as the label of an empty field; a form that goes
-// to another host; which link of a bar is marked as the current one.
+// to another host; which link of a bar is marked as the current one; somebody's account in a footer under the form.
 // The other way round some ordinary pages go back to the agent: "Submit", a price in a sentence, "?to=" in the address of the page,
 // and the first message of a chat with a field of one line; a title that stands beside the form and not above it; a recipient drawn
 // as a chip that is a button or that no label is tied to; a chat whose name stands in no heading and no header; a button whose own
-// value, or whose icon by name, is no word for sending; a button with somebody's account under a chat.
+// value, or whose icon by name, is no word for sending; a button with somebody's account under a chat; two fields of one name.
 // Owns: the comparison inside the isolated world. One line why not leaves it; of a hidden field or a text only its name.
 // Never: reads the job's prose, judges what a page says after the press, or lets a doubt pass.
 // Included by moon-eyes.ts; scan, items, clip, words, nameOf, secret, searching, shown and events come from there.

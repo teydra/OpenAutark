@@ -1,5 +1,6 @@
 // The one final press an agent allowed in its call: the page proves in plain code that button, content and recipient are the
 // ordered ones, the press goes once, and the job ends with what the page shows then.
+// A letter window that closes itself while it is pressed is told as not certain: nobody saw whether the page got the press.
 // Owns: that press and its report. Never: a second press, the answer to a question of the page, or a claim that it worked.
 
 import { isTrouble } from './guard.ts';
