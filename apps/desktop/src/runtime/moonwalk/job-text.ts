@@ -85,7 +85,7 @@ function same(a: string, b: string): boolean {
 }
 
 /** What likely() reads of a page. */
-export type Things = Pick<MoonPage, 'order' | 'kinds' | 'state' | 'names' | 'what' | 'raw'> & Partial<Pick<MoonPage, 'to'>>;
+export type Things = Pick<MoonPage, 'order' | 'kinds' | 'state' | 'names' | 'what' | 'raw'> & Partial<Pick<MoonPage, 'to' | 'apps'>>;
 
 /**
  * The presses the JOB speaks of most, the likeliest first: a word of the JOB in the name of a thing or in its row, and a word
@@ -115,5 +115,12 @@ export function likely(page: Things, job: string, most: number, known: ReadonlyS
   const score = (n: number): number => wordsIn(nameAt(n)).reduce((a, w) => a + 1 / (inNames.get(w) ?? 1), 0)
     + wordsIn(rowOf(n)).reduce((a, w) => a + 1 / (inRows.get(w) ?? 1), 0)
     + (known.has(leads(n)) ? 0 : 0.02) + (leads(n) ? 0 : 0.01);
-  return things.map((n, i) => ({ n, i, s: score(n) })).sort((a, b) => b.s - a.s || a.i - b.i).slice(0, most).map((x) => x.n);
+  const ranked = things.map((n, i) => ({ n, i, s: score(n) })).sort((a, b) => b.s - a.s || a.i - b.i);
+  // A phone has no links. Starting four plan programs for the first two unrelated buttons competes with the worker
+  // on every screen, even for a read. Guess only one matching name or row. An actual press still needs both checks.
+  if (page.apps) {
+    const best = ranked[0]?.n;
+    return most > 0 && best !== undefined && (wordsIn(nameAt(best)).length || wordsIn(rowOf(best)).length) ? [best] : [];
+  }
+  return ranked.slice(0, most).map((x) => x.n);
 }

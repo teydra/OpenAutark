@@ -402,7 +402,7 @@ public final class MoonStepTest {
         Phone quick = new Phone(send());
         quick.onTouch = () -> quick.show(new MoonFake("TextView", "Sent", 0, 0, 1000, 100));
         quick.after(() -> { }, TAP);
-        check(quick.clock < 700);
+        check(quick.clock < 250); // a changed, steady page needs no quarter-second sleep
 
         // a running clock does not hold it up for long, a page that never rests ends at the longest wait
         Phone runs = new Phone(new MoonFake("TextView", "0", 0, 0, 100, 100), send());

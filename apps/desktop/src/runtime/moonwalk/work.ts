@@ -34,6 +34,8 @@ export interface MoonWork {
   ref: string;
   /** The worker's rules, where they are not those of a web page. */
   rules?: string;
+  /** Phone only: open an app while the plan's worker starts, before the page asks for its first screen. */
+  startApp?: () => Promise<void>;
   limits?: MoonJob['limits'];
   /** Each step in a few words, as it begins. */
   onStep?(step: string): void;
@@ -82,6 +84,11 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     },
   });
   try {
+    if (page.apps && rules) void line.warm('work', rules);
+    if (work.startApp) {
+      await work.startApp();
+      moonActive(signal);
+    }
     await page.open();
     moonActive(signal);
     work.opened?.();
