@@ -10,7 +10,7 @@ const stubs: Record<string, string> = {
   'lib/rpc.ts': `export const desktopPort = globalThis.desktop ? {} : undefined, errorText = String;
     export class RpcError extends Error {}
     export const rpc = { status: { value: globalThis.waiting ? 'closed' : 'open' }, on: () => () => {}, onOpen: () => () => {}, call: globalThis.call };`,
-  'lib/store.ts': 'export const isMobile = { value: false }, todoClock = { value: 0 };',
+  'lib/store.ts': 'export const isMobile = { value: false }, todoClock = { value: 0 }, agentName = String;',
   'lib/header.tsx': 'export const Header = () => null;',
   'lib/ui.tsx': `import { h } from 'preact';
     export const Icon = () => null, IconButton = p => h('button', { 'aria-label': p.label, onClick: p.onClick }), Spinner = () => h('span', {}, 'LOADER');`,
