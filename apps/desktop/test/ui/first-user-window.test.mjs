@@ -280,6 +280,22 @@ test('the first start asks for the user, then shows the menu without a company',
     });
   }
 
+  await t.test('a runtime that comes back is asked again, and what was typed is still there', async (test) => {
+    const { page, errors, button, title, calls, alone } = await start(test);
+    await title('Who uses this device?');
+    await button('Create a new user').click();
+    await page.getByRole('textbox', { name: 'Name' }).fill('Alex Berger');
+    const before = (await calls('myId.get')).length;
+    await page.evaluate(() => { window.testPort.value = null; });
+    await page.locator('.first-run-hold').waitFor({ timeout: 5000 });
+    await alone('while the runtime is away');
+    await page.evaluate(() => { window.testPort.value = Symbol(); });
+    await title('Create a new user');
+    assert.equal(await page.getByRole('textbox', { name: 'Name' }).inputValue(), 'Alex Berger');
+    assert.ok((await calls('myId.get')).length > before);
+    assert.deepEqual(errors, []);
+  });
+
   await t.test('slow terms come before the question, and there are no settings before there is a user', async (test) => {
     const { page, errors, title } = await start(test, { accepted: false, held: ['terms.state'] });
     await page.locator('.first-run-hold').waitFor({ timeout: 10_000 });

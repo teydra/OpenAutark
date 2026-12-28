@@ -11,7 +11,7 @@ import { Button, Spinner } from '../lib/ui.tsx';
 import { Photo } from '../shell/LocalProfile.tsx';
 import { ConnectView } from '../shell/my-id/join.tsx';
 import { createUser, leaveRequest, requestLeft } from '../shell/my-id/state.ts';
-import { backFromConnect, pressHome, typedUser } from './home.ts';
+import { backFromConnect, photoReading, pressHome, typedUser } from './home.ts';
 import { NAME_MAX, typedName } from './home-model.ts';
 import { Card, Choice, StatusLine } from './parts.tsx';
 
@@ -48,7 +48,7 @@ export function WhoCard() {
 export function CreateCard() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [reading, setReading] = useState(false); // the picture is being made small: a user saved now would go without it
+  const reading = photoReading.value; // a user saved now would go without the picture
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { field.current?.focus({ preventScroll: true }); }, []);
   const { name, photo } = typedUser.value;
@@ -72,7 +72,7 @@ export function CreateCard() {
           onInput={(event) => { typedUser.value = { ...typedUser.peek(), name: event.currentTarget.value }; setFailed(false); }}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); create(); } }} />
       </label>
-      <Photo name={name} photo={photo} disabled={busy || reading} reading={setReading} change={(value) => { typedUser.value = { name: typedUser.peek().name, ...(value ? { photo: value } : {}) }; }} />
+      <Photo name={name} photo={photo} disabled={busy || reading} reading={(on) => { photoReading.value = on; }} change={(value) => { typedUser.value = { name: typedUser.peek().name, ...(value ? { photo: value } : {}) }; }} />
       <p class="first-run-note">Saved on this device. You can add a company later.</p>
     </Card>
   );

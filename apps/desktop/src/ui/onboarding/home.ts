@@ -15,6 +15,8 @@ import { homeStage, isHome, type HomePress, type HomeStage } from './home-model.
 const pressed = signal<HomePress | undefined>(undefined);
 /** What was typed on "Create a new user": Back and forth keeps it, a new window does not. */
 export const typedUser = signal<{ name: string; photo?: string }>({ name: '' });
+/** The chosen picture is being made small. It goes on after Back, so the card that opens again waits for it too. */
+export const photoReading = signal(false);
 
 /** Not once the setup is done: from then on the folder is a company, also while My ID still tells the older state. */
 const homesHere = (): boolean => userHomes.on && platform === 'desktop' && settings.value?.onboarding.step !== 'done' && myIdHere();
