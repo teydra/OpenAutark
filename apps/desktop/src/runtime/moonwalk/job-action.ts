@@ -5,7 +5,7 @@ import { checkAddress } from './check.ts';
 import { isFinal, mayOpen, ruling } from './guard.ts';
 import { samePress, target } from './job-fresh.ts';
 import { pressOnce } from './job-once.ts';
-import { goesBy, nameOf, nameOnly, pathOf, stateOf, weigh } from './job-press.ts';
+import { goesBy, nameOf, nameOnly, pathOf, shownOf, stateOf, weigh } from './job-press.ts';
 import type { Press } from './job-press.ts';
 import { checkingStep, stepOf } from './job-steps.ts';
 import { isHidden, siteOf } from './job-text.ts';
@@ -52,7 +52,7 @@ async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean
 /** Whether this press may go now, and whether it is the one the agent allowed. If not, the model or the agent has heard why. */
 async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Promise<'go' | 'once' | null> {
   const { page, send } = walk;
-  walk.step(checkingStep(c, press.name));
+  walk.step(checkingStep(c, shownOf(page, c, press)));
   const said = await walk.wait(walk.looks.at(press));
   const does = ruling(press.floor, said);
   const named = send !== null && goesBy(send.button, press.name, press.label);

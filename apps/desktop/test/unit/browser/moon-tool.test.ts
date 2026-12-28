@@ -110,6 +110,43 @@ test('the person stops an agent\'s job from the window: nothing more is pressed 
   assert.deepEqual(moonLiveOf(h.services).state().jobs, []);
 });
 
+/** Ask waits for the person's yes, and they press Stop instead. Returns what ended the wait. */
+const stoppedWait = (services: Parameters<typeof moonLiveOf>[0], signal: AbortSignal) => new Promise<string>((resolve) => {
+  const late = setTimeout(resolve, 1000, 'nobody ended the wait');
+  signal.addEventListener('abort', () => { clearTimeout(late); resolve('stop'); }, { once: true });
+  moonLiveOf(services).stop();
+});
+
+test('the person stops a job that waits for their yes: the wait ends at once and nothing is pressed', async () => {
+  const next = { n: 100, i: 0, kind: '', state: '', name: 'Next', what: 'Next', how: '', to: '', enter: null };
+  const view: MoonView = { ...page, lines: ['[100 Next]'], things: [next] };
+  const t = toolCtx({ side: async ({ moon }) => {
+    const { op } = moon!.call;
+    if (op === 'aim') return { ok: true, moon: { target: { role: 'button', name: 'Send', url } } };
+    return { ok: true, moon: op === 'look' || op === 'settle' ? { view } : {} };
+  } });
+  const h = await company([entered('acc_key', 'anthropic')]);
+  const ended: string[] = [];
+  Object.assign(h.services, {
+    host: t.services.host, secrets: t.services.secrets,
+    security: {
+      check: () => 'ask',
+      gate: async ({ signal }: { signal: AbortSignal }) => {
+        ended.push(await stoppedWait(h.services, signal));
+        return { ok: false, text: 'Still waiting for approval.' };
+      },
+    },
+  });
+  const mock = provider(({ body }) => answered(JSON.stringify(body.messages).includes('TODAY:') ? '100\n= "Sent."' : 'harmless'));
+  const tool = moonTool(scriptBrowser().browser, new Places(), { fetch: mock.fetch, pause: noPause });
+  const out = await tool.run({ job, where: 'chat' }, { ...t.ctx, services: h.services });
+  assert.deepEqual(ended, ['stop']);
+  assert.match(textOf(out), /STOPPED: The person stopped this job\./);
+  assert.ok(t.sideCalls.every((c) => c.moon!.call.op !== 'do'));
+  assert.equal(t.sideCalls.at(-1)?.moon!.call.op, 'end');
+  assert.deepEqual(moonLiveOf(h.services).state().jobs, []);
+});
+
 test('a shared tab asks to leave: keep the question open without passing it to a worker', async () => {
   for (const where of ['chat', 'global']) {
     for (const at of ['open', 'go', 'look', 'settle']) {
@@ -144,8 +181,9 @@ test('a shared tab asks to leave: keep the question open without passing it to a
 });
 
 // A field outside a form with no messaging words: Ask needs the submit marker from s. The checks call every press `verdict`.
-async function composer(first: string, refusal?: string, stop?: AbortController, to = '', verdict = 'harmless', send?: MoonPermit, name = 'Next') {
+async function composer(first: string, refusal?: string, stop?: AbortController, to = '', verdict = 'harmless', send?: MoonPermit, name = 'Next', waits = false) {
   const events: string[] = [];
+  const steps: string[] = [];
   const draft = { n: 101, i: 1, kind: 'field', state: 'empty', name: 'Draft', what: 'Draft', how: '', to: '', enter: null };
   const view: MoonView = {
     ...page, head: 'Notes', lines: [`[100 ${name}] [field 101 Draft]`], focus: draft.n,
@@ -179,8 +217,9 @@ async function composer(first: string, refusal?: string, stop?: AbortController,
     host: t.services.host, secrets: { redact: (s: string) => s.replaceAll('test-marker', '[masked]') },
     security: {
       check: () => refusal ? 'ask' : 'open',
-      gate: async ({ capability, summary }: { capability: string; summary: string }) => {
+      gate: async ({ capability, summary, signal }: { capability: string; summary: string; signal: AbortSignal }) => {
         asked.push(capability + ': ' + summary);
+        if (waits) events.push(await stoppedWait(h.services, signal));
         return { ok: false, text: refusal };
       },
     },
@@ -193,13 +232,16 @@ async function composer(first: string, refusal?: string, stop?: AbortController,
     return answered(workers.length === 1 ? first : refusal ? '= "Sent."' : 'x "Stopped."');
   });
   const tool = moonTool(scriptBrowser().browser, new Places(), { fetch: mock.fetch, pause: noPause });
-  const out = await tool.run({ job: 'Send Hello.', where: 'chat', human: !!stop, send }, { ...t.ctx, signal: stop?.signal ?? t.ctx.signal, services: h.services });
+  const out = await tool.run({ job: 'Send Hello.', where: 'chat', human: !!stop, send }, {
+    ...t.ctx, signal: stop?.signal ?? t.ctx.signal, services: h.services, status: (step: string) => { steps.push(step); },
+  });
   events.push('tool returned');
+  assert.deepEqual(moonLiveOf(h.services).state().jobs, []);
   const calls = t.sideCalls.map((c) => c.moon!.call);
   assert.equal(calls.at(-1)?.op, 'end');
   const inputs = calls.flatMap((c) => c.op === 'do' ? [c.step.do] : []);
   const permits = calls.flatMap((c) => c.op === 'do' && c.step.permit ? [c.step.permit] : []);
-  return { asked, workers, inputs, permits, out, events };
+  return { asked, workers, inputs, permits, out, events, steps };
 }
 
 test('a worker answer is never a delivery receipt, with or without a page quote', async () => {
@@ -286,6 +328,25 @@ test('a refused app gate also stops the allowed press', async () => {
   assert.equal((out.structured as { end: string }).end, 'stopped');
   assert.match(textOf(out), /STOPPED: Declined\./);
   assert.match(textOf(out), /"Send" was not pressed: the job ended before it\./);
+});
+
+test('the person stops while the allowed press waits for their yes: the wait ends at once and it is told as not pressed', async () => {
+  const { asked, inputs, permits, out, events } = await composer('t 101 "Hello"\n100\n100', 'Still waiting for approval.', undefined, '', 'final yes', HELLO, 'Send', true);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0]!, /^message: .*click "Send"/);
+  assert.deepEqual(events, ['stop', 'tool returned']);
+  assert.deepEqual(inputs, ['type']);
+  assert.deepEqual(permits, []);
+  assert.equal((out.structured as { end: string }).end, 'stopped');
+  assert.match(textOf(out), /STOPPED: The person stopped this job\./);
+  assert.match(textOf(out), /"Send" was not pressed: the job ended before it\./);
+  assert.doesNotMatch(textOf(out), /PRESSED ONCE|was pressed once/);
+});
+
+test('the steps of an allowed press name its button, never what stands in the letter or who gets it', async () => {
+  const { inputs, steps } = await composer('t 101 "Hello"\n100\n100', undefined, undefined, '', 'final yes', HELLO, 'Send');
+  assert.deepEqual(inputs, ['type', 'press']);
+  assert.deepEqual(steps, ['reading shop.test', 'writing into "Draft"', 'checking "Send" first', 'pressing "Send"']);
 });
 
 test('the press an agent allows is named before it runs, and holds no secret', async () => {

@@ -6,7 +6,7 @@
 // Owns: the field and its list. Never: reads a page, keeps what was typed or opens anything itself (the caller does).
 
 import type { Ref } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { bridge } from '../lib/platform.ts';
 import { Icon, type IconName } from '../lib/ui.tsx';
 import { rankSuggestions, type OpenTab, type Suggestion } from './omnibox.ts';
@@ -42,6 +42,8 @@ export function Omnibox(props: OmniboxProps) {
   const open = items.length > 0;
 
   const close = () => { setItems([]); setActive(0); moved.current = false; asked.current++; };
+  // The field stays while the tabs change: one tab's suggestions, or a late answer from the history, are not the next tab's.
+  useLayoutEffect(close, [props.id]); // before the next key, or it would close the list of what is typed there
   const suggest = (text: string) => {
     const ask = ++asked.current;
     const show = (history: Parameters<typeof rankSuggestions>[1]) => {
