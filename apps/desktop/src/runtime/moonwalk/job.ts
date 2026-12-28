@@ -70,6 +70,7 @@ class Walk extends JobState {
         };
       }
     }
+    this.handBack();
     return this.result(this.end ?? { end: 'broke', answer: 'The work ended without an answer.' });
   }
 

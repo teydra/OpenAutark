@@ -145,6 +145,20 @@ test('Stop ends it in their words, before the first look and while the model ans
   assert.equal(late.t.sideCalls.at(-1)!.moon!.call.op, 'end');
 });
 
+test('words in the instant the job ends become its next order, in the same tab', async () => {
+  let ends = 0;
+  const r = await rig({
+    side: (_call, op) => { if (op === 'end' && !ends++) assert.equal(r.live.say(r.live.mine()!.id, 'And the closed ones?'), true); return undefined; },
+    says: ({ body }) => (JSON.stringify(body.messages).includes('And the closed ones') ? '= "None closed." "3 orders are open"' : ANSWER),
+  });
+  await r.start({ job });
+  const end = r.end()!;
+  assert.deepEqual([end.kind, end.text], ['answer', 'Three orders. [masked]\nNone closed.']);
+  assert.equal(r.live.state().jobs[0]!.job, `${job}\nAnd the closed ones?`);
+  assert.equal(r.opened.length, 1, 'no second tab');
+  assert.ok(r.t.sideCalls.every((c) => c.tab === 'web-9'));
+});
+
 test('it works at its own speed and for four minutes, until the person sets it otherwise', async (t) => {
   const real = performance.now.bind(performance);
   let skipped = 0;
