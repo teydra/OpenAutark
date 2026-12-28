@@ -27,7 +27,8 @@
 }
 .live-bar-stop { display: flex; flex: none; justify-content: flex-end; width: 92px; }
 .live-bar-stop > .stop-run { height: 28px; border-radius: 8px; }
-.live-bar-line:hover { background: var(--hover); color: var(--text); }
+button.live-bar-line:hover { background: var(--hover); color: var(--text); }
+.live-bar-moon > .live-bar-caret:hover { background: none; color: var(--muted); } /* 28.12.2026: a Moonwalk job on a phone, under its agent's line (MoonRow.tsx); nothing there opens */
 .live-bar-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--success); animation: avatar-working 1.2s ease-in-out infinite alternate; }
 .live-bar-dot.waiting { border: 2px solid var(--muted); background: none; animation: none; } /* 2.1.189: it waits for something else, it does not work */
 .live-bar-name { flex: 0 0 auto; max-width: 40%; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; } /* 17.11.2026 (Mika): never squeezed by a long text – "Theo", not "T." – only past 40% it is cut */
@@ -84,6 +85,7 @@
   .live-bar.one-agent .live-bar-name:has(+ .live-bar-job) { display: none; }
   .live-bar.one-agent .live-bar-name + .live-bar-job::before { content: none; }
   .live-bar-row.needs .live-bar-text { min-width: 50%; }
+  .live-bar-moon .live-bar-name { max-width: 60%; } /* its agent's line above says the step too, only this one says which phone */
   .live-bar-meter { width: 32px; gap: 1px; }
   .live-bar-stop { width: 28px; }
   .live-bar-stop > .stop-run { justify-content: center; width: 100%; padding: 0; }

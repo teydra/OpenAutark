@@ -7,7 +7,7 @@ import { samePress, target } from './job-fresh.ts';
 import { pressOnce } from './job-once.ts';
 import { goesBy, nameOf, nameOnly, pathOf, shownOf, stateOf, weigh } from './job-press.ts';
 import type { Press } from './job-press.ts';
-import { checkingStep, stepOf } from './job-steps.ts';
+import { checkingStep, phoneCheckingStep, phoneStepOf, stepOf } from './job-steps.ts';
 import { isHidden, siteOf } from './job-text.ts';
 import type { MoonCommand } from './types.ts';
 import { address } from './words.ts';
@@ -29,6 +29,7 @@ function commandOf(c: MoonLine): MoonCommand {
 /** An address the job does not name and no page links to is asked about, or refused. It puts the whole address into the command. */
 async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean> {
   const { at } = walk;
+  if (walk.page.apps) return true; // a phone: the words name an app, not a site
   const whole = address(c.text, walk.page.raw ?? '');
   if (!whole) return true; // the hands say that this is no address
   c.whole = whole;
@@ -52,7 +53,7 @@ async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean
 /** Whether this press may go now, and whether it is the one the agent allowed. If not, the model or the agent has heard why. */
 async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Promise<'go' | 'once' | null> {
   const { page, send } = walk;
-  walk.step(checkingStep(c, shownOf(page, c, press)));
+  walk.step((page.apps ? phoneCheckingStep : checkingStep)(c, shownOf(page, c, press)));
   const said = await walk.wait(walk.looks.at(press));
   const does = ruling(press.floor, said);
   const named = send !== null && goesBy(send.button, press.name, press.label);
@@ -103,6 +104,8 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
   }
   // Here `meant` is an Enter that may press the named button. The looks see only what the field shows, so their "harmless" is no answer.
   if (!meant && !isFinal(press.floor, said)) return 'go';
+  // A switch the lists know nothing against and the job orders can be switched back. A box, a choice or an answer may act for good.
+  if (!meant && page.apps && !press.floor && c.do === 'press' && c.n !== undefined && page.kinds[c.n] === 'box' && page.how[c.n] !== 'tick') return 'go';
   if (send && byKey && !walk.again.has('once')) {
     walk.again.add('once');
     walk.refuse(line, `Enter may send this, and only a press on "${send.button}" is allowed: press that button itself. To go on in the form, press what you need or leave the field with k tab`);
@@ -156,8 +159,17 @@ async function hand(walk: JobState, c: MoonLine): Promise<string | null> {
     command.points = ROUND.map(([x, y]) => [50 + (x * r) / w, 50 + (y * r) / h]);
   }
   walk.alive();
-  walk.step(stepOf(c, nameOnly(page, c.n), nameOnly(page, c.to)));
+  const name = nameOnly(page, c.n);
+  walk.step(page.apps ? phoneStepOf(c, name, page.kinds[c.n ?? -1]) : stepOf(c, name, nameOnly(page, c.to)));
   return page.do(command);
+}
+
+/** The hands could not do it. A phone says so together with its new screen: the worker decides on that one, not on the old. */
+async function missed(walk: JobState, why: string): Promise<void> {
+  walk.failed.push(why);
+  if (!walk.page.apps || walk.acted) return; // after an act the walk looks by itself
+  await walk.settle();
+  await walk.look();
 }
 
 /** A change of target needs a new worker answer. A change of terms needs a new check, at most once. */
@@ -183,7 +195,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
   let value: string | undefined;
   if (submit && c.n !== undefined) {
     const why = await hand(walk, action);
-    if (why) { walk.failed.push(why); return; }
+    if (why) return missed(walk, why);
     keep(walk, action, nameOf(page, c.n));
     await walk.look(false);
     if (page.focus !== c.n || target(at, c) !== chosen) return walk.refuse(line, changed);
@@ -229,7 +241,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     else why = `${why}; ${changed}`;
   }
   walk.note({ line, name: label, ms: Math.round(performance.now() - from), ...(why ? { why } : {}) });
-  if (why) walk.failed.push(why);
+  if (why) await missed(walk, why);
   else {
     keep(walk, action, label);
     if (submit) walk.lastOne = c;

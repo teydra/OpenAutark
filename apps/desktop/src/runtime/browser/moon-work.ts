@@ -1,32 +1,18 @@
 // One Moonwalk job on one open tab, whoever ordered it: an agent (moon-tool.ts) or the person (moon-person.ts).
-// Owns: what a job may start with, the preview's inputs, the line to the models and what it costs.
-// Never: chooses the tab or who may start a job, asks for an approval, or words the report.
+// Owns: what a job may start with, the preview's inputs, the tab as the job's page.
+// Never: runs the job (moonwalk/work.ts), chooses the tab or who may start a job, asks for an approval, or words the report.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MoonRun } from '../../shared/model/moon-call.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
 import { isSendName, type MoonPermit } from '../../shared/model/moon-permit.ts';
-import { bookTurnCost, priceAttempt } from '../agents/turn-cost.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { combineCosts, type AttemptCost } from '../models/pricing.ts';
-import { openMoonLine, type MoonLineOptions } from '../moonwalk/ask.ts';
-import { pickSeat } from '../moonwalk/ask-seats.ts';
-import { MoonRefused } from '../moonwalk/job-refused.ts';
-import type { MoonResult } from '../moonwalk/job-result.ts';
-import type { MoonJob } from '../moonwalk/job-state.ts';
-import { moonwalk } from '../moonwalk/job.ts';
+import type { MoonLineOptions } from '../moonwalk/ask.ts';
+import { moonActive, moonSafe, workJob, type MoonWork as MoonJobWork, type MoonWorked } from '../moonwalk/work.ts';
 import { gotchaAction } from '../tools/builtin/gotcha.ts';
-import { safeRedact } from '../tools/outputs.ts';
 import type { MoonGate } from './moon-gate.ts';
-import { MOON_STOPPED } from './moon-live.ts';
 import { MoonTabPage } from './moon-page.ts';
 import { normaliseUrl } from './page.ts';
-import { maskSetupKeys } from './place.ts';
-
-/** Text on its way to a model, a screen or a log: without stored secrets and setup keys. */
-export function moonSafe(services: RuntimeServices, value: string): string {
-  return maskSetupKeys(safeRedact(services.secrets, value));
-}
 
 /** The job's words and the one press an agent allows are checked; the address it starts at, when it names one. */
 export function moonStart(services: RuntimeServices, args: { job: string; url?: string; send?: MoonPermit }): string | undefined {
@@ -55,12 +41,6 @@ function refuse(address: string): string | undefined {
   return gotchaAction(address) && 'This address writes on GOTCHA, a public place. Moonwalk leaves it closed; the agent opens it with web.fetch.';
 }
 
-/** A stop that came with its own words (moon-live.ts) keeps them. */
-export function moonActive(signal: AbortSignal): void {
-  if (!signal.aborted) return;
-  throw signal.reason instanceof WorkforceError ? signal.reason : new WorkforceError('cancelled', 'Moonwalk was cancelled.');
-}
-
 /** Check cancellation again after an approval wait. Ending the job must work even after cancellation. */
 function preview(signal: AbortSignal, run: MoonRun): MoonRun {
   return async (call) => {
@@ -84,77 +64,17 @@ function preview(signal: AbortSignal, run: MoonRun): MoonRun {
   };
 }
 
-/** Both measured seats and the worker are there, before a tab is touched. Each check also chooses again at the time of the press. */
-export function moonSeats(services: RuntimeServices): void {
-  pickSeat(services, 'check');
-  pickSeat(services, 'second-check');
-  pickSeat(services, 'work');
-}
-
-export interface MoonWork {
-  job: string;
-  /** Where it starts, as moonStart gave it back; without it the job begins on the page the tab shows. */
-  url?: string;
-  /** The one final press an agent allowed. A person's own job has none: that press stays theirs. */
-  send?: MoonPermit;
+/** `url`: as moonStart gave it back. */
+export interface MoonWork extends Omit<MoonJobWork, 'page' | 'rules' | 'cut'> {
   human?: boolean;
-  signal: AbortSignal;
   run: MoonRun;
   gate: MoonGate;
-  /** Who pays, and under which run or job the cost is booked. */
-  payer: string;
-  ref: string;
-  limits?: MoonJob['limits'];
-  /** What it does right now, in a few words that hold nothing typed or stored. */
-  onStep?: (step: string) => void;
-  /** The tab is there and was looked at once. */
-  opened?: () => void;
 }
 
-export interface MoonWorked { result: MoonResult; dollars: number; basis: AttemptCost['basis'] }
+const CUT = { answer: 'An interrupted step may have reached the page. Check the tab before retrying.', plain: 'The last step may still have reached the page.' };
 
-export async function workMoon(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
-  const { job, url, signal } = work;
-  const page = new MoonTabPage(preview(signal, work.run), { human: work.human, gate: work.gate, passed: url, refuse, signal });
-  const prices: AttemptCost[] = [];
-  const line = openMoonLine(services, {
-    ...options,
-    onUsage(entry) {
-      const price = priceAttempt(services, entry, entry.usage, work.ref);
-      prices.push(price);
-      bookTurnCost(services, work.payer, work.ref, combineCosts([price]));
-      options.onUsage?.(entry);
-    },
-  });
-  try {
-    await page.open();
-    moonActive(signal);
-    work.opened?.();
-    const result = await moonwalk({
-      job, url, page, send: work.send, signal, ...(work.limits ? { limits: work.limits } : {}),
-      onStep: (step) => work.onStep?.(moonSafe(services, step)),
-      ask: (question, bill) => line.ask({
-        ...question, messages: question.messages.map(({ role, content }) => ({ role, content: moonSafe(services, content) })),
-      }, bill),
-    });
-    // A driver interrupted mid-command can report a closed tab before the loop sees Stop. The one allowed press that went out stays told.
-    if (signal.aborted && result.end !== 'pressed') {
-      const theirs = signal.reason instanceof WorkforceError && signal.reason.message === MOON_STOPPED;
-      result.end = 'stopped';
-      result.answer = `${theirs ? MOON_STOPPED : 'The job was stopped.'} An interrupted step may have reached the page. Check the tab before retrying.`;
-      result.plain = 'You stopped it. The last step may still have reached the page.';
-      result.claim = undefined;
-      result.unused ??= work.send?.button; // the one allowed press ends the job, so it did not go
-    }
-    const { costUsd: dollars = 0, basis } = combineCosts(prices);
-    return { result, dollars, basis };
-  } catch (error) {
-    moonActive(signal); // a stop during begin or the first look, before the loop can report it
-    // A question can arrive between starting the job and its first look, before the loop can report the stop.
-    if (error instanceof MoonRefused) throw new WorkforceError('conflict', error.message);
-    throw error;
-  } finally {
-    line.close();
-    await page.close();
-  }
+export function workMoon(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
+  const { run, human, gate, ...job } = work;
+  const page = new MoonTabPage(preview(work.signal, run), { human, gate, passed: work.url, refuse, signal: work.signal });
+  return workJob(services, { ...job, page, cut: CUT }, options);
 }

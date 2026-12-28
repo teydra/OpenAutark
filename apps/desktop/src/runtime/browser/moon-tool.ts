@@ -6,13 +6,14 @@ import type { MoonPermit } from '../../shared/model/moon-permit.ts';
 import { readingStep, openingStep } from '../moonwalk/job-steps.ts';
 import { report } from '../moonwalk/job-result.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
+import { moonActive, moonSafe, moonSeats } from '../moonwalk/work.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { text, type ToolDef } from '../tools/types.ts';
 import { moonGate } from './moon-gate.ts';
 import { moonLiveOf } from './moon-live.ts';
 import { ownMoon } from './moon-own.ts';
 import { sideMoon } from './moon-side.ts';
-import { moonActive, moonSafe, moonSeats, moonStart, workMoon } from './moon-work.ts';
+import { moonStart, workMoon } from './moon-work.ts';
 import { type On, PLACE_NAMES, type Places, sideOn, TAB_PROP, UNTRUSTED, WHERE_PROP } from './place.ts';
 import type { BrowserService } from './service.ts';
 

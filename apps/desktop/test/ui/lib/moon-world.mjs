@@ -1,5 +1,6 @@
 // One server on this PC that is the website, the model behind a Claude key and the speech service, for the window tests of
-// Moonwalk (moonwalk-people-window, moonwalk-agent-window). The model presses Orders and answers with the page's own words.
+// Moonwalk (moonwalk-people-window, moonwalk-agent-window, moonwalk-phone-window). In a tab the model presses Orders, on a phone
+// it opens Anna's mail; both times it answers with the screen's own words.
 // Owns: that server and the app settings that point at it. Never: checks anything, or reaches a real model, account or site.
 
 import { createServer } from 'node:http';
@@ -8,6 +9,9 @@ export const JOB = 'How many orders are still open?';
 export const SPOKEN = 'How many orders are still open today?';
 export const ANSWER = 'Three orders are still open.';
 export const QUOTE = 'Open orders: 3';
+export const PHONE_JOB = 'When does Anna want to meet for lunch?';
+export const PHONE_ANSWER = 'Anna wants to meet at noon.';
+export const PHONE_QUOTE = 'See you at noon by the harbour';
 
 const page = (title, body) => `<!doctype html><meta name="viewport" content="width=device-width"><title>${title}</title>
 <style>body{font:16px system-ui;margin:0;color:#1d2733;background:#f5f7f9}header{background:#14506e;color:#fff;padding:18px 28px;font-size:20px}
@@ -20,6 +24,11 @@ const SITE = {
     <tr><td>1041</td><td>Rope, 20 m</td><td>open</td></tr><tr><td>1042</td><td>Lantern</td><td>open</td></tr><tr><td>1043</td><td>Anchor</td><td>open</td></tr></table>`),
 };
 
+const TAB = 'You work one browser tab';
+const PHONE = 'You work one Android phone';
+/** The model that does the job, on either screen; every other question is one of the looks beside it. */
+const works = (system) => system.startsWith(TAB) || system.startsWith(PHONE);
+
 /** Website, model and speech service in one. `hold()` keeps the model thinking until `go()`: the strip can then be looked at. */
 export async function moonWorld() {
   const asked = [];
@@ -27,8 +36,12 @@ export async function moonWorld() {
   let go = () => undefined;
   /** What the model answers: the worker reads the page and presses Orders, or answers; the two looks let the link pass. */
   const answer = (system, messages) => {
-    if (!system.startsWith('You work one browser tab')) return system.includes('open an address') ? 'yes' : 'harmless';
+    if (!works(system)) return system.includes('open an address') ? 'yes' : 'harmless';
     const seen = messages.filter((message) => message.role === 'user').map((message) => message.content.map((part) => part.text).join('\n')).join('\n');
+    if (system.startsWith(PHONE)) {
+      if (seen.includes(PHONE_QUOTE)) return `= "${PHONE_ANSWER}" "${PHONE_QUOTE}"`;
+      return /\[(?:\w+ )?(\d{3,4})[^\]]*Anna Berger/.exec(seen)?.[1] ?? 'x "There is no mail from Anna on this screen."';
+    }
     if (seen.includes(QUOTE)) return `= "${ANSWER}" "${QUOTE}"`;
     return /\[(\d{3,4}) Orders\b/.exec(seen)?.[1] ?? 'x "There is no list of orders on this page."';
   };
@@ -49,7 +62,7 @@ export async function moonWorld() {
     if (!body.stream) return json(200, { id: 'm', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { input_tokens: 5, output_tokens: 1 } });
     const text = answer(system, body.messages);
     asked.push({ model: body.model, text });
-    if (system.startsWith('You work one browser tab')) await wait;
+    if (works(system)) await wait;
     if (res.destroyed) return undefined;
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const send = (type, value) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);

@@ -80,8 +80,12 @@ export interface MoonPage {
   to: Record<number, string>;
   /** What Enter does in a field. */
   enter: Record<number, unknown>;
+  /** What a press on it, or Enter in it, does at the least, where the page's reader knows more than its name says: a phone. */
+  floors?: Record<number, 'final' | 'money' | null>;
   /** Files handed over for an upload: name → path. */
   files: Record<string, string>;
+  /** A phone: `u` names an app, not an address. */
+  readonly apps?: boolean;
 }
 
 /** What one call to a model used. `dollars` is left out when a plan pays and no price is known. */

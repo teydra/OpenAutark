@@ -17,10 +17,11 @@ import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import type { MoonResult } from '../moonwalk/job-result.ts';
 import { openingStep, readingStep } from '../moonwalk/job-steps.ts';
 import { sitesIn } from '../moonwalk/job-text.ts';
+import { moonSafe, moonSeats, type MoonWorked } from '../moonwalk/work.ts';
 import { personGate } from './moon-gate.ts';
 import { moonLiveOf, type MoonHandle } from './moon-live.ts';
 import { sideMoon } from './moon-side.ts';
-import { moonSafe, moonSeats, moonStart, workMoon, type MoonWorked } from './moon-work.ts';
+import { moonStart, workMoon } from './moon-work.ts';
 import type { SideCaller } from './side.ts';
 
 /** Without a tab and without a site in the job's words it begins here. The words themselves never go into the address. */

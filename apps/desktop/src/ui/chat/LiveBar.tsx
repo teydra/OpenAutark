@@ -26,6 +26,7 @@
 // attention colour with a bell, also while nothing runs; its tap goes to the question. What waits, is paused or is open folds
 // under one quiet line (LiveBarJobs.tsx). Normal work looks as before – or, while somebody looks, says how far it is in a few
 // words, a count or a percentage with a small meter (glance.ts) in place of the technical step, which its title keeps.
+// 28.12.2026: a Moonwalk job a run does on a phone has its own row right under that run's line, with its own Stop (MoonRow.tsx).
 // Owns: the bar's markup, which lines are open, its kept height and its clock. Never: invents a step, or shows work this chat's jobs do not list.
 
 import { useEffect, useState } from 'preact/hooks';
@@ -38,6 +39,7 @@ import { can } from '../lib/session.ts';
 import { Icon } from '../lib/ui.tsx';
 import { StopRun } from './StopRun.tsx';
 import { LiveBarMore } from './LiveBarMore.tsx';
+import { MoonRow } from './MoonRow.tsx';
 import { FoldLine, GlanceMeter, JobRow, NeedsBell, openNeed } from './LiveBarJobs.tsx';
 import { glanceLine, useLook } from './glance.ts';
 import { dayClock, dayZone } from '../lib/day-store.ts';
@@ -145,6 +147,7 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
               </button>
               {stops && <span class="live-bar-stop">{stop && <StopRun key={stop} runId={stop} part={part} name={[name, run.split?.title ?? title].filter(Boolean).join(': ')} shown={run.taskId ? undefined : { agentId: run.agentId, chatId: props.chat.id }} />}</span>}
             </div>
+            <MoonRow runId={run.runId} />
             {isOpen && <LiveBarMore run={run} name={name} />}
           </div>
         );

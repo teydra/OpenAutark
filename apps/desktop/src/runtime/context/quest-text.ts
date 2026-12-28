@@ -269,7 +269,7 @@ export function currentWorkSection(s: RuntimeServices, taskId: string, readerId:
   // Only for the active bubble request. A long first line is kept whole in notes (tasks/line-words.ts).
   const bubble = task.origin?.source === 'phone' || task.origin?.source === 'float';
   const hint = bubble && (task.createdBy === HUMAN_ID || isPersonId(task.createdBy)) && moonwalk(task.title.endsWith('…') && task.notes ? task.notes : task.title)
-    ? ['When asked to use Moonwalk (also heard as Moonwork), I use browser.moonwalk in my PC tab, opening one with browser.open if needed. If the request is about Moonwalk itself, I treat it as the subject instead.'] : [];
+    ? ['When asked to use Moonwalk (also heard as Moonwork), I use browser.moonwalk for a web page, in my PC tab, opening one with browser.open if needed, and phone.moonwalk for an app on the phone. If the request is about Moonwalk itself, I treat it as the subject instead.'] : [];
   return [whole, ...hint, nowLabel(task), ...questSnapshot(s, task, readerId, zone)].join('\n');
 }
 

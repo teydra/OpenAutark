@@ -14,7 +14,7 @@ const NONE = { type: 'object', properties: {}, additionalProperties: false } as 
 
 export function register(table: HandlerTable): void {
   table.add('moonwalk.state', { agent: 'person', secure: true, params: {
-    ...NONE, description: 'The Moonwalk jobs that run in a browser tab of this PC right now, and how the person\'s own ended.',
+    ...NONE, description: 'The Moonwalk jobs this PC runs right now, in a browser tab or on a phone, and how the person\'s own ended.',
   } }, (_params, ctx) => {
     personsTabs(ctx);
     return moonLiveOf(ctx.services).state();
