@@ -32,6 +32,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 - On Linux, replacing a folder with another of the same name no longer leaves Autark watching the old folder. If a deleted note came back after reconnecting, check it before deleting it again.
 - When an agent moves to another of your PCs, a message it had not read yet is no longer passed over. Update both PCs. Nothing to repair.
 - Right after you linked two PCs, a message written on one of them could stay unanswered if their first sync was interrupted. It now reaches the agent. Update both PCs. Nothing to repair.
+- When you open a picture your phone is already saving for offline use, it downloads it only once. Nothing to repair.
 
 ## 0.3.77-beta.3
 - The Meetings page has two groups: Company, which everyone in the company can see, and Yours, for invited people and agents. Use “New” beside either group instead of the plus in the header. Each group shows running meetings first, then planned ones. “New call” is below both groups. A meeting's card has “Copy link” for guests beside “Invite” and “Join”. In a private meeting's settings, “Move to company” shows who will see it before anything changes. Check Entry before confirming: the move uses the current company default unless someone chose Entry for that meeting. A meeting with history, or one another PC may already hold, stays private. There, “New company meeting” starts a new one with the same name. Nothing to repair.
