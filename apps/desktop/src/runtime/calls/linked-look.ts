@@ -22,7 +22,10 @@ const LINK_MS = 6_000;
 export interface AwayLeg { id: string; name: string }
 
 const meeting = (s: RuntimeServices, conversationId: string): boolean => {
-  try { return isMeeting(s.chats.get(conversationId).settings); } catch { return false; }
+  try {
+    const chat = s.chats.get(conversationId);
+    return !!chat && isMeeting(chat.settings);
+  } catch { return false; }
 };
 
 /** The linked members' windows in a meeting this PC holds. */

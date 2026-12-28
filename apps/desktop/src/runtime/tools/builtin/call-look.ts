@@ -14,7 +14,7 @@ import { askAway, awayLegs, type AwayLeg } from '../../calls/linked-look.ts';
 import { mayJoin } from '../../calls/live/calls-chat.ts';
 import { voiceFor } from '../../calls/live/hub.ts';
 import { liveOf } from '../../calls/live/live-wiring.ts';
-import { chosenBy, drawnBy, sharesNamed, type SeenPicture } from '../../calls/live/seen.ts';
+import { awayChosenBy, chosenBy, drawnBy, sharesNamed, type SeenPicture } from '../../calls/live/seen.ts';
 import { imageOutput } from '../../computer/tools.ts';
 import { clockSeconds, profileZone } from '../../context/time.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
@@ -30,7 +30,7 @@ const MIMES: Record<string, (bytes: Buffer) => boolean> = {
 };
 
 /** Whether `who` means this person: their name, or how it starts. */
-const means = (leg: AwayLeg, who: string) => !!who.trim() && ` ${leg.name.toLowerCase()} `.startsWith(`${who.trim().toLowerCase()} `);
+const means = (leg: AwayLeg, who: string) => !!who.trim() && `${leg.name.toLowerCase()} `.startsWith(`${who.trim().toLowerCase()} `);
 
 const listed = (shares: readonly CallShare[]) => shares.map((share) => `${share.name} (${share.kind})`).join(', ');
 
@@ -82,7 +82,7 @@ const look = defineTool<{ call?: string; who?: string | string[]; seconds?: numb
     const role = call.agents.find((agent) => agent.agentId === me)?.role;
     if (role !== 'in' && role !== 'listening') return failure('I am not in this call.');
     const names = args.who === undefined ? undefined : [args.who].flat().map((name) => name.trim()).filter(Boolean);
-    const see = (devices: readonly string[]) => live.see(call.callId, me, devices);
+    const see = (devices: readonly string[], linked: readonly string[] = []) => live.see(call.callId, me, devices, linked);
     if (names && !names.length) { see([]); return { content: [{ type: 'text', text: "I see nobody's video in this call now." }] }; }
     // 'listening': the pure question – asking it adds nobody to a chat
     const closed = mayJoin(ctx.services, call, me, `agent:${me}`, 'listening');
@@ -90,23 +90,27 @@ const look = defineTool<{ call?: string; who?: string | string[]; seconds?: numb
     live.shown(call.callId);
     const shares = entry.state.shares ?? [];
     const person = ctx.services.settings.get().profile?.name?.trim() || 'the person';
-    // linked members whose picture no window here receives: asked when named, else when nothing is listed
+    // linked members whose picture no window here receives: asked when named, else those asked last, else when nothing is listed
     const away = awayLegs(ctx.services, call.conversationId, call.callId).filter((leg) => !shares.some((share) => share.device === leg.id));
     const unlisted = names?.filter((name) => !sharesNamed(shares, name, person).length);
-    const asking = (unlisted ? away.filter((leg) => unlisted.some((name) => means(leg, name))) : shares.length ? [] : away).slice(0, SEEN_MAX);
+    const kept = awayChosenBy(entry, me);
+    const last = away.filter((leg) => kept.includes(leg.id));
+    const asking = (unlisted ? away.filter((leg) => unlisted.some((name) => means(leg, name))) : last.length ? last : shares.length ? [] : away).slice(0, SEEN_MAX);
     const nothing = 'Nobody shares a screen or camera in this call.';
-    if (!shares.length && !asking.length) return failure(nothing);
+    if (!shares.length && !away.length) return failure(nothing);
     const before = chosenBy(entry, me);
     const missing = unlisted?.find((name) => !away.some((leg) => means(leg, name)));
-    if (missing) return failure(`Nothing is shared by "${clip(missing, 60)}". ${before.length ? 'Whom I saw before I still see. ' : ''}Name one as who: ${listed(shares)}.`);
-    const chosen = shares.filter((share) => before.includes(share.device));
-    const wanted = names ? names.flatMap((name) => sharesNamed(shares, name, person)) : chosen.length || shares.length > 1 ? chosen : shares;
+    if (missing) return failure(`Nothing is shared by "${clip(missing, 60)}". ${before.length ? 'Whom I saw before I still see. ' : ''}Name one as who: ${[...(shares.length ? [listed(shares)] : []), ...away.map((leg) => leg.name)].join(', ')}.`);
+    // who was asked over their PC and is listed now (a window here receives them again) stays chosen
+    const chosen = shares.filter((share) => before.includes(share.device) || kept.includes(share.device));
+    const wanted = names ? names.flatMap((name) => sharesNamed(shares, name, person)) : chosen.length || shares.length > 1 ? chosen : asking.length ? [] : shares;
     const all = [...new Set(wanted)];
     const found = all.slice(0, SEEN_MAX);
     if (!found.length && !asking.length) return failure(`Several share. Name as who all I want to see: ${listed(shares)}.`);
     const blind = sightless(ctx, 'call.look returns pictures', 'Ask them to say what it shows');
     if (blind) return failure(blind);
-    if (found.length || names) see(found.map((share) => share.device)); // from now on they read that I see them, and the live voice gets their picture too (voice-sight.ts)
+    const linked = names || last.length ? asking.map((leg) => leg.id) : [];
+    if (found.length || names || linked.length) see(found.map((share) => share.device), linked); // from now on they read that I see them, and the live voice gets their picture too (voice-sight.ts)
     voiceFor(entry, me)?.hush?.(); // asked about a video, it starts to guess before I answer
     const from = Date.now();
     ctx.status(`looking at ${[...found.map((share) => `the ${share.kind} of ${share.name}`), ...asking.map((leg) => `what ${leg.name} shows`)].join(', ')}`);
@@ -122,11 +126,14 @@ const look = defineTool<{ call?: string; who?: string | string[]; seconds?: numb
       return { leg, frames, content: got.flatMap((one) => one.content), dropped: got.reduce((sum, one) => sum + one.dropped, 0) };
     }));
     if (ctx.signal.aborted) return failure('Stopped before the picture arrived.');
-    if (asking.length && mayJoin(ctx.services, call, me, `agent:${me}`, 'listening')) return failure('I may not see this call any more.');
+    // a linked member's picture took a while: taken out of the call or the chat meanwhile, it does not reach me
+    const still = live.hub.state(call.callId)?.agents.find((agent) => agent.agentId === me)?.role;
+    if (asking.length && ((still !== 'in' && still !== 'listening') || mayJoin(ctx.services, call, me, `agent:${me}`, 'listening'))) return failure('I may not see this call any more.');
     const content = [...asked, ...theirs].flatMap((one) => one.content);
     ctx.services.log.info('call video: the agent looked', { callId: call.callId, agent: ctx.agent.name, videos: found.length, linked: asking.length, pictures: [...asked, ...theirs].reduce((sum, one) => sum + one.frames.length, 0), ms: Date.now() - from, liveVoice: entry.state.voiceVideo ?? 'gets no video' });
     const silent = asked.filter((one) => !one.content.length).map((one) => `${listed(one.shares)}: the device sent no picture ${one.frames.length ? 'I can read' : '(offline, closed or the share stopped)'}.`);
-    if (names) silent.push(...theirs.filter((one) => !one.content.length).map((one) => `${one.leg.name}: shows nothing, or their PC sent no picture.`));
+    const got = new Set(theirs.filter((one) => one.content.length).map((one) => one.leg.name));
+    if (names) silent.push(...[...new Set(theirs.map((one) => one.leg.name))].filter((name) => !got.has(name)).map((name) => `${name}: shows nothing, or their PC sent no picture.`));
     if (all.length > SEEN_MAX) silent.push(`${listed(all.slice(SEEN_MAX))}: not seen, ${SEEN_MAX} videos at once are the most.`);
     for (const { shares: tiles, frames, content: got } of asked) {
       const left = got.length ? tiles.filter((_, index) => frames.every((one) => one.drawn && !one.drawn.includes(index))) : [];

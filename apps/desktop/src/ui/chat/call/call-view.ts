@@ -30,7 +30,7 @@ import { canSharePhoneScreen, openPhoneScreen, type PhoneScreen } from './phone-
 
 interface Binding {
   conversationId: string; callId: string; chatRef: string; author: string; scope: string;
-  /** A camera only for the people of a meeting held on another PC, not an agent share. */
+  /** A camera of a meeting held on another PC: sent to its people, never told to this PC; an agent sees it only by asking (runtime/calls/linked-look.ts). */
   seat?: NonNullable<ReturnType<typeof memberSeat>>;
 }
 /** `phone`: the phone app's own capture behind the stream. */

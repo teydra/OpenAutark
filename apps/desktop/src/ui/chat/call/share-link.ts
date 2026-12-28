@@ -89,6 +89,8 @@ async function answerAway(ask: EventMap['calls.look']): Promise<void> {
   const share = callShare.peek();
   const mine = share?.seat && share.callId === ask.callId ? share : undefined;
   const link = sessionConnection();
+  // the first answer counts: a second window of this PC without the share leaves the one with it the time to be first
+  if (!mine) await new Promise((done) => setTimeout(done, 1_000));
   const frames = mine ? await lookFrames(mine.conversationId, ask.frames, showingToPeople) : [];
   const still = () => !!mine && link === sessionConnection() && showingToPeople(mine, ask.callId);
   const sent = await rpc.call('calls.lookFrame', { requestId: ask.requestId, frames: still() ? frames.map((frame) => ({ ...frame, kind: mine!.kind })) : [] }).catch(() => undefined);
