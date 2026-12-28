@@ -20,7 +20,8 @@ stubs = {
     package + ".person.Start": """
         public interface Shelf {
             boolean person(android.content.Context app, com.teydralab.autark.android.person.Profile said, String picture, int slot);
-            int count(android.content.Context app);
+            int currentUser(android.content.Context app);
+            int count(android.content.Context app, int slot);
             java.util.Collection<String> held(android.content.Context app);
             void store(android.content.Context app, int slot, Object grant, String company, byte[] seed, String ref, java.util.function.Consumer<String> stored);
         }
@@ -28,10 +29,15 @@ stubs = {
     package + ".HomeRule": "static boolean on() { return true; }",
     package + ".HomePage": "static boolean adopt(android.content.Context app, com.teydralab.autark.android.person.Profile said, String picture, int slot, boolean companies) { return false; }",
     package + ".CompanyLink": """
-        static java.util.List<String> companies(android.content.Context app) { return new java.util.ArrayList<>(); }
+        static Companies companies(android.content.Context app) { return new Companies(); }
         static Object wishes(android.content.Context app) { return null; }
     """,
-    package + ".HeldCompanies": "static java.util.List<String> keys(java.util.List<String> companies, Object wishes) { return companies; }",
+    package + ".Companies": """
+        String currentId() { return "current"; }
+        int owner(String id) { return 3; }
+        int countFor(int slot) { return slot == 3 ? 1 : 0; }
+    """,
+    package + ".HeldCompanies": "static java.util.List<String> keys(Companies companies, Object wishes) { return java.util.Collections.emptyList(); }",
     package + ".CompanyOffers": """
         static com.teydralab.autark.android.relay.PhoneConnection.Paired got;
         static void loaded(android.content.Context app, int slot, String key, com.teydralab.autark.android.relay.PhoneConnection.Paired paired, java.util.function.Consumer<String> stored) {

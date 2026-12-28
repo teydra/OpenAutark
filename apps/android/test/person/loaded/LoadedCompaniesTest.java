@@ -24,7 +24,10 @@ public final class LoadedCompaniesTest {
 
         check("c-1".equals(stored(company, seed, REF, grant(company, pub(seed), REF))), "the one that was asked for is stored");
         check(CompanyOffers.got != null && REF.equals(CompanyOffers.got.deviceId), "at its place");
-        System.out.println("LoadedCompaniesTest: 7 checks");
+        LoadedCompanies shelf = new LoadedCompanies();
+        check(shelf.currentUser(null) == 3, "a cold start takes the active company owner");
+        check(shelf.count(null, 3) == 1 && shelf.count(null, 0) == 0, "My ID sees only its user's count");
+        System.out.println("LoadedCompaniesTest: 9 checks");
     }
 
     /** What the asker hears, once. */

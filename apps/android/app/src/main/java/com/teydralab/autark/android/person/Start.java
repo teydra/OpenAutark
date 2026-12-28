@@ -37,9 +37,10 @@ public final class Start {
 
     /** Called with the previous page detached. An ending service retains only its own folder and callbacks. */
     public static synchronized void select(Context context, int slot, Shelf companies) {
-        if (!Parts.ON || selected == slot) return;
+        if (!Parts.ON || (selected == slot && running != null)) return;
         if (running != null) for (String who : holders) running.let(who);
         notice.accept(null);
+        runs.values().removeIf(Running::idle);
         selected = slot;
         running = null;
         Running next = at(context.getApplicationContext(), companies);
@@ -55,7 +56,8 @@ public final class Start {
 
     /** This phone's companies as far as My ID may know them; asked on My ID's thread. */
     public interface Shelf {
-        int count(Context app);
+        int currentUser(Context app);
+        int count(Context app, int slot);
         /** The public keys of the held ones. */
         Collection<String> held(Context app);
         /** A company another device gave, `seed` being this phone's key for it and `ref` its place there. Answers its id here, null: not stored. */
@@ -66,7 +68,11 @@ public final class Start {
 
     /** A page that comes back finds connections that may have slept. */
     public static synchronized void hold(Context context, String who, Shelf companies, Consumer<String> ring) {
-        if (Parts.ON) { notice = ring; holders.add(who); }
+        if (Parts.ON) {
+            if (running == null && KEEP.equals(who)) selected = companies.currentUser(context);
+            notice = ring;
+            holders.add(who);
+        }
         if (Parts.ON && at(context.getApplicationContext(), companies).hold(who) && PAGE.equals(who)) wake();
     }
 
@@ -102,7 +108,7 @@ public final class Start {
         NetworkWake.also(app, Start::wake);
         MyIdService.Host host = new MyIdService.Host() {
             @Override public Notes.Card card() { return new Notes.Card(name(), Notes.Card.PHONE); }
-            @Override public int companies() { return companies.count(app); }
+            @Override public int companies() { return companies.count(app, slot); }
             @Override public Collection<String> held() { return companies.held(app); }
             @Override public void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { if (selected == slot) companies.store(app, slot, grant, company, seed, ref, stored); else stored.accept(null); }
             @Override public boolean person(Profile said, String picture) { return companies.person(app, said, picture, slot); }
@@ -114,7 +120,7 @@ public final class Start {
             return new MyIdService(parts(app, slot), System::currentTimeMillis, loop, Crypto::random, Math::random, host,
                 Meeting.over(ConnectionAddress.DEFAULT_RELAY, loop, loop.io()),
                 () -> new LanNet(loop, loop.io(), LanNet.Where.PHONE, () -> held(lock, true), () -> held(lock, false)));
-        }, () -> { if (selected == slot) NetworkWake.also(app, null); loop.stop(); });
+        }, () -> { synchronized (Start.class) { if (selected == slot) NetworkWake.also(app, null); } loop.stop(); });
     }
 
     private static Parts parts(Context app, int slot) {

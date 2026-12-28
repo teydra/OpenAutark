@@ -15,7 +15,14 @@ import java.util.Collection;
 import java.util.function.Consumer;
 
 final class LoadedCompanies implements Start.Shelf {
-    @Override public int count(Context app) { return CompanyLink.companies(app).size(); }
+    @Override public int currentUser(Context app) {
+        Companies rows = CompanyLink.companies(app);
+        return rows.owner(rows.currentId());
+    }
+
+    @Override public int count(Context app, int slot) { return CompanyLink.companies(app).countFor(slot); }
+
+    // Collision checks stay phone-wide: a second user cannot take over a held pairing.
 
     @Override public Collection<String> held(Context app) { return HeldCompanies.keys(CompanyLink.companies(app), CompanyLink.wishes(app)); }
 
@@ -26,5 +33,5 @@ final class LoadedCompanies implements Start.Shelf {
         CompanyOffers.loaded(app, slot, company, paired, stored);
     }
 
-    @Override public boolean person(Context app, Profile said, String picture, int slot) { return HomeRule.on() && HomePage.adopt(app, said, picture, slot, slot == 0 && count(app) > 0); }
+    @Override public boolean person(Context app, Profile said, String picture, int slot) { return HomeRule.on() && HomePage.adopt(app, said, picture, slot, slot == 0 && count(app, slot) > 0); }
 }
