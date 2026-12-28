@@ -20,7 +20,7 @@ import { whoseKey } from '../../../src/runtime/accounts/dismissed.ts';
 import { claimHome } from '../../../src/runtime/accounts/home-access.ts';
 import { keptTo } from '../../../src/runtime/accounts/only-me.ts';
 import { takingOut } from '../../../src/runtime/accounts/taking-out.ts';
-import { keepHand } from '../../../src/runtime/remote/profile-pc.ts';
+import { keepHand } from '../../../src/runtime/remote/by-hand.ts';
 import { keepRemoved } from '../../../src/runtime/root/home-owners.ts';
 import { bound, owners } from '../../../src/runtime/root/person.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';

@@ -10,6 +10,8 @@
 // (else the voice says "one moment" and the call stays silent while the turn waits in the memory queue).
 // Owns: the line and when it is pushed. Never: run journals' storage, what the voice says (it only tells it the fact).
 
+import { moonLiveOf } from '../../browser/moon-live.ts';
+import type { MoonwalkState } from '../../../shared/model/moonwalk.ts';
 import type { AgentActivity, RunItem } from '../../../shared/model/runs.ts';
 import { parsedArgs, stepLabel, type StepLabel } from '../../../shared/text/step-label.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -77,12 +79,34 @@ function age(ms: number): string {
 export class Digest {
   private readonly deps: { services: () => RuntimeServices; hub: CallLive; timers: Timers };
   private readonly work = new Map<string, Work>();
+  private using = new Set<string>();
   private readonly offs: Array<() => void> = [];
 
   constructor(deps: { services: () => RuntimeServices; hub: CallLive; timers: Timers }) {
     this.deps = deps;
     const bus = deps.services().bus;
+    this.moonwalk(moonLiveOf(deps.services()).state());
+    this.offs.push(bus.on('moonwalk.state', (state) => this.moonwalk(state)));
     this.offs.push(bus.on('agent.activity', (event) => this.onActivity(event.active)), bus.on('run.item', (item) => this.onItem(item)));
+  }
+
+  /** Never infer usage from a tool name, order or old status. Only a change of state reaches the voice,
+   *  without the ten-second wait: a whole job can fit between two ordinary status updates. */
+  private moonwalk(state: MoonwalkState): void {
+    const before = this.using;
+    this.using = new Set(state.jobs.flatMap((job) => job.agentId && !job.end ? [job.agentId] : []));
+    for (const id of new Set([...before, ...this.using])) {
+      if (before.has(id) === this.using.has(id)) continue;
+      for (const entry of this.deps.hub.callsOf(id)) {
+        if (!entry.state.agents.some((agent) => agent.agentId === id && agent.role === 'in')) continue;
+        const text = this.moonStatus(id, this.deps.hub.nameOf(entry, id));
+        quiet(() => voiceFor(entry, id)?.inform(text, `moonwalk:${id}`), undefined);
+      }
+    }
+  }
+
+  moonStatus(id: string, name: string): string {
+    return `${name} is ${this.using.has(id) ? '' : 'not '}using Moonwalk now.`;
   }
 
   private get s(): RuntimeServices { return this.deps.services(); }
@@ -144,7 +168,7 @@ export class Digest {
     const callId = typeof item.data.callId === 'string' ? item.data.callId : '';
     if (item.kind === 'tool_call') {
       const step = digestStep(item);
-      work.steps++;
+      if (!callId || !work.calls.has(callId)) work.steps++; // a call that says anew what it does is still one step
       work.calls.set(callId, step);
       work.now = { kind: step.kind, text: [step.active.toLowerCase(), shortTarget(step)].filter(Boolean).join(' ') };
     } else if (item.kind === 'tool_result') {

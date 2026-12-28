@@ -97,7 +97,7 @@ export class RealtimeCalls {
     const record = take ? this.deps.log.record(conversationId, take) : undefined;
     if (take && !record) throw new WorkforceError('not_found', 'Call not found.', { details: { callId: take } });
     if (take && record && there) refuseElsewhere(this.s, record, callState(record, this.s.clock.now()), take, device);
-    const agentId = realtimeAgent(this.s, conversationId, record?.ring?.by);
+    const agentId = realtimeAgent(this.s, conversationId, record?.ring?.by, undefined, take);
     const choice = realtimeChoice(this.s);
     if (!choice) throw realtimeRefusal(this.s);
     // Call, Hang up, Call again: a start of this device that no page took up makes room, whatever else runs or connects in this chat
@@ -146,7 +146,7 @@ export class RealtimeCalls {
       // the provider session opens in the call's voice seam (voice-calls.ts openSocket) and joins the hub, so
       // status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines
       const candidate = socketCandidate(choice);
-      const config = voiceConfig(this.s, candidate, conversationId, agentId, 'person-mic');
+      const config = voiceConfig(this.s, candidate, conversationId, callId, agentId, 'person-mic');
       const voices = this.deps.voices();
       if (!voices) throw new WorkforceError('unavailable', 'The app is closing.');
       session.handle = await voices.openSocket({
@@ -287,10 +287,14 @@ export class RealtimeCalls {
         };
         return writeHeard(this.s, session.conversationId, row, () => this.s.chats.send(row)); // 7-1.4: one utterance, one line
       }),
-      said: (text: string) => this.write(session, () => this.s.chats.send({
-        conversationId: session.conversationId, body: text, authorId: session.agentId, authorKind: 'agent', silent: true,
-        meta: { via: 'voice', model: session.handle?.model ?? session.model, call: call(`agent:${session.agentId}`, this.s.org.get(session.agentId)?.name ?? 'Agent', true) },
-      })),
+      said: (text, heard) => this.write(session, () => {
+        if (session.handle?.hub && !heard?.by) return; // refused answer or nobody left to speak for
+        const agentId = heard?.by ?? session.agentId; // the original agent may have left this shared voice
+        return this.s.chats.send({
+          conversationId: session.conversationId, body: text, authorId: agentId, authorKind: 'agent', silent: true,
+          meta: { via: 'voice', model: session.handle?.model ?? session.model, call: call(`agent:${agentId}`, this.s.org.get(agentId)?.name ?? 'Agent', true) },
+        });
+      }),
       delegated: (request: string) => { if (!session.handle?.hub) this.handOver(session, request); }, // with the hub the Bridge hands it to the agent
       error: (message: string) => this.push(session, { type: 'error', message }),
       // Without a reason the call itself ended: whoever ended it (the device left, another device took over) names why first.

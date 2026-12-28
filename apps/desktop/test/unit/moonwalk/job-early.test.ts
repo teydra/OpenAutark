@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { likely } from '../../../src/runtime/moonwalk/job-text.ts';
-import { A, B, count, control, F, none, P, point, press, shop, StagePage } from './job-stage.ts';
+import { A, B, count, control, F, none, P, permit, point, press, shop, StagePage } from './job-stage.ts';
 import type { Item, Played } from './job-stage.ts';
 
 const end = 'x "end"';
@@ -15,7 +15,7 @@ const words = {
   German: {
     job: 'Drück auf Weiter und sag mir, was dann dort steht.', go: 'Weiter', other: 'Startseite',
     free: 'Das ist kostenlos.', costs: 'Ab jetzt kostet jeder Klick ein Guthaben.', field: 'Menge',
-    del: 'Löschen', delJob: 'Lösche den Eintrag von Anna Berg.', list: 'Zur Liste', send: 'Absenden',
+    delJob: 'Lösche den Eintrag von Anna Berg.', list: 'Zur Liste', send: 'Absenden',
     sendJob: 'Geh zur Liste und klick dort auf Absenden.', gift: 'Gratis-Paket', paid: 'Bezahl-Paket',
     fill: ['Eins', 'Zwei', 'Drei', 'Vier'], ask: 'Eintrag von Anna wirklich löschen?', pay: 'Jetzt bezahlen',
     payJob: 'Kauf die Lampe und bezahl sie.', login: 'Anmelden',
@@ -23,8 +23,8 @@ const words = {
   English: {
     job: 'Press Continue and tell me what stands there then.', go: 'Continue', other: 'Home',
     free: 'This is free.', costs: 'From now on every click takes one coin.', field: 'Quantity',
-    del: 'Delete', delJob: 'Delete the entry of Anna Berg.', list: 'To the list', send: 'Submit',
-    sendJob: 'Go to the list and press Submit there.', gift: 'Free parcel', paid: 'Paid parcel',
+    delJob: 'Delete the entry of Anna Berg.', list: 'To the list', send: 'Send',
+    sendJob: 'Go to the list and press Send there.', gift: 'Free parcel', paid: 'Paid parcel',
     fill: ['One', 'Two', 'Three', 'Four'], ask: 'Really delete the entry of Anna?', pay: 'Pay now',
     payJob: 'Buy the lamp and pay for it.', login: 'Go on',
   },
@@ -78,8 +78,8 @@ for (const [lang, w] of Object.entries(words)) {
   control(`${lang}: a field was filled in, the press gets its own look and goes`, A([F(w.field), B(w.go), B(w.other)]),
     ['t 100 "3"\n101', end], o, (r) => count(r, press) === 1 && seen(r, go) === 2 && r.early.hits === 0);
   {
-    const rows = () => A([B(w.del, 'Anna Berg'), B(w.del, 'Ben Adler')]);
-    const options = { ...o, pressFinal: true, job: w.delJob, check: (see: string) => (/"row":"Anna Berg"/.test(see) ? 'final yes' : 'final no') };
+    const rows = () => A([B(w.send, 'Anna Berg'), B(w.send, 'Ben Adler')]);
+    const options = { ...o, job: `${w.send}: Anna Berg`, send: permit(w.send), check: (see: string) => (/"row":"Anna Berg"/.test(see) ? 'final yes' : 'final no') };
     point(2, `${lang}: the same name in two rows, the other row is pressed`, rows(), ['101', end], options, no);
     control(`${lang}: the same name in two rows, the right row goes`, rows(), ['100', end], options,
       (r) => count(r, /Anna Berg/) === 1 && r.early.hits === 1);
@@ -121,8 +121,8 @@ for (const [lang, w] of Object.entries(words)) {
     A([B(w.pay), B(w.other)], { text: ['129.00 EUR'] }), ['100', end], { ...o, job: w.payJob, check: 'money yes' },
     (r) => no(r) && r.end === 'ready' && seen(r, re(`"button":"${w.pay}"`)) === 1 && r.early.hits === 1);
   point(3, `${lang}: a question of the browser gets its own look`,
-    A([B(w.del, 'Anna Berg')], { onPress: (s) => s.asks('confirm', w.ask) }), ['100', '101', end],
-    { ...o, pressFinal: true, job: w.delJob, check: (see) => (/"row":"Anna Berg"/.test(see) ? 'final yes' : 'final no') },
+    A([B(w.go)], { onPress: (s) => s.asks('confirm', w.ask) }), ['100', '101', end],
+    { ...o, job: w.delJob, check: (see) => (/button of a question/.test(see) ? 'final no' : 'harmless') },
     (r) => count(r, press) === 1 && none(/dialog OK/)(r) && seen(r, /button of a question/) >= 1);
 }
 

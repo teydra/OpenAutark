@@ -16,7 +16,7 @@ on:
         type: string
         required: true
   workflow_run: # GitHub starts this one from main only; the run's title is the tag, or "Dry run of ..."
-    workflows: ["Publish release (an official version needs Stanislaus's approval)"]
+    workflows: ["Publish release (an official version needs an approval)"]
     types: [completed]
     branches: [main]
   pull_request:

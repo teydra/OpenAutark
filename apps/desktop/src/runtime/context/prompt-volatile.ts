@@ -29,7 +29,7 @@ import { originLines, siblingLines } from '../splits/live-lines.ts';
 import { alwaysLines, alwaysSet } from '../knowledge/always.ts';
 import { catalogueSection } from '../knowledge/catalogue.ts';
 import { homeSection } from '../agent-core/prompt.ts';
-import { aroundSection, companySection, ownFileTools, whereSection } from './environment.ts';
+import { aroundSection, companySection, fullHere, ownFileTools, whereSection } from './environment.ts';
 import { workNearbySection } from '../work-presence/context-line.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { SessionStore } from '../agents/sessions.ts';
@@ -38,7 +38,7 @@ import { isSplitThread } from '../../shared/model/splits.ts';
 import { teamNowSection } from '../idle/presence.ts';
 import { liveOf } from '../calls/live/live-wiring.ts';
 import { where, writingNowSection } from './writing-now.ts';
-import { FROM_MEETING_IDS } from '../knowledge/acl.ts';
+import { FROM_MEETING_IDS, SHUT_SPACE_CHAT } from '../knowledge/acl.ts';
 import { readReceiptsSection } from './read-receipts.ts';
 import { peopleListsSection } from './people-lists.ts';
 import { todoCareSection } from './todo-care.ts';
@@ -130,6 +130,8 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
   const split = splitFacts(services, input.thread); // B-057: a split's turn (thread split:<id>)
   const reach = conversationId ?? split?.group?.conversationId; // B-057 S15: a split's pinned notes are its parent chat's
   const mode = ownMode(services, input);
+  const around = { agent, mode, split: !!split };
+  const full = fullHere(services, around);
   const selected: string[] = [];
   const modelDetails: string[] = [];
   const labels: string[] = [];
@@ -137,7 +139,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['pinned', () => pinnedSection(services, agent, zone, reach, mode)],
     ['skills', () => catalogueSection(services, agent, mode)], // 2.1.89: each skill by name, description and its pages' names; texts load on knowledge.open
     ['where', () => whereSection(services)], // this device with its state, this company, the others here
-    ['around', () => aroundSection(services, { agent, mode, split: !!split }, selected)], // ids, settings, the security mode
+    ['around', () => aroundSection(services, around, selected, full)], // ids, settings, the security mode
     ['security-choices', () => selected.length ? ['# Secure mode selections', ...selected].join('\n') : ''],
     ['company', () => companySection(services, { agent, mode })], // people and agents, what needs a look, the connected apps
     ['models', () => modelsSection(services, templates, modelDetails)],
@@ -145,7 +147,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['now', () => nowSection(services, input, zone, labels)],
     ['running-model', () => labels.length ? ['# Running model', ...labels].join('\n') : ''],
     ['split', () => (split ? splitSection(split) : '')], // B-057 S5: who it is, its part, the other parts, its rules
-    ['call', () => (split ? '' : liveOf(services)?.bridge.section(agent.id) ?? '')], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
+    ['call', () => (split ? '' : liveOf(services)?.bridge.section(agent.id, conversationId) ?? '')], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
     ['told', () => toldLatelySection(services, agent.id)], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats
@@ -155,7 +157,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['part-lines', () => (split ? siblingLines(services, split) : originLines(services, agent.id, input.thread, conversationId, taskId))], // 08.12.2026: what my parts said since my last turn; a part: its other parts' newest words
     ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there
-    ['quests', () => myQuestsSection(services, agent.id, zone)],
+    ['quests', () => myQuestsSection(services, agent.id, zone, false, full)],
     ['people-lists', () => peopleListsSection(services, agent.id, zone)], // 22.12.2026 (2.1.103): what each person has under Tasks now, beside my own above
     ['todo-care', () => todoCareSection(services, agent.id, zone)], // to-dos left open that I keep for a person, told once (context/todo-care.ts)
     ['calendar', () => (split ? '' : calendarSection(services, agent.id, zone))],
@@ -205,7 +207,8 @@ export function calendarSection(s: CalendarDeps, agentId: string, zone: string):
 }
 
 // "## Told the person lately" (owner 06.12.2026: one voice per topic across chats): colleagues' normal lines to a person in the
-// last WINDOW_MS, from every chat a person is in – also ones I am not in. Never a person's own words, quiet lines or mine.
+// last WINDOW_MS, from every chat a person is in – also ones I am not in, but none of a private space I am outside of.
+// Never a person's own words, quiet lines or mine.
 /** How far back the section looks. */
 export const WINDOW_MS = 30 * 60_000;
 /** Lines shown at most (the newest). */
@@ -224,10 +227,11 @@ function recentLines(services: Services, agentId: string, since: number): Row[] 
      WHERE c.last_message_at >= ? AND c.archived_at IS NULL
        AND EXISTS (SELECT 1 FROM members mb WHERE mb.conversation_id = c.id AND mb.kind = 'human' AND mb.left_at IS NULL)
        AND (c.id NOT IN (${FROM_MEETING_IDS}) OR EXISTS (SELECT 1 FROM members me WHERE me.conversation_id = c.id AND me.member_id = ? AND me.left_at IS NULL))
+       AND NOT (${SHUT_SPACE_CHAT})
        AND m.created_at >= ? AND m.author_kind = 'agent' AND m.author_id != ? AND m.kind = 'text' AND m.silent = 0
        AND m.state = 'final' AND trim(m.body) != ''
      ORDER BY m.created_at DESC LIMIT ?`,
-    [since, agentId, since, agentId, MAX_LINES],
+    [since, agentId, agentId, agentId, since, agentId, MAX_LINES],
   );
 }
 

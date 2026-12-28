@@ -17,6 +17,7 @@ import type {
   CreateTaskInput, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
 } from '../shared/model/tasks.ts';
 import type { FinishInput, TaskPatch } from './tasks/service.ts';
+import type { DesktopTick } from '../shared/model/task-check.ts';
 import type { NextRoute } from './agents/next-route.ts';
 import type { Handoff, KnowledgeItem, ModeInfo, SkillInfo } from '../shared/model/knowledge.ts';
 import type {
@@ -67,8 +68,13 @@ export interface Paths {
 
 export interface SettingsService {
   get(): Settings;
-  /** `synced`: what another PC of this company sent (devices/sync) – the companies here that take it over send nothing for it. */
-  update(patch: SettingsPatch, how?: { synced?: boolean }): Settings;
+  /**
+   * `synced`: what another PC of this company sent (devices/sync) – the companies here that take it over send nothing for it.
+   * `whole`: a save that cannot be put in place throws and leaves the file as it was (root/text-doc.ts).
+   */
+  update(patch: SettingsPatch, how?: { synced?: boolean; whole?: boolean }): Settings;
+  /** While `when` holds, every save is as with `whole` (onboarding/user-home.ts). */
+  keepWhole?(when: () => boolean): void;
   /** get() with the changes on disk that were not handed over yet: before a decision that rests on what the person set. */
   latest?(): Settings;
   /** The keys whose value came from another company of this PC since this was last asked (settings/shared-values.ts). */
@@ -80,7 +86,8 @@ export interface SettingsService {
 }
 
 export interface OrgService {
-  spaces(): Space[];
+  /** includeArchived: archived spaces too – their agents and person scopes keep the id. */
+  spaces(includeArchived?: boolean): Space[];
   saveSpace(input: Partial<Space> & { name: string }): Space;
   /** includeArchived: with the archived agents that left a trace; untouched (06.12.2026) also those that left none. */
   list(options?: { includeArchived?: boolean; untouched?: boolean }): Agent[];
@@ -177,7 +184,7 @@ export interface TaskService {
   list(filter?: TaskFilter): TaskView[];
   get(id: string): TaskView | undefined;
   /** The owner is set (an agent, the person or a colleague). A task never enters a chat (rebuild tasks P2): `conversationId` is the chat it was started from – its origin. `clientId`: a retry answers the first; `runtimeWidget`: the widget is the runtime's own. */
-  create(input: CreateTaskInput & { createdBy: string }, options?: { clientId?: string; runtimeWidget?: boolean; askedIn?: string; askedFor?: string; askDetail?: string }): TaskView;
+  create(input: CreateTaskInput & { createdBy: string }, options?: { clientId?: string; runtimeWidget?: boolean; askedIn?: string; askedFor?: string; askedRun?: string; askDetail?: string }): TaskView;
   /** New work for `to` ("me", "team", an agent, the person or a colleague by id) – "team" is stored at once and the watcher places it (row first, owner after – tasks/give.ts). */
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: { team?: string; route?: Omit<NextRoute, 'at' | 'reason'> }): Promise<TaskView>;
   /** A 'team' row once placed: waits for the watcher's placing here and returns the task; `route` goes to its new agent owner. */
@@ -190,6 +197,7 @@ export interface TaskService {
   finish(id: string, input: FinishInput, by: string): TaskView;
   /** Another result for a finished one, by the agent who ended it; whether it may: tasks/result-again.ts resultStands. */
   newResult(id: string, input: { summary?: string; evidence?: FinishInput['evidence']; alsoHandled?: string[] }, by: string): TaskView;
+  tickDesktop(row: DesktopTick, by: string, readOn?: string): TaskView;
   remove(id: string, by: string): void;
   /** A person's open to-dos and those waiting for a ring (the calm "For you" list); `personId`: a colleague's instead of the owner's. */
   todos(limit?: number, personId?: string): TaskView[];
@@ -325,7 +333,7 @@ export interface ContextService {
   /** Addition (R3-C): extracts text of unseen text/PDF attachments so the next delta() can
    * include it (delta() is synchronous; a PDF never extracted before is otherwise only named). `model`: the turn's model –
    * one that cannot hear audio waits for a recording's tagged hearing-again (voice/retake.ts file()); absent: no wait. */
-  prepare?(input: { agentId: string; conversationId: string; sinceSeq: number; until?: number; model?: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'> }): Promise<void>;
+  prepare?(input: { agentId: string; conversationId: string; sinceSeq: number; until?: number; came?: readonly string[]; model?: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'> }): Promise<void>;
 }
 
 /** Everything a tool or module may reach. Filled by the composition root. */

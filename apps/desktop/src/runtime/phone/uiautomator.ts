@@ -103,6 +103,9 @@ export function centreOf(bounds: [number, number, number, number]): { x: number;
   return { x: Math.min(Math.round((bounds[0] + bounds[2]) / 2), bounds[2] - 1), y: Math.min(Math.round((bounds[1] + bounds[3]) / 2), bounds[3] - 1) };
 }
 
+/** How an agent reads the lines of `renderDump`. */
+export const DUMP_FORMAT = 'Format: class "text" (description) #id (actions) @x,y';
+
 /** Indented outline: `- Button "Send" #send_button (tap) @540,1980 [disabled]`. Wrappers collapse. */
 export function renderDump(nodes: PhoneNode[], maxLines = 400): { text: string; count: number; truncated: boolean } {
   const level: number[] = [];

@@ -1,14 +1,18 @@
-// Settings › Plugins, two pages. Installed: which dashboards stand in this device's bar (PluginBar.tsx), and every folder of
-// <data>/plugins as a row – what it is, what is true of it now (of its own program: PluginCode.tsx), what it asks for
-// (PluginSettings.tsx), and Pause, Open folder and Remove, with a filter once there are several. Discover (PluginDiscover.tsx):
-// the ways to a new one. The list, the choice and the actions are the ones the bar uses (plugins/plugins.ts), so both always say
-// the same. What a dashboard can read is said in plugins/words.ts.
+// Settings › Plugins, two pages under one search field, which stands there however many plugins there are. Installed: which
+// dashboards stand in this device's bar (PluginBar.tsx), and every folder of <data>/plugins as a row – what it is, what is
+// true of it now (of its own program: PluginCode.tsx), what it asks for (PluginSettings.tsx), and Pause, Open folder and
+// Remove; a search narrows it. Discover (PluginDiscover.tsx): what the search finds in the store, and the ways to a new one.
+// The list, the choice and the actions are the ones the bar uses (plugins/plugins.ts), so both always say the same. What a
+// dashboard can read is said in plugins/words.ts.
 // The device choice applies to both pages; another device has its own bar and list (PluginDevices.tsx).
+// While words stand in the field, what they find comes directly under it and all else after that, explanations too: a phone's
+// keyboard leaves room for little more than the first match.
 // Owns: these rows and their words. Never: decides what stands in a bar (shared/model/plugins.ts) or reads a plugin's file.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { NEARBY } from '../../shared/model/plugin-access.ts';
+import { pluginEntryName } from '../../shared/model/plugins.ts';
 import { bridge } from '../lib/platform.ts';
 import type { MenuItem } from '../lib/popover.tsx';
 import { navigate } from '../lib/router.ts';
@@ -19,7 +23,7 @@ import { down } from '../shell/connection-line.ts';
 import { Spinner } from '../lib/ui.tsx';
 import { devicesLoad, otherDevice } from '../plugins/devices.ts';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
-import { allFor, bar, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins } from '../plugins/plugins.ts';
+import { allFor, bar, holds, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins } from '../plugins/plugins.ts';
 import { DASHBOARD_READS, DASHBOARD_WEB, saysOfItself } from '../plugins/words.ts';
 import { ActionButton, Group, Note, Row, Segmented, useInline } from './controls.tsx';
 import { openPathHere } from './open-file.ts';
@@ -37,8 +41,6 @@ import { BIN, FROM_STORE_HINT } from './store-words.ts';
 import { PluginDiscover } from './PluginDiscover.tsx';
 
 const WHAT = 'A plugin is a folder you add to Autark. It can bring a dashboard, which is a page of your own one click away next to Tasks, and new tools for your agents.';
-/** A list this long gets a field to narrow it. */
-const FILTER_FROM = 5;
 const SIGHT_ONLY = 'This device can see the plugins but not change them.';
 /** Every device has its own bar; a pause counts for one PC and one company (shared/model/settings-scope.ts). */
 const BAR = 'Every dashboard stands in the bar with its own icon. Switch off what you do not want to see there; its plugin goes on working. Each device has its own bar, so this counts for this device alone.';
@@ -160,25 +162,40 @@ function PluginLine(props: RowProps & { settings?: { open: boolean; toggle: () =
   );
 }
 
-/** Whether a plugin's name, its own line about itself or its folder holds what was typed. */
-const holds = (plugin: PluginInfo, wanted: string): boolean => [plugin.title, plugin.about ?? '', plugin.id].some((text) => text.toLowerCase().includes(wanted));
+/**
+ * The field at the top of both pages; it stays in view while the plugins scroll under it. A search begun far down starts at the
+ * first match. The list follows each letter, so Enter only puts the phone's keyboard away.
+ */
+function Search(props: { label: string; value: string; onInput: (text: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const input = (text: string) => { box.current?.closest('.settings-body')?.scrollTo({ top: 0 }); props.onInput(text); };
+  return (
+    <div class="plugin-find" ref={box}>
+      <input class="set-input wide" type="search" enterKeyHint="search" aria-label={props.label} placeholder={props.label} maxLength={200} autocomplete="off" spellcheck={false}
+        value={props.value} onInput={(event) => input(event.currentTarget.value)}
+        onKeyDown={(event) => { if (event.key === 'Enter' && !event.isComposing) event.currentTarget.blur(); }} />
+    </div>
+  );
+}
 
-function Installed(props: { offline: boolean; entry: PluginEntry }) {
-  const { offline, entry } = props;
-  const [typed, setTyped] = useState('');
+interface InstalledProps { offline: boolean; entry: PluginEntry; words: string; clear: () => void; discover: () => void }
+
+function Installed(props: InstalledProps) {
+  const { offline, entry, words } = props;
   const list = plugins.value;
-  const filtering = (list?.length ?? 0) >= FILTER_FROM;
-  const wanted = filtering ? typed.trim().toLowerCase() : '';
-  const shown = wanted ? list?.filter((plugin) => holds(plugin, wanted)) : list;
+  const shown = words ? list?.filter((plugin) => holds(plugin, words)) : list;
+  const own = shown?.filter((plugin) => !plugin.store) ?? [];
   const fromStore = shown?.filter((plugin) => plugin.store) ?? [];
+  const counted = !words || !shown ? '' : shown.length === 1 ? '1 installed plugin matches' : `${shown.length || 'No'} installed plugins match`;
   return (
     <>
-      {!!allFor().length && (
+      <p class="sr-only" role="status">{counted}</p>
+      {!words && !!allFor().length && (
         <Group title="Dashboards in the bar" id="settings-dashboard" hint={mayChange() ? BAR : undefined}>
           <PluginBar offline={offline} />
         </Group>
       )}
-      <Group title="Your plugins" id="settings-plugins" hint={list?.length ? `${DASHBOARD_READS} ${DASHBOARD_WEB} ${PROGRAM_MORE} ${mayChange() ? PAUSE : SIGHT_ONLY}` : WHAT}>
+      {!(words && !offline && !own.length && fromStore.length) && <Group title="Your plugins" id="settings-plugins" hint={words ? undefined : list?.length ? `${DASHBOARD_READS} ${DASHBOARD_WEB} ${PROGRAM_MORE} ${mayChange() ? PAUSE : SIGHT_ONLY}` : WHAT}>
         {offline && !!list && <Row label={<Note>Not connected to {thePc}. This is the list as it was read last; changes need the connection.</Note>} />}
         {!list && offline && <Row label={`Not connected to ${thePc}`} hint="Your plugins show here once this device is connected again" />}
         {!list && !offline && !listError.value && <Row label={<Note><Spinner inline /></Note>} reserve />}
@@ -187,26 +204,21 @@ function Installed(props: { offline: boolean; entry: PluginEntry }) {
             <ActionButton label="Try again" onClick={() => void readPlugins()} />
           </Row>
         )}
-        {list && !list.length && (
+        {!words && list && !list.length && (
           <Row label="No plugins installed" hint="Discover shows the ways to a new one. A folder put into Autark's plugins folder shows here by itself.">
-            <ActionButton label="Discover" onClick={() => navigate({ view: 'settings', section: 'plugins', entry: DISCOVER }, { replace: true })} />
+            <ActionButton label="Discover" onClick={props.discover} />
           </Row>
         )}
-        {filtering && (
-          <Row label="Filter">
-            <input class="set-input wide" type="search" aria-label="Filter installed plugins" placeholder="Name or description"
-              value={typed} onInput={(event) => setTyped((event.currentTarget as HTMLInputElement).value)} />
+        {own.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} entry={entry} offline={offline} />)}
+        {!!words && shown && !shown.length && (
+          <Row label={`No installed plugin matches “${words}”`}>
+            {!!list!.length && <ActionButton label="Show all" onClick={props.clear} />}
+            <ActionButton label="Look in Discover" onClick={props.discover} />
           </Row>
         )}
-        {shown?.filter((plugin) => !plugin.store).map((plugin) => <PluginRow key={plugin.id} plugin={plugin} entry={entry} offline={offline} />)}
-        {!!wanted && !shown?.length && (
-          <Row label={`No installed plugin matches “${typed.trim()}”`}>
-            <ActionButton label="Show all" onClick={() => setTyped('')} />
-          </Row>
-        )}
-      </Group>
+      </Group>}
       {fromStore.length > 0 && (
-        <Group title="From the store" id="settings-plugins-store" hint={FROM_STORE_HINT}>
+        <Group title="From the store" id="settings-plugins-store" hint={FROM_STORE_HINT} hintLast={!!words}>
           {fromStore.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} entry={entry} offline={offline} />)}
         </Group>
       )}
@@ -221,16 +233,39 @@ export function PluginsPage() {
   const page = entry.discover ? DISCOVER : 'installed';
   const offline = down.value; // only after the app's grace: a short drop shows nothing
   const other = offline ? undefined : otherDevice.value;
+  const list = plugins.value;
+  const known = list !== undefined || Boolean(listError.value);
+  /** The address names a plugin that is not installed: Discover's search begins with it. */
+  const begun = useMemo(() => (entry.id && known && !list?.some((plugin) => isEntry(plugin, entry.id)) ? entry.id : ''), [entry.id, known]);
+  const [typed, setTyped] = useState<{ at: string | undefined; text: string } | undefined>(undefined);
+  const text = typed && typed.at === entry.id ? typed.text : entry.discover ? begun : '';
+  const words = text.trim();
+  const clear = () => setTyped({ at: entry.id, text: '' });
+  // Gone to one plugin, as by Show under a search: the words typed before are done with and do not come back later.
+  useEffect(() => { if (entry.id) setTyped((now) => (now && now.at !== entry.id ? undefined : now)); }, [entry.id]);
+  /** To the other page; what was typed goes along. `words`: those of the field, also when a link brought them. */
+  const turn = (next: string, words = typed && typed.at === entry.id ? typed.text : undefined) => {
+    if (words !== undefined) setTyped({ at: undefined, text: words });
+    navigate({ view: 'settings', section: 'plugins', ...(next === DISCOVER ? { entry: DISCOVER } : {}) }, { replace: true });
+  };
+  /** A plugin added from Discover: to its row on Installed, with nothing left in the field that could hide it. */
+  const added = (id: string) => {
+    setTyped(undefined);
+    navigate({ view: 'settings', section: 'plugins', ...(plugins.peek()?.some((plugin) => plugin.id === id) ? { entry: pluginEntryName(id) } : {}) }, { replace: true });
+  };
+  // Keyed, so that a question open in one of them stays when they change places.
+  const asks = !offline && !entry.discover && <PluginAsks key="asks" />;
+  const which = !offline && <WhichDevice key="which" />;
+  const main = page === DISCOVER ? <PluginDiscover key="discover" offline={offline} what={WHAT} entry={entry} text={text} typed={typed !== undefined} toInstalled={() => turn('installed', text)} added={added} />
+    : other ? <OtherDevice key="other" device={other} find={{ words, clear }} />
+      : <Installed key={`installed ${entry.id ?? ''}`} entry={entry} offline={offline} words={words} clear={clear} discover={() => turn(DISCOVER)} />;
   return (
     <>
       <div class="plugin-tabs">
-        <Segmented label="Plugins" value={page} options={[{ value: 'installed', label: 'Installed' }, { value: DISCOVER, label: 'Discover' }]}
-          onChange={(next) => navigate({ view: 'settings', section: 'plugins', ...(next === DISCOVER ? { entry: DISCOVER } : {}) }, { replace: true })} />
+        <Segmented label="Plugins" value={page} options={[{ value: 'installed', label: 'Installed' }, { value: DISCOVER, label: 'Discover' }]} onChange={(next) => turn(next)} />
       </div>
-      {!offline && !entry.discover && <PluginAsks />}
-      {!offline && <WhichDevice />}
-      {page === DISCOVER ? <PluginDiscover offline={offline} what={WHAT} entry={entry} />
-        : other ? <OtherDevice device={other} /> : <Installed key={entry.id} entry={entry} offline={offline} />}
+      <Search label={page === DISCOVER ? 'Search new plugins' : 'Search installed plugins'} value={text} onInput={(next) => setTyped({ at: entry.id, text: next })} />
+      {words ? [main, asks, which] : [asks, which, main]}
       {!offline && !entry.discover && <PluginOrders />}
     </>
   );

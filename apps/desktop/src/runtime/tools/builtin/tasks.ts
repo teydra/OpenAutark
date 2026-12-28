@@ -47,7 +47,7 @@ import { approveNotes, normalizeAskWidget } from '../../tasks/widgets.ts';
 import { postAsk } from '../../tasks/human.ts';
 import { rateLine } from '../../library/used.ts'; // 04.12.2026: the closing answer asks for a rating of a public skill used
 import { askTarget } from '../../people/ask-target.ts';
-import { chatIfAny, clip, defineTool, internal } from './util.ts';
+import { chatIfAny, clip, defineTool, inPrivateCall, internal } from './util.ts';
 import { REPEAT_HINT, repeatWord } from '../../../shared/model/repeat.ts';
 import { WATCH_FIELDS, watchMade, watchSource, type WhenWatch } from './tasks-watch.ts';
 import { isQuest } from '../../context/quest-text.ts';
@@ -213,6 +213,8 @@ type AddArgs = SaveArgs & { title: string };
 /** What only a to-do that exists takes: a new one starts open, with nothing ended or learned yet. */
 const CHANGE_ONLY = ['status', 'result', 'evidence', 'alsoHandled', 'quiet', 'fact'] as const;
 
+const PRIVATE_CALL_TASK = 'This is a private phone call, and a task is readable by the whole company: none is saved from here. Keep it in this call\'s chat; if it belongs in the tasks, ask the person to share the call first.';
+
 /** A new to-do or quest: tasks.save without id. */
 async function add(args: AddArgs, ctx: ToolContext) {
   const given = CHANGE_ONLY.filter((key) => args[key] !== undefined && !(key === 'status' && args.status === 'open'));
@@ -282,6 +284,7 @@ async function add(args: AddArgs, ctx: ToolContext) {
 
 /** A change of a to-do or quest that exists: tasks.save with id, or with neither id nor title (the task this turn began in). */
 async function change(args: SaveArgs, ctx: ToolContext) {
+  if (inPrivateCall(ctx)) return failure(PRIVATE_CALL_TASK);
   if (args.ask) return failure('An ask makes a new to-do: its question as the title, without id.');
   let current = requireTask(ctx, args.id?.trim() || turnTask(ctx)?.id);
   const ending = args.status === 'done' || args.status === 'dropped';
@@ -395,7 +398,7 @@ const saveTool = defineTool<SaveArgs>({
       effort: { ...EFFORT_PROPERTY, description: 'For a colleague: the effort of their work from its first turn.' },
       ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …}, the fields of each type in ui.help. Stands under the notes in the task's chat; their answer comes back there as their message. With a deadline and one option marked recommended, no answer by then takes that option: good for a pick I can undo.` },
       status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'], description: 'done or dropped closes it, a quest with everything in it; only a person opens it again. open ends a wait; waiting needs its line (waiting).' },
-      result: { type: 'string', maxLength: 4000, description: 'Done: what came out, a few lines the person reads. Dropped: why. On one I closed before: replaces that result.' },
+      result: { type: 'string', maxLength: 4000, description: 'Done: the confirmed outcome in one line for the person. Dropped: why. On one I closed before: replaces that result.' },
       evidence: { type: 'array', items: { type: 'object' }, maxItems: 30, description: "What shows the result, each {label, ref, passed}: ref a path, a link or a check's output; passed whether a check passed on exactly this build or target. Only a passed check shows as Verified." },
       alsoHandled: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 20, description: 'Side work and fixes on the way that the team should know, one line each.' },
       fact: { type: 'string', maxLength: 500, description: "One decision or finding later turns build on instead of reopening, one sentence of up to 500 characters. Joins the task's facts (the newest 20 stay); on a quest its to-dos see it too." },
@@ -421,6 +424,7 @@ const saveTool = defineTool<SaveArgs>({
   async run(args, ctx) {
     const bad = validate({ when: args.when, ask: args.ask, evidence: args.evidence }, INNER, 'tasks.save'); // the open fields, as strict as their schemas were
     if (bad.length) return failure(bad.join('\n'));
+    if (inPrivateCall(ctx)) return failure(PRIVATE_CALL_TASK);
     return args.id === undefined && args.title !== undefined ? add(args as AddArgs, ctx) : change(args, ctx);
   },
 });

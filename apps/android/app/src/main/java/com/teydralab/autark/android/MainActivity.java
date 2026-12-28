@@ -1141,8 +1141,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         keys.postDelayed(() -> { if (web == fresh && fresh.getUrl() == null && !setup) openAgain(); }, pause); // unless something else opened a page meanwhile
     }
 
-    /** Where the page is; while none is up, where the next one opens. A call that waits there opens its chat only. */
-    private String placeNow() { return pageUp ? PhoneRoutes.place(web.getUrl()) : PhoneRoutes.opened(pendingRoute, false); }
+    /** Where the page is, also while it loads anew; while none is up, where the next one opens. A call that waits there opens its chat only. */
+    private String placeNow() {
+        if (!pageUp && (pendingRoute != null || web == null || !sameOrigin(web.getUrl()))) return PhoneRoutes.opened(pendingRoute, false);
+        return PhoneRoutes.place(web.getUrl());
+    }
 
     private void openAgain() {
         PhoneConnection.Paired paired = companies.current();
@@ -1172,7 +1175,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void card(String name, String avatar, String person, String logo) { companies.setCard(name, avatar, person, logo); sendCompanies(); }
 
-    @Override public void switchCompany(String id) { if (deleting == null && !id.equals(companies.currentId())) switchTo(id); } // a Delete… waits for its PC first
+    @Override public void switchCompany(String id) { if (deleting == null && (link == null || !id.equals(companies.currentId()))) switchTo(id); } // a Delete… waits for its PC first
 
     @Override public void addCompany() {
         if (companies.screen() != null) told("Another company is added on the phone's own screen.");
@@ -1186,7 +1189,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void fullVersion() { PhoneUseUpgrade.begin(this, updates::step); }
 
-    @Override public void offerAdd(String key) { offers.add(key); }
+    @Override public void offerAdd(String key, String join) { if (join == null) offers.add(key); else offers.join(key, join); }
 
     /** Stanislaus 21.12.2026: the company list's Delete…, confirmed on the page (NativePort 'leave' – the page's question was
      *  the yes, so no second one here). Not `all`: deleteHere, except for a company that lives on this phone: that delete ends it, so the app asks. "Remove … from …", all my devices: the company comes to the front
@@ -1473,9 +1476,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override protected void onStart() {
         stoppedAt = -1;
         super.onStart();
-        if (myId != null) optional(() -> Start.hold(this, Start.PAGE, app -> CompanyLink.companies(app).size(), MyIdNotice.at(getApplicationContext()))); // My ID, off: person/Start
+        if (myId != null) optional(() -> Start.hold(this, Start.PAGE, new LoadedCompanies(), MyIdNotice.at(getApplicationContext()))); // My ID, off: person/Start
     }
-    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); if (!isChangingConfigurations()) optional(() -> Start.let(Start.PAGE)); }
+    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); if (myId != null && !isChangingConfigurations()) optional(() -> Start.let(Start.PAGE)); }
 
     /** The voice notice's End (KeepAlive): the page ends its voice; false without a page to ask. */
     boolean voiceStop() { if (isDestroyed() || web == null) return false; web.evaluateJavascript("hangUp()", null); return true; } // the test page hears it as the real one hears voice.stop
@@ -1562,7 +1565,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (companies.screen() == null) optional(() -> BatteryExempt.ask(this, preferences)); // phone use on, or agents on this phone: once, so the AI goes on behind a dark screen
         optional(() -> UpdateCheck.start(this, updates));
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
-        optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
+        optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) { pageUp = false; web.reload(); } PhoneUi.resumed(this); });
     }
     @Override protected void onPause() { if (myId != null) myId.away(); paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); optional(() -> LeaveJob.front(this, false)); UsageCount.paused(); FeedbackSend.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {

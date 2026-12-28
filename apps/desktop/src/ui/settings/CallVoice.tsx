@@ -14,6 +14,8 @@ type Choice = Option<string> & { engine: VoiceEngineId };
 const PLAN: Choice = { value: 'codex-live', engine: 'codex-live', label: 'ChatGPT plan', hint: 'Uses your ChatGPT plan\'s voice limit' };
 const GPT_LIVE: Choice = { value: 'gpt-live', engine: 'gpt-live', label: 'OpenAI Live · API key', hint: 'Fast and natural; costs money per minute' };
 
+const VIDEO: Choice = { value: 'gpt-live-video', engine: 'gpt-live', label: 'Video · OpenAI Live 1.2 · API key', hint: '$0.05/min for audio · $0.07/min when Live watches a screen or camera' };
+
 /**
  * The call voice: one plain choice, no Auto (the CEO, 17.12.2026) – what calls use now. Offered: the engines this company has a
  * login or key for. Nothing picked yet: the first of them shows; a ChatGPT plan sets it (shared/model/voice-choice.ts), a pick sticks.
@@ -21,7 +23,7 @@ const GPT_LIVE: Choice = { value: 'gpt-live', engine: 'gpt-live', label: 'OpenAI
 export function CallVoice() {
   const options: Choice[] = [];
   if (accounts.value.some((account) => account.provider === 'codex')) options.push(PLAN);
-  if (accounts.value.some((account) => account.provider === 'openai' && account.auth !== 'cli')) options.push(GPT_LIVE);
+  if (accounts.value.some((account) => account.provider === 'openai' && account.auth !== 'cli')) options.push(GPT_LIVE, VIDEO);
   // The socket engines share routing.voice. Set the model and engine together, including on a PC with both keys.
   for (const account of accounts.value) {
     const { provider } = account;
@@ -37,10 +39,11 @@ export function CallVoice() {
   const engine = settings.value?.voice?.engine;
   const route = useValue(settings.value?.routing, 'voice');
   const socket = engine === 'gemini-live' || engine === 'gpt-realtime';
-  const current = engine ? (socket && route.includes(':') ? route : engine) : options[0]?.value;
+  const video = engine === 'gpt-live' && settings.value?.voice?.apiVideo;
+  const current = video ? VIDEO.value : engine ? (socket && route.includes(':') ? route : engine) : options[0]?.value;
   if (engine && current && !options.some((one) => one.value === current)) options.push({ value: current, engine, label: current, disabled: true });
   const choose = (value: string) => updateSettings({
-    voice: { engine: options.find((one) => one.value === value)!.engine, realtime: 'auto' },
+    voice: { engine: options.find((one) => one.value === value)!.engine, realtime: 'auto', apiVideo: value === VIDEO.value },
     routing: { voice: value.includes(':') ? value : 'auto' },
   });
   return (

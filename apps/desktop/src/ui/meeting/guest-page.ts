@@ -1,5 +1,5 @@
-// The meeting as a guest sees it in a plain browser: name, camera preview and the two switches, a calm wait until the host
-// lets them in, then the app's own meeting screen (stage.ts, meeting.css) with Mute, Camera, Share, Chat and Leave.
+// The meeting as a guest sees it in a plain browser: name, camera preview and switches, a calm wait until the host
+// lets them in, then the app's own meeting screen (stage.ts, meeting.css) with Mute, Speaker, Camera, Share, Chat and Leave.
 // Started by apps/website/public/meet/index.html, which is the only place that loads it; the website ships it with its
 // types stripped, so it is written with h() instead of JSX.
 // Owns: this page's screens. Never: the call itself (guest-room.ts) or a second look for the stage.
@@ -7,13 +7,13 @@
 import { h, render, type ComponentChild } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { loaderMarkup } from '../../shared/brand/loader.ts';
-import { AI_VOICE_NOTICE, recordingNotice, seenNotice } from '../../shared/model/call.ts';
+import { AI_VOICE_NOTICE, recordingNotice } from '../../shared/model/call.ts';
 import { avatarInitials, avatarPaletteIndex } from '../../shared/text/avatar-looks.ts';
 import { guestInvitation, MAX_GUEST_TEXT, type GuestGone } from './guest-link.ts';
 import { browserMedia, GuestRoom } from './guest-room.ts';
 import { BigScreen, LiveChat, RoundButton, SharedStage, TileGrid, Video, type Look, type StageTile } from './stage.ts';
 
-type Icon = 'microphone' | 'microphone-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'chat-circle' | 'phone-disconnect' | 'info' | 'x';
+type Icon = 'microphone' | 'microphone-slash' | 'speaker-high' | 'speaker-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'chat-circle' | 'phone-disconnect' | 'info' | 'x';
 
 const PHONE = '(max-width: 640px)';
 const ABOUT = 'This call is encrypted. Sound and video go directly between the people in it, so their devices can see each other’s IP address. Where that does not work, they go through a relay server, which cannot see or hear them.';
@@ -49,13 +49,29 @@ function About(): ComponentChild {
     open && h('p', { role: 'note' }, ABOUT));
 }
 
-/** Microphone and camera, on the join page and in the meeting alike. */
+/** On phones that only allow the side buttons to change volume, keep just the speaker switch. */
+function Volume({ room }: { room: GuestRoom }): ComponentChild {
+  if (!room.adjustable) return null;
+  const { volume } = room.state;
+  return h('label', { class: 'guest-volume' }, 'Volume',
+    h('input', {
+      type: 'range', min: 0, max: 100, value: volume, 'aria-label': 'Speaker volume', 'aria-valuetext': `${volume}%`,
+      onInput: (event: Event) => room.setVolume((event.currentTarget as HTMLInputElement).valueAsNumber),
+    }),
+    h('span', { 'aria-hidden': 'true' }, `${volume}%`));
+}
+
+/** Microphone, speaker and camera, on the join page and in the meeting alike. */
 function Switches(props: { room: GuestRoom }): ComponentChild {
   const { room } = props;
-  const { muted, picture } = room.state;
-  const camera = picture?.kind === 'camera';
+  const { muted, volume } = room.state;
+  const camera = !!room.state.camera;
   return [
     h(RoundButton<Icon>, { key: 'mic', look, icon: muted ? 'microphone-slash' : 'microphone', label: muted ? 'Unmute' : 'Mute', on: muted, tone: muted ? 'off' : undefined, onClick: () => void room.toggleMute() }),
+    h(RoundButton<Icon>, {
+      key: 'speaker', look, icon: volume ? 'speaker-high' : 'speaker-slash', word: 'Speaker',
+      label: volume ? 'Turn speaker off' : 'Turn speaker on', tone: volume ? undefined : 'off', onClick: () => room.toggleSpeaker(),
+    }),
     hasCamera() && h(RoundButton<Icon>, { key: 'camera', look, icon: camera ? 'video-camera' : 'video-camera-slash', label: camera ? 'Turn camera off' : 'Turn camera on', word: 'Camera', on: camera, pressed: camera, onClick: () => void room.toggle('camera') }),
   ];
 }
@@ -63,7 +79,7 @@ function Switches(props: { room: GuestRoom }): ComponentChild {
 /** Before the meeting: the name and how one comes in; while the host is asked, the same picture with one calm line. */
 function Entry(props: { room: GuestRoom; name: string; setName(name: string): void; join(): void }): ComponentChild {
   const { room, name } = props;
-  const { phase, picture, problem, asksMic } = room.state;
+  const { phase, camera, problem, asksMic } = room.state;
   const mic = phase === 'joining' && asksMic;
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!matchMedia(PHONE).matches) field.current?.focus(); }, []);
@@ -72,7 +88,8 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
   return h('div', { class: 'guest-entry' },
     h('div', { class: 'guest-preview' },
       h('div', { class: 'meeting-tile' },
-        picture ? h(Video, { stream: picture.stream, mirrored: picture.kind === 'camera' }) : h('span', { class: 'meeting-face' }, face(name.trim() || 'You', 'human', 96))),
+        camera ? h(Video, { stream: camera, mirrored: true }) : h('span', { class: 'meeting-face' }, face(name.trim() || 'You', 'human', 96))),
+      h(Volume, { room }),
       h('div', { class: 'meeting-controls' }, h(Switches, { room }))),
     asking
       ? h('div', { class: 'guest-card', role: 'status' },
@@ -94,12 +111,20 @@ function OwnScreen(props: { tile: StageTile }): ComponentChild {
 
 function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
   const { room, phone } = props;
-  const { lines, legacy, people, picture, problem, recording } = room.state;
+  const { lines, legacy, people, screen, problem, recording } = room.state;
   const [chat, setChat] = useState(legacy);
   const [seen, setSeen] = useState(0);
   useEffect(() => { if (chat) setSeen(lines.length ? Number(lines[lines.length - 1].key) : 0); }, [chat, lines]);
   const scene = room.scene();
-  const sharing = picture?.kind === 'screen';
+  const sharing = !!screen;
+  const tabSound = useRef<HTMLInputElement>(null);
+  const canShare = !legacy && hasScreen();
+  const share = () => {
+    const include = !sharing && room.canShareTabSound && !!tabSound.current?.checked;
+    // Consent is for one picker only, even when the guest cancels it.
+    if (tabSound.current) tabSound.current.checked = false;
+    void room.toggle('screen', include);
+  };
   const seenBy = room.seenBy();
   const unread = !chat && lines.some((line) => Number(line.key) > seen && !line.own);
   const notice = problem ?? (legacy ? OLD_HOST : people.some((person) => person.agent) ? AI_VOICE_NOTICE : '');
@@ -107,13 +132,23 @@ function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
     h('section', { class: 'meeting-stage', 'aria-label': 'Meeting' },
       h('div', { class: 'meeting-top' }, h('p', { class: 'meeting-notice', role: 'status' }, notice), h(About, null)),
       recording && h('p', { class: 'meeting-notice recording', role: 'status' }, recordingNotice(recording)),
-      picture && seenBy.length > 0 && h('p', { class: 'meeting-notice', role: 'status' }, seenNotice(seenBy, picture.kind)),
+      // A member reports the names, not which source each agent sees.
+      seenBy.length > 0 && h('p', {
+        class: 'meeting-notice watching', role: 'status',
+      }, `Your video is visible to ${seenBy.join(' and ')}`),
       scene.stage
         ? h(SharedStage<Icon>, { look, tiles: scene.tiles, screen: scene.stage.self ? h(OwnScreen, { tile: scene.stage }) : h(BigScreen, { tile: scene.stage }) })
         : h(TileGrid<Icon>, { look, phone, tiles: scene.tiles }),
+      !legacy && h(Volume, { room }),
+      // Keep the six buttons in one row even in a narrow browser window.
+      room.state.tabSound
+        ? h('span', { class: 'meeting-notice outside', role: 'status', style: { alignSelf: 'center' } }, 'Sharing tab sound')
+        : canShare && !sharing && room.canShareTabSound && h('label', {
+          class: 'meeting-notice outside', style: { alignSelf: 'center', display: 'flex', alignItems: 'center', gap: '6px', minHeight: '28px', cursor: 'pointer' },
+        }, h('input', { type: 'checkbox', ref: tabSound, autoComplete: 'off' }), 'Include tab sound'),
       h('div', { class: 'meeting-controls' },
         !legacy && h(Switches, { room }),
-        !legacy && hasScreen() && h(RoundButton<Icon>, { look, icon: 'monitor-arrow-up', label: sharing ? 'Stop sharing' : 'Share screen', word: 'Share', on: sharing, pressed: sharing, onClick: () => void room.toggle('screen') }),
+        canShare && h(RoundButton<Icon>, { look, icon: 'monitor-arrow-up', label: sharing ? 'Stop sharing' : 'Share screen', word: 'Share', on: sharing, pressed: sharing, onClick: share }),
         h(RoundButton<Icon>, { look, icon: 'chat-circle', label: 'Chat', on: chat, pressed: chat, dot: unread, onClick: () => setChat(!chat) }),
         h(RoundButton<Icon>, { look, icon: 'phone-disconnect', label: 'Leave', tone: 'leave', onClick: () => room.leave() }))),
     chat && h('aside', { class: 'meeting-chat', 'aria-label': 'Chat' },

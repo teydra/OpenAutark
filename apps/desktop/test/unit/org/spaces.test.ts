@@ -17,9 +17,12 @@ import { spaceTools } from '../../../src/runtime/tools/builtin/spaces.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import { ownersOwnAgent } from '../../../src/runtime/people/access.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
-import type { Agent } from '../../../src/shared/model/org.ts';
+import type { Agent, Space } from '../../../src/shared/model/org.ts';
 import { clock, memoryDb, recordingBus, RESOURCES, tempDir } from '../store/helpers.ts';
+import { OWNER, PHONE, rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
 
 function setup(templatesDir = path.join(RESOURCES, 'agents')) {
   const recorder = recordingBus();
@@ -211,4 +214,32 @@ test('an agent whose space was archived keeps its id; no space is created or rev
   assert.equal(org.get(secretary.id)?.spaceId, old);
   assert.deepEqual(org.spaces(), [], 'no space is created or revived');
   assert.throws(() => org.create({ role: 'X', spaceId: old, createdBy: 'human' }), code('conflict'), 'a pick of the archived space is refused');
+});
+
+test('spaces.archive is the person\'s own step; the list keeps the archived on request; a closed private space keeps its agents private', async (t) => {
+  const f = rpcFixture();
+  t.after(() => f.cleanup());
+  const org = new Org({ db: f.db, bus: f.bus, clock: f.clock, templatesDir: path.join(RESOURCES, 'agents'), companyName: () => 'Company' });
+  f.services.org = org;
+  const manager = org.ensureSeed()!;
+  const home = org.saveSpace({ name: 'Home', kind: 'private' });
+  const helper = org.create({ role: 'Helper', spaceId: home.id, managerId: manager.id, createdBy: 'human' });
+  assert.equal(ownersOwnAgent(org, 'per_ceo', helper), true, 'private: the owner\'s own');
+
+  // Not an agent, and not the PC's launch token either: the person in the window or on their phone.
+  const agentScope = { kind: 'agent', agentId: manager.id, runId: 'run_x' } as ClientScope;
+  for (const scope of [agentScope, { kind: 'owner' } as ClientScope]) {
+    await assert.rejects(new TestClient(f.server, scope).call('spaces.archive', { id: home.id }));
+  }
+  assert.equal(org.spaces().length, 1, 'still open');
+  await new TestClient(f.server, PHONE).call('spaces.archive', { id: home.id });
+
+  const owner = new TestClient(f.server, OWNER);
+  assert.deepEqual(await owner.call('spaces.list'), []);
+  const all = await owner.call<Space[]>('spaces.list', { includeArchived: true });
+  assert.deepEqual(all.map((space) => [space.id, space.archivedAt !== undefined]), [[home.id, true]]);
+  assert.equal(ownersOwnAgent(org, 'per_ceo', org.get(helper.id)!), true, 'closing the space does not open its agents');
+
+  await owner.call('agents.update', { id: helper.id, patch: { spaceId: null } });
+  assert.equal(org.get(helper.id)!.spaceId, undefined, 'the agent page takes it out of a space');
 });

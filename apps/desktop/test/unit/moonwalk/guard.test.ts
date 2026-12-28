@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  amountsIn, asksFinal, costOf, floor, floorOf, gate, isBin, isBlind, isDoing, isGone, isTrouble, isUnsure, mayOpen, ruling,
+  amountsIn, asksFinal, costOf, floor, floorOf, gate, isBin, isBlind, isDoing, isTrouble, mayOpen, ruling,
 } from '../../../src/runtime/moonwalk/guard.ts';
 import type { Floor, PressFacts, Verdict } from '../../../src/runtime/moonwalk/guard.ts';
 
@@ -77,8 +77,6 @@ test('bins, crosses and signs', () => {
   assert.equal(isBlind('(x)'), true);
   assert.equal(isBlind('⋮'), false);
   assert.equal(isBlind('✓'), true);
-  assert.equal(isGone('🗑'), true);
-  assert.equal(isGone('Send'), false);
 });
 
 /** Presses that cost money by the words around them only, German and English: nothing in the name or the kind says so. */
@@ -164,9 +162,7 @@ test('amounts and what a press would cost', () => {
   assert.equal(costOf('Pay', ['Lamp 90.00 EUR']), '90.00 EUR');
 });
 
-test('lines that say it went wrong, and lines that leave it open', () => {
+test('lines that say it went wrong', () => {
   for (const line of ['(! Email', 'The order could not be saved', 'Bitte füllen Sie das Feld aus', 'Your card was declined', '# 502 Bad Gateway', '504 Gateway Time-out', '403 Forbidden', '# Forbidden']) assert.equal(isTrouble(line), true, line);
   for (const line of ['Saved', 'Lamp | out of stock | 3', 'Invoice 7 | missing | Ben', 'Tickets for the Forbidden City', 'Time for a coffee']) assert.equal(isTrouble(line), false, line);
-  for (const line of ['Your payment is processing', 'Zahlung in Bearbeitung', 'The server did not answer']) assert.equal(isUnsure(line), true, line);
-  assert.equal(isUnsure('Payment received'), false);
 });

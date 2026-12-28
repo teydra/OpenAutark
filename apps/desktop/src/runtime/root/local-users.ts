@@ -4,16 +4,16 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { registrationId as CREATED } from '../../shared/home-user.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { PC_MEMORY_FOLDER, REMOVED_FILE, USER_NOTES_FOLDER, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
 import { LOCAL_USERS_ON } from '../../shared/model/local-user-picker.ts';
-import { companyFolder, listCompanies, loginsFolder } from './companies.ts';
+import { allFolders, companyFolder, listCompanies, loginsFolder } from './companies.ts';
 import { hasOwners } from './home-owners.ts';
 import { bindingFile, nameOf, owners, profileFile, used, verifiedBindings, type App, type Bound } from './person.ts';
 import { readText, statFile } from './text-doc.ts';
 
 const FILE_ID = /^[0-9a-f]{64}$/;
-const CREATED = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** Shared with the company profile editor. A username is for display, never for looking someone up. */
 export function profileCard(id: string, name: string, photo?: string | null, photoOf?: unknown): LocalProfile {
@@ -56,7 +56,7 @@ export function createLocalUser(app: App, name: string, photo?: string | null): 
     directory(registry, true);
     if (readdirSync(root).some((file) => file.startsWith(id + '.')) || statFile(path.join(loginsFolder(app)!, '.profiles', id))) throw unavailable();
     const binding = verifiedBindings(app);
-    for (const entry of listCompanies(app)) {
+    for (const entry of allFolders(app)) {
       let owner;
       try { owner = binding(companyFolder(app, entry.id)!); } catch { continue; }
       if (owner?.id === id || owner?.storeId === id) throw unavailable();
@@ -110,6 +110,14 @@ function registration(registry: string, id: string): { file: string; initial?: L
   return { file, initial: profileCard(id, row.name.trim(), row.photo) };
 }
 
+/** A company binding alone can predate local users. A matching reservation, on the other hand,
+ * must have a readable registration before the company can be counted separately. */
+export function registeredProfile(registry: string, id: string): string | null {
+  if (!CREATED.test(id) || !directory(path.join(registry, id))) return null;
+  if (!registration(registry, id)) throw unavailable();
+  return id;
+}
+
 export interface LocalHome {
   profile: LocalProfile;
   companies: CompanyEntry[];
@@ -126,7 +134,7 @@ function homes(app: App, only?: string): Map<string, LocalHome> {
   try {
     const registered = directory(root) && directory(registry);
     const binding = verifiedBindings(app);
-    for (const entry of listCompanies(app)) {
+    for (const entry of allFolders(app)) {
       const dataDir = companyFolder(app, entry.id)!;
       try {
         const id = binding(dataDir)?.id;
@@ -182,8 +190,8 @@ export function severalUsers(app: App | undefined): boolean {
  * cannot be read, or something else in the place of the folder or its record, may be anybody's: that company is on its own
  * until it can be read. Both sides of a call come to the same answer.
  */
-export function companiesOfUser(app: App): CompanyEntry[] {
-  const all = listCompanies(app);
+export function companiesOfUser(app: App, includeHomes = false): CompanyEntry[] {
+  const all = includeHomes ? allFolders(app) : listCompanies(app);
   if (!severalUsers(app)) return all;
   const registry = path.join(app.companies!.dir, '.profiles', 'local');
   const binding = verifiedBindings(app);
@@ -215,7 +223,7 @@ function whole(app: App, all: Map<string, LocalHome>, id: string): LocalHome | u
   const parts = own ? Array.from(all.values()).filter(({ profile }) => oneLocalUser(app, id, profile.id)) : [];
   if (!own || parts.length < 2) return own;
   const listed = new Set(parts.flatMap(({ companies }) => companies.map((entry) => entry.id)));
-  return { profile: own.profile.name ? own.profile : { ...shown(parts), id }, companies: listCompanies(app).filter((entry) => listed.has(entry.id)) };
+  return { profile: own.profile.name ? own.profile : { ...shown(parts), id }, companies: allFolders(app).filter((entry) => listed.has(entry.id)) };
 }
 
 /** Which of one user's profiles stands for them. */
@@ -287,7 +295,7 @@ function selectedStore(app: App, home: LocalHome, initial: boolean): { storeId: 
     return { storeId: owner.storeId };
   }
   let taken = false;
-  for (const entry of listCompanies(app)) {
+  for (const entry of allFolders(app)) {
     const dataDir = companyFolder(app, entry.id)!;
     const owner = binding(dataDir);
     if ((!owner && used(dataDir)) || owner?.id === id) throw unavailable();

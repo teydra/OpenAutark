@@ -1,0 +1,88 @@
+// Chats has no button to create anything, on desktop and phone: "Decisions for you" is its first row. New agent stands in
+// Settings › Team, and its hire's chat opens writable. Temp profile and fake engine.
+import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright-core';
+import { connect } from '../e2e/lib/runtime-client.mjs';
+import { runtimeInfo } from './lib/runtime-info.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+test('Chats has no create buttons; New agent in Team hires and opens the chat, on desktop and phone', { timeout: 300_000 }, async (t) => {
+  const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-new-agent-'));
+  const out = path.resolve(process.env.SCREENSHOTS ?? path.join(profile, 'shots'));
+  await mkdir(out, { recursive: true });
+  const app = await electron.launch({
+    executablePath: process.env.ELECTRON_BIN ?? path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
+    args: [root], cwd: root, timeout: 60_000,
+    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1' }),
+  });
+  let rpc;
+  t.after(async () => {
+    rpc?.close?.();
+    await app.close().catch(() => {});
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  });
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(30_000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.waitForSelector('.shell, .mobile-shell', { timeout: 60_000 });
+  const info = await runtimeInfo(profile);
+  rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
+  await rpc.call('tasks.create', { title: 'Pick a launch date', to: 'me', at: Date.now() - 60_000,
+    widget: { type: 'choice', question: 'Which day?', options: ['Monday', 'Tuesday'] },
+  }); // so that "Decisions for you" has its row
+  const size = async (width, height) => {
+    await app.evaluate(({ BrowserWindow }, [w, h]) => { const win = BrowserWindow.getAllWindows()[0]; win.setMinimumSize(320, 400); win.setContentSize(w, h); }, [width, height]);
+    await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height]);
+    await page.waitForTimeout(400);
+  };
+  const shot = async (name) => { await page.waitForTimeout(250); await page.screenshot({ path: path.join(out, `${name}.png`) }); };
+
+  const button = (parent, name) => parent.getByRole('button', { name, exact: true });
+  const list = page.locator('.chat-list');
+  const pictures = async (label) => {
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      await shot(`chats-${label}-${colorScheme}`);
+    }
+  };
+
+  for (const [width, height, name] of [[1280, 800, 'Briar'], [412, 892, 'Rowan'], [360, 760, 'Emery']]) {
+    await size(width, height);
+    await page.evaluate(() => { location.hash = '#/chats'; });
+    const decisions = list.locator('.decisions-row');
+    await decisions.waitFor();
+    assert.equal(await page.getByRole('button', { name: /^New (chat|agent)/ }).count(), 0, `no create buttons at ${width}`);
+    const gap = (await decisions.boundingBox()).y - (await list.boundingBox()).y;
+    assert.ok(gap <= 9, `Decisions for you stands at the top at ${width}, no gap left: ${gap}`);
+    await pictures(`${width}-1-list`);
+
+    await page.evaluate(() => { location.hash = '#/settings/team'; });
+    await page.locator('.team-nav:visible').getByRole('button', { name: /^New agent/ }).click();
+    const form = page.getByRole('dialog', { name: 'New agent', exact: true });
+    await form.getByLabel('Name', { exact: true }).fill(name);
+    await form.getByLabel('Role (optional)').fill('Editor');
+    await pictures(`${width}-2-new-agent`);
+    await button(form, 'Create agent').click();
+    await form.waitFor({ state: 'detached' });
+    await page.waitForURL(/#\/chat\//);
+    const id = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]));
+    await page.locator('.composer-input').fill(`Hello ${name}!`);
+    await button(page.locator('.composer'), 'Send').click();
+    await page.locator('article.message').filter({ hasText: 'Echo:' }).first().waitFor(); // the new agent answers
+    const direct = await rpc.call('chats.get', { id });
+    const agent = (await rpc.call('agents.list')).find((one) => one.name === name);
+    assert.equal(agent.role, 'Editor');
+    assert.equal(direct.settings.direct, true);
+    assert.ok(direct.members.some((member) => member.memberId === agent.id));
+  }
+  assert.deepEqual(errors, []);
+});

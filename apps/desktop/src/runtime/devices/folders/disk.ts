@@ -58,7 +58,14 @@ interface DiskSource extends Source { list(only?: Touched): Promise<Listing> }
 
 interface Place { rel: string; dir: string; entries?: Dirent[] }
 
+/** A mapped drive can have a letter too. Stay on the Windows system drive, before and after following links. */
+export function onSystemDrive(root: string, real: string, drive: string | undefined): boolean {
+  const here = (dir: string) => /^[a-z]:[\\/]/i.test(dir) && dir.slice(0, 2).toLowerCase() === drive?.toLowerCase();
+  return here(root) && here(real);
+}
+
 export function diskSource(root: string, free = async (): Promise<number> => { const disk = await statfs(root); return disk.bavail * disk.bsize; }): DiskSource {
+  let watches = 0, local = false;
   const own = (...parts: string[]): string => path.join(root, OWN, ...parts);
   const part = (sha: string): string => own('parts', sha);
 
@@ -287,7 +294,10 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
       await writeWhole(own('mark'), text);
     },
     async list(only) {
-      return (only && await touched(only)) ?? gather([{ rel: '', dir: root }], { files: new Map(), unread: [], problems: new Map() });
+      const some = only && await touched(only);
+      if (some) return some;
+      local = process.platform === 'win32' && watches > 0 && onSystemDrive(root, await realpath(root).catch(() => ''), process.env.SystemDrive);
+      return gather([{ rel: '', dir: root }], { files: new Map(), unread: [], problems: new Map() });
     },
     async hash(rel) {
       try {
@@ -347,6 +357,8 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
       for (const sha of await readdir(own('parts')).catch(() => [])) if (!wanted.has(sha)) await rm(own('parts', sha), { force: true });
       for (const day of overdue(await readdir(own('trash')).catch(() => []))) await rm(own('trash', day), { recursive: true, force: true });
     },
+    // Only rely on the native recursive watch on a Windows drive. On Linux some subtrees may silently lack a watch.
+    canPace: () => watches > 0 && local,
     watch(changed) {
       try {
         const watcher = fsWatch(root, { recursive: true }, (event, name) => {
@@ -354,8 +366,18 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
           const names = nfc(String(name)).split(path.sep);
           if (!names.some(staysHere)) changed(names.join('/'), event === 'rename');
         });
-        watcher.on('error', () => { watcher.close(); changed(); }); // the folder may have gone: the next look finds out
-        return () => watcher.close();
+        watches++;
+        let closed = false;
+        const stop = () => {
+          if (closed) return;
+          closed = true;
+          watches--;
+          watcher.close();
+        };
+        const lost = () => { if (!closed) { stop(); changed(); } }; // if the folder went away, look again soon
+        watcher.on('error', lost);
+        watcher.on('close', lost);
+        return stop;
       } catch { return () => {}; } // no watch on this system: the regular looks still find every change
     },
   };

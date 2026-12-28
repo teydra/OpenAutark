@@ -18,8 +18,7 @@
 // another folder on this PC (already-here.ts, CEO 21.12.2026) is refused once they prove its key, before anything is sent.
 // A join code (2.1.87, 21.12.2026 – shared/company/invite.ts): only the device its bind names is found (find.ts), remote1
 // names the code by its public id, and after remote2 the secret goes sealed under the session key (remoteInvite). Nothing
-// shows: the device that made the code accepts at once, and the wait collects the grant as always. The secret stays in
-// memory for that one step and in no view or log.
+// shows: the device that made the code accepts at once, and the wait collects the grant. The secret stays in memory, in no view or log.
 // Owns: the outgoing request and its waiting chain. Never: applies a grant that did not open with the session key or is of
 // another company than the one asked, or waits without a request in flight (no timer polling).
 
@@ -31,11 +30,11 @@ import { PACE, againIn } from '../../shared/flow/again.ts';
 import { GRANT_MAX, inviteIdOf, openGrant, readAddress, sealInvite, type InviteCode } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { parseJoiner } from '../devices/pair-proof.ts';
-import { refuseHeld, type Proven } from './find.ts';
+import { companiesOf, refuseHeld, type Proven } from './find.ts';
 import { ASK_WAIT_MS, COMMIT_TTL_MS, DELIVERY_GRACE_MS, GRANT_PART, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, roleText, type Meaning } from './requests.ts';
 import { sas } from '../../shared/link/index.ts';
 import { CODE_TRIES, LAST_DIGITS_WRONG, ONLY_FOUR, againMac, judgeTyped } from './typed-code.ts';
-import { LOST, NEXT_ON, awayText, declinedText, directFirst, mayBeListed, provesCode, readTarget, refusalOf, refused, withoutNames, type Asked, type ConnectInput, type JoinDeps, type Outgoing } from './join-parts.ts';
+import { LOST, NEXT_ON, awayText, declinedText, directFirst, mayBeListed, pause, provesCode, readTarget, refusalOf, refused, withoutNames, type Asked, type ConnectInput, type JoinDeps, type Outgoing } from './join-parts.ts';
 
 const STEP_TIMEOUT_MS = 15_000;
 /** A long grant comes in pieces (requests.ts GRANT_PART), up to what openGrant takes. */
@@ -64,11 +63,21 @@ export class RemoteJoiner {
 
   /** The request this device made (open or its last outcome), for the Devices page. */
   outgoing(): RemoteOutgoing | undefined { return this.current?.view ?? this.last; }
+  joining(): boolean { return this.starting || this.current !== undefined; } // also while it still looks for the company: outgoing() says nothing of it yet
+
+  /** That look alone, for a window that did not begin it itself: there is no request yet, and nothing to cancel. */
+  looking(): boolean { return this.starting && this.current === undefined; }
 
   async connect(input: ConnectInput): Promise<RemoteOutgoing> {
     if (this.starting) throw new WorkforceError('conflict', 'A request is starting already. Try again in a moment.');
     this.starting = true;
-    try { return await this.start(input); } finally { this.starting = false; }
+    try {
+      this.deps.changed();
+      return await this.start(input);
+    } finally {
+      this.starting = false;
+      if (!this.current) this.deps.changed(); // it found nothing; a request has said so itself
+    }
   }
 
   /** Cancels the open request (the other device's row closes) or closes the last outcome. */
@@ -80,7 +89,7 @@ export class RemoteJoiner {
     if (refusal) throw new WorkforceError('conflict', refusal);
     const at = invite ? undefined : readAddress(input.code);
     const found = await this.deps.find(code, by, at);
-    refuseHeld(found, (company) => this.deps.alreadyHere?.(company)); // a company already on this PC: its devices are not asked at all
+    refuseHeld(companiesOf(found), (company) => this.deps.alreadyHere?.(company)); // a company already on this PC: its devices are not asked at all
     await this.withdraw(); // one request at a time: the other device hears of the old one's end first
     this.last = undefined;
     const release = await this.deps.holdListener();
@@ -334,7 +343,7 @@ export class RemoteJoiner {
         this.deps.log.warn('pairing wait failed', { error: errorText(error) });
         if (failures > 0 && this.deps.now() >= deadline) return this.endTold(out, 'failed', awayText(out)); // the first question after a break goes out past the end too
         failures++;
-        await this.pause(Math.min(againIn(failures, PACE.link), Math.max(0, deadline - this.deps.now())), out.abort.signal);
+        await pause(this.deps.timers, Math.min(againIn(failures, PACE.link), Math.max(0, deadline - this.deps.now())), out.abort.signal);
         continue;
       }
       const missed = failures > 0; // an answer may have got lost before this one
@@ -351,7 +360,7 @@ export class RemoteJoiner {
       if (reply.status === 'accepted') return this.accepted(out, reply);
       if (reply.status === 'declined') return this.end(out, 'declined', declinedText(out, reply.reason));
       if (reply.status !== 'pending') return missed && reply.status === 'expired' && mayBeListed(out) ? this.endTold(out, 'failed', LOST) : this.endTold(out, 'expired', 'Nobody accepted it in time.');
-      if (this.deps.now() - started < 1_000) await this.pause(3_000, out.abort.signal); // an early answer never spins
+      if (this.deps.now() - started < 1_000) await pause(this.deps.timers, 3_000, out.abort.signal); // an early answer never spins
     }
   }
 
@@ -392,7 +401,7 @@ export class RemoteJoiner {
         if (out.abort.signal.aborted) return undefined;
         this.deps.log.warn('pairing answer: a piece did not come', { part, of: parts, error: errorText(error) });
         if (++tries >= PART_TRIES) return undefined;
-        await this.pause(PART_PAUSE_MS, out.abort.signal);
+        await pause(this.deps.timers, PART_PAUSE_MS, out.abort.signal);
       }
     }
     return sealed;
@@ -415,15 +424,6 @@ export class RemoteJoiner {
     out.release = undefined;
     if (this.current === out) this.current = undefined;
     this.deps.log.info('pairing request ended', { id: out.view.id, status });
-  }
-
-  private pause(ms: number, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      if (signal.aborted) return resolve();
-      const done = () => { signal.removeEventListener('abort', done); this.deps.timers.clear(handle); resolve(); };
-      const handle = this.deps.timers.set(done, ms);
-      signal.addEventListener('abort', done, { once: true });
-    });
   }
 
   // ---------------------------------------------------------------- transport

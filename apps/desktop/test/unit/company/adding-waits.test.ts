@@ -3,7 +3,7 @@
 // no folder; what a restart broke off is tidied away. Two made-up PCs (account-rig.ts) on a clock of their own.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { existsSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -150,13 +150,18 @@ test('the folder of an add is nobody else\'s while it runs: nothing is set up or
   assert.equal(two.key(id), b, 'the company that was tapped is in it');
 });
 
-test('a folder left by an add that broke off is the person\'s once they use it by hand: no later add takes or removes it', async () => {
-  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-left');
+/** Stop before any registration request. An ambiguous refusal after sending is not an unused folder. */
+async function unused(two: Pc, a2Dir: string, key: string): Promise<void> {
   const deps = depsOf(two, a2Dir);
   const { remove } = deps;
   delete deps.remove;
-  loopback.linkFails = b1Dir;
-  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  loopback.before = (method) => { if (method === 'profiles.followPc') throw new Error('Not started'); };
+  try { await assert.rejects(two.offers(a2Dir).addHere(key), NOT_NOW); } finally { loopback.before = undefined; deps.remove = remove; }
+}
+
+test('a folder left by an add that broke off before asking is the person\'s once they use it by hand: no later add takes or removes it', async () => {
+  const { two, a2Dir, b } = await twoPcs('by-hand-left');
+  await unused(two, a2Dir, b);
   const left = two.ids()[1]!;
   const app = two.app(two.dir(left));
   assert.equal(addingHere(app), false, 'its own first run shows again');
@@ -169,12 +174,8 @@ test('a folder left by an add that broke off is the person\'s once they use it b
 });
 
 test('a folder the person takes by hand in the moment the tidying looks at it stays', async (t) => {
-  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-tidy');
-  const deps = depsOf(two, a2Dir);
-  const { remove } = deps;
-  delete deps.remove;
-  loopback.linkFails = b1Dir;
-  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const { two, a2Dir, b } = await twoPcs('by-hand-tidy');
+  await unused(two, a2Dir, b);
   const left = two.ids()[1]!;
   const app = two.app(two.dir(left));
   let taken = false;
@@ -191,12 +192,8 @@ test('a folder the person takes by hand in the moment the tidying looks at it st
 });
 
 test('the add ends in the moment the person takes its folder by hand: no error of the file system reaches them', async (t) => {
-  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-ends');
-  const deps = depsOf(two, a2Dir);
-  const { remove } = deps;
-  delete deps.remove;
-  loopback.linkFails = b1Dir;
-  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const { two, a2Dir, b } = await twoPcs('by-hand-ends');
+  await unused(two, a2Dir, b);
   const app = two.app(two.dir(two.ids()[1]!));
   const mark = path.join(app.dataDir, FOLLOW_FILE);
   assert.equal(existsSync(mark), true);
@@ -213,12 +210,8 @@ test('the add ends in the moment the person takes its folder by hand: no error o
 });
 
 test('the mark of an add cannot be read or taken off now: the folder is not set up by hand, or it would be tidied away later with what is in it', async (t) => {
-  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-busy');
-  const deps = depsOf(two, a2Dir);
-  const { remove } = deps;
-  delete deps.remove;
-  loopback.linkFails = b1Dir;
-  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const { two, a2Dir, b } = await twoPcs('by-hand-busy');
+  await unused(two, a2Dir, b);
   const app = two.app(two.dir(two.ids()[1]!));
   for (const call of ['readFileSync', 'unlinkSync'] as const) {
     const real = fs[call] as (...args: unknown[]) => unknown;
@@ -235,15 +228,16 @@ test('the mark of an add cannot be read or taken off now: the folder is not set 
 });
 
 test('a folder the tidying removed while it started is not set up by hand: what is done in it would go to the bin', async () => {
-  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-late');
+  const { two, a2Dir, b } = await twoPcs('by-hand-late');
+  await unused(two, a2Dir, b);
   const deps = depsOf(two, a2Dir);
   const { remove } = deps;
-  delete deps.remove;
-  loopback.linkFails = b1Dir;
-  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; }
   const left = two.ids()[1]!;
   const app = two.app(two.dir(left));
   deps.remove = async ({ id }: { id: string }) => { writeFileSync(path.join(two.dir(id), REMOVED_FILE), '{}'); }; // it still starts: nothing ends it, the bin waits
+  await two.offers(a2Dir).tidyNow();
+  assert.ok(!hasMark(two, left), 'an unused reservation has a week');
+  writeFileSync(path.join(app.dataDir, FOLLOW_FILE), JSON.stringify({ key: b, from: FIRST, operation: 'a'.repeat(32), pressed: Date.now() - 8 * 86_400_000 }));
   try { await two.offers(a2Dir).tidyNow(); } finally { deps.remove = remove; }
   assert.throws(() => claimByHand(app), /was removed from this PC/);
   assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), true);
@@ -259,6 +253,24 @@ test('a folder that holds a company is never used for another one, also with a m
   assert.notEqual(shop, winery);
   assert.deepEqual([two.key(winery), two.key(shop)], [c, b]);
   assert.equal(hasMark(two, winery), false);
+});
+
+test('a leftover mark that another program holds open hinders no add: the other company comes into a folder of its own', async (t) => {
+  const { two, a2Dir, b, c } = await twoPcs('held-open');
+  const { id: winery } = await two.offers(a2Dir).addHere(c) as { id: string };
+  const mark = path.join(two.dir(winery), FOLLOW_FILE);
+  writeFileSync(mark, JSON.stringify({ key: b, from: FIRST }));
+  const unlink = fs.unlinkSync;
+  t.after(() => { fs.unlinkSync = unlink; syncBuiltinESMExports(); });
+  fs.unlinkSync = ((file: fs.PathLike) => {
+    if (path.resolve(String(file)) === path.resolve(mark)) throw Object.assign(new Error('in use'), { code: 'EBUSY' });
+    unlink(file);
+  }) as typeof fs.unlinkSync;
+  syncBuiltinESMExports();
+  const { id: shop } = await two.offers(a2Dir).addHere(b) as { id: string };
+  assert.notEqual(shop, winery);
+  assert.deepEqual([two.key(winery), two.key(shop)], [c, b]);
+  assert.ok(existsSync(mark), 'it could not go');
 });
 
 test('a start that really failed ends the tap at once and leaves no folder', async () => {
@@ -282,12 +294,8 @@ test('a start that really failed ends the tap at once and leaves no folder', asy
 });
 
 test('a restart in the middle: the lock of a process that is gone holds nobody up, and no empty company stays', async () => {
-  const { two, a2Dir, b, b1Dir, c } = await twoPcs('restart');
-  const deps = depsOf(two, a2Dir);
-  const { remove } = deps;
-  delete deps.remove;
-  loopback.linkFails = b1Dir;
-  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const { two, a2Dir, b, c } = await twoPcs('restart');
+  await unused(two, a2Dir, b);
   const [, left] = two.ids();
   const lock = lockOf(two.companies.dir, b);
 
@@ -305,6 +313,9 @@ test('a restart in the middle: the lock of a process that is gone holds nobody u
   writeFileSync(lock, JSON.stringify({ pid: 999_999_999 })); // its process is gone
   assert.equal(heldSince(lock), undefined);
   await two.offers(a2Dir).tidyNow();
+  assert.equal(hasMark(two, left!), false, 'a restart alone leaves the folder for another tap');
+  writeFileSync(path.join(two.dir(left!), FOLLOW_FILE), JSON.stringify({ key: b, from: FIRST, operation: 'a'.repeat(32), pressed: Date.now() - 8 * 86_400_000 }));
+  await two.offers(a2Dir).tidyNow();
   assert.ok(hasMark(two, left!));
   assert.equal(existsSync(lock), false);
   assert.equal(two.ids().length, 2, 'only what joined is left');
@@ -313,4 +324,40 @@ test('a restart in the middle: the lock of a process that is gone holds nobody u
   writeFileSync(path.join(two.dir(added.id), FOLLOW_FILE), JSON.stringify({ key: b, from: FIRST })); // it joined, and its mark was left
   await two.offers(a2Dir).tidyNow();
   assert.equal(hasMark(two, added.id), false, 'a company that joined stays');
+});
+
+test('an empty folder whose key was refused for good goes after seven days; one that may have a place stays', async () => {
+  const { two, a2Dir, b } = await twoPcs('refused');
+  await unused(two, a2Dir, b);
+  const [, left] = two.ids();
+  const file = path.join(two.dir(left!), FOLLOW_FILE);
+  const tidied = async (days: number, more: object) => {
+    writeFileSync(file, JSON.stringify({ key: b, from: FIRST, asked: 'holder', device: 'key', operation: 'a'.repeat(32), ...more }));
+    const then = new Date(Date.now() - days * 86_400_000);
+    utimesSync(file, then, then);
+    await two.offers(a2Dir).tidyNow();
+    return hasMark(two, left!);
+  };
+  assert.equal(await tidied(8, {}), false, 'no answer yet');
+  assert.equal(await tidied(8, { retired: true, unanswered: true }), false, 'an earlier request had no answer');
+  assert.equal(await tidied(6, { retired: true }), false, 'too early');
+  assert.equal(await tidied(8, { retired: true }), true);
+});
+
+test('the first reservation and its profile appear together, also if writing the reservation fails', async (t) => {
+  const { two, a2Dir, b } = await twoPcs('staged');
+  const real = fs.renameSync;
+  let visible: Array<string | null> | undefined;
+  t.mock.method(fs, 'renameSync', (...args: Parameters<typeof real>) => {
+    if (path.basename(String(args[1])) === FOLLOW_FILE) {
+      visible = two.ids(); // a cut just before the first mark
+      throw new Error('disk full');
+    }
+    real(...args);
+  });
+  syncBuiltinESMExports();
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.deepEqual(visible, [null]);
+  assert.deepEqual(two.ids(), [null]);
+  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ok: true, id: 'company-2' });
 });

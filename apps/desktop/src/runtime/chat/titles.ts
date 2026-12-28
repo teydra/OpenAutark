@@ -8,7 +8,7 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isPersonId, OWNER_ALIAS } from '../../shared/model/people.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
-import { displayTitle } from '../../shared/text/chat-names.ts';
+import { displayTitle, isPrivatePhoneCall, PRIVATE_CALL_TITLE } from '../../shared/text/chat-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/people.ts';
 
@@ -40,4 +40,9 @@ export function chatTitleFor(s: TitleDeps, conversationId: string, viewerId: str
   const chat = s.chats.get(conversationId);
   if (!chat) return '';
   return displayTitle(chat, s.chats.members(conversationId), viewerId, (id) => id === HUMAN_ID && humanName ? humanName : memberName(s, id));
+}
+
+/** A title that is kept or listed where others than the chat's members read it (a to-do's origin, task lists): a private call never gives its caller there. */
+export function sharedTitleFor(s: TitleDeps, conversationId: string): string {
+  return isPrivatePhoneCall(s.chats.get(conversationId)?.settings) ? PRIVATE_CALL_TITLE : chatTitleFor(s, conversationId, HUMAN_ID);
 }

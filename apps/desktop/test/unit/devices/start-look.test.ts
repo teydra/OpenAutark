@@ -1,5 +1,5 @@
 // 3.1.8: at every start the sync looks for things without a line in the change list. It asked for each one by itself: with 137,403
-// synced files that took 10 to 18 s of every start, with the window empty. Now one query finds them.
+// synced files that took 10 to 18 s of every start, with the window empty. Check in pages, outside the synchronous part of startup.
 // Owns: how often a start asks, and that what has no line still gets one. Never: times.
 
 import assert from 'node:assert/strict';
@@ -24,7 +24,7 @@ function device(t: TestContext): Pc {
   return pc;
 }
 
-test('a start asks once for all synced files, notes those without a line and leaves the others as they are', async (t) => {
+test('a start checks synced files in batches, notes those without a line and leaves the others as they are', async (t) => {
   const pc = device(t);
   const { db } = pc.h;
   const store = new FolderStore(db, () => T);
@@ -35,6 +35,14 @@ test('a start asks once for all synced files, notes those without a line and lea
   assert.equal(lines().length, 0);
 
   pc.restart();
+  assert.equal(lines().length, 0, 'the folder index does not block startup');
+  const key = `${GARDEN}/${MIRA}/plan 9.md`;
+  store.setRow(GARDEN, MIRA, 'plan 9.md', { sha: 'c'.repeat(64), size: 4, at: T + 1, vv: { [MIRA]: 2 } });
+  void pc.sync.core.touch('folder_files', key);
+  const edit = pc.sync.core.feed.get('folder_files', key);
+  assert.ok(edit && edit.l > 0, 'a write before the scan is noted synchronously');
+  await pc.sync.core.ready;
+  assert.deepEqual(pc.sync.core.feed.get('folder_files', key), edit, 'the scan keeps that newer edit');
   await settle();
   const first = lines();
   assert.equal(first.length, FILES, 'each has a line now');
@@ -44,7 +52,7 @@ test('a start asks once for all synced files, notes those without a line and lea
   let asked = 0;
   const { get } = db;
   db.get = ((sql: string, params) => { if (sql.includes('FROM feed') && Array.isArray(params) && params[0] === 'folder_files') asked++; return get.call(db, sql, params); }) as typeof db.get;
-  try { pc.restart(); await settle(); } finally { db.get = get; }
+  try { pc.restart(); await pc.sync.core.ready; await settle(); } finally { db.get = get; }
   assert.ok(asked < 10, `asked ${asked} times for ${FILES} files`);
   assert.deepEqual(lines().slice(0, FILES), first, 'the lines from before are as they were');
   assert.deepEqual(lines().slice(FILES).map((line) => line.id), [`${GARDEN}/${MIRA}/new.md`]);

@@ -15,13 +15,13 @@ const WHY = 'the delete and phone guards check shell.exec – any native shell n
 const CLAUDE_SHELLS = ['Bash', 'PowerShell', 'Agent', 'Task'];
 const CODEX_SHELLS = ['shell_tool', 'unified_exec', 'shell_snapshot', 'shell_zsh_fork', 'js_repl'];
 
-test('Claude Code: an agent turn has no native shell, a helper turn no tool, and no hook runs', () => {
+test('Claude Code: an agent turn has no native shell, a helper turn no tool, and personal hooks are off', () => {
   for (const name of CLAUDE_SHELLS) assert.ok(!CORE_TOOLS.includes(name), `${name}: ${WHY}`);
   const agent = promptArgs('p.md', CORE_TOOLS);
   assert.equal(agent[agent.indexOf('--tools') + 1], CORE_TOOLS.join(','));
   const helper = promptArgs(undefined, []);
   assert.equal(helper[helper.indexOf('--tools') + 1], '', 'a helper turn has no built-in tool');
-  assert.deepEqual(JSON.parse(LEAN_SETTINGS), { disableAllHooks: true }, 'no hook of any settings level runs in a turn');
+  assert.deepEqual(JSON.parse(LEAN_SETTINGS), { disableAllHooks: true }, 'personal settings hooks are off in a turn');
 });
 
 test('Codex: agent, split and resumed threads have the shell features off, also against a config that turns them on', () => {

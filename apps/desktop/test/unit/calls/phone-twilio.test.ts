@@ -15,7 +15,7 @@ import type { Admission } from '../../../src/runtime/calls/phone/admit.ts';
 import { LocalIngress } from '../../../src/runtime/calls/phone/local-ingress.ts';
 import { reachOf } from '../../../src/runtime/calls/phone/reach.ts';
 import { emptyStats, type PhoneSession } from '../../../src/runtime/calls/phone/provider.ts';
-import { DISCLOSURE, UNAVAILABLE } from '../../../src/runtime/calls/phone/twiml.ts';
+import { DISCLOSURE, UNAVAILABLE, streamTwiml } from '../../../src/runtime/calls/phone/twiml.ts';
 import { expectedSignature, formFields, signedData, urlForms, validTwilioSignature } from '../../../src/runtime/calls/phone/twilio-signature.ts';
 import { PENDING_MS, START_MS, TwilioRoute, type TwilioRouteConfig } from '../../../src/runtime/calls/phone/twilio-route.ts';
 import { attachTwilioStream, IDLE_MS, MAX_FRAME, type StreamSocket } from '../../../src/runtime/calls/phone/twilio-stream.ts';
@@ -25,7 +25,7 @@ const ACCOUNT = `AC${'0'.repeat(31)}1`;
 const CALL = `CA${'a'.repeat(32)}`;
 const CALL2 = `CA${'b'.repeat(32)}`;
 const NUMBER = '+12025550100';
-const CONFIG: TwilioRouteConfig = { routeId: 'R'.repeat(22), publicUrl: 'https://phone.example.org', accountSid: ACCOUNT, receivingNumber: NUMBER, language: 'en' };
+const CONFIG: TwilioRouteConfig = { routeId: 'R'.repeat(22), publicUrl: 'https://phone.example.org', accountSid: ACCOUNT, receivingNumber: NUMBER, language: 'en', handling: 'agent' };
 
 function setup(admission: () => Admission = () => ({ ok: true, agentId: 'agent-1' })) {
   let now = 1_000;
@@ -59,13 +59,36 @@ test('signature: twilio-node\'s own test vector, URL forms, repeated fields sort
   assert.deepEqual(formFields('a=1&b=x%2By&a=2'), [['a', '1'], ['b', 'x+y'], ['a', '2']]);
 });
 
+test('a retry keeps the original notice; no transcript can open if handling changed while it was spoken', async () => {
+  const config: TwilioRouteConfig = { ...CONFIG, handling: 'message-only' };
+  const route = new TwilioRoute({ config: () => config, authToken: async () => TOKEN, admit: () => ({ ok: true, agentId: 'agent-1' }), now: () => 1, stats: emptyStats(), random: () => 'bind1' });
+  const first = await webhook(route);
+  assert.match(first.twiml!, /AI assistant.*short written message/);
+  assert.doesNotMatch(first.twiml!, /transcript/);
+  config.handling = 'agent';
+  assert.deepEqual(await webhook(route), first);
+  assert.equal(await upgrade(route, 'bind1'), true);
+  assert.equal(route.start({ callSid: CALL, accountSid: ACCOUNT, encoding: 'audio/x-mulaw', sampleRate: 8000, channels: 1 }), undefined);
+  assert.equal(route.busy, false);
+});
+
+test('callers hear about AI and retained text before streaming and a neutral goodbye on server close', () => {
+  assert.match(DISCLOSURE.en, /AI.*text transcript.*saved.*hang up/);
+  assert.match(DISCLOSURE.de, /KI.*Mitschrift.*gespeichert.*legen Sie.*auf/);
+  for (const language of ['en', 'de'] as const) {
+    const xml = streamTwiml(language, streamUrl('bind1'), 'agent');
+    assert.ok(xml.includes(`${DISCLOSURE[language]}</Say><Connect>`));
+    assert.match(xml, /<\/Connect><Say language="[^"]+">[^<]+<\/Say><Hangup\/><\/Response>$/);
+  }
+});
+
 test('webhook: a valid call gets the disclosure, then its own single-use stream; a retry the same answer', async () => {
   const { route } = setup();
   const answer = await webhook(route);
   assert.equal(answer.status, 200);
   assert.ok(answer.twiml!.indexOf(DISCLOSURE.en) < answer.twiml!.indexOf('<Connect>'), 'the AI disclosure comes before any media');
   assert.match(answer.twiml!, new RegExp(`<Stream url="${streamUrl('bind1').replace(/[.?]/g, '\\$&')}"/>`));
-  assert.match(answer.twiml!, /<\/Connect><Hangup\/><\/Response>$/);
+  assert.match(answer.twiml!, /<\/Connect><Say language="en-US">[^<]+Goodbye\.<\/Say><Hangup\/><\/Response>$/);
   const again = await webhook(route);
   assert.equal(again.twiml, answer.twiml, 'Twilio retry: same path, no second slot');
   const other = await webhook(route, fields(CALL2));

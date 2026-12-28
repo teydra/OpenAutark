@@ -40,15 +40,16 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { compareAppVersions } from '../../shared/model/devices.ts';
+import { moonRedirect } from '../context/moon-order.ts';
 import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
-import { DEVICE_ARG, failure, localAgentId } from './types.ts';
+import { DEVICE_ARG, failure, localAgentId, text } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
+import { privateCallRefusal } from './private-call.ts';
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema, toolElsewhere, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
-import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate, waitingStep } from './journal.ts';
-import type { OfferEngine } from './core-sets.ts';
-import { CALL_TOOL, META_TOOLS, appTool, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
+import { cachedResult, doingStep, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate, waitingStep } from './journal.ts';
+import { type OfferEngine, CALL_TOOL, META_TOOLS, appTool, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
 import { workChat } from './builtin/util.ts';
 import { callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
@@ -103,6 +104,7 @@ export function maskedThrow(services: RuntimeServices, thrown: unknown): unknown
   } catch { return thrown; }
 }
 
+const withhold = (tool: ToolDef) => tool.hideResult || tool.suppressResultReplay?.();
 const WITHHELD_RESULT = 'The earlier result is withheld by this tool’s current output policy. The call was not repeated.';
 const CUT_OFF = 'This call already started earlier, but no result was recorded (it was probably cut off), so whether it had an effect is unknown. I check that before doing it again.';
 
@@ -230,13 +232,13 @@ export class Registry implements ToolRegistry {
   private replay(services: RuntimeServices, runId: string, idemKey: string, tool: ToolDef, elsewhere: boolean): ToolOutput | Promise<ToolOutput> | undefined {
     const running = this.running.get(idemKey);
     if (running) {
-      if (running.tool !== tool || running.tool.suppressResultReplay?.()) return failure(WITHHELD_RESULT);
+      if (running.tool !== tool || withhold(running.tool)) return failure(WITHHELD_RESULT);
       // A connector may have enabled projection while the call ran.
-      return running.call.then(output => running.tool.suppressResultReplay?.() ? failure(WITHHELD_RESULT) : output);
+      return running.call.then(output => withhold(running.tool) ? failure(WITHHELD_RESULT) : output);
     }
     const cached = cachedResult(services, runId, idemKey, name => {
       const original = elsewhere && name === tool.name ? tool : this.get(name);
-      return original === tool && !original.suppressResultReplay?.();
+      return original === tool && !withhold(original);
     });
     if (cached === 'empty') return undefined;
     if (cached === 'cut-off') return failure(CUT_OFF);
@@ -292,6 +294,8 @@ export class Registry implements ToolRegistry {
     const elsewhere = placedIn.target !== undefined;
     const replay = this.replay(services, ctx.runId, idemKey, tool, elsewhere);
     if (replay) return replay;
+    const redirect = moonRedirect(name, fields, ctx.requestedMoonwalk);
+    if (redirect) return refuse(redirect);
 
     let action: ActionDescription = { summary: name, external: false };
     if (tool.describe) {
@@ -311,6 +315,8 @@ export class Registry implements ToolRegistry {
     refusal = 'forbidden'; // from here a refusal is a gate's
     const unwelcome = guest && guestGate(ctx); // point 24: what a guest passes first (tools/guest.ts)
     if (unwelcome) return refuse(unwelcome);
+    const kept = privateCallRefusal(ctx, tool.name, placedIn.target !== undefined || target !== undefined, isRecord(input) ? input : {});
+    if (kept) { report(false); return refuse(kept); }
     // Sicher-Runde: the security gate; a wait counts as the call running. A call for a linked PC is gated there (the same
     // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that
     // company's gate there (devices/tools.ts, builtin/companies.ts).
@@ -384,19 +390,20 @@ export class Registry implements ToolRegistry {
     let output: ToolOutput;
     let thrown: unknown;
     try {
-      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, callItem ? { ...ctx, waiting: waitingStep(services, callItem) } : ctx, action);
+      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, callItem ? { ...ctx, waiting: waitingStep(services, callItem), doing: doingStep(services, callItem, 'browser') } : ctx, action);
     } catch (error) {
       thrown = error;
       // A throw after an external call started may still have had an effect: never retry blindly.
       output = { ...failure(thrownText(services, name, error) + (guest ? '' : backLater(ctx, error))), effect: action.external ? { status: 'unknown' } : undefined };
     }
-    const { output: shown, blobIds } = guest ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name, workChat(ctx));
+    const { output: shown, blobIds } = guest || tool.hideResult ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name, workChat(ctx));
     const finalOutput: ToolOutput = notes.length ? { ...shown, content: [...notes.map((line) => ({ type: 'text' as const, text: line })), ...shown.content] } : shown; // the facts at their source: first lines of what the model reads and the journal keeps
     if (callItem && action.external) {
       const status = finalOutput.effect?.status ?? (finalOutput.isError ? 'failed' : 'confirmed');
       safeUpdate(services, callItem, { effectStatus: status, data: { ...callData, ms: Date.now() - started, externalId: finalOutput.effect?.externalId } });
     }
-    journalResult(services, ctx.runId, name, callId, idemKey, finalOutput, blobIds);
+    const record = tool.hideResult ? { ...text('[Private result withheld]'), isError: finalOutput.isError } : finalOutput;
+    journalResult(services, ctx.runId, name, callId, idemKey, record, blobIds);
     if (guest && thrown !== undefined) throw maskedThrow(services, thrown);
     return finalOutput;
   }

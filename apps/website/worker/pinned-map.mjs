@@ -13,6 +13,11 @@ export default {
       "key": "v0.3.75/autark-windows-x64.exe",
       "name": "autark-windows-x64.exe",
       "bytes": 138320896
+    },
+    "0.3.76": {
+      "key": "v0.3.76/autark-windows-x64.exe",
+      "name": "autark-windows-x64.exe",
+      "bytes": 141918888
     }
   }
 };

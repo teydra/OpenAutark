@@ -184,8 +184,9 @@ final class PcLinks<C> {
         int best = Integer.MAX_VALUE;
         for (String fp : order) if (live(fp)) best = Math.min(best, rank(fp, newest));
         if (wanted != null && now >= wantedUntil) wanted = null;
-        for (String fp : new String[] { holder, wanted }) if (fp != null && live(fp) && (!refused.contains(fp) || best == 2)) { used = fp; return channels.get(fp); }
-        if (used != null && live(used) && rank(used, newest) == best) return channels.get(used); // the page stays on an open channel
+        // A whole group can be removed at once. The first close must not move the page to another one awaiting its close.
+        for (String fp : new String[] { holder, wanted }) if (fp != null && order.contains(fp) && live(fp) && (!refused.contains(fp) || best == 2)) { used = fp; return channels.get(fp); }
+        if (used != null && order.contains(used) && live(used) && rank(used, newest) == best) return channels.get(used); // the page stays on an open channel
         used = null;
         for (String fp : order) if (live(fp) && rank(fp, newest) == best) { used = fp; break; }
         return used == null ? null : channels.get(used);

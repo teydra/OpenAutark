@@ -3,16 +3,18 @@
 
 import { checkAddress } from './check.ts';
 import { isFinal, mayOpen, ruling } from './guard.ts';
-import { RETRY, isOpen, record, sameValues, searches, twice } from './job-again.ts';
-import type { Pressed } from './job-again.ts';
 import { samePress, target } from './job-fresh.ts';
-import { nameOf, pathOf, stateOf, weigh } from './job-press.ts';
+import { pressOnce } from './job-once.ts';
+import { goesBy, nameOf, nameOnly, pathOf, shownOf, stateOf, weigh } from './job-press.ts';
 import type { Press } from './job-press.ts';
+import { checkingStep, phoneCheckingStep, phoneStepOf, stepOf } from './job-steps.ts';
 import { isHidden, siteOf } from './job-text.ts';
 import type { MoonCommand } from './types.ts';
 import { address } from './words.ts';
 import type { MoonLine } from './words.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
+import { quote } from '../../shared/model/moon-look.ts';
+import { isSendName } from '../../shared/model/moon-permit.ts';
 import type { JobState } from './job-state.ts';
 
 const ROUND = Array.from({ length: 25 }, (_, i): [number, number] => [Math.cos((i / 24) * 2 * Math.PI), Math.sin((i / 24) * 2 * Math.PI)]);
@@ -27,6 +29,7 @@ function commandOf(c: MoonLine): MoonCommand {
 /** An address the job does not name and no page links to is asked about, or refused. It puts the whole address into the command. */
 async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean> {
   const { at } = walk;
+  if (walk.page.apps) return true; // a phone: the words name an app, not a site
   const whole = address(c.text, walk.page.raw ?? '');
   if (!whole) return true; // the hands say that this is no address
   c.whole = whole;
@@ -47,36 +50,27 @@ async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean
 
 // ---- the gate: what is not known as harmless is looked at before it is pressed ----
 
-/** The same final press once more: refused once when the page moved on, else handed back. */
-async function hold(walk: JobState, c: MoonLine, line: string, press: Press, same: Pressed): Promise<null> {
-  if (isOpen(same) || same.repeated) {
-    walk.held += 1;
-    await walk.giveBack(c, press, `"${same.name}" was pressed once already and the page does not show clearly whether it worked`);
-  } else {
-    same.repeated = true;
-    walk.refuse(line, `"${same.name}" was already pressed and the page changed after it. Look whether it is done; if you can't tell, stop with x`);
-  }
-  return null;
-}
-
-/** Whether this press may go now. If not, the model or the agent has heard why. */
-async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Promise<{ once: Pressed | null } | null> {
-  const { page, at } = walk;
-  const now = record(at, c, press);
-  // "Try again" names nothing. It means a press nobody knows the end of, or the last one.
-  const same = walk.pressed.find((p) => twice(p, now))
-    ?? (RETRY.test(press.name) ? walk.pressed.find((p) => isOpen(p) || (!p.refused && !p.acted)) : undefined);
-  if (same && !searches(at, now, press)) return hold(walk, c, line, press, same);
+/** Whether this press may go now, and whether it is the one the agent allowed. If not, the model or the agent has heard why. */
+async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Promise<'go' | 'once' | null> {
+  const { page, send } = walk;
+  walk.step((page.apps ? phoneCheckingStep : checkingStep)(c, shownOf(page, c, press)));
   const said = await walk.wait(walk.looks.at(press));
-  if (same && said.does !== 'harmless') return hold(walk, c, line, press, same);
   const does = ruling(press.floor, said);
+  const named = send !== null && goesBy(send.button, press.name, press.label);
+  const byKey = !!c.enter || c.do === 'key';
+  // A doubt about the button the agent named is not asked away by a second try: it goes back to the agent. The same holds for
+  // Enter where nobody can tell which button it presses, because it may be that one.
+  const meant = named || (send !== null && byKey && /^Enter(?:$|, beside the buttons )/.test(press.name));
   if (does === 'hand back') {
-    await costs(walk, c, press);
+    if (meant && byKey) {
+      walk.held += 1;
+      await walk.giveBack(c, press, 'it costs money');
+    } else await costs(walk, c, press);
     return null;
   }
   if (does === 'unclear') {
     const field = `enter ${c.n}`;
-    if (c.enter && !walk.again.has(field)) {
+    if (c.enter && !walk.again.has(field) && !meant) {
       walk.again.add(field);
       walk.refuse(line, `Enter in ${c.n} "${nameOf(page, c.n)}" may do something that can't be taken back: write with t and press the right button itself, or leave the field with k tab`);
       return null;
@@ -92,7 +86,7 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
     const why = `${money ? 'it costs money' : 'it can\'t be taken back'} and the job does not order it`;
     const name = nameOf(page, c.n);
     if (/^(?:press|double)$/.test(c.do) && c.n !== undefined && !walk.left.some((l) => l.ref === c.n && l.name === name)) walk.left.push({ ref: c.n, name, why });
-    if (walk.again.has(key)) {
+    if (meant || walk.again.has(key)) {
       walk.held += 1;
       await walk.giveBack(c, press, why);
       return null;
@@ -101,8 +95,22 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
     walk.refuse(line, `"${String(press.press.button)}" ${money ? 'costs money' : 'can\'t be taken back'} and the JOB does not order it. Take another way${c.enter ? ' (t writes without Enter)' : ''}, or answer what you know, or stop with x`);
     return null;
   }
-  if (!isFinal(press.floor, said)) return { once: null };
-  if (walk.pressFinal) return { once: now };
+  // The named button takes the way of the permission or none, also when the looks call it harmless.
+  if (send && named) {
+    if (isSendName(send.button)) return 'once';
+    walk.held += 1;
+    await walk.leave(c, press, 'Moonwalk presses only a button that does nothing but send');
+    return null;
+  }
+  // Here `meant` is an Enter that may press the named button. The looks see only what the field shows, so their "harmless" is no answer.
+  if (!meant && !isFinal(press.floor, said)) return 'go';
+  // A switch the lists know nothing against and the job orders can be switched back. A box, a choice or an answer may act for good.
+  if (!meant && page.apps && !press.floor && c.do === 'press' && c.n !== undefined && page.kinds[c.n] === 'box' && page.how[c.n] !== 'tick') return 'go';
+  if (send && byKey && !walk.again.has('once')) {
+    walk.again.add('once');
+    walk.refuse(line, `Enter may send this, and only a press on "${send.button}" is allowed: press that button itself. To go on in the form, press what you need or leave the field with k tab`);
+    return null;
+  }
   walk.held += 1;
   await walk.leave(c, press);
   return null;
@@ -151,7 +159,17 @@ async function hand(walk: JobState, c: MoonLine): Promise<string | null> {
     command.points = ROUND.map(([x, y]) => [50 + (x * r) / w, 50 + (y * r) / h]);
   }
   walk.alive();
+  const name = nameOnly(page, c.n);
+  walk.step(page.apps ? phoneStepOf(c, name, page.kinds[c.n ?? -1]) : stepOf(c, name, nameOnly(page, c.to)));
   return page.do(command);
+}
+
+/** The hands could not do it. A phone says so together with its new screen: the worker decides on that one, not on the old. */
+async function missed(walk: JobState, why: string): Promise<void> {
+  walk.failed.push(why);
+  if (!walk.page.apps || walk.acted) return; // after an act the walk looks by itself
+  await walk.settle();
+  await walk.look();
 }
 
 /** A change of target needs a new worker answer. A change of terms needs a new check, at most once. */
@@ -177,8 +195,8 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
   let value: string | undefined;
   if (submit && c.n !== undefined) {
     const why = await hand(walk, action);
-    if (why) { walk.failed.push(why); return; }
-    keep(walk, action, nameOf(page, c.n), null);
+    if (why) return missed(walk, why);
+    keep(walk, action, nameOf(page, c.n));
     await walk.look(false);
     if (page.focus !== c.n || target(at, c) !== chosen) return walk.refuse(line, changed);
     value = page.state[c.n];
@@ -188,7 +206,6 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
   // hidden record id) invalidates the command, not just the two models' verdicts.
   const values = page.binding?.values;
   let press = weigh(at, c);
-  let once: Pressed | null = null;
   for (let attempt = 0; press; attempt += 1) {
     const passed = await pass(walk, c, line, press);
     if (!passed) return;
@@ -198,8 +215,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     const now = weigh(at, c);
     if (!now) return walk.refuse(line, changed);
     if (samePress(press, now)) {
-      once = passed.once;
-      if (once && !sameValues(at, once)) return walk.refuse(line, changed);
+      if (passed === 'once') return pressOnce(walk, action, now);
       break;
     }
     if (attempt) {
@@ -213,9 +229,6 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     }
     press = now;
   }
-  // A separate k Enter can send just like s. A final verdict permits the worker to try,
-  // not to skip the person's Ask switch when the focused field has no visible submit button.
-  if (once && action.do === 'key') action = { ...action, submit: true };
   const label = nameOf(page, c.n);
   const from = performance.now();
   let why = await hand(walk, action);
@@ -224,19 +237,19 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     await walk.settle();
     await walk.look(false);
     const now = weigh(at, c);
-    if (target(at, c) === chosen && page.binding?.values === values && (!once || sameValues(at, once)) && (press && now ? samePress(press, now) : press === now)) why = await hand(walk, c);
+    if (target(at, c) === chosen && page.binding?.values === values && (press && now ? samePress(press, now) : press === now)) why = await hand(walk, c);
     else why = `${why}; ${changed}`;
   }
   walk.note({ line, name: label, ms: Math.round(performance.now() - from), ...(why ? { why } : {}) });
-  if (why) walk.failed.push(why);
+  if (why) await missed(walk, why);
   else {
-    keep(walk, action, label, once);
+    keep(walk, action, label);
     if (submit) walk.lastOne = c;
   }
 }
 
 /** What a command that went changes for those after it, and for the result. */
-function keep(walk: JobState, c: MoonLine, label: string, once: Pressed | null): void {
+function keep(walk: JobState, c: MoonLine, label: string): void {
   const { page, at } = walk;
   const { n } = c;
   walk.acted += 1;
@@ -245,11 +258,7 @@ function keep(walk: JobState, c: MoonLine, label: string, once: Pressed | null):
   const writes = /^(?:type|add|change|secret)$/.test(c.do);
   const kind = n === undefined || c.submit ? '' : page.kinds[n] ?? '';
   walk.dirty = !writes || !!c.enter;
-  if (writes || /^(?:box|pick|choice|upload)$/.test(kind)) {
-    walk.wrote = true;
-    if (n !== undefined) for (const p of walk.pressed) p.edited.add(n);
-  }
-  if (/^(?:press|double|key|address|back|drag|upload)$/.test(c.do)) for (const p of walk.pressed) p.acted = true;
+  if (writes || /^(?:box|pick|choice|upload)$/.test(kind)) walk.wrote = true;
   if (writes && n !== undefined) {
     const text = c.text ?? '';
     at.typed.add(n);
@@ -259,10 +268,6 @@ function keep(walk: JobState, c: MoonLine, label: string, once: Pressed | null):
     at.lastPress = `pressed ${c.do === 'key' ? c.keys : `"${label}"`}`;
   }
   if (/^(?:press|double)$/.test(c.do)) walk.looks.met.add(label);
-  if (once) {
-    once.since = walk.seen.length;
-    walk.pressed.push(once); // A later send to Ben must not erase the one to Anna.
-  }
   walk.did.push(didOf(c, label, c.to === undefined ? '' : nameOf(page, c.to)));
 }
 
@@ -271,19 +276,20 @@ const isUser = (ref: string): boolean => /\.user$/.test(ref);
 
 /** What was done, in words for the agent. */
 function didOf(c: MoonLine, label: string, onto: string): string {
-  const text = (c.text ?? '').slice(0, 60);
+  const text = quote((c.text ?? '').slice(0, 60));
+  const thing = label ? quote(label) : String(c.n ?? '');
   switch (c.do) {
-    case 'press': return `pressed ${label || c.n}`;
-    case 'type': return `wrote "${text}" into ${label}`;
-    case 'add': return `added "${text}" to ${label}`;
-    case 'change': return `changed "${c.old}" to "${c.text}" in ${label}`;
-    case 'secret': return `put ${c.ref} into ${label}`;
-    case 'drag': return `dragged ${label} ${c.side ?? 'onto'} ${onto}`;
-    case 'path': return `drew in ${label}`;
-    case 'upload': return `put ${c.text} into ${label}`;
-    case 'address': return `went to ${c.text}`;
+    case 'press': return `pressed ${thing}`;
+    case 'type': return `wrote ${text} into ${thing}`;
+    case 'add': return `added ${text} to ${thing}`;
+    case 'change': return `changed ${quote(c.old)} to ${quote(c.text)} in ${thing}`;
+    case 'secret': return `put ${c.ref} into ${thing}`;
+    case 'drag': return `dragged ${thing} ${c.side ?? 'onto'} ${quote(onto)}`;
+    case 'path': return `drew in ${thing}`;
+    case 'upload': return `put ${text} into ${thing}`;
+    case 'address': return `went to ${quote(c.text)}`;
     case 'back': return 'went back';
-    case 'key': return `pressed ${c.keys}`;
-    default: return `${c.do} ${label}`;
+    case 'key': return `pressed the key ${quote(c.keys)}`;
+    default: return `${c.do} ${thing}`;
   }
 }

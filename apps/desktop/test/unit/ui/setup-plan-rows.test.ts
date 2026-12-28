@@ -22,7 +22,7 @@ const STUBS: Record<string, string> = {
     export const myIdHere = () => true;
     export const askMyId = async () => ({ is: 'in', devices });
     export const onMyIdChange = (heard) => { listeners['myId.updated'] = (next) => { devices = next; heard(false); }; };
-    export const onShowRequest = () => {}; export const scanMyId = () => {};`,
+    export const onShowRequest = () => {}; export const scanMyId = () => {}; export const myIdPort = () => undefined; export const onPhone = () => false;`,
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const accounts = signal([]); export const settings = signal({ preferences: {} }); export const signInFailures = signal({});
     export const forgetSignInFailure = () => {}; export const loadModels = async () => {};`,
@@ -43,12 +43,13 @@ const STUBS: Record<string, string> = {
     export const Spinner = () => null;`,
   'settings/controls.tsx': `import { h } from 'preact';
     export const useBusy = () => [false, (run) => run()];
+    export const Note = (p) => h('div', { class: 'set-note' }, p.children);
     export const ActionButton = (p) => h('button', { onClick: p.onClick }, p.label);
     export const Row = (p) => h('div', { class: 'set-row' }, h('div', { class: 'set-row-label' }, p.label), h('div', { class: 'set-row-hint' }, p.hint), p.children);`,
   'settings/accounts-running.ts': 'export const useAccountsRunning = () => ({});',
   'lib/dialog.tsx': `export const choose = () => null; export const confirm = async (question) => { calls.push(['confirm', question.title, question.body]); return answer.yes; };`,
   'lib/icons.tsx': empty('Icon', 'EngineIcon'),
-  'lib/toasts.ts': empty('pushToast'),
+  'lib/toasts.ts': empty('pushToast', 'toastError'),
   'lib/platform.ts': empty('openExternal'),
   'lib/limits.ts': empty('quotaLabel'),
   'onboarding/sign-in-link.tsx': empty('SignInLink'),

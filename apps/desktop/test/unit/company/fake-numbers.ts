@@ -83,7 +83,7 @@ export class FakeNumbers implements Numbers {
   deviceByRef(ref: string): DeviceEntry | undefined { return this.entries(true).find((entry) => entry.ref === ref); }
   deviceNow(id: string): DeviceEntry | undefined { return this.deviceByKey(id) ?? this.deviceByRef(id); }
   atLeast(): void { /* counters stay in memory here */ }
-  put(): void { throw new Error('put is P6 – not in the pairing tests'); }
+  put(): never { throw new Error('put is P6 – not in the pairing tests'); }
   setCommOnly(n: number, on: boolean): void { if (on) this.comm.add(n); else this.comm.delete(n); }
   setSecurity(): void { /* a PC's security row is not in the pairing tests */ }
 

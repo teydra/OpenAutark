@@ -1,15 +1,24 @@
 // Owns: why a link ended, as the phone's log says it (relay/Ended): each reason a WebSocketClient gives has its kind, the meeting
 // server's code passes only as a plain word, and no text of an exception or of the other side gets through – it may hold an address.
+// And whose end it was, when the other side ends the socket on this side's close frame.
 // Never: the endings themselves over real sockets (LeavingTest reads their lines in the log).
 package com.teydralab.autark.android.relay;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 public final class EndedTest {
     private static int assertions;
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         String[][] kinds = {
             { "closed", "closed here" }, { "no answer", "no answer" }, { "send failed", "send failed" },
             { "server closed (1000)", "closed by the other side (1000)" }, { "server closed (1005)", "closed by the other side (1005)" },
@@ -28,7 +37,44 @@ public final class EndedTest {
         same(Ended.server("host.example"), "meeting server: no code", "a code that is no plain word");
         same(Ended.server(null), "meeting server: no code", "no code");
         same(Ended.link("Connection reset"), "meeting server link: connection reset", "the server link's end");
+        whoseEnd(true, "closed here");
+        whoseEnd(false, "connection ended");
         System.out.println(assertions + " link-end assertions passed.");
+    }
+
+    /** The reader hears the socket end first. `leaves`: on the close frame, while close() still writes it; else nobody here has closed. */
+    private static void whoseEnd(boolean leaves, String want) throws Exception {
+        CountDownLatch over = new CountDownLatch(1), told = new CountDownLatch(1);
+        List<String> reasons = new CopyOnWriteArrayList<>();
+        InputStream in = new InputStream() {
+            @Override public int read() throws IOException { heard(over); return -1; }
+        };
+        OutputStream out = new OutputStream() {
+            @Override public void write(int one) {}
+            @Override public void write(byte[] bytes, int from, int length) throws IOException {
+                if ((bytes[from] & 0xff) != 0x88) return; // the upgrade's answer
+                over.countDown();
+                heard(told);
+            }
+        };
+        Socket socket = new Socket() {
+            @Override public OutputStream getOutputStream() { return out; }
+            @Override public void setSoTimeout(int ms) {}
+        };
+        WebSocketClient client = WebSocketClient.accepted(socket, in, "key", new WebSocketClient.Listener() {
+            @Override public void text(String text) {}
+            @Override public void binary(byte[] data) {}
+            @Override public void closed(String reason) { reasons.add(Ended.kind(reason)); told.countDown(); }
+        }, 1024);
+        client.read();
+        if (leaves) client.close(); else over.countDown();
+        heard(told);
+        check(reasons.equals(Collections.singletonList(want)), "the end is told once, as \"" + want + "\": " + reasons);
+    }
+
+    private static void heard(CountDownLatch latch) throws IOException {
+        try { if (!latch.await(10, TimeUnit.SECONDS)) throw new IOException("nothing within 10 s"); }
+        catch (InterruptedException error) { throw new IOException(error); }
     }
 
     private static void same(String got, String want, String what) { check(want.equals(got), what + ": " + got + ", not " + want); }

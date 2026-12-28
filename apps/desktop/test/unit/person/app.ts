@@ -6,6 +6,7 @@ import type { TestContext } from 'node:test';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { LOCAL_USERS_ON } from '../../../src/shared/model/local-user-picker.ts';
 import type { MyId } from '../../../src/shared/model/my-id.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { Bus } from '../../../src/runtime/bus.ts';
@@ -16,6 +17,8 @@ import { addMine } from '../../../src/runtime/person/join-tool.ts';
 import { removeMine } from '../../../src/runtime/person/remove-tool.ts';
 import type { MyIdService } from '../../../src/runtime/person/service.ts';
 import { startMyId, type MyIdStart } from '../../../src/runtime/person/start.ts';
+import { usersApart } from '../../../src/runtime/root/local-users.ts';
+import { register as companies } from '../../../src/runtime/rpc/handlers/companies.ts';
 import { register } from '../../../src/runtime/rpc/handlers/my-id.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { localAgentTurn, type ToolContext, type ToolDef, type ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -25,6 +28,8 @@ import type { Server } from './meeting-server.ts';
 
 export const ANNA = '0a0a0a0a-1111-4111-8111-0a0a0a0a0a0a';
 export const BEN = '0b0b0b0b-2222-4222-8222-0b0b0b0b0b0b';
+/** A company without a server of the test calls this PC, where nobody answers, and never the server the app is built with. */
+const NOWHERE = 'ws://127.0.0.1:9';
 /** Only this PC; or a notebook of the same person beside it. */
 export const ONE: Seed = { self: first, pcs: [{ id: first, name: 'Tower' }], phones: [] };
 export const TWO: Seed = { self: first, pcs: [{ id: first, name: 'Tower' }, { id: second, name: 'Notebook' }], phones: [] };
@@ -53,6 +58,20 @@ export function folder(at: Root, id: string | null, person?: string): string {
   return dir;
 }
 export const belongs = (dir: string, person: string): void => writeFileSync(path.join(dir, '.local-profile.json'), JSON.stringify({ id: person, storeId: person }));
+
+/** This PC knows the person as a user of their own (root/local-users.ts), so that nobody else's company can be theirs. */
+export function registers(at: Root, person: string): void {
+  const dir = path.join(at.dir, '.profiles', 'local', person);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'profile.json'), JSON.stringify({ version: 1, id: person, name: 'Test' }));
+}
+
+/** The same, and `picker`: whether this PC shows its users and tells them apart there. */
+export function added(t: TestContext, at: Root, person: string, picker = true): void {
+  registers(at, person);
+  usersApart.on = picker;
+  t.after(() => { usersApart.on = LOCAL_USERS_ON; });
+}
 
 /** Everything that lies in the folder all companies share. */
 export const shared = (at: Root): string[] => (readdirSync(at.dir, { recursive: true }) as string[]).sort();
@@ -104,11 +123,12 @@ export function open(_t: TestContext, at: Root, { id = null, person = ANNA, seed
   const timers: MyIdStart['timers'] = {
     set: (run, ms) => { seen.timers++; return setTimeout(run, ms < 10_000 ? Math.min(ms, 60) : ms); }, clear: (timer) => clearTimeout(timer as NodeJS.Timeout),
   };
-  const wiring = startMyId(s, { on: true, timers, lookMs: 25, near: { may: () => Promise.resolve(false) }, relay: { ...(server ? { url: server.url } : {}), random: () => 0 }, ...(service ? { on: false } : start) });
+  const wiring = startMyId(s, { on: true, timers, lookMs: 25, near: { may: () => Promise.resolve(false) }, relay: { url: server?.url ?? NOWHERE, random: () => 0 }, ...(service ? { on: false } : start) });
   if (service) { s.myId = service; for (const tool of [addMine(), removeMine()]) s.tools.register(tool); }
   at.close.push(() => { wiring.stop(); if (!device) db.close(); });
   const table = new HandlerTable();
   register(table);
+  companies(table); // myId.stopLoad belongs to the existing company menu, even with My ID off
   return {
     s, db, dir, bus, seen, mode: given, wiring,
     call: async <T>(method: string, params: unknown = {}, scope: ClientScope = WINDOW): Promise<T> =>

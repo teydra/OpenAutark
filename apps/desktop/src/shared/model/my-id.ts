@@ -21,6 +21,21 @@ const HOME_ON: boolean = false;
 /** The one place that says whether HOME_ON counts: only together with MY_ID_ON. Tests name what they turn on. */
 export const homeOn = ({ home = HOME_ON, myId = MY_ID_ON }: { home?: boolean; myId?: boolean } = {}): boolean => home && myId;
 
+/**
+ * Off until a device can scan the QR code of My ID. While it is off the screens show the number alone: no code, no place for
+ * one, no camera, and no sentence that sends somebody to a code. It changes nothing while MY_ID_ON is off.
+ */
+export const MY_ID_QR_ON: boolean = false;
+
+/** Same gate in main, runtime and wf. An isolated fixture can stand in for the two build switches. */
+export const userHomes = { on: homeOn() };
+
+/** Whoever takes their last company off this PC stays, in a home with their own id (main/company-remove.ts). */
+const STAY_ON: boolean = false;
+/** Counts only while userHomes.on does: ask staysHome(). */
+export const lastCompany = { on: STAY_ON };
+export const staysHome = (): boolean => userHomes.on && lastCompany.on;
+
 /** The tag of the one notification that a new device asks to join: it carries no id and no name, and a tap opens the request. */
 export const MY_ID_TAG = 'my-id';
 
@@ -109,8 +124,13 @@ export interface MyIdJoining {
  */
 export type MyIdIs = 'ask' | 'in' | 'left' | 'out' | 'finished' | 'lost' | 'copied' | 'sealed' | 'newer';
 
+/** This device's user has no company yet. `begin`: what was pressed on "Who uses this device?", as long as it is not done. */
+export interface MyIdHome { begin?: 'new' | 'connect'; name?: string }
+
 export interface MyId {
   is: MyIdIs;
+  /** Only while no company is set up in this folder: the screens for a user without one stand then. */
+  home?: MyIdHome;
   /** Nine digits. Only once the server has said yes to it, twice. */
   number?: string;
   /** No number yet: 'offline' = "Appears when you are online", 'soon' = "Appears soon". */
@@ -118,6 +138,11 @@ export interface MyId {
   devices: MyDevice[];
   /** Companies on this device: every device of the My ID it joins can open them. The person is told before typing one. */
   companies: number;
+  /** While this device is in none, for the window of this PC: the other local profiles here that have a My ID and may be the
+   *  same person's. "Is it yours?" comes before the first device then: yes is profiles.join, no is `apart` of myId.first. */
+  others?: string[];
+  /** A local window can't safely offer a new My ID until these profiles can be checked. */
+  incomplete?: 'current' | 'other';
   /** With `out`: the device that removed this one. */
   outBy?: string;
   asking?: MyIdAsking;
@@ -152,6 +177,26 @@ export type MyIdEntered =
   | { ok: true; device: string }
   | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
 
+/** A company on another own device, as the menu shows it. No device key, folder or company code. `on`: the device asked first, `also`: the others that have it. */
+export interface MyCompany { load?: import('./remote.ts').Offer['load']; adding?: number; key: string; name: string; icon?: string; on: string; also?: string[]; off?: true }
+
+/** `key`: a short hash of the company's key, it tells two of one name apart. `unconfirmed`: the pass was given, and the device has not said yet that the company arrived. */
+export interface MyLoad {
+  id: string; holder: string; person: string; at: number; key: string;
+  company: string; name: string; on: string; silent: string[]; agent?: string; unconfirmed?: true;
+}
+export interface MyLoadNo {
+  reason: 'late' | 'claim' | 'gone' | 'loading' | 'rights' | 'removed' | 'below' | 'accept' | 'busy';
+  code?: string; at?: number; above?: string;
+}
+export type MyLoadResult = { ok: true; id: string; loading?: true } |
+  { reason: 'window'; company: string | null } | (MyLoadNo & { on: string });
+export interface MyLoads {
+  older?: string[];
+  loads: MyLoad[];
+  waiting: Array<{ key: string; by: string; byName?: string }>;
+}
+
 /** What one company of this PC has the one that holds the lines to the person's devices do (runtime/person/line-ticket.ts). */
 export type LineWish =
   | { what: 'send'; key: string; kind: string; body?: unknown }
@@ -168,8 +213,16 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** Owner: this person's My ID as this device knows it. */
     'myId.get': { params: void; result: MyId };
-    /** Own screen or this device's agent: "Yes", this is the first device. `instead`: it leaves its present My ID with this. */
-    'myId.first': { params: { instead?: boolean }; result: MyId };
+    /** This window only: the rows of this profile's other devices, not those of company offers. */
+    'myId.companies': { params: void; result: MyCompany[] };
+    'myId.load': { params: { key: string }; result: MyLoadResult };
+    'myId.loads': { params: void; result: MyLoads };
+    'myId.mine': { params: { key: string; by: string }; result: { ok: boolean } };
+    /** Own screen or this device's agent: "Yes", this is the first device. `instead`: it leaves its present My ID with this.
+     *  `apart`: the profiles of `others` the person said are somebody else's; one that is missing there refuses the step. */
+    'myId.first': { params: { instead?: boolean; apart?: string[] }; result: MyId };
+    /** Own screen, only without a company: "Create user". The name and the picture are saved first; My ID follows, also by itself later. */
+    'myId.newUser': { params: { name: string; picture?: string }; result: MyId };
     /** Own screen or this device's agent: joins the My ID typed (`number`) or scanned (`url`). `instead` as above, once the new one has proved. */
     'myId.connect': { params: { number?: string; url?: string; instead?: boolean }; result: MyId };
     /** Own screen: "New numbers" – a new request with new digits, in the place of the last one. */

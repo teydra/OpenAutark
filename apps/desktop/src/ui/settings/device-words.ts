@@ -70,6 +70,9 @@ export function stands({ want, stage, why, now }: DeviceOrder, { online, knows, 
   }
 }
 
+/** The same as a line under the plugin's name. */
+export const yourOrder = (order: DeviceOrder, device: PluginDevice): string => `Your order: ${stands(order, device)}`;
+
 // ---- the page of another device ----
 
 export const WHICH_HINT = 'Each device has its own bar and its own plugins. What you set for one that is off is done when it is back online.';

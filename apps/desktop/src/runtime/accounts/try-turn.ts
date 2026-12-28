@@ -14,6 +14,7 @@
 
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { PROVIDER_NAMES, type Account, type Effort, type EngineId, type ModelInfo } from '../../shared/model/providers.ts';
 import type { AccountService, Clock, EngineRegistry, ModelCatalog, NotificationService, Paths } from '../contracts.ts';
 import type { EngineEvent, EngineModel, EngineTurnResult } from '../engines/types.ts';
@@ -124,7 +125,7 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
   const onEvent = (event: EngineEvent) => {
     if (event.type !== 'limits') return;
     overPaid ??= paidSince(undefined, now(), event.limits, { now: deps.clock.now(), model: target.model });
-    try { deps.accounts.updateLimits(account.id, event.limits); } catch { /* bookkeeping only */ }
+    try { deps.accounts.updateLimits(account.id, event.limits, account); } catch { /* bookkeeping only */ }
     if (overPaid) cut.abort();
   };
   const started = deps.clock.now();
@@ -166,20 +167,15 @@ function explain(deps: TryDeps, account: Account, label: string, model: string, 
   if (kind === 'missing' || (kind === 'overload' && /\bis not installed\b/i.test(message))) return fail('missing', kind === 'missing' ? `${label} is not installed.` : message);
   if (kind === 'billing') return fail('plan', message + quoted); // 06.12.2026: the provider's words, the account now switched off
   if (kind === 'signed_out') return fail('signed_out', signedOutText(account));
-  if (kind === 'limit') return fail('limit', limitMessage(deps, account.id, result));
+  if (kind === 'limit') return fail('limit', limitMessage(deps, account.id, result, model));
   return fail('error', message ? message + quoted : `${label} did not answer – try again in a moment.`);
 }
 
-/** "Plan limit reached – free again at 14:00" when the reset is known (the provider's hint, else the used-up windows' reset). */
-export function limitMessage(deps: Pick<TryDeps, 'accounts' | 'clock'>, id: string, result: Pick<EngineTurnResult, 'error'>): string {
+/** "Plan limit reached – free again at 14:00" when the reset is known (the provider's hint, else that of the used-up windows that bind `model`). */
+export function limitMessage(deps: Pick<TryDeps, 'accounts' | 'clock'>, id: string, result: Pick<EngineTurnResult, 'error'>, model?: string): string {
   const now = deps.clock.now();
   const hint = result.error?.retryAfterMs;
-  let at = hint !== undefined && hint > 0 ? now + hint : undefined;
-  if (at === undefined) {
-    const resets = (deps.accounts.get(id)?.limits?.windows ?? [])
-      .filter((window) => window.usedPercent >= 100 && window.resetsAt !== undefined && window.resetsAt > now).map((window) => window.resetsAt!);
-    if (resets.length) at = Math.max(...resets);
-  }
+  const at = hint !== undefined && hint > 0 ? now + hint : quotaResetAt(deps.accounts.get(id)?.limits, now, model);
   if (at === undefined) return 'Plan limit reached';
   const date = new Date(at);
   const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

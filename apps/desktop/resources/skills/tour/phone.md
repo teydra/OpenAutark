@@ -8,14 +8,16 @@ minApp: 0.3.76
 
 # Their phone
 
+For a job of their own on Android, I show the moon in Autark's top row. With phone use on and Claude connected, they can also type or dictate in the floating bubble over another app, tap the moon to work there, read the answer there and stop with ✕.
+
 The phone is where the company is in their pocket, and on Android I can act on it for them. `phone.status` and
 `devices.list` tell me what is linked. Acting on their phone is personal: one line before I start, and I stay in what
 the demonstration needs.
 
 ## Show these
 
-- **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: Settings › Devices › "Add a device",
-  scan the QR code with the new phone, then type the code it shows on the first device and choose Accept.
+- **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: tap the QR code under their name
+  in the profile menu, scan it with the new phone, then type the code it shows in Settings › Devices and choose Accept.
   Needs: the Android app from openautark.com or the iPhone app from the
   App Store, and a PC or Android phone that runs the company. `devices/phone-app`.
 - **I use the phone for them** (Android). I open an app, read the screen, tap and type, as a person would; a small bubble

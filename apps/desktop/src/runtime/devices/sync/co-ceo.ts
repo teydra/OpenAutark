@@ -38,6 +38,12 @@ function namesBoth(db: Db, chatId: string): boolean {
   return me !== undefined && me !== OWNER_REF && [OWNER_REF, me].every((one) => membership(db, one, chatId) !== undefined);
 }
 
+/** The task a stored run of this PC worked on (null: none, a turn in the chat); undefined for a run this PC does not know. */
+export function taskOfRun(db: Db, runId: string): string | null | undefined {
+  const row = db.get<{ task: string | null }>('SELECT task_id AS task FROM runs WHERE id = ?', [runId]);
+  return row ? row.task ?? null : undefined;
+}
+
 /** The chat a run of this PC belongs to; undefined for work outside a chat and a run not stored yet. */
 export function chatOfRun(db: Db, runId: string): string | undefined {
   return db.get<{ chat: string | null }>('SELECT conversation_id AS chat FROM runs WHERE id = ?', [runId])?.chat ?? undefined;

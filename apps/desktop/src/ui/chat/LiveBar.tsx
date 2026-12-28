@@ -5,7 +5,7 @@
 // chat, took in a line of it, or was given away from it (Felix on the task Konrad gave him here). Its Stop names the line's agent and this chat (StopRun.tsx). A line is a button to
 // the agent's Work page with its activity log (the log lives there since F11, 16.11.2026); its title says what it runs on (model · effort · temperature). Feedback F21
 // (16.11.2026): at its right end, in a fixed slot, that agent's own Stop (StopRun.tsx – only this run, others keep
-// working; a split part has none, its slot stays empty). A run on another of the person's PCs shows here too
+// working; a split part's Stop ends that part alone, 27.12.2026). A run on another of the person's PCs shows here too
 // (runtime/devices/sync/live.ts) and its Stop reaches that PC. The bar
 // takes its height only while someone works and sits between the messages and the composer, so the person's newest
 // line stays right above it; nothing in it moves on a click. The minutes advance on one 30 s clock while it shows.
@@ -21,7 +21,13 @@
 // line of this chat's bar (toggleLines); the working popover that drew the same rows a second time is gone. A click
 // inside an open line keeps the bar's height (keptHeight) until a line opens, closes or ends: a part's steps or older
 // steps open inside it and scroll there, never moving the rows above the click.
-// Owns: the bar's markup, which lines are open, its kept height and its clock. Never: invents a step, or shows work the running runs do not list.
+// 27.12.2026: a line is a job (jobs.ts) and names
+// it, so five jobs of one agent are five lines, each with its own Stop. A job that needs the person stands first, in the
+// attention colour with a bell, also while nothing runs; its tap goes to the question. What waits, is paused or is open folds
+// under one quiet line (LiveBarJobs.tsx). Normal work looks as before – or, while somebody looks, says how far it is in a few
+// words, a count or a percentage with a small meter (glance.ts) in place of the technical step, which its title keeps.
+// 28.12.2026: a Moonwalk job a run does on a phone has its own row right under that run's line, with its own Stop (MoonRow.tsx).
+// Owns: the bar's markup, which lines are open, its kept height and its clock. Never: invents a step, or shows work this chat's jobs do not list.
 
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
@@ -33,7 +39,15 @@ import { can } from '../lib/session.ts';
 import { Icon } from '../lib/ui.tsx';
 import { StopRun } from './StopRun.tsx';
 import { LiveBarMore } from './LiveBarMore.tsx';
-import { barStopRun, keptHeight, lineText, modelLine, openLines, runTimes, shownOf, timePieces, withTemperature } from './live-text.ts';
+import { MoonRow } from './MoonRow.tsx';
+import { FoldLine, GlanceMeter, JobRow, NeedsBell, openNeed } from './LiveBarJobs.tsx';
+import { glanceLine, useLook } from './glance.ts';
+import { partLabel } from '../splits/split-text.ts';
+import { dayClock, dayZone } from '../lib/day-store.ts';
+import { taskViews } from '../lib/task-map.ts';
+import { heldIn } from '../tasks/asks.ts';
+import { chatJobs, foldJobs, foldStands, foldText, jobTitle } from './jobs.ts';
+import { barStopPart, barStopRun, keptHeight, lineText, modelLine, openLines, runTimes, shownOf, timePieces, withTemperature } from './live-text.ts';
 import type { KeptBar } from './live-text.ts';
 
 const TICK_MS = 30_000;
@@ -45,6 +59,15 @@ function toggle(runId: string): void {
   const next = new Set(opened.value);
   if (!next.delete(runId)) next.add(runId);
   opened.value = next;
+}
+
+/** The chats whose waiting, paused and open jobs the person unfolded. */
+const unfolded = signal<ReadonlySet<string>>(new Set());
+
+function unfold(chatId: string): void {
+  const next = new Set(unfolded.value);
+  if (!next.delete(chatId)) next.add(chatId);
+  unfolded.value = next;
 }
 
 /** True while one of these runs' lines is open (the header's live line shows it as pressed). */
@@ -60,20 +83,45 @@ export function toggleLines(runIds: readonly string[]): void {
   opened.value = next;
 }
 
+/** After the focused Stop leaves, continue with the same job (if still shown), the next job,
+ *  or the last surviving job. Never take focus from somewhere the person already moved to. */
+function focusAfterStop(button: HTMLButtonElement): void {
+  const bar = button.closest('.live-bar');
+  if (!bar) return;
+  const line = button.closest('.live-bar-row')?.querySelector('.live-bar-line');
+  const controls = [...bar.querySelectorAll<HTMLButtonElement>('.live-bar-line, .live-bar-fold')];
+  const index = controls.findIndex((control) => control === line);
+  const order = [...controls.slice(Math.max(index, 0)), ...controls.slice(0, Math.max(index, 0)).reverse()];
+  const composer = bar.closest('.chat-column')?.querySelector<HTMLTextAreaElement>('.composer-input');
+  const doc = button.ownerDocument;
+  queueMicrotask(() => {
+    if (button.isConnected || doc.activeElement !== doc.body) return;
+    const target = order.find((control) => control.isConnected) ?? (composer?.isConnected && !composer.disabled ? composer : undefined);
+    target?.focus();
+  });
+}
+
 export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
   const runs = runsIn(props.chat.id);
-  const working = runs.length > 0;
+  const now = Math.max(clock.value, dayClock.value, ...runs.map((run) => run.startedAt)); // dayClock: a to-do comes due while no bar stands
+  const zone = dayZone.value;
+  const { rows, folded } = foldJobs(chatJobs({ chatId: props.chat.id, runs, tasks: taskViews.value, now, zone, held: heldIn(props.chat.id)?.id }));
+  const folds = foldStands(rows, folded, now);
+  const shows = rows.length > 0 || folds;
   const [kept, setKept] = useState<KeptBar>();
+  useLook(props.chat.id, runs);
   useEffect(() => {
-    if (!working) return;
+    if (!shows) return;
     clock.value = Date.now();
     const timer = setInterval(() => { clock.value = Date.now(); }, TICK_MS);
     return () => clearInterval(timer);
-  }, [working]);
-  if (!working) return null;
-  const now = Math.max(clock.value, ...runs.map((run) => run.startedAt));
+  }, [shows]);
+  if (!shows) return null;
   const stops = can('runs.cancel');
+  const partStops = can('splits.stop');
   const open = opened.value;
+  const unfolds = folds && unfolded.value.has(props.chat.id);
+  const oneAgent = new Set([...rows, ...(unfolds ? folded : [])].map((job) => job.run?.agentId ?? job.task?.assigneeId)).size === 1;
   const lines = openLines(runs, open);
   const height = keptHeight(kept, lines);
   // A click inside an open line (a part's row, older steps) keeps the bar's height first: the bar grows upward from the
@@ -83,36 +131,57 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
     if (lines && (event.target as Element).closest('.live-bar-more')) setKept({ lines, height: parseFloat(getComputedStyle(bar).height) });
   };
   return (
-    <div class={`live-bar${lines ? ' open' : ''}`} style={height ? { height: `${height}px` } : undefined} onClickCapture={keep}
-      role="status" aria-label="Working now">
-      {runs.map((run) => {
+    <div class={`live-bar${lines || unfolds ? ' open' : ''}${oneAgent ? ' one-agent' : ''}`} style={height ? { height: `${height}px` } : undefined} onClickCapture={keep}
+      role="status" aria-label={runs.length ? 'Working now' : 'Jobs from this chat'}>
+      {rows.map((job) => {
+        const run = job.run;
+        if (!run) return <JobRow key={job.key} chatId={props.chat.id} job={job} now={now} zone={zone} />;
+        const needs = job.state === 'needs-you';
+        const title = jobTitle(job, props.chat.id);
         const name = agentName(run.agentId);
-        const text = lineText(run);
+        const step = lineText(run);
+        const line = needs ? undefined : glanceLine(run, props.chat.id); // a short progress line in place of the step, which its title keeps
+        const label = title ?? (line && run.split ? partLabel(run.split) : undefined);
+        const text = line ? [line.amount, line.stage].filter(Boolean).join(' · ') : step;
         const model = withTemperature(modelLine(run), shownOf(run));
-        const stop = barStopRun(run, stops);
+        const part = barStopPart(run, partStops);
+        const stop = part ?? barStopRun(run, stops);
         const isOpen = open.has(run.runId);
-        const times = runTimes(run, now); // b1 G3: the whole run, and one step that runs long
+        const times = runTimes(line && !run.waiting ? { ...run, stepSince: undefined } : run, now); // b1 G3: the whole run, and one step that runs long – named only beside that step
         const time = timePieces(times.text, text);
+        const identity = <>
+          {needs ? <NeedsBell /> : <span class={`live-bar-dot${run.waiting ? ' waiting' : ''}`} aria-hidden="true" />}
+          <span class="live-bar-name">{name}</span>
+          {label && <span class="live-bar-job">{label}</span>}
+        </>;
         return (
           <div key={run.runId} class="live-bar-item">
-            <div class="live-bar-row">
+            <div class={`live-bar-row${needs ? ' needs' : ''}`}>
               <button type="button" class="live-bar-caret" aria-expanded={isOpen} aria-controls={`live-more-${run.runId}`}
                 aria-label={isOpen ? `Close what ${name} does` : `Open what ${name} does`} onClick={() => toggle(run.runId)}>
                 <Icon name={isOpen ? 'caret-up' : 'caret-down'} size={12} />
               </button>
-              <button type="button" class="live-bar-line" data-run-id={run.runId} onClick={() => go.work(run.agentId)}
-                title={[`${name} · ${text}`, times.title, model].filter(Boolean).join('\n')}>
-                <span class={`live-bar-dot${run.waiting ? ' waiting' : ''}`} aria-hidden="true" />
-                <span class="live-bar-name">{name}</span>
-                <span class="live-bar-text">{text}</span>
-                <span class="live-bar-time tabular">{time.said && <span class="live-bar-more-time">{time.said}</span>}{time.now}{time.total && <span class="live-bar-more-time">{time.total}</span>}</span>
+              <button type="button" class={`live-bar-line${line ? ' has-progress' : ''}`} data-run-id={run.runId} onClick={() => (needs ? openNeed(props.chat.id, job) : go.work(run.agentId))}
+                title={[[name, label, text].filter(Boolean).join(' · '), line && step, times.title, model].filter(Boolean).join('\n')}>
+                {line ? <>
+                  <span class="live-bar-identity">{identity}</span>
+                  <span class="live-bar-progress">
+                    {line.amount && <span class="live-bar-amount tabular">{line.amount}</span>}
+                    {line.stage && <span class="live-bar-text">{line.stage}</span>}
+                    {line.meter && <GlanceMeter meter={line.meter} />}
+                  </span>
+                </> : <>{identity}<span class="live-bar-text">{text}</span></>}
+                <span class="live-bar-time tabular" data-waiting={run.waiting || undefined}>{time.said && <span class="live-bar-more-time">{time.said}</span>}{time.now}{time.total && <span class="live-bar-more-time">{time.total}</span>}</span>
               </button>
-              {stops && <span class="live-bar-stop">{stop && <StopRun key={stop} runId={stop} name={name} shown={{ agentId: run.agentId, chatId: props.chat.id }} />}</span>}
+              {stops && <span class="live-bar-stop">{stop && <StopRun key={stop} runId={stop} part={part} beforeFocusLost={focusAfterStop} name={[name, run.split?.title ?? title].filter(Boolean).join(': ')} shown={run.taskId ? undefined : { agentId: run.agentId, chatId: props.chat.id }} />}</span>}
             </div>
+            <MoonRow runId={run.runId} />
             {isOpen && <LiveBarMore run={run} name={name} />}
           </div>
         );
       })}
+      {folds && <FoldLine text={foldText(folded, rows.length === 0)} open={unfolds} onToggle={() => unfold(props.chat.id)} />}
+      {unfolds && folded.map((job) => <JobRow key={job.key} chatId={props.chat.id} job={job} now={now} zone={zone} />)}
     </div>
   );
 }

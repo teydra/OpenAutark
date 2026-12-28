@@ -1,8 +1,9 @@
-// The phone's top row with the plan rings and the Settings gear (shell/PlanRings.tsx): the real phone frame
+// The phone's top row with the plan icon and the Settings gear (shell/PlanRings.tsx): the real phone frame
 // (MobileShell.tsx) and its real styles in a real renderer. What it holds: the row fits a narrow phone with nothing
-// overlapping; each plan with a reading has its arc and an unknown share never one; a tap lists every plan with its
-// limits, a tap on a plan opens its details, a second tap on the icon closes the list; the gear opens Settings; without
-// a reading there are no rings and the gear stays. Made-up names and numbers. SCREENSHOTS=<folder> keeps the pictures.
+// overlapping; the icon is one ring with one line, an unknown share none; a tap widens it into a bubble that stays inside
+// the row and moves nothing below, every plan with its percent and reset, the last one a swipe away; a second tap, a tap
+// beside it, Back and Escape make it the icon again; its arrow and the gear open Settings; without a reading there is no icon and
+// the gear stays. Made-up names and numbers. SCREENSHOTS=<folder> keeps the pictures.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,7 +19,7 @@ const FRAME = {
   './views.ts': `import { h } from 'preact';
     const TITLES = { chats: 'Chats', calls: 'Meetings', settings: 'Settings' }; // the longest real title
     export const phoneView = (at) => ({ key: at.view, pushed: false, title: TITLES[at.view] ?? 'Chats', back: at.view === 'settings' ? 'tasks' : undefined,
-      header: at.view === 'calls' ? () => ({ cells: [{ id: 'new-call', icon: 'phone-plus', label: 'New call', onClick() {} }] }) : undefined, body: h('p', {}, at.view) });`,
+      header: at.view === 'calls' && !window.realCells ? () => ({ cells: [{ id: 'own', icon: 'phone', label: 'Own action', onClick() {} }] }) : undefined, body: h('p', {}, at.view) });`,
   './Rail.tsx': `export const destinations = new Proxy({}, { get: () => ({ icon: 'chat-circle', views: [], open() {} }) }); export const navBadge = () => 0;`,
   './StatusLine.tsx': 'export const StatusLine = () => null;',
   './UpdateButton.tsx': 'export const UpdateButton = () => null;',
@@ -43,7 +44,7 @@ const frame = {
 
 const NAMES = { chats: 'Chats', calls: 'Meetings', settings: 'Settings' };
 
-test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }, async (t) => {
+test('the phone top row: the plan icon and the Settings gear', { timeout: 300_000 }, async (t) => {
   const bundle = (options) => build({
     bundle: true, write: false, jsx: 'automatic', jsxImportSource: 'preact', loader: { '.svg': 'text', '.woff2': 'dataurl' },
     define: { __APP_VERSION__: '"0.0.0-test"', __FEEDBACK_RECEIVER__: '""' }, ...options,
@@ -55,11 +56,15 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
       import { MobileShell } from './src/ui/shell/MobileShell.tsx';
       import { isMobile } from './src/ui/lib/platform.ts';
       import { navigate, route } from './src/ui/lib/router.ts';
+      import { closeBackLayer } from './src/ui/lib/back-layers.ts';
+      import { bubbleState } from './src/ui/pwa/bubble-handle.tsx';
       import { rpc } from './src/ui/lib/rpc.ts';
       import { session } from './src/ui/lib/session.ts';
       import { settings, usage } from './src/ui/lib/store.ts';
       rpc.call = async (method) => (method === 'usage.list' ? usage.value : { ok: true });
       rpc.on = () => () => {};
+      window.bubble = () => { bubbleState.value = { available: true, out: false }; }; // what the app says once it has phone use
+      window.back = closeBackLayer; // what the phone's Back does first
       window.show = (plans) => {
         session.value = { kind: 'device', secure: true, device: 'ph-1', allowedMethods: ['usage.list'] };
         settings.value = { profile: { name: 'Test Person', company: 'Harbor Lab' } };
@@ -79,18 +84,20 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
   if (shots) await mkdir(shots, { recursive: true });
 
   const NOW = Date.now();
-  const window5h = (left) => ({ readAt: NOW, windows: [{ name: '5h', windowMinutes: 300, usedPercent: 100 - left, resetsAt: NOW + 3_600_000 }] });
+  const window5h = (left) => ({ readAt: NOW, windows: [{ name: '5h', windowMinutes: 300, usedPercent: 100 - left, resetsAt: NOW + 7_500_000 }] });
   const plan = (accountId, provider, name, left, more = {}) => ({ accountId, provider, label: name, name, active: false, weeklyRemainingPercent: left, ...more });
+  const inDays = (days) => ({ weeklyResetsAt: NOW + days * 86_400_000 + 46_800_000 });
   const PLANS = [
-    plan('a1', 'claude', 'Studio', 62, { active: true, limits: window5h(34) }),
-    plan('a2', 'claude', 'Home', 18),
-    plan('a3', 'codex', 'Workshop', 91, { active: true }),
+    plan('a1', 'claude', 'Studio', 62, { active: true, limits: window5h(34), ...inDays(3) }),
+    plan('a2', 'claude', 'Home', 18, inDays(2)),
+    plan('a3', 'codex', 'Workshop', 91, { active: true, ...inDays(5) }),
     plan('a4', 'codex', 'Spare', 40, { weeklyResetsAt: NOW - 60_000 }),
   ];
 
   const start = async (plans, width = 360) => {
     const context = await browser.newContext({ viewport: { width, height: 740 }, deviceScaleFactor: 2, hasTouch: true, userAgent: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' });
     const page = await context.newPage();
+    await page.clock.setFixedTime(NOW); // the times to a reset stay the same however long the run takes
     await page.route('**/*', (route) => {
       const icon = /\/icons\/([\w-]+\.svg)$/.exec(route.request().url())?.[1];
       return route.fulfill(icon ? { contentType: 'image/svg+xml', path: path.join(root, 'assets/icons', icon) }
@@ -161,26 +168,80 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
     });
   }
 
-  for (const width of [360, 320]) {
-    await t.test(`the row fits ${width}px, the list opens and closes`, async () => {
+  /** The bubble lies inside the top row, on the screen and beside the title. */
+  const inRow = async (page, list, width) => {
+    const box = await list.locator('.plan-bubble').boundingBox();
+    const row = await page.locator('.mobile-top').boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width + 0.5, `on the screen: ${JSON.stringify(box)}`);
+    assert.ok(box.y >= row.y && box.y + box.height <= row.y + row.height + 0.5, `inside the row: ${JSON.stringify([box, row])}`);
+    const title = await page.locator('.mobile-top .frame-header-text').evaluate((one) => {
+      const words = document.createRange();
+      words.selectNodeContents(one);
+      return words.getBoundingClientRect().right;
+    });
+    assert.ok(box.x >= title, `the title stays whole: ${JSON.stringify([box, title])}`);
+  };
+  const grown = (page) => page.waitForFunction(() => document.querySelector('.plan-bubble')?.getAnimations().every((one) => one.playState === 'finished'));
+
+  /** A finger drags the plans to the left until the last one is whole, as often as it takes. */
+  const swipeToEnd = async (page, list) => {
+    const cdp = await page.context().newCDPSession(page);
+    const plans = list.locator('ul');
+    const box = await plans.boundingBox();
+    const [y, from, step] = [box.y + box.height / 2, box.x + box.width - 14, (box.width - 28) / 6];
+    const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+    const atEnd = () => plans.evaluate((one) => one.scrollLeft + one.clientWidth >= one.scrollWidth - 1);
+    for (let drags = 0; drags < 12 && !(await atEnd()); drags++) {
+      await touch('touchStart', from);
+      for (let i = 1; i <= 6; i++) await touch('touchMove', from - i * step);
+      await touch('touchEnd');
+      await plans.evaluate(async (one) => { let at; do { at = one.scrollLeft; await new Promise((done) => setTimeout(done, 150)); } while (one.scrollLeft !== at); });
+    }
+    assert.ok(await atEnd(), 'swiped to the end');
+  };
+
+  for (const width of [412, 360, 320]) {
+    await t.test(`the row fits ${width}px, the icon widens in the row and closes`, async () => {
       const { page, errors, shoot } = await start(PLANS, width);
       const rings = page.getByRole('button', { name: /^Plans:/ });
+      const list = page.getByRole('dialog', { name: 'Plans' });
       await rings.waitFor();
       await shoot(`header-${width}`);
       await fits(page, width);
-      assert.equal(await page.locator('.plan-rings .plan-ring-arc').count(), 3, 'three plans with a share; the passed reset has none');
+      assert.equal(await page.locator('.plan-rings circle').count(), 2, 'one ring: its track');
+      assert.equal(await page.locator('.plan-rings .plan-ring-arc').count(), 1, 'and one line');
+      const places = () => page.locator('.mobile-shell').evaluate((shell) => [...shell.querySelectorAll('*')].map((one) => { const box = one.getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; }));
+      const before = await places();
+      const icon = await rings.boundingBox();
       await rings.tap();
-      const list = page.getByRole('dialog', { name: 'Plans' });
       await list.waitFor();
-      for (const name of ['Studio', 'Home', 'Workshop', 'Spare']) assert.ok(await list.getByText(name).first().isVisible(), name);
+      await grown(page);
+      await inRow(page, list, width);
+      assert.deepEqual(await places(), before, 'nothing behind it moves');
+      const rows = await list.locator('.plan-row').evaluateAll((all) => all.map((one) => [one.querySelector('.plan-row-name').textContent, one.querySelector('.plan-row-left').textContent.replace(' left, resets in ', ' ')]));
+      assert.deepEqual(rows, [['Studio', '34% 2h'], ['Workshop', '91% 6d'], ['Home', '18% 3d'], ['Spare', '–']]);
       await shoot(`list-${width}`);
-      const box = await list.boundingBox();
-      assert.ok(box.x >= 0 && box.x + box.width <= width + 0.5, 'the list stays on the screen');
-      await list.getByRole('button', { name: /Studio/ }).tap();
-      await list.locator('.usage-card').waitFor();
-      await shoot(`details-${width}`);
+      await page.touchscreen.tap(icon.x + icon.width / 2, icon.y + icon.height / 2); // the second tap, where the icon was
+      await list.waitFor({ state: 'detached' });
+      const focused = () => rings.evaluate((one) => one === document.activeElement);
       await rings.tap();
-      await list.waitFor({ state: 'hidden' });
+      await list.waitFor();
+      await page.evaluate(() => window.back());
+      await list.waitFor({ state: 'detached' });
+      assert.equal(await focused(), true, 'the icon has the focus again after Back');
+      await rings.tap();
+      await list.waitFor();
+      await page.touchscreen.tap(width / 2, 400); // beside it
+      await list.waitFor({ state: 'detached' });
+      await rings.tap();
+      await list.waitFor();
+      await page.keyboard.press('Escape');
+      await list.waitFor({ state: 'detached' });
+      assert.equal(await focused(), true, 'the icon has the focus again');
+      await rings.tap();
+      await list.getByRole('button', { name: 'Plan details in Settings' }).tap();
+      await page.waitForFunction(() => window.route.value.view === 'settings' && window.route.value.section === 'models');
+      await list.waitFor({ state: 'detached' });
       assert.deepEqual(errors, []);
     });
   }
@@ -188,35 +249,97 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
   const unread = { readAt: NOW, windows: [{ name: '5h', windowMinutes: 300 }] };
   const MANY = [
     ...PLANS,
-    plan('a5', 'claude', 'Studio', 77),
-    plan('a6', 'claude', 'Travel', 5),
-    plan('a7', 'codex', 'Night', 55),
-    plan('a8', 'gemini-cli', 'Lab', 83, { active: true }),
+    plan('a5', 'claude', 'Studio', 77, inDays(6)),
+    plan('a6', 'claude', 'Travel', 5, inDays(1)),
+    plan('a7', 'codex', 'Night', 55, inDays(4)),
+    plan('a8', 'gemini-cli', 'Lab', 83, { active: true, ...inDays(7) }),
   ];
-  const CASES = [['one', [PLANS[0]], 1], ['many', MANY, 7], ['unknown', [plan('u1', 'claude', 'Studio', undefined, { limits: unread })], 0]];
+  const CASES = [['one', [PLANS[0]], 1], ['many', MANY, 1], ['unknown', [plan('u1', 'claude', 'Studio', undefined, { limits: unread })], 0]];
   for (const [kind, plans, arcs] of CASES) {
-    await t.test(`${kind}: every plan is in the list`, async () => {
-      const { page, errors, shoot } = await start(plans, 320);
-      const rings = page.getByRole('button', { name: /^Plans:/ });
-      await rings.waitFor();
-      await fits(page, 320);
-      assert.ok(await page.locator('.plan-rings .plan-ring-arc').count() <= arcs, 'no arc without a share');
-      await shoot(`header-${kind}`);
-      await rings.tap();
-      const list = page.getByRole('dialog', { name: 'Plans' });
-      await list.waitFor();
-      assert.equal(await list.locator('.plan-row').count(), plans.length);
-      await shoot(`list-${kind}`);
-      const box = await list.boundingBox();
-      assert.ok(box.y >= 0 && box.y + box.height <= 740.5, 'the list stays on the screen');
-      const last = list.locator('.plan-row > button').last();
-      await last.scrollIntoViewIfNeeded();
-      await last.tap();
-      await list.locator('.usage-card').waitFor();
-      if (kind === 'many') for (const name of ['Studio 1', 'Studio 2']) assert.ok(await list.getByText(name, { exact: true }).count() >= 1, name);
-      assert.deepEqual(errors, []);
-    });
+    for (const width of [412, 360, 320]) {
+      await t.test(`${kind} at ${width}px: every plan is in the bubble`, async () => {
+        const { page, errors, shoot } = await start(plans, width);
+        const rings = page.getByRole('button', { name: /^Plans:/ });
+        await rings.waitFor();
+        await fits(page, width);
+        assert.equal(await page.locator('.plan-rings .plan-ring-arc').count(), arcs, 'one line, none without a share');
+        await shoot(`header-${kind}-${width}`);
+        await rings.tap();
+        const list = page.getByRole('dialog', { name: 'Plans' });
+        await list.waitFor();
+        await grown(page);
+        assert.equal(await list.locator('.plan-row').count(), plans.length);
+        if (kind === 'unknown') assert.equal(await list.locator('.plan-row-left').textContent(), '–');
+        await inRow(page, list, width);
+        await shoot(`list-${kind}-${width}`);
+        const last = list.locator('.plan-row').last();
+        await swipeToEnd(page, list);
+        const [end, more] = [await last.boundingBox(), await list.locator('.plan-more').boundingBox()];
+        assert.ok(end.x >= 0 && end.x + end.width <= more.x + 1, `the last one is whole after a swipe: ${JSON.stringify([end, more])}`);
+        if (kind === 'many') {
+          await shoot(`list-${kind}-${width}-swiped`);
+          for (const name of ['Studio 1', 'Studio 2']) assert.equal(await list.getByText(name, { exact: true }).count(), 1, name);
+        }
+        assert.deepEqual(errors, []);
+      });
+    }
   }
+
+  await t.test('the bubble leaves the longest title whole at 360px', async () => {
+    const { page, errors, shoot } = await start(MANY, 360);
+    await page.evaluate(() => window.go('calls'));
+    await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, NAMES.calls);
+    await page.getByRole('button', { name: /^Plans:/ }).tap();
+    const list = page.getByRole('dialog', { name: 'Plans' });
+    await list.waitFor();
+    await grown(page);
+    await inRow(page, list, 360);
+    await shoot('list-meetings-360');
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('with the largest text the bubble still fits the row and does not cover the title', async () => {
+    const { page, errors, shoot } = await start(MANY, 360);
+    await page.evaluate(() => { document.documentElement.style.setProperty('--ui-text', String(17 / 13)); window.go('calls'); });
+    await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, NAMES.calls);
+    await page.getByRole('button', { name: /^Plans:/ }).tap();
+    const list = page.getByRole('dialog', { name: 'Plans' });
+    await list.waitFor();
+    await grown(page);
+    await shoot('list-large-text-360');
+    await inRow(page, list, 360);
+    const [plans, words] = await list.locator('ul').evaluate((one) => [one, one.querySelector('.plan-row-text')].map((el) => el.getBoundingClientRect().toJSON()));
+    assert.ok(words.top >= plans.top && words.bottom <= plans.bottom && words.right <= plans.right, `the first plan is read whole: ${JSON.stringify([plans, words])}`);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('a phone on its side: the bubble stays clear of the camera cutout', async () => {
+    const { page, errors, shoot } = await start(MANY, 740);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 40, right: 40 } });
+    await page.getByRole('button', { name: /^Plans:/ }).tap();
+    const list = page.getByRole('dialog', { name: 'Plans' });
+    await list.waitFor();
+    await grown(page);
+    await shoot('list-cutout-740');
+    await inRow(page, list, 740 - 40);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('a 600px desktop window: the bubble stays clear of the window buttons', async () => {
+    const { page, errors, shoot } = await start(MANY, 600);
+    await page.evaluate(() => {
+      document.documentElement.dataset.platform = 'desktop';
+      document.documentElement.style.setProperty('--caption-reserve', '138px');
+    });
+    await page.getByRole('button', { name: /^Plans:/ }).click();
+    const list = page.getByRole('dialog', { name: 'Plans' });
+    await list.waitFor();
+    await grown(page);
+    await inRow(page, list, 600 - 138);
+    await shoot('list-desktop-600');
+    assert.deepEqual(errors, []);
+  });
 
   // the title is read whole with the Browser cell there too (the phone that shows its PC's tabs)
   for (const [view, rings, gear] of [['chats', 1, 1], ['calls', 0, 1], ['settings', 0, 0]]) {
@@ -236,15 +359,47 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
     });
   }
 
-  // the phone without its PC's tabs: the Meetings row has its own New call cell and the plans, the longest title there is
+  // the phone without its PC's tabs: the longest title there is, with a screen's own cell and the plans
   for (const width of [390, 360, 320]) {
     await t.test(`meetings without a PC: the title is whole at ${width}px`, async () => {
       const { page, errors, shoot } = await start(PLANS, width);
       await page.evaluate(() => window.go('calls'));
-      await page.getByRole('button', { name: 'New call' }).waitFor();
+      await page.getByRole('button', { name: 'Own action' }).waitFor();
       await shoot(`meetings-${width}`);
       await fits(page, width);
       assert.ok(await page.locator('.mobile-top .frame-header-text').evaluate((one) => one.scrollWidth <= one.clientWidth + 1), 'the title is not cut');
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  // The row as it is on a phone with phone use: the bubble's icon in front and six cells behind (28.12.2026: "Meeti…").
+  // The font here is wider than a phone's: a title that does not fit in it needs the room it takes in Roboto, Android's font.
+  const ROBOTO = { chats: 2.6, calls: 4.25 }; // in font sizes
+  for (const width of [412, 384, 360]) {
+    await t.test(`the bubble's icon in front: every title is whole at ${width}px and has one size in every tab`, async () => {
+      const { page, errors, shoot } = await start(PLANS, width);
+      await page.evaluate(() => { window.realCells = true; window.hasPane = true; window.bubble(); });
+      const title = page.locator('.mobile-top .frame-header-text');
+      const sizes = [];
+      for (const view of ['chats', 'calls']) {
+        await page.evaluate((to) => window.go(to), view);
+        await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, NAMES[view]);
+        await page.locator('.mobile-top [data-cell=bubble] button').waitFor();
+        await page.getByRole('button', { name: /^Plans:/ }).waitFor();
+        assert.equal(await page.locator('.mobile-top .frame-header-end > .frame-header-cell').count(), 6);
+        await shoot(`bubble-${view}-${width}`);
+        await fits(page, width);
+        const room = await title.evaluate((one) => {
+          const words = document.createRange();
+          words.selectNodeContents(one);
+          return { words: words.getBoundingClientRect().width, box: one.getBoundingClientRect().width };
+        });
+        t.diagnostic(`${view} at ${width}px: ${JSON.stringify(room)}`);
+        const size = await title.evaluate((one) => parseFloat(getComputedStyle(one).fontSize));
+        assert.ok(room.words <= room.box + 1 || room.box >= size * ROBOTO[view], `${view}: the title has its room: ${JSON.stringify({ ...room, size })}`);
+        sizes.push(size);
+      }
+      assert.equal(sizes[0], sizes[1], 'no title changes its size between tabs');
       assert.deepEqual(errors, []);
     });
   }

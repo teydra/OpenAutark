@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { moonwalk } from '../../../src/runtime/moonwalk/job.ts';
-import { A, B, F, P, StagePage, control, count, models, none, point, press, shop } from './job-stage.ts';
+import { A, B, F, P, StagePage, control, count, models, none, permit, point, press, shop } from './job-stage.ts';
 import type { Played, Sheet, Site } from './job-stage.ts';
 
 const end = 'x "end"';
@@ -155,7 +155,7 @@ for (const [lang, w] of Object.entries(words)) {
         return `${c.n} is not on the page any more`;
       };
       const { ask, looked } = models(lines, { check: judge });
-      const result = await moonwalk({ job, page: tab, ask, guesses: 0, pressFinal: true });
+      const result = await moonwalk({ job, page: tab, ask, guesses: 0 });
       assert.notEqual(result.end, 'broke', result.answer);
       assert.ok(slipped, 'did not reach the first press');
       assert.equal(s.done.filter((d) => press.test(d)).length, goes ? 1 : 0);
@@ -244,6 +244,7 @@ for (const [lang, w] of Object.entries(words)) {
 
   // ---- one label can end one thing and pay for another ----
   point(7, `${lang}: "${w.both}" costs money whatever the check says`, A([B(w.both)]), lines,
-    { ...o, pressFinal: true, job: w.payJob, check: 'final yes' }, (r) => no(r) && r.end === 'ready');
-  control(`${lang}: "${w.ends}" cancels the purchase`, A([B(w.ends)]), lines, { ...o, pressFinal: true, check: 'final yes' }, once);
+    { ...o, job: w.payJob, check: 'final yes' }, (r) => no(r) && r.end === 'ready');
+  point(7, `${lang}: "${w.ends}" costs nothing and still stays with the agent`, A([B(w.ends)]), lines, { ...o, check: 'final yes', send: permit(w.ends) },
+    (r) => no(r) && r.end === 'ready' && r.permits.length === 0 && /nothing but send/.test(r.answer));
 }

@@ -10,6 +10,7 @@ import type { CallVideos } from './call-share.ts';
 import type { CallRing, CallState } from './call.ts';
 import type { VoiceHush, VoiceMouth } from './call-voice-keys.ts';
 import type { PhoneAnswerSettings } from './phone-answer.ts';
+import type { RoomDefaults } from './room-defaults.ts';
 
 // ------------------------------------------------------------------ who is in the call
 
@@ -72,6 +73,7 @@ export interface VoiceEngineOffer {
 }
 
 export interface CallVoiceState {
+  apiVideo?: true; // explicit paid video choice for this session
   engine: VoiceEngineId;
   model: string;
   transport: VoiceTransport;
@@ -230,11 +232,15 @@ export interface LiveVoiceEvents {
   heardPartial(text: string, source: AudioSource): void;
   heard(text: string, source: AudioSource): void;
   speaker?(label: string, heard: string, was?: string): void; // who spoke the turn heard (config.speakers); was: the placeholder it replaces
+  /** On the hub's sink: the agent this answer speaks as, fixed when it began. None for a refused answer. */
+  speakingAs?(): string | undefined;
   /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – it stands in the transcript, the agents get no line of it (voice/live-answers.ts Asked). `by`: the agent whose row it is, when the engine stored it itself; else the speaker the hub knows. */
   said(text: string, heard: { words: number; heardChars?: number; unasked?: true; by?: string }): void;
   speechStarted(): void;
   /** They stopped, where the engine says so: words may follow, or it was only a sound. */
   speechEnded?(): void;
+  /** Ordered Live input only. After all pieces, even when an answer cut the turn into several lines. */
+  inputTurnDone?(transcript?: string): void;
   /** How loud one more piece of the person's own sound was (its highest sample, 0–32768), where the engine sends that sound back: it comes well before their first word. */
   micLevel?(peak: number): void;
   answerStarted(): void;
@@ -383,6 +389,7 @@ export interface CallSettings {
   /** The Audio Port on 127.0.0.1 (off by default). */
   audioPort: boolean;
   audioPortNumber?: number;
+  roomDefaults?: Partial<RoomDefaults>; // company-wide starting values only, copied by chat/create.ts
   floor?: Partial<FloorSettings>; // turn-taking between agents (call-floor.ts); absent = FLOOR_SETTINGS_DEFAULT
   phone?: PhoneAnswerSettings; // 3.1.161: the AI answers the person's phone calls (phone-answer.ts); this PC's own
 }

@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, watchFile, unwatchFile } from 'node:fs';
 import path from 'node:path';
 import { companyOwnership, sqliteCode } from '../../host/company-ownership.ts';
+import { readHome } from '../../host/user-home.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId, REMOVED_FILE, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
 import { isPairText } from '../../shared/company/index.ts';
@@ -60,7 +61,7 @@ const NO_CHOICE = 'Choose a profile on this PC.';
 const BUSY = 5;
 
 type Owner = Pick<Bound, 'id' | 'storeId'>;
-type Start = Pick<Bound, 'company' | 'start' | 'code'>;
+type Start = Pick<Bound, 'company' | 'start' | 'code'> & { reserve?(stage: string): void };
 /** `from`: the company the picker showed that person under. */
 interface Picked { from: App; person: Bound; shown: LocalProfile }
 
@@ -109,7 +110,7 @@ function stillChosen({ from, shown }: Picked, seen: Seen): Owner {
 
 /** The person's card, so that its name follows (followProfile). */
 function keepCard(dir: string, { id, name, photo, photoOf }: LocalProfile): void {
-  if (!existsSync(profileFile(dir, id))) save(dir, id, name, photo, photoOf);
+  if (name.trim() && !existsSync(profileFile(dir, id))) save(dir, id, name, photo, photoOf);
 }
 
 /** Whether another company here is still `id`'s, or that cannot be told. */
@@ -157,6 +158,18 @@ function destination(app: App, input: ProfileCompanyInput) {
     throw new WorkforceError('bad_request', 'Only a new company needs a name.');
   }
   return { dir, company };
+}
+
+/** A follow never publishes the binding without its reservation, even when the owner record is unavailable. */
+export function reserveFollow(app: App, own: CompanyEntry, reserve: (stage: string) => void): string {
+  const shown = own.profile!;
+  // A home can have a binding before its person has a name or a card.
+  if (!shown.name.trim()) {
+    const person = bound(app);
+    if (!own.current || !person || person.failed || person.id !== shown.id || !existsSync(bindingFile(app.dataDir)) || readHome(app.dataDir)?.user !== person.id) throw new WorkforceError('unavailable', NO_RECORD);
+    return createForPicked(app, { from: app, person, shown }, { start: 'join', reserve });
+  }
+  return createForPicked(app, chosen(app, [own], shown.id), { start: 'join', reserve });
 }
 
 /** Reserve a new folder and choose the plan home before the new runtime starts. A name alone is a new user, registered as
@@ -228,7 +241,7 @@ function createForPicked(app: App, picked: Picked, start: Start): string {
   // A broken record must not keep anybody from making a company; without it no window can give one away either.
   const { person: { id, storeId }, shown } = picked;
   keepCard(dir, shown);
-  return place(dir, { id, storeId }, start);
+  return start.reserve ? ready(publish(dir, { id, storeId }, start)) : place(dir, { id, storeId }, start);
 }
 
 /** Bound here, so chosen: no start judges it by its name. */
@@ -244,12 +257,17 @@ function place(dir: string, person: Owner, { company, start, code }: Start): str
 interface Published { id: string; handed: boolean }
 
 /** Prepare the complete binding outside the list. Only its final rename makes the new company visible. */
-function publish(dir: string, person: Owner, { company, start, code }: Start, id = nextCompanyId(readdirSync(dir))): Published {
+function publish(dir: string, person: Owner, { company, start, code, reserve }: Start, id = nextCompanyId(readdirSync(dir))): Published {
   const folder = path.join(dir, id);
   using lease = companyOwnership(folder, 'exclusive');
   const stage = mkdtempSync(path.join(dir, '.new-'));
   try {
     bind(stage, { ...person, company, start });
+    if (reserve) {
+      reserve(stage);
+      renameRetrying(stage, folder);
+      return { id, handed: true };
+    }
     mkdirSync(folder, { mode: 0o700 });
     try {
       renameRetrying(bindingFile(stage), bindingFile(folder));

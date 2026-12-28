@@ -5,7 +5,8 @@
 //   limit → cooling with the provider's retry hint or LIMIT_COOLDOWN_MS (a model's own used-up window,
 //     e.g. weekly-opus, only keeps that model away until its reset – the account stays). AF-024 (Autark-Plus): a daily
 //     quota the provider named (engines/quota-wait.ts) is kept as a used-up "1d" window until its reset, "1d-<model>"
-//     when it is the model's own;
+//     when it is the model's own. 1.9.5: on a plan with two pools (Google Antigravity) the limit is the pool's of the model
+//     that ran: a used-up window of that pool, so the other pool's models go on;
 //   10.12.2026 a refused key (HTTP 401: details.keyRefused, engines/http/common.ts) → needs_login, no cooling: trying again
 //     cannot help, so routing, the waiting banner and Settings › Models say "key refused" until the key is replaced
 //     (AccountService.replaceKey) or the account is switched off and on again;
@@ -46,13 +47,14 @@
 
 import { holdRefusal, MEDIA_ONLY_PROVIDERS, type Account, type AccountHold, type AccountLimits, type ModelInfo } from '../../shared/model/providers.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
-import { modelScope } from '../../shared/model/plan-quota.ts';
+import { hasPools, modelPool, modelScope } from '../../shared/model/plan-quota.ts';
 import type { AccountService, Clock, NotificationService } from '../contracts.ts';
 import type { ReloginService } from '../contracts/relogin.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
 import { quotaOf } from '../engines/quota-wait.ts';
 import { localRuntime } from '../engines/provider-outage.ts';
 import { blockedUntil, engineFor, isHealthy, modelOnlyLimit } from './candidates.ts';
+import { movedCodexHome } from './turn-reports.ts';
 import { isPaidLock } from './paid-lock.ts';
 
 /** The hold's `why` from a billing error's details: any refusal but a payment ('licence', 'verify' – 20.12.2026). */
@@ -133,6 +135,10 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   const failure = accountFailure(result);
   if (!failure) return undefined;
   if (isPaidLock(result.error)) return failure; // 30.11.2026 (feedback 3EF84743): the person's setting refused – nothing about the account changed
+  if (account.provider === 'codex') {
+    const current = deps.accounts.get(account.id);
+    if (!current || movedCodexHome(account, current)) return failure; // still fail over, but do not cool or sign out the new login
+  }
   if (failure === 'gone') { // that model only: a used-up window of its own (like weekly-opus) keeps routing off it for a day; the account serves the others
     const window = goneWindow(model, deps.clock.now());
     if (window && deps.accounts.updateLimits) deps.accounts.updateLimits(account.id, window);
@@ -160,7 +166,9 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
     if (inRow < NO_ANSWERS_TO_COOL) return failure; // still an overload for the caller: one failover; the account stays 'ok', its wake backs off (againAt)
   }
   const now = deps.clock.now();
-  if (failure === 'limit') {
+  // A daily quota names its own scope; a pool that is also empty cannot explain it away.
+  const isDaily = failure === 'limit' && quotaOf(result.error?.details)?.daily;
+  if (failure === 'limit' && !isDaily) {
     const fresh = deps.accounts.get(account.id);
     if (fresh && modelOnlyLimit(fresh, now, model)) return failure;
   }
@@ -169,9 +177,15 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   const cooledUntil = failure === 'overload' ? overloadsOf(deps.accounts).get(account.id) : undefined;
   const hint = result.error?.retryAfterMs ?? (failure === 'limit' ? LIMIT_COOLDOWN_MS : OVERLOAD_COOLDOWN_MS);
   const wait = Math.max(MIN_COOLDOWN_MS, hint, cooledUntil === undefined ? 0 : cooledUntil < now ? LIMIT_COOLDOWN_MS : cooledUntil - now);
-  const daily = failure === 'limit' ? dailyWindow(result, model, now) : undefined;
+  const daily = isDaily ? dailyWindow(result, model, now) : undefined;
   if (daily && daily.windows[0].name !== '1d' && deps.accounts.updateLimits) { // the model's own: the account serves the others
     deps.accounts.updateLimits(account.id, daily);
+    return failure;
+  }
+  // 1.9.5: the stored reading does not show the pool as used up yet – record it instead of holding the whole account
+  const pool = failure === 'limit' && !isDaily ? poolWindow(deps.accounts.get(account.id)?.limits, model, now, wait) : undefined;
+  if (pool && deps.accounts.updateLimits) {
+    deps.accounts.updateLimits(account.id, pool);
     return failure;
   }
   // An outage is not quota evidence, even if an earlier read had shown an exhausted window. Keep those windows for
@@ -187,6 +201,14 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
 export function goneWindow(model: string, now: number, forMs = GONE_MODEL_MS): AccountLimits | undefined {
   const scope = modelScope(model);
   return scope ? { windows: [{ name: `1d-${scope}`, windowMinutes: 1440, usedPercent: 100, resetsAt: now + forMs }], readAt: now, partial: true } : undefined;
+}
+
+/** The used-up window of `model`'s pool for `wait`; undefined for a plan that does not count two pools. */
+function poolWindow(limits: AccountLimits | undefined, model: string, now: number, wait: number): AccountLimits | undefined {
+  if (!hasPools(limits)) return undefined;
+  const [kind, windowMinutes] = wait <= 5 * 60 * 60_000 ? ['5h', 300] as const : ['weekly', 10_080] as const;
+  const name = modelPool(model) === 'gemini' ? kind : `${kind}-${modelPool(model)}`;
+  return { windows: [{ name, windowMinutes, usedPercent: 100, resetsAt: now + wait }], readAt: now, partial: true };
 }
 
 /** AF-024: the used-up daily window a limit error names; `partial`, so it replaces no other reading (accounts/limits.ts). */
@@ -220,10 +242,12 @@ function reportBilling(deps: Pick<FailureDeps, 'notifications'>, account: Accoun
 }
 
 /** 06.12.2026: a turn succeeded on `account` – a hold it carried (the provider's refusal) is over. Errors of the account service propagate. */
-export function recordAccountSuccess(deps: { accounts: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'setHold'>> }, account: Pick<Account, 'id'>): void {
+export function recordAccountSuccess(deps: { accounts: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'setHold'>> }, account: Pick<Account, 'id'> & Partial<Pick<Account, 'provider' | 'home'>>): void {
+  const current = deps.accounts.get(account.id);
+  if (account.provider === 'codex' && (!current || movedCodexHome(account, current))) return;
   noAnswers.delete(account.id); // 22.4.6: the no-answers in a row end
   overloadsOf(deps.accounts).delete(account.id);
-  if (deps.accounts.get(account.id)?.hold) deps.accounts.setHold?.(account.id);
+  if (current?.hold) deps.accounts.setHold?.(account.id);
 }
 
 /** B-059: the enabled accounts that can run an agent turn (an engine, never a media-only one). */

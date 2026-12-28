@@ -1,5 +1,5 @@
-// What this device shows on a call – its camera or its screen – and the cut-out marked on it. One share at a
-// time per device, bound to the chat whose call it belongs to; it ends with that call (hang-up, share-link.ts), with
+// What this device shows on a call – camera and screen together in meetings. Both are bound to one
+// call; each ends with that call (hang-up, share-link.ts), with
 // the person's Stop, or when the system ends the stream (the screen picker's Stop, a camera unplugged).
 // The picture travels with the person's lines: when this chat's voice conversation sends a line, `shownWith` grabs the
 // newest picture, and when it changed since the last one that went out (call-view-model.ts) – or a cut-out was marked –
@@ -11,10 +11,12 @@
 // The Android app: its screen comes from the app itself (phone-screen.ts); a phone's camera is the front or the back one.
 // Owns: the share's stream, its signals and the pictures that go out. Never: decides a call or sends a line itself.
 
-import { signal } from '@preact/signals';
+import { batch, computed, signal } from '@preact/signals';
 import { LOOK_FRAME_CHARS, LOOK_FRAMES_MAX, type CallShareKind, type LookFrame } from '../../../shared/model/call-share.ts';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { armMedia, friendlyError, stopStream } from '../../blocks/ui/recorder.ts';
+import { joinsDirectly } from '../../calls/calls-list-model.ts';
+import { conversationMap } from '../../lib/store.ts';
 import { liveStates } from '../../calls/call-live-store.ts';
 import { chatTarget, checkChatTarget } from '../../lib/chat-target.ts';
 import { pickedScope } from '../../lib/local-file-store.ts';
@@ -30,29 +32,42 @@ import { canSharePhoneScreen, openPhoneScreen, type PhoneScreen } from './phone-
 
 interface Binding {
   conversationId: string; callId: string; chatRef: string; author: string; scope: string;
-  /** A camera only for the people of a meeting held on another PC, not an agent share. */
+  /** A camera of a meeting held on another PC: sent to its people, never told to this PC; an agent sees it only by asking (runtime/calls/linked-look.ts). */
   seat?: NonNullable<ReturnType<typeof memberSeat>>;
 }
 /** `phone`: the phone app's own capture behind the stream. */
-interface Share extends Binding {
+export interface Share extends Binding {
   kind: CallShareKind; stream: MediaStream; phone?: PhoneScreen;
 }
-/** What this device shows right now, and on which chat's call. */
+/** Primary preview (always screen if shared). Only it has a cut-out and goes with a spoken line. */
 export const callShare = signal<Share | null>(null);
+const companion = signal<Share | null>(null);
+export const callShares = computed(() => [callShare.value, companion.value].filter((one): one is Share => !!one));
+
+/** Keep the screen first, without a momentary stop or a cut-out crossing to the other picture. */
+function publish(shares: Share[]): void {
+  const screen = shares.find((one) => one.kind === 'screen');
+  const camera = shares.find((one) => one.kind === 'camera');
+  const primary = screen ?? camera ?? null;
+  batch(() => {
+    if (callShare.peek() !== primary) { callCut.value = null; lastPrint = undefined; }
+    callShare.value = primary;
+    companion.value = screen && camera ? camera : null;
+  });
+}
+
 /** The cut-out marked on the preview, sent with the next line. */
 export const callCut = signal<Cut | null>(null);
 
 let lastPrint: number[] | undefined;
-let grabber: HTMLVideoElement | undefined;
+const grabbers = new Map<MediaStream, HTMLVideoElement>();
 /** The camera a phone shows: 'user' is the front one. */
 let facing: 'user' | 'environment' = 'user';
-/** Counts starts and stops: a camera or screen that opens after a newer tap or the hang-up is closed again. */
-let round = 0;
-/** The chat whose call a camera or screen is opening for right now. */
-let opening: string | undefined;
+/** A late capture after another tap or leave is closed, independently for each source. */
+const opening = new Map<CallShareKind, Binding>();
 
 /** During a refresh two calls can briefly have the same address. Neither one can inherit a stream. */
-function runningCall(conversationId: string, camera: boolean): Pick<Binding, 'callId' | 'seat'> | undefined {
+function runningCall(conversationId: string): Pick<Binding, 'callId' | 'seat'> | undefined {
   const local = liveStates.value.filter((one) => one.conversationId === conversationId && one.state === 'running');
   const calls = liveCalls.value.filter((one) => one.conversationId === conversationId && one.state === 'running');
   if (calls.length > 1 || local.length > 1) return undefined;
@@ -60,7 +75,7 @@ function runningCall(conversationId: string, camera: boolean): Pick<Binding, 'ca
     const callId = local[0].callId;
     return calls.some((one) => one.others || one.callId !== callId) ? undefined : { callId };
   }
-  if (!camera || !calls[0]?.others) return undefined;
+  if (!calls[0]?.others) return undefined;
   const seat = memberSeat(conversationId, calls[0].callId);
   return seat ? { callId: seat.callId, seat } : undefined;
 }
@@ -69,7 +84,7 @@ function runningCall(conversationId: string, camera: boolean): Pick<Binding, 'ca
 export function shareState(binding: Binding): 'gone' | 'paused' | 'ready' {
   const { conversationId, callId, author, scope, chatRef } = binding;
   const who = session.value;
-  const call = runningCall(conversationId, !!binding.seat);
+  const call = runningCall(conversationId);
   if (!who?.chatRefs || !callId || !author || !scope || !chatRef || pickedScope() !== scope
     || chatTarget(conversationId)?.chatRef !== chatRef || recordKey(conversationId) !== author
     || call?.callId !== callId || call.seat !== binding.seat) return 'gone';
@@ -83,7 +98,7 @@ export function showing(share: Share, callId: string): boolean {
 
 /** A linked member sends directly to the meeting, without registering a share on the holder. */
 export function showingToPeople(share: Share, callId: string): boolean {
-  return share.callId === callId && callShare.peek() === share && shareState(share) === 'ready';
+  return share.callId === callId && callShares.peek().includes(share) && shareState(share) === 'ready';
 }
 
 /** Whether this page can show a camera or a screen at all. */
@@ -96,46 +111,66 @@ export function canShare(kind: CallShareKind): boolean {
 
 /** Starts showing `kind` on `conversationId`'s call (from the tap); the same kind again stops it. */
 export async function toggleShare(conversationId: string, kind: CallShareKind): Promise<void> {
-  const now = callShare.peek();
-  stopShare();
-  if (now?.kind === kind && now.conversationId === conversationId) return;
+  const shares = callShares.peek();
+  if (shares.some((one) => one.conversationId === conversationId && one.kind === kind) || opening.get(kind)?.conversationId === conversationId) {
+    stopShare(conversationId, kind);
+    return;
+  }
+  const others = [...shares, ...opening.values()];
+  if (others.length) {
+    const chat = conversationMap.peek().get(conversationId);
+    if (!chat?.members || !joinsDirectly(chat) || others.some((one) => one.conversationId !== conversationId || shareState(one) === 'gone')) stopShare();
+  }
   await startShare(conversationId, kind);
 }
 
 /** A phone's other camera (front or back) in place of the one it shows. */
 export async function flipCamera(conversationId: string): Promise<void> {
-  const share = callShare.peek();
-  if (share?.conversationId !== conversationId || share.kind !== 'camera' || !showingToPeople(share, share.callId)) return;
+  const share = callShares.peek().find((one) => one.kind === 'camera');
+  if (share?.conversationId !== conversationId || !showingToPeople(share, share.callId)) return;
   facing = facing === 'user' ? 'environment' : 'user';
-  stopShare(conversationId); // a phone opens one camera at a time
+  stopShare(conversationId, 'camera'); // a phone opens one camera at a time
   await startShare(conversationId, 'camera');
 }
 
-async function startShare(conversationId: string, kind: CallShareKind): Promise<void> {
-  const call = runningCall(conversationId, kind === 'camera'), chatRef = chatTarget(conversationId)?.chatRef;
+function readyBinding(conversationId: string): Binding | undefined {
+  const call = runningCall(conversationId), chatRef = chatTarget(conversationId)?.chatRef;
   const binding = { conversationId, ...(call ?? { callId: '' }), chatRef: chatRef ?? '', author: recordKey(conversationId), scope: pickedScope() };
-  if (shareState(binding) !== 'ready') {
+  return shareState(binding) === 'ready' ? binding : undefined;
+}
+
+/** Join appears before a linked member's seat is confirmed. Never queue a tap for later capture. */
+export function shareReady(conversationId: string): boolean {
+  return !!readyBinding(conversationId);
+}
+
+async function startShare(conversationId: string, kind: CallShareKind): Promise<void> {
+  const binding = readyBinding(conversationId);
+  if (!binding) {
     toastError(new Error('Waiting for this call to reconnect.'), kind === 'camera' ? 'Camera not shared' : 'Screen not shared');
     return;
   }
-  const mine = ++round;
-  opening = conversationId;
+  opening.set(kind, binding);
   try {
     const { stream, phone } = await openShare(kind);
-    if (mine === round) opening = undefined;
-    if (mine !== round || shareState(binding) !== 'ready') { phone?.stop(); stopStream(stream); return; }
-    stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (callShare.peek()?.stream === stream) stopShare(); });
-    callShare.value = { kind, ...binding, stream, ...(phone ? { phone } : {}) };
+    const track = stream.getVideoTracks()[0];
+    if (opening.get(kind) !== binding || shareState(binding) !== 'ready' || track?.readyState === 'ended') {
+      phone?.stop(); stopStream(stream); return;
+    }
+    const share = { kind, ...binding, stream, ...(phone ? { phone } : {}) };
+    track?.addEventListener('ended', () => { if (callShares.peek().includes(share)) stopShare(conversationId, kind); });
+    publish([...callShares.peek(), share]);
   } catch (error) {
-    if (mine !== round) return;
-    opening = undefined;
+    if (opening.get(kind) !== binding) return;
     toastError(new Error(friendlyError(error)), kind === 'camera' ? 'Camera not shared' : 'Screen not shared');
+  } finally {
+    if (opening.get(kind) === binding) opening.delete(kind);
   }
 }
 
 async function openShare(kind: CallShareKind): Promise<Pick<Share, 'stream' | 'phone'>> {
   if (kind === 'screen' && canSharePhoneScreen()) {
-    const phone: PhoneScreen = await openPhoneScreen(() => { if (callShare.peek()?.phone === phone) stopShare(); });
+    const phone: PhoneScreen = await openPhoneScreen(() => { if (callShare.peek()?.phone === phone) stopShare(undefined, 'screen'); });
     return { stream: phone.stream, phone };
   }
   await armMedia(['video']);
@@ -144,23 +179,28 @@ async function openShare(kind: CallShareKind): Promise<Pick<Share, 'stream' | 'p
     : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }) };
 }
 
-/** Stops showing anything, also what is still opening; `conversationId`: only on that chat's call. */
-export function stopShare(conversationId?: string): void {
-  if (opening && (!conversationId || opening === conversationId)) { round += 1; opening = undefined; }
-  const now = callShare.peek();
-  if (!now || (conversationId && now.conversationId !== conversationId)) return;
-  now.phone?.stop();
-  stopStream(now.stream);
-  callShare.value = null;
-  callCut.value = null;
-  lastPrint = undefined;
-  if (grabber) grabber.srcObject = null;
+/** Hang-up stops both; a specific Stop also cancels only that source's pending picker. */
+export function stopShare(conversationId?: string, kind?: CallShareKind): void {
+  for (const [source, binding] of opening) {
+    if ((!kind || kind === source) && (!conversationId || binding.conversationId === conversationId)) opening.delete(source);
+  }
+  const shares = callShares.peek();
+  const stopped = shares.filter((one) => (!conversationId || one.conversationId === conversationId) && (!kind || one.kind === kind));
+  if (!stopped.length) return;
+  publish(shares.filter((one) => !stopped.includes(one)));
+  for (const share of stopped) {
+    const video = grabbers.get(share.stream);
+    if (video) video.srcObject = null;
+    grabbers.delete(share.stream);
+    share.phone?.stop();
+    stopStream(share.stream);
+  }
 }
 
 /** The newest picture of the stream as a canvas (cut out when marked), or undefined before the first frame. */
-async function grab(share: Share, cut?: Cut): Promise<HTMLCanvasElement | undefined> {
+async function grab(share: Share, cut?: Cut, may = showing): Promise<HTMLCanvasElement | undefined> {
   const source = share.phone ? share.phone.picture() : await playing(share.stream);
-  if (!source || !showing(share, share.callId)) return undefined;
+  if (!source || !may(share, share.callId)) return undefined;
   const { width, height } = 'videoWidth' in source ? { width: source.videoWidth, height: source.videoHeight } : source;
   if (!width || !height) return undefined;
   const { sx, sy, sw, sh } = sourceRect(width, height, cut);
@@ -172,7 +212,8 @@ async function grab(share: Share, cut?: Cut): Promise<HTMLCanvasElement | undefi
 
 /** The stream in a <video> of its own, playing. */
 async function playing(stream: MediaStream): Promise<HTMLVideoElement> {
-  grabber ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true });
+  const grabber = grabbers.get(stream) ?? Object.assign(document.createElement('video'), { muted: true, playsInline: true });
+  grabbers.set(stream, grabber);
   if (grabber.srcObject !== stream) { grabber.srcObject = stream; await grabber.play().catch(() => undefined); }
   if (!grabber.videoWidth) await new Promise((resolve) => setTimeout(resolve, 300));
   return grabber;
@@ -198,7 +239,7 @@ export async function shownWith(conversationId: string, chatRef?: string): Promi
   const cut = callCut.peek() ?? undefined;
   const beforeCall = () => {
     if (recordKey(conversationId) !== share.author || pickedScope() !== share.scope) throw new Error('The active user changed. The picture was not sent.');
-    if (!showing(share, share.callId) || (callCut.peek() ?? undefined) !== cut) throw new Error('The shared picture changed.');
+    if (callShare.peek() !== share || !showing(share, share.callId) || (callCut.peek() ?? undefined) !== cut) throw new Error('The shared picture changed.');
     mine();
     checkChatTarget(target);
   };
@@ -246,19 +287,18 @@ export async function pictures(count: number, take: () => Promise<Taken | undefi
 }
 
 /** What this device shows on `conversationId`'s call right now, only the marked part when one is marked. */
-export async function shownNow(conversationId: string): Promise<Taken | undefined> {
-  const share = callShare.peek();
-  if (share?.conversationId !== conversationId || !showing(share, share.callId)) return undefined;
-  const cut = callCut.peek() ?? undefined;
-  const canvas = await grab(share, cut);
-  return canvas && showing(share, share.callId) ? { canvas, ...(cut ? { cut: true } : {}) } : undefined;
+export async function shownNow(conversationId: string, may = showing, share = callShare.peek()): Promise<Taken | undefined> {
+  if (share?.conversationId !== conversationId || !may(share, share.callId)) return undefined;
+  const cut = share === callShare.peek() ? callCut.peek() ?? undefined : undefined;
+  const canvas = await grab(share, cut, may);
+  return canvas && may(share, share.callId) ? { canvas, ...(cut ? { cut: true } : {}) } : undefined;
 }
 
-/** call.look's pictures of what shows on `conversationId`'s call: `count` of them, one a second, none once it stopped. */
-export async function lookFrames(conversationId: string, count: number): Promise<LookFrame[]> {
-  const share = callShare.peek();
+/** call.look's pictures of what shows on `conversationId`'s call: `count` of them, one a second, none once it stopped.
+ *  `may`: showingToPeople for a member's share, when the PC holding the meeting asks for it. */
+export async function lookFrames(conversationId: string, count: number, may = showing, share = callShare.peek()): Promise<LookFrame[]> {
   if (share?.conversationId !== conversationId) return [];
   const link = sessionConnection();
-  const frames = await pictures(count, async () => (link === sessionConnection() && showing(share, share.callId) ? shownNow(conversationId) : null));
+  const frames = await pictures(count, async () => (link === sessionConnection() && may(share, share.callId) ? shownNow(conversationId, may, share) : null));
   return link === sessionConnection() && shareState(share) === 'ready' ? frames : [];
 }

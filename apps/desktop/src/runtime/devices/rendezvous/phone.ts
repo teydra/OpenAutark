@@ -279,11 +279,14 @@ export class PhoneBridge {
         if (t === 'add') return { t: 'added', company: asked.company, ...(await this.deps.add?.(channel.peerId, asked)) };
         const wanted = asked.offers;
         const offers = wanted && await this.deps.offers?.(channel.peerId, wanted.mark).catch((error: unknown) => { failed('could not look up the companies a phone can add', error); return undefined; });
-        const left = this.parcels(() => this.deps.carried?.(key)) ?? [];
-        return { t: 'companies', companies: [], ...(offers ? { offers } : {}), ...(left.length ? { left } : {}) };
+        return { t: 'companies', companies: [], ...(offers ? { offers } : {}) };
       };
       void answer().catch((error: unknown) => { failed('a company was not added to a phone', error); return { t: 'added', company: asked.company, error: 'This company could not be added now. Try again in a moment.' }; })
-        .then((message) => { busy.delete(t); send(message); });
+        .then((message) => {
+          busy.delete(t);
+          const left = t === 'companies' ? this.parcels(() => this.deps.carried?.(key)) : undefined;
+          send(left?.length ? { ...message, left } : message);
+        });
     });
   }
 

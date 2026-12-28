@@ -31,8 +31,9 @@ export class NoticedMarks {
   at(key: string): number | undefined { return this.kv.get<number>(NS, key); }
   /** A mark that arrived. */
   take(key: string, at: number): void { this.kv.set(NS, key, at, at); }
-  mark(event: CalendarEvent, now: number): void {
-    const key = noticeKey(event);
+  mark(event: CalendarEvent, now: number): void { this.markKey(noticeKey(event), now); }
+  /** A mark for something else noticed once across the person's PCs (calls/start-notice.ts). */
+  markKey(key: string, now: number): void {
     this.kv.set(NS, key, now, now);
     for (const listener of listeners.get(this.db) ?? []) listener(key);
   }

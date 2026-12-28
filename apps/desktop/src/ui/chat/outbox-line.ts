@@ -1,6 +1,6 @@
 // A line retained for delivery keeps its identity independently of its chat's current number.
 // Owns: the v2 storage shape and key. Never: reads the number-only 'chat:' rows (earlier-unsent.ts).
-import type { MessageLevel, SpeechMeta } from '../../shared/model/chat.ts';
+import type { Conversation, MessageLevel, SpeechMeta } from '../../shared/model/chat.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
 import type { AttachedTake } from '../pwa/takes.ts';
 import type { Draft } from './composer/draft.ts';
@@ -11,6 +11,8 @@ export interface OutboxLine extends Draft {
   recordKey: string;
   /** Only legacy lines lack this. A new line is never shown or sent without it. */
   chatRef?: string;
+  /** The audience at Send. Absent for an ordinary chat and for lines queued before sharing. */
+  roomPublished?: string;
   /** Browser-only proof of which attached captures the acknowledged message releases. */
   recordings?: AttachedTake[];
   /** The message's id, made by this page (messages.send `clientId`). */
@@ -33,13 +35,18 @@ export interface OutboxLine extends Draft {
   draftRevisions?: string[];
   /** Final refusal, even if its author left before the answer: this entry can only be handed back to the field, never delivered again. */
   refused?: string;
-  /** An agent was using this screen. Even returning the refusal to the draft needs an explicit choice. */
+  /** The audience or driver changed. Even returning the refusal to the draft needs an explicit choice. */
   review?: true;
   /** It waited under an older version, which kept no author with it (earlier-unsent.ts). */
   earlier?: true;
 }
 
 export type BoundLine = OutboxLine & { chatRef: string };
+
+/** Bound to both the chat and the address on screen. Copy at Send only; at delivery compare, never replace. */
+export function audienceOf(line: BoundLine, chats: readonly Pick<Conversation, 'id' | 'chatRef' | 'settings'>[]): string | undefined {
+  return chats.find(chat => chat.id === line.conversationId && chat.chatRef === line.chatRef)?.settings?.roomPublished;
+}
 
 /** Separate even two authors' copies of a message id. The record key already includes the chat reference. */
 export const lineKey = (line: Pick<OutboxLine, 'recordKey' | 'id'>): string => line.recordKey + ':' + line.id;

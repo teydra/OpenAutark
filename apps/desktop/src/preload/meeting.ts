@@ -1,8 +1,11 @@
 // The preload of an agent's hidden meeting window (main/meeting-window.ts): puts meeting-page.ts into the page, and into
-// its frames, before the meeting service's own code runs.
+// its frames, before the meeting service's own code runs. site-passkeys.ts goes with it: nobody sees this window, so no page
+// in it may open the system's passkey window by itself.
 // Owns: that hand-over. Never: gives the page anything of Electron or Node.
 
 import { contextBridge } from 'electron';
 import { meetingPage } from './meeting-page.ts';
+import { sitePasskeys } from './site-passkeys.ts';
 
 contextBridge.executeInMainWorld({ func: meetingPage, args: [process.argv.includes('--autark-camera')] });
+contextBridge.executeInMainWorld({ func: sitePasskeys });

@@ -334,7 +334,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     lifecycle: (message, data) => log.info(message, data),
     managed: new ManagedPathStore({ db, now: () => clock.now(), device: () => selfId(db) }),
     ...(options.fakeEngine || process.env.WORKFORCE_TEST_DATA ? {} : { claudeTries: { store: new KvRepo(db), onModels: (accountId: string) => catalog.relistAccount(accountId) } }),
-    onLimits: (accountId, limits) => { try { accounts.updateLimits(accountId, limits); } catch (error) { log.warn('limits update failed', { error: String(error) }); } },
+    onLimits: (accountId, limits, source) => { try { accounts.updateLimits(accountId, limits, source); } catch (error) { log.warn('limits update failed', { error: String(error) }); } },
   });
   s.engines = engines;
   const refreshDetection = async (force = false): Promise<DetectionReport | undefined> => {

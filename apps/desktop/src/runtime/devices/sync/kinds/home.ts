@@ -23,6 +23,7 @@
 import { lstatSync, watch as fsWatch } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../../../contracts.ts';
+import { onMoved } from '../../../numbers/index.ts';
 import type { Numbers } from '../../../numbers/types.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 import { KvRepo } from '../../../store/kv.ts';
@@ -199,6 +200,7 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
     const take = takeOf(folder, guard, undefined, changed);
     let failed = 0;
     for (const rel of new Set([...await walk(root, HOME), ...rels(agentId)])) {
+      if (!folders.alive(folder)) return;
       if (!HOME.carries(rel)) continue;
       try {
         const known = entry(agentId, rel);
@@ -208,6 +210,7 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
           continue;
         }
         const now = await look(root, rel, undefined, guard);
+        if (!folders.alive(folder)) return;
         if (now === 'skip' || now === 'gone') continue;
         const twin = take.sibling(rel, now.sha);
         put(agentId, rel, { ...(twin ?? { sha: now.sha, vv: take.first(rel, now.sha), by: take.self, home: folder.home }), size: now.size, mtime: now.mtime });
@@ -237,17 +240,20 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
   const watches = new Map<string, Watching>();
   let listening = false;
 
-  /** Watches the folder while it is mirrored here (one watch per folder, for every agent whose home project it is). */
-  const follow = (folder: Folder): void => {
-    if (!listening) return;
+  const unfollow = (id: string, except?: string): void => {
     for (const [key, entry] of watches) {
-      if (key === folder.key && (folder.mode === 'on' || folder.mode === 'fresh')) continue;
-      if (!entry.agents.delete(folder.agentId) || entry.agents.size) continue;
+      if (key === except || !entry.agents.delete(id) || entry.agents.size) continue;
       entry.handle?.close();
       if (entry.timer) clearTimeout(entry.timer);
       watches.delete(key);
     }
-    if (folder.mode !== 'on' && folder.mode !== 'fresh') return;
+  };
+
+  /** Watches the folder while it is mirrored here (one watch per folder, for every agent whose home project it is). */
+  const follow = (folder: Folder): void => {
+    if (!listening) return;
+    if (folder.mode !== 'on' && folder.mode !== 'fresh') return unfollow(folder.agentId);
+    unfollow(folder.agentId, folder.key);
     let watching = watches.get(folder.key);
     if (!watching) {
       const made: Watching = { agents: new Set<string>(), queued: new Set<string>() };
@@ -295,6 +301,7 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
   return {
     name: 'home',
     async: true,
+    late: true,
     read: (key) => {
       const unit = parse(key);
       if (unit?.n !== undefined) return folders.wordOf(key);
@@ -373,7 +380,12 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
           for (const { id } of agents) void lookAt(id, changed);
         }, REFRESH_MS));
       };
-      const offs = [s.bus.on('agent.upserted', again), s.bus.on('agentCore.changed', again), s.bus.on('settings.updated', again)];
+      const moved = onMoved(s.db, (ids) => {
+        if (!ids.length) return;
+        for (const [from] of ids) unfollow(from);
+        again();
+      });
+      const offs = [moved, s.bus.on('agent.upserted', again), s.bus.on('agentCore.changed', again), s.bus.on('settings.updated', again)];
       again();
       return () => {
         for (const off of offs) off();

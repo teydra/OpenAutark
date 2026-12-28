@@ -108,8 +108,3 @@ export const SAID = word(
 );
 /** In a row of a table these are content too. */
 export const IN_ROWS = /(?<![\p{L}])(?:missing|required|mandatory|fehlt|fehlen|erforderlich|insufficient|not enough)(?!\p{L})/giu;
-/** A line that leaves open whether it worked. */
-export const UNSURE = word(
-  'did(?: not|n.t) (?:answer|respond)|no (?:response|answer)|timed? ?out|in time|took too long|(?:try|check) (?:it )?(?:again )?later|pending|processing|in progress|not sure|unknown',
-  'keine antwort|antwortet nicht|zeitüberschreitung|später|in bearbeitung|wird (?:bearbeitet|geprüft|verarbeitet)|dauert',
-);

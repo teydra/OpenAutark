@@ -44,6 +44,7 @@ public class PersonScreenTest {
         tests.put("the notice that was tapped opens the request once, on the page that comes next", PersonScreenTest::notice);
         tests.put("many changes at once are one word for the page", PersonScreenTest::news);
         tests.put("sent away, removed, and who would go as well", PersonScreenTest::others);
+        tests.put("companies of the other devices: seen without a press, loaded only with the person's own", PersonScreenTest::companies);
         tests.put("while My ID does not run the page hears so", PersonScreenTest::off);
         Map<String, PersonLineTest.Case> cases = new LinkedHashMap<>();
         for (Map.Entry<String, Runnable> one : tests.entrySet()) cases.put(one.getKey(), any -> one.getValue().run());
@@ -424,6 +425,29 @@ public class PersonScreenTest {
         equal(Json.map("ok", true, "device", "Laptop"), office.types(digits), "the person, once the agent is done");
     }
 
+    /** The way of the calls. What a load does: PersonLoadTest. */
+    private static void companies() {
+        Screen[] both = asks();
+        Screen office = both[0], phone = both[1];
+        office.types(phone.shownDigits());
+        String key = People.pub("company star"), gone = "This company could not be added now. Try again in a moment.";
+        equal(Json.map("rows", new ArrayList<>(), "older", new ArrayList<>(), "loads", new ArrayList<>()), phone.gets("companies"), "nothing is offered yet");
+        phone.world.later(MINUTE);
+        equal(PersonPage.NOT_YOU, phone.refused("load", "key", key), "no press");
+        equal(gone, phone.refused("loading", "key", key), "to look needs none");
+        phone.tap();
+        phone.acted = phone.now();
+        equal(PersonPage.AGENT, phone.refused("load", "key", key), "an agent");
+        phone.world.later(MINUTE);
+        phone.tap();
+        equal(gone, phone.refused("load", "key", key), "the person, and nobody has it");
+        equal(PersonPage.NOT_YOU, phone.refused("load", "key", key), "one press, one company");
+        phone.tap();
+        for (Object[] wrong : new Object[][] { {}, { "key", "" }, { "key", 5 }, { "key", key, "on", "Laptop" } }) equal(PersonPage.WRONG, phone.refused("load", wrong), "not in form");
+        equal(PersonPage.WRONG, phone.refused("companies", "key", key), "it takes nothing");
+        equal(gone, phone.refused("load", "key", key), "what was not in form used no press");
+    }
+
     private static void reader() {
         Screen office = two()[0];
         office.reader = true;
@@ -637,17 +661,27 @@ public class PersonScreenTest {
 
     private static void notice() {
         Screen office = two()[0];
+        office.page.answered();
         office.page.show();
         equal(1, office.words("myId.show"), "the page that is open");
         office.load();
+        office.page.answered();
         equal(0, office.words("myId.show"), "the next page hears it again");
         office.page.closed();
         office.page.show();
         office.page.show();
         office.world.later(MINUTE);
+        office.page.answered(); // none is open
         office.load();
-        equal(1, office.words("myId.show"), "the page that comes next");
+        equal(0, office.words("myId.show"), "a page that may not have its port yet");
         office.load();
+        equal(0, office.words("myId.show"), "nor on the second port");
+        office.page.answered();
+        equal(1, office.words("myId.show"), "the page that comes next, once it has answered");
+        office.page.answered();
+        equal(1, office.words("myId.show"), "and only once");
+        office.load();
+        office.page.answered();
         equal(0, office.words("myId.show"), "and none after it");
     }
 

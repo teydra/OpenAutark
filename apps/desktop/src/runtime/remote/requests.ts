@@ -108,7 +108,8 @@ export class TargetRequests {
     // only a phone's grant carries more companies; a PC adds them itself once it is in (company-offers.ts)
     if (naming.accountLink && (!personal || !request.account || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
     compareTyped(request, digits, (left) => (left ? this.deps.changed() : this.endWrong(request)));
-    request.accepted = { ...(decider === undefined && !naming.byAgent && naming.byHand ? { byHand: true as const } : {}), ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name: request.proposedName! } }), ...(naming.replace ? { replace: true } : {}) };
+    const here = decider === undefined && !naming.byAgent && naming.byHand;
+    request.accepted = { ...(here ? { byHand: true as const } : {}), ...(here && naming.localPhone ? { localPhone: true as const } : {}), ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name: request.proposedName! } }), ...(naming.replace ? { replace: true } : {}) };
     this.hold(request);
     this.end(request, 'accepted');
   }
@@ -128,6 +129,9 @@ export class TargetRequests {
   closeAll(reason = STOPPED): void {
     for (const request of [...this.bySession.values()]) if (isOpen(request)) this.end(request, 'declined', reason);
   }
+
+  /** The company stops: no timer of an open request outlives its database, and nobody waits on. */
+  stop(): void { for (const request of [...this.bySession.values()]) { this.drop(request); for (const wake of [...request.waiters]) wake(); } }
 
   // ---------------------------------------------------------------- protocol steps
 

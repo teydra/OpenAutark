@@ -22,7 +22,7 @@ import { planWho, readNote, signedOut, writeNote } from '../../../src/runtime/ac
 import { loginsKind } from '../../../src/runtime/devices/sync/kinds/logins.ts';
 import { markOrigin } from '../../../src/runtime/devices/sync/employee.ts';
 import { firstPulled } from '../../../src/runtime/devices/sync/service.ts';
-import { link, makePc, Net, quietWatch, settle, unitCalls, type Pc } from './sync-net.ts';
+import { gate, link, makePc, Net, quietWatch, settle, unitCalls, type Pc } from './sync-net.ts';
 import { plan as basePlan, until, withAccounts, withFolders } from './sync-kinds-rig.ts';
 
 const LENA = 'per_lena000001';
@@ -55,6 +55,41 @@ const temps = async (dir: string) => (await readdir(dir).catch(() => [] as strin
 const settled = async () => { for (let i = 0; i < 4; i++) await settle(); };
 /** The CLI on `pc` rewrote `account`'s login: its home's watch fires (the kind reads it after SETTLE_MS). */
 const refreshed = (pc: LoginPc, account: Account) => pc.watchers.get(account.home!)?.('rename', 'auth.json');
+
+test('a Claude Code renewal reaches the Linux PC while both PCs are still scanning files after reconnecting', async (t) => {
+  const net = new Net();
+  const plans = () => [plan('acc_cl', 'claude', { home: 'own', email: 'lena@example.com' })];
+  const a = withLogins(net, 'dev_a', plans(), 'win32');
+  const b = withLogins(net, 'dev_b', plans(), 'linux');
+  const end = gate();
+  t.after(() => { end.open(); a.detach(); b.detach(); a.done(); b.done(); });
+  const file = (pc: LoginPc) => path.join(pc.own('acc_cl', 'claude'), '.credentials.json');
+  const first = claudeLogin('first', 1_793_800_000_000);
+  await put(file(a), first);
+  a.restart();
+  link(a, b);
+  await until(async () => await read(file(b)) === first);
+  assert.equal(await read(file(b)), first);
+  await settled();
+
+  net.part(a, b);
+  const scanning = new Set<string>();
+  for (const pc of [a, b]) {
+    const files = pc.sync.core.kinds.get('file')!;
+    files.refresh = () => { scanning.add(pc.id); return end.passed; };
+  }
+  net.together(a, b);
+  a.sync.core.online(b.id); b.sync.core.online(a.id);
+  await until(() => scanning.size === 2);
+  assert.equal(scanning.size, 2);
+  const newer = claudeLogin('renewed', 1_793_810_000_000);
+  await put(file(a), newer);
+  a.watchers.get(a.own('acc_cl', 'claude'))?.('rename', '.credentials.json');
+  await until(async () => await read(file(b)) === newer);
+  assert.equal(await read(file(b)), newer, 'the renewal arrived before either scan ended');
+  end.open();
+  await settled();
+});
 
 test('a plan\'s login reaches the other PC\'s own home whole and the account is checked; the newer login wins, a refresh there comes back, nothing echoes', async (t) => {
   const net = new Net();

@@ -98,10 +98,14 @@ export interface ToolContext {
   deviceId?: string;
   services: RuntimeServices;
   signal: AbortSignal;
+  /** Recheck this turn’s own human request (including a later correction) before direct screen actions. */
+  requestedMoonwalk?(): boolean;
   /** Short live status for the UI ("clicking Upload"). */
   status(note: string): void;
   /** 2.1.189: the call waits before its work – `line` says for what (shared/text/wait-words.ts) and is its step until undefined says it works. */
   waiting?(line: string | undefined): void;
+  /** For a call that works through many steps of its own (Moonwalk): `line` is what it does now and stands as its step in the chat until undefined. */
+  doing?(line: string | undefined): void;
   /** Catalog id of the model the run's turn uses, when the caller knows it. */
   modelId?: string;
   /** X08: set when this PC runs the call for a linked PC (its name; devices/tools.ts runRemoteTool). */
@@ -213,6 +217,9 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   needs?: ToolNeeds;
   /** Arguments the journal never shows (a pairing code, private facts); a vault argument is hidden as well (journal.ts hiddenArgs). '*': every one. */
   hideArgs?: readonly string[];
+  /** A bounded text result for this caller alone. Redact normally, but never store a file, journal
+   *  its contents or replay it. Does not hide arguments, model history or what the agent quotes. */
+  hideResult?: true;
   /** Arguments that go straight into the vault: the leak guard (secrets/guard.ts) leaves them as given. */
   vaultArgs?: readonly string[];
   /** What must hold here for the tool to be offered (absent: nothing – every tool works in every mode). */

@@ -10,12 +10,15 @@ import type { SecretGroup, SecretGroupInput, SecretGroupSaved, SecretInfo } from
 import type { Device } from '../../shared/model/devices.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
 import type { FileRef } from '../../shared/model/system.ts';
+import type { SpendList } from '../../shared/model/security.ts';
 
 // ------------------------------------------------------------------ money
 
 /** The cost journal (spend/ledger.ts): model cost and other bookings, read for display only (spend.list). */
 export interface SpendLedger {
-  record(input: { agentId: string; amount: number; currency: string; kind: 'tokens' | 'purchase' | 'subscription' | 'ads' | 'other'; ref?: string }): void;
+  record(input: { agentId: string; amount: number; currency: string; kind: 'tokens' | 'purchase' | 'subscription' | 'ads' | 'other'; ref?: string; taskId?: string }): void;
+  /** What was bought, newest first, with a sum per currency; a model's own cost (kind 'tokens') is no purchase. */
+  list(): SpendList;
 }
 
 export interface SecretService {
@@ -123,11 +126,11 @@ export interface FileStore {
   /** The optional working chat on put/putPath is for the Media hook, not the blob itself. */
   put(data: Uint8Array, name: string, mime?: string, conversationId?: string): Promise<FileRef>;
   /**
-   * Holds bytes, or a copy of the file at a path, while in use; the copy goes `holdMs` after release(). Only what this call
-   * brought in may go: bytes stored before stay untouched, and so do bytes stored normally meanwhile. With `work` the media
-   * library hears of the copy, like after a put with that chat.
+   * Holds bytes, or a copy of the file at a path, while in use; the copy goes `holdMs` after release(), or with
+   * release(false) `holdMs` after it came. Only what this call brought in may go: bytes stored before stay untouched, and so
+   * do bytes stored normally meanwhile. With `work` the media library hears of the copy, like after a put with that chat.
    */
-  putTemporary?(source: Uint8Array | string, name: string, mime: string, holdMs: number, work?: { conversationId?: string }): Promise<{ ref: FileRef; release(): void }>;
+  putTemporary?(source: Uint8Array | string, name: string, mime: string, holdMs: number, work?: { conversationId?: string }): Promise<{ ref: FileRef; release(restart?: boolean): void }>;
   /** The full text of a tool's answer (journal row `itemId`): no media row, and it goes again (files/output-cleanup.ts). */
   putOutput?(data: Uint8Array, name: string, itemId?: string): Promise<FileRef>;
   /** Keep an output before handing its path to a reader. Required in a store that can retire outputs. */
@@ -177,6 +180,8 @@ export interface NotificationInput {
   buttons?: string[];
   /** A to-do that may not wait for the morning (its priority high or urgent, or a call waits on it): quiet hours never hold it. */
   urgent?: boolean;
+  /** Shown without sound or vibration on every device, whatever the owner's Sound setting says. */
+  silent?: boolean;
 }
 
 /** Extra push channel (e.g. web push); called only for notifications that passed the settings filter (here or on another

@@ -13,6 +13,7 @@ import type { MethodName } from '../../shared/api/methods.ts';
 import { PAGE_INFO, type SettingsPageInfo, type SettingsScope } from '../../shared/model/settings-pages.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { DEFAULT_SETTINGS_PAGE, type SettingsPage } from '../lib/router.ts';
+import { inHome } from '../onboarding/home.ts';
 import { hereTitle, PLACE, pcTitle, type SettingsPlace } from './place.ts';
 
 /** The groups of the page list and their headings. In the PC's own window its pages are this device's. */
@@ -36,9 +37,13 @@ export interface SectionInfo {
   file: SettingsPageInfo['file'];
 }
 
+/** What the search finds "Add a person" on Team by (team/TeamNav.tsx keeps that row for them). */
+const ADD_PERSON_WORDS = ['company id', 'add a person', 'new person', 'add a colleague', 'qr'];
+export const asksToAddPerson = (text: string): boolean => text.toLowerCase().split(/\s+/).filter(Boolean).every((word) => ADD_PERSON_WORDS.some((words) => words.includes(word)));
 const APPEARANCE_WORDS = ['appearance', 'text size', 'labels'];
 /** The person's own rows on General (PersonPrefs.tsx), in the PC window too. */
-const PREFERENCE_WORDS = ['theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications', 'ringtone', 'ring tone', 'ring'];
+const PREFERENCE_WORDS = ['theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications', 'ringtone', 'ring tone', 'ring',
+  'notify me', 'push', 'replies', 'finished work', 'quiet hours', 'do not disturb', 'night', 'mute'];
 
 /** Icon, gates and search words of every page; what it is and holds says shared/model/settings-pages.ts. */
 const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywords'>> = [
@@ -47,7 +52,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio', ...PREFERENCE_WORDS] },
   // The PC
   { id: 'pc', icon: 'app-window', requires: ['settings.update'], keywords: [
-    'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
+    'hey autark', 'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
     'lock screen', 'while an agent uses this pc', 'your pc', 'watch', 'audio port', 'connect other apps', 'speech models', 'remove model', 'parakeet', 'canary', 'fastconformer',
   ] },
   // Owner 19.11.2026: the security mode – Trust AI or Secure – its switches and agreements, calls from other PCs, who uses this PC.
@@ -59,9 +64,9 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   ] },
   // This phone, browser or PC
   { id: 'devices', icon: 'monitor', requires: [], keywords: [
-    'this pc', 'company id', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
+    'this pc', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
     'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'agents off', 'wake',
-    'device name', 'add a colleague', 'agents may work on this phone', 'phone use', 'whole version', 'full version', 'lite', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
+    'device name', 'agents may work on this phone', 'phone use', 'whole version', 'full version', 'lite', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
   ] },
   // This user
   { id: 'calendar', icon: 'calendar-blank', requires: ['calendar.sources'], keywords: [
@@ -72,7 +77,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'meetings', 'meeting', 'teams', 'zoom', 'google meet', 'webex', 'address', 'meeting id', 'meeting link', 'guest', 'guest link', 'invite', 'without app',
   ] },
   // This company
-  { id: 'team', icon: 'users-three', requires: [], keywords: ['team', 'people', 'agents'] },
+  { id: 'team', icon: 'users-three', requires: [], keywords: ['team', 'people', 'agents', ...ADD_PERSON_WORDS] },
   // Listed everywhere (B-078: it holds the former Voice page); its providers show where accounts.detect is allowed.
   { id: 'models', icon: 'plugs', requires: [], keywords: [
     'codex', 'claude', 'plan', 'account', 'provider', 'login', 'sign in', 'api key', 'openai', 'anthropic', 'openrouter', 'gemini', 'google plan', 'antigravity', 'google account', 'deepinfra', 'mistral',
@@ -84,6 +89,10 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     // B-078: the Voice page joined Models
     'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary',
+    'money', 'spending', 'spent', 'purchases', 'bought', 'subscriptions', 'budget', 'limit per task', 'spending limit',
+  ] },
+  { id: 'moonwalk', icon: 'moon', requires: ['moonwalk.start'], keywords: [
+    'moonwalk', 'hey autark', 'longest job', 'time limit per job', 'keyboard shortcut', 'slow enough to follow', 'quick start', 'web page', 'browser job', 'pointer speed',
   ] },
   { id: 'skills', icon: 'folder', requires: ['skills.list'], keywords: [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'public library', 'share', 'open folder', 'modes', 'mode',
@@ -98,7 +107,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'plugins', 'plugin', 'dashboard', 'dashboards', 'extension', 'extensions', 'add-on', 'widget', 'discover', 'store', 'install', 'download', 'find', 'stars', 'new version', 'own page', 'import', 'pause', 'plus icon', 'tools for agents', 'code',
   ] },
   { id: 'about', icon: 'info', requires: [], keywords: ['beta',
-    'version', 'update', 'download', 'restart', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',
+    'version', 'update', 'download', 'restart', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export', 'history', "agents' steps", 'keep', 'delete old', 'retention',
   ] },
 ];
 
@@ -137,9 +146,12 @@ export function searchSections(text: string, sections: readonly SectionInfo[] = 
   });
 }
 
+/** What there is to set without a company. */
+const HOME_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>(['general', 'about']);
+
 /** A page this session may use. */
 function shown(section: SectionInfo, can: (method: MethodName) => boolean): boolean {
-  return section.requires.every(can);
+  return section.requires.every(can) && (HOME_PAGES.has(section.id) || !inHome());
 }
 
 /** The pages this session may use, in order. */

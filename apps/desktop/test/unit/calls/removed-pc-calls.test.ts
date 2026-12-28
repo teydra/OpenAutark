@@ -31,13 +31,14 @@ import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { register as voiceRpc } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
 import { agent } from '../chat/harness.ts';
+import { phoneNumbers } from './forwarded-fixture.ts';
 import { company as companyOf } from '../company/pcs.ts';
 import { World, settle } from '../company/rig.ts';
 import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 
 const OFFER = 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n';
 const PC = { key: 'device:pc', name: 'desk', kind: 'pc' } as never;
-const LINE = { answer: true, agentId: 'ag_alex', language: 'en', provider: 'twilio', routeId: 'R'.repeat(22), publicUrl: 'https://phone.example.org', accountSid: `AC${'0'.repeat(31)}1`, receivingNumber: '+12025550100', authTokenRef: 'secret://sec_twilio' } as const;
+const LINE = { answer: true, handling: 'agent', agentId: 'ag_alex', language: 'en', provider: 'twilio', routeId: 'R'.repeat(22), publicUrl: 'https://phone.example.org', accountSid: `AC${'0'.repeat(31)}1`, receivingNumber: '+12025550100', authTokenRef: 'secret://sec_twilio' } as const;
 const TOKEN = 'test-auth-token-not-real';
 
 /**
@@ -366,6 +367,7 @@ test('5.1.22: a voice that fails to close keeps no call open, neither its own no
 
 /** Twilio at the PC's phone port: it asks for the call and opens its stream; the voice's service is asked and does not answer yet. */
 async function phoneLine(t: { after: (fn: () => void) => void }, s: RuntimeServices) {
+  s.numbers = phoneNumbers(s.bus, s.org.require('ag_alex'));
   const asked: string[] = [];
   const real = globalThis.fetch;
   globalThis.fetch = ((url: string, init?: RequestInit) => (String(url).startsWith('http://127.0.0.1:') ? real(url, init) : (asked.push(String(url)), new Promise(() => undefined)))) as typeof fetch;

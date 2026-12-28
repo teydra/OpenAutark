@@ -18,7 +18,7 @@ const running: LiveCall = { callId: 'call_x', rowId: 'm_x', conversationId: 'ch_
 
 function actions() {
   const done: string[] = [];
-  return { done, actions: { answer: (chat: string, call: string, join?: boolean) => done.push(`${join ? 'join' : 'answer'} ${chat} ${call}`), decline: (call: string) => done.push(`decline ${call}`), open: (chat: string) => done.push(`open ${chat}`) } };
+  return { done, actions: { answer: (chat: string, call: string, join?: boolean) => done.push(`${join ? 'join' : 'answer'} ${chat} ${call}`), decline: (call: string) => done.push(`decline ${call}`), open: (chat: string) => done.push(`open ${chat}`), stop: (chat: string) => done.push(`stop ${chat}`) } };
 }
 
 test('a ring: "<Agent> calls · AI voice (machine-generated) · <why>" with Accept (primary, opens its chat first) and Decline, above the voice lines', async () => {
@@ -37,6 +37,23 @@ test('a ring: "<Agent> calls · AI voice (machine-generated) · <why>" with Acce
   await callNotices([ring], { now: NOW, open: 'ch_a', talking: () => false }, here.actions)[0].actions![0].run();
   assert.deepEqual(here.done, ['answer ch_a call_r'], 'its chat is open: it only answers');
   assert.equal(inChat.id, 'ring:call_r');
+});
+
+test('sharing into another person’s meeting and looking elsewhere: the line says so, with Stop and Open instead of Join', async () => {
+  const theirs: LiveCall = { ...running, others: true, device: 'Kim', last: undefined };
+  // A seat counts as talking in this window: the line must be there all the same.
+  const context = { now: NOW, open: 'ch_a', talking: () => true, sharing: { callId: 'call_x', kind: 'screen' as const } };
+  const { done, actions: run } = actions();
+  const [notice] = callNotices([theirs], { ...context, room: () => assert.fail('Stop takes priority over room suggestions') }, run);
+  assert.equal(notice.text, 'Your screen is shared · Call with Kim');
+  assert.deepEqual(notice.actions?.map((action) => action.label), ['Stop', 'Open']);
+  assert.equal(callNotices([{ ...theirs, last: running.last }], context, run)[0].text, notice.text, 'no line of the talk pushes the words off');
+  await notice.actions![0].run();
+  await notice.actions![1].run();
+  assert.deepEqual(done, ['stop ch_b', 'open ch_b']);
+  assert.equal(callNotices([theirs], { ...context, talking: () => false, sharing: { callId: 'call_other', kind: 'screen' } }, run)[0].text, 'Call with Kim');
+  assert.deepEqual(callNotices([theirs], { ...context, sharing: undefined }, run), [], 'in the call and sharing nothing: no line');
+  assert.deepEqual(callNotices([theirs], { ...context, meeting: 'ch_b' }, run), [], 'on the meeting screen its own strip has Stop');
 });
 
 test('a call on another device: "Sound on <device> · <name>: <line>" with Join only – no Move call here (3.1.182)', async () => {

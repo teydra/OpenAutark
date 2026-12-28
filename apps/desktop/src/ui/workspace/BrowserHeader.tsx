@@ -1,7 +1,8 @@
 // A surface's address row (40 px, under the tab strip, directly above the page): Back, Forward, Reload, Pin (B-081, the
-// desktop only: the page's element picker – pressed while on, Esc ends; pins go to the chat, pin.ts), the address slot
-// and the menu cell (PaneMenu.tsx). Every cell is always there at one place – Back, Forward, Reload and Pin are only
-// faint on a blank or app tab, and Pin changes only its colour – so nothing shifts on a click. At rest the slot shows the
+// desktop only: the page's element picker – pressed while on, Esc ends; pins go to the chat, pin.ts), Moonwalk (opens the
+// strip under the page, MoonBar.tsx), the address slot and the menu cell (PaneMenu.tsx). Every cell is always there at one
+// place – Back, Forward, Reload and Pin are only faint on a blank or app tab, Moonwalk on an app tab, and Pin and Moonwalk
+// change only their colour – so nothing shifts on a click. At rest the slot shows the
 // address alone (the page's title lives on its tab) and it becomes the editable field on a click (or
 // Ctrl+L, or a new tab; Omnibox.tsx, with its suggestions – the open tabs of this space and, where the frame has a global
 // pane, of global); Enter opens an address or a search, Escape puts the page's address back. On Ctrl+F
@@ -11,12 +12,13 @@
 // (BrowserLive.tsx).
 // Owns: the row and the address field. Never: opens pages itself (pages.ts) or touches page content.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { GLOBAL_SPACE, type WorkspaceBrowserPage } from '../../shared/api/workspace-browser.ts';
 import { bridge, isMobile } from '../lib/platform.ts';
 import { IconButton } from '../lib/ui.tsx';
 import { displayAddress, isAppTab, tabWord } from './browser-model.ts';
 import { FindField } from './FindField.tsx';
+import { MoonButton } from './MoonBar.tsx';
 import { Omnibox } from './Omnibox.tsx';
 import { addressFocus, browserPages, command, findOpen, goTo, switchToTab, tabsOf } from './pages.ts';
 import { armPin } from './pin.ts';
@@ -39,14 +41,17 @@ function Address(props: { id: string | undefined; page: WorkspaceBrowserPage | u
   const [draft, setDraft] = useState(url);
   const asked = addressFocus.value;
   const editable = blank || editing;
-  useEffect(() => { if (!editing) setDraft(url); }, [url, id, editing]);
-  useEffect(() => {
+  // All four before the next key can come: after the paint they emptied or marked what was typed right after Ctrl+T.
+  useLayoutEffect(() => { if (!editing) setDraft(url); }, [url, id, editing]);
+  // The row stays while the tabs change: one tab's text is not the next tab's address.
+  useLayoutEffect(() => { setEditing(false); setDraft(url); }, [id]);
+  useLayoutEffect(() => {
     if (asked.space !== space || asked.ask === handledFocus) return;
     handledFocus = asked.ask;
     setEditing(true);
     setFocusAsk((n) => n + 1);
   }, [asked]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focusAsk) return;
     field.current?.focus({ preventScroll: true });
     field.current?.select();
@@ -97,6 +102,7 @@ export function BrowserHeader(props: { id: string | undefined }) {
           const on = page?.picking !== true;
           if (id && armPin(id, on)) void command({ action: 'pick', id, on });
         }} />}
+      <MoonButton entry={entry} />
       {app?.kind === 'file' || app?.kind === 'folder' ? <PathField key={app.id} id={app.id} path={app.path} device={app.device} />
         : app
         ? <div class="browser-address-form"><div class="browser-address browser-address-view is-static"><span class="browser-url">{tabWord(app)}</span></div></div>

@@ -181,6 +181,13 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   });
   // 15.12.2026: one grid of nine tiles, each provider once – a plan named as the person knows it (09.12.2026, Sara)
   const buttons = ai.locator('.model-setup-tiles');
+  const checkHooksNotice = async (group) => {
+    const notice = group.locator('#claude-hooks-notice');
+    assert.ok(await notice.isVisible());
+    assert.match(await notice.textContent(), /Claude Code hooks.*PreToolUse.*Stop.*do not run for Autark agents/);
+    assert.equal(await group.locator('.tile-claude').getAttribute('aria-describedby'), 'claude-hooks-notice');
+  };
+  await checkHooksNotice(ai);
   for (const label of ['Claude plan', 'ChatGPT plan', 'Google plan', 'API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label }).count(), 1, label);
   assert.equal(await ai.locator('.cli-row').count(), 0, 'no program rows besides the tiles');
   assert.equal(await ai.locator('.model-setup-flow .first-run-link.inert').count(), 1, 'the link cell is reserved before any sign-in');
@@ -472,7 +479,17 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   for (const label of ['Claude Code', 'Codex', 'API key', 'Local server']) {
     assert.equal(await modelsGroup.locator('.model-setup-tiles').getByRole('button', { name: label }).count(), 1, `Settings › Models: ${label}`);
   }
+  await checkHooksNotice(modelsGroup);
   await shot('first-run-11-settings-models');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('first-run-11b-settings-models-dark');
+  await size(420, 860);
+  await page.waitForTimeout(500); // the phone layout remounts Settings
+  await checkHooksNotice(modelsGroup);
+  await shot('first-run-11c-settings-models-phone');
+  await noScroll('Settings › Models on a phone');
+  await size(1280, 820);
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.evaluate(([list, all]) => { for (const account of list) window.__planFake.event('account.upserted', account); window.__planFake.event('models.updated', all); }, [demoAccounts, demoModels]);
   await page.evaluate(() => { location.hash = '#/tasks'; });
   await page.locator('.main-slot .tasks-page').waitFor({ timeout: 10_000 });

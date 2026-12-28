@@ -1,5 +1,5 @@
-// Joining a company (identity-sync §3.4): IdRows are the Company ID and My ID on Settings › Devices, each with its QR on
-// show (remote.qr) and Copy. JoinCode is "Enter a code" for the first run's "Connect to an existing company" card
+// Joining a company (identity-sync §3.4): IdRows are the Company ID and My ID in Team's small windows (AddPanel.tsx), each with
+// its QR on show (remote.qr) and Copy. JoinCode is "Enter a code" for the first run's "Connect to an existing company" card
 // (onboarding/ConnectCard.tsx) – a Company ID, or a person's My ID to join as one of their devices, typed or pasted as its
 // QR's link (remote.connect, my profile name going with it as the name I propose for my person); a code already typed under
 // "+" › Connect (remote.state `enter`) fills it in and goes out by itself, once – and, while this device's own request
@@ -10,28 +10,38 @@
 // company's people or a new person (JoinAs, remote.joinAs); the accepting side only accepts or declines.
 // Owns: these rows and hooks. Never: shows keys, accepts a device, or names a device "the PC".
 
+import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { RelayState } from '../../shared/model/relay.ts';
 import { codeText, type RemoteOutgoing, type RemoteSelf } from '../../shared/model/remote.ts';
-import { rpc } from '../lib/rpc.ts';
+import { inTime } from '../lib/in-time.ts';
+import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { act, Row, useAsync, useBusy, useSubmit } from './controls.tsx';
-import { useNumberShown } from '../shell/my-id/state.ts';
-import { COMPANY_ID_HINT, ENTER_CODE_HINT, groupDigits, idHint, joinAsHint, joinLine, MY_ID_HINT, readCode, typedCode, type JoinLine } from './connect-text.ts';
+import { myIdHere } from '../shell/my-id/door.ts';
+import { COMPANY_ID_HINT, enterCodeHint, groupDigits, idHint, joinAsHint, joinLine, MY_ID_HINT, readCode, typedCode, type JoinLine } from './connect-text.ts';
 
-/** A value kept current by an event (`on` returns its unsubscribe) and read again after every reconnect (useAsync). */
-export function useLive<T>(readable: boolean, load: () => Promise<T>, on?: (set: (next: T) => void) => () => void) {
-  const state = useAsync(() => (readable ? load() : Promise.resolve(undefined)), [readable]);
-  useEffect(() => (readable && on ? on((next) => state.set(next)) : undefined), [readable]);
+/** A value kept current by an event (`on` returns its unsubscribe) and read again after every reconnect (useAsync). What an
+ *  event said while a reading was on its way is the newer one of the two. `wait`: a reading without an answer fails then. */
+export function useLive<T>(readable: boolean, load: () => Promise<T>, on?: (set: (next: T) => void) => () => void, wait?: number) {
+  const heard = useRef<{ next?: T; times: number }>({ times: 0 }).current;
+  const state = useAsync(async () => {
+    if (!readable) return undefined;
+    const { times } = heard;
+    const read = await (wait ? inTime(load(), wait) : load());
+    return times === heard.times ? read : heard.next;
+  }, [readable]);
+  useEffect(() => (readable && on ? on((next) => { heard.next = next; heard.times++; state.set(next); }) : undefined), [readable]);
   return state;
 }
 
-/** This device's pairing state (remote.state) and the meeting server's (remote.relay), both kept current. */
-export function useConnectState() {
-  const remote = useLive(can('remote.state'), () => rpc.call('remote.state'), (set) => rpc.on('remote.updated', set));
+/** This device's pairing state (remote.state) and the meeting server's (remote.relay), both kept current. `wait`: how long the
+ *  first may take, for a screen that offers to ask again. */
+export function useConnectState(wait?: number) {
+  const remote = useLive(can('remote.state'), () => rpc.call('remote.state'), (set) => rpc.on('remote.updated', set), wait);
   const relay = useLive<RelayState>(can('remote.relay'), () => rpc.call('remote.relay'), (set) => rpc.on('relay.updated', set));
   return { remote, relay };
 }
@@ -40,24 +50,37 @@ export function useConnectState() {
 const profileName = (): string => settings.value?.profile.name?.trim() ?? '';
 
 /** "Enter a code", or – while this device's own request runs or until its outcome is closed – that request.
- *  `code`: typed under "+" › Connect before this window opened. */
-export function JoinCode(props: { outgoing?: RemoteOutgoing; code?: string }) {
-  return props.outgoing ? <JoinRunning out={props.outgoing} /> : <EnterCode given={props.code} />;
+ *  `code`: typed under "+" › Connect before this window opened. `hint`: the field's line in place of the usual one. `home`: a
+ *  user without a company, who can go Back while a code still looks: the card then stands for that one try, however often it
+ *  is opened. `starting`: remote.state says that one looks. */
+export function JoinCode(props: { outgoing?: RemoteOutgoing; code?: string; hint?: string; home?: boolean; starting?: boolean }) {
+  return props.outgoing ? <JoinRunning out={props.outgoing} /> : <EnterCode given={props.code} hint={props.hint} home={props.home} starting={props.starting} />;
 }
+
+/** A typed code still looks for its company: remote.state says nothing of it yet, and the person may have gone Back meanwhile. */
+export const joinStarts = signal(false);
+/** Why the last code led to no request. It stands until it was seen: the person may have been back in the menu by then. */
+export const joinFailed = signal<string | null>(null);
 
 /** The given code went out by itself; from then on the person presses Join. */
 let sentGiven = false;
 
-function EnterCode({ given }: { given?: string }) {
+function EnterCode({ given, hint, home, starting }: { given?: string; hint?: string; home?: boolean; starting?: boolean }) {
   const [typed, setTyped] = useState('');
   const form = useSubmit();
-  const code = readCode(typed);
-  const problem = form.error || code.problem;
-  const join = () => code.code && void form.submit(async () => {
+  const inMenu = myIdHere();
+  const code = readCode(typed, inMenu);
+  const looks = !!home && (joinStarts.value || !!starting);
+  const problem = looks ? undefined : (home ? joinFailed.value : form.error) || code.problem;
+  const says = looks ? 'Looking for the company' : problem ?? hint ?? enterCodeHint(inMenu);
+  const join = () => code.code && !looks && void form.submit(async () => {
     const name = profileName();
-    await rpc.call('remote.connect', { code: code.code!, ...(name ? { name } : {}) }); // remote.updated brings the request
+    joinStarts.value = true;
+    joinFailed.value = null;
+    try { await rpc.call('remote.connect', { code: code.code!, ...(name ? { name } : {}) }); } catch (cause) { joinFailed.value = errorText(cause); throw cause; } finally { joinStarts.value = false; } // remote.updated brings the request
     setTyped('');
   });
+  useEffect(() => () => { joinFailed.value = null; }, []); // it stood here
   useEffect(() => { if (given) setTyped(typedCode(given)); }, [given]);
   useEffect(() => {
     if (!given || code.code !== given || sentGiven) return;
@@ -65,17 +88,17 @@ function EnterCode({ given }: { given?: string }) {
     join();
   }, [given, code.code]);
   return (
-    <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status" title={problem ?? ENTER_CODE_HINT}>{problem ?? ENTER_CODE_HINT}</span>}>
-      <input class="set-input remote-code-input" aria-label="Company ID or My ID" placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
-        onInput={(event) => { setTyped(typedCode((event.currentTarget as HTMLInputElement).value)); form.clear(); }}
+    <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status" title={says}>{says}</span>}>
+      <input class="set-input remote-code-input" aria-label={inMenu ? 'Code' : 'Company ID or My ID'} placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
+        readOnly={looks} onInput={(event) => { setTyped(typedCode((event.currentTarget as HTMLInputElement).value)); form.clear(); joinFailed.value = null; }}
         onKeyDown={(event) => { if (event.key === 'Enter') join(); }} />
-      <Button variant="primary" class="small" busy={form.busy} disabled={!code.code} onClick={join}>Join</Button>
+      <Button variant="primary" class="small" busy={form.busy || looks} disabled={!code.code} onClick={join}>Join</Button>
     </Row>
   );
 }
 
 function JoinRunning(props: { out: RemoteOutgoing }) {
-  const line = joinLine(props.out);
+  const line = joinLine(props.out, myIdHere());
   const [busy, run] = useBusy();
   const yes = () => void run(() => rpc.call('remote.confirm'));
   const end = () => void act(() => rpc.call('remote.cancel'), line.act === 'close' ? 'Could not close' : 'Could not cancel');
@@ -129,10 +152,11 @@ function JoinAs(props: { out: RemoteOutgoing }) {
   );
 }
 
-/** The Company ID and My ID (each once this device has it), each with its QR on show and Copy; `only` shows just one of them. */
+/** The Company ID and My ID (each once this device has it), each with its QR on show and Copy; `only` shows just one of them.
+ *  Where My ID stands in the profile menu, nothing here shows or names it. */
 export function IdRows(props: { self?: RemoteSelf; relay?: RelayState; only?: 'company' | 'my' }) {
   const self = props.self;
-  const inMenu = useNumberShown(); // the new My ID stands in the profile menu: two of them here would only be mixed up
+  const inMenu = myIdHere();
   const qr = useAsync(() => (can('remote.qr') ? rpc.call('remote.qr') : Promise.resolve(undefined)), [self?.companyId, self?.myId]);
   return (
     <>

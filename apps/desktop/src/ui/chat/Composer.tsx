@@ -21,6 +21,7 @@
 // F23: Plus › Record audio / Record video open composer/RecordBar.tsx in the same slot above the text (the take goes in
 // as a chip; Send waits while a take records, attaches or
 // waits there); Photos & videos takes both; on a phone Take photo and Record video are the camera app's.
+// A delayed Send keeps the meeting audience the person saw at the tap, even across a dictation wait.
 // Owner 24.11.2026 (task_ec8e4ztn): a Send while a take is still heard shows the line in the chat at once (pending-sends.ts).
 // Einfach-Runde 2 (point 29): the field's height, the file picker, the mic cell and the waveform are the text field island's
 // (lib/field/), shared with a message's edit, the Tasks page's line and the feedback form.
@@ -243,7 +244,8 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
   };
 
   // The whole draft goes out – files, secrets, reply – also at another level (composer/send.ts).
-  const sendAs = (body: string, sentLevel: SendLevel, id?: string) => sendDraft({ conversationId: chat.id, chatRef: target?.chatRef, recordKey: key, body, level: sentLevel, mentions: (sent) => mentionsIn(sent, chat), ...(id ? { id } : {}) });
+  const roomPublished = chat.settings?.roomPublished;
+  const sendAs = (body: string, sentLevel: SendLevel, id?: string) => sendDraft({ conversationId: chat.id, chatRef: target?.chatRef, recordKey: key, roomPublished, body, level: sentLevel, mentions: (sent) => mentionsIn(sent, chat), ...(id ? { id } : {}) });
 
   /** `sentLevel`: the Plus menu's "Send as important" (no slash command then). */
   const send = async (sentLevel?: SendLevel) => {

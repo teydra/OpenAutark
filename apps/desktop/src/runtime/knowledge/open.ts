@@ -21,7 +21,7 @@ import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import '../contracts/agent-core.ts';
 import { holdsAt, itemOfEntry, type MemoryTree } from './memory-tree.ts';
 import { RANGE_NOTE, RUNTIME_NOTE, turnDigest, turnsBetween } from './tagger.ts';
-import { runReach } from './acl.ts';
+import { noteShut, runReach } from './acl.ts';
 import { rowAuthor } from './row-author.ts';
 import { RUN_COLUMNS, runStepText, runText, type SavedRunRow } from './run-text.ts';
 
@@ -84,7 +84,7 @@ function chatRows(services: RuntimeServices, agentId: string, conversationId: st
 function openNote(services: RuntimeServices, tree: MemoryTree, agentId: string, ref: string, page?: number): Opened {
   const rel = tree.fileRel(ref);
   const entry = tree.read(rel);
-  if (!entry) return gone();
+  if (!entry || noteShut(services.db, agentId, rel)) return gone();
   const item = itemOfEntry(entry);
   const zone = profileZone(services);
   const now = services.clock.now();
@@ -177,7 +177,8 @@ function openSkill(services: RuntimeServices, agentId: string, ref: string, page
       if (raw.includes('\u0000')) throw new WorkforceError('bad_request', `${target} is not a text file.`);
       const shown = found || /\.md$/i.test(file) ? readable(parseFrontMatter(raw).body) : raw;
       const opened = paged(shown, page);
-      const head = found ? `Skill ${name}, page ${found.name}, loaded for this work (file: ${file})` : `Skill ${name}, file ${target} (file: ${file})`;
+      const revision = found?.lessonRevision ? `\nLesson revision: ${found.lessonRevision} (lesson.revises when improving it).` : '';
+      const head = found ? `Skill ${name}, page ${found.name}, loaded for this work (file: ${file})${revision}` : `Skill ${name}, file ${target} (file: ${file})`;
       return { ...opened, text: `${opened.page === 1 ? `${moved}${head}\n\n` : ''}${opened.text}` };
     }
     if (inner) {
@@ -185,9 +186,16 @@ function openSkill(services: RuntimeServices, agentId: string, ref: string, page
       throw new WorkforceError('not_found', `The skill ${name} has no page or file ${inner}.${names ? ` Its pages: ${names}.` : ''}`);
     }
   }
-  const list = pages.length
-    ? `\n\nPages of ${name} (each opens with knowledge.open ${name}/<page>):\n${pages.map((one) => `- ${one.name}${one.description ? ` – ${one.description}` : ''}`).join('\n')}`
+  // A correction buried after a long skill would go unseen. Put the first few scope lines up front; the
+  // method itself still loads only on demand. Leave the rest in the ordinary page list.
+  const first = pages.filter(one => one.lessonRevision).slice(0, 3);
+  const scope = first.length
+    ? `Saved methods – I open the ones that fit and check the result again:\n${first.map(one => `- knowledge.open ${name}/${one.name} – ${one.description.slice(0, 400)}`).join('\n')}\n\n`
     : '';
-  const opened = paged(`${readable(skill.body)}${list}`, page);
+  const rest = pages.filter(one => !first.includes(one));
+  const list = rest.length
+    ? `\n\nPages of ${name} (each opens with knowledge.open ${name}/<page>):\n${rest.map((one) => `- ${one.name}${one.description ? ` – ${one.description}` : ''}`).join('\n')}`
+    : '';
+  const opened = paged(`${scope}${readable(skill.body)}${list}`, page);
   return { ...opened, text: `${opened.page === 1 ? `${moved}Skill ${name}, loaded – how I work where it fits my task (folder: ${skill.info.path})\n\n` : ''}${opened.text}` };
 }

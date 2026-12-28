@@ -13,6 +13,11 @@ import type { Has } from './serve.ts';
 
 /** How long a removal stays in the list after every device took it: a device restored from an older backup within it still learns of it. */
 export const KEEP_GONE_MS = 30 * 24 * 60 * 60_000;
+/** A scan cannot date a missing file. Its version sorts above a missing file (0 on old
+ * apps) but below any real save (whole milliseconds). Keep detection time for retention
+ * inside that interval; scaling by a power of two round-trips exactly in SQLite and JSON. */
+const SCALE = 2 ** 52;
+export const undatedRemoval = (now: number): number => Math.max(1, now) / SCALE;
 /** At most once per this time (it runs after an answer to a pull). */
 export const PRUNE_EVERY_MS = 60 * 60_000;
 const STATE_NS = 'sync.feed';
@@ -27,8 +32,8 @@ export function pruneGone(db: Db, numbers: Pick<Numbers, 'self' | 'devices'>, no
   if (!me) return 0;
   const kv = new KvRepo(db);
   let upTo = Number.POSITIVE_INFINITY;
-  for (const device of numbers.devices()) {
-    if (device.n === me.device) continue;
+  for (const device of numbers.devices({ withRemoved: true })) {
+    if (device.n === me.device || device.removedAt !== undefined) continue; // one that is held (company/rules.ts) still comes back for its lines
     const has = kv.get<Has>(HAS_NS, String(device.n));
     if (!has || !Number.isSafeInteger(has.after)) return 0;
     // A device being replayed to (restored from a backup) needs the lines up to its replay mark again.
@@ -40,7 +45,8 @@ export function pruneGone(db: Db, numbers: Pick<Numbers, 'self' | 'devices'>, no
   const newest = Number(db.get<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM feed')?.seq ?? 0);
   upTo = Math.min(upTo, newest - 1);
   if (upTo <= 0) return 0;
-  const old = "gone = 1 AND kind <> 'conversations' AND seq <= ? AND at < ?";
+  const old = `gone = 1 AND kind <> 'conversations' AND seq <= ?
+    AND (CASE WHEN kind = 'file' AND at > 0 AND at < 1 THEN at * ${SCALE} ELSE at END) < ?`;
   const before = Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feed WHERE ${old}`, [upTo, now - keepMs])?.n ?? 0);
   if (!before) return 0;
   db.run(`DELETE FROM feed WHERE ${old}`, [upTo, now - keepMs]);

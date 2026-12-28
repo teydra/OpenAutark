@@ -12,8 +12,8 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.util.Log;
 import java.io.File;
+import java.util.Collection;
 import java.util.function.Consumer;
-import java.util.function.ToIntFunction;
 
 import com.teydralab.autark.android.ConnectionAddress;
 import com.teydralab.autark.android.relay.Crypto;
@@ -33,8 +33,17 @@ public final class Start {
     /** On My ID's thread, with or without a page. Null means take the notice away. */
     private static volatile Consumer<String> notice = kind -> {};
 
-    /** `companies`: how many this phone has; asked on My ID's thread. A page that comes back finds connections that may have slept. */
-    public static void hold(Context context, String who, ToIntFunction<Context> companies, Consumer<String> ring) {
+    /** This phone's companies as far as My ID may know them; asked on My ID's thread. */
+    public interface Shelf {
+        int count(Context app);
+        /** The public keys of the held ones. */
+        Collection<String> held(Context app);
+        /** A company another device gave, `seed` being this phone's key for it and `ref` its place there. Answers its id here, null: not stored. */
+        void store(Context app, Object grant, String company, byte[] seed, String ref, Consumer<String> stored);
+    }
+
+    /** A page that comes back finds connections that may have slept. */
+    public static void hold(Context context, String who, Shelf companies, Consumer<String> ring) {
         if (Parts.ON) notice = ring;
         if (Parts.ON && at(context.getApplicationContext(), companies).hold(who) && PAGE.equals(who)) wake();
     }
@@ -60,17 +69,19 @@ public final class Start {
     /** Null while My ID is off: nobody made one. */
     private static synchronized Running here() { return running; }
 
-    private static synchronized Running at(Context app, ToIntFunction<Context> companies) {
+    private static synchronized Running at(Context app, Shelf companies) {
         if (running == null) running = new Running(Parts.ON, () -> made(app, companies));
         return running;
     }
 
-    private static Running.Made made(Context app, ToIntFunction<Context> companies) {
+    private static Running.Made made(Context app, Shelf companies) {
         Loop loop = new Loop();
         NetworkWake.also(app, Start::wake);
         MyIdService.Host host = new MyIdService.Host() {
             @Override public Notes.Card card() { return new Notes.Card(name(), Notes.Card.PHONE); }
-            @Override public int companies() { return companies.applyAsInt(app); }
+            @Override public int companies() { return companies.count(app); }
+            @Override public Collection<String> held() { return companies.held(app); }
+            @Override public void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { companies.store(app, grant, company, seed, ref, stored); }
             @Override public void changed() { changed.run(); }
             @Override public void ring(String kind) { notice.accept(kind); }
         };

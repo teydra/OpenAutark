@@ -19,7 +19,7 @@ final class DoorTests: XCTestCase {
     }
 
     private func start(_ r: DirectRig, _ door: Door, steps: [Int64] = [60_000]) throws -> (PhoneConnection, Locked<[String]>) {
-        try r.start { PhoneConnection(paired: $0, connector: $1, again: DirectAgain(steps: steps), door: door, status: $2) }
+        try r.start { PhoneConnection(paired: $0, connector: $1, again: DirectAgain(steps: steps), door: door, stays: Replaced.Times(graceMs: 100), status: $2) }
     }
 
     private func answer(_ addresses: [String], forMs: Int = 20_000) -> JSONObject { ["addresses": addresses as [Any], "forMs": forMs] }

@@ -3,7 +3,7 @@
 // whether a certificate proves its digits, and what this device says when the other one refuses or declines. After nine typed
 // digits nothing proves the other device before `proved`: until then its names stay out of the view while the code shows, and
 // every sentence is this device's own, picked by the error's code.
-// Owns: these types and functions. Never: network, timers or state, or a sentence of a device that is not proven.
+// Owns: these types and functions. Never: network, state or a timer of its own, or a sentence of a device that is not proven.
 
 import type { RemoteOutgoing } from '../../shared/model/remote.ts';
 import { b64url } from '../../shared/bytes.ts';
@@ -135,3 +135,13 @@ export const NEXT_ON: ReadonlySet<string> = new Set(['unavailable', 'not_found',
 
 /** A clear no to a name (taken, or the request is over): the company did not take it. */
 export const refused = (error: unknown) => error instanceof WorkforceError && (error.code === 'conflict' || error.code === 'not_found');
+
+/** Waits this long, or until the request ends. */
+export function pause(timers: Timers, ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => { signal.removeEventListener('abort', done); timers.clear(handle); resolve(); };
+    const handle = timers.set(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}

@@ -29,6 +29,9 @@ interface Picture {
   /** Its leg as the call log knows it (`says`: the line about its end) and as the call names it. */
   device: CallDevice; me: string;
   shown: string; linked: string[];
+  /** A direct Live share never goes to another device, even one joining later. */
+  only?: string;
+  onEnd?: () => void;
   peers: LegPeople['peers']; inbox: LegPeople['signals'];
   abort: AbortController;
   /** Told whenever `linked` changed or the picture ended. */
@@ -67,7 +70,7 @@ export class Pictures {
       s.bus.on('conversation.upserted', ({ id }) => { for (const one of [...this.open.values()]) if (one.conversationId === id) this.meet(one); }),
       s.bus.on('calls.state', ({ callId, agents }) => each(callId, (one) => { if (!agentSeen(s, one.conversationId, agents.find((agent) => agent.agentId === one.agentId)?.role)) this.close(one); })),
       s.bus.on('calls.signal', ({ callId, to, from, data }) => each(callId, (one) => {
-        if (one.me !== to) return;
+        if (one.me !== to || (one.only && one.only !== from)) return;
         if (data.op === 'stop') return this.end(one, 'person');
         one.inbox.push({ from, data });
         this.meet(one);
@@ -76,19 +79,24 @@ export class Pictures {
   }
 
   /** The agent shows `source` instead of what it showed. A source that cannot be shown leaves that as it was. */
-  async show(call: { callId: string; conversationId: string }, agent: { id: string; name: string }, source: PictureSource): Promise<PictureState> {
+  async show(call: { callId: string; conversationId: string }, agent: { id: string; name: string }, source: PictureSource, only?: string, current?: () => boolean): Promise<PictureState> {
     const at = `${call.callId} ${agent.id}`;
-    const last = this.open.get(at);
+    let last = this.open.get(at);
+    if (last && last.only !== only) { this.close(last); last = undefined; }
     const id = last?.id ?? randomUUID();
     const shown = (await this.deps.window({ id, do: 'show', source })).shown ?? 'something';
     const now = this.open.get(at);
+    if (current && !current()) {
+      if (!last) void this.shut(id);
+      return { shown, linked: [], devices: 0 };
+    }
     if (now && now.id !== id) { void this.shut(id); throw new WorkforceError('conflict', 'I showed something else in this call at the same moment; that is shown.'); }
     if (last && !now) { void this.shut(id); throw new WorkforceError('conflict', 'My picture was ended while this was starting.'); }
     if (now) { now.shown = shown; this.tell(now, `${now.name} shows ${shown}.`); return await this.seen(now); }
     if (!this.deps.log.running().some((one) => one.callId === call.callId)) { void this.shut(id); throw new WorkforceError('conflict', 'This call has just ended.'); }
     const device: CallDevice = { key: PICTURE_LEG + agent.id, name: agent.name, says: `${agent.name} shows ${shown}.` };
     const picture: Picture = {
-      ...call, id, agentId: agent.id, name: agent.name, device, me: this.deps.log.who(device.key), shown, linked: [], peers: [], inbox: [],
+      ...call, id, only, agentId: agent.id, name: agent.name, device, me: this.deps.log.who(device.key), shown, linked: [], peers: [], inbox: [],
       abort: new AbortController(), watch: new Set(), meeting: Promise.resolve(),
     };
     this.open.set(at, picture);
@@ -97,6 +105,13 @@ export class Pictures {
     this.meet(picture);
     void this.listen(picture);
     return await this.seen(picture);
+  }
+
+  /** A direct selection ends together with this private PC share. */
+  onEnd(callId: string, agentId: string, ended: () => void): void {
+    const picture = this.open.get(callId + ' ' + agentId);
+    if (picture?.only) picture.onEnd = ended;
+    else ended();
   }
 
   /** Back to the agent's look; false: it showed nothing. */
@@ -115,7 +130,7 @@ export class Pictures {
   private meet(one: Picture): void {
     one.meeting = one.meeting.then(async () => {
       if (one.abort.signal.aborted) return;
-      const peers = quiet(() => callPeers(this.s, one.conversationId, one.callId, one.device.key, this.deps.log).peers.map(({ id, name }) => ({ id, name })), one.peers);
+      const peers = quiet(() => callPeers(this.s, one.conversationId, one.callId, one.device.key, this.deps.log).peers.filter((peer) => !one.only || peer.id === one.only).map(({ id, name }) => ({ id, name })), one.peers);
       const signals = one.inbox.splice(0);
       if (!signals.length && peers.length && peers.map(({ id }) => id).join() === one.peers.map(({ id }) => id).join()) return;
       one.peers = peers;
@@ -161,6 +176,7 @@ export class Pictures {
   private close(one: Picture): void {
     if (one.abort.signal.aborted) return;
     this.open.delete(`${one.callId} ${one.agentId}`);
+    one.onEnd?.();
     one.abort.abort(); // its leg leaves the call
     for (const over of [...one.watch]) over();
     void this.shut(one.id);

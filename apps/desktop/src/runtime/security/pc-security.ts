@@ -11,9 +11,12 @@
 // Owns: the row and the section staying in step. Never: decides who may change a row (sync/access.ts, devices.setSecurity).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { securityOf, type Settings, type SettingsPatch } from '../../shared/model/system.ts';
+import { retentionOf } from '../../shared/model/lifecycle.ts';
+import { aiOf, securityOf, type Settings, type SettingsPatch } from '../../shared/model/system.ts';
+import { deepMerge } from '../settings/validate.ts';
 import { pcSecurityOf, sameSecurity, type PcSecurity, type SecuritySettings } from '../../shared/model/security-settings.ts';
 import type { Bus } from '../bus.ts';
+import { listedDevices } from '../company/rules.ts';
 import type { Clock, Logger, SettingsService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { underCompany } from '../devices/sync/seat.ts';
@@ -33,6 +36,16 @@ export const memberPcText = (pc: string): string =>
 /** Why it refuses a change of the note for the whole company (24.12.2026). */
 export const memberNoteText = (pc: string): string =>
   `The note for the whole company on ${pc} is written by a CEO of the company, in Settings › Security on their device. What holds for your own devices goes in your own note (profile.deviceUse).`;
+
+/** Why it refuses a change of the limit per task or of how long agents' steps are kept. */
+export const memberRulesText = (pc: string): string =>
+  `The limit per task and how long agents' steps are kept on ${pc} are not changed there: they are the company's, set by a CEO.`;
+
+/** Whether a patch changes the limit per task or how long steps are kept; the same value sent back is no change. */
+export function companyRulesChanged(current: Settings, patch: SettingsPatch): boolean {
+  const next = deepMerge(current, { ai: patch.ai, lifecycle: patch.lifecycle });
+  return aiOf(next).taskSpendUsd !== aiOf(current).taskSpendUsd || retentionOf(next).traceDays !== retentionOf(current).traceDays;
+}
 
 /** The part of a section that travels: everything but `pcUse`. */
 export function travelling(section: SecuritySettings): PcSecurity {
@@ -74,6 +87,9 @@ export function refuseOnMemberPc(s: { db?: Db; numbers?: Pick<Numbers, 'self' | 
   if (patch !== 'full-autark' && companyNoteChanged(s.settings.get(), patch) && s.db && underCompany(s.db)) {
     throw new WorkforceError('forbidden', memberNoteText(pc), { details: { section: 'profile', key: 'companyNote', memberPc: true } });
   }
+  if (patch !== 'full-autark' && companyRulesChanged(s.settings.get(), patch)) {
+    throw new WorkforceError('forbidden', memberRulesText(pc), { details: { section: patch.ai === undefined ? 'lifecycle' : 'ai', memberPc: true } });
+  }
   if (patch !== 'full-autark' && !securityChanged(securityOf(s.settings.get()), patch.security)) return;
   throw new WorkforceError('forbidden', memberPcText(pc), { details: { section: 'security', memberPc: true } });
 }
@@ -101,7 +117,7 @@ export function setMemberPcSecurity(s: { db: Db; clock: Pick<Clock, 'now'>; numb
   const numbers = s.numbers;
   if (!numbers?.self()) throw new WorkforceError('unavailable', 'This device has no numbers yet.');
   if (memberHere(s.db)) throw new WorkforceError('forbidden', CEO_SETS_TEXT);
-  const device = numbers.devices().find((entry) => entry.ref === ref && entry.removedAt === undefined);
+  const device = listedDevices(numbers).find((entry) => entry.ref === ref);
   if (!device) throw new WorkforceError('not_found', 'This device is not in the devices list.');
   if (device.kind !== 'pc') throw new WorkforceError('bad_request', 'Only a PC has a security mode.');
   if (numbers.user(device.user)?.role !== 'member') throw new WorkforceError('conflict', `${device.name} is a CEO's PC: its mode and switches are changed on it, in Settings › Security.`);

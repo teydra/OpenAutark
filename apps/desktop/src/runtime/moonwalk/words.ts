@@ -114,7 +114,7 @@ export function parse(line: string): MoonLine | null {
       ? { do: 'path', n: +r[1], points: points as [number, number][] } : null;
   }
   if ((r = m(`f (\\d{3,4}) ${Q}`))) return { do: 'upload', n: +r[1], text: un(r[2]) };
-  if ((r = m('v(?: (\\d{3,4}))?'))) return { do: 'scroll', ...(r[1] ? { n: +r[1] } : {}) };
+  if ((r = m('v(?: (\\d{3,4}))?( up)?'))) return { do: 'scroll', ...(r[1] ? { n: +r[1] } : {}), ...(r[2] ? { up: true } : {}) };
   if ((r = m(`l ${Q}`))) return { do: 'lines', text: un(r[1]) };
   if (s === 'b') return { do: 'back' };
   if ((r = m(`u ${Q}`) ?? m('u (\\S+)'))) return { do: 'address', text: un(r[1]) };

@@ -1,7 +1,7 @@
 // What a person's device may call, part 3: tasks. A person's For you holds their own to-dos (assigneeKind 'human',
 // assigneeId = them); they read the tasks they own, made or gave and those whose room they are in (rebuild tasks P3); they create and give work
 // with the one give path (tasks/give.ts) – to themselves ("me"), a colleague, the owner, "team" or an agent of their
-// spaces (scope assignAgents) – where people/task-rules.ts lets them; they change, give on or drop only work that is
+// spaces (scope assignAgents) – where people/task-rules.ts lets them; they change, pause, give on or drop only work that is
 // theirs (they own it, made it or gave it) and finish what they own – recorded as theirs ('reported_by_human', by their
 // id), never as the owner's answer or approval; a form asking for a password or key is never theirs to answer (secrets
 // go into the owner's vault). Ids are seen from the person's perspective.
@@ -27,7 +27,7 @@ import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { addLine } from '../tasks/line.ts';
 import { attachmentsOf } from '../rpc/handlers/messages.ts';
 import { LINE_KEYS, lineOf } from '../rpc/handlers/task-center.ts';
-import { filterOf as taskFilter } from '../rpc/handlers/tasks.ts';
+import { filterOf as taskFilter, pauseWork } from '../rpc/handlers/tasks.ts';
 import { chatAccess, readsTask, uploadedBy } from './access.ts';
 import { realId, viewTaskFor } from './perspective.ts';
 import { caller } from './rpc-base.ts';
@@ -106,6 +106,12 @@ export function registerPersonTasks(table: HandlerTable): void {
     const patch = taskFields(raw);
     if (patch.parentId) readable(ctx, person, patch.parentId);
     return viewTaskFor(ctx.services, person.id, ctx.services.tasks.update(task.id, patch, person.id, optNum(o, 'rev', { min: 0 })));
+  });
+  table.addPerson('tasks.pause', (params, ctx) => { // the same right as tasks.update, which resumes it
+    const person = caller(ctx);
+    const o = input(params);
+    onlyKeys(o, ['id']);
+    return viewTaskFor(ctx.services, person.id, pauseWork(ctx.services, changeable(readable(ctx, person, id(o)), person).id, person.id));
   });
   table.addPerson('tasks.give', async (params, ctx) => {
     const person = caller(ctx);

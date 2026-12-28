@@ -7,6 +7,7 @@ import { taskRoom } from './deleted-chats.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { laterKeep } from '../../chat/keep.ts';
+import { SKEW_MS } from '../../company/heard.ts';
 import { json, type Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { Entry, Feed } from './feed.ts';
@@ -63,6 +64,31 @@ export function noteRoom(db: Db, wire: Wire): void {
   }
 }
 
+/** A removal made by an app before 0.3.76, or before its PC updated, names nothing. One made before the task or
+ * chat here began cannot mean it: the number was given out again after a restore. A room is as old as its task.
+ * What is older than the removal goes as ever, or no deletion on such a PC would count. */
+function madeBefore(db: Db, { k, id, at, s, chatRef, roomTaskAt }: Wire): boolean {
+  if (s || chatRef || Number.isSafeInteger(roomTaskAt) || (k !== 'tasks' && !chatLine(k))) return false;
+  const room = k === 'messages' ? db.get<{ conversation_id: string }>('SELECT conversation_id FROM messages WHERE id = ?', [id])?.conversation_id : id;
+  const began = room !== undefined && isStamp(room) ? taskAt(db, room) ?? (k === 'tasks' ? undefined : localChat(db, room)?.created_at) : undefined;
+  return began !== undefined && began > at + SKEW_MS;
+}
+
+/** The other way round: a task or chat that comes and began after the one removed here is another one under its number.
+ * That removal says nothing about it, whatever the versions say, and must not go out again above it. A removal that names
+ * this very one is about it, however far a clock is off; a room opened twice is named by its task's beginning. */
+export function laterOne(db: Db, { k, id, s: row, roomTaskAt }: Wire, line: Entry): boolean {
+  if ((k !== 'tasks' && k !== 'conversations') || !row || !line.gone || !isStamp(id)) return false;
+  const named = removedChat(line);
+  if (named && k === 'tasks' && named.roomTaskAt === row.created_at) return false;
+  if (named && k !== 'tasks' && (row.chat_ref ? named.chatRef === row.chat_ref : named.chatCreatedAt === row.created_at)) return false;
+  if (named && k !== 'tasks' && Number.isSafeInteger(roomTaskAt) && named.roomTaskAt === roomTaskAt) return false;
+  // Another CEO's PC does not say when a room's task began, and the room itself can be opened long after that: with the
+  // task unknown here too, only the versions decide.
+  const began = k === 'tasks' ? row.created_at : roomTaskAt === undefined && taskRoom(db, id) ? taskAt(db, id) : roomTaskAt ?? row.created_at;
+  return Number(began ?? 0) > line.at + SKEW_MS;
+}
+
 const localChat = (db: Db, id: string) => db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);
 
 /** Chats go first. A room can arrive before its task, and a task can arrive before either PC opens it.
@@ -82,7 +108,10 @@ export function roomOfLine(db: Db, line: Entry): Pick<Wire, 'roomTaskAt' | 'room
  * Check after access and before even joining read marks. Parents precede their lines in one answer. */
 export function otherChat(db: Db): (wire: Wire) => boolean {
   const apart = new Set<string>();
-  return ({ k, id, s: row, chatRef, chatCreatedAt, roomTaskAt, roomRef }) => {
+  return (wire) => {
+    if (madeBefore(db, wire)) return true;
+    const { k, s: row, chatRef, chatCreatedAt, roomTaskAt, roomRef } = wire;
+    let { id } = wire;
     if (k === 'tasks' || (k === 'messages' && row)) {
       if (typeof row?.conversation_id === 'string' && apart.has(row.conversation_id)) return true;
       if (k !== 'tasks' || roomRef === undefined || !isStamp(id)) return false;
@@ -180,4 +209,14 @@ export function writeChat(db: Db, row: State, existed: boolean, put: (chat: Stat
     );
   }
   return Boolean(later);
+}
+
+/** A private space's mark stays: a PC that never made it (an older release, or away through a move) sends the row without.
+ * `space_id` is set when the chat is made, and marked by each PC for itself when its agent moves into a private space
+ * (chat/agent-space.ts) – a mark is no edit and must not outrank a rename or an archive made elsewhere (tables.ts `soft`). */
+export function privateKept(db: Db, chat: Record<string, unknown>): Record<string, unknown> {
+  const isPrivate = "SELECT 1 FROM spaces WHERE kind = 'private' AND id = ?";
+  const here = db.get<{ space: string | null }>('SELECT space_id AS space FROM conversations WHERE id = ?', [String(chat.id)])?.space;
+  if (!here || !db.get(isPrivate, [here]) || (chat.space_id && db.get(isPrivate, [String(chat.space_id)]))) return chat;
+  return { ...chat, space_id: here };
 }

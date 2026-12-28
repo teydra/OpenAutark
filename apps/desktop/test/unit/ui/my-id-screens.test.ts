@@ -11,7 +11,7 @@ import type { JoinStop, MyDevice, MyId, MyIdAsking, MyIdEntered, MyIdIs } from '
 import { plainDigits } from '../../../src/ui/shell/my-id/digits.ts';
 import { readAnswer, readMyId } from '../../../src/ui/shell/my-id/phone-answers.ts';
 import {
-  askElsewhere, asksFirst, askTitle, behindLine, companiesLine, deviceLine, enteredLine, fallLine, fallsLine, givesUp, newsLine, noticeLine, numberLine, removeLabel, stopOf, tooMany,
+  askElsewhere, asksFirst, askTitle, behindLine, companiesLine, deviceLine, enteredLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, quietLine, removeLabel, stopOf, tooMany,
 } from '../../../src/ui/shell/my-id/words.ts';
 
 const mine = (is: MyIdIs, more: Partial<MyId> = {}): MyId => ({ is, devices: [], companies: 0, news: [], ...more });
@@ -50,12 +50,45 @@ test('every stop has its sentence and a way on; a PC is never told to scan, by i
   assert.equal(stopOf('busy', false).line, 'Could not connect. You can try again now.', 'its time is over');
   assert.deepEqual(stopOf('two-ids', true), { line: 'Two different My IDs answer to this number. Scan the QR code on your other device.', next: 'type' });
   assert.deepEqual(stopOf('two-ids', false), { line: 'Two different My IDs answer to this number. On your other device choose “Use another My ID”, then type the new number here.', next: 'type' });
-  for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine(no, 'pc'), /scan/i, no);
-  assert.doesNotMatch(tooMany('pc'), /scan/i);
-  assert.match(tooMany('phone'), /scan it with the new device/);
+  for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine(no, 'pc', true), /scan/i, no);
+  assert.doesNotMatch(tooMany('pc', true), /scan/i);
+  assert.match(tooMany('phone', true), /scan it with the new device/);
   assert.deepEqual(stopOf('scan', true), { line: 'Scan the code again.', next: 'type' }, 'the Scan button stands beside the empty field');
-  assert.match(enteredLine('scan', 'phone'), /^Open the QR code here and scan it/);
-  assert.doesNotMatch(enteredLine('scan', 'phone'), /match/, 'nothing may have been tried');
+  assert.match(enteredLine('scan', 'phone', true), /^Open the QR code here and scan it/);
+  assert.doesNotMatch(enteredLine('scan', 'phone', true), /match/, 'nothing may have been tried');
+});
+
+test('only a phone can scan here, and only while this code is ready', () => {
+  for (const no of ['full', 'scan'] as const) {
+    const plain = enteredLine(no, 'phone', false);
+    assert.equal(enteredLine(no, 'pc', true), plain);
+    assert.equal(enteredLine(no, 'both', false), plain);
+    assert.match(enteredLine(no, 'phone', true), /Open the QR code here/);
+    const mixed = enteredLine(no, 'both', true);
+    assert.ok(mixed.startsWith(plain), 'the PC still has a way forward');
+    assert.match(mixed, /For a new phone, .*QR code here/);
+  }
+  assert.doesNotMatch(enteredLine('no-match', 'phone', true), /scan|QR/);
+});
+
+test('without a QR code no sentence speaks of one, and each still names a way that is there', () => {
+  const KINDS = ['pc', 'phone', 'both'] as const;
+  const plain = [
+    ...(Object.keys(STOPS) as JoinStop[]).flatMap((stop) => [stopOf(stop, false).line, stopOf(stop, false, '14:30', true).line]),
+    ...(Object.keys(NO) as Array<keyof typeof NO>).flatMap((no) => KINDS.map((kind) => enteredLine(no, kind, false))),
+    ...KINDS.map((kind) => tooMany(kind, false)), nothingArrives(false), quietLine(false), largeLine(false),
+  ];
+  for (const line of plain) assert.doesNotMatch(line, /scan|QR|camera|the code/i, line);
+  for (const kind of KINDS) {
+    assert.equal(tooMany(kind, false), 'Too many devices are asking. Put both devices on the same Wi-Fi, or try again in 5 minutes.');
+    assert.equal(enteredLine('full', kind, false), tooMany(kind, false));
+    assert.match(enteredLine('scan', kind, false), /Tap New numbers on the new device\. If it fails again, wait 5 minutes\.$/);
+  }
+  assert.equal(nothingArrives(false), 'Nothing arrives? Open the profile menu on your other device.');
+  assert.equal(quietLine(false), 'Requests no longer ring here. They still show in this menu.');
+  assert.equal(largeLine(false), 'On the new device, type My ID.');
+  assert.match(stopOf('full', false).line, /same Wi-Fi, or try again in 5 minutes\.$/);
+  for (const stop of ['two-ids', 'rest'] as const) assert.match(stopOf(stop, false).line, /choose “Use another My ID”, then type the new number here\.$/, stop);
 });
 
 test('a request that ends after this device had left its old My ID says so, and what helps', () => {
@@ -89,6 +122,8 @@ test('a request is a number of devices and a kind, whatever it carried', () => {
 
 test('the companies are named before a number is typed', () => {
   assert.equal(companiesLine(0), '');
+  assert.match(companiesLine(0, true), /Every device/);
+  assert.equal(companiesLine(1, true), companiesLine(5, true));
   assert.equal(companiesLine(1), 'Every device of that My ID can then open the company on this device.');
   assert.equal(companiesLine(5), 'Every device of that My ID can then open the 5 companies on this device.');
 });
@@ -135,6 +170,20 @@ test('the phone app’s answers: only the known fields, and nothing a request ca
   for (const half of [{ number: '12345678' }, { number: 482913076 }, { devices: 'none' }, { news: undefined }]) assert.equal(readMyId({ ...whole, ...half }), undefined, 'half an answer is none: what stood there stays');
 });
 
+test('the phone pad follows just its current entry, including a wait or a committed try', () => {
+  const group = 'a'.repeat(32);
+  const waiting = 'b'.repeat(32);
+  const read = (entry: unknown) => readMyId({
+    is: 'in', devices: [], companies: 1, news: [], asking: { count: 1, kind: 'pc', until: 9, entry },
+  })?.asking?.entry;
+  for (const known of [{ group }, { group, waiting }, { group, checking: true }]) {
+    assert.deepEqual(read({ ...known, name: 'not shown', digits: 'not kept' }), known);
+  }
+  for (const bad of [null, {}, { group: '' }, { group: 4 }, { group: ' ' }, { group: 'a'.repeat(65) },
+    { group, waiting: '' }, { group, waiting: 4 }, { group, waiting: 'b'.repeat(65) },
+    { group, checking: 'true' }, { group, waiting, checking: true }]) assert.equal(read(bad), undefined);
+});
+
 test('the phone app may say every state of the contract, also that this device is a copy', () => {
   for (const is of EVERY_IS) assert.equal(readMyId({ is, devices: [], companies: 0, news: [] })?.is, is);
   assert.equal(readMyId({ is: 'mine', devices: [], companies: 0, news: [] }), undefined);
@@ -156,6 +205,34 @@ test('an answer that has not its shape is no answer: least of all a yes', () => 
   assert.equal(readAnswer('myId.qr', { number: '482913076', url: 'https://example.test/x', qrDataUrl: 'https://example.test/pixel.png' }), undefined, 'a picture from outside is no code');
 });
 
+test('the phone app’s companies: rows, older devices and notices from one answer; what has not its shape is left out', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+  const loaded = { id: 'l1', holder: 'h', person: 'p', key: 'k', at: 1, company: 'North Star', name: 'Kitchen PC', on: 'Office PC', silent: ['S23'] };
+  const answer = {
+    rows: [
+      { key: 'a', name: 'North Star', icon: PNG, on: 'Office PC', also: ['Laptop', 4], adding: 1500, load: { id: 'x', stage: 'filling' }, grant: 'x' },
+      { key: 'b', name: 'Side Shop', off: true, icon: 'https://example.test/pixel.png' },
+      { key: 'x'.repeat(65), name: 'Too long' }, { name: 'no key' }, { key: 'c' }, null, 'x',
+    ],
+    older: ['Attic PC', null], loads: [loaded, { ...loaded, id: undefined }, { ...loaded, holder: '' }, 'x'],
+  };
+  assert.deepEqual(readAnswer('myId.companies', answer), [
+    { key: 'a', name: 'North Star', icon: PNG, on: 'Office PC', also: ['Laptop'], adding: 1500 },
+    { key: 'b', name: 'Side Shop', on: 'Another device', off: true },
+  ]);
+  assert.deepEqual(readAnswer('myId.loads', answer), { older: ['Attic PC'], loads: [loaded], waiting: [] });
+  for (const bad of [undefined, null, [], {}, { rows: 'none' }]) {
+    assert.equal(readAnswer('myId.companies', bad), undefined, 'the rows that stood there stay');
+    assert.equal(readAnswer('myId.loads', bad), undefined);
+  }
+});
+
+test('the phone app’s end of a tap: added only with its company, a reason only when this page knows it', () => {
+  assert.deepEqual(readAnswer('myId.load', { ok: true, id: 'c-star', grant: 'x' }), { ok: true, id: 'c-star' });
+  assert.deepEqual(readAnswer('myId.load', { reason: 'removed', on: 'Office PC', code: '000000000', at: 5, above: ' ' }), { reason: 'removed', on: 'Office PC', code: '000000000', at: 5 });
+  for (const bad of [null, true, { ok: true }, { ok: 'true', id: 'c-star' }, { reason: 'maybe', on: 'Office PC' }, { going: true }]) assert.equal(readAnswer('myId.load', bad), undefined);
+});
+
 test('digits of every script are 0 to 9, and what a copy brings along is gone', () => {
   for (const zero of ['٠', '۰', '०', '০', '０', '\u{1D7CE}', '\u{1D7F6}']) {
     const from = zero.codePointAt(0)!;
@@ -169,7 +246,8 @@ test('digits of every script are 0 to 9, and what a copy brings along is gone', 
 
 test('one door: beside door.ts no My ID screen reaches a runtime or the app by itself', () => {
   const folder = path.resolve(import.meta.dirname, '../../../src/ui/shell/my-id');
-  const files = readdirSync(folder).filter((file) => file !== 'door.ts');
+  // company-code.tsx shows the open company's own code (remote.qr), which is no part of the one My ID.
+  const files = readdirSync(folder).filter((file) => file !== 'door.ts' && file !== 'company-code.tsx');
   assert.ok(files.length >= 9, 'the folder was found');
   for (const file of files) assert.doesNotMatch(readFileSync(path.join(folder, file), 'utf8'), /lib\/rpc\.ts|native-port\.ts/, file);
 });

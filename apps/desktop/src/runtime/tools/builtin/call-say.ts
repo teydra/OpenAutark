@@ -10,6 +10,7 @@ import type { CallSayResult } from '../../../shared/model/call-live.ts';
 import { mayJoin } from '../../calls/live/calls-chat.ts';
 import { voiceFor } from '../../calls/live/hub.ts';
 import { liveOf } from '../../calls/live/live-wiring.ts';
+import { isPrivatePhoneCall } from '../../../shared/text/chat-names.ts';
 import { failure, json } from '../types.ts';
 import { clip, defineTool, internal } from './util.ts';
 
@@ -41,7 +42,10 @@ export const callSay = defineTool<{ text: string; how?: How; call?: string }>({
     const hub = live?.hub;
     // the call named (by its own id or its chat's), else the one in this chat, else the one I am part of
     const inChat = (chat: string | undefined) => (chat ? hub?.entry(hub.byChat(chat)?.callId ?? '') : undefined);
-    const entry = args.call ? hub?.entry(args.call) ?? inChat(args.call) : inChat(ctx.conversationId) ?? hub?.callsOf(ctx.agent.id)[0];
+    // a private phone call is spoken into only from its own meeting: from anywhere else it is as if it were not there
+    const here = (item: { state: { conversationId: string } } | undefined) => !!item && (item.state.conversationId === ctx.conversationId || !isPrivatePhoneCall(ctx.services.chats.get(item.state.conversationId)?.settings));
+    const found = args.call ? hub?.entry(args.call) ?? inChat(args.call) : inChat(ctx.conversationId) ?? hub?.callsOf(ctx.agent.id).find(here);
+    const entry = here(found) ? found : undefined;
     // a call is as private as its chat (calls-chat.ts mayJoin, as call.invite): naming one I am not in is no way into it
     const closed = entry && !hub?.callsOf(ctx.agent.id).includes(entry) ? mayJoin(ctx.services, entry.state, ctx.agent.id, `agent:${ctx.agent.id}`, 'listening') : undefined;
     if (closed) return failure(`I cannot speak into this call: ${closed}. I write in the chat instead.`);

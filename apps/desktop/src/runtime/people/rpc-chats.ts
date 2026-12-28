@@ -11,7 +11,7 @@
 // registered here as their variant because the people tests' table does not load chat-files.ts.
 // F13: a CEO lists and reads every company chat from its start (people/access.ts chatAccess), changes its members like
 // the owner – the owner himself stays in it –, and writing in one they are not in makes them a member first – never
-// the owner's own 1:1s.
+// the owner's own 1:1s. As for the owner, a queued send must still address the same meeting audience.
 // Owns: these rules and the variants. Never: the owner's handlers, drafts, chat settings or files a person may not read.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -22,6 +22,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { direct } from '../rpc/handlers/chat-files.ts';
 import { attachmentsOf, levelOf } from '../rpc/handlers/messages.ts';
 import { actorOf, readerDevice, type Actor } from '../rpc/actor.ts';
+import { checkRoomSend } from '../chat/room-visibility.ts';
 import { checkChatTarget } from '../rpc/chat-target.ts';
 import { bad, id, ids, input, onlyKeys, optBool, optId, optIds, optMemberIds, optOneOf, optText, text, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
@@ -97,13 +98,14 @@ export function registerPersonChats(table: HandlerTable): void {
     const o = input(params);
     const scope = ctx.scope;
     const paired = scope.kind === 'person' && scope.secure && scope.tokenId === undefined;
-    onlyKeys(o, ['conversationId', 'chatRef', 'body', 'attachments', 'mentions', 'priority', 'silent', 'replyTo', 'clientId', 'speech', 'ultra', 'marks', ...(paired ? ['via'] : [])]);
+    onlyKeys(o, ['conversationId', 'chatRef', 'roomPublished', 'body', 'attachments', 'mentions', 'priority', 'silent', 'replyTo', 'clientId', 'speech', 'ultra', 'marks', ...(paired ? ['via'] : [])]);
     const via = optOneOf(o, 'via', ['phone'] as const);
     // As on a chunk upload, let a paired phone refresh even when no chat has the old number.
     const conversationId = id(o, 'conversationId');
     if (paired) checkChatTarget(ctx.services, conversationId, params.chatRef);
     const { chat, member, from } = who.reads(conversationId);
     if (!paired) checkChatTarget(ctx.services, chat.id, params.chatRef);
+    checkRoomSend(chat, params);
     if (chat.archivedAt !== undefined) throw new WorkforceError('conflict', 'This chat is archived.');
     const body = text(o, 'body', { max: MAX_BODY, allowEmpty: true, multiline: true });
     const attachments = attachmentsOf(ctx.services, o.attachments);

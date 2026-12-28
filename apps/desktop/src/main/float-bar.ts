@@ -12,7 +12,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { BubbleCall } from '../shared/api/desktop.ts';
-import { newId } from '../shared/ids.ts';
+import { upload } from './float-upload.ts';
 import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import { SpokenTakes } from './float-spoken.ts';
@@ -26,8 +26,6 @@ export const MAX_SHOTS = 6;
 export const CALL_START_MS = 45_000;
 /** The longest wait for a screenshot: a capture that never answers holds up neither the panel nor a hold's words. */
 export const SHOT_MS = 10_000;
-const UPLOAD_MS = 60_000; // one file, all of its pieces
-const PIECE = 4 * 1024 * 1024; // files.uploadChunk takes no more at once; files.upload ends at 25 MB
 const SLACK = 2; // DIP a scaled window may report beside the place it was given
 
 /** The timer of FloatDeps.after when none is given. */
@@ -368,22 +366,15 @@ export class FloatBar {
     this.place('panel', true);
   }
 
-  private async upload(name: string, mime: string, data: Uint8Array): Promise<string> {
-    const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-    if (bytes.length <= PIECE) return (await this.deps.rpc.call('files.upload', { name, mime, dataBase64: bytes.toString('base64') }, UPLOAD_MS)).id;
-    const uploadId = newId('up'), end = Date.now() + UPLOAD_MS;
-    for (let index = 0; ; index++) {
-      const final = (index + 1) * PIECE >= bytes.length;
-      const dataBase64 = bytes.subarray(index * PIECE, (index + 1) * PIECE).toString('base64');
-      const { file } = await this.deps.rpc.call('files.uploadChunk', { uploadId, index, dataBase64, final, name, mime }, Math.max(1, end - Date.now()));
-      if (!final) continue;
-      if (!file) throw new Error('the upload did not finish.');
-      return file.id;
-    }
+
+  async moonWords(wav: string): Promise<string> {
+    const data = Buffer.from(wav, 'base64');
+    const fileId = await upload(this.deps.rpc, 'moonwalk.wav', 'audio/wav', data);
+    return (await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000)).text.trim();
   }
 
   private async transcribe(data: Uint8Array): Promise<string> {
-    const fileId = await this.upload(`dictation-${Date.now()}.wav`, 'audio/wav', data);
+    const fileId = await upload(this.deps.rpc, `dictation-${Date.now()}.wav`, 'audio/wav', data);
     return this.spoken.add(fileId, (await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000)).text);
   }
 
@@ -413,11 +404,11 @@ export class FloatBar {
       const attachments: Array<{ fileId: string; name: string }> = [];
       for (const [index, shot] of shots.entries()) {
         const name = `screen-${index + 1}.jpg`;
-        attachments.push({ fileId: await this.upload(name, shot.mime, shot.data), name });
+        attachments.push({ fileId: await upload(this.deps.rpc, name, shot.mime, shot.data), name });
       }
       for (const [index, wav] of audio.entries()) {
         const name = `dictation-${index + 1}.wav`;
-        attachments.push({ fileId: await this.upload(name, 'audio/wav', wav), name });
+        attachments.push({ fileId: await upload(this.deps.rpc, name, 'audio/wav', wav), name });
       }
       const { tasks: [task] } = await this.deps.rpc.call('tasks.addLine', { text: words, ...this.spoken.along(words, attachments, audio.length), clientId: this.clientId, from: 'float' }, 60_000);
       this.spoken.sent(words);

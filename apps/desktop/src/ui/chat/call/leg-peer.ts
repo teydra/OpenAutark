@@ -34,7 +34,7 @@ export interface LegPeer {
 /** What puts a track on the line (RTCRtpSender). */
 export interface LegSender { readonly track: MediaStreamTrack | null; replaceTrack(track: MediaStreamTrack): Promise<void> }
 
-export interface LegChannel { readonly readyState: string; send(data: string): void; close(): void }
+export interface LegChannel { onmessage?: ((event: MessageEvent) => void) | null; readonly readyState: string; send(data: string): void; close(): void }
 
 /** The audio element the voice plays on. */
 export interface LegAudio { srcObject: MediaStream | null; muted: boolean; autoplay: boolean; readonly paused?: boolean; readonly error?: unknown; readonly volume?: number; play(): Promise<void>; pause(): void; setSinkId?(id: string): Promise<void> }

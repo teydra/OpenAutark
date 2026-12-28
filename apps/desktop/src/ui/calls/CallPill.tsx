@@ -15,7 +15,7 @@ import { answerIncoming, callable, hangUp, inCallHere } from '../chat/call/CallH
 import { answerRequest, callLink, callRequest, navigate, route, type AnswerRequest, type CallRequest } from '../lib/router.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { realtimeChat } from '../chat/call/realtime-call.ts';
-import { callShare } from '../chat/call/call-view.ts';
+import { callShare, callShares } from '../chat/call/call-view.ts';
 import { watchShare } from '../chat/call/share-link.ts';
 import { demo, inCallOpen, liveStates, rings, watchLive } from './call-live-store.ts';
 import { mayAnswer, openedCallLeft, settled, takeRing } from './accepted-call.ts';
@@ -113,7 +113,7 @@ function CallPill(props: { state: CallLiveState }) {
   const now = useNow();
   const muted = callMuted.value;
   const chat = conversationMap.value.get(props.state.conversationId);
-  const shown = callShare.value?.conversationId === props.state.conversationId ? callShare.value.kind : undefined;
+  const shown = callShare.value?.conversationId === props.state.conversationId ? (callShares.value.length > 1 ? 'screen and camera' : callShare.value.kind) : undefined;
   const meeting = !!chat && isMeeting(chat.settings);
   const open = () => {
     if (meeting) openMeeting(props.state.conversationId);
@@ -123,7 +123,7 @@ function CallPill(props: { state: CallLiveState }) {
     <div class="call-pill-controls"><button type="button" class="call-pill" aria-label={`Back to the ${meeting ? 'meeting' : 'call'}${shown ? ` (sharing your ${shown})` : ''}`} onClick={open}>
       <span class="call-pill-dot" aria-hidden="true" />
       <span class="tabular">{pillLine(props.state, now)}</span>
-      {shown && <span class="call-pill-share" title={`Sharing your ${shown}`}><Icon name={shown === 'screen' ? 'monitor' : 'camera'} size={12} /></span>}
+      {shown && <span class="call-pill-share" title={`Sharing your ${shown}`}><Icon name={shown === 'camera' ? 'camera' : 'monitor'} size={12} /></span>}
       {meeting && !!chat?.unread && <span>{chat.unread} unread</span>}
     </button>
     <button type="button" class="icon-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={() => setCallMuted(!muted)}><Icon name="microphone" size={18} /></button>

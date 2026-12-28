@@ -15,13 +15,15 @@ import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { PHONE_LOGIN_MARGIN_MS, PHONE_LOGIN_UNKNOWN_MS, PLAN_TRANSCRIBE_URL, phoneLogin, planMissing, planReady, planTranscribe, tokenExpiry } from '../../../src/runtime/voice/plan-transcribe.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import { Transcriber } from '../../../src/runtime/voice/transcribe.ts';
+import type { LocalSpeech } from '../../../src/runtime/voice/local/service.ts';
 import { quietLog, toneWav } from './local-fixture.ts';
 
 const FILE_ID = 'e'.repeat(64);
 
 interface Call { url: string; headers: Record<string, string>; body: FormData }
 
-function setup(options: { login?: object | null; signedIn?: boolean; state?: string; enabled?: boolean; account?: Partial<Account>; answers?: Array<{ status: number; body?: unknown }>; refreshWrites?: object; refreshFails?: boolean; take?: { mime: string; name: string; bytes: Uint8Array } } = {}) {
+function setup(options: { stt?: string; login?: object | null; signedIn?: boolean; state?: string; enabled?: boolean; account?: Partial<Account>; answers?: Array<{ status: number; body?: unknown }>; refreshWrites?: object; refreshFails?: boolean; take?: { mime: string; name: string; bytes: Uint8Array } } = {}) {
   const home = mkdtempSync(path.join(os.tmpdir(), 'plan-transcribe-'));
   const writeLogin = (login: object) => writeFileSync(path.join(home, 'auth.json'), JSON.stringify(login));
   if (options.login !== null) writeLogin(options.login ?? { auth_mode: 'chatgpt', tokens: { access_token: 'tok-first', account_id: 'acct-1' } });
@@ -40,7 +42,7 @@ function setup(options: { login?: object | null; signedIn?: boolean; state?: str
   };
   const services = {
     log: quietLog,
-    settings: { get: () => ({ routing: { allowPaidFallback: true } }) }, // fake plan login, including exhausted-quota scenarios
+    settings: { get: () => ({ routing: { stt: options.stt, allowPaidFallback: true } }) }, // fake plan login, including exhausted-quota scenarios
     accounts: {
       get: (id: string) => options.signedIn !== false && id === account.id ? account : undefined,
       list: () => (options.signedIn !== false ? [account] : []),
@@ -258,4 +260,85 @@ test("an expired token or the phone's fresh ask: Codex refreshes it first; still
   } finally { still.done(); }
   const none = setup({ signedIn: false });
   try { await assert.rejects(phoneLogin(none.services, false, NOW), /No ChatGPT plan login/); } finally { none.done(); }
+});
+
+// Room speech never takes the stored-file chain, even with pay-per-use fallback enabled.
+test('a room turn sends only the in-memory WAV to included dictation, never chat context', async () => {
+  const t = setup({ stt: 'codex' });
+  try {
+    const turn = toneWav(0.5);
+    const voice = new Transcriber({ services: () => t.services, fetch: t.fetch });
+    const signal = new AbortController().signal;
+    assert.equal(voice.canHearRoom(), true);
+    assert.equal(await voice.hearRoom(turn, signal), 'Hallo Welt.');
+    assert.equal(t.calls.length, 1);
+    assert.equal(t.calls[0].url, PLAN_TRANSCRIBE_URL);
+    const form = t.calls[0].body;
+    assert.deepEqual([...form.keys()], ['file']);
+    assert.deepEqual(new Uint8Array(await (form.get('file') as File).arrayBuffer()), turn);
+    turn.fill(0, 44);
+    assert.equal(await voice.hearRoom(turn, signal), '');
+    assert.equal(t.calls.length, 1);
+  } finally { t.done(); }
+});
+
+test('room speech respects off, explicit routes and installed local only, with no paid or linked path', async () => {
+  const turn = toneWav(1);
+  const signal = new AbortController().signal;
+  for (const stt of ['off', 'local', 'antigravity', 'provider:model', 'auto', 'codex']) {
+    const t = setup({ stt, enabled: stt !== 'auto', answers: [{ status: 429 }] });
+    let calls = 0;
+    const local = {
+      sttModel: () => ({}),
+      hearWav: async (bytes: Uint8Array) => { calls++; assert.equal(bytes, turn); return 'here'; },
+    } as unknown as LocalSpeech;
+    try {
+      const voice = new Transcriber({ services: () => t.services, fetch: t.fetch, local });
+      const allowed = ['local', 'auto', 'codex'].includes(stt);
+      assert.equal(voice.canHearRoom(), allowed, stt);
+      if (allowed) assert.equal(await voice.hearRoom(turn, signal), 'here');
+      else await assert.rejects(voice.hearRoom(turn, signal), WorkforceError);
+      assert.equal(calls, Number(allowed), stt);
+      assert.equal(t.calls.length, Number(stt === 'codex'), stt);
+      const noLocal = new Transcriber({ services: () => t.services, fetch: t.fetch });
+      assert.equal(noLocal.canHearRoom(), stt === 'codex');
+      await assert.rejects(noLocal.hearRoom(turn, signal), WorkforceError);
+      assert.equal(t.calls.length, stt === 'codex' ? 2 : 0);
+    } finally { t.done(); }
+  }
+});
+
+test('revoking room consent cancels an active upload, with no fallback or late answer', async () => {
+  const t = setup();
+  try {
+    const stopped = new AbortController();
+    let local = 0, uploads = 0, cancelled = false;
+    const voice = new Transcriber({
+      services: () => t.services,
+      local: { sttModel: () => ({}), hearWav: async () => { local++; return 'late'; } } as unknown as LocalSpeech,
+      fetch: async (_url, init) => {
+        uploads++;
+        stopped.abort();
+        cancelled = !!init.signal?.aborted;
+        return new Response(null, { status: 401 });
+      },
+    });
+    const hear = () => voice.hearRoom(toneWav(1), stopped.signal);
+    await assert.rejects(hear(), { name: 'AbortError' });
+    await assert.rejects(hear(), { name: 'AbortError' });
+    assert.equal(uploads, 1);
+    assert.equal(cancelled, true);
+    assert.equal(local, 0);
+    assert.deepEqual(t.requests, []);
+  } finally { t.done(); }
+});
+
+test('room speech never takes a metered account even when paid fallback is on', async () => {
+  const t = setup({ account: { plan: 'api' } });
+  try {
+    const voice = new Transcriber({ services: () => t.services, fetch: t.fetch });
+    assert.equal(voice.canHearRoom(), false);
+    await assert.rejects(voice.hearRoom(toneWav(1), new AbortController().signal), WorkforceError);
+    assert.deepEqual(t.calls, []);
+  } finally { t.done(); }
 });

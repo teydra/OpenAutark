@@ -35,6 +35,7 @@ import { TEMPERATURE_MAX } from '../../splits/validate.ts';
 import { NAMED_TEXT } from '../../routing/router.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { myGroup, ownThread, tellTool } from './agents-split-tell.ts';
+import { isCallChat } from '../../agents/chat-line.ts';
 
 export const SPLIT_TOOL = 'agents.split';
 const UNAVAILABLE = 'Splitting is not available here. I do the parts myself, one after another.';
@@ -132,6 +133,9 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
     if (!splits) return failure(UNAVAILABLE);
     // A part's new parts join its group and report to its origin like it does (nextText), so only my main turn waits –
     // a part holding its lane for parts that need a lane of the same few would wait for nothing.
+    // part.chat is a free label: only a chat that exists can be a call's.
+    const forCall = (chat = ''): boolean => ctx.services.chats.get(chat) !== undefined && isCallChat(ctx.services, ctx.agent.id, chat);
+    if (args.parts.some((part) => forCall(part.chat?.trim()))) return failure('No part works for a private phone call\'s chat: what is said there stays with its own turns. Nothing was split.');
     const waits = args.wait === true && !ctx.split && splits.waitFor !== undefined;
     let group: SplitGroupView;
     try {

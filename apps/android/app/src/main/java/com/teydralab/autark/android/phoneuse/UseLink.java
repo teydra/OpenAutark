@@ -128,6 +128,19 @@ public final class UseLink {
     /** The running link of the paired company, or null (not paired, or between two companies). */
     public static UseLink linked() { return linked; }
 
+    /** ✕ already blocks every touch here. Cancel the person's model call too, even if it is still thinking. */
+    static void stopMoon(UseState.Run shown) {
+        UseLink pc = linked();
+        String prefix = "moonwalk:";
+        if (pc == null || shown == null || shown.link != pc.owner || shown.job == null || !shown.job.startsWith(prefix)) return;
+        String id = shown.job.substring(prefix.length());
+        if (id.isEmpty()) return;
+        pc.callAsync("moonwalk.stop", Json.map("id", id), new Answer() {
+            @Override public void result(Object result) {}
+            @Override public void error(String message) {} // the phone itself still refuses this run
+        });
+    }
+
     /** `listener` hears (any thread) when linked() changes – the to-do button shows or goes. */
     public static void onLinked(Runnable listener) { linkChanged = listener; }
 

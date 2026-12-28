@@ -35,14 +35,14 @@ test('one\'s own, those from the store and the search stand apart; without one f
   assert.match(at.group('settings-plugins-store'), /From the storeIf a plugin is taken out of the store, Autark switches it off here\. Autark looks for this once a day while it runs\. It cannot undo what a plugin did before\.Tidesby maria-k on GitHub/);
   assert.deepEqual(at.sent('plugins.find'), []);
   await at.tab('Discover');
-  await until(() => !!at.search());
-  assert.match(at.text(), /Search the store.*Build one with AI/);
+  await until(() => !!at.group('settings-plugin-search'));
+  assert.match(at.text(), /In the store.*Build one with AI/);
   assert.match(at.group('settings-plugin-search'), /no person reads their code\. What you install goes onto the PC this company runs on\. Each install and each star rating is added to a public list, without your name.*Clouds/);
   const none = await page({ list: [], store: () => answer([]) });
   assert.equal(none.group('settings-plugins-store'), '');
   assert.match(none.group('settings-plugins'), /No plugins installed/);
   await none.click('Discover');
-  await until(() => !!none.search());
+  await until(() => !!none.group('settings-plugin-search'));
   assert.match(none.group('settings-plugin-search'), /The store is still empty/);
 });
 
@@ -121,18 +121,32 @@ test('a store that does not answer says what to do, keeps the rest of the page a
   assert.doesNotMatch(at.text(), /could not be opened/);
 });
 
-test('a store that is not open yet is not there: no search, no word of it, no error, and it stands there once it has opened', async () => {
+test('a store that is not open yet shows nothing of itself until one searches, then what is installed and that it is not open; it stands there once it has opened', async () => {
   const closed = { at: '', total: 0, plugins: [], notYet: true as const };
   let found: ReturnType<typeof answer> | typeof closed = closed;
   const at = await page({ discover: true, list: [plugin('garden')], store: () => found });
   assert.deepEqual(at.sent('plugins.find'), [{}]);
   assert.match(at.text(), /Build one with AI/);
+  assert.ok(at.search(), 'the search is there all the same');
   assert.equal(at.group('settings-plugin-search'), '');
+  assert.equal(at.group('settings-plugin-hits'), '');
   assert.doesNotMatch(at.text(), /store|Looking/i);
+  await at.filter('gard');
+  assert.match(at.group('settings-plugin-hits'), /The public plugin store is not open yet\. 1 installed plugin matches\.GardenInstalledShow/);
+  assert.equal(at.group('settings-plugin-search'), '', 'no store results, no error');
+  await at.filter('zebra');
+  assert.match(at.group('settings-plugin-hits'), /not open yet\. None of your installed plugins matches\./);
+  await at.filter('gard');
+  await at.click('Show Garden');
+  assert.deepEqual(at.went().at(-1), { view: 'settings', section: 'plugins', entry: 'garden' });
+  assert.equal(at.group('settings-plugin-hits'), '');
+  assert.equal(at.search()!.value ?? at.search()!.attributes.value, '', 'the words are done with');
+  assert.match(at.group('settings-plugins'), /Garden/);
   const link = await page({ list: [], store: () => closed, entry: 'maria-k.tides' });
   await until(() => link.sent('plugins.find').length > 0);
   assert.deepEqual(link.sent('plugins.find'), [{ query: 'maria-k.tides' }]);
   assert.equal(link.group('settings-plugin-search'), '', 'nor through an address');
+  assert.match(link.group('settings-plugin-hits'), /not open yet\. None of your installed plugins matches\./);
   assert.equal((await page({ discover: true, list: [], store: () => new Promise(() => {}) })).group('settings-plugin-search'), '', 'and nothing before the first answer, which could be this one');
   found = answer([offered('tides')]);
   assert.match((await page({ discover: true, list: [], store: () => found })).group('settings-plugin-search'), /Tides/);
@@ -146,6 +160,7 @@ test('Install first shows what it can access; with a program nothing goes on bef
   assert.match(at.text(), /Install Tides by maria-k\?/);
   for (const sentence of accessOf({ dashboard: true, program: true, internet: false }, 'this PC')) assert.ok(at.text().includes(sentence), sentence);
   assert.match(at.text(), /Its program starts as soon as it is installed\..*I trust maria-k with this/);
+  assert.match(at.text().slice(at.text().indexOf('Install Tides by')), /No person read its code\..*Each new install is added to a public list, without your name: the plugin, the time and a key that is the same for everything this Autark adds there\./, 'also where a search put the explanation under the matches');
   assert.equal(at.off('Install'), true, 'not before the tick');
   await at.tick();
   assert.equal(at.off('Install'), false);
@@ -167,6 +182,7 @@ test('what it asks to be filled in stands in the question, with what happens to 
   const newer = await page({ list: [fromStore({ update: { since: '2027-01-12' } })], store: () => answer([]), install: [look({ update, asks: asks.slice(0, 1) })] });
   await newer.click('New version of Tides');
   assert.match(newer.text(), /It now also asks you for: "your town"\./);
+  assert.doesNotMatch(newer.text(), /public list|No person read/, 'an update is not added');
   assert.doesNotMatch(newer.text(), /keeps the key/);
 });
 
@@ -328,7 +344,7 @@ test('who may not change plugins sees what there is and no button that ends in a
   assert.deepEqual(at.buttons(), []);
   assert.match(at.text(), /A new version came out on Jan 12, 2027/);
   await at.tab('Discover');
-  await until(() => !!at.search());
+  await until(() => at.text().includes('Clouds'));
   assert.match(at.text(), /Clouds/);
   assert.deepEqual(at.buttons(), []);
   assert.deepEqual((await page({ list: [fromStore({ out: 'broken' })], store: () => answer([]), not })).buttons(), []);

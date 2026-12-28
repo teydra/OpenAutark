@@ -12,5 +12,5 @@ test('the sidebar shows "Decisions for you" with the For-you count and opens the
   assert.match(row, /if \(!count\) return null/, 'no row while nothing waits');
   assert.match(row, /Decisions for you/);
   assert.match(row, /navigate\(\{ view: 'tasks' \}\)/, 'opens the Tasks page');
-  assert.match(list, /<div class="chat-list">\s*\{!q && <Decisions \/>\}/, 'first in the list, not while searching');
+  assert.match(list, /<div class="chat-list">\s*\{!q && <Decisions \/>\}\s*<div class="chat-rows"/, 'first row of the list, no buttons above it, not while searching');
 });

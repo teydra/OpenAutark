@@ -9,7 +9,9 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { companyOwnership } from '../../host/company-ownership.ts';
+import { unprepared } from '../../host/follow-legacy.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
+import { pubIn } from '../company/keys.ts';
 import { Db } from '../db/database.ts';
 import { userEntries } from '../numbers/entries.ts';
 import { selfNumbers } from '../numbers/store.ts';
@@ -36,10 +38,11 @@ function readKey(dir: string, held: boolean): KeyRead {
   try {
     using lease = companyOwnership(dir, 'shared'); void lease;
     using db = new DatabaseSync(file, { readOnly: true, timeout: 1000 });
+    if (unprepared(db)) return undefined;
     const row = db.prepare("SELECT value FROM kv WHERE ns = 'company' AND key = 'key'").get();
-    const pub = row ? (JSON.parse(String(row.value)) as { pub?: unknown } | null)?.pub : undefined;
+    const pub = row ? pubIn(JSON.parse(String(row.value))) : undefined;
     if (held && db.prepare("SELECT 1 FROM kv WHERE ns = 'company' AND key = 'removed-here'").get()) return undefined;
-    return typeof pub === 'string' && pub ? pub : undefined;
+    return pub;
   } catch { return null; }
 }
 
@@ -64,7 +67,7 @@ export function storedPerson(dir: string): string | undefined {
  * by its runtime; `unreadable`: its database could not be read now, so what it holds is unknown.
  */
 export function keysHere(app: App, current: string | undefined, read: (dir: string) => KeyRead = heldKey): Array<{ folder: string; key?: string; unreadable?: true }> {
-  return listCompanies(app).map((entry) => {
+  return listCompanies(app).filter((entry) => !entry.home).map((entry) => {
     const key = entry.current ? current : read(companyFolder(app, entry.id)!);
     return { folder: entry.folder, ...(key ? { key } : key === null ? { unreadable: true as const } : {}) };
   });

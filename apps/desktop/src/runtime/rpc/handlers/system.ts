@@ -32,6 +32,7 @@ import { id, input, isIdLike, optBool, optText, text } from '../params.ts';
 import { onDevice } from './files-path.ts'; // B-081: system.root of a linked CEO PC
 import { systemEnvironment } from '../../settings/defaults.ts';
 import { fromMain } from './security.ts'; // 16.11.2026: system.prepareRestart answers main's own link only
+import { leaveHome } from '../../onboarding/user-home.ts';
 import { actingAs, actorOf, readSecurityChanges } from '../../settings/security-log.ts'; // 16.11.2026: Settings › Security's change log
 import { topicsOf } from '../scopes.ts';
 import { actorOf as callerOf, mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
@@ -41,7 +42,7 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { settingsReply } from '../settings-reply.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { paidPart, settingsNeed } from '../../security/rpc-needs.ts';
-import { clickDue, tapRefusal } from '../../security/person-click.ts';
+import { asideScope, clickDue, tapRefusal } from '../../security/person-click.ts';
 import { endFullAutark } from '../../security/full-autark.ts';
 import { refuseOnMemberPc } from '../../security/pc-security.ts';
 import { offerMoment } from '../../offers/offers.ts';
@@ -131,12 +132,16 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   if (!isPersonScope(ctx.scope) && (patch.profile === null || ['deviceUse', 'companyNote'].some((key) => Object.hasOwn(patch.profile ?? {}, key))) && securityOf(services.settings.get()).mode === 'secure') {
     throw new WorkforceError('forbidden', 'Only Trust AI agents can change the device note and the company note.');
   }
+  if ((patch.calls === null || Object.hasOwn(patch.calls ?? {}, 'roomDefaults')) && (!isPersonScope(ctx.scope) || asideScope(ctx.scope) || takesCompanyCard(services.db))) {
+    throw new WorkforceError('forbidden', 'Only a CEO can set entry for new meetings on a company device.');
+  }
   checkCompanyCard(services, patch.profile);
   if (patch.onboarding?.step && patch.onboarding.step !== 'tour' && services.host.app) claimByHand(services.host.app); // the first run goes on: this folder is the person's
   refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse, and the company note, are a CEO's word (security/pc-security.ts)
   const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
   const mode = securityOf(services.settings.get()).mode;
-  const updated = actingAs(by, patch, () => services.settings.update(patch));
+  const update = (home = false) => actingAs(by, patch, () => services.settings.update(patch, { whole: home }));
+  const updated = patch.onboarding?.step === 'done' ? leaveHome(services.db, update) : update();
   if (securityOf(services.settings.get()).mode !== mode) endFullAutark(services, services.clock.now()); // it was signed for the mode before
   return settingsReply(updated, ctx.scope);
 }
@@ -274,6 +279,7 @@ export function register(table: HandlerTable): void {
       day: { type: ['object', 'null'] },
       calendar: { type: ['object', 'null'] },
       lifecycle: { type: ['object', 'null'] },
+      ai: { type: ['object', 'null'] },
     },
   } }, (params, ctx) => updateSettings(params, ctx));
   table.add('settings.securityLog', { agent: 'open', params: {

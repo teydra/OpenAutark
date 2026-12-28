@@ -16,20 +16,23 @@ import { keepSharedOutput } from '../../files/tool-outputs.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import type { Self } from './access.ts';
+import { afterFiles, scanBatch } from './after-files.ts';
 import { notAgreed, UNAGREED } from './agreement.ts';
 import { leftAgainIn, pullAgainIn } from './again-in.ts';
-import { applyLines, hashState, type Answered } from './apply.ts';
+import { applyLines, type Answered } from './apply.ts';
 import { errorText, unref } from '../basics.ts';
 import { ChatsRun } from './chats-run.ts';
 import { dropDeletedChats } from './deleted-chats.ts';
-import { Feed, moveOf, type Entry } from './feed.ts';
+import { Feed, moveOf } from './feed.ts';
 import { selfId } from './home.ts';
 import { FeedNotices } from './notices.ts';
 import { keepOne } from './keep-one.ts';
-import { ASSIGNED, leftOut } from './kinds/assigned.ts';
+import { ASSIGNED } from './kinds/assigned.ts';
 import { LackingCards } from './lacking-cards.ts';
-import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
+import { Unreadable, type Kind, type Peer, type ScannedFile, type State, type Wire } from './kinds/kind.ts';
 import { followMoves, switchTo, takeLists } from './lists.ts';
+import type { Lap } from '../../system/laps.ts';
+import { type Clock, discovery, lookThrough, note, watchKinds } from './look-through.ts';
 import { Looks } from './looks.ts';
 import { asksWithPlan } from './plan-owner.ts';
 import { othersNext, positionOf, savePage, type Position } from './position.ts';
@@ -62,6 +65,9 @@ export class DeviceSync {
   private readonly agreements = new Map<string, string>();
   private readonly waiting = new Map<string, Array<() => void>>();
   private readonly pulls = new Map<string, { again: boolean; over: boolean; done: Promise<boolean>; error?: unknown; chats: ChatsRun }>(); // the last run per device; `over`: ended, or left behind; `error`: what broke it
+  /** A partial run releases its place for further pulls, not its callers waiting for all the files. */
+  private readonly finishing = new Map<string, PromiseWithResolvers<boolean>>();
+  private readonly afterScan = new Set<string>();
   private readonly tries = new Map<string, number>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly looking = new Map<string, Promise<void>>();
@@ -69,13 +75,19 @@ export class DeviceSync {
   readonly refused = new Set<string>();
   /** What waits until its cause changes. */
   readonly stuck: Stuck;
-  /** A pull from `peer` reached the end of its list (wakes.ts, accounts/relogin.ts). */
+  /** A pull reached the end (wakes.ts). Only login checks may go ahead of the files. */
+  private readonly loginListeners = new Set<(peer: string) => void>();
   private readonly listeners = new Set<(peer: string) => void>();
   /** Called after the numbers lists changed by an exchange or a join (lists.ts): each device row's relation follows them. */
   onLists?: () => void;
-  private readonly looks = new Looks(() => this.look(), (kind, seconds) => this.s.log.warn('sync: a look takes long, other PCs wait for it', { kind, seconds }),
+  private readonly looks: Looks = new Looks((first) => lookThrough(this, this.looks, () => this.stopped, first), (kind, seconds, late) => this.s.log.warn(`sync: a look takes long, ${late ? 'its files reach other PCs later' : 'other PCs wait for it'}`, { kind, seconds }),
     (error) => this.s.log.warn('sync: the look did not end', { error: errorText(error) }));
+  /** What other PCs wait for was looked through. */
   get ready(): Promise<void> { return this.looks.ready; }
+  /** The startup or reconnect scan this link needs, independent of later links. */
+  scanning(id: string): Promise<void> | undefined { return this.looks.pending(id); }
+  /** All was looked through, the files too. */
+  get looked(): Promise<void> { return this.looks.whole; }
   private warned = false;
   /** Switched off (the app quits): the database closes next, so what still waits for a read ends without it. */
   private stopped = false;
@@ -104,12 +116,11 @@ export class DeviceSync {
     }
     return { id: selfId(this.s.db), device, user };
   }
-
-  /** A linked device by its mesh id: its number (by its key) and its user; undefined when removed or unknown here. */
+  /** A linked device by its mesh id: its number (by its key) and its user; undefined when removed, held or unknown here – so an answer still on its way when it was held is not taken. */
   peer(id: string): Peer | undefined {
     const record = new DevicesRepo(this.s.db).get(id);
     const device = record?.publicKey ? this.numbers.deviceByKey(record.publicKey) : undefined;
-    if (!device || device.removedAt !== undefined) return undefined;
+    if (!device || device.removedAt !== undefined || this.numbers.held?.(device)) return undefined;
     const user = this.numbers.user(device.user);
     if (!user || user.status === 'removed') return undefined;
     return { id, device, user };
@@ -141,10 +152,12 @@ export class DeviceSync {
   // ---------------------------------------------------------------- local changes
 
   /** Notes every change from now on and what is here already; returns the off switch. */
-  attach(): () => void {
+  attach(lap?: Lap): () => void {
     this.stopped = false;
     const offs = [this.feed.watch(), this.notices.attach(), followMoves(this)];
+    lap?.('tables');
     dropDeletedChats(this.s, this.feed);
+    lap?.('deletions');
     const kv = new KvRepo(this.s.db);
     offs.push(this.s.bus.on('agent.upserted', (agent) => {
       // A device that became one of an agent's homes gets its home project and sign-ins, although they are older than its position.
@@ -154,79 +167,11 @@ export class DeviceSync {
       this.feed.bump(['home', 'browser'], agent.id);
       this.poke();
     }));
-    const changed: Changed = (kind, key, gone, quiet) => { void this.touch(kind, key, gone, quiet); };
-    const known = new Set(this.feed.names());
-    for (const kind of this.kinds.values()) {
-      const table = TABLE.has(kind.name); // its rows are noted by their triggers, so the event only says "tell the others"
-      for (const [event, gone, field = 'id'] of kind.events ?? []) {
-        offs.push(this.s.bus.on(event, (data: unknown) => {
-          const row = data as Record<string, unknown> | undefined; // with `twinOf` a plan's twin row, which went here only (accounts/twins.ts)
-          if (table) { if (row?.twinOf) this.feed.hereOnly(kind.name, String(row.id)); else this.poke(); return; }
-          const value = row?.twinOf ? [] : row?.[field];
-          for (const key of Array.isArray(value) ? value : [value]) changed(kind.name, String(key ?? ''), gone);
-        }));
-      }
-      if (kind.listen) {
-        // What a kind reports while it starts, before it has any line, is what was here already: look() notes it at 0.
-        let starting = true;
-        offs.push(kind.listen((name, key, gone, quiet) => { if (!starting || known.has(name)) changed(name, key, gone, quiet); }));
-        starting = false;
-      }
-    }
+    offs.push(...watchKinds(this, this.looks));
+    lap?.('listeners');
     this.looks.start();
+    lap?.('firstLook');
     return () => { this.stopped = true; this.looks.stop(); for (const off of offs) off(); };
-  }
-
-  /**
-   * The kinds that are no tables: looked through again, what has no line yet noted at 0 (any real change wins). Those that
-   * read at once are noted before this returns, so no change that follows gets a first line of its own.
-   */
-  private look(): Promise<void> {
-    if (this.stopped) return Promise.resolve();
-    const failed = (kind: Kind) => (error: unknown) => this.s.log.warn('sync: not noted', { kind: kind.name, error: errorText(error) });
-    const first = (kind: Kind, key: string, state: State | undefined) => {
-      if (state && !this.feed.get(kind.name, key)) this.feed.put(kind.name, key, { ...this.firstOf(kind, key, false), h: hashState(kind, state) });
-    };
-    // What a kind that was looked at before finds new is a change of its own; at its very first look everything is at 0.
-    const known = new Set(this.feed.names());
-    const changed = (name: string, key: string, gone?: boolean) => { if (known.has(name) || this.feed.get(name, key)) void this.touch(name, key, gone); };
-    const later: Kind[] = [];
-    for (const kind of this.kinds.values()) {
-      if (TABLE.has(kind.name)) continue;
-      if (kind.async || kind.refresh) { later.push(kind); continue; }
-      try {
-        for (const key of this.feed.unlisted(kind)) first(kind, key, kind.read(key) as State | undefined);
-      } catch (error) {
-        failed(kind)(error);
-      }
-    }
-    return (async () => {
-      for (const kind of later) {
-        this.looks.at(kind.name);
-        try { await kind.refresh?.(changed); } catch (error) { if (!this.stopped) failed(kind)(error); }
-        if (this.stopped) return;
-        try {
-          for (const key of this.feed.unlisted(kind)) {
-            if (this.feed.get(kind.name, key)) continue; // it got one meanwhile
-            try { // each on its own: one that cannot be read keeps no other from its line
-              const state = await kind.read(key);
-              if (this.stopped) return;
-              first(kind, key, state);
-              this.stuck.clear('unreadable', kind.name, key);
-            } catch (error) {
-              if (this.stopped) return;
-              if (!this.unreadable(kind.name, key, error)) failed(kind)(error);
-            }
-          }
-        } catch (error) { // a kind that cannot list its things keeps no other kind from its lines
-          failed(kind)(error);
-        }
-      }
-      for (const [name, key] of this.stuck.list('unreadable')) { // it may read again
-        if (this.feed.get(name, key)) { this.looks.at(name); await this.touch(name, key); }
-        if (this.stopped) return;
-      }
-    })();
   }
 
   /** Whether `error` says this can never be read as it is; then it waits (stuck.ts), said once in the log. */
@@ -237,12 +182,24 @@ export class DeviceSync {
   }
 
   /** A local change of a thing that is no table row (the reads and the keychain kinds too); `quiet`: see kinds/kind.ts Changed. */
-  touch(name: string, key: string, gone = false, quiet = false): Promise<void> {
+  touch(name: string, key: string, gone = false, quiet = false, file?: ScannedFile, clock?: Clock): Promise<void> {
     const kind = this.kinds.get(name);
     if (!kind || !key) return Promise.resolve();
+    if (file && discovery(this, kind, key, file)) return Promise.resolve();
+    // Files the same pass discovers are independent. Only a previous version of this very file
+    // can advance its pinned clock, not the number of unrelated saves found before it.
+    if (kind.savedAt) {
+      const files = clock?.files ?? this.looks.fileClock;
+      clock = { next: files?.next ?? clock?.next ?? this.feed.clock(), files };
+    }
+    if (file) { // inside the manifest transaction: a failure must roll both writes back
+      note(this, kind, key, gone, file.state, quiet, clock, file);
+      if (this.stuck.clear('unreadable', name, key) && !gone) { this.feed.bump([name], key); this.poke(); }
+      return Promise.resolve();
+    }
     const failed = (error: unknown) => this.s.log.warn('sync change not noted', { kind: name, key, error: errorText(error) });
     if (!kind.async) {
-      try { this.note(kind, key, gone, gone ? undefined : kind.read(key) as State | undefined, quiet); } catch (error) { failed(error); }
+      try { note(this, kind, key, gone, gone ? undefined : kind.read(key) as State | undefined, quiet, clock); } catch (error) { failed(error); }
       return Promise.resolve();
     }
     const id = `${name}/${key}`;
@@ -251,7 +208,7 @@ export class DeviceSync {
       try {
         const state = gone ? undefined : await kind.read(key);
         if (this.stopped) return;
-        this.note(kind, key, gone, state, quiet);
+        note(this, kind, key, gone, state, quiet, clock);
         // It reads again: the others' positions are past its line, so that goes to the end of the list.
         if (this.stuck.clear('unreadable', name, key) && !gone) { this.feed.bump([name], key); this.poke(); }
       } catch (error) {
@@ -263,30 +220,25 @@ export class DeviceSync {
     return next;
   }
 
-  private note(kind: Kind, key: string, goneHere: boolean, state: State | undefined, quiet: boolean): void {
-    let gone = goneHere;
-    if (!gone && !state) {
-      const line = this.feed.get(kind.name, key);
-      if (!kind.retract || !line || line.gone || !kind.has(key)) return; // it stays here now (a login kept on this device): gone for the others
-      gone = true;
+  /** Only clocks shared in the ordinary exchange count on both PCs. A held file (or an
+   * unrelated local change absent from the page) must not advance just one of them. */
+  private exchanged(rows: Wire[]): void {
+    const clock = this.looks.fileClock;
+    if (!clock || this.stopped) return;
+    let next = 0;
+    for (const row of rows) {
+      if (Number.isSafeInteger(row?.l) && !this.kinds.get(row.k)?.late) next = Math.max(next, row.l + 1);
     }
-    if (state && kind.removal?.(state)) gone = true;
-    this.stuck.clear('refused', kind.name, key); // a change here replaces what another device sent
-    const h = state ? hashState(kind, state) : '';
-    if (quiet) { this.feed.settle(kind.name, key, h); return; }
-    const by = selfId(this.s.db);
-    const own = kind.since && ((old?: Entry) => (old ? { l: Math.max(2, old.l + 1, leftOut(this.s.db, key) + 1), at: this.s.clock.now(), by } : this.firstOf(kind, key, true)));
-    if (this.feed.touch(kind.name, key, { gone, h, by }, own)) this.poke();
-  }
-
-  /** The version of a thing's first line: 0, so any real change wins – or 1 for the decision a kind knows of (Kind.since); one made here is never below 2 (note). */
-  private firstOf(kind: Kind, key: string, heard: boolean): { l: number; at: number; by: string } {
-    const since = kind.since?.(key, heard);
-    return since ? { l: 1, ...since } : { l: 0, at: 0, by: selfId(this.s.db) };
+    if (next > clock.next) clock.saw(this.s.clock.now(), Math.min(next, this.feed.clock()));
   }
 
   /** 'feed.pull': the lines after the asker's position that its user may have (serve.ts). */
-  serve(params: unknown, id: string): Promise<Page> { return servePage(this, params, id); }
+  async serve(params: unknown, id: string): Promise<Page> {
+    const page = await servePage(this, params, id);
+    // Seeing our settings advances the peer's clock. Account for them here too: they won't be echoed back.
+    this.exchanged(page.rows);
+    return page;
+  }
 
   /** One thing as it travels, noted first when it never was (a media tab of another device takes a stored file's row along, paths.ts). */
   async itemOf(name: string, key: string): Promise<Wire | undefined> {
@@ -313,11 +265,12 @@ export class DeviceSync {
     this.notices.online(id);
     this.greeted.delete(id);
     // Only another PC needs a scan for files and home projects saved without an event here.
-    if (peer.device.kind === 'pc') { this.looks.again(); void this.pull(id); }
+    if (peer.device.kind === 'pc') { this.looks.again(id); void this.pull(id); }
     this.poke();
   }
 
   offline(id: string): void {
+    this.finish(id, false);
     this.notices.offline(id);
     this.greeted.delete(id);
     this.agreements.delete(id);
@@ -325,16 +278,27 @@ export class DeviceSync {
     clearTimeout(this.timers.get(id)); this.timers.delete(id);
   }
 
-  onPulled(listener: (peer: string) => void): () => void {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+  onPulled(listener: (peer: string) => void, until?: 'logins'): () => void {
+    const listeners = until === 'logins' ? this.loginListeners : this.listeners;
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }
+
+  private finish(id: string, ok: boolean): boolean {
+    const pending = this.finishing.get(id);
+    if (pending) {
+      this.finishing.delete(id);
+      pending.resolve(ok);
+      if (ok) this.notices.scanned(id); // a hand-over may be waiting there
+    }
+    return ok;
   }
 
   /** Another link to `id` took over: a run that may still wait for an answer over the one before is left behind, the next one starts anew. */
   relinked(id: string): void { const run = this.pulls.get(id); if (run) { run.over = true; run.chats.wrote(true); } }
 
-  /** A pull, a change being noted or a notice is under way. */
-  get busy(): boolean { return [...this.pulls.values()].some((run) => !run.over) || this.looking.size > 0 || this.notices.busy; }
+  /** A pull, a look through the files, a change being noted or a notice is under way. */
+  get busy(): boolean { return [...this.pulls.values()].some((run) => !run.over) || this.looks.busy || this.looking.size > 0 || this.notices.busy; }
 
   /** Takes what `id` has new, to the end; one run per device, and once more when asked meanwhile. A broken run goes again (false). */
   pull(id: string): Promise<boolean> {
@@ -347,27 +311,37 @@ export class DeviceSync {
     const after = () => (this.pulls.get(id) === run ? false : this.pulls.get(id)!.done);
     run.done = (async () => {
       try {
-        let left: Position['retry'] = [];
-        do { run.again = false; left = await this.pullAll(id, run.chats, current); } while (run.again && current());
+        let position: Position | undefined;
+        do { run.again = false; position = await this.pullAll(id, run.chats, current); } while (run.again && current());
         if (!current()) return after();
+        if (!position || this.stopped) return this.finish(id, false);
+        const left = position.retry;
+        if (position.partial) {
+          if (!this.s.devices.online(id)) return this.finish(id, false);
+          // No local scan left to wake us: the other PC may find no change at all, so ask again.
+          if (!this.scanning(id) || left.length) this.later(id);
+          let end = this.finishing.get(id);
+          if (!end) this.finishing.set(id, end = Promise.withResolvers<boolean>());
+          return end.promise; // not awaited: finally frees this run for the next sign-in
+        }
         // What could not be written is asked for again, ever more rarely.
         if (left.length) this.later(id, (tries) => leftAgainIn(tries, left.every(([kind]) => this.kinds.get(kind)?.backsOff))); else this.tries.delete(id);
-        return true;
+        return this.finish(id, true);
       } catch (error) {
         if (!current()) return after();
         run.error = error;
         this.s.log.info('sync not complete', { peer: id, error: errorText(error) });
         this.later(id, (tries) => pullAgainIn(tries, error));
-        return false;
+        return this.finish(id, false);
       } finally { run.over = true; run.chats.wrote(true); }
     })();
     return run.done;
   }
 
-  /** Returns the lines that could not be written. */
-  private async pullAll(id: string, chats: ChatsRun, current: () => boolean): Promise<Position['retry']> {
+  /** Returns the last saved position, including any outstanding scan or retry. */
+  private async pullAll(id: string, chats: ChatsRun, current: () => boolean): Promise<Position | undefined> {
     const peer = this.peer(id);
-    if (!peer || peer.device.kind !== 'pc') return [];
+    if (!peer || peer.device.kind !== 'pc') return undefined;
     if (!this.greeted.has(id)) { await takeLists(this, id); this.greeted.add(id); } // the numbers lists first (lists.ts)
     const kv = new KvRepo(this.s.db);
     let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.self()?.user, this.s.db);
@@ -377,12 +351,16 @@ export class DeviceSync {
     const lacking = new LackingCards(this.s.db, id, position.retry);
     for (let asked = false, followed = false; ;) {
       const who = current() ? this.who(id) : undefined, moves = this.feed.moves;
-      if (!who) return [];
+      if (!who) return undefined;
       const order = chats.ask(position, this.pageSize);
-      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, who, deviceUse: true, relist: true, ...order } satisfies Ask)) as Page;
+      const holding = !!position.scan || !!this.scanning(id);
+      const batch = !order.chatsFirst && !this.scanning(id) ? scanBatch(kv, id, position, this.pageSize) : undefined;
+      if (batch) order.retry = batch;
+      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, who, holding, deviceUse: true, relist: true, ...order } satisfies Ask)) as Page;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next) || typeof page.epoch !== 'string') throw new Error('no list from that device');
       const now = this.who(id);
-      if (!now || !sameWho(page.who, now)) { // one of us decided what the other has not heard: the lists once more, and no row until both say the same
+      if (!now) return undefined; // no lists either while the peer is on hold
+      if (!sameWho(page.who, now)) { // one of us decided what the other has not heard: the lists once more, and no row until both say the same
         this.agreements.delete(id);
         if (asked) throw new WorkforceError('forbidden', UNAGREED);
         asked = true;
@@ -403,23 +381,40 @@ export class DeviceSync {
       }
       const answered = await chats.took(page, this.ready);
       if (moves !== this.feed.moves) { chats.news = true; continue; } // ids moved meanwhile, and this answer names the old ones: once more from the same place, the chats first again
-      const from = this.peer(id) ?? peer;
-      const own = this.self()?.user;
-      const failed = await this.apply(page.rows, from, position.first, answered);
-      if (!current()) return []; // the run after it asks from the saved position
+      const from = this.peer(id), own = this.self()?.user; // chats.took may have waited for ready
+      if (!from) return undefined;
+      const files = afterFiles(kv, id, page, this.feed.movedMark(), order.retry ?? [], !!batch);
+      const held: Wire[] = [];
+      const rows = this.looks.pending(id) ? files.rows.filter((row) => {
+        if (!this.kinds.get(row?.k)?.late || typeof row.id !== 'string') return true;
+        held.push(row);
+        return false;
+      }) : files.rows;
+      const failed = await this.apply(rows, from, position.first, answered);
+      this.exchanged(rows);
+      if (!current()) return undefined; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);
       chats.wrote();
       const { next, done } = savePage(this.s.db, position, page, failed, {
-        kv, at: this.s.clock.now(), most: this.pageSize, lacking, own, from, chatsFirst: order.chatsFirst,
+        kv, at: this.s.clock.now(), most: this.pageSize, lacking, own, from, chatsFirst: order.chatsFirst, scanning: holding || !!this.scanning(id), held, files,
       });
       position = next;
+      if ((holding || position.scan) && !this.scanning(id)) continue; // drain the keys, then acknowledge without holding
       if (done && (followed || !asksWithPlan(page.rows, failed))) break;
       if (done) followed = true; // one more answer at the same position, never a loop
     }
-    for (const listener of this.listeners) {
+    for (const listener of position.partial ? this.loginListeners : [...this.loginListeners, ...this.listeners]) {
       try { listener(id); } catch (error) { this.s.log.warn('sync listener failed', { peer: id, error: errorText(error) }); }
     }
-    return position.retry;
+    const scan = this.looks.pending(id);
+    if (scan && !this.afterScan.has(id)) {
+      this.afterScan.add(id);
+      void scan.then(() => {
+        this.afterScan.delete(id);
+        if (!this.stopped && this.s.devices.online(id)) void this.pull(id);
+      });
+    }
+    return position;
   }
 
   /** A broken or refused run goes again after a growing pause while the device is online. */
@@ -440,6 +435,7 @@ export class DeviceSync {
 
   stop(): void {
     this.notices.stop();
+    for (const id of this.finishing.keys()) this.finish(id, false);
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
   }

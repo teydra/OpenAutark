@@ -10,17 +10,27 @@
 import { unwatchFile, watchFile } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { homeHere } from './home.ts';
 import { MY_ID_ON } from '../../shared/model/my-id.ts';
 import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { broadcastAddresses } from '../devices/discovery.ts';
+import type { DeviceIdentity } from '../devices/identity.ts';
+import { PersonCompanies } from './companies/start.ts';
+import { Claims } from './companies/claims.ts';
+import { Loads } from './companies/loads.ts';
+import { Tap } from './companies/tap.ts';
+import { loadMine } from './load-tool.ts';
+import { heldKey } from '../remote/company-keys.ts';
+import { LoadHolder } from './companies/holder.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
-import { companyFolder, listCompanies, type callCompany } from '../root/companies.ts';
+import type { callCompany } from '../root/companies.ts';
 import { bindingFile, bound } from '../root/person.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import { alone, othersOf } from './alone.ts';
-import { besideIn, personIn, sayBeside } from './beside.ts';
+import { besideIn, sayBeside } from './beside.ts';
+import { checkCompanies } from './companies.ts';
 import { nearFor } from './join/near-ask.ts';
 import { Near, NEAR_PORT, type NearDeps } from './near.ts';
 import type { Card } from './notes.ts';
@@ -28,7 +38,7 @@ import { ownDevices } from './own-devices.ts';
 import { MyIdService, type MyIdDeps } from './service.ts';
 import { addMine } from './join-tool.ts';
 import { removeMine } from './remove-tool.ts';
-import { personStore } from './index.ts';
+import { personStore, type PersonStore } from './index.ts';
 
 declare module '../contracts.ts' {
   interface RuntimeServices {
@@ -38,7 +48,7 @@ declare module '../contracts.ts' {
 }
 
 /** Tests turn it on here, never by changing the constant. */
-export interface MyIdStart { on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
+export interface MyIdStart { identity?: DeviceIdentity; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
 
 /** An address on this PC where nobody answers: a test profile must not knock at our server. */
 const NOWHERE = 'ws://127.0.0.1:9';
@@ -64,17 +74,19 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   const here = path.resolve(app.dataDir);
   const company = here === path.resolve(app.companies.first) ? null : path.basename(here);
   const own = ownDevices(s);
-  const changed = () => { s.bus.emit('myId.updated', { at: s.clock.now() }); own.noted(); };
+  const changed = () => { s.bus.emit('myId.updated', { at: s.clock.now() }); own.noted(); s.loadTap?.changed(); };
   let person: string | undefined;
   let settling: ReturnType<Timers['set']> | undefined;
   let watched: string | undefined;
 
-  /** This person's companies on this PC. One that does not say whose it is counts, and does not say who is beside it. */
-  const mine = () => listCompanies(app).flatMap(({ id }) => {
-    const folder = companyFolder(app, id);
-    const whose = folder && (path.resolve(folder) === here ? person : personIn(folder));
-    return folder && (whose === undefined || whose === person) ? [{ folder, whose }] : [];
-  });
+  const stores = new Map<string, PersonStore>();
+  const hasOne = (profile: string): boolean => {
+    const store = stores.get(profile) ?? personStore(app, s.host, s.clock, profile)!;
+    stores.set(profile, store);
+    const { is, joining } = store.look();
+    if (is === 'newer' || is === 'lost' || is === 'damaged' || joining?.by) throw new Error('Cannot tell whose My ID this is.');
+    return is === 'in';
+  };
   const card = (): Card => ({ name: ownName(s), kind: 'pc' });
   let shown = card().name;
 
@@ -97,6 +109,12 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   const end = () => {
     if (watched) unwatchFile(watched, onNotes);
     watched = undefined;
+    s.loadTap?.stop();
+    delete s.loadTap;
+    s.loadHolder?.stop();
+    delete s.loadHolder;
+    s.personCompanies?.stop();
+    delete s.personCompanies;
     own.detach();
     s.myId?.stop();
     s.myId = undefined;
@@ -107,25 +125,75 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     try { next = bound(app)?.id; } catch { return; } // read again at the next change
     if (next === person && (s.myId || !next)) return;
     end();
+    const moved = person !== undefined;
     person = next;
-    const store = person ? personStore(app, s.host, s.clock, person) : undefined;
+    if (!next) return;
+    const profile = next;
+    const store = personStore(app, s.host, s.clock, profile);
     if (!store) return;
+    const mine = () => checkCompanies(app, profile);
     const may = inTest ? () => Promise.resolve(true) : firewallAsksNobody();
+    const claims = new Claims(store);
+    const loads = new Loads(store, () => s.clock.now(), changed);
     const myId = s.myId = new MyIdService({
+      warn: (from, given) => {
+        const tried = claims.warn(from, given);
+        if (tried) changed();
+        return tried;
+      },
       store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed, kinds: own.kinds,
-      alone: () => kind === 'electron' && alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined))),
-      companies: () => mine().length,
+      // Only companies of this very profile can say so. With any other among them, or one that cannot be read, the person is asked.
+      // Without a company yet, the user who was just made here is alone by his own word.
+      alone: () => {
+        if (kind !== 'electron') return false;
+        let home: ReturnType<typeof homeHere>;
+        try { home = homeHere(app); } catch { return false; } // not known just now: nothing begins by itself
+        if (home) return home.begin === 'new' && !!home.name;
+        const { companies, incomplete } = mine();
+        return !incomplete && alone(companies.filter(({ entry }) => !entry.home).map(({ folder, whose }) => (whose === profile ? besideIn(folder) : undefined)));
+      },
+      home: () => { const home = homeHere(app); return home ? { home } : {}; },
+      companies: () => {
+        const count = mine().companies.filter(({ entry, whose }) => !entry.home && whose === profile).length;
+        return homeHere(app) ? count : Math.max(1, count);
+      },
+      profiles: () => {
+        const { companies, incomplete } = mine();
+        // A user without a company said who he is himself; the other profiles of this PC are not his to answer for.
+        if (homeHere(app)) return incomplete === 'current' ? { incomplete } : {};
+        if (incomplete) return { incomplete };
+        try {
+          const others = [...new Set(companies.map(({ whose }) => whose))].filter((id) => id !== profile && hasOne(id));
+          return others.length ? { others } : {};
+        } catch { return { incomplete: 'other' }; }
+      },
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
       nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),
       relay: { ...(inTest ? { url: NOWHERE } : {}), ...start.relay },
     });
     own.attach({ app, timers, look: () => store.look(), kept: () => myId.kept(), links: () => myId.links, ...(start.call ? { call: start.call } : {}) });
+    s.personCompanies = new PersonCompanies({ own, timers, store, loads, myId, app, person: person!, ...(start.identity ? { identity: start.identity } : {}) });
+    s.loadHolder = new LoadHolder({
+      app, person: person!, own, store, myId, companies: s.personCompanies, claims, loads, timers, changed,
+      name: () => card().name, now: () => s.clock.now(), ...(start.call ? { call: start.call } : {}),
+      open: async (id) => s.host.openCompany!({ id, background: true }),
+    });
+    s.loadTap = new Tap({
+      own, timers, store, myId, companies: s.personCompanies, person: person!, now: () => s.clock.now(),
+      follow: {
+        app, db: s.db, log: s.log, ownKey: () => heldKey(app.dataDir) ?? undefined,
+        open: (input) => s.host.openCompany!(input), remove: (input) => s.host.removeCompany!(input),
+        mesh: async () => { throw new Error('Not a company line.'); },
+        ...(start.call ? { call: start.call } : {}),
+      },
+    });
     watched = store.notes;
     watchFile(watched, { persistent: false, interval: lookMs }, onNotes);
     void myId.start();
+    if (moved) changed(); // what stood on the screen was the other profile's
   };
 
-  for (const tool of [addMine(), removeMine()]) s.tools.register(tool);
+  for (const tool of [addMine(), removeMine(), loadMine()]) s.tools.register(tool);
   say();
   follow();
   const offs = [s.bus.on('numbers.changed', onDevices), s.bus.on('device.upserted', onDevices)];

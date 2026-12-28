@@ -4,7 +4,8 @@
 // Owns: reading one answer. Never: a guess – what has not its shape is no answer.
 
 import type { Methods } from '../../../shared/api/methods.ts';
-import type { JoinStop, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, MyIdFalls, MyIdIs, MyIdJoining, MyIdNews, MyIdQr } from '../../../shared/model/my-id.ts';
+import type { JoinStop, MyCompany, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, MyIdFalls, MyIdIs, MyIdJoining, MyIdNews, MyIdQr, MyLoad, MyLoadNo } from '../../../shared/model/my-id.ts';
+import { picture } from '../../pwa/phone-companies.ts';
 import type { MyIdMethod } from './door.ts';
 
 type Fields = Record<string, unknown>;
@@ -12,6 +13,8 @@ const IS: readonly MyIdIs[] = ['ask', 'in', 'left', 'out', 'finished', 'lost', '
 const STOPS: readonly JoinStop[] = ['no-match', 'two-ids', 'late', 'declined', 'nobody', 'full', 'scan', 'rest', 'offline', 'busy', 'old-app', 'removed', 'finished'];
 const LISTED = 200; // more than a My ID can hold
 const QR_CHARS = 200_000;
+const ICON_CHARS = 48_000;
+const REASONS: readonly MyLoadNo['reason'][] = ['late', 'claim', 'gone', 'loading', 'rights', 'removed', 'below', 'accept', 'busy'];
 
 const fields = (value: unknown): Fields | undefined => (value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : undefined);
 const text = (value: unknown, max = 80): string | undefined => (typeof value === 'string' && value.trim() ? value.slice(0, max) : undefined);
@@ -39,11 +42,23 @@ const news = (row: Fields): MyIdNews | undefined => {
   return id && at !== undefined && name !== undefined && what ? kept<MyIdNews>({ id, at, what, device: name, by: text(row.by), agent: text(row.agent) }) : undefined;
 };
 
+// The phone gives its own page an entry to answer. Never shorten an identifier or turn a malformed wait into a free pad.
+const entryName = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
+const entry = (row?: Fields): MyIdAsking['entry'] => {
+  if (!row || !entryName(row.group)) return undefined;
+  if (row.waiting !== undefined) {
+    if (!entryName(row.waiting) || row.checking !== undefined) return undefined;
+    return { group: row.group, waiting: row.waiting };
+  }
+  if (row.checking === undefined) return { group: row.group };
+  return row.checking === true ? { group: row.group, checking: true } : undefined;
+};
+
 const asking = (row?: Fields): MyIdAsking | undefined => {
   const many = count(row?.count);
   const kind = row?.kind === 'both' ? 'both' : kindOf(row?.kind);
   const until = count(row?.until);
-  return row && many && kind && until !== undefined ? kept<MyIdAsking>({ count: many, kind, until, scanned: row.scanned === true || undefined, full: row.full === true || undefined }) : undefined;
+  return row && many && kind && until !== undefined ? kept<MyIdAsking>({ count: many, kind, until, entry: entry(fields(row.entry)), scanned: row.scanned === true || undefined, full: row.full === true || undefined }) : undefined;
 };
 
 const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoining>({
@@ -79,6 +94,34 @@ const falls = (row: Fields): MyIdFalls | undefined => {
   return key === undefined ? undefined : kept<MyIdFalls>({ key, name: text(row.name), kind: kindOf(row.kind), by: text(row.by), seen: count(row.seen) });
 };
 
+/** An identifier is taken whole or not at all. */
+const whole = (value: unknown, max: number): string | undefined => (typeof value === 'string' && value && value.length <= max ? value : undefined);
+const names = (value: unknown): string[] => (Array.isArray(value) ? value.slice(0, LISTED) : []).flatMap((name) => text(name) ?? []);
+
+const company = (row: Fields): MyCompany | undefined => {
+  const key = whole(row.key, 64);
+  const name = text(row.name);
+  const also = names(row.also);
+  return key && name ? kept<MyCompany>({
+    key, name, icon: picture(row.icon, ICON_CHARS), on: text(row.on) ?? 'Another device', also: also.length ? also : undefined,
+    off: row.off === true || undefined, adding: count(row.adding), load: undefined, // a phone gets a company at once, nothing fills up here
+  }) : undefined;
+};
+
+const load = (row: Fields): MyLoad | undefined => {
+  const id = whole(row.id, 64), holder = whole(row.holder, 200), person = whole(row.person, 200), key = whole(row.key, 64);
+  const at = count(row.at), company = text(row.company), name = text(row.name), on = text(row.on);
+  return id && holder && person && key && at !== undefined && company && name && on
+    ? kept<MyLoad>({ id, holder, person, at, key, company, name, on, silent: names(row.silent), agent: text(row.agent), unconfirmed: row.unconfirmed === true || undefined }) : undefined;
+};
+
+/** How "Add to this device" ended. */
+const ended = (row?: Fields): unknown => {
+  if (row?.ok === true) { const id = whole(row.id, 64); return id && { ok: true, id }; }
+  const reason = REASONS.find((known) => known === row?.reason);
+  return row && reason && kept({ reason, on: text(row.on) ?? 'Another device', code: whole(row.code, 200), at: count(row.at), above: text(row.above) });
+};
+
 function answer(method: MyIdMethod, value: unknown): unknown {
   const row = fields(value);
   switch (method) {
@@ -91,6 +134,9 @@ function answer(method: MyIdMethod, value: unknown): unknown {
       return no && { no };
     }
     case 'myId.decline': case 'myId.qrClosed': return row?.ok === true ? { ok: true } : undefined;
+    case 'myId.companies': return Array.isArray(row?.rows) ? each(row.rows, company) : undefined;
+    case 'myId.loads': return Array.isArray(row?.rows) ? { older: names(row.older), loads: each(row.loads, load), waiting: [] } : undefined;
+    case 'myId.load': return ended(row);
     default: return readMyId(value);
   }
 }

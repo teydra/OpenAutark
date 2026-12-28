@@ -39,6 +39,7 @@ import { appMaintenance, overLink } from './app-maintenance.ts';
 import { entryMemory, PhoneRouteRefused } from './entries.ts';
 import { isIphone, NO_ADB_ON_IPHONE } from './iphone-entries.ts';
 import type { ManageEmulator } from './sdk-tools.ts';
+import { NO_MOON } from './old-app.ts';
 import { appNoticeAction, appNotices, NEEDS_APP_NOTICES, type NoticePhone } from './notifications.ts';
 import { ADB_ONLY, neverRuns, runOnApp, type ScriptPhone } from './script.ts';
 
@@ -74,7 +75,7 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'show', 'lock', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator' | 'program' | 'known' | 'repairing' | 'trouble'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor' | 'entries' | 'adbTrouble'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels' | 'offline'> & Partial<Pick<AppPhones, 'appFor' | 'entries' | 'fileStep' | 'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep' | 'codeStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & Required<ScriptPhone> & { fileStep?: PhoneFileStep } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator' | 'program' | 'known' | 'repairing' | 'trouble'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'moon' | 'appFor' | 'entries' | 'adbTrouble'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels' | 'offline'> & Partial<Pick<AppPhones, 'appFor' | 'entries' | 'fileStep' | 'record' | 'gesture' | 'moon' | 'hardwareModel' | 'maintainStep' | 'notifyStep' | 'codeStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & Required<ScriptPhone> & { fileStep?: PhoneFileStep } {
   // This PC's own ADB phones: those through the app are the app's phones, whatever adb lists.
   const adbPhones = async () => (await adb.devices()).filter((device) => !shell?.deviceOf(device.serial));
   /** The one phone-use rule (header; 12.12.2026, S9: status was refused while screenshot ran): the connected app phones this ready ADB
@@ -305,6 +306,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     // Input secrets (owner 06.12.2026): recording and replay run through the Autark app only – its bubble, its Pause and ✕.
     record: async (serial, step) => { const to = await route(serial); if (!to.driver.record) throw new WorkforceError('unavailable', NEEDS_APP); return to.driver.record(to.serial, step); },
     gesture: async (serial, strokes, expect, step) => { const to = await route(serial); if (!to.driver.gesture) throw new WorkforceError('unavailable', NEEDS_APP); return to.driver.gesture(to.serial, strokes, expect, step); },
+    moon: async (serial, args, step) => { const to = await route(serial); if (!to.driver.moon) throw new WorkforceError('unavailable', NO_MOON); return to.driver.moon(to.serial, args, step); },
     // Messages (3.1.216): notifications and their actions exist only through the Autark app; an ADB-only phone is refused, nothing falls back.
     notices: async (serial, since, step) => {
       const to = await route(serial);

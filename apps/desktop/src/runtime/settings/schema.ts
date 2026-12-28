@@ -22,6 +22,7 @@ import { MEETING_ADDRESS_LIMITS } from '../../shared/model/meeting-addresses.ts'
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { SECURITY_SECTION } from './security-keys.ts';
 import { CALLS_SECTION, VOICE_ENGINE_KEY } from './call-keys.ts';
+import { MOONWALK_SECTION } from './moonwalk-keys.ts';
 import { MODEL_NOTES_MAX, MODEL_NOTE_CHARS } from '../routing/uses-settings.ts';
 
 export type Plain = Record<string, unknown>;
@@ -170,6 +171,7 @@ export const SECTIONS: readonly SectionDef[] = [
     { key: 'vocabulary', about: 'Extra names and terms speech recognition knows (for words it otherwise gets wrong)', type: 'array',
       allowed: `a list of up to ${MAX_WORDS} words, each up to 120 characters`, default: [], schema: { maxItems: MAX_WORDS, items: { type: 'string', minLength: 1, maxLength: 120 } } },
     choice('realtime', 'Voice conversations: auto = Realtime voice when an OpenAI or Google key offers it (billed per minute), off = this PC\'s speech', ['auto', 'off'], 'off'),
+    flag('apiVideo', 'Allow selected shared video on GPT-Live 1.2 only when explicitly chosen with an API key ($0.07/min with video, $0.05/min audio)', false),
     VOICE_ENGINE_KEY, // Calls rebuilt 07.12.2026: the call's one voice (call-keys.ts)
     choice('localStt', 'This PC\'s speech-to-text model ("" = none; wf call voice.pullLocal downloads one)', ['', ...localSpeechIds('stt')], ''),
     choice('retake', 'Voice messages to an agent whose model cannot hear: auto = heard again, with speakers and unsure words marked, by a model that hears on a free account or any plan ($20 plans too), never on a pay-per-use key; off = never (the fast transcript only)', ['auto', 'off'], 'auto'),
@@ -238,6 +240,7 @@ export const SECTIONS: readonly SectionDef[] = [
     int('taskSpendUsd', 'USD one task may use – its own turns and its split parts, plan turns at list price – before Autark pauses it and asks; 0 = no limit', 0, 10000, 0),
   ] },
   CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, the Audio Port (call-keys.ts)
+  MOONWALK_SECTION,
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
     num('pace', "Speed of the agents' pointer: 1 = as fast as the recorded hand, 0.5 = twice as fast; every way has its own default (side browser and own browser 1, computer use 0.5)", PACE_MIN, PACE_MAX, "null = each way's default"),
   ] },

@@ -3,10 +3,25 @@
 // Owns: pure string rules shared by runtime (stored previews/titles) and UI (rendering).
 // Never: imports outside src/shared; never invents names (falls back to member names only).
 
+import type { ConversationSettings } from '../model/chat.ts';
+import { isHumanActor } from '../model/people.ts';
 import { linkWords } from './clean.ts';
 import { foldText, matchAt } from './normalize.ts';
 import { specFor, type UiBlock } from '../blocks/catalog.ts';
 import { parseAppInfo, parseUiFence } from '../blocks/parse.ts';
+
+/** Caller and app text are external data. An agent sees them only via the live call tool, never as a chat name. */
+export function isPrivatePhoneCall(settings?: ConversationSettings): boolean {
+  return settings?.meeting === 'restricted' && !!settings.source;
+}
+
+/** Only linked-device calls limit the turn's tools. A forwarded line keeps its history private too. */
+export function isLinkedDeviceCall(settings?: ConversationSettings): boolean {
+  return isPrivatePhoneCall(settings) && settings?.source?.kind !== 'forwarded';
+}
+
+/** The name a private call has wherever others could read it. */
+export const PRIVATE_CALL_TITLE = 'Private phone call';
 
 /** Cuts to `max` characters, ending in "…" (no space before it) when the text was longer. */
 export function cut(text: string, max: number): string {
@@ -133,12 +148,13 @@ export function onlyNames(title: string, names: readonly string[]): boolean {
  * Returns '' when nothing is known (the UI shows its own label).
  */
 export function displayTitle(
-  chat: { title: string; titleNamed: boolean; settings?: { direct?: boolean } },
+  chat: { title: string; titleNamed: boolean; settings?: ConversationSettings },
   active: ReadonlyArray<{ memberId: string }>,
   viewerId: string,
   nameOf: (id: string) => string | undefined,
 ): string {
   const stored = chat.title.trim();
+  if (isPrivatePhoneCall(chat.settings)) return isHumanActor(viewerId) ? stored : PRIVATE_CALL_TITLE;
   const names = (ids: string[]) => ids.map((id) => nameOf(id)?.trim()).filter((name): name is string => Boolean(name));
   const ids = active.map((member) => member.memberId);
   const title = chat.settings?.direct || (ids.length === 2 && onlyNames(stored, names(ids))) ? '' : stored;

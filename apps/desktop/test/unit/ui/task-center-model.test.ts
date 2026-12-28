@@ -1,44 +1,26 @@
-// Pure task center rules of the UI (src/ui/tasks/center-model.ts): who "Give to…" offers (agents, archived ones left out;
-// the active people when the owner's window passes them – F-52), and the member's assistant (shared/model/assistant.ts).
-
+// Tasks open directly on the list; the team works out ownership. Also checks the member's assistant.
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Agent } from '../../../src/shared/model/org.ts';
-import type { Person } from '../../../src/shared/model/people.ts';
-import { recipientGroups } from '../../../src/ui/tasks/center-model.ts';
 import { ownAssistant } from '../../../src/shared/model/assistant.ts';
 
 const agent = (id: string, name: string, extra: Partial<Agent> = {}) => ({ id, name, role: '', ...extra }) as Agent;
-const ORG = [
-  agent('ag_mia', 'Mia', { role: 'Manager' }),
-  agent('ag_vic', 'Vic', { role: 'Video editor', managerId: 'ag_mia', team: 'Video' }),
-  agent('ag_ted', 'Ted', { managerId: 'ag_vic', team: 'video ' }),
-  agent('ag_old', 'Old', { archivedAt: 1, team: 'Sales' }),
-];
+const source = (file: string) => readFileSync(new URL('../../../src/ui/tasks/' + file, import.meta.url), 'utf8');
 
-test('recipients: agents by name with their role, archived agents left out', () => {
-  const groups = recipientGroups(ORG);
-  assert.deepEqual(groups.agents.map((entry) => entry.label), ['Mia', 'Ted', 'Vic']);
-  assert.deepEqual(groups.agents.find((entry) => entry.label === 'Vic'), { target: { kind: 'agent', id: 'ag_vic' }, label: 'Vic', hint: 'Video editor' });
+test('ordinary rows and questions open without a task menu on mobile or desktop', () => {
+  const row = source('TodoRow.tsx');
+  assert.doesNotMatch(row, /menuOfTask|[Cc]ontextMenu|aria-haspopup|MoreButton/);
+  assert.match(row, /onOpen=\{open\}/);
+  assert.match(row, /onClick=\{open\}/);
+  assert.match(row, /tick\(task\)/);
 });
 
-const person = (id: string, name: string, extra: Partial<Person> = {}) => ({ id, name, title: '', status: 'active', owner: false, ...extra }) as Person;
-const PEOPLE = [
-  person('human', 'Sam Owner', { owner: true, title: 'CEO' }),
-  person('per_zoe', 'Zoe Hart', { title: 'Designer' }),
-  person('per_ben', 'Ben Vogt'),
-  person('per_ina', 'Ina Invited', { status: 'invited' }),
-  person('per_rod', 'Rod Removed', { status: 'revoked' }),
-];
-
-test("recipients: the active people only when passed (the owner's window) – never the owner, an invited or a removed person", () => {
-  assert.deepEqual(recipientGroups(ORG).people, [], 'no people unless the caller passes them');
-  const groups = recipientGroups(ORG, PEOPLE);
-  assert.deepEqual(groups.people, [
-    { target: { kind: 'person', id: 'per_ben' }, label: 'Ben Vogt' },
-    { target: { kind: 'person', id: 'per_zoe' }, label: 'Zoe Hart', hint: 'Designer' },
-  ]);
-  assert.deepEqual(groups.agents.map((entry) => entry.label), ['Mia', 'Ted', 'Vic'], 'agents unchanged');
+test('the chat still offers personal actions, never a roster for assigning work', () => {
+  const chat = source('task-menu.ts');
+  assert.doesNotMatch(chat, /Give to|Autark picks|recipientGroups|tasks\.give|people\.value|agents\.value/);
+  assert.match(chat, /tasks\.undoFiles/);
+  assert.match(chat, /tasks\.pause/);
 });
 
 test('the member\'s assistant: hired as one and reporting to them – the shallowest, then the oldest', () => {

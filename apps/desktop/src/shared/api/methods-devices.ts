@@ -30,6 +30,8 @@ declare module '../api/methods.ts' {
     'devices.revoke': { params: { id: string; companies?: string[] }; result: { ok: true; failed?: string[] } };
     /** Asked before that (24.12.2026): where else the person's own device is; null: it is not theirs, or it is the PC that answers. */
     'devices.elsewhere': { params: { id: string }; result: DeviceElsewhere | null };
+    /** A person lets a device go that is on hold here (Device.held). */
+    'devices.keep': { params: { id: string }; result: { ok: true } };
     /** The device switch "Agents may work on this device" (17.12.2026): `on` true switches agents off there – nothing runs there for an agent. */
     'devices.commOnly': { params: { id: string; on: boolean }; result: { ok: true } };
     /** 2.1.83: a CEO sets a member's PC's mode and switches (the whole section, without pcUse) – that PC takes them from the devices list. */

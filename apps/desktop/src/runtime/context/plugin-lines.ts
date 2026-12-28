@@ -8,7 +8,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { externalName, isPluginAuthor } from '../../shared/model/external-contacts.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
+import { excerpt, isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 import { lineOf, saidTitle } from '../../shared/text/plugin-label.ts';
 
 type Tasks = Partial<Pick<RuntimeServices, 'tasks'>>;
@@ -25,7 +25,11 @@ export function roomMaker(services: Tasks, chatId: string): string | undefined {
 }
 
 /** A chat's title in quotation marks, with the plugin in front when it is the title of a plugin's task. */
-export const roomTitle = (services: Tasks, chatId: string, title: string): string => saidTitle(roomMaker(services, chatId), title);
+export function roomTitle(services: Tasks & Partial<Pick<RuntimeServices, 'chats'>>, chatId: string, title: string): string {
+  // A saved turn or activity log may pass the original title instead of the viewer's label.
+  if (isPrivatePhoneCall(services.chats?.get(chatId)?.settings)) return '"Private phone call"';
+  return saidTitle(roomMaker(services, chatId), title);
+}
 
 /** The question a person answered on a plugin's to-do, as the plugin's words; undefined when the task `taskId` is no plugin's. */
 export function pluginAsk(services: Tasks, taskId: string | undefined, asked: string): string | undefined {

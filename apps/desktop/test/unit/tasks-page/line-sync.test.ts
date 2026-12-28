@@ -485,7 +485,8 @@ test('a Give this device cannot store leaves the field and its draft as they wer
   here.crash();
 });
 
-test('online, a device that can store nothing leaves the Give to the page once the PC has its files', async () => {
+test('online, a device that can store nothing leaves the Give to the page once the PC has its files', async (t) => {
+  t.mock.method(rpc, 'call', async () => { throw new RpcError({ code: 'unavailable', message: 'No link' }); });
   const [here, status] = [side(pc()), rpc.status.peek()];
   rpc.status.value = 'closed'; // the file's upload has nowhere to go in here
   here.kv.fails = true; // full, or a browser without storage
@@ -493,6 +494,7 @@ test('online, a device that can store nothing leaves the Give to the page once t
   const file = await stageFile(new File(['X'], 'plan.png', { type: 'image/png' }));
   here.type('Review'); here.line.files.value = [file];
   toasts.value = [];
+  here.line.giving.value = true; // as on the page: no background draft upload during the Give
   const give = () => here.sync.give('Review', here.line.files.peek(), { files: [] });
   const refused = () => toasts.peek().some((toast) => toast.title === 'Task not queued. Keep this page open and try again');
   assert.equal(await give(), true, 'its file is still on this device alone: nothing may go yet');

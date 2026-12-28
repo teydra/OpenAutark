@@ -10,8 +10,9 @@ import { alone, othersOf, type Beside } from '../../../src/runtime/person/alone.
 import { besideIn, personIn } from '../../../src/runtime/person/beside.ts';
 import { besideHere } from '../../../src/runtime/person/start.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
-import { company as database } from '../numbers/rig.ts';
-import { ONE } from './app.ts';
+import { createNumbers } from '../../../src/runtime/numbers/index.ts';
+import { clock, company as database, second } from '../numbers/rig.ts';
+import { ONE, TWO } from './app.ts';
 
 const me = { user: 1, device: 1 };
 const here = { n: 1, user: 1 };
@@ -45,6 +46,21 @@ test('a linked device without a number yet may be one of the person\'s own', () 
   db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, public_key, self, paired_at, allow) VALUES ('dev_new', 'New', 'pc', 'home', 'fp_new', 'key_new', 0, 5, '{}')`);
   assert.equal(besideHere({ db, numbers }), undefined);
   assert.equal(besideHere({ db, numbers: undefined } as never), undefined);
+  db.close();
+});
+
+test('a device on hold still counts, until it is removed', () => {
+  const db = database(TWO);
+  const numbers = createNumbers({ db, clock });
+  const other = numbers.deviceByRef(second)!;
+  assert.equal(besideHere({ db, numbers }), 1);
+  numbers.hold!(new Map([[other.key!, {}]]));
+  assert.equal(numbers.held!(other), true);
+  assert.equal(numbers.devices().some(({ n }) => n === other.n), false); // the plain list leaves it out
+  assert.equal(besideHere({ db, numbers }), 1);
+  numbers.hold!(new Map());
+  db.run('UPDATE devices SET revoked_at = 5 WHERE id = ?', [second]);
+  assert.equal(besideHere({ db, numbers }), 0);
   db.close();
 });
 

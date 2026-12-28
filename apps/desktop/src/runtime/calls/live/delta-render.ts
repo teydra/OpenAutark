@@ -7,6 +7,7 @@
 import { CALL_DELTA_TOKENS, type CallDelta, type CallDeltaLine } from '../../../shared/model/call-live.ts';
 import type { CallShare } from '../../../shared/model/call-share.ts';
 import { oneLine } from '../../../shared/text/step-label.ts';
+import { moonOrder } from '../../context/moon-order.ts';
 import { sharesLine } from './seen.ts';
 
 /** About four characters a token – the budget's estimate. */
@@ -56,7 +57,7 @@ export function lineText(line: CallDeltaLine, view: DeltaView): string {
   switch (line.who) {
     case 'person':
       // an app on this PC marked this as the person's voice (the Audio Port's source 'person'): the agent sees that door
-      return `${line.name || view.person}${line.source === 'person' ? ' (through the Audio Port)' : ''}: ${quote(line.text)}`;
+      return `${line.name || view.person}${line.source === 'person' ? ' (through the Audio Port)' : ''}${line.source !== 'person' && (!line.name || line.name === view.person) ? moonOrder(line.text) : ''}: ${quote(line.text)}`;
     case 'caller':
       return `The caller said: ${quote(line.text)}`;
     case 'app':

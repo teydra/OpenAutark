@@ -48,6 +48,8 @@ export interface Two {
   /** What a hand-over answer holds on its way (a PC on another release sends or takes less). */
   wire: { change?: (answer: Record<string, unknown>) => Record<string, unknown>; calls: string[]; answers: Array<Record<string, unknown>> };
   link(up: boolean): Promise<void>;
+  /** A turn hangs on purpose (a brain that answers `hang`): settle does not wait for it. */
+  hangs: boolean;
   /** The agent moves to this PC; `first`: the PC whose row changes first (the one it leaves when left out). */
   move(to: TwoPc, first?: TwoPc): void;
   settle(): Promise<void>;
@@ -63,9 +65,10 @@ export interface Two {
 
 const other = (two: Pick<Two, 'a' | 'b'>, pc: TwoPc) => (pc === two.a ? two.b : two.a);
 
-export function twoPcs(t: TestContext, brain: Brain = done): Two {
+/** `up: false`: the two have not met yet, so what is there at the first link counts as the history of a PC that joins. */
+export function twoPcs(t: TestContext, brain: Brain = done, up = true): Two {
   const clock = new ManualClock(Date.UTC(2026, 9, 20, 9, 0, 0));
-  const net = { up: true };
+  const net = { up };
   const wire: Two['wire'] = { calls: [], answers: [] };
   let inflight = 0;
   const pcs = new Map<string, TwoPc>();
@@ -76,7 +79,7 @@ export function twoPcs(t: TestContext, brain: Brain = done): Two {
     migrate(db);
     const w = mail(brain, { last: { db, clock } as World, agents: [agent(TOM, 'Tom', { deviceId: 'dev_a' })], real: true, live: false });
     const repo = new DevicesRepo(db);
-    repo.upsert(record(id, { self: true }));
+    repo.upsert(record(id, { self: true, lastSeenAt: clock.now() }));
     const numbers = new FakeNumbers(w.bus, { user: 1, device: n });
     numbers.know({ list: 'users', entry: OWNER });
     w.services.numbers = numbers;
@@ -120,19 +123,23 @@ export function twoPcs(t: TestContext, brain: Brain = done): Two {
     one.numbers.know({ list: 'devices', entry: entry('dev_a', 1) });
     one.numbers.know({ list: 'devices', entry: entry('dev_b', 2) });
   }
-  new DevicesRepo(a.w.db).upsert(record('dev_b'));
+  new DevicesRepo(a.w.db).upsert(record('dev_b', { pairedAt: clock.now() }));
   new DevicesRepo(b.w.db).upsert(record('dev_a', { joinedAs: 'ceo', pairedAt: clock.now() }));
   const moves = [a, b].map((one) => startMoves(one.w.services, { sync: one.core, mesh: { register: (method, handler) => { one.handlers.set(method, handler as unknown as Handler); } } }));
   for (const one of [a, b]) { one.w.start(); one.w.look(); }
   t.after(() => { for (const off of moves) off(); for (const one of [a, b]) { one.off(); one.w.crash(); } });
 
+  let met = up;
   const online = () => { a.core.online('dev_b'); b.core.online('dev_a'); };
+  // Both note when they were linked, by their own clock (devices/mesh.ts add).
+  const meet = () => { met = true; for (const one of [a, b]) one.w.db.run('UPDATE devices SET paired_at = ? WHERE self = 0', [clock.now()]); };
   online();
 
   const two: Two = {
-    a, b, net, wire,
+    a, b, net, wire, hangs: false,
     async link(up) {
       net.up = up;
+      if (up && !met) meet();
       if (up) online(); else { a.core.offline('dev_b'); b.core.offline('dev_a'); }
       await two.settle();
     },
@@ -144,7 +151,7 @@ export function twoPcs(t: TestContext, brain: Brain = done): Two {
       }
     },
     async settle() {
-      const busy = (one: TwoPc) => one.core.busy || one.w.dispatcher.activity().length > 0;
+      const busy = (one: TwoPc) => one.core.busy || (!two.hangs && one.w.dispatcher.activity().length > 0);
       for (let i = 0, quiet = 0; i < 600 && quiet < 8; i++) {
         await new Promise((resolve) => setTimeout(resolve, 0));
         quiet = inflight === 0 && !busy(a) && !busy(b) ? quiet + 1 : 0;

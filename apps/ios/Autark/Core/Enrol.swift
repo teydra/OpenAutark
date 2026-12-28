@@ -12,7 +12,7 @@ final class Enrol {
     /// The channel whose answer is awaited (nil: none).
     private var asked: PeerChannel?
     /// An answer heard and not yet applied.
-    private var heard: JSONObject?
+    private var heard: (pc: String, message: JSONObject)?
 
     init(seed: Bytes) { myPub = Crypto.b64url(Crypto.ed25519Public(seed: seed)) }
 
@@ -26,20 +26,22 @@ final class Enrol {
     }
 
     /// True when `message` is an enrolment answer (it never goes to the page); an answer without error from the asked channel is kept for apply().
-    func heard(_ channel: PeerChannel?, _ message: JSONObject) -> Bool {
+    func heard(_ channel: PeerChannel?, _ fp: String, _ message: JSONObject) -> Bool {
         if message["t"] as? String != "enrolled" { return false }
         lock.lock(); defer { lock.unlock() }
         guard let channel = channel, channel === asked else { return true }
         asked = nil
-        if message["error"] == nil { heard = message }
+        if message["error"] == nil { heard = (fp, message) }
         return true
     }
 
-    /// The pairing with what the answer gives (certificate, row, company; its PCs as the pins), once; nil when there is none or it does not check out.
-    func apply(_ paired: Paired) -> Paired? {
+    /// The pairing with what the answer gives, once. A list from phoneUse.attach takes precedence over the grant's snapshot.
+    func apply(_ paired: Paired, keepingPcs: Bool) -> Paired? {
         lock.lock(); let answer = heard; heard = nil; lock.unlock()
-        guard let answer = answer, paired.company == nil, let company = Membership.of(answer, myPub: myPub) else { return nil }
-        let pcs = Membership.pcs(answer)
+        // The company list may have changed between hearing the answer and applying it.
+        guard let answer = answer, paired.company == nil, paired.pcs.contains(where: { $0.fingerprint == answer.pc }),
+              let company = Membership.of(answer.message, myPub: myPub) else { return nil }
+        let pcs = keepingPcs ? paired.pcs : Membership.pcs(answer.message)
         return Paired(relay: paired.relay, seed: paired.seed, deviceId: paired.deviceId, pcs: pcs.isEmpty ? paired.pcs : pcs, company: company)
     }
 }

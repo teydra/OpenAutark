@@ -4,7 +4,7 @@
 // Owns: the looks that wait, per runtime. Never: who may look (the tool), who shows what (call-members.ts) or a picture.
 
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts';
-import type { LookFrame, LookTile } from '../../shared/model/call-share.ts';
+import type { CallShareKind, LookFrame, LookTile } from '../../shared/model/call-share.ts';
 import type { RuntimeServices } from '../contracts.ts';
 
 /** How long a device has to answer; a look over several seconds gets those on top. */
@@ -22,13 +22,13 @@ function waiting(services: object): PendingCalls<{ device: string }> {
 }
 
 /** Asks the device for its pictures; rejects when none came in time or the caller stopped. */
-export function askFrames(services: RuntimeServices, ask: { callId: string; device: string; seconds: number; by: string; tiles?: LookTile[] }, signal?: AbortSignal): Promise<LookFrame[]> {
-  const { callId, device, seconds, by, tiles } = ask;
+export function askFrames(services: RuntimeServices, ask: { callId: string; device: string; seconds: number; by: string; kind?: CallShareKind; tiles?: LookTile[]; away?: true }, signal?: AbortSignal): Promise<LookFrame[]> {
+  const { callId, device, seconds, by, kind, tiles, away } = ask;
   const frames = Math.max(1, seconds); // 0: one picture now; n: one a second
   return waiting(services).call<LookFrame[]>(
-    (requestId) => services.bus.emit('calls.look', { callId, requestId: Number(requestId), device, frames, by, ...(tiles ? { tiles } : {}) }),
+    (requestId) => services.bus.emit('calls.look', { callId, requestId: Number(requestId), device, frames, by, ...(kind ? { kind } : {}), ...(tiles ? { tiles } : {}), ...(away ? { away } : {}) }),
     { meta: { device }, deadline: LOOK_WAIT_MS + seconds * 1_000, ...(signal ? { signal } : {}) },
-  );
+  ).then((received) => received.filter((frame) => !kind || frame.kind === kind || (!away && frame.kind === undefined))); // local single-share pages also answer without a kind
 }
 
 /** A device's pictures for a look; false (dropped) when no look waits for them from this device. */

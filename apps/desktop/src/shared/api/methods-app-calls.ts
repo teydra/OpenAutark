@@ -1,19 +1,32 @@
 // RPC contract part: incoming phone and app calls in Meetings. appCalls.report and .here only from the person's linked phone
-// app; list, set and act only from the person's own window or device. Handlers: runtime/rpc/handlers/app-calls.ts.
+// app; list, choose, set, helper and act only from the person's own window or device. Handlers: runtime/rpc/handlers/app-calls.ts.
 // Merged into Methods by module augmentation.
 // Owns: these method shapes. Never: behaviour.
 
-import type { AppCallAction, AppCallMode, AppCallReport, AppCallResult, AppCallRule } from '../model/app-calls.ts';
+import type { AppCallAction, AppCallChoice, AppCallMode, AppCallReport, AppCallResult, AppCallRule, AppCallTalkAction } from '../model/app-calls.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
     'appCalls.report': { params: AppCallReport; result: AppCallResult };
     /** The keys of the calls the phone shows now: its other open ones ended unreported. */
     'appCalls.here': { params: { keys: string[] }; result: void };
-    'appCalls.list': { params: void; result: { apps: AppCallRule[] } };
+    'appCalls.list': {
+      params: void;
+      result: {
+        apps: AppCallRule[]; helpers?: Array<{ id: string; name: string }>; helperId?: string; helperUnavailable?: true;
+        choice: AppCallChoice;
+        /** What is set per app or caller and differs from the choice, one line each. */
+        exceptions: string[];
+      };
+    };
+    /** The one choice for incoming calls; an agent only by the owner's secure window or device. */
+    'appCalls.choose': { params: { choice: AppCallChoice }; result: void };
+    /** The owner's own secure window or device. An empty agentId withdraws permission. */
+    'appCalls.helper': { params: { agentId: string }; result: void };
     /** `title` absent keeps the stored one, '' removes it. */
     'appCalls.set': { params: { app: string; mode: AppCallMode; title?: string }; result: { apps: AppCallRule[] } };
-    /** Answers, declines or ends the call of this meeting on the person's phone. Only one of the meeting's source.can. */
-    'appCalls.act': { params: { meetingId: string; action: AppCallAction }; result: void };
+    /** Answers, declines or ends the call of this meeting on the person's phone. Only one of the meeting's source.can.
+     *  'talk' lets the owner's AI talk on the answered call, 'myself' gives it back (source.talk). */
+    'appCalls.act': { params: { meetingId: string; action: AppCallAction | AppCallTalkAction }; result: void };
   }
 }

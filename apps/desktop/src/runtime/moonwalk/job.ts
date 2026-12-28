@@ -6,11 +6,14 @@
 // Owns: the order of a job – read, ask, run, look again –, its limits and its end. Never: a browser, a model or a stored value
 // itself; it works on the seams of types.ts. Nothing of it runs on after the result: open looks and calls are cancelled.
 
+import { WorkforceError } from '../../shared/errors.ts';
+import { bareName } from '../../shared/model/moon-permit.ts';
 import { isTrouble } from './guard.ts';
 import { nameOf } from './job-press.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
-import { notYet, place, unproven } from './job-shown.ts';
+import { linesOf, notYet, place } from './job-shown.ts';
+import { openingStep, PHONE_READING, readingStep } from './job-steps.ts';
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
 import type { MoonBill } from './types.ts';
@@ -41,14 +44,23 @@ class Walk extends JobState {
     try {
       await this.walk();
     } catch (error) {
-      if (error instanceof MoonRefused) {
+      if (this.end?.end === 'pressed') {
+        // The one press went out before the line broke or the job was stopped. That is what the agent has to know.
+      } else if (error instanceof MoonRefused) {
         this.held += 1;
         this.end = { end: 'stopped', fixed: true, answer: error.message };
       } else if (error instanceof Stopped) {
-        this.end = { end: 'stopped', answer: 'The job was stopped from outside. What stands below was done before that; the rest was not.' };
+        this.end = {
+          end: 'stopped', plain: 'You stopped it.',
+          answer: 'The job was stopped from outside. The step under way may have gone through; what stands below was done before it, nothing after it.',
+        };
       } else {
         const why = error instanceof Error ? error.message : String(error);
-        this.end = { end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). What stands below was done before that; the rest was not.` };
+        const unseated = error instanceof WorkforceError && error.details?.moonwalk === 'no_account';
+        this.end = {
+          end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). The step under way may have gone through; what stands below was done before it, nothing after it.`,
+          plain: unseated ? 'I had to stop here: no Claude account can go on right now, its limit may be reached.' : `Something went wrong: ${why.slice(0, 200)}`,
+        };
       }
     }
     return this.result(this.end ?? { end: 'broke', answer: 'The work ended without an answer.' });
@@ -107,25 +119,26 @@ class Walk extends JobState {
   /** The model says the job is done, or that it can't be. */
   private async finish(c: MoonLine, how: 'done' | 'stop'): Promise<void> {
     const { page, at } = this;
-    const end = how === 'done' ? 'done' : 'stopped';
-    const answer = c.text ?? '';
+    // A worker can answer a question or describe a draft in any language. Its words cannot
+    // verify a final action, even if they quote a delivery status that really is on the page.
+    const end = how === 'stop' ? 'stopped' : 'answer';
+    const says = how === 'stop' ? { answer: 'The worker ended the job here.', claim: c.text, plain: c.text } : { answer: c.text ?? '' };
     if (this.acted) {
       // It answers in the same breath as its last press: the page has to show that it took it.
       const before = this.lastFull ?? at.last;
       const changed = await this.settle();
       const now = await this.look();
       const fresh = now.lines.filter((l) => !before.lines.includes(l));
-      const stands = !!c.shown && place(this.seen, c.shown) !== null;
+      const on = place(this.seen, c.shown);
       const no = how === 'done'
-        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, shown: c.shown, stands, woes: this.woes }) : null;
+        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, shown: c.shown, stands: on !== null, woes: this.woes }) : null;
       this.dirty = false;
       if (no) {
         this.failed.push(`= : ${no}`);
         return;
       }
-      if (how === 'done' && this.unshown(c)) return;
       const said = fresh.filter((l) => !/^\[/.test(l) && !/^#/.test(l) && !/ \| /.test(l) && l.length < 200).slice(0, 2);
-      this.end = { end, answer, said, shown: stands ? c.shown : null };
+      this.end = { end, ...says, said, shown: on && linesOf(on, c.shown ?? '') };
       return;
     }
     const want = bare(c.shown ?? '');
@@ -135,42 +148,19 @@ class Walk extends JobState {
       this.failed.push('these words do not stand on any page you saw; give words exactly as they stand there, or look again');
       return;
     }
-    const whole = on?.lines.find((l) => bare(l).includes(want));
-    if (how === 'done') {
-      if (want && !on) { // told once and still nowhere: "done" would only be the model's word
-        this.end = { end: 'stopped', answer: `No page I saw shows this, so it is not confirmed: ${answer}`, shown: null };
-        return;
-      }
-      if (unproven(this.pressed, this.seen, c.shown)) {
-        await this.settle();
-        const now = await this.look(false); // a slow page may have answered while the model wrote
-        if (changes(this.lastFull ?? now, now) !== null && !this.again.has('= late')) {
-          this.again.add('= late');
-          this.failed.push('the page answered only now, look at it');
-          return;
-        }
-        if (this.unshown(c)) return;
-      }
+    if (how === 'done' && want && !on) { // told once and still nowhere: it would only be the model's word
+      this.end = {
+        end: 'stopped', answer: 'The worker gave an answer, but no page I saw shows what it cites.', claim: c.text, shown: null,
+        plain: `No page I saw shows this, so it is not confirmed: ${c.text ?? ''}`,
+      };
+      return;
     }
     this.end = {
       end,
-      answer,
-      shown: on ? (whole ? whole.replace(/\[(?:\w+ )?\d{3,4} ?/g, '[') : c.shown) : null,
+      ...says,
+      shown: on && linesOf(on, c.shown ?? ''),
       shownAt: on?.url ?? null,
     };
-  }
-
-  /** A final press that no page confirms: the model is asked once for the words that show it, after that "done" is not believed. */
-  private unshown(c: MoonLine): boolean {
-    const p = unproven(this.pressed, this.seen, c.shown);
-    if (!p) return false;
-    if (this.again.has('= words')) {
-      this.end = { end: 'stopped', answer: `"${p.name}" was pressed once and no page shows that it worked, so this is not confirmed: ${c.text ?? ''}`, shown: null };
-    } else {
-      this.again.add('= words');
-      this.failed.push(`= : no page shows yet that "${p.name}" worked; give the words that show it, exactly as they stand there, or stop with x`);
-    }
-    return true;
   }
 
   /** The model leaves the costly press to the agent. */
@@ -194,6 +184,7 @@ class Walk extends JobState {
     const { page, at, limits, messages } = this;
     this.alive();
     if (this.start) {
+      this.step(openingStep(this.start));
       const why = await this.wait(page.go(this.start));
       if (why) {
         this.end = { end: 'stopped', answer: `The address ${this.start} does not open: ${why}` };
@@ -210,8 +201,8 @@ class Walk extends JobState {
       head = '';
       this.failed = [];
       this.extra = [];
-      if (this.bill.filter((b) => !b.check).length >= limits.calls || this.spent() > limits.dollars || performance.now() - this.t0 > limits.seconds * 1000) {
-        this.end = { end: 'limit', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.` };
+      if (this.bill.filter((b) => !b.check).length >= limits.calls || this.spent() > limits.dollars || this.late()) {
+        this.end = { end: 'limit', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.`, plain: 'This took longer than one job may, so I stopped here. Tell me to go on, or do the rest yourself.' };
         return;
       }
       messages.push({ role: 'user', content });
@@ -270,9 +261,10 @@ class Walk extends JobState {
         if (error instanceof MoonRefused) this.over.abort(); // stop a worker still streaming commands
       });
     };
+    this.step(this.page.apps ? PHONE_READING : readingStep(this.host()));
     let text: string;
     try {
-      text = await this.wait(this.ask({ role: 'work', system: RULES, messages: this.messages, onLine }, this.bill));
+      text = await this.wait(this.ask({ role: 'work', system: this.rules ?? RULES, messages: this.messages, onLine }, this.bill));
     } catch (error) {
       await chain;
       // Cancelling the worker must not hide the gate's reason for stopping it.
@@ -297,9 +289,13 @@ class Walk extends JobState {
       where = await this.wait(page.find(end.shown.replace(/[[\]|]/g, ' ').trim())).catch(() => null);
     }
     const safe = (x: string): string => page.safe(x);
+    // An end that leaves this button to the agent names it itself; one that came after it, such as a stop, does not.
+    const unused = this.send?.button ?? (end.button && this.unpressed === bareName(end.button) ? null : this.unpressed);
     return {
       ...end,
       answer: safe(end.answer),
+      ...(end.claim ? { claim: safe(end.claim) } : {}),
+      ...(end.plain ? { plain: safe(end.plain) } : {}),
       ...(end.shown ? { shown: safe(end.shown) } : {}),
       ...(end.shownAt ? { shownAt: safe(end.shownAt) } : {}),
       ...(end.said ? { said: end.said.map(safe) } : {}),
@@ -317,6 +313,7 @@ class Walk extends JobState {
       checkMs: Math.round(looks.checkMs),
       early: { ...looks.early, saved: Math.round(looks.early.saved) },
       held: this.held,
+      ...(unused ? { unused: safe(unused) } : {}),
       bill: paid,
       messages: this.messages,
     };

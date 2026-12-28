@@ -9,7 +9,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Clock } from '../contracts.ts';
 import { ownMark } from '../devices/own-mark.ts';
 import type { Host } from '../host.ts';
-import { holdLock } from './lock.ts';
+import { holdLock, type Lock } from './lock.ts';
 import { lookOf, type Look } from './look.ts';
 import { openedKey, verify } from './own.ts';
 import { PersonRecord } from './record.ts';
@@ -42,8 +42,18 @@ export class PersonStore {
     this.#record = new PersonRecord(this.#base, verify);
   }
 
+  /** Rows and ties live beside the profile, never inside a company. */
+  get companies(): string { return path.join(this.#deps.dir, '.profiles', this.#deps.person + '.companies'); }
+
   /** What the devices tell each other beside the signed list, and who holds the lock (notes.ts). */
   get notes(): string { return this.#base + '.notes'; }
+
+  /** Taken only after this profile's lock, never waited for. Two older profiles on this PC can be one person's. */
+  beginning(): Lock {
+    const lock = holdLock(path.join(path.dirname(this.#base), 'begin-my-id.lock'));
+    if (!lock) throw new WorkforceError('conflict', 'Another window is setting up My ID on this PC. Try again in a moment.');
+    return lock;
+  }
 
   /** What this device is now. Needs neither the lock nor the key. Throws when the record cannot be read at the moment. */
   look(): Look { return lookOf(this.#record.look()); }

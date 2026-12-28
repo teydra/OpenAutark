@@ -141,7 +141,7 @@
    first run, the navs) */
 .mobile-shell { --stack-body-top: 4px; }
 .mobile-shell > .mobile-main :is(.agent-column, .first-run-column) { padding-top: var(--stack-body-top); }
-.mobile-shell > .mobile-main .settings-body { padding-top: var(--stack-body-top); }
+.mobile-shell > .mobile-main .settings-body { --settings-top: var(--stack-body-top); }
 .mobile-main > .settings-nav { padding: 0 0 calc(16px + env(safe-area-inset-bottom)); } /* the reserved notice line above is its top air */
 .mobile-main .settings-nav-item { min-height: 48px; }
 /* a flat row first: its own air above the label is the inset */
@@ -168,6 +168,12 @@
    them, readable and scrollable (1.10.5); where the room is short, with the keyboard up, the area gives way first and
    the composer never. The tab menu's Full view gives it the chat body, the row's Chat tabs cell closes it */
 .mobile-shell .chat-area { flex: 0 1 auto; height: clamp(140px, 42%, 100% - 240px); }
+/* Keep the tab measurable without taking space from the chat. For a slow read, show the tabs
+   with the same sign through both parts of the read (ChatArea.tsx). */
+.mobile-shell .chat-area[data-opening-file]:not(:has(> .spinner)) { position: absolute; inset: 0 0 auto; visibility: hidden; }
+.mobile-shell .chat-area[data-opening-file] .pane-stage > .spinner { display: none; }
+.mobile-shell .chat-area > .spinner { display: none; }
+.mobile-shell .chat-area[data-opening-file] > .spinner { position: absolute; inset: 0; margin: auto; display: inline-block; }
 
 /* the global tabs (MobileShell.tsx PhonePane): a pushed screen over the whole stack – its own row with Back, the tabs
    under it, no tab bar – and under the status line, whose lines lie over its first line as on every screen */

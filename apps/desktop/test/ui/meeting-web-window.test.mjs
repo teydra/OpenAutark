@@ -3,7 +3,8 @@
 // test's own app – no page is loaded from anywhere else.
 //   * the common words get it in; another site's frame gets no microphone and nothing reaches this PC's own network;
 //   * where they are stuck, the numbered controls take a name and a press, a sign-in is never pressed, and "in" needs a way out;
-//   * a page that goes on at another host reads as a sign-in.
+//   * a page that goes on at another host reads as a sign-in;
+//   * a page that asks for a passkey by itself opens no window of the system.
 // Owns: these paths. Never: a real meeting, a real microphone, the person's profile.
 
 import { test } from 'node:test';
@@ -37,6 +38,7 @@ const pages = (port) => ({
   '/frame': `<script>navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'a microphone', (error) => error.name).then((got) => parent.postMessage(got, '*'));</script>`,
   '/odd': `<p>Welcome to the hangout</p><input aria-label="Handle"><button onclick="document.title = 'signing in'">Sign in</button>
 <button onclick="document.title = 'in as ' + document.querySelector('input').value; this.outerHTML = '<button>Leave the hangout</button>'">Proceed as guest</button>`,
+  '/passkey': `<script>navigator.credentials.get({ publicKey: { challenge: new Uint8Array(16) } }).then(() => 'a passkey', (error) => error.message).then((got) => { window.asked = got; });</script><p>One moment</p>`,
   '/away': `<script>setTimeout(() => { location.href = 'https://accounts.example.test/start'; }, 200);</script><p>One moment</p>`,
 });
 
@@ -116,6 +118,10 @@ test('any other meeting page: the common words, then assisted steps, within what
   assert.deepEqual(found.past, ['Autark']);
   assert.ok(own(found.blank) && own(found.borrowed), JSON.stringify(found));
   await ask({ seat: 'd', do: 'close' });
+
+  await open('e', '/passkey');
+  assert.equal(await until('the passkey request ended', () => inPage('/passkey', 'window.asked'), Boolean), 'A passkey window opens only after a click on the page.');
+  await ask({ seat: 'e', do: 'close' });
 
   await open('c', '/away');
   assert.equal((await looks('c', 'signin')).words, 'the page goes on at accounts.example.test');

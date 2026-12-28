@@ -1,4 +1,4 @@
-// The phone of join.mjs, switch.mjs, own.mjs, screen.mjs, calls.mjs and asks.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
+// The phone of join.mjs, switch.mjs, own.mjs, screen.mjs, calls.mjs, asks.mjs and bubble.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
 // The page is reached over the WebView's DevTools (TestPhoneReceiver opens them, build type phonepc only) and used by touch at the
 // place where the thing is drawn. An emulator's WebView can be too old for Autark's page (PAGE_FROM; a real phone's comes from the
 // store): there the same receiver flips the switch, and what is shown is what Android itself shows.
@@ -85,10 +85,22 @@ export class EmulatorPhone {
       if (go === 3) throw new Error(`three taps did not come to ${what}`);
     }
   }
-  /** A field of the page: tapped, then written into. */
+  /** The keyboard has come and the page has its new height. Where none comes, that is logged and the test goes on. */
+  async keyboardStands() {
+    for (let look = 0, last = null; look < 20; look += 1) {
+      const height = await this.page.eval('innerHeight < screen.height * 0.8 ? innerHeight : null');
+      if (height !== null && height === last) return;
+      last = height;
+      await sleep(250);
+    }
+    this.log('no keyboard made the page shorter within 5 s');
+  }
+  /** A field of the page: tapped, then written into once the keyboard stands. On a slow emulator it came 1.5 s after the tap, the page
+   *  got shorter, and the tap for the next field went to the bar at the foot (28.12.2026). */
   async write(selector, text) {
     await this.touch(() => this.page.spot(selector), `the field ${selector}`);
     await this.until(() => this.page.eval(`document.activeElement?.matches(${JSON.stringify(selector)}) ?? false`), (on) => on === true, `the field ${selector} to take the keyboard`, 10_000);
+    await this.keyboardStands();
     const holds = await this.page.type(text);
     if (holds !== text) throw new Error(`the field ${selector} holds ${clip(JSON.stringify(holds), 200)} after typing`);
   }

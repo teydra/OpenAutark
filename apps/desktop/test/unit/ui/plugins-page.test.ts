@@ -130,7 +130,7 @@ test('Remove of a plugin that asks for something says that it goes too; a key th
   await at.click('Remove Weather');
   assert.match(at.text(), /and what it saved is deleted, with what you filled in for it\. A key stays in Settings › Secrets when you chose it there or something else may still use it\. What it wrote/);
   await at.click('Remove');
-  assert.deepEqual(at.sent('toast'), [{ title: 'Weather is removed', body: 'Weather token stays in Settings › Secrets: something else may still use it.', route: '#/settings/secrets' }]);
+  assert.deepEqual(at.sent('toast'), [{ title: 'Weather is removed', body: 'Weather token stays in Settings › Secrets: something else may still use it.', route: '#/settings/secrets', ms: 15_000 }]);
   const two = await page({ list: [plugin('dice', { code })], kept: ['One', 'Two'] });
   await two.click('Remove Dice');
   assert.match(two.text(), /what it saved is deleted\. A key stays in/, 'its code can have saved one by itself');
@@ -201,9 +201,9 @@ test('Add a folder with a program: what it can do is read first, and only the se
   assert.ok(secure.buttons().includes('Add it') && !secure.buttons().includes('Add and start it'));
 });
 
-test('a short list has no filter; from five on it narrows by name, its own line or folder, and says when nothing matches', async () => {
+test('the search stands there with any number of plugins; it narrows by name, its own line or folder, and says when nothing matches', async () => {
   const five = ['garden', 'weather', 'dice', 'notes', 'trains'].map((id, at) => plugin(id, { createdAt: at, ...(id === 'notes' ? { about: 'Shopping lists' } : {}) }));
-  assert.doesNotMatch((await page({ list: five.slice(0, 4) })).text(), /Filter/);
+  for (const list of [[], five.slice(0, 1)]) assert.equal((await page({ list })).search()?.attributes['aria-label'], 'Search installed plugins');
   const at = await page({ list: five });
   const rows = () => at.buttons().filter((label) => label.startsWith('Pause '));
   assert.equal(rows().length, 5);
@@ -211,12 +211,19 @@ test('a short list has no filter; from five on it narrows by name, its own line 
   assert.deepEqual(rows(), ['Pause Garden']);
   await at.filter('shopping');
   assert.deepEqual(rows(), ['Pause Notes']);
-  assert.equal(at.switches().length, 5, 'the bar is not filtered');
+  assert.deepEqual(at.switches(), [], 'while searching, what matches stands right under the field');
   await at.filter('zebra');
   assert.deepEqual(rows(), []);
   assert.match(at.text(), /No installed plugin matches “zebra”/);
   await at.click('Show all');
   assert.equal(rows().length, 5);
+  assert.equal(at.switches().length, 5, 'and the bar is back');
+  await at.filter('zebra');
+  await at.click('Look in Discover');
+  assert.deepEqual(at.went().at(-1), { view: 'settings', section: 'plugins', entry: 'discover' });
+  assert.equal(at.search()!.attributes['aria-label'], 'Search new plugins');
+  assert.equal(at.search()!.value ?? at.search()!.attributes.value, 'zebra', 'the words go along');
+  assert.match(at.group('settings-plugin-hits'), /This device cannot search the plugin store\. None of your installed plugins matches\./, 'where the store cannot be asked, that is said');
   assert.deepEqual(at.calls(), [], 'nothing of this is sent anywhere');
 });
 

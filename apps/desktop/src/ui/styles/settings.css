@@ -4,9 +4,10 @@
    Owns: these looks. Never: other areas, colors outside tokens.css. */
 /* ---------------------------------------------------------------- page frame (header look: app.css) */
 .settings-view { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
-.settings-body { flex: 1 1 auto; min-height: 0; padding: 28px clamp(20px, 4vw, 56px) 48px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.settings-body { --settings-top: 28px; flex: 1 1 auto; min-height: 0; padding: var(--settings-top) clamp(20px, 4vw, 56px) 48px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .settings-content { max-width: 680px; margin-inline: auto; } /* centred in the content pane, as in Codex's settings */
 /* ---------------------------------------------------------------- the pages' nav: flat full-width rows like every sidebar list */
+.main-slot > .settings-nav { flex: 1 1 0; min-height: 0; padding: 8px 0 16px; overflow: hidden auto; } /* a narrow window without a company */
 .settings-nav-list { margin: 0; padding: 0; list-style: none; }
 .settings-nav-item {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 9px 16px 9px 20px;
@@ -42,7 +43,9 @@
    head and at the end of a row (its last ghost button; .button.small's 11 px padding and 1 px border) */
 .set-group-actions .button.ghost:last-of-type, .set-row > .set-row-control > .button.ghost:last-child, .set-row > :is(.set-row-control, .set-inline) > .set-inline > .button.ghost:last-child, .set-row > .set-inline > .button.ghost:last-child { margin-right: -12px; }
 .set-group-hint { margin: 0 0 8px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; text-wrap: pretty; }
+.set-rows + .set-group-hint { margin: 8px 0 0; }
 .set-rows { border-top: 1px solid var(--line); }
+.set-rows:empty { display: none; } /* a group that is only its hint (Add a device) */
 .set-group > .set-rows:first-child { border-top: 0; } /* a group without title or hint: no stray line above its first row */
 .set-row {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px;
@@ -58,8 +61,8 @@
 .set-row-hint small { font-size: calc(11px * var(--ui-text, 1)); }
 /* a plugin with code of its own (PluginCode.tsx): the yes stands with its words, the calls it has used are folded */
 .plugin-yes { display: grid; justify-items: start; gap: 6px; margin: 6px 0; color: var(--text); }
-/* the store in Settings › Plugins: a question, and what a program can do, is read over the whole row, the plugin an address named is marked,
-   and the search keeps room below it, so the field stays where it is when less is found */
+/* the store in Settings › Plugins: a question, and what a program can do, is read over the whole row, and the plugin an address named is
+   marked */
 .store-line { display: block; margin-top: 6px; }
 .check-row.store-line { display: flex; }
 .set-row.plugin-wide > .set-row-text { flex-basis: 100%; }
@@ -67,7 +70,6 @@
 .set-row.plugin-here .set-row-label > span:focus { outline: none; } /* the mark beside the row shows where the focus went */
 .set-row.stack.plugin-search { gap: 6px; }
 .plugin-search > [role="status"] { min-height: 1.5em; }
-#settings-plugin-search { min-height: 75vh; }
 /* where a plugin goes (InstallOn.tsx): the ways to choose, then a line for each device they reach, in line with the words of the way */
 .install-on { margin-top: 6px; color: var(--text); }
 .install-devices { margin: 2px 0 0; padding: 0; list-style: none; }
@@ -139,6 +141,8 @@
   background: var(--surface); color: var(--text); font-size: calc(13px * var(--ui-text, 1));
 }
 .set-input.wide { width: 320px; }
+/* Settings > Models > Spending (ui/settings/SpendGroup.tsx) */
+.spend-amount { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 21.11.2026 the px fields of Labels/Text size (controls.tsx PxField): − [ 13 ] px +, one fixed width, no native spinner */
 .set-px { display: inline-flex; align-items: center; gap: 6px; }
 .set-px-step { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--text); font-size: calc(16px * var(--ui-text, 1)); }

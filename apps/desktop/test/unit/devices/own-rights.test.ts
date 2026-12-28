@@ -105,6 +105,19 @@ test('a phone hears of its own user\'s PCs; a PC the lists name no user of stays
   for (const numbers of [undefined, unknown]) assert.deepEqual(listed(numbers), ['dev_maxpc', 'dev_notebook', 'dev_pc']);
 });
 
+test('a phone pins an own PC with its addresses unless that PC is on hold here', () => {
+  const { db, numbers } = pcOf(1, [LENA, OTHER]);
+  const key = device(db, 'dev_notebook', 'pc');
+  numbers.give(key, 1);
+  const repo = new DevicesRepo(db);
+  const addresses = ['http://192.0.2.1:8000'];
+  repo.upsert({ ...repo.get('dev_notebook')!, addresses });
+  const pins = () => myPcs({ db, numbers });
+  assert.deepEqual(pins().find((pin) => pin.publicKey === key)?.addresses, addresses);
+  Object.assign(numbers, { held: (row: { key?: string }) => row.key === key });
+  assert.deepEqual(pins().map((pin) => pin.deviceId), ['dev_pc']);
+});
+
 test('a company with one CEO: a phone whose row names no user is still theirs; with several CEOs it is nobody\'s', () => {
   const unnamed = (pc: ReturnType<typeof pcOf>) => pc.db.run('UPDATE devices SET user_n = NULL WHERE id = ?', ['dev_phone1']);
   const one = pcOf(1, [LENA, MEMBER]);
@@ -298,7 +311,7 @@ test('notifications held from other PCs go to this PC\'s own user; with one CEO 
 });
 
 test('a chat line for the other CEO rings the phone paired at that CEO\'s own PC, and only that one', async (t) => {
-  const rings = async (users: UserEntry[], personId: string, kind: 'reply' | 'todo' = 'reply', conversationId: string | undefined = '1.1.7') => {
+  const rings = async (users: UserEntry[], personId: string, kind: 'reply' | 'todo' = 'reply', conversationId: string | undefined = '1.1.7', tag?: string) => {
     const pc = pcOf(1, users);
     const [clock, host, { bus }] = [new ManualClock(), fakeHost(), recordingBus()];
     const { publicKey: key } = await VapidKeys.load({ db: pc.db, host, clock });
@@ -310,7 +323,7 @@ test('a chat line for the other CEO rings the phone paired at that CEO\'s own PC
     const sent: string[] = [];
     const fetched = t.mock.method(globalThis, 'fetch', (async (url: string) => { sent.push(url); return { ok: true, status: 201 }; }) as never);
     const stop = pushPeopleMessages({ db: pc.db, host, clock, bus, log: silentLog, numbers: pc.numbers }, { sendToPerson: async () => 0 });
-    bus.emit('person.notice', { personId, kind, title: 'Otto', body: 'Done', ...(conversationId ? { conversationId } : {}) });
+    bus.emit('person.notice', { personId, kind, title: 'Otto', body: 'Done', ...(conversationId ? { conversationId } : {}), ...(tag ? { tag, silent: true } : {}) });
     for (let i = 0; i < 20; i++) await settle();
     stop();
     fetched.mock.restore();
@@ -321,5 +334,6 @@ test('a chat line for the other CEO rings the phone paired at that CEO\'s own PC
   assert.deepEqual(await rings([LENA, OTHER, MEMBER], 'human'), [], 'this PC\'s own CEO hears it by the ordinary notification');
   assert.deepEqual(await rings([LENA, { ...OTHER, role: 'member' }, MEMBER], MAX), []);
   assert.deepEqual(await rings([LENA, OTHER, MEMBER], MAX, 'todo'), [], 'a to-do rings from the PC of its own person');
+  assert.deepEqual(await rings([LENA, OTHER, MEMBER], MAX, 'todo', '1.1.7', 'call-start:call_1'), ['2'], 'a meeting\'s start reaches it from here: their own PC shows it on the desktop only');
   assert.deepEqual(await rings([LENA, OTHER, MEMBER], MAX, 'reply', ''), [], 'no chat, no line');
 });

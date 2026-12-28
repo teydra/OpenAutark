@@ -6,11 +6,12 @@
 // (devices.invite: id, status, expiry – never the code).
 // Before it answers, every linked PC gets one ping at once (dialed first when it has no live link; the ping waits at most
 // PROBE_MS), so `online` means it answered just now. A PC below the version floor is not pinged and says `outdated`.
+// One that is on hold here (company/held-view.ts) is not pinged either and says `onHold`: only a person lets it go.
 // 2.1.107: this PC's cloud machine stands apart under `cloud` – it is no device and takes only whole jobs (cloud.run).
 // 2.1.173: under `others` every further device number a message can name (browsers, removed devices): no tool works there.
 // Owns: devices.list. Never: stores anything.
 
-import type { DeviceCaps, LinkQuality } from '../../shared/model/devices.ts';
+import type { Device, DeviceCaps, LinkQuality } from '../../shared/model/devices.ts';
 import { CLOUD_TEXT, planOffText, whyText } from '../../shared/text/cloud-text.ts';
 import '../contracts/cloud.ts';
 import { json, type ToolContext, type ToolDef } from '../tools/types.ts';
@@ -44,6 +45,10 @@ export function insideOf(onPhone: string | undefined, devices: ReadonlyArray<{ i
   const phone = devices.find((device) => device.id === onPhone);
   return { insidePhone: { ...(phone?.n !== undefined ? { n: phone.n } : {}), ...(phone ? { name: phone.name } : {}), note: 'A Linux inside that phone\'s Autark app: shell, files and git; no screen, no browser. phone.* takes the phone itself.' } };
 }
+
+/** A device that is on hold here, in words an agent can pass on. */
+const onHold = (device: Pick<Device, 'held'> | undefined): { onHold?: string } =>
+  (device?.held ? { onHold: `It came in after ${device.held.of ?? 'another device'} was removed. Nothing runs there and nothing is sent to it until a person presses Keep in Settings › Devices.` } : {});
 
 /** The meeting server in one word ('error' retries, so it is still connecting) and why while it is not up. */
 function meetingOf(link: DeviceLink): { meetingServer: 'connected' | 'connecting' | 'off'; meetingServerError?: string } {
@@ -90,7 +95,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
       // Browsers with the app are the person's screens, not places where tools run; phones are listed apart (phone.* works on them).
       const linked = () => service.list().filter((device) => device.kind === 'pc' && device.status !== 'revoked');
       const answered = new Map<string, DeviceLoad | undefined>(); // a PC that answered, with the load it sent
-      await Promise.all(linked().filter((device) => !device.self && device.id !== self.id && !device.outdated).map((device) =>
+      await Promise.all(linked().filter((device) => !device.self && device.id !== self.id && !device.outdated && !device.held).map((device) =>
         pingLink(service, device.id, { signal: ctx.signal, timeoutMs: PROBE_MS }).then((answer) => { answered.set(device.id, loadIn(answer)); }, () => undefined)));
       const rules = (() => { try { return ctx.services.security?.current(); } catch { return undefined; } })();
       const own = (() => { try { return deviceLoad(ctx.services.dispatcher.activity().length, rules); } catch { return undefined; } })();
@@ -106,7 +111,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
       const named = (pick: (place: AgentPlace) => boolean) => places.filter(pick).map((place) => place.label);
       const phones = linkedPhones(ctx.services).map((phone) => ({
         ...(phone.via === 'app' ? phoneNumbers(phone.id) : { serial: phone.id }), name: phone.name, via: phone.via === 'app' ? 'Autark app' : 'ADB',
-        ...(flagged.has(phone.id) ? { agentsOff: true } : {}),
+        ...(flagged.has(phone.id) ? { agentsOff: true } : {}), ...onHold(service.list().find((device) => device.id === phone.id)),
         ...(phone.pc ? { pc: phone.pc } : { pc: self.name }),
         ...(phone.use ? { phoneUse: phone.use === 'away' ? 'not connected right now' : phone.use } : {}),
         ...linkOf(linkQuality(phone.id)),
@@ -126,7 +131,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
           const agents = named((place) => place.runsOn === device.id);
           const homeFor = named((place) => place.homes.includes(device.id));
           return {
-            n: device.n, name: device.name, ...(thisPc ? { thisPc: true } : {}), ...(device.commOnly ? { agentsOff: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: shownCaps(device.caps),
+            n: device.n, name: device.name, ...(thisPc ? { thisPc: true } : {}), ...(device.commOnly ? { agentsOff: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: shownCaps(device.caps), ...onHold(device),
             ...insideOf(device.caps.onPhone, service.list()),
             ...(agents.length ? { agents } : {}), ...(homeFor.length ? { homeFor } : {}),
             ...('runs' in load ? { load } : {}), ...(security ? { security } : {}),

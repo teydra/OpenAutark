@@ -122,6 +122,30 @@ test('start() makes the meeting a company starts with, once: "Set up team again"
   assert.deepEqual(rooms(), [], 'deleted for good');
 });
 
+for (const [when, written] of [['before', false], ['after', true]] as const) {
+  test(`the app ends right ${when} Start writes the settings file: the meeting is in the database already, and there is one`, () => {
+    const h = setup();
+    new Feed(h.db, () => h.clock.now()).watch();
+    const onboarding = h.make();
+    h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', createdAt: 1 }));
+    const save = h.settings.update;
+    let stands = false;
+    h.settings.update = (patch) => {
+      h.db.afterCommit(() => { stands = Boolean(h.chats.get(COMPANY_ROOM_ID)); }); // at once only when no transaction is open
+      assert.ok(stands, 'nothing the file says "done" about can still be taken back');
+      if (written) save.call(h.settings, patch);
+      throw new Error('the app is gone');
+    };
+    assert.throws(() => onboarding.start(), /the app is gone/);
+    h.settings.update = save;
+    assert.equal(isSetUp(h.services), written);
+    assert.ok(h.chats.get(COMPANY_ROOM_ID));
+    const { conversationId } = onboarding.start();
+    assert.equal(isSetUp(h.services), true);
+    assert.equal(managerLines(h, conversationId, 'ag_boss').length, 1, 'one greeting');
+    assert.equal(h.db.all("SELECT id FROM conversations WHERE json_extract(settings, '$.room') = 1").length, 1);
+  });
+}
 test('a company set up before 2.1.157 without that meeting gets none from "Set up team again"', () => {
   const h = setup();
   const onboarding = h.make();

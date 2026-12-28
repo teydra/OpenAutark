@@ -4,12 +4,14 @@
 // No pick → undefined: the phone asks back when the words were said to Call, and calls the chat its head shows otherwise.
 // Owns: the candidates, the pick and that one line. Never: starts the call (the phone's page does, in the picked chat).
 
+import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { isMeeting } from '../../shared/model/meeting.ts';
 import { displayTitle } from '../../shared/text/chat-names.ts';
 import { memberName, type NameDeps } from '../chat/titles.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { spokenRoom } from './spoken-room.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log'>>;
 
@@ -31,7 +33,8 @@ export function callTargets(s: S, chats: readonly ConversationSummary[], running
     const agents = active.filter((member) => member.kind === 'agent');
     const room = isMeeting(chat.settings ?? {});
     if (!agents.length && !room) continue;
-    const name = chat.displayTitle || displayTitle(chat, active, HUMAN_ID, nameOf) || chat.title || chat.id;
+    // As on the Meetings page, even a two-member meeting is named by its title.
+    const name = (room && chat.title?.trim()) || chat.displayTitle || displayTitle(chat, active, HUMAN_ID, nameOf) || chat.title || chat.id;
     const kind = running.has(chat.id) ? 'meeting running now' : room ? 'meeting room' : agents.length === 1 && active.length <= 2 ? '1:1' : 'group';
     const who = active.filter((member) => member.memberId !== HUMAN_ID).map((member) => nameOf(member.memberId) ?? member.memberId).join(', ');
     out.push({ id: chat.id, ...(chat.chatRef !== undefined ? { chatRef: chat.chatRef } : {}), name, label: `${out.length + 1}. ${name} (${kind}${who ? `: ${who}` : ''})`, ...(room ? { room } : {}), ...(active.some((member) => member.kind !== 'agent' && member.memberId !== HUMAN_ID) ? { people: true as const } : {}) });
@@ -58,7 +61,10 @@ export function namedTarget(words: string, targets: readonly CallTarget[]): Call
 /** The chat the words pick (a sure name first, else the router's decision), with the words posted there (not in a room: "join the daily" is no message to the people in it) as said on `readOn` (a devices row); undefined: no pick, or `here` fired meanwhile (this device was removed from the company). */
 export async function autoCall(s: S, words: string, chats: readonly ConversationSummary[], running: ReadonlySet<string>, readOn?: string, here?: AbortSignal): Promise<AutoPick | undefined> {
   const targets = callTargets(s, chats, running);
-  let pick = namedTarget(words, targets);
+  // A null Auto reply lets the phone call its current chat. Never do that for an unresolved room.
+  const rooms = spokenRoom(words, targets, running);
+  if (rooms && rooms.length !== 1) throw new WorkforceError('conflict', 'Choose the meeting to join.');
+  let pick = rooms ? rooms[0] : namedTarget(words, targets);
   let why = pick ? `"${pick.name}" was said.` : '';
   if (!pick && targets.length) {
     let ready = false;
@@ -77,6 +83,6 @@ export async function autoCall(s: S, words: string, chats: readonly Conversation
     }
   }
   if (!pick || here?.aborted) return undefined;
-  if (!pick.room) s.chats.send({ conversationId: pick.id, ...(pick.chatRef ? { chatRef: pick.chatRef } : {}), body: words, authorId: HUMAN_ID, authorKind: 'human', silent: true, meta: { via: 'phone' }, ...(readOn ? { readOn } : {}) });
+  if (!pick.room) s.chats.send({ conversationId: pick.id, ...(pick.chatRef ? { chatRef: pick.chatRef } : {}), body: words, authorId: HUMAN_ID, authorKind: 'human', silent: true, meta: { via: 'phone', heard: true }, ...(readOn ? { readOn } : {}) });
   return { conversationId: pick.id, ...(pick.chatRef !== undefined ? { chatRef: pick.chatRef } : {}), name: pick.name, why };
 }

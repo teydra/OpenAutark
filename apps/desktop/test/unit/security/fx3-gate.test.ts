@@ -113,7 +113,7 @@ test('REVIEW-2 2: devices.connect is closed in Secure mode with my text; in Trus
   const secure = fakeSecurity('secure');
   const { refused } = await gateToolCall(secure.security as never, tool, { code: '123456789' }, { summary: 'Ask to join the company of code 123456789', external: true }, ctx(secure.security));
   assert.equal(refused, connectText('Mia'));
-  assert.match(refused!, /company's key.*enter the code in Settings › Devices/);
+  assert.match(refused!, /company's key.*enter the code under “Connect to an existing company” – on this device's start screen, or behind “\+” in the profile menu\./);
   assert.equal(secure.gated.length, 0, 'no request: no answer opens it');
   const trust = fakeSecurity('trust');
   assert.deepEqual(await gateToolCall(trust.security as never, tool, { code: '123456789' }, { summary: 'x', external: true }, ctx(trust.security)), {});

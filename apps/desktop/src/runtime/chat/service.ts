@@ -49,7 +49,7 @@ import { cleanSettings } from './clean-settings.ts';
 import { withKeep } from './keep.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { heldBack } from '../devices/sync/chat-hold.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isPersonId, OWNER_ALIAS } from '../../shared/model/people.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { assertKeepsAccess, joinsByPosting } from './membership-rules.ts';
 import '../contracts/people.ts';
@@ -73,7 +73,7 @@ export class ChatServiceImpl implements ChatService {
     this.s = deps;
     this.convs = new ConversationRepo(deps.db);
     this.msgs = new MessageRepo(deps.db);
-    this.live = new ChatLive(deps.bus, options.liveGapMs, (activity) => handedChat(deps.db, activity));
+    this.live = new ChatLive(deps.bus, options.liveGapMs, (activity) => handedChat(deps.db, activity), () => deps.clock.now());
     this.unwatch = watchHumanTodos(this.core());
   }
 
@@ -112,7 +112,7 @@ export class ChatServiceImpl implements ChatService {
   }
 
   create(input: Parameters<ChatService['create']>[0]): Conversation {
-    const conversation = createConversation({ db: this.s.db, convs: this.convs, org: this.s.org, numbers: this.s.numbers, now: this.s.clock.now() }, input);
+    const conversation = createConversation({ db: this.s.db, settings: this.s.settings, convs: this.convs, org: this.s.org, numbers: this.s.numbers, now: this.s.clock.now() }, input);
     this.emitConversation(conversation.id);
     return conversation;
   }
@@ -125,6 +125,7 @@ export class ChatServiceImpl implements ChatService {
     const image = conversation.settings.image;
     assertKeepsAccess(conversation, patch.settings);
     if (patch.settings) conversation.settings = cleanSettings(withKeep(conversation.settings, patch.settings, now));
+    if (patch.settings?.roomEntry !== undefined) delete conversation.settings.automaticEntry;
     if (renamed) { conversation.title = patch.title!.trim(); conversation.titleNamed = true; conversation.settings = { ...conversation.settings, namedBy: by }; }
     conversation.updatedAt = now;
     this.convs.update(conversation);
@@ -397,6 +398,7 @@ export class ChatServiceImpl implements ChatService {
     if (isPluginAuthor(memberId)) return externalMemberLabel(memberId)!;
     if (memberId.startsWith('ext:')) return memberId.split(':').pop() || memberId; // C8: 'Added Research-Bot', '@Research-Bot'
     if (isPersonId(memberId)) return this.s.people?.nameOf(memberId) ?? 'Former colleague'; // F-52: people of the organisation
+    if (memberId === OWNER_ALIAS) return this.s.people?.nameOf(memberId) ?? 'CEO'; // the company's CEO on a linked PC
     return this.s.org?.get(memberId)?.name ?? memberId;
   }
 

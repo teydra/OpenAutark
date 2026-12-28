@@ -19,9 +19,11 @@ import { heardWords, legDevice, quiet } from '../call-row.ts';
 import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
+import { beginLive, liveAnswered, liveBoundary } from '../topics/speech.ts';
 import { micTurns } from './mic-turns.ts';
-import type { HeardLine } from './turn-speakers.ts';
+import type { HeardLine, TurnSpeakers } from './turn-speakers.ts';
 import { writeHeard } from './utterance.ts';
+import { liveOrders } from './direct-live.ts';
 import { sightHeard, sightPassed, sightSaid } from './voice-sight.ts';
 
 type Row = Parameters<RuntimeServices['chats']['send']>[0];
@@ -87,7 +89,16 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     if (entry.state.floor) hub.floor?.input(entry, { t: 'answer', agentId, phase, at: hub.nowMs() });
   };
   const turns = (source: AudioSource) => (source === 'person-mic' ? micTurns(hub, entry, (text, line) => storeHeard(hub, entry, text, source, line)) : undefined);
+  const holder = entry.state.media.holder;
+  const orders = liveOrders(hub, entry, holder);
+  let finishSpeech: ReturnType<typeof beginLive>;
   const by = session ?? key;
+  let answeringIn: TurnSpeakers | undefined;
+  const answers = (on: boolean) => {
+    answeringIn?.talks(by, false);
+    answeringIn = on ? turns('person-mic') : undefined;
+    answeringIn?.talks(by, true);
+  };
   if (hears()) turns('person-mic'); // from the start: the first turn may be here before its words are
   return {
     heardPartial: (text, source) => {
@@ -95,6 +106,8 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       if (words) hub.heardPartial(entry, words, source, turns(source)?.partial(words, by));
     },
     heard: (text, source) => {
+      const finish = finishSpeech;
+      finishSpeech = undefined;
       if (!hears() || !text.trim()) return;
       const mic = turns(source);
       const words = heardWords(hub.services(), text.trim());
@@ -102,9 +115,12 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       sightHeard(entry);
       // before the hub acts on it: the chat shows the line, then what followed
       const shown = mic?.final(words, by);
+      orders.heard(words, source, () => !!mic && mic.alone(words));
       if (!mic) storeHeard(hub, entry, words, source);
       hub.heard(entry, words, source, undefined, shown);
+      if (mic && !mic.talking) finish?.(words, () => mic.alone(words));
     },
+    speakingAs: () => (live() && !refused ? speaking() : undefined),
     said: (text, heard) => {
       if (!live() || refused || !text.trim()) return;
       if (key === SHARED_VOICE) sightSaid(hub, entry, text, heard.unasked === true);
@@ -118,11 +134,24 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       hub.parts?.answered(entry);
     },
     // barge-in: the engine cuts its own audio; the person's words follow as transcripts – and they hold the floor (rule 0)
-    speechStarted: () => { if (entry.state.floor && hears()) hub.floor?.input(entry, { t: 'person', phase: 'start', at: hub.nowMs() }); },
+    speechStarted: () => {
+      finishSpeech = session && hears() && entry.session === session && !turns('person-mic')?.talking
+        ? beginLive(hub.services(), entry.state.callId, holder, session) : undefined;
+      if (entry.state.floor && hears()) hub.floor?.input(entry, { t: 'person', phase: 'start', at: hub.nowMs() });
+    },
+    inputTurnDone: (transcript) => {
+      const mic = turns('person-mic');
+      const words = transcript && heardWords(hub.services(), transcript.trim());
+      orders.boundary(hears() && mine() ? speaker() : undefined, words, () => !!mic && !!words && mic.alone(words));
+      finishSpeech = undefined;
+      if (session && hears() && entry.session === session) liveBoundary(hub.services(), entry.state.callId, holder, session);
+    },
     answerStarted: () => {
       if (!live()) return;
       refused = !hub.mouths.admit(entry, key);
       if (refused) return;
+      answers(true);
+      liveAnswered(hub.services(), entry.state.callId, holder);
       const agentId = (startedAs = speaker());
       if (!agentId) return; // no agent in the call yet: nobody to mark as speaking
       hub.setSpeaking(entry, agentId, true);
@@ -137,8 +166,10 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       if (floor && agentId && live() && !refused && !(floor.aliveAt !== undefined && hub.nowMs() - floor.aliveAt < 500)) answer(agentId, 'delta');
     },
     answerDone: () => {
+      answers(false);
       if (!live()) return;
       if (refused) { refused = false; return; }
+      liveAnswered(hub.services(), entry.state.callId, holder);
       const agentId = speaking();
       startedAs = undefined;
       if (agentId) { hub.setSpeaking(entry, agentId, false); answer(agentId, 'done'); }
@@ -150,8 +181,12 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       const agentId = speaker();
       // a call without an agent has nobody to hand work to – never a wake for no one ('')
       if (!agentId) { hub.services().log.warn('call hand-over without an agent', { callId: entry.state.callId }); return; }
-      sightPassed(hub, entry);
-      hub.parts?.delegated(entry, agentId, request.trim(), mode);
+      const pass = () => {
+        sightPassed(hub, entry);
+        hub.parts?.delegated(entry, agentId, request.trim(), mode);
+      };
+      if (hears() && mine()) orders.delegate(agentId, pass, request);
+      else pass();
     },
     toolCall: async (name, args) => (live() && hub.parts ? hub.parts.toolCall(entry, name, args) : 'The call has ended.'),
     usage: (usage) => {
@@ -163,6 +198,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     },
     error: (message) => { hub.services().log.warn('call voice error', { callId: entry.state.callId, error: message.slice(0, 300) }); },
     closed: () => {
+      answers(false);
       if (hub.entry(entry.state.callId) !== entry || !mine()) return; // a replaced session's end leaves its successor
       const agentId = speaking();
       entry.voices.delete(key); // this voice only: the call's other sessions go on – first, so no held word goes into it

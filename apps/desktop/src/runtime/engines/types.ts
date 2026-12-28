@@ -277,7 +277,7 @@ export interface Engine {
   fork?(input: EngineForkInput): Promise<EngineForkResult>;
   /** B-057 (splits/release.ts): a released split session leaves a shared process's memory (Codex app-server: thread/unsubscribe); its stored history stays for the session sweep (agents/session-sweep.ts). Never starts a process. */
   unload?(account: Account, ref: string): Promise<void>;
-  /** 08.12.2026 (agents/memory-relief.ts): while turns wait for memory, processes the engine keeps without work in them end; resolves to how many. Never touches a running turn or starts a process. */
+  /** 08.12.2026 (agents/memory-relief.ts): while turns wait for memory, conversations the engine keeps in memory without work leave it (Claude Code: their process ends; Codex: engines/codex/quiet-threads.ts); resolves to how many. Never touches a running turn or starts a process. */
   releaseIdle?(): Promise<number>;
   /**
    * 22.12.2026 (engines/cli-update.ts): the engine's CLI on this PC changed (another version, another copy). What the old program
@@ -308,7 +308,9 @@ export interface StaleSession {
   folders: readonly string[];
   /** Recorded folders of parts. They may no longer exist; never follow links at their former paths. */
   worktrees?: readonly string[];
-  /** Still true: no thread is bound to it and no part waits to fork it. */
+  /** One sweep's bounded directory listings. Only to skip a search, never proof that a session is present or gone. */
+  rollouts?: { directories: Map<string, string[]>; remaining: number };
+  /** Still true: ours to delete, no thread is bound to it and no part waits to fork it. */
   free(): boolean;
 }
 

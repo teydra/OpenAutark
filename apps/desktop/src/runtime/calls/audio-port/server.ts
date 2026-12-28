@@ -41,6 +41,18 @@ export interface AudioPortDeps {
   /** The port's current token. */
   token: () => Promise<string>;
   leg?: (onAudio: (pcm: Uint8Array) => void, onClosed: (why: string) => void) => PortLeg;
+  /** Only the in-process link of an app call's own sound (app/talk.ts): it may open the call of that private meeting. */
+  phoneAudio?: boolean;
+}
+
+/** What a link needs of its socket (a WebSocket, or the in-process pair of app/talk.ts). */
+export interface PortSocket {
+  readonly readyState: number;
+  on(event: 'message', listener: (data: unknown, binary: boolean) => void): unknown;
+  on(event: 'close' | 'error', listener: () => void): unknown;
+  send(data: string): void;
+  send(data: Uint8Array, options: { binary: boolean }): void;
+  close(code?: number): void;
 }
 
 const loopback = (address: string | undefined) => address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
@@ -102,7 +114,6 @@ export class AudioPortServer {
   }
 }
 
-/** One client of the port: its attach, its call's audio both ways and its state frames. */
 /**
  * Why the Audio Port finds no live voice. F3 (hand check 07.12.2026): a plan login that is set up but busy says so ("2 calls
  * already run on this login") – never the advice to switch on what is already on. Otherwise the two live voices' own lines,
@@ -115,8 +126,15 @@ export function noPortVoice(candidates: EngineCandidate[]): string {
     .map((candidate) => `${candidate.offer.label} – ${candidate.offer.why}`);
   return `The Audio Port needs a live voice: ${why.join('; ')}.`;
 }
+
+/** The port's connection logic for a caller inside this process (no server, no token). */
+export function portLink(socket: PortSocket, deps: Omit<AudioPortDeps, 'token'>, gone: () => void): { close(reason?: string): void } {
+  return new PortLink(socket, { ...deps, token: async () => '' }, gone);
+}
+
+/** One client of the port: its attach, its call's audio both ways and its state frames. */
 class PortLink {
-  private readonly ws: WebSocket;
+  private readonly ws: PortSocket;
   private readonly deps: AudioPortDeps;
   private readonly gone: () => void;
   /** The agent that attached (proven at the upgrade); undefined: a client holding only the port's token. */
@@ -135,7 +153,7 @@ class PortLink {
   private closed = false;
   private off: Array<() => void> = [];
 
-  constructor(ws: WebSocket, deps: AudioPortDeps, gone: () => void, agentId?: string) {
+  constructor(ws: PortSocket, deps: AudioPortDeps, gone: () => void, agentId?: string) {
     this.ws = ws;
     this.agentId = agentId;
     this.deps = deps;
@@ -195,14 +213,16 @@ class PortLink {
     const candidates = voice?.candidates() ?? [];
     const auto = autoEngine(candidates);
     if (!auto) throw new WorkforceError('unavailable', noPortVoice(candidates));
-    if (voice && TRANSPORT[auto] === 'webrtc') { await this.attachWebrtc(voice, conversationId, take); return; }
-    if (!personSource(this.source)) throw new WorkforceError('unavailable', 'This voice cannot carry a caller yet: it takes everything it hears for your own voice. Audio of a caller or an app needs ChatGPT Live or GPT-Live; your own voice attaches with source "person".');
+    // a caller needs WebRTC: a free one serves even where the pick for one's own voice is another
+    const caller = !personSource(this.source);
+    if (voice && (TRANSPORT[auto] === 'webrtc' || (caller && candidates.some(({ offer }) => offer.available && TRANSPORT[offer.id] === 'webrtc')))) { await this.attachWebrtc(voice, conversationId, take); return; }
+    if (caller) throw new WorkforceError('unavailable', 'This voice cannot carry a caller yet: it takes everything it hears for your own voice. Audio of a caller or an app needs ChatGPT Live or GPT-Live; your own voice attaches with source "person".');
     await this.attachSocket(conversationId, take);
   }
 
   private async attachWebrtc(voice: VoiceCalls, conversationId: string, take: string | undefined): Promise<void> {
     // a running call: the Audio Port joins it (call-log.ts attach – it is no person, so it never answers a ring or moves a call)
-    const callId = take ? this.deps.log.attach(conversationId, take, AUDIO_PORT_DEVICE, { signal: this.abort.signal }).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal);
+    const callId = take ? this.deps.log.attach(conversationId, take, AUDIO_PORT_DEVICE, { signal: this.abort.signal }).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal, undefined, { phoneAudio: this.deps.phoneAudio === true });
     this.callId = callId;
     this.off.push(this.deps.log.onEnd((_chat, ended) => { if (ended === callId) this.close('ended'); })); // over here at once, whoever ended it
     const leg = this.newLeg();

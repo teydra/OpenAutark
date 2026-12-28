@@ -19,7 +19,9 @@ import { useLoad, type LiveList } from '../lib/use-load.ts';
 /** Clears an optional settings field: the runtime merge treats `null` as "remove key". */
 export const CLEAR = null as unknown as undefined;
 
-export function Group(props: { title?: string; id?: string; children: ComponentChildren; actions?: ComponentChildren; hint?: ComponentChildren }) {
+/** `hintLast`: the hint stands under the rows, where what one looks for has to come first. */
+export function Group(props: { title?: string; id?: string; children: ComponentChildren; actions?: ComponentChildren; hint?: ComponentChildren; hintLast?: boolean }) {
+  const hint = props.hint && <p class="set-group-hint">{props.hint}</p>;
   return (
     <section class="set-group" id={props.id}>
       {(props.title || props.actions) && (
@@ -28,8 +30,9 @@ export function Group(props: { title?: string; id?: string; children: ComponentC
           {props.actions && <div class="set-group-actions">{props.actions}</div>}
         </header>
       )}
-      {props.hint && <p class="set-group-hint">{props.hint}</p>}
+      {!props.hintLast && hint}
       <div class="set-rows">{props.children}</div>
+      {props.hintLast && hint}
     </section>
   );
 }

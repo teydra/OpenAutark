@@ -27,7 +27,7 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
     declinedLogins: 'company',
   },
   notifications: { enabled: 'user', sound: 'user', ringtone: 'user', quietHours: 'user', pushFor: 'user', computerUse: 'device' },
-  voice: { vocabulary: 'company', realtime: 'company', engine: 'company', localStt: 'device', retake: 'company', hey: 'device' },
+  voice: { vocabulary: 'company', realtime: 'company', engine: 'company', apiVideo: 'company', localStt: 'device', retake: 'company', hey: 'device' },
   routing: 'company',
   providers: 'company',
   onboarding: 'company',
@@ -49,7 +49,8 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
   lifecycle: 'company',
   plugins: 'here', // the folders they name are this company's on this PC
   ai: { taskSpendUsd: 'company' },
-  calls: { floor: 'company', audioPort: 'here', audioPortNumber: 'here', phone: 'here' },
+  calls: { floor: 'company', roomDefaults: 'company', audioPort: 'here', audioPortNumber: 'here', phone: 'here' },
+  moonwalk: 'company', // like the voice of calls: it follows the company's logins
 };
 
 /**

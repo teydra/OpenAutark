@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import type { WorkforceError } from '../../../src/shared/errors.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
 import { recordingBus } from '../devices/fakes.ts';
 
@@ -77,4 +78,20 @@ test('the tools hand bubble to the phone only when it is asked', async () => {
   await tap.run({ x: 1, y: 2 }, ctx);
   await tap.run({ x: 1, y: 2, bubble: true }, ctx);
   assert.deepEqual(asked, [undefined, true]);
+});
+
+test('✕ in the bubble says of itself that the person ended it; another refusal does not', async () => {
+  const { phones, requests, reply } = rig();
+  const refused = async (code: string, message: string) => {
+    const step = phones.tap(PHONE, 10, 20);
+    assert.equal(requests.at(-1)!.op, 'tap');
+    reply({ error: { code, message } });
+    return step.then(() => assert.fail('the step went through'), (error: WorkforceError) => error);
+  };
+  const ended = await refused('ended', 'The person ended this task on the phone.');
+  assert.deepEqual([ended.code, ended.message, ended.details], ['conflict', 'The person ended this task on the phone.', { ended: true }]);
+  const paused = await refused('paused', 'The person paused this.');
+  assert.deepEqual([paused.code, paused.details], ['conflict', { paused: true }], 'their Pause, not their end');
+  const gone = await refused('unavailable', 'No window.');
+  assert.equal(gone.details, undefined);
 });

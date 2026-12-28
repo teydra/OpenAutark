@@ -23,6 +23,8 @@
 - `main/index.ts` - Electron entry before ready: profile/company pick, single-instance lock, launcher decision, keyring, start; CAN QUIT, EXIT AND RELAUNCH | worth a look: index.ts:42 app.exit(broker), :98,:117,:128,:135 app.quit when no lock/launcher has nothing to do (a second start quits silently), :153,:194-195 relaunch+exit after keyring copy, :170,:179 before-quit handlers, :205,:258 failStart exit, :139 window-all-closed no-op
 - `main/media-analyzer-routes.ts` - wf-file://media-analyzer routes: script, job page with CSP, spec, ranged video blob | worth a look: near-duplicate of media-preview-routes.ts
 - `main/companies.ts` - lists, opens and calls other companies (separate data folders/processes) on this PC | worth a look: spawns a new app process per company; companies.ts:202 request timeout destroy
+- `main/first-home.ts` - the folder a plain start opens when the first one is in the bin: a new home beside the companies, bound to its user
+- `main/home-wait.ts` - holds back what belongs to a company (bubble, work stop, sign-in start, wake helper) while the folder is only a user's home
 - `main/launcher-tasks.ts` - OS-side "Keep agents running": registers Windows task/Linux/Mac autostart, due-time starts | worth a look: starts app again after quits; overlaps launcher-windows.ts and launcher-companies.ts
 - `main/launcher.ts` - run-state.json (running/quit marks, crash cap) deciding whether a launcher start launches the app | worth a look: launcher.ts:98 crash-loop cap stops restarts; :195 RunStateMarks.quit writes quit mark; first mark wins
 - `main/screen-cursor.ts` - transparent click-through overlay windows drawing the AI cursor over each display | worth a look: screen-cursor.ts:136,143,195 overlay close/destroy; cursor drawer duplicated with side-driver/cursor-script.ts
@@ -56,6 +58,7 @@
 - `main/sleeper.ts` - starts the wake helper after the person's own quit or a launcher start that stays quit | worth a look: sleeper.ts:64 part of the quit order, spawns process on quit
 - `main/wake-cleanup.ts` - keeps a removed company gone: ends its identified wake helper and broker registration, bins leftover folders at start | worth a look: ENDS PROCESSES – only one identified by image and wake.json path (wake-cleanup.ts isHelperOf)
 - `main/box-in-window.ts` - message boxes shown as a page in an ordinary window (no native dialog, so macOS quit is never refused) | worth a look: box-in-window.ts:93 treats quit as an answer; failStart uses it for start errors
+- `main/workspace-passkeys.ts` - which account a passkey sign-in uses when the site names none
 - `main/workspace-session.ts` - permission and download rules for the person's browser session | worth a look: workspace-session.ts:93,98 preventDefault on downloads
 - `main/workspace-page-menu.ts` - native right-click menu in personal tabs (back, copy, send page to chat, inspect)
 - `main/media-audio.ts` - pure rules for decoding a recording's sound in the analyzer | worth a look: one of five media-* rule files
@@ -103,3 +106,6 @@
 - `main/quiet-shell.ts` - test-only: opening files/links logs instead of opening windows
 - `main/local-users-window.ts` - the one window that lists the users on this PC: own in-memory session, static page, a command channel only its own top frame may use
 - `main/local-users-controller.ts` - what that window may ask of the runtime: opaque rows per view, one write at a time, never repeated after a lost reply
+- `main/moon-window.ts` - Moonwalk shortcut, tray panel and personal job controls | opens without stealing focus after a voice start; no agent jobs
+- `main/moon-page.ts` - the input, dictation and step display for the PC Moonwalk window | sends actions only to moon-window
+- `main/float-hey.ts` - handles spoken orders from the PC wake word | starts Moonwalk directly for a clear request, keeps doubtful speech in the draft

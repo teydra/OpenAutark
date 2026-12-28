@@ -1,6 +1,6 @@
 // The status lines on the Tasks page (12.1.2, 23.12.2026: "Sound on … Join" lay over To-dos/Calendar for a whole call): they stand
 // at the page's foot, over none of its buttons and not over its input – in two columns, in one, and in one with the
-// calendar shown – and the call's bar keeps its own place. A line as wide as its room stands for the longest text.
+// calendar shown –, the room at the end of the list and of the hours holds two of them, and the call's bar keeps its own place. A line as wide as its room stands for the longest text.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -66,10 +66,22 @@ test('A status line covers no button of the Tasks page', { timeout: 180_000 }, a
     assert.deepEqual(seen.covered, [], `${what}: the line covers none of them`);
     assert.ok(seen.inside, `${what}: the line lies inside the page`);
   };
+  /** What two lines at once take at the foot, and the room each shown column keeps at its end. */
+  const foot = async (what) => {
+    const seen = await page.evaluate(() => {
+      const host = document.querySelector('.main-slot > .status-host');
+      const second = host.appendChild(host.querySelector('.status-note').cloneNode(true));
+      const needs = document.querySelector('.main-slot').getBoundingClientRect().bottom - host.getBoundingClientRect().top;
+      second.remove();
+      return { needs, kept: [...document.querySelectorAll('.main-slot > .tasks-page :is(.tasks-list, .cal-grid)')].filter((one) => one.getClientRects().length).map((one) => parseFloat(getComputedStyle(one).paddingBottom)) };
+    });
+    assert.ok(seen.kept.length && seen.kept.every((kept) => kept >= seen.needs), `${what}: ${JSON.stringify(seen)}`);
+  };
   const choice = page.locator('.main-slot .tasks-switch');
 
   assert.equal(await choice.isVisible(), false, 'two columns at 1280 px');
   await clear('two columns');
+  await foot('two columns');
   const barTop = await page.evaluate(() => {
     const bar = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'global-call-bar' }));
     const top = getComputedStyle(bar).top;
@@ -83,6 +95,7 @@ test('A status line covers no button of the Tasks page', { timeout: 180_000 }, a
   await clear('one column');
   await choice.getByRole('button', { name: 'Calendar' }).click();
   await clear('one column calendar');
+  await foot('one column calendar');
 
   await note.getByRole('button', { name: 'Resume' }).click();
   await note.waitFor({ state: 'detached', timeout: 10_000 });

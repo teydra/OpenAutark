@@ -1,5 +1,5 @@
 // The live voice and the chosen videos (runtime/calls/live/voice-sight.ts, voice/video-line.ts): it counts as seeing only once it
-// said the words in the picture, the log says who took each question, and the paid route's offer has no video line.
+// said the words in the picture, the log says who took each question, and API video needs an explicit choice.
 // Owns: these assertions only. Never: a real voice, picture or connection.
 
 import { test } from 'node:test';
@@ -27,7 +27,10 @@ test('the voice counts as seeing once it said the words in the picture, and unti
   c.says('Copper, zebra. Your screen shows a table.');
   assert.equal(c.sees(), 'seen');
   voiceVideo(c.hub, c.entry, { videos: 2, check: 'velvet bridge' });
-  assert.equal(c.sees(), 'seen');
+  assert.equal(c.sees(), 'sent');
+  c.says('Copper zebra.');
+  voiceVideo(c.hub, c.entry, { videos: 0, check: 'copper zebra' });
+  assert.equal(c.sees(), 'sent');
   voiceVideo(c.hub, c.entry, { videos: 0, sent: { frames: 9, keyframes: 2, kB: 20, codec: 'video/H264' } });
   assert.equal(c.sees(), undefined);
   assert.deepEqual(c.lines, ['sent to the live voice', 'the live voice answered by itself', 'the live voice saw it itself', 'sent to the live voice', 'no longer sent to the live voice']);
@@ -59,20 +62,22 @@ test('an offer without its video line is the one from before there was one; its 
 });
 
 /** Creates a call on a route that answers with these statuses in turn; what each request offered. */
-async function create(dialect: LiveRoute['dialect'], ...statuses: number[]) {
+async function create(dialect: LiveRoute['dialect'], ...statuses: (number | 'video')[]) {
   const offers: string[] = [];
   const fetch: LiveFetch = async (_, init) => {
     const body = JSON.parse(init.body!) as { sdp?: string; transport?: { sdp: string } };
     offers.push(body.sdp ?? body.transport!.sdp);
-    const status = statuses[offers.length - 1] ?? 201;
+    const status = statuses.filter((one): one is number => typeof one === 'number')[offers.length - 1] ?? 201;
     return { status, headers: { get: () => null }, text: async () => JSON.stringify(status < 300 ? { id: 'rtc_1', sdp: PLAIN, session: { id: 's1' } } : { error: { message: 'no' } }) };
   };
-  const route: LiveRoute = { engine: dialect === 'codex' ? 'codex-live' : 'gpt-live', dialect, model: 'gpt-live-1.2', headers: {}, secrets: [] };
+  const route: LiveRoute = { engine: dialect === 'codex' ? 'codex-live' : 'gpt-live', dialect, model: 'gpt-live-1.2', headers: {}, secrets: [], apiVideo: statuses.includes('video') };
   const made = await createLiveCall(route, OFFER, {}, fetch).catch((error: Error) => error);
   return { offers, answer: 'answer' in made ? made.answer : undefined };
 }
 
-test('the paid route never gets the video line; ChatGPT\'s does, and opens without it when it refuses', async () => {
+test('the paid route gets video only on request; ChatGPT\'s does, and opens without it when it refuses', async () => {
+  assert.deepEqual((await create('public', 'video')).offers, [OFFER]);
+  assert.deepEqual((await create('public', 'video', 415)).offers, [OFFER, PLAIN]);
   const paid = await create('public');
   assert.deepEqual(paid.offers, [PLAIN]);
   assert.match(paid.answer!, /m=video 0 /);

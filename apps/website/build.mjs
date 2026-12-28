@@ -47,7 +47,7 @@ for (const module of [
   'shared/brand/loader', 'shared/bytes', 'shared/home-address', 'shared/ids', 'shared/flow/again', 'shared/model/call', 'shared/model/media-relay', 'shared/model/picture-leg', 'shared/model/relay', 'shared/model/remote', 'shared/text/avatar-looks', 'shared/voice/capture',
   'shared/link/crypto', 'shared/link/number', 'shared/link/seal', 'shared/link/tunnel', 'ui/lib/pcm', 'ui/calls/digest-line',
   'ui/chat/call/people-audio', 'ui/chat/call/people-channel', 'ui/chat/call/people-large', 'ui/chat/call/people-media', 'ui/chat/call/people-sdp', 'ui/chat/call/speaking', 'ui/chat/call/levels',
-  'ui/meeting/guest-code', 'ui/meeting/guest-endpoint', 'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
+  'ui/meeting/guest-code', 'ui/meeting/guest-endpoint', 'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-reading-player', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
 ]) {
   const source = await readFile(join(root, '../desktop/src', module + '.ts'), 'utf8');
   await out('meet/' + module + '.js', guestModule(source, module));

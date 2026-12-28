@@ -84,7 +84,7 @@ function setup() {
     catalogRefresh: recordAsync('extras.catalogRefresh', { models: 42, fetchedAt: 5 }),
     policies: { set: record('policies.set') },
     mesh: { rename: record('mesh.rename', { id: 'dev_laptop000001' }), revoke: record('mesh.revoke') },
-    company: { keyOf: (deviceId: string) => companyKeys.get(deviceId), remove: record('company.remove'), removeSelf: recordAsync('company.removeSelf'), setCommOnly: record('company.setCommOnly'), give: record('company.give'), giveBack: record('company.giveBack'), given: record('company.given', {}) },
+    company: { keyOf: (deviceId: string) => companyKeys.get(deviceId), remove: record('company.remove'), removeSelf: recordAsync('company.removeSelf'), keep: record('company.keep'), setCommOnly: record('company.setCommOnly'), give: record('company.give'), giveBack: record('company.giveBack'), given: record('company.given', {}) },
     pwa: {
       state: recordAsync('pwa.state', { enabled: true }),
       enable: recordAsync('pwa.enable', { enabled: true }),
@@ -95,7 +95,7 @@ function setup() {
     },
     computer: { preview: recordAsync('computer.preview', { dataUrl: 'data:', width: 1, height: 1, at: 0 }) },
     feedback: { status: () => ({ sending: true, receiving: false }) },
-    onboarding: { reset: record('onboarding.reset'), start: record('onboarding.start', { conversationId: 'cv_1' }) },
+    onboarding: { reset: record('onboarding.reset'), start: record('onboarding.start', { conversationId: 'cv_1' }), waiting: record('onboarding.waiting', { pcs: ['Office'] }), startWithout: record('onboarding.startWithout', { conversationId: 'cv_1' }) },
     voice: { transcribe: recordAsync('voice.transcribe', { text: 'hallo' }) },
   } as unknown as RpcExtras;
 
@@ -145,7 +145,8 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'secrets.browserSources', 'secrets.browserImport', // 15.12.2026: browser login stores found on this PC, counted read-only, and their import, Trust AI mode only (secrets/browser-import.test.ts)
     'secrets.fillChoices', 'secrets.fillLogin', // B-078 (D20): Fill login in this PC's own browser (owner)
     'secrets.inputLog', // 06.12.2026: an input recording's log (phone/input-tools.test.ts)
-    'devices.list', 'devices.rename', 'devices.revoke', 'devices.elsewhere', 'devices.commOnly', 'devices.setSecurity', 'devices.give', 'devices.giveBack', 'devices.given', 'devices.bye', 'devices.wake', 'devices.waiting', 'folders.list', 'folders.settle', 'folders.end', // 2.1.83: a member's PC's mode; P5: communication only; 19.11.2026: the goodbye (main) and the start of a closed Autark
+    'spend.list', // 28.12.2026: what agents bought, on Settings > Models (spend/list.test.ts)
+    'devices.list', 'devices.rename', 'devices.revoke', 'devices.keep', 'devices.elsewhere', 'devices.commOnly', 'devices.setSecurity', 'devices.give', 'devices.giveBack', 'devices.given', 'devices.bye', 'devices.wake', 'devices.waiting', 'folders.list', 'folders.settle', 'folders.end', // 2.1.83: a member's PC's mode; P5: communication only; 19.11.2026: the goodbye (main) and the start of a closed Autark
     'pwa.state', 'pwa.enable', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
     'computer.agentInput', // 5.1.2: whose input a window got (ui/lib/at-device.ts)
@@ -153,6 +154,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'voice.best', // 2.1.114: the hearing model's words for a take in a text field
     'voice.hearWake', // "Hey Autark" on this PC: one take read by the local model (main/float-hey.ts)
     'onboarding.reset', 'onboarding.start', // B-044 first run
+    'onboarding.waiting', 'onboarding.startWithout', // a joined PC whose agents have not come yet
     'voice.localModels', 'voice.pullLocal', // B-047 D14 local speech
   ];
   assert.deepEqual(table.methods(), [...expected].sort());
@@ -162,7 +164,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'routing.preview', 'computer.activity', 'computer.agentInput', 'computer.stop', 'computer.resume', 'voice.transcribe',
     'voice.retranscribe', 'voice.best', 'voice.localModels']);
   for (const method of expected) {
-    const want = method === 'theme.get' ? { person: 'member' } : method === 'devices.list' || method === 'devices.revoke' ? { secure: true, person: 'member', personSecure: true } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
+    const want = method === 'theme.get' ? { person: 'member' } : method === 'devices.list' || method === 'devices.revoke' ? { secure: true, person: 'member', personSecure: true } : PLAIN.has(method) ? {} : method === 'spend.list' ? { secure: true, person: 'ceo', personSecure: true } : { secure: true }; // theme.get: also an employee's device
     assert.deepEqual(table.get(method)!.rule, want, method);
   }
 });
@@ -179,6 +181,18 @@ test('computer.agentInput: an input at the time of an agent\'s step is the agent
   assert.equal(await agents(-12_000), false);
   await rejectsCode(call('computer.agentInput', { at: 'now' }), 'bad_request');
   useInjectedFile(path.join(data, 'none.json'));
+});
+
+test('spend.list: the company money is for the owner and a CEO over a secure transport, not for an employee', () => {
+  const { table } = setup();
+  const rule = table.get('spend.list')!.rule;
+  const person = (role: 'member' | 'ceo'): ClientScope => ({ kind: 'person', personId: 'per_1', deviceId: 'dev_person000001', secure: true, role });
+  assert.equal(allowedScope(rule, OWNER), true);
+  assert.equal(allowedScope(rule, person('ceo')), true);
+  assert.equal(allowedScope(rule, person('member')), false);
+  assert.equal(allowedScope(rule, { ...person('ceo'), secure: false } as ClientScope), false);
+  assert.equal(allowedScope(rule, FULL_LAN), false);
+  assert.equal(allowedScope(rule, PHONE), false);
 });
 
 test('a phone on plain LAN http reaches the plain methods; secrets and accounts need a secure transport', async () => {
@@ -350,6 +364,8 @@ test('app: no feedback report relay, onboarding, import, voice', async () => {
   profile.company = 'Studio';
   assert.deepEqual(await call('onboarding.start'), { conversationId: 'cv_1' }); // B-044: the app's start text in the Manager's chat
   await rejectsCode(call('onboarding.start', { chat: 'x' }), 'bad_request');
+  assert.deepEqual(await call('onboarding.waiting'), { pcs: ['Office'] });
+  assert.deepEqual(await call('onboarding.startWithout'), { conversationId: 'cv_1' });
 
   assert.deepEqual(await call('voice.transcribe', { fileId: 'c'.repeat(64), language: 'de-DE' }), { text: 'hallo' });
   await rejectsCode(call('voice.transcribe', { fileId: 'nope' }), 'bad_request');
@@ -458,7 +474,7 @@ test('dictation from every device; the voice download and onboarding over a secu
   const { call, named } = setup();
   assert.deepEqual(await call('voice.transcribe', { fileId: 'c'.repeat(64) }, BROWSER), { text: 'hallo' });
   await rejectsCode(call('voice.pullLocal', { id: 'kokoro' }, FULL_LAN), 'forbidden'); // B-084: the secure phone may download, plain LAN not
-  for (const method of ['onboarding.reset', 'onboarding.start']) {
+  for (const method of ['onboarding.reset', 'onboarding.start', 'onboarding.waiting', 'onboarding.startWithout']) {
     await rejectsCode(call(method, undefined, FULL_LAN), 'forbidden');
   }
 });

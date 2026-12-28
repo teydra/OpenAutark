@@ -39,9 +39,8 @@ final class WakeTalk implements SpokenTurn.Phone {
         /** `before`: what was dictated ahead of the call and stays as a draft, or null. The turn and its take go on beside the
          *  call, for "Stopp", until over(). */
         void call(String chat, String chatRef, String name, String before);
-        /** SpokenTurn.Phone's two for a call wanted on the locked phone. */
-        BubbleLock.Calls calls();
-        void askCalls();
+        /** SpokenTurn.Phone's, for a call wanted on the locked phone. */
+        boolean calls();
         /** "Stopp": that call ends. */
         void hangUp();
         /** A finished request. `sent` hears whether it is kept for the agents; only the locked phone says so aloud. */
@@ -160,6 +159,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             turn.doubt(doubt, SystemClock.elapsedRealtime());
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
             params.put("tasksDestination", true); // older phones would deliver a Tasks order to the selected chat
+            params.put("moonwalk", from == 0 && after == null && !amid && take.clearWake());
             if (locked) params.put("locked", true);
             else if (host.drafted()) params.put("draft", true);
             if (doubt) { params.put("doubt", true); TestLink.log("looks in doubt" + (last ? ", last" : "")); }
@@ -268,11 +268,23 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void call(String chat, String chatRef, String name, String before) { host.call(chat, chatRef, name, before); }
 
-    @Override public BubbleLock.Calls calls() { return host.calls(); }
-
-    @Override public void askCalls() { host.askCalls(); }
+    @Override public boolean calls() { return host.calls(); }
 
     @Override public void hangUp() { host.hangUp(); }
+
+    @Override public void moonwalk(String words, boolean browser) {
+        if (locked || host.locked() || !take.clearWake() || host.drafted()) return;
+        if (alone()) { WakeLine.show(context, "Connect to your PC for Moonwalk."); return; }
+        link.callAsync("moonwalk.start", Json.map("job", words, "phone", !browser), new UseLink.Answer() {
+            @Override public void result(Object state) { /* the bubble follows moonwalk.state */ }
+            @Override public void error(String message) {
+                main.post(() -> {
+                    if (!host.locked()) WakeLine.show(context, message == null || message.isEmpty()
+                        ? "Check Moonwalk on your PC." : message);
+                });
+            }
+        });
+    }
 
     @Override public void send(SpokenTurn.Request request) {
         // The end word has already been heard. Don't add nearby speech while the locked phone waits for a receipt.

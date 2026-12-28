@@ -7,22 +7,25 @@
 import type { EventMap } from '../api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
+import { HUMAN_ID } from '../ids.ts';
 import { callDevices, callHolder, type CallRecord } from '../model/call.ts';
 import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
+import { AUDIENCE_CHANGED } from '../model/room-visibility.ts';
 import { samePhone } from '../model/same-phone.ts';
+import { redactText } from '../secrets/redact-text.ts';
 import { linkWords } from '../text/clean.ts';
 
 /** One voice keeps its original target across captures, uploads and reconnects. */
-export interface VoiceSource { id: string; conversationId: string; chatRef?: string }
+export interface VoiceSource { id: string; conversationId: string; chatRef?: string; roomPublished?: string }
 
 /** Wire address only; unbound consumers retain their original contract. */
-export function voiceAddress({ conversationId, chatRef }: VoiceSource): { conversationId: string; chatRef?: string } {
-  return { conversationId, ...(chatRef !== undefined ? { chatRef } : {}) };
+export function voiceAddress({ conversationId, chatRef, roomPublished }: VoiceSource): Omit<VoiceSource, 'id'> {
+  return { conversationId, ...(chatRef !== undefined ? { chatRef } : {}), ...(roomPublished !== undefined ? { roomPublished } : {}) };
 }
 
 /** A target no longer matches. Neither a call-less conversation nor an audio fallback can safely continue. */
 export class VoiceTargetChanged extends Error {
-  constructor() { super('Waiting for this chat to reconnect.'); }
+  constructor(reason?: 'audience') { super(reason === 'audience' ? AUDIENCE_CHANGED : 'Waiting for this chat to reconnect.'); }
 }
 
 /** What the microphone does: the listening chat and its state ('speaking' while any reply is read). */
@@ -53,7 +56,7 @@ export interface VoiceSessionsDeps {
   /** The microphone's view (null: no chat talks), why a chat ended, and every talking chat. */
   publish(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void;
   /** Read `text` aloud, then call spokenDone(micId). */
-  speak(micId: string, text: string): void;
+  speak(micId: string, text: string, guest?: () => GuestLine | undefined): void;
   /** Stop reading now. */
   silence(): void;
   newId(): string;
@@ -105,7 +108,38 @@ export interface TalkingChat extends VoiceSource {
 }
 
 /** A reply waiting to be read: its chat, its words and the speaker's name when it changed. */
-export interface Reading { chat: TalkingChat; text: string; name?: string; /** The message it is read from. */ row?: string }
+export interface Reading { chat: TalkingChat; text: string; name?: string; /** The message it is read from. */ row?: string; guest?: GuestLine }
+
+/** Local proof of the audience, and only the spoken words (never the local speaker or chat prefix). */
+export interface GuestLine { conversationId: string; chatRef: string; roomPublished?: string; callId: string; agentId: string; row: string; text: string }
+
+/** Capture at enqueue. Ordinary replies can be read locally, but are not addressed to the call. */
+export function guestLine(chat: TalkingChat, message: Message, text: string): GuestLine | undefined {
+  const { conversationId, chatRef, roomPublished, callId } = chat;
+  const { call, secrets, level } = message.meta;
+  if (chat.starting || !chatRef || !callId || !message.id || message.conversationId !== conversationId
+    || (message.meta.chatRef !== undefined && message.meta.chatRef !== chatRef)
+    || message.authorKind !== 'agent' || !message.authorId || message.kind !== 'text' || message.state !== 'final'
+    || message.silent !== false || level === 'quiet' || call?.id !== callId || call.participant !== 'agent:' + message.authorId
+    || call.spoken || call.voice || call.relay || secrets?.length || /secret:\/\//i.test(message.body)
+    || redactText(message.body) !== message.body || redactText(text) !== text) return;
+  return { conversationId, chatRef, roomPublished, callId, agentId: message.authorId, row: message.id, text };
+}
+
+/** A later update can withdraw a line from either queue, never turn a local reply into guest speech. */
+export function withdrawn(reading: Reading | null, message: Message): boolean {
+  const line = reading?.guest;
+  if (!reading || !line || line.row !== message.id || line.conversationId !== message.conversationId) return false;
+  const updated = guestLine(reading.chat, message, speakable(message.body));
+  return !updated || line.callId !== updated.callId || line.agentId !== updated.agentId || line.text !== updated.text;
+}
+
+/** The device has its own queue. Check again when this exact reading actually reaches the voice. */
+export function guestAtPlayback(reading: Reading, current: Reading | null, deps: VoiceSessionsDeps): GuestLine | undefined {
+  const { chat, guest } = reading;
+  if (guest && current === reading && chat.callId === guest.callId
+    && !otherReads(chat) && !deps.voicedElsewhere?.(guest.conversationId)) return guest;
+}
 
 /** A reading as it is said: another chat's title and a new speaker's name in front (`chats`: the listening one first). */
 export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): string {
@@ -152,12 +186,19 @@ export function clearTimer(chat: TalkingChat): void {
   cancel?.();
 }
 
-/** The newest words said in the call by others, by row (the echo check). */
-export function remember(chat: TalkingChat, id: string, body: string): void {
-  const lately = chat.lately ??= new Map();
-  lately.delete(id);
-  lately.set(id, speakable(body));
-  if (lately.size > 4) lately.delete(lately.keys().next().value!);
+/** The newest words of others, by row: `said` in any call this page hears of (holdsPiece), and in the `chat` they belong to (the echo check). */
+export function remember(said: Map<string, string>, id: string, body: string, chat?: TalkingChat): void {
+  const words = speakable(body);
+  for (const [rows, most] of [[said, 40], [chat && (chat.lately ??= new Map()), 4]] as const) {
+    rows?.delete(id);
+    rows?.set(id, words);
+    if (rows && rows.size > most) rows.delete(rows.keys().next().value!);
+  }
+}
+
+/** Somebody else's line in a call, said aloud there: its sound may reach this microphone, whichever chat listens. */
+export function aloud({ authorKind, authorId, kind, silent, meta }: Message): boolean {
+  return meta.call !== undefined && kind !== 'status' && !(authorKind === 'human' && authorId === HUMAN_ID) && (!silent || meta.call.spoken === true);
 }
 
 export const MAX_VOICE_SESSIONS = 3;
@@ -260,6 +301,16 @@ export function echoOf(take: string, said: Iterable<string>): boolean {
  */
 export function ownEcho(take: string, said: Iterable<string>): boolean {
   return wordsOf(take).length >= 3 && echoOf(take, said);
+}
+
+/** So many of somebody's words in a row are that voice, also with the person's own words around them. */
+const ECHO_RUN = 5;
+const runsOf = (words: readonly string[]) => words.slice(ECHO_RUN - 1).map((_, i) => words.slice(i, i + ECHO_RUN).join(' '));
+
+/** A piece of what others just said stands in the take: their voice and the person's in one line, so not the person's words alone. */
+export function holdsPiece(take: string, said: Iterable<string>): boolean {
+  const known = new Set([...said].flatMap((text) => runsOf(wordsOf(text))));
+  return runsOf(wordsOf(take)).some((run) => known.has(run));
 }
 
 const FENCE = /^[ \t]*((`|~)\2{2,})[^\n`]*(?:\n[\s\S]*?^[ \t]*\1\2*[ \t]*$|[\s\S]*)/gm;

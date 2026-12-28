@@ -1,6 +1,6 @@
 // Calls rebuilt (DESIGN 07.12.2026 §5.9, owner: "the call service must be easy to connect to anything – the PC's audio
 // output and a virtual microphone"): the call's microphone and speaker on this device, remembered here
-// (the one choice in ui/chat/call/audio-devices.ts – audioChoice, canPickOutput, devices – that the media leg applies: getUserMedia's
+// (the one choice in ui/chat/call/audio-devices.ts – chosenAudio, canPickOutput, devices – that the media leg applies: getUserMedia's
 // deviceId and setSinkId; a pick goes through media-leg.ts setInput / setOutput, so a running call switches at once and a call that
 // is not running remembers it for the next). Picking "CABLE Input" as the speaker and "CABLE Output" as another
 // app's microphone connects the call to that app with no code. Where a page cannot pick its speaker (phones) only the
@@ -17,8 +17,8 @@ import { go } from '../lib/router.ts';
 import { toastError } from '../lib/toasts.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { Icon } from '../lib/ui.tsx';
-import { audioChoice, canPickOutput, devices as listDevices, type AudioChoice } from '../chat/call/audio-devices.ts';
-import { callShare, canShare, toggleShare } from '../chat/call/call-view.ts';
+import { canPickOutput, choiceNow, chosenAudio, devices as listDevices, type AudioChoice } from '../chat/call/audio-devices.ts';
+import { callShares, canShare, shareReady, toggleShare } from '../chat/call/call-view.ts';
 import { setInput, setOutput } from '../chat/call/media-leg.ts';
 import { runtimeNote } from './call-live-store.ts';
 import { askPhoneRoutes, phoneRoutes, routeLabel, setPhoneRoute } from './phone-route.ts';
@@ -33,16 +33,15 @@ export function AudioPicker(props: { compact?: boolean; share?: string; icon?: I
   const [open, setOpen] = useState(false);
   const [port, setPort] = useState(false);
   const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] });
-  const [choice, setChoice] = useState<AudioChoice>(audioChoice);
+  const choice = chosenAudio.value; // the one this window goes by, not a copy
   const output = canPickOutput();
   // one door: media-leg's setInput / setOutput remember the choice (audio-devices.ts) and switch a running call at once
   const pick = (key: keyof AudioChoice, id: string) => {
     setOpen(false);
     void (key === 'input' ? setInput(id || undefined) : setOutput(id || undefined))
-      .catch((error: unknown) => toastError(error, key === 'input' ? 'Microphone not changed' : 'Speaker not changed'))
-      .finally(() => setChoice(audioChoice()));
+      .catch((error: unknown) => toastError(error, key === 'input' ? 'Microphone not changed' : 'Speaker not changed'));
   };
-  const toggle = () => { if (!open) { void listDevices().then(setDevices); setChoice(audioChoice()); askPhoneRoutes(); } setOpen(!open); };
+  const toggle = () => { if (!open) { void listDevices().then(setDevices); choiceNow(); askPhoneRoutes(); } setOpen(!open); };
   const routes = phoneRoutes.value;
   const section = (title: string, key: keyof AudioChoice): MenuSection => ({
     title,
@@ -56,13 +55,14 @@ export function AudioPicker(props: { compact?: boolean; share?: string; icon?: I
     items: routes.routes.map((route) => ({ label: routeLabel(route), checked: route === routes.current, onSelect: () => { setPhoneRoute(route); setOpen(false); } })),
   } : undefined;
   const room = props.share;
-  const shown = callShare.value?.conversationId === room ? callShare.value?.kind : undefined;
+  const shown = callShares.value.filter((one) => one.conversationId === room).map((one) => one.kind);
+  const waiting = room && !shareReady(room);
   const showItems = room ? (['screen', 'camera'] as const).filter(canShare).map((kind) => ({
     label: kind === 'screen' ? 'Show my screen' : 'Show camera', icon: kind === 'screen' ? 'monitor' as const : 'camera' as const,
-    checked: shown === kind, onSelect: () => { void toggleShare(room, kind); },
+    checked: shown.includes(kind), disabled: !!waiting && !shown.includes(kind), onSelect: () => { void toggleShare(room, kind); },
   })) : [];
   const sections: MenuSection[] = [
-    ...(showItems.length ? [{ title: 'Show in the call', items: showItems }] : []),
+    ...(showItems.length ? [{ title: waiting ? 'Waiting for connection…' : 'Show in the call', items: showItems }] : []),
     ...(routeSection ? [routeSection] : output && !(props.compact && routes?.routes.length) ? [section('Speaker', 'output')] : []),
     section('Microphone', 'input'),
     { items: [{ label: 'Connect another app…', icon: 'plugs', onSelect: () => { setOpen(false); setPort(true); } }] },

@@ -25,6 +25,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { offerWake, readWake } from '../../agents/read-wakes.ts';
 import { ALL_STOPPED, workStopSignal } from '../../agents/work-stop.ts';
+import type { AgentJob, JobDetail, JobRef } from '../../../shared/api/methods-work.ts';
+import { safeRedact } from '../outputs.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
@@ -41,7 +43,7 @@ import { afterRestart, waitPieces } from '../../../shared/text/wait-words.ts';
  *  waits for memory first – when it started, undefined while it waits; `started`: when it was given; `turn`: when its turn
  *  comes; `ahead`: how many wait before it; `words`: the lines of a wait on it; `news`: what there is to say of it while it runs; `drop`: the drop its task had
  *  before it started (tools/work-task.ts); `db`: whose company it runs for, one process can hold several. */
-type Running = { id: string; agentId: string; db?: RuntimeServices['db']; words: CommandWords; news: News; turn?: Promise<unknown>; ahead?: () => number; taskId?: string; drop?: number; controller: AbortController; stopped?: string; file: string; started: number; reading: { now: number }; done?: Promise<ToolOutput>; begun?: () => number | undefined; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
+type Running = { conversationId?: string; waitingForMemory?: boolean; id: string; agentId: string; db?: RuntimeServices['db']; words: CommandWords; news: News; turn?: Promise<unknown>; ahead?: () => number; taskId?: string; drop?: number; controller: AbortController; stopped?: string; file: string; started: number; reading: { now: number }; done?: Promise<ToolOutput>; begun?: () => number | undefined; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
 /** Background commands running now, by their id (round 18: each can be stopped – by its agent, the person's Stop, a drop). */
 const background = new Map<string, Running>();
 /** Its end brings the agent back: it wakes it, or the part that goes on with it does as it ends. What a finished part left running wakes nobody. */
@@ -86,7 +88,7 @@ function stopRuns(which: (run: Pick<Running, 'agentId' | 'taskId' | 'drop' | 'db
 }
 
 /** What a part does while something it started still runs: a command here, a cloud job (cloud/tools.ts). */
-export const PART_WAITS = 'If nothing else is left to do, I end my turn: I wait for it then and go on with it, also after "Not finished yet". Only last words that open with "Finished", or agents.split_tell with end, end me at once; it runs on and my origin reads how it ended.';
+export const PART_WAITS = 'If it still runs and I have nothing else to do, I end this turn with the plain text "Not finished yet: waiting for the result." That frees my place until news brings me back. To end my part and leave the result to my origin, I start with "Finished" or use agents.split_tell with end.';
 
 const WAIT_SECONDS = 120;
 /** It waits for memory and has not started (agents/heavy-queue.ts). */
@@ -148,6 +150,45 @@ type BackgroundRow = { agentId: string; command: string; taskId?: string; conver
 /** The one wake each command has: its end, or a restart, takes the place of a word not read yet. */
 const wakeKey = (id: string): string => `command:${id}`;
 
+/** Who is working: live commands, including those a part left running. Never list held commands or recovery rows.
+ *  The id alone is not a capability: several companies share this process, and the short ids can be reused. */
+function liveCommand(s: RuntimeServices, ref: JobRef, hidden?: (chat: string | undefined) => boolean): Running | undefined {
+  const run = background.get(ref.id);
+  return ref.kind === 'command' && run && s.db && run.db === s.db && run.agentId === ref.agentId && run.started === ref.startedAt && !hidden?.(run.conversationId) ? run : undefined;
+}
+
+export function commandJobs(s: RuntimeServices, hidden?: (chat: string | undefined) => boolean): AgentJob[] {
+  const jobs: AgentJob[] = [];
+  for (const run of background.values()) {
+    if (!s.db || run.db !== s.db || hidden?.(run.conversationId)) continue;
+    const label = run.words.label || 'Background command';
+    jobs.push({
+      id: run.id, agentId: run.agentId, kind: 'command', startedAt: run.started,
+      label, state: run.controller.signal.aborted ? 'stopping' : run.waitingForMemory ? 'queued' : 'running',
+    });
+  }
+  return jobs;
+}
+
+/** Read the masked tail, never the command header, a wake, or the agent's unread news. */
+export async function commandDetail(s: RuntimeServices, ref: JobRef, hidden?: (chat: string | undefined) => boolean): Promise<JobDetail | undefined> {
+  const run = liveCommand(s, ref, hidden);
+  if (!run) return undefined;
+  const output = safeRedact(s.secrets, await lastSaid(run, 2000)).slice(-2000);
+  if (background.get(run.id) !== run) return undefined;
+  return { ...(output ? { output } : {}), ...(run.waitingForMemory ? { note: 'Waiting for memory. It starts automatically.' } : {}) };
+}
+
+export function stopCommandJob(s: RuntimeServices, ref: JobRef, hidden?: (chat: string | undefined) => boolean): boolean {
+  const run = liveCommand(s, ref, hidden);
+  if (!run) return false;
+  if (!run.controller.signal.aborted) {
+    run.stopped = 'stopped by the person';
+    run.controller.abort();
+  }
+  return true;
+}
+
 /** The agents a background command runs for; the next start wakes them when Autark ends before it (wakes/work-state.ts). */
 export const backgroundAgents = (db: RuntimeServices['db']): string[] => new KvRepo(db).list<BackgroundRow>(BACKGROUND_NS).flatMap(({ value }) => value?.agentId ?? []);
 
@@ -193,7 +234,7 @@ export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { co
 export async function toBackground(id: string, ctx: ToolContext, timeoutSeconds?: number): Promise<ToolOutput> {
   const elsewhere = heldElsewhere(id, ctx);
   if (elsewhere) return elsewhere;
-  const one = takeHeld(id, ctx.agent.id);
+  const one = takeHeld(id, ctx.agent.id, ctx.services.db);
   if (!one) {
     const stands = await waitBackground(id, ctx, 1);
     if (stands && timeoutSeconds !== undefined && background.has(id)) stands.content.unshift({ type: 'text', text: 'It was in the background already: the time limit it has stays, this timeoutSeconds is not taken.' });
@@ -201,6 +242,7 @@ export async function toBackground(id: string, ctx: ToolContext, timeoutSeconds?
   }
   return follow(ctx, id, one, 'It runs on', (run, log) => {
     run.controller.signal.addEventListener('abort', one.stop, { once: true });
+    run.conversationId = one.conversationId ?? run.conversationId;
     run.started = one.given;
     run.begun = one.started;
     run.turn = one.turn;
@@ -225,8 +267,10 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   const heard = news.take().map((word) => `It ${wordText(word)} `).join('');
   const last = heard && news.open().slice(-700);
   const unread = `${heard}${last ? `Its last line, not in the log yet: ${last}\n` : ''}`;
-  const run: Running = { id, agentId, db: ctx.services.db, words: input.words, news, ...work, controller: new AbortController(), file, started: Date.now(), reading: input.reading ?? { now: 0 } };
+  const run: Running = { id, agentId, db: ctx.services.db, conversationId: ctx.conversationId ?? ctx.split?.parentConversationId, words: input.words, news, ...work, controller: new AbortController(), file, started: Date.now(), reading: input.reading ?? { now: 0 } };
   background.set(id, run);
+  const changed = () => { ctx.services.bus?.emit?.('jobs.changed', {}); };
+  run.controller.signal.addEventListener('abort', changed, { once: true });
   const target = taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {};
   const command = input.command.trim().replace(/\s+/g, ' ').slice(0, 120); // one line: the first line of its end says which command and how it ended
   const { splits } = ctx.services;
@@ -261,6 +305,7 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   const stopAll = () => { run.stopped ??= ALL_STOPPED; run.controller.abort(); };
   const ended = (text: string) => {
     background.delete(id);
+    changed();
     allWork?.removeEventListener('abort', stopAll);
     const lines = text.split('\n');
     log(`\n[ended: ${run.stopped ?? lines[0]}]\n`);
@@ -292,12 +337,14 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
       if (!run.part) return record(waits);
       try { splits?.commandSays?.(run.part.splitId, id, input.words[waits ? 'queued' : 'runs'], waits); } catch (error) { ctx.services.log?.warn('the words of a background command not kept', { id, error: String(error) }); }
     };
+    run.waitingForMemory = true;
     says(true);
-    void run.turn?.then((came) => { if (came && background.get(id) === run) says(); });
+    void run.turn?.then((came) => { if (came && background.get(id) === run) { run.waitingForMemory = false; says(); changed(); } });
   }
+  changed();
   void done.then((out) => ended(out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')));
   const then = run.part
-    ? `When it ends I read its exit code and last lines at my next step – no need to check on it. ${PART_WAITS}`
+    ? `When it ends I read its exit code and last lines at my next step. A long shell.exec with wait would keep my turn open. ${PART_WAITS}`
     : `When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it.`;
   return { content: [{ type: 'text', text: `${queued(run) ? `Not started yet: this PC is short of memory, and heavy commands run one after another until it is back.${aheadText(run.ahead)} It starts by itself in the background as ${id}` : `${how} in the background as ${id}`}; its output goes to ${file} (files.read follows it). ${unread}${then} shell.exec with stop: "${id}" ends it.` }] };
 }

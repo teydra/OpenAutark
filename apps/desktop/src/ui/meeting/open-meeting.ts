@@ -19,6 +19,7 @@ import { inCallHere, joinRoom } from '../chat/call/CallHeader.tsx';
 import { startOnce } from '../chat/call/start-turn.ts';
 import { demo, demoSeat, liveInChat, startScoped } from '../calls/call-live-store.ts';
 import { fakeMembers } from '../calls/fake-live.ts';
+import { roomDoor, useRoomTopics } from './room-topics.ts';
 
 /** Whether the chat is a meeting: its meetings have their own screen (a group's or a 1:1's call stays in its chat). */
 export function isRoom(conversationId: string): boolean {
@@ -38,11 +39,13 @@ export function runningMeeting(conversationId: string): { callId?: string; membe
     return state ? { callId: state.callId, members: fakeMembers(state, selfIdentity(settings.value?.profile).name) } : { members: [] };
   }
   const call = liveCalls.value.find((one) => one.conversationId === conversationId && one.state === 'running');
-  return call ? { callId: call.callId, members: call.members ?? [] } : { members: [] };
+  if (call) return { callId: call.callId, members: call.members ?? [] };
+  const local = liveInChat(conversationId);
+  return local?.state === 'running' ? { callId: local.callId, members: [] } : { members: [] };
 }
 
-/** Joins the running meeting, or starts it when nobody is there. Call from the tap; a second one while the first is on its way does nothing. */
-export async function joinMeeting(conversationId: string): Promise<void> {
+/** The call seen at the tap only. An idle-room tap may start it; a stale Join must never become Start. */
+export async function joinMeeting(conversationId: string, callId?: string): Promise<void> {
   if (inCallHere(conversationId)) return;
   if (demo) {
     const state = liveInChat(conversationId);
@@ -50,7 +53,11 @@ export async function joinMeeting(conversationId: string): Promise<void> {
     else await startScoped({ conversationId });
     return;
   }
-  await startOnce(conversationId, () => joinRoom(conversationId, runningMeeting(conversationId).callId));
+  const chat = conversationMap.peek().get(conversationId);
+  if (runningMeeting(conversationId).callId !== callId || (callId && (!chat || roomDoor(chat, callId, useRoomTopics()) !== 'Join'))) {
+    throw new Error('The meeting changed. Please check again.');
+  }
+  await startOnce(conversationId, () => joinRoom(conversationId, callId));
 }
 
 /** Guests come through Autark's own relay, the only one their page may reach: with another one set there is no guest link. */
@@ -63,8 +70,8 @@ export function canInvite(): boolean {
 export const inviteTo = signal<string | undefined>(undefined);
 
 /** Opens the room's meeting screen; `join`: and joins it with this tap; `invite`: and makes its guest link. */
-export function openMeeting(conversationId: string, options: { join?: boolean; invite?: boolean } = {}): void {
+export function openMeeting(conversationId: string, options: { join?: boolean; callId?: string; invite?: boolean } = {}): void {
   inviteTo.value = options.invite ? conversationId : undefined;
   navigate({ view: 'meeting', chat: conversationId });
-  if (options.join) void joinMeeting(conversationId).catch((error: unknown) => toastError(error, 'Meeting not joined'));
+  if (options.join) void joinMeeting(conversationId, options.callId).catch((error: unknown) => toastError(error, 'Meeting not joined'));
 }

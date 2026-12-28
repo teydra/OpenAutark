@@ -78,12 +78,25 @@ function replace(line: Line, take: LineTake, words: string): void {
  * The recordings of the words that stand in `text`, uploaded, for the task made of it, and which words each one holds: a line
  * given before its better words came gets them on the PC (runtime/voice/retake.ts), and its title with them.
  */
-export async function lineSounds(text: string): Promise<{ files: Attachment[]; marks?: TextMarks }> {
+export function lineSounds(text: string): Promise<{ files: Attachment[]; marks?: TextMarks }> {
+  return sounds(takes, text, true);
+}
+
+/** Move the takes with the row, before another draft can repeat the words. A late correction no longer touches the field.
+ *  Merely starting the next task must not wait for the network; park only recordings already on the PC. */
+export function parkLineTakes(text: string) {
+  const own = takes.filter((take) => place(text, take));
+  takes = [];
+  return own.length ? (words: string, send: boolean) => sounds(own, words, send) : undefined;
+}
+
+async function sounds(own: LineTake[], text: string, send: boolean): Promise<{ files: Attachment[]; marks?: TextMarks }> {
+  if (!own.length) return { files: [] };
   const late = new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), SOUND_WAIT_MS); });
   const author = localAuthor();
-  const standing = takes.filter((take) => take.author === author).flatMap((take) => { const at = place(text, take); return at ? [{ take, at }] : []; });
+  const standing = own.filter((take) => take.author === author).flatMap((take) => { const at = place(text, take); return at ? [{ take, at }] : []; });
   const heard = await Promise.all(standing.map(async ({ take, at }) => {
-    const file = await Promise.race([takeFile(take).catch(() => undefined), late]);
+    const file = !send ? take.uploaded : await Promise.race([takeFile(take).catch(() => undefined), late]);
     return file ? [{ file, span: { ...at, file: file.fileId, ...(take.best ? { best: true as const } : {}) } }] : [];
   }));
   if (author !== localAuthor()) return { files: [] };

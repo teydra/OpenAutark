@@ -3,6 +3,7 @@
 // Never: secrets (they live in the secret store and are referenced by id).
 
 import type { CallSettings, VoiceEngineId } from './call-live.ts';
+import type { MoonwalkSettings } from './moonwalk.ts';
 import type { MeetingAddress } from './meeting-addresses.ts';
 import type { ProviderEntry } from './provider-entries.ts';
 import type { RingtoneName } from './ringtone.ts';
@@ -78,6 +79,8 @@ export interface VoiceSettings {
   realtime: 'auto' | 'off';
   /** The call's voice – one plain choice, no Auto (CEO 17.12.2026). Unset until a ChatGPT plan sets it or the person picks one; a pick sticks (voice-choice.ts). */
   engine?: VoiceEngineId;
+  /** Explicit choice of GPT-Live 1.2 with metered video, never implied by an API key or a plan fallback. */
+  apiVideo?: boolean;
   /** The local speech-to-text model (shared/model/local-speech-models.ts id; '' or unset = none). */
   localStt?: string;
   /**
@@ -164,6 +167,8 @@ export interface Settings {
   ai?: AiSettings;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */
   calls?: CallSettings;
+  /** How Moonwalk works for a person (shared/model/moonwalk.ts); absent = its defaults. */
+  moonwalk?: MoonwalkSettings;
 }
 
 /** One device's bar. A dashboard that neither list names shows there, after the arranged ones. */

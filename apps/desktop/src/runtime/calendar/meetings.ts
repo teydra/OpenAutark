@@ -35,14 +35,19 @@ function meetingOf(db: Db, row: Row): TimedMeeting | undefined {
   const access = accessOf(settings);
   const when = whenOf(settings.when);
   if (!access || !when) return undefined;
-  const members = db.all<{ member_id: string }>('SELECT member_id FROM members WHERE conversation_id = ? AND left_at IS NULL', [row.id]);
+  const persons = personsIn(db, row.id, settings);
+  return { id: row.id, title: row.title?.trim() || 'Meeting', access, everyone: settings.everyone === true, ...when, persons, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at };
+}
+
+/** The people in the meeting chat `id` (HUMAN_ID or per_…), by its own member list. */
+export function personsIn(db: Db, id: string, settings: ConversationSettings): string[] {
+  const members = db.all<{ member_id: string }>('SELECT member_id FROM members WHERE conversation_id = ? AND left_at IS NULL', [id]);
   // A chat sent to a member's PC has already been translated (sync/employee.ts): the CEO's row
   // is 'owner' there, even after leaving. 'human' now means the employee, never that CEO.
-  const translated = settings.ownOf && fromCompany(db, row.id)
-    && db.get('SELECT 1 FROM members WHERE conversation_id = ? AND member_id = ?', [row.id, OWNER_ALIAS]);
+  const translated = settings.ownOf && fromCompany(db, id)
+    && db.get('SELECT 1 FROM members WHERE conversation_id = ? AND member_id = ?', [id, OWNER_ALIAS]);
   const human = translated ? HUMAN_ID : settings.ownOf ?? HUMAN_ID;
-  const persons = [...new Set(members.filter((m) => isHumanActor(m.member_id)).map((m) => (m.member_id === HUMAN_ID ? human : m.member_id)))];
-  return { id: row.id, title: row.title?.trim() || 'Meeting', access, everyone: settings.everyone === true, ...when, persons, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at };
+  return [...new Set(members.filter((m) => isHumanActor(m.member_id)).map((m) => (m.member_id === HUMAN_ID ? human : m.member_id)))];
 }
 
 /** The meetings whose time overlaps [from, to), soonest first. */

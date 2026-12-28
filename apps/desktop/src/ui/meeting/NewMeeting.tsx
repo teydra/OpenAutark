@@ -1,10 +1,10 @@
-// "Create meeting" (calls/CallsPage.tsx): the meeting's name, who it is for – everyone in the company, or only the people
+// "Create meeting" (calls/CallsPage.tsx, for the group whose New was tapped; RoomVisibility.tsx, with the name filled in): the meeting's name, who it is for – everyone in the company, or only the people
 // and agents ticked here –, when it has one its start and length, and, when it is held elsewhere, its own Google Meet,
 // Teams or Zoom link (CEO wish C35); then the new meeting's screen opens. Everything else is set inside the meeting.
 // Owns: this form. Never: changes a meeting that is there (MeetingSettings.tsx).
 
 import { signal } from '@preact/signals';
-import { useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { OUTSIDE_LINK_HELP, outsideLinkOf } from '../../shared/model/meeting-addresses.ts';
 import type { MeetingAccess } from '../../shared/model/meeting.ts';
 import { Panel, PanelActions } from '../lib/panel.tsx';
@@ -15,8 +15,8 @@ import { AgentAvatar } from '../lib/ui.tsx';
 import { DEFAULT_MINUTES, lengthOptions, whenFromInput } from './meeting-time.ts';
 import { openMeeting } from './open-meeting.ts';
 
-/** Whether the form is open. */
-export const newMeeting = signal(false);
+/** What the form was opened with: who the meeting is for, and a name it takes over. Set again while it is open, the form follows. False while closed. */
+export const newMeeting = signal<false | { access: MeetingAccess; title?: string }>(false);
 
 const WHO: ReadonlyArray<{ value: MeetingAccess; label: string; hint: string }> = [
   { value: 'company', label: 'Everyone in the company', hint: 'Any colleague or agent can join' },
@@ -61,8 +61,14 @@ function Invitees(props: { picked: readonly string[]; onToggle: (id: string) => 
 }
 
 export function NewMeeting() {
-  const [title, setTitle] = useState('');
-  const [access, setAccess] = useState<MeetingAccess>('company');
+  const given = newMeeting.value || undefined;
+  const [title, setTitle] = useState(given?.title ?? '');
+  const [access, setAccess] = useState<MeetingAccess>(given?.access ?? 'company');
+  useLayoutEffect(() => { // on a PC the list stays beside the open form: another New there changes who it is for, and what is typed stays
+    if (!given) return;
+    setAccess(given.access);
+    if (given.title) setTitle(given.title);
+  }, [given]);
   const [picked, setPicked] = useState<string[]>([]);
   const [typed, setTyped] = useState('');
   const [badLink, setBadLink] = useState(false);
@@ -96,7 +102,7 @@ export function NewMeeting() {
     }
   };
   return (
-    <Panel open onClose={close} title="Create meeting">
+    <Panel open raiseOn={given} onClose={close} title="Create meeting">
       <form id="new-meeting" class="new-meeting-form" onSubmit={(event) => { event.preventDefault(); void create(); }}>
         <label class="field-label" for="new-meeting-name">Meeting name</label>
         <input id="new-meeting-name" class="input" maxLength={120} autoFocus value={title} onInput={(event) => setTitle(event.currentTarget.value)} />

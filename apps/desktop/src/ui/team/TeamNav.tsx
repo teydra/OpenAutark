@@ -1,6 +1,7 @@
 // Settings › Team: the whole organisation as one plain list – people and agents, each under whom they report to – and
-// one "+" row: a new person joins with the Company ID, shown with its QR in a small window (settings/AddPanel.tsx) where
-// their request is accepted. Agents are made by the AI, not here. Archived agents stand folded at the end.
+// two rows that add to it: New agent opens a chat with the new hire (NewAgent.tsx); "+" is for a person, who
+// joins with the Company ID, shown with its QR in a small window (settings/AddPanel.tsx) where their request is
+// accepted. Archived agents stand folded at the end. The person's spaces stand above the list (Spaces.tsx).
 // Owns: this list. Never: changes who reports to whom (the profile does).
 
 import { useEffect, useState } from 'preact/hooks';
@@ -12,13 +13,17 @@ import { go } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { agentName, agents, allAgents, upsertById } from '../lib/store.ts';
+import { NewAgentRow } from './NewAgent.tsx';
 import { AddPanel } from '../settings/AddPanel.tsx';
-import { TEAM_ADD_HELP } from '../settings/connect-text.ts';
+import { teamAddHelp } from '../settings/connect-text.ts';
+import { asksToAddPerson } from '../settings/sections.ts';
 import { useLoad } from '../lib/use-load.ts';
+import { myIdHere } from '../shell/my-id/door.ts';
 import { NotLoaded } from '../shell/NotLoaded.tsx';
 import { agentMenu, personMenu } from './menus.ts';
 import { agentLine, AgentStatusAvatar, AiTag } from './parts.tsx';
 import { statusLabel, teamRows } from './people-model.ts';
+import { Spaces } from './Spaces.tsx';
 import { ensureSpaces, teamPeople } from './org-state.ts';
 
 function Row(props: { depth: number; avatar: preact.ComponentChildren; name: string; line: string; ai?: boolean; onClick: () => void; menu?: object }) {
@@ -59,7 +64,7 @@ function AddPerson() {
           <span class="row-preview">Company ID and QR for a new person</span>
         </span>
       </button>
-      <p class="team-add-hint">{TEAM_ADD_HELP}</p>
+      <p class="team-add-hint">{teamAddHelp(myIdHere())}</p>
       {open && <AddPanel kind="person" onClose={() => setOpen(false)} />}
     </>
   );
@@ -89,13 +94,17 @@ export function TeamNav(props: { query?: string; showAdd?: boolean }) {
   const shown = query
     ? rows.filter((row) => (row.agent ? `${row.agent.name} ${row.agent.role}` : `${row.person!.name} ${row.person!.title}`).toLowerCase().includes(query)).map((row) => ({ ...row, depth: 0 }))
     : rows;
+  // the search leads here for the Company ID too: then the row that shows it stands, not "Nobody found"
+  const adds = props.showAdd && can('remote.state') && (!query || asksToAddPerson(query));
   return (
     <div class="team-nav">
+      {props.showAdd && <Spaces query={query} />}
       {shown.map((row) => row.agent ? <AgentRow key={row.agent.id} agent={row.agent} depth={row.depth} />
         : <PersonRow key={row.person!.id} person={row.person!} depth={row.depth} />)}
-      {!shown.length && <p class="empty-state team-empty">{query ? 'Nobody found' : <NotLoaded>No agents yet</NotLoaded>}</p>}
+      {!shown.length && !(adds && query) && <p class="empty-state team-empty">{query ? 'Nobody found' : <NotLoaded>No agents yet</NotLoaded>}</p>}
       <Archived query={query} />
-      {props.showAdd && !query && can('remote.state') && <AddPerson />}
+      {props.showAdd && !query && <NewAgentRow />}
+      {adds && <AddPerson />}
     </div>
   );
 }

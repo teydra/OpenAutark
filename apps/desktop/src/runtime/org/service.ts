@@ -13,7 +13,8 @@
 // Emits 'agent.upserted', 'agent.removed' ('space.upserted' via spaces.ts). Whether an agent works is no part of it: an
 // agent works while it has a running run (agents/dispatch-live.ts, chat/live.ts) – its stored status is only the pause.
 // identity-sync P9 (30.11.2026): a move or a new home onto a communication-only device is refused, and no agent is made on
-// one – it would run there (devices/comm-only.ts placeRefusal).
+// one – it would run there (devices/comm-only.ts placeRefusal). A user's home without a company holds no agent either.
+// A hire's folder, its event and what follows it wait for the row to be kept: a first start is taken back as a whole.
 // Never: runs agents, or gives the seed Manager a space – it spans all areas; spaces appear when the first agent of an
 // area is hired.
 
@@ -38,6 +39,8 @@ import { cleanText } from './validate.ts';
 import { activePerson, personManagerId } from '../people/repo.ts';
 import { reportsUpTo } from '../people/manager.ts';
 import { giveUser, syncedId } from '../numbers/index.ts';
+import { agentsCome } from '../devices/agents-come.ts';
+import { inHome } from '../onboarding/user-home.ts';
 import { commOnlyHere, placeRefusal } from '../devices/comm-only.ts';
 
 export interface OrgDeps {
@@ -113,8 +116,8 @@ export class Org implements OrgService {
 
   // ---------------------------------------------------------------- spaces (org/spaces.ts)
 
-  spaces(): Space[] {
-    return this.spaceBook.list();
+  spaces(includeArchived = false): Space[] {
+    return this.spaceBook.list(includeArchived);
   }
 
   saveSpace(input: Partial<Space> & { name: string }): Space {
@@ -160,6 +163,7 @@ export class Org implements OrgService {
   }
 
   create(input: CreateInput): Agent {
+    if (inHome(this.deps.db)) throw new WorkforceError('conflict', 'Set up a company first. Agents belong to a company.');
     if (input.home !== undefined && !this.coreFiles) throw new WorkforceError('unavailable', 'Home projects are not available in this runtime.');
     const home = input.home === undefined ? undefined : this.coreFiles?.resolveHome(input.home);
     const { agent, instructions } = hiredAgent(input, {
@@ -181,9 +185,11 @@ export class Org implements OrgService {
       giveUser(this.deps.db, agent.id, 'ai', agent.createdAt); // and the agent is a user with the next free number
     });
     const saved = this.require(agent.id);
-    if (this.coreFiles) this.coreFiles.created(saved, instructions, home); else this.texts.set(saved.id, instructions);
-    this.deps.bus.emit('agent.upserted', saved);
-    try { this.deps.hired?.(saved); } catch { /* a face task that fails never undoes a hire (own-face.ts logs it) */ }
+    this.deps.db.afterCommit(() => {
+      if (this.coreFiles) this.coreFiles.created(saved, instructions, home); else this.texts.set(saved.id, instructions);
+      this.deps.bus.emit('agent.upserted', saved);
+      try { this.deps.hired?.(saved); } catch { /* a face task that fails never undoes a hire (own-face.ts logs it) */ }
+    });
     return saved;
   }
 
@@ -225,7 +231,7 @@ export class Org implements OrgService {
 
   /**
    * Brings an archived agent back (idempotent for an active one): under its old manager while that
-   * one is active, else under the person; its space while active; its name unless another active
+   * one is active, else under the person; its space while active or private; its name unless another active
    * agent has it now (then "Name 2"). Its former reports stay where they are.
    */
   restore(id: string, _by?: ChangeBy): Agent {
@@ -257,7 +263,7 @@ export class Org implements OrgService {
    * resources/agents/manager.md; agents.update).
    */
   ensureSeed(): Agent | undefined {
-    if (this.agents.count() > 0 || commOnlyHere(this.deps.db)) return undefined; // P9: no agent is made where none runs
+    if (this.agents.count() > 0 || commOnlyHere(this.deps.db) || agentsCome(this.deps.db)) return undefined; // P9: no agent is made where none runs
     const template = this.template('manager');
     return this.create({
       template: template ? 'manager' : undefined,

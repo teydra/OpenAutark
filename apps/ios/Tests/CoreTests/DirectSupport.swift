@@ -11,6 +11,7 @@ final class PipeSocket: WebSocketLink, PipeListener {
     private weak var listener: WebSocketListener?
     private let lock = NSLock()
     private var closedFlag = false
+    private var word = "closed"
     private var last = Date().timeIntervalSince1970
     private var count = 0
     private(set) var pings = 0
@@ -47,7 +48,7 @@ final class PipeSocket: WebSocketLink, PipeListener {
     }
 
     func close() { pipe.close() }
-    func kill() { pipe.close() }
+    func kill() { lock.lock(); word = "killed"; lock.unlock(); pipe.close() }
 
     func message(_ data: Bytes, text: Bool) {
         touch()
@@ -58,8 +59,9 @@ final class PipeSocket: WebSocketLink, PipeListener {
         lock.lock()
         if closedFlag { lock.unlock(); return }
         closedFlag = true
+        let said = word
         lock.unlock()
-        listener?.closed("closed")
+        listener?.closed(said)
     }
 }
 
@@ -79,6 +81,8 @@ final class FakeDirect: WebSocketConnector {
     var failDelay: TimeInterval = 0
     /// How long a hosted address takes to open. Set before the connection starts, as failDelay.
     var openDelay: TimeInterval = 0
+    /// Optional answer to an older phone, set before connecting.
+    var enrolAnswer: (() -> JSONObject?)?
 
     /// A PC listening on `address` ("192.168.1.20:47812"); `impostorSeed`: another device with another key answers there.
     func host(_ address: String, pc: FakeRelay.Pc, impostorSeed: Bytes? = nil) {
@@ -113,6 +117,7 @@ final class FakeDirect: WebSocketConnector {
         let (phoneEnd, pcEnd) = MemoryPipe.pair()
         let peer = FakePcPeer(pipe: pcEnd, seed: host.seed ?? host.pc.seed, trustedPhone: nil)
         let served = FakePcFrames(peer: peer, name: host.pc.remote.name)
+        served.enrolAnswer = enrolAnswer
         let socket = PipeSocket(pipe: phoneEnd, listener: listener)
         lock.lock(); peersStore.append(peer); frameSidesStore.append(served); socketsStore.append(socket); lock.unlock()
         return socket

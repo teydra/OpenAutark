@@ -17,6 +17,7 @@ import { wordsOf } from '../../shared/text/plugin-label.ts';
 import { dueText, profileZone } from './time.ts';
 import { meetingLink } from '../../shared/model/outside-meeting.ts';
 import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 
 const MAX_CHATS = 40;
 const PREVIEW_CHARS = 100;
@@ -27,6 +28,7 @@ type Services = Pick<RuntimeServices, 'chats' | 'org' | 'settings'> & Partial<Pi
 
 /** " · 3 new · newest Jonas Thu 12 Nov 19:31: "…"" for lines after my cursor in `chat` ('' when none). */
 function newsMark(services: Services, chat: ConversationSummary, agentId: string): string {
+  if (isPrivatePhoneCall(chat.settings)) return ''; // its words go to its own turns only, never into another turn's input
   const cursor = chat.members.find((member) => member.memberId === agentId && !member.leftAt)?.readSeq ?? 0;
   const lines = services.chats.messages(chat.id, { afterSeq: cursor, limit: MAX_COUNTED })
     .filter((message) => message.authorId !== agentId && message.kind !== 'status' && message.state !== 'streaming');

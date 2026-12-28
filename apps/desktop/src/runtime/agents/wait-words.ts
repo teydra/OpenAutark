@@ -18,7 +18,7 @@ export const QUEUE_WORDS: Record<'memory' | 'busy' | 'budget' | 'programs', { li
 
 /**
  * The live line of a turn that waits long – plain words for the person (07.12.2026: "Waiting on memory" for an hour said nothing).
- * "Waiting 12 min for free memory – the PC where it works is full (0.8 GB free). Autark closed 2 idle engine processes. It starts by itself.
+ * "Waiting 12 min for free memory – the PC where it works is full (0.8 GB free). Autark closed 2 idle conversations. It starts by itself.
  * Closing chrome (2.4 GB) would help." The GB are those of the limit that holds the turn (WaitNote.short); Autark's own relief is
  * named only when it freed something during this wait.
  */

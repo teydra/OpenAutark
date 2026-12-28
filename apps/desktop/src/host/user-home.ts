@@ -1,5 +1,5 @@
 // A user without a company lives in one company folder that is not set up yet, and that folder becomes his first company in
-// place (25.12.2026). Whether it is set up stands in its database, which only the folder's own process opens. For the others –
+// place (25.12.2026). Whether it is set up stands in its database, checked read-only by home-folder.ts. For the others –
 // main and the windows of other companies – this small file beside it says it: user-home.json = {"version":1,"user":"<person
 // id>"}, and "begin":"new" or "begin":"connect" as long as the person has not gone on from what he pressed.
 // The database is the truth, the file only its shadow. So every doubt (no file, a cut or foreign one, another version, nobody
@@ -12,6 +12,7 @@
 
 import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { personId } from '../shared/home-user.ts';
 import { persistChanges } from './replacement-durability.ts';
 
 export const USER_HOME_FILE = 'user-home.json';
@@ -27,24 +28,32 @@ export interface UserHome {
 
 /** A mark has about 90 bytes. What is larger is something else and is not opened. */
 const LARGEST = 1024;
-/** The form runtime/root/person.ts takes. An id of a newer form would be "no home" here: the folder is listed. */
-const PERSON = /^(legacy|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
 /** The mark in the folder `dir`, read right now; undefined: this is no home. An unknown `begin` counts as absent. */
 export function readHome(dir: string): UserHome | undefined {
+  try { return markIn(dir); } catch { return undefined; }
+}
+
+/** The same, but it throws when the file cannot be read just now: that is no word about what stands in it. */
+export function markIn(dir: string): UserHome | undefined {
+  const file = path.join(dir, USER_HOME_FILE);
+  const found = again(() => lstatSync(file, { throwIfNoEntry: false }));
+  if (!found?.isFile() || found.size > LARGEST) return undefined;
+  const text = again(() => readFileSync(file, 'utf8'));
   try {
-    const file = path.join(dir, USER_HOME_FILE);
-    const found = lstatSync(file);
-    if (!found.isFile() || found.size > LARGEST) return undefined;
-    const { version, user, begin } = JSON.parse(readFileSync(file, 'utf8'));
-    if (version !== 1 || typeof user !== 'string' || !PERSON.test(user)) return undefined;
+    const { version, user, begin } = JSON.parse(text);
+    if (version !== 1 || typeof user !== 'string' || !personId(user)) return undefined;
     return { user, ...(begin === 'new' || begin === 'connect' ? { begin } : {}) };
-  } catch {
-    return undefined;
-  }
+  } catch { return undefined; }
 }
 
 export const isHome = (dir: string): boolean => readHome(dir) !== undefined;
+
+/** Nothing stands under the mark's name. Throws when that cannot be told: an unreadable mark is not a missing one. */
+export function noMark(dir: string): boolean {
+  const found = lstatSync(path.join(dir, USER_HOME_FILE), { throwIfNoEntry: false });
+  return !found || found.isDirectory();
+}
 
 /**
  * The home of one user among `folders`, or undefined. `same` says whether a mark's id is this user: the one rule for that
@@ -60,7 +69,7 @@ export function homeOf<F extends { dir: string }>(folders: readonly F[], same: (
 
 /** Writes the mark whole or not at all; without `begin` it takes that word out of an older one. Throws when it cannot: the folder is then listed. */
 export function writeHome(dir: string, { user, begin }: UserHome): void {
-  if (!PERSON.test(user)) throw new TypeError('A home needs the id of a person.');
+  if (!personId(user)) throw new TypeError('A home needs the id of a person.');
   const file = path.join(dir, USER_HOME_FILE);
   const temp = `${file}.${process.pid}.tmp`;
   try {
@@ -81,13 +90,13 @@ export function removeHome(dir: string): void {
   try { persistChanges([], [dir]); } catch { /* as above */ }
 }
 
-/** Windows refuses a rename or a delete for a moment while another program has the file open. */
-function again(step: () => void): void {
+/** Windows refuses a file for a moment while another program has it open. */
+export function again<T>(step: () => T): T {
   for (const wait of [5, 15, 30]) {
     try { return step(); } catch (error) {
       if (!['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
     }
   }
-  step();
+  return step();
 }

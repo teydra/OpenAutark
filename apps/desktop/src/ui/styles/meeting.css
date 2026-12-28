@@ -12,6 +12,13 @@
 }
 .meeting-top { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: none; min-height: 32px; }
 .meeting-notice { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+/* Keep consent readable on a phone and the stop button outside the scrolling explanation. */
+.meeting-notice.room-speech { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 12px; white-space: normal; color: inherit; }
+.room-speech > span:first-child { flex: 1 1 28em; max-height: 7em; overflow: auto; }
+.room-speech > button { min-height: 40px; padding: 0 12px; color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); }
+.room-speech > button[aria-pressed=true] { background: var(--call-danger); }
+.room-speech > span:empty { display: none; }
+.meeting-notice.watching { flex: none; white-space: normal; overflow-wrap: anywhere; max-height: 4em; overflow: auto; }
 .meeting-notice.outside { flex: none; color: inherit; white-space: normal; }
 .meeting-notice.recording { display: flex; align-items: center; gap: 8px; flex: none; color: inherit; white-space: normal; }
 .meeting-notice.recording::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--call-danger); }
@@ -100,7 +107,8 @@
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 24px;
   background: var(--call-control); color: var(--call-fg); font: inherit; font-weight: 600; cursor: pointer;
 }
-.meeting-button:hover { background: var(--call-control-hover); }
+.meeting-button:disabled { cursor: default; opacity: .55; }
+.meeting-button:hover:not(:disabled) { background: var(--call-control-hover); }
 .meeting-button.on { background: var(--meeting-on); color: var(--meeting-on-fg); }
 .meeting-button.off { background: var(--meeting-off); color: var(--meeting-off-fg); }
 .meeting-button.leave { width: auto; padding: 0 20px; background: var(--call-danger); color: var(--call-on-fill); }
@@ -139,15 +147,31 @@
 .meeting-bar > strong { margin-left: 6px; font-weight: 700; }
 
 /* a phone or app call's own buttons in its meeting (meeting/AppCallBar.tsx) */
-.app-call-bar { display: flex; justify-content: center; flex: none; gap: 10px; padding: 8px 12px; }
+.app-call-bar { display: flex; flex-wrap: wrap; justify-content: center; flex: none; gap: 10px; padding: 8px 12px; }
+.app-call-wait { flex-basis: 100%; text-align: center; font-size: calc(13px * var(--ui-text, 1)); color: var(--muted); }
 .app-call-bar > button { min-width: 112px; min-height: 40px; border: 0; border-radius: 20px; background: var(--danger); color: var(--call-on-fill); font: inherit; font-weight: 600; cursor: pointer; }
 .app-call-bar > .app-call-answer { background: var(--success); color: var(--call-main-ink); }
+.app-call-bar > .app-call-talk, .app-call-bar > .app-call-myself { background: var(--text); color: var(--surface); }
 .app-call-bar > button:disabled { opacity: 0.6; cursor: default; }
+/* the call's own lines say where the sound goes: all their words, also on a phone */
+.chat-column:has(> .app-call-bar) .status-line:not(.toggle) > span { overflow: visible; white-space: normal; }
 
 /* ---------------------------------------------------------------- the Meetings page */
-/* creating sits below the meetings, as wide as a card */
-.meeting-new { display: flex; width: calc(100% - 20px); min-height: 44px; margin: 8px 10px 4px; cursor: pointer; }
-.meeting-new:hover { background: var(--hover); }
+.meeting-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 10px 4px; }
+.meeting-actions > .button { display: flex; flex: 1 1 auto; min-height: 44px; white-space: nowrap; cursor: pointer; }
+.meeting-actions > .button:hover { background: var(--hover); }
+.meeting-group + .meeting-group { margin-top: 8px; }
+.meeting-group > .calls-head { align-items: center; }
+.meeting-group .calls-day { margin-block: 8px; }
+.meeting-add { display: inline-flex; align-items: center; gap: 4px; }
+/* on a phone New is a finger high itself, so the groups need no gap of their own */
+.mobile-shell .meeting-group + .meeting-group { margin-top: 0; }
+.mobile-shell .meeting-add { min-height: 44px; }
+.mobile-shell .meeting-add::before { content: none; }
+/* an empty group's first meeting: as wide and high as a card, dashed because it is not there yet */
+.meeting-first { display: flex; align-items: center; gap: 10px; width: calc(100% - 20px); min-height: 60px; margin: 4px 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 14px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.meeting-first:hover { background: var(--hover); }
+.meeting-first-disc { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--hover); }
 .new-meeting-form > * + .field-label { margin-top: 14px; }
 .new-meeting-form .dialog-choices { margin: 0; }
 .new-meeting-people { display: grid; gap: 6px; margin-top: 8px; }
@@ -185,9 +209,12 @@
 .meeting-link-words { display: flex; flex: 1; flex-direction: column; min-width: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
 .meeting-link-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
 .meeting-settings .set-group { margin-bottom: 8px; }
-.meeting-time-form { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 12px; }
+.meeting-time-form { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 0; }
 .meeting-time-form > .input { flex: 1 1 130px; width: auto; min-width: 0; }
-.meeting-time-problem { padding: 0 12px 8px; }
+/* The native calendar button covers the minutes if Start shares a row with Length. */
+.meeting-time-form > input.input { flex: 1 1 100%; padding-inline: 8px; }
+@container (max-width: 240px) { .meeting-time-form { margin-inline: -10px; } }
+.meeting-time-problem { padding-bottom: 8px; }
 
 /* the calls below the meetings: one line per row where it fits */
 .calls-section.compact .calls-entry { min-height: 48px; }

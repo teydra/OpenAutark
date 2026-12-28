@@ -1,5 +1,5 @@
 // The devices of this PC in a call (call-log.ts keeps the open calls): one leg per device, and what that device shows
-// there – its screen or camera (calls.share). That lives only here, in memory, on the leg: it goes when the leg goes
+// there – its screen, camera or both (calls.share). That lives only here, in memory, on the leg: it goes when the leg goes
 // (calls.end, its connection closing, a take, the call's end) and is in no row, roster or calls.live.
 // Owns: the shapes of a call's legs, releasing them, reading or setting what each shows, and the small lists CallLog keeps (who went out, who listens). Never: decides who is in a
 // call, or sees a picture.
@@ -12,7 +12,7 @@ import type { HeardNotes } from './heard-notes.ts';
 import { sameStay } from './stay.ts';
 
 /** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). `asks`: the audio epoch in which it asked for its person's sound (call-attach.ts soundOnOther). */
-export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind; asks?: number; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
+export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind | 'both'; asks?: number; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
 
 // A phone changes channels without changing its RPC connection. Keep its process marker in memory only, even when
 // the call has not started yet. An older app and other callers have none: their redial works as before (3.1.237).
@@ -79,7 +79,7 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
   };
 }
 /** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it; `notes`: which notes of it counted. */
-export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[]; notes?: HeardNotes }
+export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[]; notes?: HeardNotes; reserved?: true }
 /** A call another PC holds that devices of this PC joined. */
 export interface Guest { id: string; rowId: string; conversationId: string; seq: number; members: Member[] }
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
@@ -92,6 +92,14 @@ export const liveLeg = (call: OpenCall | undefined, guest: Guest | undefined, ho
 /** The legs of device `key` in these calls (the ones this PC writes and the ones it joined). */
 export const legsOfKey = (key: string, calls: Iterable<OpenCall | Guest | undefined>): Member[] =>
   [...calls].flatMap((call) => !call ? [] : 'members' in call ? call.members : [call.holder, ...call.joined]).filter((member) => member.device.key === key);
+
+/** A device already in this chat is reattached rather than joining again. Prefer a named call. */
+export function openFor(calls: Map<string, OpenCall>, guests: Map<string, Guest>, conversationId: string, key: string, callId?: string): OpenCall | Guest | undefined {
+  const has = (members: readonly Member[]) => members.some((member) => member.device.key === key);
+  const named = <T>(map: Map<string, T>) => [...(callId && map.has(callId) ? [map.get(callId)!] : []), ...map.values()];
+  return named(calls).find((call) => call.conversationId === conversationId && has([call.holder, ...call.joined]))
+    ?? named(guests).find((guest) => guest.conversationId === conversationId && has(guest.members));
+}
 
 export const release = (members: readonly Member[]) => { for (const member of members) member.off(); };
 /** These legs without the one of device `key`, which is released; one of another stay than `stay` is not meant (stay.ts). */
@@ -170,7 +178,7 @@ export class Listeners<Told extends unknown[]> {
 }
 
 /** Sets what the device shows among `legs`; showing something without a leg there is refused, stopping never is. */
-export function setShare(legs: readonly Member[], deviceKey: string, kind: CallShareKind | null): void {
+export function setShare(legs: readonly Member[], deviceKey: string, kind: CallShareKind | 'both' | null): void {
   const mine = legs.find((member) => member.device.key === deviceKey);
   if (!kind) { delete mine?.shows; return; }
   if (!mine) throw new WorkforceError('forbidden', 'Sharing works on a device that is in a call this PC holds.');
@@ -179,11 +187,20 @@ export function setShare(legs: readonly Member[], deviceKey: string, kind: CallS
 
 /** Who shows what; two devices of one label are told apart by a number, so each label names one of them. */
 export function sharesOf(legs: readonly Member[]): CallShare[] {
-  const seen = new Map<string, number>();
+  const seen = new Set<string>();
   return legs.flatMap(({ device, shows }) => {
     if (!shows) return [];
-    const nth = (seen.get(device.name) ?? 0) + 1;
-    seen.set(device.name, nth);
-    return [{ device: device.key, name: nth > 1 ? `${device.name} (${nth})` : device.name, kind: shows }];
+    const kinds: CallShareKind[] = shows === 'both' ? ['screen', 'camera'] : [shows];
+    const label = (name: string, kind: CallShareKind) => shows === 'both' ? `${name} · ${kind}` : name;
+    let name = device.name;
+    for (let nth = 2; seen.has(name.toLowerCase()) || kinds.some((kind) => seen.has(label(name, kind).toLowerCase())); nth++) {
+      name = `${device.name} (${nth})`;
+    }
+    seen.add(name.toLowerCase());
+    return kinds.map((kind) => {
+      const title = label(name, kind);
+      seen.add(title.toLowerCase());
+      return { device: device.key, name: title, kind };
+    });
   });
 }

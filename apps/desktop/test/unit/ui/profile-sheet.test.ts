@@ -27,6 +27,7 @@ const STUBS: Record<string, string> = {
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
   'lib/platform.ts': `export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
   'lib/rpc.ts': `import { signal } from '@preact/signals';
+    export const desktopPort = undefined;
     export const rpc = { call: () => new Promise(() => {}), on: () => () => {}, onOpen: () => () => {}, status: signal('closed') };
     export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }`,
   'lib/toasts.ts': 'export const toastError = () => {}; export const notices = []; export const pushToast = (toast) => notices.push(toast);',
@@ -53,7 +54,7 @@ const STUBS: Record<string, string> = {
     export const removeHereQuestion = () => ({ title: '', body: '', yes: '' });`,
   'pwa/native.ts': 'export const inNativeApp = () => !!host.native; export const isAndroidApp = inNativeApp; export const isPhoneApp = inNativeApp;',
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
-    export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null);
+    export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null); export const picture = () => undefined;
     export const asked = []; export const addCompany = () => asked.push('add'); export const switchCompany = (id) => asked.push(id);`,
 };
 

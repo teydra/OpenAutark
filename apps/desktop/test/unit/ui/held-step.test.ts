@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import type { Task } from '../../../src/shared/model/tasks.ts';
+import { activity } from '../../../src/ui/lib/store.ts';
 import { dropTask, putTask } from '../../../src/ui/lib/task-map.ts';
 import { atToastTarget } from '../../../src/ui/lib/store-events.ts';
 import { doingText } from '../../../src/ui/chat/live-text.ts';
@@ -82,4 +83,17 @@ test('the notice for a held step stays away from the chat that shows its card, a
   assert.equal(atToastTarget(push, { view: 'chat', id: 'ch_other004' }), false, 'in another chat the notice still shows');
   assert.match(doingText({ step: 'Running echo listed', chats: ['ch_held0004'] }), /^Waits for you/, 'a chat turn held in that chat waits');
   assert.doesNotMatch(doingText({ step: 'Running echo listed', chats: ['ch_other004'] }), /^Waits/, 'in another chat it keeps its step');
+});
+
+test('the line of the run an ask names says it waits; its agent\'s other turn and the part beside it keep their step', () => {
+  const step = 'Running echo listed';
+  putTask(ask('task_ask00031', 'ch_held0005', { ledger: { askedIn: 'ch_held0005', askedFor: 'task_work0031', askedRun: 'run_part1' } }));
+  activity.value = [{ agentId: 'ag_tom', runId: 'run_part1', note: '', startedAt: 1 }];
+  const split = { id: 'sp_1' };
+  assert.match(doingText({ runId: 'run_part1', split, step, taskId: 'task_work0031', chats: ['ch_held0005'] }), /^Waits for you/);
+  assert.equal(doingText({ runId: 'run_part2', split, step, taskId: 'task_work0031', chats: ['ch_held0005'] }), step);
+  assert.equal(doingText({ runId: 'run_main', step, taskId: 'task_work0031', chats: ['ch_held0005'] }), step, 'the task\'s own turn goes on');
+  assert.equal(doingText({ runId: 'run_chat', step, chats: ['ch_held0005'] }), step, 'so does the chat\'s');
+  activity.value = [];
+  assert.match(doingText({ runId: 'run_main', step, taskId: 'task_work0031' }), /^Waits for you/, 'that run is over: its task waits');
 });

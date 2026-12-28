@@ -279,7 +279,7 @@ test('13.1.15: what a model takes in is what its route really hands it – never
   assert.equal(takes('compatible', { audioIn: true }), 'sound', 'whether it sees is not known, so it is not said');
   assert.equal(takes('compatible', {}), undefined, 'what nobody knows is not said');
   assert.equal(hearsInTurn({ engine: 'compatible', model: 'whisper', caps: { audioIn: true }, functions: ['stt'] }), false, 'a speech model takes no turn');
-  assert.match(INPUTS_LEGEND, /With "sound".*otherwise it reads the words.*media\.view.*60 s.*frames and actual audio together.*media\.listen/);
+  assert.match(INPUTS_LEGEND, /With "sound".*otherwise it reads the words.*media\.view.*preview.*video:true.*complete video.*actual audio together.*60 s.*media\.listen/);
 });
 
 test('13.1.15: the prompt table says it in a column, by the route that would run; what another route takes more is named with that route', () => {

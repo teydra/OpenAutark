@@ -25,6 +25,7 @@ import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PA
 const STUN_URL = new RegExp(PATTERNS.stun); // F25: settings.devices.stun
 import { validateSecurity } from './security-keys.ts';
 import { validateCalls } from './call-keys.ts';
+import { validateMoonwalk } from './moonwalk-keys.ts';
 
 type Plain = Record<string, unknown>;
 
@@ -173,6 +174,7 @@ export function validateSettings(s: Settings): void {
   oneOf(v.realtime, 'voice.realtime');
   if ((v.retake as string) === 'on') v.retake = 'auto'; // older files and linked PCs: 'on' is gone (21.12.2026), 'auto' covers every plan
   if (v.retake !== undefined) oneOf(v.retake, 'voice.retake');
+  if (v.apiVideo !== undefined && typeof v.apiVideo !== 'boolean') bad('voice.apiVideo', 'true or false');
   if (v.hey !== undefined && typeof v.hey !== 'boolean') bad('voice.hey', 'true or false');
   if ((v.engine as string) === 'auto') delete v.engine; // older files and phones: Auto is gone (17.12.2026), unset = not picked yet
   if (v.engine !== undefined) oneOf(v.engine, 'voice.engine');
@@ -215,6 +217,7 @@ export function validateSettings(s: Settings): void {
     if (problem) bad('meetings.addresses', problem);
   }
   if (s.calls !== undefined) validateCalls(s.calls, bad); // Calls rebuilt 07.12.2026 (call-keys.ts)
+  if (s.moonwalk !== undefined) validateMoonwalk(s.moonwalk, bad);
   if (s.lifecycle !== undefined) validateLifecycle(s.lifecycle); // LIFECYCLE: retention days
   if (s.day !== undefined) validateDay(s.day);
   if (s.plugins !== undefined) validatePlugins(s.plugins);

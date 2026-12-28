@@ -9,6 +9,8 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
+import { beginDictation } from '../../calls/topics/speech.ts';
+import { inHome } from '../../onboarding/user-home.ts';
 import { claimByHand } from '../../remote/profile-pc.ts';
 import { readTheme } from '../../root/theme.ts';
 import { bad, fileId, input, optLanguage, optText, text } from '../params.ts';
@@ -41,6 +43,8 @@ export function register(table: HandlerTable): void {
     properties: {},
     additionalProperties: false,
   } }, (params, ctx) => {
+    // one folder becomes one company: a home that asks to join one makes no other meanwhile
+    if (inHome(ctx.services.db) && ctx.extras.remote.joining()) throw new WorkforceError('conflict', 'This device is joining a company. Cancel that first.');
     if (ctx.services.host.app?.companies) {
       const { name, company } = ctx.services.settings.get().profile;
       if (!name.trim() || !company.trim()) throw new WorkforceError('bad_request', 'Enter your name and company name.');
@@ -48,6 +52,18 @@ export function register(table: HandlerTable): void {
     }
     return ctx.extras.onboarding.start();
   });
+  table.add('onboarding.waiting', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Owner only: the names of the PCs whose agents this one still waits for after it joined a company; none once an agent is here.',
+    properties: {},
+    additionalProperties: false,
+  } }, (_params, ctx) => ctx.extras.onboarding.waiting());
+  table.add('onboarding.startWithout', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Owner only: this PC waits no longer for the agents of the company\'s other PCs and gets a Manager of its own. When theirs come later, the company has two Managers.',
+    properties: {},
+    additionalProperties: false,
+  } }, (_params, ctx) => ctx.extras.onboarding.startWithout());
 
   // ---------------------------------------------------------------- voice
   table.add('voice.transcribe', { agent: 'open', params: {
@@ -60,6 +76,7 @@ export function register(table: HandlerTable): void {
       before: { type: ['string', 'null'], maxLength: 2000 },
       voicedWindow: { type: ['boolean', 'null'] },
       live: { type: ['boolean', 'null'] },
+      roomTicket: { type: 'string', maxLength: 64 },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -69,7 +86,11 @@ export function register(table: HandlerTable): void {
     const before = optText(o, 'before', { max: 2_000, multiline: true, allowEmpty: true }); // B-082: the take's earlier text, context
     if (o.voicedWindow !== undefined && o.voicedWindow !== true) bad('voicedWindow', 'true or left out');
     if (o.live !== undefined && o.live !== true) bad('live', 'true or left out');
-    return ctx.extras.voice.transcribe({ fileId: fileId(o, 'fileId'), language, ...(chatId ? { chatId } : {}), ...(before ? { before } : {}), ...(o.voicedWindow === true ? { voicedWindow: true } : {}), ...(o.live === true ? { live: true } : {}) });
+    const take = fileId(o, 'fileId');
+    const ticket = optText(o, 'roomTicket', { max: 64 });
+    const finish = ticket && o.live === true ? beginDictation(ctx.signal, ticket, take) : undefined;
+    const result = ctx.extras.voice.transcribe({ fileId: take, language, ...(chatId ? { chatId } : {}), ...(before ? { before } : {}), ...(o.voicedWindow === true ? { voicedWindow: true } : {}), ...(o.live === true ? { live: true } : {}) });
+    return finish ? result.then((heard) => { finish(heard); return heard; }) : result;
   });
   // B-047 D14: local speech – the list and the voice for every chat device (the phone reads answers through
   // the PC's voice), the download (it writes to disk and chooses the model) for the owner and my phone on a secure transport.

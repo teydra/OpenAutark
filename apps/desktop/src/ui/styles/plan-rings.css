@@ -1,21 +1,28 @@
-/* The plans in the phone's top row (shell/PlanRings.tsx): the round icon and the list that opens from it. Imported after
-   mobile.css, whose popovers are sheets at the bottom: this list hangs under the top row, where its icon is.
+/* The plans in the phone's top row (shell/PlanRings.tsx): the round icon and the bubble it widens into. Imported after
+   mobile.css, whose popovers are sheets at the bottom: this one stays in the top row, where its icon is.
    Owns: these two. Never: a plan's colour (shell.css .ink-*). */
 
 .plan-rings { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-sm); }
 .plan-rings::after { content: ''; position: absolute; inset: -4px; } /* the 44 px hit ring of its neighbours (mobile.css) */
-.plan-ring-arc.stale { opacity: .55; }
 /* the narrowest phones (large display size): the title keeps the room, the plans stay under Settings › Models */
 @media (max-width: 299px) { .mobile-shell [data-cell=plans] { display: none; } }
-/* a phone's row can hold six cells beside its title (a screen's own one as Meetings' New call, the Browser cell, the plans):
+/* a phone's row can hold six cells beside its title (the Browser cell, the plans) and the bubble's icon before it:
    below 400 px the cells have the size of their buttons, so "Meetings" and a dashboard's name stay whole. In every tab and
    with fewer cells too: the plans and the Browser cell come while the app runs, and nothing beside them may change size. */
 @media (max-width: 399px) {
+  /* When the moon would take the title's last cell, plans are still in Settings › Models. */
+  .mobile-top:has([data-cell=moonwalk]) .frame-header-cells:has(> :nth-child(7)) > [data-cell=plans] { display: none; }
   .mobile-shell > .mobile-top .frame-header-cells { grid-auto-columns: 36px; }
   .mobile-shell > .mobile-top .frame-header-cells > .frame-header-cell { width: 36px; }
   .mobile-shell > .mobile-top .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
   .mobile-shell > .mobile-top .frame-header-title { padding-right: 0; }
   .mobile-shell > .mobile-top .frame-header-line { padding-left: 4px; }
+}
+/* 28.12.2026: with the bubble's icon in front 76 px are left at 360 px and "Meetings" was cut: it needs about 82 px in
+   Android's font. The title is smaller there, in every tab, so none changes its size; from 380 px up it has the room. Below
+   340 px mobile.css has its own size. */
+@media (min-width: 340px) and (max-width: 379px) {
+  .mobile-shell > .mobile-top:has(> [data-cell=bubble]) :is(.frame-header-text, .title-menu) { font-size: calc(17px * var(--ui-text, 1)); }
 }
 /* the narrowest desktop windows (400 px up): the window buttons take the room, so the plans stay under Settings › Models,
    Settings in the account menu as before, and the title takes its padding's room and a smaller size */
@@ -28,33 +35,57 @@
 /* a narrow desktop window: the header's cells are 32 px (mobile.css) */
 @media (max-width: 519px) { :root[data-platform=desktop] .mobile-shell .plan-rings { width: 32px; height: 32px; } }
 .plan-rings:hover, .plan-rings[aria-expanded=true] { background: var(--hover); }
-.plan-ring-track, .plan-ring-arc { fill: none; }
+.plan-ring { display: block; flex: none; }
+.plan-ring circle { fill: none; stroke-width: 3; }
 .plan-ring-track { stroke: var(--line); }
 .plan-ring-track.unknown { stroke: var(--muted); stroke-dasharray: 2 3; }
-.plan-ring-arc { stroke: var(--plan-bar); }
+.plan-ring-arc { stroke: var(--plan-bar); stroke-linecap: round; }
+.plan-ring-arc.stale { opacity: .55; }
 
-.plan-list { padding: 6px 8px 8px; }
-.plan-list h4 { margin: 6px 8px 2px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-weight: 600; }
-.plan-list ul { margin: 0; padding: 0; list-style: none; }
-.plan-row > button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; width: 100%; min-height: 48px; padding: 5px 8px; border-radius: var(--r-sm); text-align: left; }
-.plan-row > button:hover, .plan-row > button[aria-expanded=true] { background: var(--hover); }
-.plan-row.stale > button > * { opacity: .55; }
-.plan-row-name { flex: 1 1 calc(100% - 64px); min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.plan-row-name::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--plan-bar); }
-.plan-row-used { flex: none; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
-.plan-row-limit { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
-.plan-row-limit b { color: var(--text); font-weight: 600; }
-.plan-row .usage-card { padding: 8px 8px 10px; font-size: calc(12px * var(--ui-text, 1)); }
-.plan-row .usage-card h4 { display: none; } /* the row above names the plan */
-
+/* the open icon: a bubble inside the top row, from its right end over Settings and the account to as far as the plans need,
+   never over the title: "Meetings", the longest, ends before 120 px, with larger text by so much later. Beside a cutout as the row is.
+   The popover around it is only its place; more plans than fit are a swipe to the side away, never a second line. */
 body:has(.mobile-shell) .popover.plan-list {
-  top: calc(env(safe-area-inset-top) + var(--header-h) + 4px) !important; bottom: auto; left: auto !important; right: 8px;
-  width: min(360px, 100vw - 16px) !important; max-height: min(70dvh, 560px); padding-bottom: 8px;
-  border: 1px solid var(--line); border-radius: 16px; transform-origin: top right; animation: plan-list-grow .16s ease-out;
+  top: calc(env(safe-area-inset-top) + (var(--header-h) - 44px) / 2) !important; bottom: auto;
+  left: auto !important; right: calc(8px + env(safe-area-inset-right, 0px) + var(--caption-reserve, 0px));
+  width: max-content !important; min-width: 0; max-width: min(300px, 100vw - 20px - 108px * var(--ui-text, 1) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - var(--caption-left, 0px) - var(--caption-reserve, 0px)); max-height: none;
+  overflow: visible; padding: 0; border: 0; border-radius: 22px; background: none; box-shadow: none; animation: none;
+  -webkit-app-region: no-drag; app-region: no-drag;
 }
 body:has(.mobile-shell) .popover.plan-list::before { content: none; }
-@keyframes plan-list-grow { from { transform: scale(.4); opacity: 0; } }
-
+.plan-bubble {
+  --icon-right: 0px; /* measured as it opens (PlanRings.tsx) */
+  display: flex; align-items: stretch; height: 44px; overflow: hidden; cursor: pointer;
+  border: 1px solid var(--elevated-line); border-radius: 22px; background: var(--elevated); box-shadow: var(--shadow-popover);
+  animation: plan-bubble-grow .18s ease-out;
+}
+@keyframes plan-bubble-grow {
+  from { clip-path: inset(4px var(--icon-right) 4px calc(100% - var(--icon-right) - 36px) round 18px); }
+  to { clip-path: inset(-30px round 52px); }
+}
+.plan-bubble ul {
+  display: flex; align-items: center; flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 0 0 10px; list-style: none;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-left: 10px;
+}
+.plan-bubble ul::-webkit-scrollbar { display: none; }
+.plan-bubble ul:focus-visible { outline-offset: -3px; border-radius: 22px; }
+.plan-row { display: flex; align-items: center; flex: none; gap: 7px; padding-right: 10px; scroll-snap-align: start; }
+.plan-row:last-child { padding-right: 18px; } /* as wide as the fade: at the end nothing is faded */
+.plan-row:not(.later) + .plan-row.later { padding-left: 10px; border-left: 1px solid var(--line); } /* here begin the plans that take over */
+.plan-row.stale > .plan-row-text { opacity: .55; }
+.plan-row-text { display: grid; min-width: 0; line-height: 1.25; }
+.plan-row-name { max-width: 88px; overflow: hidden; color: var(--secondary); font-size: calc(11px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.plan-row-left { display: flex; align-items: baseline; gap: 5px; color: var(--secondary); font-size: calc(11px * var(--ui-text, 1)); white-space: nowrap; }
+.plan-row-left b { color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 650; }
+.plan-row-left b.low { color: var(--warn); }
+.plan-more { position: relative; display: grid; place-items: center; flex: none; width: 36px; border-left: 1px solid var(--line); color: var(--secondary); }
+/* A plan cut by the edge fades: there is more. Laid over the list's end, not a mask on the list: Android's WebView drew the masked list black. */
+.plan-more::before {
+  content: ''; position: absolute; inset: 0 calc(100% + 1px) 0 auto; width: 18px; pointer-events: none;
+  background: var(--fade-to-elevated);
+}
+.plan-more:hover { background: var(--hover); }
+.plan-more:focus-visible { outline-offset: -4px; }
 /* five cells beside a title: they close up, each keeping its own box */
 .mobile-shell > .mobile-top .frame-header-cells { column-gap: 0; }
 /* Without a gap, centre each 44 px tall tap area on its own cell, not over the next button.

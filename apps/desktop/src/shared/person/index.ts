@@ -8,7 +8,7 @@
 // - scan-code.ts  the code a device shows so that a new one need not type them
 // Owns: the door to them. Never: files, clock, network, private keys (runtime/person has the first and the last).
 
-export { isKey, isSig, type Verify } from './keys.ts';
+export { isKey, isSig, signedBy, type Verify } from './keys.ts';
 export {
   addText, entryOk, firstText, idOf, isJoin, joinText, leaveText, MAX_ADDS, MAX_DEVICES, openText, removeText,
   type Add, type Entry, type Leave, type Open, type Remove,

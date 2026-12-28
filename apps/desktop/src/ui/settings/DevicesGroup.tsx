@@ -9,10 +9,11 @@
 // (COMM_ONLY), Belongs to (BelongsTo.tsx), Start, Remove; a PC that can be started from here has Start in its row too
 // (device-start.ts, 23.12.2026); a PC's row names its security mode, the same on every device, and a
 // member's PC's has Security… on a CEO's device (2.1.83).
-// "Add a device" (above the devices while one asks to join): those asking, then the Company ID (new people) and My ID (more devices of the same person), each
-// with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
-// others to enter; another company's code goes into the "+" of the profile menu (ProfileMenu.tsx, CEO 18.12.2026).
-// Last, "Join code" (InviteRows.tsx, 2.1.87): a one-time code for a cloud PC that joins without anyone accepting.
+// One that is on hold (Device.held) has only Keep and Remove, in its row: it came in after another device was removed.
+// "Add a device" (above the devices while one asks to join): those asking, then "Join code" (InviteRows.tsx, 2.1.87), a one-time
+// code for a cloud PC that joins without anyone accepting. No other code stands here (28.12.2026): My ID is in the profile menu,
+// the Company ID under Team, +, and another company's code goes into the "+" of the profile menu (ProfileMenu.tsx). Its hint says
+// where both stand, also when there is no row: instructions of an older version send people here for them.
 // "Synced folders" (SyncedFolders.tsx), once the AI has set one up.
 // "Cloud machine" (CloudMachineRows.tsx, 2.1.107): it is no device, so it has a group of its own.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
@@ -21,7 +22,6 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Device } from '../../shared/model/devices.ts';
-import type { RelayState } from '../../shared/model/relay.ts';
 import type { RemoteState } from '../../shared/model/remote.ts';
 import { AgentAvatar, Avatar } from '../lib/avatar.tsx';
 import { openContextMenu } from '../lib/context-menu.tsx';
@@ -39,11 +39,11 @@ import { disablePush, enablePush, installAvailable, isStandalone, promptInstall,
 import { forgetThisPhone, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { phoneStatus } from '../pwa/phone-companies.ts';
-import { AddBody } from './AddPanel.tsx';
 import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
+import { IncomingRow } from './connect-incoming.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, hereMark, IDS_HELP, INSIDE_THIS, insideHint, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { ADD_OWN_HINT, ADD_PERSON_HINT, AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, heldHint, hereMark, INSIDE_THIS, insideHint, keepBody, linkHint, NOBODYS_DEVICES, OTHER_USERS, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { phoneOffers } from './company-offers.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { SyncedFolders } from './SyncedFolders.tsx';
@@ -87,6 +87,12 @@ export const deviceIcon = (device: Device): IconName => (device.kind === 'phone'
 /** Remove, the same here and in the profile menu's account view (shell/AccountView.tsx): who may; its question is remove-question.tsx. */
 export const canRemove = (device: Device): boolean => device.status !== 'revoked' && can('devices.revoke'); // every user, any device, also the PC that answers this page (company/remove-self.ts)
 
+/** Keep, for a device on hold: it lets it in, so it asks first; nothing is lost by it. */
+const keepQuestion = (device: Device) => ({
+  title: `Keep ${device.name}?`, body: keepBody(device), yes: 'Keep', calm: true,
+  run: async () => { await rpc.call('devices.keep', { id: device.id }); deviceList.reload(); },
+});
+
 /** One device, and below a phone the PC inside its app (`under`: it is that PC). */
 function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
   const { device, here, twin } = props.node;
@@ -102,6 +108,9 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
     if (name.trim() && name.trim() !== device.name) void inline.run(() => rpc.call('devices.rename', { id: device.id, name: name.trim() }));
   };
   const remove = () => inline.ask(removeQuestion(device));
+  const held = device.status === 'revoked' ? undefined : device.held; // on hold: nothing but Keep and Remove, both in the row
+  const keepable = held?.keep === true && can('devices.keep');
+  const keep = () => inline.ask(keepQuestion(device));
   // the runtime refuses while an agent has its home there – its words are the row's error
   const flipCommOnly = async () => {
     const on = !commOnly;
@@ -114,7 +123,10 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
   const givable = platform === 'desktop' && props.ceo && can('devices.give') && device.status !== 'revoked' && device.kind !== 'browser'; // a browser is whose sign-in it holds
   const now = { ...device, commOnly };
   const onPhone = switchedOnPhone(now, deviceList.items.value); // 2.1.101: no second switch here that contradicts the phone's own
-  const sections = (): MenuSection[] => [{ items: [
+  const sections = (): MenuSection[] => [{ items: held ? [
+    ...(keepable ? [{ label: 'Keep', onSelect: () => void keep() }] : []),
+    ...(removable ? [{ label: 'Remove', danger: true, onSelect: () => void remove() }] : []),
+  ] : [
     ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
     ...(can('devices.commOnly') && device.status !== 'revoked' && !onPhone ? [{ label: commOnly ? COMM_ONLY_OFF : COMM_ONLY, onSelect: () => void flipCommOnly() }] : []),
     ...(givable ? [{ label: BELONGS_TO, onSelect: () => setGiving(true) }] : []),
@@ -131,10 +143,10 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
   // "Agents off" counts now, so it stands with the state; the rest is quiet
   const off = !commOnly ? '' : !onPhone ? COMM_ONLY : device.kind === 'phone' ? phoneSwitchHint(now) : '';
   const facts = [
-    ...(props.under ? [INSIDE_THIS] : [...deviceFacts(device, { here, ...(twin && device.pairedAt ? { added: dayMonth(device.pairedAt) } : {}) }), insideHint(device, deviceList.items.value)]),
+    ...(props.under ? [INSIDE_THIS] : [...deviceFacts(device, { here, ...((twin || held) && device.pairedAt ? { added: dayMonth(device.pairedAt) } : {}) }), insideHint(device, deviceList.items.value)]),
     device.kind === 'pc' ? device.caps.version ?? '' : '',
     device.kind === 'pc' && device.security ? modeTitle(device.security.mode) : '', // the same on every device (2.1.83)
-    onPhone && !off ? phoneSwitchHint(now) : '', linkHint(device),
+    onPhone && !off ? phoneSwitchHint(now) : '', linkHint(device), heldHint(device),
   ].filter(Boolean).join(' · ');
   const hint = (
     <>
@@ -145,10 +157,12 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
   return (<>
     <Row class={`device-row${props.under ? ' under' : ''}`} label={label} hint={hint} menu={sections}
       inline={start.error && !inline.asking && !inline.error ? { ...inline, error: start.error } : inline}>
-      {start.button && (
+      {keepable && <button type="button" class="button secondary small" aria-label={`Keep ${device.name}`} onClick={() => void keep()}>Keep</button>}
+      {held && removable && <button type="button" class="button ghost small" aria-label={`Remove ${device.name}`} onClick={() => void remove()}>Remove</button>}
+      {start.button && !held && (
         <button type="button" class="button secondary small device-start" aria-label={`${start.busy ? STARTING : START} ${device.name}`} disabled={start.busy} onClick={() => void startPc(device)}>{start.busy ? STARTING : START}</button>
       )}
-      {sections()[0]!.items.length > 0 && (
+      {!held && sections()[0]!.items.length > 0 && (
         <button type="button" class="button ghost small device-more" aria-label={`More for ${device.name}`} aria-haspopup="menu" title="More"
           onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget); }}>…</button>
       )}
@@ -251,14 +265,18 @@ function BrowserRows() {
   );
 }
 
-/** The devices asking to join first, then the two codes with their QR, and what each code is for; a join code for a cloud PC last. */
-function AddRows(props: { remote?: RemoteState; relay?: RelayState }) {
-  const privacy = <>End-to-end encrypted. <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>;
+/** The devices asking to join, then a join code for a cloud PC; above them where My ID and the Company ID stand. */
+function AddRows(props: { remote?: RemoteState }) {
   const self = props.remote?.self;
+  const incoming = props.remote?.incoming ?? [];
+  const invites = Boolean(self?.findable && self.companyId) && can('remote.invite');
+  const own = session.value?.kind !== 'person' && can('remote.qr') && self?.myId; // the profile menu here shows it
+  const where = [own && ADD_OWN_HINT, self?.companyId && ADD_PERSON_HINT].filter(Boolean).map((line) => `${line}.`).join(' '); // more words follow each
+  if (!incoming.length && !invites && !where) return null;
   return (
-    <Group title="Add a device" id="settings-add-device" hint={<>{OWN_CODES_HINT} {IDS_HELP} {privacy}</>}>
-      <AddBody remote={props.remote} relay={props.relay} />
-      {self?.findable && self.companyId && can('remote.invite') && <InviteRows ceo={self.ceo === true} />}
+    <Group title="Add a device" id="settings-add-device" hint={<>{where} <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>}>
+      {incoming.map((request) => <IncomingRow key={request.id + ':' + (request.left ?? 3)} request={request} />)}
+      {invites && <InviteRows ceo={self?.ceo === true} />}
     </Group>
   );
 }
@@ -266,13 +284,13 @@ function AddRows(props: { remote?: RemoteState; relay?: RelayState }) {
 export function DevicesGroup() {
   const devices = useDevices();
   useWaiting(devices.data ?? []);
-  const { remote, relay } = useConnectState();
+  const { remote } = useConnectState();
   const ceo = remote.data?.self.ceo === true;
   const persons = devicePeople(devices.data ?? [], { desktop: platform === 'desktop', session: session.value, people: people.value });
   const { yours, others } = apart(persons);
-  // the devices come before the codes for new ones; one that asks to join right now waits for an answer, so it goes first
+  // the devices come before the join code; one that asks to join right now waits for an answer, so it goes first
   const asking = (remote.data?.incoming ?? []).length > 0;
-  const add = can('remote.state') && <AddRows key="add" remote={remote.data} relay={relay.data} />;
+  const add = can('remote.state') && <AddRows key="add" remote={remote.data} />;
   return (
     <>
       {platform !== 'desktop' && <PhoneAgentsGroup />}

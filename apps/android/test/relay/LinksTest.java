@@ -80,6 +80,8 @@ public final class LinksTest {
         both.put("b", b);
         both.put("a", a);
         check(both.pick(Arrays.asList("a", "b")) == a, "two channels up at once: the first in the phone's order");
+        both.put("a", new Fake("a")); // the direct replacement arrived just as the old tunnel ended
+        check(both.pick(Arrays.asList("b")) == b, "a replacement channel cannot keep a removed PC on the page");
     }
 
     /** 21.1.69: a ring is answered on the PC that rang – the page is pinned to it for a while: onto its channel as soon as one is open

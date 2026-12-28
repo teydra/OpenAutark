@@ -5,6 +5,7 @@
 // them all. A kind's own merge rule lives in its write (Written 'kept').
 // Owns: the kind contract and the wire form. Never: versions or access (feed.ts, access.ts).
 
+import type { FirstLook } from '../first-look.ts';
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { EventName } from '../../../../shared/api/events.ts';
 import type { DeviceEntry, UserEntry } from '../../../numbers/types.ts';
@@ -54,6 +55,8 @@ export interface Kind {
   async?: true;
   /** What could not be written or read of it is asked for ever more rarely, not at the link's pace (again-in.ts leftAgainIn). */
   backsOff?: true;
+  /** Looked through by reading many files: that comes after the other kinds, and no other PC waits for it (looks.ts). */
+  late?: true;
   /** The state as it leaves this device; undefined: not here, or it stays here. */
   read(key: string): State | undefined | Promise<State | undefined>;
   /** What of a state counts as a change (default: all of it). */
@@ -64,6 +67,8 @@ export interface Kind {
   keys(): string[];
   /** Those of `keys` without a line in the change list, where one query can say so: asked at every start (feed.ts unlisted). */
   unlisted?(): string[];
+  /** A large synchronous index not needed by phones: page through it before the PC sync is ready. */
+  missingPages?(): Iterable<string[]>;
   /**
    * A kind whose things are versioned by their own decisions only: a change here counts one more than that thing's own line,
    * not than the whole list, and at least 2: more than a decision from before the kind had lines, noted at 1. Says when
@@ -90,6 +95,10 @@ export interface Kind {
   stands?(key: string, state: State | null, gone: boolean, me?: string): 'here' | 'came' | undefined;
   /** A kind read through files: looks at them again (a scan); what changed is a local change. */
   refresh?(changed: Changed): Promise<void>;
+  /** Tracks the first scan independently of changes heard from watchers. */
+  firstLook?: FirstLook;
+  /** A file can be on disk without a manifest entry. Ask before accepting a removal. */
+  dropUnseen?: true;
   /** Removes it; 'kept': what is here stays against the removal and goes back as this device's change. */
   drop(key: string, ctx: Ctx): void | 'kept' | 'overtaken' | Promise<void | 'kept' | 'overtaken'>;
   /** The sha256 of the bytes a thing noted here still waits for (sync/lane.ts), and what puts them in place now that they are here. */
@@ -105,12 +114,17 @@ export interface Kind {
   retract?: true;
   /** Local events that name changed keys: [event, whether they say "removed", the field with the key or keys (default id)]. */
   events?: ReadonlyArray<readonly [EventName, boolean, string?]>;
-  /** Other local signals that name changed keys of this kind; returns the off switch. */
-  listen?(changed: Changed): () => void;
+  /** When the local file changed; undefined for a removal nobody saw. Never part of the shared state. */
+  savedAt?(key: string): number | undefined;
+  /** Other local signals; returns the off switch. A watcher that queues a scan can take its clock at the event. */
+  listen?(changed: Changed, atEvent?: () => Changed): () => void;
 }
 
+/** A change passed synchronously with a manifest entry. A pull can find an older copy before the scan does. */
+export interface ScannedFile { edited: boolean; state?: State; baseline?: boolean; confirm?: true; next?: number }
+
 /** A local change of a thing, as the sync hears it; `quiet`: something else already sends it, only the line here follows. */
-export type Changed = (kind: string, key: string, gone?: boolean, quiet?: boolean) => void;
+export type Changed = (kind: string, key: string, gone?: boolean, quiet?: boolean, file?: ScannedFile) => void;
 
 /**
  * What a write says (Kind.write). `left`: the state exactly as this write left it, for a thing something else writes too

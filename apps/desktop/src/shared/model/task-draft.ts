@@ -26,6 +26,8 @@ export interface DraftState {
 export interface TaskDraft extends DraftState, DraftBody<Attachment> {
   /** The id of the save that made this state (SaveTaskDraft.save): a side whose answer got lost knows its own words again. */
   save?: string;
+  /** Only from tasks.draft: this PC knows what left the line and takes `carried` in a save (since 28.12.2026). */
+  recalls?: true;
 }
 
 /** A side's line as it should be, from the state it last agreed on ('' and 0: none). */
@@ -34,13 +36,16 @@ export interface SaveTaskDraft extends DraftState {
   attachments: Array<{ fileId: string; name?: string; durationMs?: number }>;
   /** This save's own id. */
   save: string;
+  /** Only on a PC that recalls: which rows (r:0, r:1, …) and files (f:id) came from another PC.
+   *  A new row next to them is never subject to that PC's deletion history. */
+  carried?: string[];
 }
 
 /**
  * Saved (`missing`: files this PC does not have – left out, upload them again), or the line changed since that state: then
  * it is as it was, and comes back for the caller to merge and save again.
  */
-export type SaveTaskDraftResult = (DraftState & { saved: true; missing?: string[] }) | (TaskDraft & { saved: false });
+export type SaveTaskDraftResult = (DraftState & { saved: true; missing?: string[]; corrected?: TaskDraft }) | (TaskDraft & { saved: false });
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -78,6 +83,10 @@ function mergeText(base: string, said: string, mine: string, theirs: string): { 
   // one side sent or cleared the shared words while the other wrote on: only what was written on is still unsent
   if (theirs === '') return { text: writtenOn(mine, said) ?? writtenOn(mine, base) ?? newRows(mine, base, said) };
   if (mine === '') return { text: writtenOn(theirs, base) ?? newRows(theirs, base) };
+  if (said === base && base.includes('\n')) {
+    const rows = mergeRowDeletion(base, mine, theirs);
+    if (rows !== null) return { text: rows };
+  }
   const words = pieces(base);
   const here = changeOf(words, pieces(mine));
   const there = changeOf(words, pieces(theirs));
@@ -87,6 +96,31 @@ function mergeText(base: string, said: string, mine: string, theirs: string): { 
   if (!wrote(here) || holds(theirs, mine)) return { text: theirs };
   const apart = newRows(mine, base, said, theirs);
   return apart ? { text: theirs, apart } : { text: theirs };
+}
+
+/** One side only removed whole rows, the other only edited one. Keep the edit and remove the other deleted rows. */
+function mergeRowDeletion(base: string, mine: string, theirs: string): string | null {
+  const rows = base.split('\n'), here = mine.split('\n'), there = theirs.split('\n');
+  const [kept, edited] = here.length < there.length ? [here, there] : [there, here];
+  if (kept.length >= rows.length || edited.length !== rows.length) return null;
+  const unique = new Set(rows);
+  if (unique.size !== rows.length) return null;
+
+  let change = -1, next = 0, independent = false;
+  const out: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!, edit = edited[i]!;
+    const keep = row === kept[next];
+    if (keep) next++;
+    if (row !== edit) {
+      if (change !== -1 || unique.has(edit) || !edit.trim() || edit.trim() === row.trim()) return null;
+      change = i;
+      out.push(edit);
+    } else if (keep) out.push(row);
+    else independent = true;
+  }
+  // With no independent deletion, the existing same-row conflict handling decides where the edit belongs.
+  return next === kept.length && change !== -1 && independent ? out.join('\n') : null;
 }
 
 /** One side's change: the pieces `from` to `to` of the base became `now` (what is the same at both ends is left out). */

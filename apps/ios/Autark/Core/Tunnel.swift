@@ -29,6 +29,7 @@ public final class Tunnel: LinkPipe {
     private var parts = Bytes()
     private weak var listener: PipeListener?
     private var closedFlag = false
+    private var reason: String?
 
     public init(tid: Int, peer: String, link: TunnelLink, sendKey: Bytes, receiveKey: Bytes, small: Bool = false) {
         self.tid = tid; self.peer = peer; self.link = link; self.sendKey = sendKey; self.receiveKey = receiveKey; self.small = small
@@ -40,9 +41,11 @@ public final class Tunnel: LinkPipe {
 
     public var direct: Bool { false }
 
+    public var why: String? { state.guarded { reason } }
+
     public func sendText(_ text: String) {
         sendLock.lock(); defer { sendLock.unlock() }
-        guard let sealed = try? Crypto.seal(key: sendKey, counter: sent, plain: Crypto.utf8(text)) else { close(); return }
+        guard let sealed = try? Crypto.seal(key: sendKey, counter: sent, plain: Crypto.utf8(text)) else { close(Ended.unsent); return }
         sent += 1
         frames(sealed, text: true)
     }
@@ -73,7 +76,7 @@ public final class Tunnel: LinkPipe {
         if isClosed || frame.count < Tunnel.header { return }
         let flags = frame[4]
         parts.append(contentsOf: frame[Tunnel.header...])
-        if parts.count > Tunnel.maxMessage { close(); return }
+        if parts.count > Tunnel.maxMessage { close(Ended.broken); return }
         if flags & Tunnel.moreFlag != 0 { return }
         var whole = parts
         parts = Bytes()
@@ -82,7 +85,7 @@ public final class Tunnel: LinkPipe {
             state.lock()
             let counter = received
             state.unlock()
-            guard let plain = Crypto.open(key: receiveKey, counter: counter, sealed: whole) else { close(); return }
+            guard let plain = Crypto.open(key: receiveKey, counter: counter, sealed: whole) else { close(Ended.broken); return }
             state.lock(); received += 1; state.unlock()
             whole = plain
         }
@@ -92,19 +95,22 @@ public final class Tunnel: LinkPipe {
         target?.message(whole, text: text)
     }
 
-    public func close() {
+    public func close() { close(Ended.here) }
+
+    private func close(_ why: String) {
         state.lock()
         if closedFlag { state.unlock(); return }
         state.unlock()
         link.close(tid)
-        ended()
+        ended(why)
     }
 
-    /// The server or the connection ended the tunnel.
-    func ended() {
+    /// The server or the connection ended the tunnel, `why` in the words of `Ended`.
+    func ended(_ why: String = Ended.here) {
         state.lock()
         if closedFlag { state.unlock(); return }
         closedFlag = true
+        reason = why
         let target = listener
         state.unlock()
         target?.closed()

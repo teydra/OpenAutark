@@ -21,10 +21,11 @@ export interface HostMedia {
    * B-058 G6: any recording or video the window can decode (blob id) as 16 kHz mono PCM16, from `startMs`
    * for at most `maxMs` (AUDIO_DECODE_LIMITS; a long MP3/OGG/WebM is read only up to the span, MP4/M4A/MOV
    * whole up to 30 min; no span may end after minute 30 of a longer file – the decode holds all the sound from
-   * the start). Missing on hosts without app windows; callers go through runtime/media/hear-any.ts.
+   * the start). With `clip: true` the host first cuts just 0.1–30 s from a video at any offset.
+   * Missing on hosts without app windows.
    * Rejects with a user-safe WorkforceError (no sound track, format not supported, too long, timeout, busy).
    */
-  audio?(input: { fileId: string; mime?: string; startMs?: number; maxMs?: number }): Promise<DecodedAudio>;
+  audio?(input: HostOps['media.audio']['args']): Promise<DecodedAudio>;
   /**
    * B-058 G10: a stored image (JPEG, PNG, WebP, GIF, BMP, AVIF, ICO, SVG; EXIF rotation applied) as JPEG/PNG
    * ≤ maxPx on its longest edge (IMAGE_LIMITS; never scaled up, except SVG), optionally a region (fractions
@@ -127,7 +128,7 @@ export interface Host {
   /** B-072: opens a company on this PC (main/companies.ts): its window opens beside this one – `background`: tray and runtime, no window. Missing headless. */
   openCompany?(input: { id?: string | null; create?: boolean; start?: CompanyStart; background?: boolean }): Promise<{ ok: true; id: string | null }>;
   /** 16.11.2026: takes a company off this PC (main/company-remove.ts): it stops and its folder goes to the recycle bin. Missing headless. */
-  removeCompany?(input: { id: string | null; name?: string }): Promise<{ ok: true }>;
+  removeCompany?(input: { id: string | null; name?: string; stop?: string }): Promise<{ ok: true }>;
   /**
    * App version and whether running packaged; `companies` (B-072): where the companies on this PC live; `start` (B-078): this
    * company's `--start=` flag; `pid` (B-080): the app's own process – an install ends it (system/install-record.ts).

@@ -17,18 +17,20 @@ import { nudgesMeeting } from './connect-signals.ts';
 import { startJoinNotices } from './join-notices.ts';
 import { localGone, watchNetwork } from './net-change.ts';
 import { phoneNets } from './phone-nets.ts';
+import { realTimers } from '../flow/timers.ts';
 import { cutSockets } from '../http/keepalive.ts';
 import { createCompany, createLeaving } from '../company/compose.ts';
 import type { Leaving } from '../company/leaving.ts';
+import { newerLeaves } from '../../host/leave-withdrawal.ts';
 import { parcelsDir, parcelsFor, phoneHeard } from '../company/parcels.ts';
 import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
 import { OwnRemovals } from '../company/own-removals.ts';
 import { removedHere } from './removed-here.ts';
+import { findableNow, isSetUp, joinedCompany, resumeFirstRun } from './first-run.ts';
 import { grantFor } from '../remote/accept.ts';
+import { loadingOf } from '../remote/loading.ts';
 import { alreadyHere } from '../remote/already-here.ts';
-import { KvRepo } from '../store/kv.ts';
-import type { CompanyStart } from '../../shared/model/companies.ts';
 import type { PairingHttp, RpcAttach } from '../http/types.ts';
 import { Door } from '../http/door.ts';
 import { LINKING_WINDOW_MS, PeerServer, hasLinkedPc, rememberedPeerPort, type PeerMode } from '../http/peer-server.ts';
@@ -59,7 +61,7 @@ import { companySign, secondScreens } from '../phone/second-screen.ts';
 import { DiscoveryResponder, discover } from './discovery.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import type { DeviceIdentity } from './identity.ts';
-import { zoneToHand, zoneToTake } from './join-zone.ts';
+import { zoneToHand } from './join-zone.ts';
 import type { DeviceMesh } from './mesh.ts';
 import { postPair } from './pair-post.ts';
 import { fail } from './pair-proof.ts';
@@ -67,7 +69,7 @@ import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { relayAddressFile } from './rendezvous/relay-dial.ts';
 import { Courier } from './rendezvous/courier.ts';
-import { PhoneLinks, phoneGone, phoneScope } from './phones/index.ts';
+import { PhoneLinks, phoneGone, phoneHeld, phoneScope } from './phones/index.ts';
 import { ownDevice } from './phones/whose.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
@@ -82,13 +84,14 @@ import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 import { PersonTerms } from '../people/terms.ts';
 import { modeOf } from '../security/policy.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
-import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
+import { dropHandedCode, handedCode } from '../root/profiles.ts';
 import { AccountOffers } from '../remote/company-offers.ts';
 import { RemoveElsewhere } from '../remote/remove-elsewhere.ts';
 import { addingHere, proven, useByHand } from '../remote/profile-pc.ts';
 import { joinOtherPcs } from '../remote/other-pcs.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
+export { askedStart, findableNow, finishFirstRun, isSetUp, joinedCompany, markSetUp, resumeFirstRun } from './first-run.ts';
 
 export interface DevicesInput {
   s: RuntimeServices;
@@ -152,76 +155,6 @@ export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
   return explicitCompanyName(s.settings.get().profile?.company);
 }
 
-/**
- * This device joined a company (remote/grant.ts): the company's own name becomes this folder's (profile.company) where
- * it has no real name yet, and the name proposed for my person fills an empty profile.name; the first run is done. A name
- * that is set stays here (it is the person's or the company's own; on a PC that is only their seat the company's follows,
- * company-card.ts); an empty name, or the folder name an older sender put there, changes nothing. An older "company-3" left
- * in profile.company counts as no name and is replaced. `zone`: my person's time zone, from their PC that accepted this one
- * (join-zone.ts). My name comes first: with it the values my person has in another company of this PC hold
- * (settings/shared-values.ts), and a zone picked there stays.
- */
-export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string, zone?: unknown, system = systemEnvironment().timezone): void {
-  s.settings.latest?.(); // a name or zone set a moment ago counts
-  const owner = nameOwner(s, person);
-  const { profile } = s.settings.get();
-  const named = explicitCompanyName(profile?.company) ? '' : explicitCompanyName(company);
-  // Only beside a name written here: that makes this profile the newer one. Without one the person's own arrives with the sync.
-  const timezone = owner || named ? zoneToTake(zone, profile?.timezone, system) : undefined;
-  if (named || timezone) s.settings.update({ profile: { ...(named ? { company: named } : {}), ...(timezone ? { timezone } : {}) } }); // one change, as before
-  finishFirstRun(s);
-}
-
-const COMPANY = { ns: 'company.state', key: 'setUp' } as const;
-
-/**
- * Eine-ID addendum: this folder is a company once its first run was done – a mark kept from the first time the step read
- * 'done' (review L6: "Set up team again" opens the first run, the IDs and requests stay).
- */
-export function isSetUp(s: Pick<RuntimeServices, 'settings' | 'db'>): boolean {
-  const kv = new KvRepo(s.db);
-  try { if (kv.get(COMPANY.ns, COMPANY.key) === true) return true; } catch { /* read the step */ }
-  if (s.settings.get().onboarding?.step !== 'done') return false;
-  try { kv.set(COMPANY.ns, COMPANY.key, true, Date.now()); } catch { /* the step stands for it */ }
-  return true;
-}
-
-/** A company that exists before its first-run cards are through (remote/own-company.ts): the mark alone, the step stays. */
-export function markSetUp(s: Pick<RuntimeServices, 'db'>): void { new KvRepo(s.db).set(COMPANY.ns, COMPANY.key, true, Date.now()); }
-
-/**
- * How this company was asked for under "+": this start's `--start=`, or the join it was made for while its first run
- * stands at the first card – a restart (a crash, an update) comes without the flag.
- */
-export function askedStart(s: Pick<RuntimeServices, 'settings' | 'db' | 'host'>): CompanyStart | undefined {
-  if (s.host.app.start) return s.host.app.start;
-  return madeToJoin(s.host.app) && s.settings.get().onboarding.step === 'tour' && !isSetUp(s) ? 'join' : undefined;
-}
-
-/** Other PCs find and ask this PC only while requests are on, the listener may open, and the company exists. */
-export function findableNow(s: Pick<RuntimeServices, 'settings' | 'db'>, peer: PeerMode): boolean {
-  return s.settings.get().devices.findable !== false && peer !== 'off' && isSetUp(s);
-}
-
-/**
- * My own request was accepted and linked: the first run is done (the one place for Settings, the first-run card and
- * devices.connect). Fest 22.11.2026: `name` – the name I joined with as a new member – is this PC's person's name where
- * none is set yet (an employee's PC named its company after the person's folder before: "company-3").
- */
-export function finishFirstRun(s: Pick<RuntimeServices, 'settings' | 'db'>, name?: string): void {
-  nameOwner(s, name);
-  if (s.settings.get().onboarding?.step !== 'done') s.settings.update({ onboarding: { completed: true, step: 'done' } });
-  isSetUp(s); // the mark
-}
-
-/** The name I joined with is this PC's person's name where none is set yet; true when it was written. */
-function nameOwner(s: Pick<RuntimeServices, 'settings'>, name?: string): boolean {
-  const own = name?.trim().slice(0, 80);
-  if (!own || s.settings.get().profile?.name?.trim()) return false;
-  s.settings.update({ profile: { name: own } });
-  return true;
-}
-
 /** B-078 (D15): an employee's PC accepted here – the personal manager's one wake about that person (idempotent per person). */
 function welcomeEmployee(s: RuntimeServices, personId: string): void {
   const person = s.people?.get(personId);
@@ -229,7 +162,7 @@ function welcomeEmployee(s: RuntimeServices, personId: string): void {
   welcomeMember(s, { id: personId, label: s.people!.label(person) });
 }
 
-export function createDevices(input: DevicesInput): Devices {
+export async function createDevices(input: DevicesInput): Promise<Devices> {
   const { s, mesh, identity } = input;
   let vapid: Promise<VapidKeys> | undefined;
   const mine = (deviceId: string): boolean => ownDevice({ db: s.db, numbers: () => s.numbers }, deviceId);
@@ -247,13 +180,13 @@ export function createDevices(input: DevicesInput): Devices {
 
   const selfOnly = input.peerMode === 'self';
   const peerMode = (): PeerMode => (input.peerMode === 'self' ? 'lan' : input.peerMode ?? s.settings.get().devices.peer);
-  const findable = () => !removedHere(s.db) && findableNow(s, peerMode());
+  const findable = () => !removedHere(s.db) && findableNow(s, peerMode()) && !loadingOf(s.host.app.dataDir);
   const responder = new DiscoveryResponder();
   let meeting: Meeting | undefined;
   let peer: PeerServer | undefined;
   const post = (address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }) =>
     address.startsWith(RELAY_PREFIX) && meeting ? meeting.post(address, body, options) : postPair(address, body, options);
-  const joinNotices = startJoinNotices(s, { online: (id) => mesh.online(id), mine }); // 11.1.30: a request rings on every device that shows it
+  const joinNotices = startJoinNotices(s, { online: (id) => mesh.online(id), mine, timers: realTimers }); // 11.1.30: a request rings on every device that shows it
   // One that left is ended here: its access, its push address, its link (devices/removals.ts)
   const endHere = (record: { id: string; kind: string }) => { if (record.kind === 'pc') mesh.revoke(record.id); else void pwa.revoke(record.id); };
   const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); }, mergedAway: (key) => entries.marks.mergedAway(key) });
@@ -263,6 +196,7 @@ export function createDevices(input: DevicesInput): Devices {
   ownRemovals.start();
   const remote = new RemoteService({
     db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify: joinNotices.tell,
+    forLoad: () => ({ connected: peerMode() !== 'off', setup: isSetUp(s), gone: !!removedHere(s.db) }),
     trustAi: () => modeOf(s.security) === 'trust', // 2.1.82: in Secure mode an agent's Accept is refused here, also from a linked PC
     // 11.12.2026: LAN answers only while the peer listener is open; looking at the codes opens it for a while (Windows Firewall)
     lanOpen: () => !selfOnly && peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
@@ -276,7 +210,7 @@ export function createDevices(input: DevicesInput): Devices {
     companyName: () => companyName(s),
     timezone: () => zoneToHand(s.settings.get().profile?.timezone, systemEnvironment().timezone),
     joinedCompany: (name, person, zone) => joinedCompany(s, name, person, zone), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
-    rejoined: (key) => courier.withdrawOf(key),
+    rejoined: (key) => courier.withdrawOf(key, newerLeaves(s.db.raw)),
     joinedPc: (personId, device) => {
       try { s.people?.joinedWith(personId, device); }
       catch (error) { s.log.warn('accepted PC: its person is not marked as joined', { error: String(error) }); }
@@ -292,6 +226,10 @@ export function createDevices(input: DevicesInput): Devices {
     holdListener: () => peer?.hold().catch(() => undefined) ?? Promise.resolve(undefined),
     peerPort: () => (selfOnly ? undefined : peer?.port()),
   });
+  // 22.12.2026: whoever was off when a company was left here hears it from any company of this PC (rendezvous/courier.ts)
+  const courier = new Courier({ dir: parcelsDir(s.host.app), companies: s.host.app.companies, log: s.log, now: () => s.clock.now() });
+  resumeFirstRun(s, s.host.app.dataDir);
+  await remote.finishJoin();
   const http: PairingHttp = {
     wellKnown: () => remote.wellKnown(),
     handle: async (body, from) => {
@@ -305,7 +243,7 @@ export function createDevices(input: DevicesInput): Devices {
   const offers = new AccountOffers({
     bus: s.bus, log: s.log, mesh, now: () => s.clock.now(),
     here, name: () => devicesRepo.get(identity.deviceId)?.name ?? '',
-    records: () => devicesRepo.list(), mark: (key) => entries.marks.saidBy(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), ownKey: () => (removedHere(s.db) ? undefined : company.keys.pub()),
+    records: () => devicesRepo.list(), mark: (key) => entries.marks.saidBy(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), ownKey: () => company.keys.heldPub(),
     open: async (what) => { if (!openCompany) throw new WorkforceError('unavailable', 'This device cannot open a company.'); return openCompany.call(s.host, what); },
     ...(removeCompany ? { remove: (what: { id: string }) => removeCompany.call(s.host, what) } : {}),
   });
@@ -314,7 +252,7 @@ export function createDevices(input: DevicesInput): Devices {
   const plans = joinOtherPcs(s, { here, device: (id) => devicesRepo.get(id), mesh });
   // P8: a phone's channel serves the one frame set with the scope its row gives (devices/phones), and devices.call reaches it
   const whose = { db: s.db, numbers: () => s.numbers };
-  const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), out: () => removedHere(s.db) !== undefined, bus: s.bus, log: s.log });
+  const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), held: (deviceId) => phoneHeld(whose, deviceId), out: () => removedHere(s.db) !== undefined, bus: s.bus, log: s.log });
   mesh.setPhones(links);
   // A phone given to another person, here or by the sync, keeps no link with the scope it had; after the step that changed the list
   let rescoping = false;
@@ -343,14 +281,13 @@ export function createDevices(input: DevicesInput): Devices {
     offers: (deviceId, mark) => offers.forPhone(deviceId, mark), add: (deviceId, tap) => offers.addToPhone(deviceId, tap),
     mark: entries.said,
     left: (key) => company.leaves.naming(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
-    carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now()) : []; }, // 22.12.2026: and other companies of this PC
+    carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now(), s.host.app.companies) : []; }, // 22.12.2026: and other companies of this PC
     carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
   });
   const relayUrl = () => (removedHere(s.db) ? undefined : meetingAddress(input.relay ?? s.settings.get().devices.relay)); // off the server once removed
   const lists = async (id: string) => { const sync = running.get(s); if (!sync) throw new Error('the sync does not run'); return takeLists(sync, id); };
   const leaving = createLeaving({ s, company, mesh, lists, tellPhones: (ids, leave) => bridge.tellLeft(ids, leave), relay: relayUrl });
-  // 22.12.2026: whoever was off when a company was left here hears it from any company of this PC (rendezvous/courier.ts)
-  const courier = new Courier({ dir: parcelsDir(s.host.app), log: s.log, now: () => s.clock.now() });
+  // Every company carries the other companies’ leaves too.
   courier.start();
   const stun = () => rtcStun(s.settings.get().devices);
   const listener = new PeerServer({
@@ -417,7 +354,7 @@ export function createDevices(input: DevicesInput): Devices {
   });
   // 2.1.74: a recording in Android's own prompt, where Android keeps the Autark app out of it.
   const phone = Object.assign(screens.phone, { overPrompt: promptOverAdb({ phones: screens.phone, app: appPhones, adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log }) });
-  s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
+  s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }), moon: appPhones, fullAccessPipe: async (deviceId, command) => { const to = await shell.open(deviceId); return to.serial ? { lease: await adbPhone.shellPipe(to.serial, command) } : { why: to.why }; }, relayed: (deviceId) => shell.relayed(deviceId) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
   const removal = { list: () => s.devices.list(), keyOf: (id: string) => devicesRepo.get(id)?.publicKey, everywhere: (key: string) => company.remove(key), phone: (id: string) => pwa.revoke(id), pc: (id: string) => mesh.revoke(id) };
   const elsewhere = new RemoveElsewhere({ here: () => ({ app: s.host.app, db: s.db, numbers: s.numbers }), selfKey: company.selfKey, log: s.log, mark: (key) => entries.marks.saidBy(key), marked: (key) => entries.marks.marked(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key), away: async () => (await offers.forThisPc()).map(({ name }) => name), removal: { ...removal, everywhere: (key) => ownRemovals.remove(key) } });
   for (const tool of deviceTools({ computer: input.computer, browser: input.browser, phone, link: { remote, meeting: meet }, removal })) s.tools.register(tool);

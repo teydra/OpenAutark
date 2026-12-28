@@ -151,7 +151,7 @@ test('remote.find: this company\'s own code and one of a company running here ar
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
       asked.push((JSON.parse(body) as { method: string }).method);
-      res.end(JSON.stringify({ id: 1, result: { companyId: { code: '482913076' } } }));
+      res.end(JSON.stringify({ id: 1, result: { companyId: { code: '482913076', url: codeLink('482913076', KEYS[0]) } } }));
     });
   });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
@@ -176,8 +176,11 @@ test('remote.find: this company\'s own code and one of a company running here ar
   assert.deepEqual(await ask(codes.elsewhere), { ok: true });
   assert.deepEqual(await ask(codeLink(codes.elsewhere, KEYS[0])), { ok: true });
   assert.deepEqual(await ask(codeLink(codes.own, KEYS[0])), { ok: true }, 'the same nine digits with another company\'s key are not this one\'s');
-  assert.deepEqual(looked, [[codes.elsewhere, {}], [codes.elsewhere, { company: KEYS[0] }], [codes.own, { company: KEYS[0] }]], 'a link says whose devices count');
-  assert.deepEqual(asked, ['remote.qr', 'remote.qr', 'remote.qr', 'remote.qr'], 'never remote.state: that opens the linking window there');
+  await assert.rejects(ask(codeLink('482913076', KEYS[0])), { code: 'conflict', message: /Side Shop is on this PC already/, details: { heldBy: 'company-2' } });
+  const third = Buffer.alloc(32, 7).toString('base64url');
+  assert.deepEqual(await ask(codeLink('482913076', third)), { ok: true }, 'nor those of the company running beside this one');
+  assert.deepEqual(looked, [[codes.elsewhere, {}], [codes.elsewhere, { company: KEYS[0] }], [codes.own, { company: KEYS[0] }], ['482913076', { company: third }]], 'a link says whose devices count');
+  assert.deepEqual(asked, Array(6).fill('remote.qr'), 'never remote.state: that opens the linking window there');
 });
 
 test('companies.list / companies.open: secure (the owner and their phone over a secure transport); open checks the id and hands over to the host', async () => {
@@ -219,6 +222,8 @@ test('16.11.2026 companies.remove / export / import: secure; remove names the co
   assert.equal(await call('companies.remove', {}), 'bad_request', 'the id is always named: null is the first company');
   assert.equal(await call('companies.remove', { id: '../x' }), 'bad_request');
   assert.equal(await call('companies.remove', { id: 'company-2' }, { app: { dataDir: first } }), 'unavailable', 'headless or a test profile');
+  assert.equal(await call('companies.remove', { id: 'company-2', stop: 'a'.repeat(64) }), 'bad_request', 'only the company that is being added stops itself');
+  assert.equal(await call('companies.remove', { id: null, stop: 'a' }), 'bad_request');
   assert.equal(removed.length, 2);
   assert.equal(await call('companies.export', { dir: 'relative/folder' }), 'bad_request', 'paths on this PC are absolute');
   assert.equal(await call('companies.export', { id: 'company-9', dir: path.join(tmp, 'out') }), 'not_found');
@@ -248,6 +253,11 @@ test('20.11.2026 companies.remove of the company open here: it says its goodbye 
   await assert.rejects(async () => call({ id: null }, { ...host, removeCompany: async () => { throw new Error('in use'); } }));
   assert.deepEqual(steps, ['goodbye', 'stays'], 'it could not go: its goodbye is taken back');
   steps.length = 0;
+  const stop = 'a'.repeat(64), claims: unknown[] = [];
+  const stopping = { leaveAlone: async (claim?: string) => { claims.push(claim); return () => { steps.push('stays'); }; } };
+  const asked = { ...host, removeCompany: async (input: { stop?: string }) => { claims.push(input.stop); throw new Error('in use'); } };
+  await assert.rejects(async () => table.get('companies.remove')!.handler({ id: null, stop } as never, { ...(ctx(asked) as object), extras: { company: stopping } } as never), /in use/);
+  assert.deepEqual([claims, steps], [[stop, stop], []], 'an add that is stopped: both get its claim, and once decided nothing is taken back');
   await call({ id: 'company-2' });
   assert.deepEqual(steps, ['remove company-2'], 'another company says its own goodbye when main asks it over loopback');
   steps.length = 0;

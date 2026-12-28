@@ -8,14 +8,18 @@
 import type { ExpectedTarget } from '../../shared/model/commit-target.ts';
 import type { MoonAnswer, MoonCall, MoonRun, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
+import { TIME_OVER } from '../../shared/model/moon-permit.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { MoonRefused } from '../moonwalk/job-refused.ts';
 import type { MoonCommand, MoonDialog, MoonLook, MoonPage } from '../moonwalk/types.ts';
 import { address } from '../moonwalk/words.ts';
 import type { MoonGate } from './moon-gate.ts';
 
+/** How the name of an app travels in the place of an address (runtime/phone/moon-run.ts). */
+export const APP = 'app:';
 /** So long the look that came with settle or go stands for the next one, when nothing was asked of the tab since. */
 const SAME_LOOK_MS = 200;
+const OVER = 'this Moonwalk job is over';
 /** After these the thing itself has the focus. */
 const FOCUSES: ReadonlySet<MoonCommand['do']> = new Set(['press', 'type', 'add', 'change', 'secret']);
 
@@ -31,6 +35,8 @@ export interface MoonPageOptions {
   /** Why an address stays closed here, whether it is the start, typed or behind a link. */
   refuse?: (address: string) => string | undefined;
   now?: () => number;
+  /** A phone: what is opened by its name is an app. */
+  apps?: boolean;
 }
 
 export class MoonTabPage implements MoonPage {
@@ -46,11 +52,14 @@ export class MoonTabPage implements MoonPage {
   kinds: Record<number, string> = {};
   state: Record<number, string> = {};
   names: Record<number, string> = {};
+  labels: Record<number, string> = {};
   what: Record<number, string> = {};
   how: Record<number, string> = {};
   to: Record<number, string> = {};
   enter: Record<number, unknown> = {};
+  floors: Record<number, 'final' | 'money' | null> = {};
   files: Record<string, string> = {};
+  readonly apps: boolean;
 
   private readonly run: MoonRun;
   private readonly options: MoonPageOptions;
@@ -59,12 +68,15 @@ export class MoonTabPage implements MoonPage {
   /** The look the fields above come from; the tab's side refuses numbers of an older one. */
   private seen = 0;
   private next: { view: MoonView; at: number } | null = null;
+  /** When that look came in. The tab's side counts the time of the one allowed press from the same look. */
+  private seenAt = 0;
   private closing?: Promise<void>;
   private readonly stop = (): void => { void this.close(); };
 
   constructor(run: MoonRun, options: MoonPageOptions = {}) {
     this.run = run;
     this.options = options;
+    this.apps = options.apps === true;
     this.now = options.now ?? (() => performance.now());
   }
 
@@ -76,7 +88,9 @@ export class MoonTabPage implements MoonPage {
       const { signal } = this.options;
       signal?.throwIfAborted();
       signal?.addEventListener('abort', this.stop, { once: true });
-      await this.look();
+      const first = await this.fresh();
+      this.take(first);
+      if (this.apps) this.next = first; // on a phone each look is a way of its own: the loop's first one, right after this, takes it again
     } catch (error) {
       await this.close();
       throw error;
@@ -85,10 +99,19 @@ export class MoonTabPage implements MoonPage {
   }
 
   async look(): Promise<MoonLook> {
-    const ready = this.next;
-    const view = ready && this.now() - ready.at <= SAME_LOOK_MS ? ready.view : (await this.call({ op: 'look' })).view;
-    this.next = null;
+    const kept = this.next && this.now() - this.next.at <= SAME_LOOK_MS ? this.next : null;
+    return this.take(kept ?? await this.fresh());
+  }
+
+  private async fresh(): Promise<{ view: MoonView; at: number }> {
+    const { view } = await this.call({ op: 'look' });
     if (!view) throw new Error('the tab gave no look');
+    return { view, at: this.now() };
+  }
+
+  private take({ view, at }: { view: MoonView; at: number }): MoonLook {
+    this.seenAt = at;
+    this.next = null;
     this.fill(view);
     return { head: view.head, lines: view.lines, url: view.url };
   }
@@ -117,8 +140,22 @@ export class MoonTabPage implements MoonPage {
     const leads = this.leads(step);
     const closed = leads && this.options.refuse?.(leads);
     if (closed) return closed;
-    const expect = await this.allowed(command);
+    const from = this.now();
+    let expect: string | ExpectedTarget | undefined;
+    try {
+      expect = await this.allowed(command); // it may wait for the person's answer
+      if (this.closing) throw new Error(OVER);
+    } catch (error) {
+      if (!command.permit || error instanceof MoonRefused) throw error;
+      return error instanceof Error ? error.message : String(error); // nothing was handed over yet: this press did not go
+    }
     if (typeof expect === 'string') return expect;
+    if (step.within !== undefined) {
+      const now = this.now();
+      const left = step.within - (now - from);
+      if (left <= 0) return TIME_OVER;
+      step.within = left + (now - this.seenAt); // from the look on, so no wait on the way there makes it longer
+    }
     if (command.do === 'secret' && !command.open) this.veil.conceal(command.text ?? '');
     const why = (await this.call({ op: 'do', step, seen: this.seen, ...(expect ? { expect } : {}) })).why ?? null;
     const { n } = command;
@@ -141,6 +178,7 @@ export class MoonTabPage implements MoonPage {
   private step(command: MoonCommand): MoonStep | string {
     const given = Object.fromEntries(Object.entries(command).filter(([key, value]) => key !== 'submit' && value !== undefined)) as unknown as MoonStep;
     const text = command.text ?? '';
+    if (command.do === 'address' && this.apps) return { ...given, whole: APP + text.trim() };
     if (command.do === 'address') {
       const whole = command.whole ?? address(text, this.raw);
       return whole ? { ...given, whole } : `"${text.trim()}" is no web address`;
@@ -173,7 +211,7 @@ export class MoonTabPage implements MoonPage {
   // ---- what came back ----
 
   private async call(call: MoonCall): Promise<MoonAnswer> {
-    if (this.closing) throw new Error('this Moonwalk job is over');
+    if (this.closing) throw new Error(OVER);
     if (call.op !== 'look') this.next = null;
     return this.run(call);
   }
@@ -189,10 +227,12 @@ export class MoonTabPage implements MoonPage {
     this.kinds = by((thing) => thing.kind);
     this.state = by((thing) => thing.state);
     this.names = by((thing) => thing.name);
+    this.labels = by((thing) => thing.label ?? '');
     this.what = by((thing) => thing.what);
     this.how = by((thing) => thing.how);
     this.to = by((thing) => thing.to);
     this.enter = by((thing) => thing.enter);
+    this.floors = by((thing) => thing.floor ?? null);
     this.focus = view.focus;
     this.raw = view.raw;
     this.url = view.url;

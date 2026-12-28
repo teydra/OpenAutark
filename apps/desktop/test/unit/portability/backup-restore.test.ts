@@ -9,15 +9,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { openStop, STOPPING } from '../../../src/host/stop-mark.ts';
 import { copyEntry, isTempFile } from '../../../src/runtime/portability/backup.ts';
 import { checkSnapshot } from '../../../src/runtime/portability/new-company.ts';
 import { applyPendingRestore, restorePending, stagedRestore, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { restoreStatus } from '../../../src/runtime/portability/service.ts';
 import { isHome, readHome, USER_HOME_FILE, writeHome } from '../../../src/host/user-home.ts';
+import { START_FILE } from '../../../src/runtime/onboarding/start-attempt.ts';
 import { portabilityFixture, remember } from './fixture.ts';
 
 /** Whatever Windows would read as the mark of a folder that is not set up yet. */
-const marks = (dir: string) => readdirSync(dir).filter((name) => name.toLowerCase() === USER_HOME_FILE);
+const marks = (dir: string) => readdirSync(dir).filter((name) => [USER_HOME_FILE, START_FILE].includes(name.toLowerCase()));
+const startOf = (id: string) => JSON.stringify({ version: 1, id });
 
 test('backup copies the data folder (not logins, logs, chats or old backups) and the workspace skills', async () => {
   const f = portabilityFixture({ fileDb: true });
@@ -63,7 +66,9 @@ test('temp files at any depth stay out: device sync\'s <file>.<uuid>.tmp, upload
     writeFileSync(path.join(f.paths.workspace, 'skills', 's', 'SKILL.md.9f.tmp'), 'half');
     mkdirSync(path.join(f.paths.workspace, 'agents', 'ag_x', 'skills', 'own'), { recursive: true });
     writeFileSync(path.join(f.paths.workspace, 'agents', 'ag_x', 'skills', 'own', 'notes.md.1.tmp'), 'half');
+    openStop(f.paths.data, 'a'.repeat(64), true);
     const result = await f.portability.backup();
+    assert.ok(!readdirSync(result.path).some((name) => name.startsWith(STOPPING)), 'an add being stopped: its goodbye and the key for it stay here');
     assert.equal(readFileSync(path.join(result.path, 'memory', 'agent', 'x.md'), 'utf8'), 'kept\n');
     assert.ok(!existsSync(path.join(result.path, 'memory', 'agent', 'x.md.0b1c.tmp')), 'a nested .tmp is not copied');
     const blobsIn = path.join(result.path, path.relative(f.paths.data, f.paths.blobs));
@@ -128,6 +133,7 @@ test('a backup never carries the mark of a folder that is not set up yet', async
   const f = portabilityFixture({ fileDb: true });
   try {
     writeHome(f.paths.data, { user: 'legacy', begin: 'new' });
+    writeFileSync(path.join(f.paths.data, START_FILE), startOf('own'));
     const backup = await f.portability.backup();
     assert.ok(existsSync(path.join(backup.path, 'workforce.db')));
     assert.deepEqual(marks(backup.path), []);
@@ -140,7 +146,9 @@ test('after a restore no mark says that the folder is not set up yet: the backup
   try {
     const backup = await f.portability.backup();
     for (const name of [USER_HOME_FILE, 'User-Home.JSON']) writeFileSync(path.join(backup.path, name), '{"version":1,"user":"legacy","begin":"connect"}\n');
+    writeFileSync(path.join(backup.path, START_FILE), startOf('foreign'));
     writeHome(f.paths.data, { user: 'legacy', begin: 'new' });
+    writeFileSync(path.join(f.paths.data, START_FILE), startOf('own'));
     if (windows) return assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
     stageRestore(f.paths.data, backup.path, f.time.now());
     f.db.close();
@@ -148,6 +156,7 @@ test('after a restore no mark says that the folder is not set up yet: the backup
     assert.deepEqual(marks(f.paths.data), []);
     const aside = path.join(f.paths.data, readdirSync(f.paths.data).find((name) => name.startsWith('before-restore-'))!);
     assert.deepEqual(readHome(aside), { user: 'legacy', begin: 'new' }, 'nothing is deleted');
+    assert.equal(readFileSync(path.join(aside, START_FILE), 'utf8'), startOf('own'));
   } finally { f.cleanup(); }
 });
 

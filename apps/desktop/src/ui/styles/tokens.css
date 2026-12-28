@@ -116,6 +116,7 @@
      column), and covered content fading into the page beside a drawer (tasks.css .tasks-detail::after) */
   --line-fill: linear-gradient(var(--line), var(--line));
   --fade-to-surface: linear-gradient(to right, transparent, var(--surface));
+  --fade-to-elevated: linear-gradient(to right, transparent, var(--elevated)); /* over the end of the phone's row of plans (plan-rings.css) */
 
   --fade-above: linear-gradient(transparent, var(--surface)); /* over a pinned foot bar's edge: content scrolling under it fades out (first-run.css) */
 

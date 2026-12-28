@@ -1,5 +1,6 @@
 // identity-sync P5 in the UI (§3.4, one pairing flow, two codes; replaces the Eine-ID source checks of 22.11.2026):
-// Settings › Devices shows the Company ID and My ID, each with its QR on show and Copy, and no code field; the field
+// Settings › Devices shows the devices, who asks to join and the join code; My ID stands in the profile menu (28.12.2026,
+// test/ui/my-id-menu.test.mjs), the Company ID under Team's "+", each with its QR on show and Copy; the field
 // "Enter a code" is the first run's "Connect to an existing company" card; a device asking here is accepted with the
 // code it shows – an account of the company or "New person", no typed name on either side (CEO 16.12.2026); Remove is
 // offered to every user (CEO 23.12.2026), Communication only per device. Gone everywhere: the nearby list, connecting by address, the phone QR of one device, the browser pairing a
@@ -36,19 +37,20 @@ test('the old ways are gone: no nearby list, no address, no phone QR of one devi
   assert.doesNotMatch(code('team/TeamNav.tsx'), /IncomingRow|useConnectState|qrDataUrl|Copy link/, 'Team holds no pairing code of its own');
 });
 
-test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built from Devices\' own rows; no "New agent" field, no name-only person', () => {
+test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built from Devices\' own rows; separate from New agent, no name-only person', () => {
   const nav = code('team/TeamNav.tsx');
-  assert.doesNotMatch(nav, /New agent|New person|agents\.create|people\.save/, 'agents are made by the AI; a person comes through the Company ID');
-  assert.match(nav, /props\.showAdd && !query && can\('remote\.state'\) && <AddPerson \/>/);
+  assert.match(nav, /props\.showAdd && !query && <NewAgentRow \/>/);
+  assert.doesNotMatch(nav, /New person|people\.save/, 'a person comes through the Company ID');
+  assert.match(nav, /const adds = props\.showAdd && can\('remote\.state'\) && \(!query \|\| asksToAddPerson\(query\)\);[\s\S]*\{adds && <AddPerson \/>\}/);
   assert.match(nav, /<AddPanel kind="person" onClose=\{\(\) => setOpen\(false\)\} \/>/);
   assert.match(nav, /<Icon name="plus"/);
-  assert.match(nav, /\{TEAM_ADD_HELP\}/);
+  assert.match(nav, /\{teamAddHelp\(myIdHere\(\)\)\}/);
   const view = code('team/PersonView.tsx');
   assert.match(view, /\{person\?\.owner && can\('remote\.state'\) && <AddDevice \/>\}/, 'only on your own entry');
   assert.match(view, /<AddPanel kind="device" onClose=\{\(\) => setOpen\(false\)\} \/>/);
   const panel = code('settings/AddPanel.tsx');
   assert.match(panel, /<Panel open onClose=\{props\.onClose\} title=\{person \? 'Add a person' : 'Add a device'\}/, 'the one fixed area, not a dialog');
-  assert.match(panel, /request\.kind === \(kind === 'person' \? 'company' : 'personal'\)/, 'a new person sees the Company ID requests, a device the My ID ones');
+  assert.match(panel, /request\.kind === \(person \? 'company' : 'personal'\)/, 'a new person sees the Company ID requests, a device the My ID ones');
   assert.match(panel, /<IncomingRow key=\{request\.id \+ ':' \+ \(request\.left \?\? 3\)\} request=\{request\} \/>/, 'accepted right there, by the same row Devices uses');
   assert.doesNotMatch(panel, /remote\.decide|remote\.qr|rpc\.call/, 'no pairing code of its own');
   assert.match(code('settings/connect-rows.tsx'), /props\.only !== 'my'/);
@@ -56,14 +58,14 @@ test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built
   const text = read('settings/connect-text.ts');
   assert.match(text, /COMPANY_ID_HINT = 'For new people/);
   assert.match(text, /MY_ID_HINT = 'For more devices of the same person/);
-  assert.match(text, /IDS_HELP = 'Company ID is for new people\. My ID is for more devices of the same person\.'/);
+  assert.match(text, /ADD_OWN_HINT = 'Your own phone or PC joins with My ID in the profile menu'/, 'Devices says where the code is');
 });
 
 test('"Enter a code" is the first run\'s Connect card (and the "+" of a running company, profile-sheet.test.ts), not the Devices page', () => {
   assert.doesNotMatch(code('settings/DevicesGroup.tsx'), /JoinCode|remote\.connect/);
-  assert.match(code('settings/DevicesGroup.tsx'), /can\('remote\.invite'\) && <InviteRows ceo=/, 'it makes join codes for a cloud PC (2.1.87); entering one stays on the Connect card');
+  assert.match(code('settings/DevicesGroup.tsx'), /const invites = [^;]*&& can\('remote\.invite'\);[\s\S]*\{invites && <InviteRows ceo=/, 'it makes join codes for a cloud PC (2.1.87); entering one stays on the Connect card');
   const card = code('onboarding/ConnectCard.tsx');
-  assert.match(card, /\{can\('remote\.connect'\) && <JoinCode outgoing=\{remote\.data\?\.outgoing\} code=\{remote\.data\?\.enter\} \/>\}/, 'the code typed under "+" › Connect comes along');
+  assert.match(card, /\{can\('remote\.connect'\) && <JoinCode outgoing=\{remote\.data\?\.outgoing\} code=\{remote\.data\?\.enter\} hint=\{home \? HOME_CODE_HINT : undefined\} home=\{home\}/, 'the code typed under "+" › Connect comes along');
   assert.match(card, /title="Connect to an existing company"/);
   assert.doesNotMatch(card, /goStep|IncomingRow|IdRows/, 'no step written here; a company being set up has no codes and takes no requests');
   assert.match(card, /const done = settings\.value\?\.onboarding\.step === 'done';\n\s*useEffect\(\(\) => \{ if \(done\) props\.onClose\(\); \}, \[done\]\);/);
@@ -77,17 +79,17 @@ test('"Enter a code" is the first run\'s Connect card (and the "+" of a running 
   assert.match(rows, /rpc\.call\('remote\.cancel'\)/);
   assert.doesNotMatch(rows, /remote\.name|Your name|TextField/, 'CEO 16.12.2026: nobody types a name on the joining side');
   assert.match(rows, /<span class="remote-code-big"/, 'the code big');
-  assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => rpc\.call\('remote\.state'\), \(set\) => rpc\.on\('remote\.updated', set\)\)/, 'live');
+  assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => rpc\.call\('remote\.state'\), \(set\) => rpc\.on\('remote\.updated', set\), wait\)/, 'live');
 });
 
 test('the codes: Company ID and My ID, each with its QR on show and Copy; no button makes a new Company ID', () => {
   const rows = code('settings/connect-rows.tsx');
   assert.match(rows, /<IdRow label="Company ID" id=\{self\.companyId\}/);
   assert.match(rows, /<IdRow label="My ID" id=\{self\.myId\}/);
-  assert.match(rows, /useAsync\(\(\) => \(can\('remote\.qr'\) \? rpc\.call\('remote\.qr'\) : Promise\.resolve\(undefined\)\)/, 'the QR is asked for with the page');
+  assert.match(rows, /useAsync\(\(\) => \(can\('remote\.qr'\) \? rpc\.call\('remote\.qr'\) : Promise\.resolve\(undefined\)\)/, 'the QR is asked for with the rows');
   assert.doesNotMatch(rows, /remote\.newCompanyId|onQr|confirm\(\{/);
-  assert.match(code('settings/AddPanel.tsx'), /<IdRows self=\{props\.remote\?\.self\} relay=\{props\.relay\}/, 'Devices and both small windows show the same rows');
-  assert.match(code('settings/DevicesGroup.tsx'), /<AddBody remote=\{props\.remote\} relay=\{props\.relay\} \/>/);
+  assert.match(code('settings/AddPanel.tsx'), /<IdRows self=\{remote\.data\?\.self\} relay=\{relay\.data\} only=/, 'both small windows of Team show the same rows');
+  assert.doesNotMatch(code('settings/DevicesGroup.tsx'), /<IdRows?\b|rpc\.call\('remote\.qr'/, 'Devices shows no code of its own: it is in the profile menu and under Team');
   assert.match(code('styles/remote.css'), /\.remote-qr\b[^{]*\{[^}]*(width|height)/, 'the QR box reserves its size before the image loads');
 });
 
@@ -108,7 +110,7 @@ test('a device asking here: one field for the code it shows, Accept with it, Dec
   assert.doesNotMatch(incoming, /PersonFields|newPersonOf|Segmented|Select|personId|newPerson/, 'no name, no person pick');
   assert.match(incoming, /const named = \(request\.proposedName \?\? ''\)\.trim\(\);\s*const as = named \|\| request\.name\.trim\(\);/, 'the person the joining device named, else a new one called like the device');
   assert.match(incoming, /const called = \(request\.user\?\.name \?\? \(request\.as === undefined \? as : ''\)\)[\s\S]{0,120}company && called \? people\.value\.find/, 'who it is comes from the device holding the request; a device name counts only with a holder before 0.3.67, which picks by it');
-  assert.match(incoming, /request\.deviceKind !== 'pc' \? OWN_PHONE_HINT : ''/, 'a phone with the Company ID: the row says which code the own phone takes');
+  assert.match(incoming, /request\.deviceKind !== 'pc' \? ownPhoneHint\(myIdHere\(\)\) : ''/, 'a phone with the Company ID: the row says which code the own phone takes');
   assert.match(incoming, /person \? existingPersonHint\(person\.name\) : ''/, 'a name that is someone\'s here: the row says what that opens');
   const rows = code('settings/connect-rows.tsx');
   assert.match(rows, /rpc\.call\('remote\.joinAs', \{ name: name\.trim\(\) \}\)/, 'the joining device picks a person or names a new one');

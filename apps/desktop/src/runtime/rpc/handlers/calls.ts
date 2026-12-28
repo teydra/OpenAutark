@@ -1,29 +1,9 @@
-// RPC handlers: calls (runtime/calls). Every chat-capable client – this PC's window and main ('owner'), paired phones
-// and browsers with 'chat' – starts and ends its call in a chat (calls.start/end: the call's row, call-log.ts), opens a
-// realtime voice session there, streams audio into it, pulls its answers and closes it. The device is the connection's
-// (key 'pc' for the owner, else the paired device id, named from the devices list), never a client parameter; its
-// connection closing ends its call and session. Also registers the people's speech variants (F-52, people/rpc-voice.ts:
-// their dictation and voice conversation).
-// B-081: calls.start / calls.realtimeOpen with a callId come into that call (call-log.ts attach) – answer an agent's ring
-// (the opening line comes back as `say`), take the person's own call from their other device, or join it beside its
-// devices (call-attach.ts decides – 3.1.182: no "Move call here", the join is the way); calls.decline says no to a ring;
-// calls.live lists ringing and running calls (calls/ring.ts) with their roster. calls.turn writes one log line per call turn the device measured: numbers, the two ways
-// it names (heard by, answered by) and the answer's model id – nothing a page could put words of the call into.
-// Owner 19.11.2026: calls.start with a callId joins that running call beside the devices in it (`join: true` says so
-// outright; since calls v3 it is the default, since 3.1.182 it changes nothing); every answer says how the call names this device (holder) and whether it is in beside the holder
-// (joined). calls.end makes only this device leave; the call ends with the last one (call-log.ts).
-// Team-Call 21.11.2026: calls.peers names whom this device talks to in its call (the other people's PC windows; in a
-// meeting room every joined leg, phones too); calls.signal sends one WebRTC signal to exactly one of them (calls/call-peer.ts).
-// Calls rebuilt (DESIGN 07.12.2026 §2.3): calls.start's `scope` – chat, pick or system – sets where the call lives (a
-// system call and a pick beyond this chat in the standing "Calls" chat) and who is in or listening (calls/live/
-// start-scope.ts); an answered ring starts with its agents in. The answer carries the live state (`live`, whose
-// conversationId says where the call lives) and the engine offer (`voice`, P4).
-// Calls v3 (08.12.2026): the device carries the person the connection proves (CallDevice.personId – the PC's owner for its
-// window and its paired devices; an agent's `wf` or the launch token is no call leg), checked before anything else. The way
-// in is call-log.ts start/attach, which hold membership and the chat's running call (call-door.ts): join by default, answer
-// a ring, take the call for the holder's own person. `join` and `takeover` (an older page's Move call here) are accepted
-// and change nothing: the person's own join takes the call anyway. They can go (params and these checks) once no page older
-// than 0.3.48 is left – the PCs' pages update with their runtime, the phones' pages with the PC they connect to.
+// Calls for a chat-capable window, phone or browser. The connection proves the device and person;
+// an agent's token is not a call leg. Closing the connection closes its call and realtime session.
+// Start and realtimeOpen enter by call-log.ts: join, answer a ring, or take the person's own call.
+// Older pages' join/takeover flags no longer change this. End leaves only this device.
+// Scope chooses the chat and agents (live/start-scope.ts); peers and signal connect only members
+// of the same call. Turn logs timing and model ids, not the person's words.
 // Owns: param checks and the device identity. Never: provider protocol or audio.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -31,7 +11,9 @@ import { callHolder, callSignal, TRACKS_MAX, type CallDevice } from '../../../sh
 import { soundLeg } from '../../../shared/model/call-audio.ts';
 import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import { checkChatTarget } from '../chat-target.ts';
+import { checkRoomSend } from '../../chat/room-visibility.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
+import { companyMeeting, meetingAtCompany } from '../../calls/meeting-start.ts';
 import { callMeansJoin } from '../../calls/call-attach.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
@@ -52,6 +34,11 @@ import { callerDeviceName } from '../device-name.ts';
 import { base64Length, decodeBase64 } from '../uploads.ts';
 import { bad, id, input, num, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { registerRoomTopics } from './calls-topics.ts';
+import { registerRoomEnd } from './calls-end-room.ts';
+import { registerRoomVisibility } from './chats-room-visibility.ts';
+import { registerRoomSpeech } from './calls-room-speech.ts';
+import { roomSpeech } from '../../calls/topics/room.ts';
 import { registerSaid } from './calls-said.ts';
 
 /** Who heard a call turn: the `HeardBy` ways voice.transcribe answers with, plus 'unknown' for a take that carried none (ui/chat/call/turn-meter.ts). */
@@ -137,6 +124,7 @@ export function register(table: HandlerTable): void {
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
       chatRef: { type: 'string', maxLength: 128 },
+      roomPublished: { type: 'string', maxLength: 64 },
       callId: { type: ['string', 'null'], maxLength: 64 },
       join: { type: ['boolean', 'null'] },
       takeover: { type: ['boolean', 'null'] },
@@ -153,6 +141,7 @@ export function register(table: HandlerTable): void {
     const requested = id(o, 'conversationId');
     mayCall(ctx, requested);
     checkChatTarget(ctx.services, requested, params.chatRef);
+    checkRoomSend(ctx.services.chats.get(requested), params);
     let take = optText(o, 'callId', { max: 64 });
     const there = optBool(o, 'there') === true;
     optBool(o, 'join'); optBool(o, 'takeover'); // older pages' flags: checked, no meaning (3.1.182)
@@ -168,6 +157,8 @@ export function register(table: HandlerTable): void {
     const conversationId = place.conversationId;
     if (conversationId !== requested) mayCall(ctx, conversationId);
     const chatRef = params.chatRef === undefined && !scope ? undefined : ctx.services.chats.get(conversationId)?.chatRef;
+    const shared = !take && !log.inCall(conversationId, device.key) ? meetingAtCompany(ctx.services, conversationId, ctx.signal) : undefined;
+    if (shared) take = await shared.ready;
     const answer = (callId: string, say?: string, live?: CallLiveState) => {
       checkChatTarget(ctx.services, conversationId, chatRef);
       const holder = log.who(device.key);
@@ -203,6 +194,8 @@ export function register(table: HandlerTable): void {
       if (ctx.signal?.aborted) throw new WorkforceError('unavailable', 'The connection closed before the call moved.');
     }
     checkChatTarget(ctx.services, conversationId, chatRef);
+    checkRoomSend(ctx.services.chats.get(requested), params); // after voiceReached; the requested chat, not a redirected system call
+    shared?.check();
     const attached = log.attach(conversationId, take, device, { signal: ctx.signal, handoff: handoff !== false, ...(there ? { there } : {}) });
     if (attached.kind === 'join') return answer(attached.callId);
     const taken = attached.taken!;
@@ -213,6 +206,10 @@ export function register(table: HandlerTable): void {
     return answer(taken.callId, opening?.say, live);
   });
   registerSaid(table, callDevice);
+  registerRoomTopics(table);
+  registerRoomEnd(table);
+  registerRoomVisibility(table);
+  registerRoomSpeech(table, roomSpeech, callDevice);
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',
     description: 'This device leaves its call; the call ends with the last device in it (its row gets endedAt).',
@@ -344,7 +341,7 @@ export function register(table: HandlerTable): void {
   table.add('calls.realtimeOpen', { agent: 'open', params: {
     type: 'object',
     description: 'Opens a realtime voice session for this device in a chat (only with a connected realtime model); a callId answers its ring or brings the person\'s own call here with its voice; another person\'s voice already running in the call is not replaced. takeover is an older flag and changes nothing.',
-    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, chatRef: { type: 'string', maxLength: 128 }, takeover: { type: ['boolean', 'null'] }, there: { type: ['boolean', 'null'], description: 'With a callId that rings: answer it only on the PC that rang – as calls.start `there`.' } },
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, chatRef: { type: 'string', maxLength: 128 }, roomPublished: { type: 'string', maxLength: 64 }, takeover: { type: ['boolean', 'null'] }, there: { type: ['boolean', 'null'], description: 'With a callId that rings: answer it only on the PC that rang – as calls.start `there`.' } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const device = callDevice(ctx);
@@ -353,7 +350,12 @@ export function register(table: HandlerTable): void {
     const conversationId = id(o, 'conversationId');
     mayCall(ctx, conversationId);
     checkChatTarget(ctx.services, conversationId, params.chatRef);
-    return realtimeOf(ctx.services).open(conversationId, device, ctx.signal, optText(o, 'callId', { max: 64 }), optBool(o, 'there') === true);
+    checkRoomSend(ctx.services.chats.get(conversationId), params); // open creates or finds a call row before its first await
+    const take = optText(o, 'callId', { max: 64 });
+    const there = optBool(o, 'there') === true;
+    // A linked member cannot hold this meeting's live voice. Fall back to calls.start before opening any leg.
+    if (!take && companyMeeting(ctx.services, conversationId)) throw new WorkforceError('unavailable', 'The company PC holds this meeting.');
+    return realtimeOf(ctx.services).open(conversationId, device, ctx.signal, take, there);
   });
   table.add('calls.realtimeSend', { agent: 'open', params: {
     type: 'object',

@@ -7,12 +7,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, acceptOn, settle, type Dev } from '../company/rig.ts';
+import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { taken, type Self } from '../../../src/runtime/devices/sync/access.ts';
 import {
-  CEO_SETS_TEXT, companyNoteChanged, memberNoteText, memberPcName, notSaidText, refuseOnMemberPc, securityChanged, setMemberPcSecurity, sharePcSecurity,
+  CEO_SETS_TEXT, companyNoteChanged, companyRulesChanged, memberNoteText, memberPcName, memberRulesText, notSaidText, refuseOnMemberPc, securityChanged, setMemberPcSecurity, sharePcSecurity,
 } from '../../../src/runtime/security/pc-security.ts';
 import { underCompany } from '../../../src/runtime/devices/sync/seat.ts';
+import { register as registerSecurity } from '../../../src/runtime/rpc/handlers/security.ts';
+import { HandlerTable, allowedScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import type { RuntimeServices, SettingsService } from '../../../src/runtime/contracts.ts';
@@ -71,6 +75,17 @@ async function company() {
 }
 
 const secure = (): SecuritySettings => ({ ...securityDefaults('secure'), pcUse: 'team' });
+
+test('a CEO sets the mode of a member\'s PC also while it is held here', async () => {
+  const { ceo, member, pc, ref } = await company();
+  member.numbers.setSecurity(pc, { mode: 'trust' }); // its first word
+  assert.ok(carry(member, ceo, pc));
+  const row = ceo.numbers.device(pc)!;
+  setHolds(ceo.numbers, new Map([[row.key, { ref }]]));
+  assert.equal(ceo.numbers.held!(row), true);
+  setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ref, secure());
+  assert.equal(ceo.numbers.device(pc)!.security?.mode, 'secure');
+});
 
 test('2.1.83: a member\'s PC says its section once; a CEO sets it from their device; that PC takes it and keeps who uses it', async () => {
   const { ceo, member, pc, ref, ceoPc } = await company();
@@ -176,4 +191,54 @@ test('2.1.83: devices.setSecurity – only a CEO\'s device, only for a member\'s
   const set = setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ref, { ...secure(), stray: 1 });
   assert.equal('pcUse' in set, false, 'who uses that PC is not the CEO\'s to set');
   assert.equal('stray' in set, false, 'unknown keys are dropped');
+});
+
+test('the limit per task and how long steps are kept are the company\'s: a member\'s PC changes neither, a CEO\'s PC both', async () => {
+  const { ceo, member } = await company();
+  const memberSettings = settingsOn(member, secure());
+  const on = { db: member.db, numbers: member.numbers, settings: memberSettings.service };
+  const change = (patch: unknown) => () => refuseOnMemberPc(on, patch as SettingsPatch);
+  const refused = (error: Error & { code?: string }) => error.code === 'forbidden' && error.message === memberRulesText('DESKTOP-LUKAS');
+
+  assert.throws(change({ ai: { taskSpendUsd: 25 } }), refused, 'a limit');
+  assert.throws(change({ lifecycle: { retention: { traceDays: 7 } } }), refused, 'a shorter history');
+  assert.throws(change({ lifecycle: { retention: { traceDays: 0 } } }), refused, 'keep all');
+  memberSettings.service.update({ ai: { taskSpendUsd: 25 }, lifecycle: { retention: { traceDays: 90 } } } as SettingsPatch);
+  assert.throws(change({ ai: null }), refused, 'the limit taken off');
+  assert.throws(change({ lifecycle: null }), refused, 'history back to its default');
+  assert.doesNotThrow(change({ ai: { taskSpendUsd: 25 }, lifecycle: { retention: { traceDays: 90 } } }), 'the same values are no change');
+  assert.doesNotThrow(change({ notifications: { pushFor: 'important' } }), 'their own notices stay theirs');
+  assert.equal(companyRulesChanged(memberSettings.service.get(), {}), false);
+
+  const ceoOn = { db: ceo.db, numbers: ceo.numbers, settings: settingsOn(ceo, securityDefaults('trust')).service };
+  assert.doesNotThrow(() => refuseOnMemberPc(ceoOn, { ai: { taskSpendUsd: 25 }, lifecycle: { retention: { traceDays: 7 } } } as SettingsPatch));
+});
+
+test('spend.list: nothing on a member\'s PC reads what agents bought, a CEO\'s own secure session does', async () => {
+  const { ceo, member } = await company();
+  const table = new HandlerTable();
+  registerSecurity(table);
+  const entry = table.get('spend.list')!;
+  const session = (role: 'ceo' | 'member', over = true) => ({ kind: 'person', personId: `per_${role}`, role, secure: over }) as ClientScope;
+  const OWNER: ClientScope = { kind: 'owner', person: true };
+  const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
+  const read = (dev: Dev, scope: ClientScope) => {
+    if (!allowedScope(entry.rule, scope)) return 'refused';
+    try {
+      entry.handler({} as never, { scope, services: { db: dev.db, spend: { list: () => 'list' } } } as unknown as HandlerContext);
+      return 'list';
+    } catch (error) {
+      assert.equal((error as { code?: string }).code, 'forbidden');
+      return 'refused';
+    }
+  };
+  assert.equal(read(member, OWNER), 'refused', 'the member\'s own window, and the agents there');
+  assert.equal(read(member, PHONE), 'refused', 'their phone');
+  assert.equal(read(member, session('member')), 'refused', 'their own session');
+  assert.equal(read(member, session('ceo')), 'list', 'a CEO signed in there');
+  assert.equal(read(ceo, OWNER), 'list', 'the CEO\'s PC');
+  assert.equal(read(ceo, PHONE), 'list', 'the CEO\'s phone over HTTPS');
+  assert.equal(read(ceo, session('ceo')), 'list');
+  assert.equal(read(ceo, session('ceo', false)), 'refused', 'a CEO\'s session over plain http');
+  assert.equal(read(ceo, session('member')), 'refused', 'an employee\'s session on the CEO\'s PC');
 });

@@ -28,15 +28,16 @@ import type { Clock, Logger, RuntimeServices, SettingsService } from '../contrac
 import type { Db } from '../db/database.ts';
 import { defaultAvatar } from '../org/avatar.ts';
 import { holdsDevice } from '../company/rules.ts';
-import { employerPeople } from '../devices/company-facts.ts';
 import { keepRights, memberRights } from '../devices/sync/kinds/assigned.ts';
 import { cleanAvatar, cleanName, cleanText } from '../org/validate.ts';
+import { companyPeople } from './company-people.ts';
 import { checkPersonManager } from './manager.ts';
 import { offboard } from './offboard.ts';
 import { PeopleRepo, activePerson, cleanScopes } from './repo.ts';
 import { PersonTokens } from './tokens.ts';
 import { settleAllQuotes } from '../chat/kept-quotes.ts';
 import { giveUser } from '../numbers/index.ts';
+import { OWNER_REF, userByNumber } from '../numbers/store.ts';
 
 export interface PeopleDeps {
   db: Db;
@@ -85,14 +86,27 @@ export class PeopleService {
     return [...own, ...this.colleagues().filter((person) => !known.has(person.id))]; // an employee's PC: the company's people too
   }
 
-  /** On an employee's PC the colleagues its company named (devices/company-facts.ts); elsewhere none. */
+  /** On a linked PC the company's people (company-people.ts); elsewhere none. */
   private colleagues(): Person[] {
-    try { return employerPeople(this.deps); } catch { return []; }
+    try { return companyPeople(this.deps.db); } catch { return []; }
   }
 
   get(id: string): Person | undefined {
     const person = this.repo.get(id);
     return person ? this.full(person) : undefined;
+  }
+
+  /** `get`, and on a linked PC also the company's people, who have no row here (read only). */
+  known(id: string): Person | undefined {
+    return this.get(id) ?? this.colleagues().find((person) => person.id === id);
+  }
+
+  /** A linked PC hears of a change to a colleague by the users list alone: the open app is told about that person. */
+  userListed(n: number): void {
+    const ref = userByNumber(this.deps.db, n)?.ref;
+    const id = ref === OWNER_REF ? OWNER_ALIAS : ref;
+    const person = id && !this.repo.get(id) ? this.colleagues().find((one) => one.id === id) : undefined;
+    if (person) this.deps.bus.emit('person.upserted', person);
   }
 
   require(id: string): Person {
@@ -322,7 +336,8 @@ export class PeopleService {
   private checkScopes(scopes: PersonScopes): PersonScopes {
     const clean = cleanScopes(scopes);
     if (clean.spaces !== 'all') {
-      const known = new Set(this.deps.services()?.org.spaces().map((space) => space.id) ?? []);
+      // An archived space a person already names stays valid: their other settings can still be saved.
+      const known = new Set(this.deps.services()?.org.spaces(true).map((space) => space.id) ?? []);
       const unknown = clean.spaces.find((id) => !known.has(id));
       if (unknown) throw new WorkforceError('not_found', 'This space no longer exists.', { details: { spaceId: unknown } });
     }

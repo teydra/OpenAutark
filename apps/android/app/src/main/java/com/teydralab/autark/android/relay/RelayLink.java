@@ -333,6 +333,7 @@ public final class RelayLink implements WebSocketClient.Listener {
 
     private Tunnel tunnel(int tid, String fp, byte[] sendKey, byte[] receiveKey, boolean small) {
         Tunnel tunnel = new Tunnel(tid, fp, new Tunnel.Link() {
+            @Override public boolean down() { return RelayLink.this.down; }
             @Override public void send(byte[] frame) {
                 if (line != null) {
                     if (!line.full()) { line.sendBinary(frame); return; }
@@ -350,6 +351,7 @@ public final class RelayLink implements WebSocketClient.Listener {
         }, sendKey, receiveKey, person != null);
         tunnel.small = small; // The server can reserve it for signalling only (quota or off).
         tunnels.put(tunnel.tid, tunnel);
+        if (down) { tunnels.remove(tid, tunnel); return null; } // closed() may have ended the others just before
         return tunnel;
     }
 
@@ -379,6 +381,7 @@ public final class RelayLink implements WebSocketClient.Listener {
         int ref = person != null ? person.ref() : nextRef.getAndIncrement();
         pending.put(ref, asked);
         asked.whenComplete((reply, error) -> pending.remove(ref));
+        if (down) { asked.completeExceptionally(new IOException("closed")); return asked; }
         frame.put("ref", ref);
         sendJson(frame);
         return asked;

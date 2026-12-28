@@ -19,10 +19,11 @@
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { Icon } from '../lib/ui.tsx';
 import { ChatFace, chatPartner, chatTitle, partnerPage } from '../lib/chat-face.tsx';
-import { knownAgentMap } from '../lib/store.ts';
+import { conversationMap, knownAgentMap, loadMessages, messages } from '../lib/store.ts';
+import { readsLocal, storeRead } from '../lib/local-store.ts';
 import { memberPageTitle, openMemberPage } from '../lib/member-page.ts';
 import { pluginLabel } from '../lib/plugin-author.ts';
-import { navigate } from '../lib/router.ts';
+import { navigate, route } from '../lib/router.ts';
 import { setChatPanel } from '../lib/shell-state.ts';
 import { listTime } from '../lib/format.ts';
 import { Marked } from '../lib/mark.tsx';
@@ -50,6 +51,27 @@ function matchWindow(text: string, query: string): string {
   if (!first || first[0] <= SHOWN) return text;
   const space = text.indexOf(' ', first[0] - LEAD);
   return `…${text.slice(space !== -1 && space < first[0] ? space + 1 : first[0] - LEAD)}`;
+}
+
+/** At a cold start an older chat's preview is here before its messages. Keep the list in place while
+ * LocalPage brings that chat to the front of the read. Never wait for a PC or navigate over another tap. */
+async function openRow(chat: ConversationSummary, button: HTMLButtonElement): Promise<void> {
+  const { id, chatRef } = chat;
+  if (readsLocal() && !storeRead.peek() && !messages.get(id)?.peek().length) {
+    const from = route.peek();
+    const pending = new AbortController();
+    const cancel = () => { pending.abort(); button.removeAttribute('aria-busy'); };
+    button.setAttribute('aria-busy', 'true');
+    for (const event of ['pointerdown', 'keydown', 'click', 'visibilitychange']) {
+      document.addEventListener(event, cancel, { capture: true, signal: pending.signal });
+    }
+    await loadMessages(id).catch(() => undefined); // on failure ChatView still opens and handles the read
+    if (pending.signal.aborted) return;
+    cancel();
+    const now = conversationMap.peek().get(id);
+    if (!button.isConnected || route.peek() !== from || !now || now.chatRef !== chatRef) return;
+  }
+  navigate({ view: 'chat', id });
 }
 
 /** B-078: a row with sub-chats – whether they show and the caret's toggle. */
@@ -85,7 +107,7 @@ export function ChatRow(props: { chat: ConversationSummary; active: boolean; mut
       <span class={`chat-row-avatar ${avatar.to}`} title={avatar.title} onClick={(event) => { event.stopPropagation(); avatar.open(); }}>
         <ChatFace chat={chat} size={props.child ? 28 : 36} />
       </span>
-      <button type="button" class="chat-row-open" onClick={() => navigate({ view: 'chat', id: chat.id })}>
+      <button type="button" class="chat-row-open" onClick={(event) => void openRow(chat, event.currentTarget)}>
         <span class="chat-row-line">
           <span class="row-title">{props.mark ? <Marked text={title} query={props.mark} /> : title}</span>
           <span class="row-time tabular">{listTime((rowLine(chat) ?? chat.last)?.createdAt ?? chat.lastMessageAt)}</span>

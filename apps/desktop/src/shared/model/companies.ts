@@ -95,6 +95,10 @@ export interface LocalProfile {
 }
 
 export interface CompanyEntry {
+  /** Local only: this user's folder, not a company. Only its own window lists it. */
+  home?: true;
+  /** A company from another PC: not yet open, counted or offered. */
+  loading?: 'asking' | 'filling' | 'busy';
   /** Only the local desktop receives personal profiles. */
   profile?: LocalProfile;
   /** Beside `profile`, where this PC tells its users apart: that profile is a user added here, so another person than everybody
@@ -311,13 +315,15 @@ declare module '../api/methods.ts' {
     'localUsers.open': { params: { profileId: string; id: string | null }; result: { ok: true; id: string | null } };
     'localUsers.start': { params: LocalUserStart; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
+    /** Stop an unfinished add here, never a finished company. */
+    'myId.stopLoad': { params: { id: string; key: string; operation: string }; result: { ok: true } };
     /**
      * 23.12.2026: the companies the person has on their other devices and not on this PC (the profile menu's tiles).
      * Nothing of a company but its name and picture is here before the tap (runtime/remote/company-offers.ts).
      */
     'companies.offers': { params: void; result: { offers: Offer[] } };
     /** "Add to this device": the company is on this PC then, in the background; `ask`: it was taken out on another device, so it asks there with this code (remote.connect). */
-    'companies.addHere': { params: { key: string }; result: { ok: true; id: string } | { ask: true; code: string } };
+    'companies.addHere': { params: { key: string }; result: { ok: true; id: string; loading?: true } | { ask: true; code: string } };
     /**
      * 16.11.2026: takes a company off this PC – id from companies.list, null = the first one. It stops, its start at
      * sign-in goes, and its folder moves to the recycle bin (the first one's: its data, not the app's own profile; its
@@ -325,7 +331,7 @@ declare module '../api/methods.ts' {
      * and this one quits; after the only one a new, empty one does. 20.11.2026: a running company leaves first – its live
      * linked PCs drop this PC (device.bye 'left', runtime/devices/away.ts).
      */
-    'companies.remove': { params: { id: string | null }; result: { ok: true } };
+    'companies.remove': { params: { id: string | null; stop?: string }; result: { ok: true } }; // stop: from main, for an add that is stopped (host/stop-mark.ts)
     /**
      * 21.12.2026: the person leaves a company on all their devices – id as in companies.remove; one that does not run is
      * started for it. A member leaves it (their access ends); the owner takes it off every device of theirs and the members

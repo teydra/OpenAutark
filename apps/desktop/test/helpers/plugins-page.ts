@@ -29,7 +29,7 @@ const STUBS: Record<string, string> = {
   'session.ts': 'export const session = { value: {} }; export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => ""; export const blockedNote = () => undefined;',
   'platform.ts': 'export const bridge = globalThis.shell; export const os = globalThis.system; export const isPhone = () => false; export const openExternal = (url) => globalThis.answer("openExternal", url);',
   'place.ts': "export const thePc = globalThis.shell ? 'this PC' : 'your PC';",
-  'toasts.ts': 'export const pushToast = (toast) => globalThis.answer("toast", toast); export const toastError = () => undefined;',
+  'toasts.ts': 'export const NOTICE_ONLY_MS = 20_000; export const pushToast = (toast, ms) => globalThis.answer("toast", ms === undefined ? toast : { ...toast, ms }); export const toastError = () => undefined;',
   'open-file.ts': 'export const openPathHere = (path) => globalThis.answer("open", path);',
   'set-up-with-ai.ts': 'export const setUpWithAi = (text) => globalThis.answer("ai", text);',
   // a list to choose from, and a row's menu: what a person can choose there, without how it opens
@@ -85,6 +85,8 @@ export interface Setup {
   picks?: string | null | false;
   /** The chosen folder has a program. */
   program?: boolean;
+  /** Copying the chosen folder takes until this has ended. */
+  copying?: Promise<void>;
   secure?: boolean;
   /** The PC's system; Windows unless said. */
   os?: string;
@@ -122,10 +124,10 @@ export async function page(setup: Setup = {}) {
   let opened: MenuItem[] = [];
   const later = (run: () => void, ms = 0) => { if (!setup.restsByHand || ms < 200) return setTimeout(run, ms); held.set(timers += 1, run); return timers; };
   const never = (timer: number | NodeJS.Timeout | undefined) => { if (typeof timer === 'number') held.delete(timer); else clearTimeout(timer); };
-  /** An element as the switch's button, a picture and the address need it. */
+  /** An element as the switch's button, a picture, the search field and the address need it. */
   const element = (name: string): Node => {
     const node = new Node(name);
-    return Object.assign(node, { style: {}, focus: () => { landed.push(`focus ${node.textContent}`); }, scrollIntoView: () => { landed.push(`scroll ${node.textContent}`); } });
+    return Object.assign(node, { style: {}, closest: () => null, focus: () => { landed.push(`focus ${node.textContent}`); }, scrollIntoView: () => { landed.push(`scroll ${node.textContent}`); } });
   };
   const body = new Node('body');
   const context: Record<string, unknown> = {
@@ -145,6 +147,7 @@ export async function page(setup: Setup = {}) {
       }
       const failure = setup.fails?.[method];
       if (failure) throw typeof failure === 'string' ? new Error(failure) : refuse(failure);
+      if (method === 'plugins.add') await setup.copying;
       if (method === 'plugins.add') return setup.program && !(params as { program?: boolean }).program ? { program: 'plugin.ts' } : { id: 'garden' };
       if (method === 'plugins.find') return setup.store!((params as { query?: string }).query ?? '');
       if (method === 'plugins.install') {
@@ -169,7 +172,7 @@ export async function page(setup: Setup = {}) {
   const groupOf = (id: string) => everything(root).find((node) => node.attributes.id === id);
   const loading = () => everything(root).filter((node) => node.attributes.role === 'status' && node.attributes['aria-label'] === 'Loading').length;
   for (let tries = 0; setup.list && loading() && tries < 50; tries += 1) await settle(); // a busy PC
-  // Until the first search is sent there is no "Looking…" or search field: the store might not be open yet.
+  // Until the first search is sent there is no "Looking…" and nothing of a store: it might not be open yet.
   // Wait for that call even on a slow PC and let an immediate answer draw. A test can also leave it unanswered.
   const waitForStore = async (before: number) => {
     if (!setup.store || setup.offline || setup.not?.includes('plugins.find') || !groupOf('settings-plugins-discover')) return;
@@ -259,7 +262,8 @@ export async function page(setup: Setup = {}) {
       assert.ok(link, `a link "${name}"`);
       await press(link);
     },
-    search: () => root.all('input').find((one) => one.attributes['aria-label'] === 'Search the store') as (Node & { value?: string }) | undefined,
+    /** The search field at the top: of the installed plugins, or on Discover of new ones. */
+    search: () => root.all('input').find((one) => /^Search (installed|new) plugins$/.test(one.attributes['aria-label'] ?? '')) as (Node & { value?: string }) | undefined,
     /** Types into the search without waiting for anything. */
     type(text: string) { this.search()!.fire('input', { currentTarget: { value: text }, target: { value: text } }); },
     /** The typing rests: what waited for it goes on. */
@@ -297,12 +301,9 @@ export async function page(setup: Setup = {}) {
     },
     /** Where the page sent the person, in order. */
     went: () => JSON.parse(JSON.stringify(went)) as { entry?: string }[],
-    /** Types into the field that narrows the list. */
+    /** Types into the search and lets the page draw. */
     async filter(value: string) {
-      const field = root.all('input').find((one) => one.attributes['aria-label'] === 'Filter installed plugins');
-      assert.ok(field, 'the filter field');
-      Object.assign(field, { value });
-      field.fire('input', { currentTarget: field, target: field }); // preact/compat, loaded by lib/panel.tsx, listens as 'input'
+      this.type(value);
       await settle();
     },
     async hear(list: PluginInfo[]) { for (const run of [...(context.heard as Record<string, Set<(event: object) => void>>)['plugins.updated']!]) run({ plugins: list }); await settle(); },

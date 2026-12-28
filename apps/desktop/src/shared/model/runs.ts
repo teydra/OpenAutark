@@ -120,7 +120,13 @@ export interface AgentActivity {
   fold?: true;
   /** 11.12.2026: its `step` is the model's own reasoning headline (in whatever language it thought in) – a person who does not read English sees "Thinking" instead (ui/chat/live-text.ts THINKING_TEXT). */
   thinking?: true;
+  /** the short progress lines it has right now, one per chat it works for at most (runtime/chat/glance.ts); absent: its step says it. */
+  glances?: RunGlance[];
 }
+
+/** A running job's short progress line in the one chat it was written for and is shown in (runtime/chat/glance.ts): what it is at,
+ *  and how far – `done` of `total` `unit`, or a `percent` its worker named. `scope: group` counts the whole split group, not this part. */
+export interface RunGlance { chatId: string; scope?: 'group'; stage?: string; done?: number; total?: number; unit?: string; percent?: number }
 
 /** The running runs that work for `chatId` (their `chats`), in start order – the one rule for "working in this chat". */
 export function runsFor(active: readonly AgentActivity[], chatId: string): AgentActivity[] {

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { barStopRun } from '../../../src/ui/chat/live-text.ts';
+import { barStopPart, barStopRun } from '../../../src/ui/chat/live-text.ts';
 
 test('only an agent\'s own known run gets a Stop, and only for whoever may cancel runs', () => {
   assert.equal(barStopRun({ runId: 'run_1' }, true), 'run_1');
@@ -22,15 +22,16 @@ test('F21: the bar holds each Stop in a fixed slot beside the line (never nested
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
   const bar = read('chat/LiveBar.tsx');
   // 19.11.2026: a ▾ cell comes first in each row (LiveBarMore.tsx); the Stop slot still follows the line button.
-  assert.match(bar, /<div class="live-bar-row">\s*<button type="button" class="live-bar-caret"[\s\S]*?<\/button>\s*<button type="button" class="live-bar-line"[\s\S]*?<\/button>\s*\{stops && <span class="live-bar-stop">/, 'row = caret, line button, then the slot');
+  assert.match(bar, /<div class=\{`live-bar-row\$\{needs \? ' needs' : ''\}`\}>\s*<button type="button" class="live-bar-caret"[\s\S]*?<\/button>\s*<button type="button" class=\{`live-bar-line\$\{line \? ' has-progress' : ''\}`\}[\s\S]*?<\/button>\s*\{stops && <span class="live-bar-stop">/, 'row = caret, line button, then the slot');
   assert.match(read('styles/live-bar.css'), /\.live-bar-stop \{[^}]*flex: none;[^}]*width: \d+px;/, 'the slot has a fixed width');
   assert.doesNotMatch(read('chat/ChatHeader.tsx'), /StopRun/, 'one run has one Stop in view');
 });
 
 test('2.1.189: a narrow chat gives the line\'s room to its words: the time without its total, Stop as a square with its icon and its name for a screen reader', () => {
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
-  assert.match(read('chat/LiveBar.tsx'), /<span class="live-bar-time tabular">\{time\.said && <span class="live-bar-more-time">\{time\.said\}<\/span>\}\{time\.now\}\{time\.total && <span class="live-bar-more-time">\{time\.total\}<\/span>\}<\/span>/);
+  assert.match(read('chat/LiveBar.tsx'), /<span class="live-bar-time tabular" data-waiting=\{run\.waiting \|\| undefined\}>\{time\.said && <span class="live-bar-more-time">\{time\.said\}<\/span>\}\{time\.now\}\{time\.total && <span class="live-bar-more-time">\{time\.total\}<\/span>\}<\/span>/);
   const css = read('styles/live-bar.css');
+  assert.match(css, /@container chat-column \(max-width: 400px\)\s*\{\s*\.live-bar-time:not\(\[data-waiting\]\) \{ display: none; \}/);
   const at = css.indexOf('@container chat-column (max-width: 599px)');
   assert.ok(at > 0, 'the chat column\'s width decides, not the window\'s');
   const wide = css.slice(0, at), narrow = css.slice(at, css.indexOf('\n}', at));
@@ -45,11 +46,18 @@ test('2.1.189: a narrow chat gives the line\'s room to its words: the time witho
   assert.match(read('styles/chat.css'), /container: chat-column \/ inline-size;/);
 });
 
-test('20.11.2026: a Stop that went through offers Stop again when its line still shows after AGAIN_MS; it sends the line\'s agent and chat', () => {
+test('20.11.2026: a Stop that went through offers Stop again when its line still shows after AGAIN_MS; only a non-task run sends the line\'s agent and chat', () => {
   const source = readFileSync(new URL('../../../src/ui/chat/StopRun.tsx', import.meta.url), 'utf8');
   assert.match(source, /export const AGAIN_MS = 5_000;/);
   assert.match(source, /await rpc\.call\('runs\.cancel', \{ runId: props\.runId, \.\.\.props\.shown \}\);\s*again\.current = setTimeout\(\(\) => setStopping\(false\), AGAIN_MS\);/, 'after the call, not only on an error');
   assert.match(source, /useEffect\(\(\) => \(\) => clearTimeout\(again\.current\), \[\]\)/, 'a line that goes takes its timer along');
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
-  assert.match(read('chat/LiveBar.tsx'), /<StopRun [^>]*shown=\{\{ agentId: run\.agentId, chatId: props\.chat\.id \}\}/);
+  assert.match(read('chat/LiveBar.tsx'), /<StopRun [^>]*shown=\{run\.taskId \? undefined : \{ agentId: run\.agentId, chatId: props\.chat\.id \}\}/);
+});
+
+test('a split part has its own Stop on the PC it runs on; one of a linked PC has none here', () => {
+  assert.equal(barStopPart({ split: { id: 'sp_1' } }, true), 'sp_1');
+  assert.equal(barStopPart({ split: { id: 'sp_1' } }, false), undefined, 'no right to stop parts');
+  assert.equal(barStopPart({ deviceId: 'pc_b', split: { id: 'sp_1' } }, true), undefined, 'parts are kept where they run');
+  assert.equal(barStopPart({}, true), undefined, 'an agent\'s own run is no part');
 });

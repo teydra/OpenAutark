@@ -4,12 +4,15 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { localUsersController } from '../../../src/main/local-users-controller.ts';
 import type { RpcClient } from '../../../src/main/runtime/rpc-client.ts';
+import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { alreadyHere, alreadyHereText, WITH_ANOTHER_USER } from '../../../src/runtime/remote/already-here.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
@@ -18,11 +21,16 @@ import { createForLocalUser, createForProfile, handedCode, localProfile, profile
 import { register as companies } from '../../../src/runtime/rpc/handlers/companies.ts';
 import { register as remote } from '../../../src/runtime/rpc/handlers/remote.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { MethodName } from '../../../src/shared/api/methods.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import { codeLink } from '../../../src/shared/company/index.ts';
+import { RUNTIME_FILE } from '../../../src/shared/model/companies.ts';
 import { LOCAL_USERS_ON } from '../../../src/shared/model/local-user-picker.ts';
+import { fakeHost } from '../devices/fakes.ts';
 import { acceptOn, CALLERS, sent, settle, TRUST, World, type Dev } from './rig.ts';
+import { addOf, KEYS, NUMBER } from './same-number.ts';
 
 const table = new HandlerTable();
 companies(table);
@@ -73,7 +81,7 @@ function picker(app: App, dev: Dev) {
     ...TRUST,
   };
   async function call(method: MethodName, params: unknown, scope: ClientScope): Promise<unknown> {
-    const ctx = { scope, services, extras: { remote: dev.remote }, signal: new AbortController().signal } as unknown as HandlerContext;
+    const ctx = { scope, services, extras: { remote: dev.remote, company: dev.company }, signal: new AbortController().signal } as unknown as HandlerContext;
     try { return await table.get(method)!.handler(params as never, ctx); }
     catch (error) {
       const { code, message, ...extra } = sent(error);
@@ -160,6 +168,43 @@ for (const on of [true, false]) for (const [from, to, name, other] of [
   });
 }
 
+/** The company in this folder runs and gives `result` when it is asked for its codes. */
+async function runs(t: TestContext, app: App, result: object): Promise<string[]> {
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      asked.push((JSON.parse(body) as { method: string }).method);
+      res.end(JSON.stringify({ id: 1, result }));
+    });
+  });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  t.after(() => server.close());
+  writeFileSync(path.join(app.dataDir, RUNTIME_FILE), JSON.stringify({ port: (server.address() as AddressInfo).port, token: 'test', pid: process.pid }));
+  return asked;
+}
+
+for (const how of ['it does not run', 'it runs, its own key not opened', 'it runs and names its number without a key'] as const) {
+  test(`a pair link of a company here is refused by the key stored here, though none of its devices answers (${how})`, async (t) => {
+    const p = pc(t);
+    const world = new World();
+    const alpha = await world.add('Alpha', 'http://10.0.0.1:47812');
+    p.holds(p.lous, alpha);
+    alpha.off = true; // nobody can be found
+    const code = alpha.company.ids().companyId!;
+    const asked = how === 'it does not run' ? [] : await runs(t, p.app(p.lous), how === 'it runs, its own key not opened' ? {} : { companyId: { code } });
+    const { refusal } = picker(p.app(null), await beta(world, p.app(null)));
+    const [{ scope }] = CALLERS;
+    const told = await refusal(codeLink(code, alpha.company.keys.pub()!), scope);
+    assert.equal(told.code, 'conflict');
+    assert.match(told.message, /already on this PC/);
+    assert.deepEqual(told.details, { heldBy: p.lous });
+    assert.equal((await refusal(codeLink(code, KEYS[1]), scope)).code, 'not_found', 'the same nine digits of a company that is not here');
+    assert.deepEqual(asked, how === 'it does not run' ? [] : ['remote.qr', 'remote.qr']);
+  });
+}
+
 /** Alpha runs in Lou's first folder; Bea joined it with a device of her own, whose My ID names Alpha too. */
 async function withBea(p: ReturnType<typeof pc>) {
   const world = new World();
@@ -190,14 +235,56 @@ test('the very company the picker belongs to, by any of its codes: refused befor
   assert.deepEqual([...alpha.remote.state().incoming, ...bea.remote.state().incoming], []);
 });
 
-test('a device that was taken out of its company can add that company again', async (t) => {
+/** The first of the two companies with one number runs in Lou's first folder, whose keychain opens its key no more, or (`lost`) whose stored key has lost
+ * its private half; `more` is another device of it. */
+async function unopened(p: ReturnType<typeof pc>, lost = false) {
+  const world = new World();
+  const { db } = await addOf(world, 0, 'Alpha', 'http://10.0.0.1:47812');
+  const kv = new KvRepo(db);
+  if (lost) kv.set('company', 'key', { ...kv.get<object>('company', 'key'), cipher: '' }, 1);
+  const alpha = await world.add('Alpha', 'http://10.0.0.1:47812', {
+    db, alreadyHere: (key) => alreadyHere(p.app(null), key),
+    companyHost: { encrypt: fakeHost().encrypt, decrypt: async () => { throw new Error('Error while decrypting the ciphertext provided to safeStorage.decryptString.'); } },
+  });
+  const more = await addOf(world, 0, 'Delta', 'http://10.0.0.4:47812');
+  assert.equal(await alpha.remote.keyReady(), false);
+  assert.equal(alpha.company.keys.pub(), undefined);
+  return { world, alpha, more, own: codeLink(NUMBER, KEYS[0])!, other: codeLink(NUMBER, KEYS[1])! };
+}
+
+for (const lost of [false, true]) test(`the very company the picker belongs to, while its key ${lost ? 'has lost its private half' : 'does not open'} here: refused all the same, and the other company with its number is not`, async (t) => {
   const p = pc(t);
-  const { alpha, code } = await withBea(p);
-  Object.assign(alpha.remote['deps'], { removed: () => ({ at: 1 }) });
-  const { opened, join } = picker(p.app(null), alpha);
-  assert.deepEqual(await join('Lou', code), { view: 'opened' });
+  const { world, alpha, more, own, other } = await unopened(p, lost);
+  const { opened, join, refusal } = picker(p.app(null), alpha);
+  const before = p.state();
+  const [{ scope }] = CALLERS;
+  const refused = { code: 'conflict', message: 'You already have this company on this PC.', details: { heldBy: null } };
+  for (const code of [own, NUMBER]) {
+    assert.deepEqual(await refusal(code, scope), refused);
+    assert.deepEqual(await join('Lou', code), yours);
+  }
+  more.off = true; // nobody can be found: only the link names the company
+  assert.deepEqual(await refusal(own, scope), refused);
+  for (const code of [other, NUMBER]) assert.equal((await refusal(code, scope)).code, 'not_found');
+  assert.deepEqual(p.state(), before);
+  assert.deepEqual(opened, []);
+  await addOf(world, 1, 'Omega', 'http://10.0.0.5:47812');
+  assert.deepEqual(await join('Lou', other), { view: 'opened' });
   assert.equal(opened.length, 1);
 });
+
+for (const opens of [true, false]) {
+  test(`a device that was taken out of its company can add that company again (its key ${opens ? 'opens' : 'does not open'} here)`, async (t) => {
+    const p = pc(t);
+    const { alpha, by, code } = opens ? await withBea(p).then(({ alpha, bea, code }) => ({ alpha, by: bea, code }))
+      : await unopened(p).then(({ alpha, more, own }) => ({ alpha, by: more, code: own }));
+    const { opened, join } = picker(p.app(null), alpha);
+    assert.deepEqual(await join('Lou', code), yours);
+    setRemovedHere(alpha.db, { key: alpha.company.selfKey, at: 1, by: by.company.selfKey }, 1);
+    assert.deepEqual(await join('Lou', code), { view: 'opened' });
+    assert.equal(opened.length, 1);
+  });
+}
 
 test('a company this PC does not have: one new folder, made for the picked user, waits with the code', async (t) => {
   const p = pc(t);

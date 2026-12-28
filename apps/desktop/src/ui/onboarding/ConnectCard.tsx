@@ -13,17 +13,20 @@ import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { JoinCode, useConnectState } from '../settings/connect-rows.tsx';
+import { HOME_CODE_HINT } from '../settings/connect-text.ts';
+import { inHome } from './home.ts';
 import { Card } from './parts.tsx';
 
 /** `onClose`: back to the choice card (Back), or once the first run ended (the device joined). */
 export function ConnectCard(props: { onClose: () => void }) {
   const { remote } = useConnectState();
+  const home = inHome();
   const done = settings.value?.onboarding.step === 'done';
   useEffect(() => { if (done) props.onClose(); }, [done]);
   return (
     <Card id="first-run-connect" title="Connect to an existing company" actions={<Button variant="secondary" onClick={props.onClose}>Back</Button>}>
       <div class="first-run-rows">
-        {can('remote.connect') && <JoinCode outgoing={remote.data?.outgoing} code={remote.data?.enter} />}
+        {can('remote.connect') && <JoinCode outgoing={remote.data?.outgoing} code={remote.data?.enter} hint={home ? HOME_CODE_HINT : undefined} home={home} starting={remote.data?.starting} />}
       </div>
     </Card>
   );

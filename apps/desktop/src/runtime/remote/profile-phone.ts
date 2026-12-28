@@ -34,8 +34,8 @@ const isWas = (value: unknown): value is string[] => Array.isArray(value) && val
 function profile(app: App) {
   const entries = profileEntries(app, listCompanies(app));
   const own = entries.find((entry) => entry.current);
-  if (!own?.profile) return deny();
-  const others = entries.filter((entry) => !entry.current && entry.profile?.id === own.profile!.id);
+  if (!own?.profile || own.loading) return deny();
+  const others = entries.filter((entry) => !entry.current && !entry.loading && entry.profile?.id === own.profile!.id);
   return { folder: own.folder, others };
 }
 

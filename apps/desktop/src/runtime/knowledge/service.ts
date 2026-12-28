@@ -208,7 +208,7 @@ export class KnowledgeStore implements KnowledgeService {
   }
 
   /** Current notes of a place, newest file first: the walk's one order, so the pages add up. */
-  async list(filter: KnowledgeListFilter & { kinds?: readonly string[] }): Promise<KnowledgeItem[]> {
+  async list(filter: KnowledgeListFilter & { kinds?: readonly string[]; hides?: (rel: string) => boolean }): Promise<KnowledgeItem[]> {
     const limit = Math.min(filter.limit ?? 50, 500);
     const offset = filter.offset ?? 0;
     const scopeId = filter.scope && filter.scopeId ? normalScopeId(filter.scope, filter.scopeId) ?? filter.scopeId : filter.scopeId;
@@ -220,6 +220,7 @@ export class KnowledgeStore implements KnowledgeService {
     const out: KnowledgeItem[] = [];
     for (const { rel } of await this.tree.filesAsync([folder])) {
       if (out.length >= offset + limit) break;
+      if (filter.hides?.(rel)) continue; // before the page is counted
       const entry = await this.tree.readAsync(rel);
       const item = entry && itemOfEntry(entry);
       if (item && fits(item)) out.push(item);

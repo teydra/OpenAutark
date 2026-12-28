@@ -54,7 +54,7 @@ export const ADMIT_REASON: Record<AdmitReason, string> = {
   off: 'answering is off',
   'closed-hours': 'outside the answering hours',
   'bad-hours': 'the answering hours cannot be read – set both from and to (HH:MM), not equal',
-  'no-agent': 'the chosen agent is gone – choose one again',
+  'no-agent': 'choose an active agent on this PC who reports directly to the owner',
   'no-voice': 'no live voice can open now (a ChatGPT plan with Live voice on, or GPT-Live on an OpenAI key)',
   provider: 'the provider setup is incomplete or its Auth Token handle does not resolve',
 };

@@ -25,11 +25,12 @@ export function statusLabel(person: Pick<Person, 'owner' | 'status'>): string {
   return person.status === 'active' ? 'Active' : person.status === 'invited' ? 'Invited' : 'Access removed';
 }
 
-/** Choices for "Reports to": nobody, the owner, other active people, active agents (never the person themself). */
+/** Choices for "Reports to": nobody, the owner, other active people, active agents (never the person themself). Of the
+ * company's people a linked PC lists (fromEmployer) only the CEO ('owner'): a save refuses the others. */
 export function managerOptions(selfId: string | undefined, people: readonly Person[], agents: readonly Agent[]): Array<{ value: string; label: string }> {
   const out = [{ value: '', label: 'Nobody (top of the organisation)' }];
   for (const person of people) {
-    if (person.id === selfId || person.status === 'revoked') continue;
+    if (person.id === selfId || person.status === 'revoked' || (person.fromEmployer && person.id !== OWNER_ALIAS)) continue;
     out.push({ value: person.id, label: person.title ? `${person.name} · ${person.title}` : person.name });
   }
   for (const agent of agents) {
@@ -175,7 +176,7 @@ export function messageSide(message: Pick<Message, 'authorKind' | 'authorId'>): 
 
 /** The IDs a person's page shows (task 1.1.9, 20.12.2026) – also for someone this device does not know, who left the
  *  company or is outside it: their id here; an outside contact's ('ext:<channel>:<id>') channel and id. None for the
- *  caller or, on a person's device, the CEO – their ids are the Company ID and My ID (Settings › Devices). */
+ *  caller or, on a person's device, the CEO – their ids are the Company ID (Settings › Team, Add a person) and My ID (the profile menu). */
 export function personIds(id: string): Array<{ label: string; value: string }> {
   if (id === HUMAN_ID || id === OWNER_ALIAS) return [];
   const outside = externalIds(id);

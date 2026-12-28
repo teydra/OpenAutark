@@ -28,6 +28,21 @@ test('About keeps historical names without old Meta Jarvis links', async () => {
   assert.equal(maker.umbrellaUrl, undefined);
   assert.equal(maker.telecodingUrl, undefined);
 });
+test('My ID is in the profile menu and the Company ID under Team; the older place stands beside both', async () => {
+  const { faq } = await import('../src/data/faq.mjs');
+  const said = (words) => faq.find(({ q }) => q === words).a;
+  const older = /before version 0\.3\.77[^)]*Settings › Devices/;
+  assert.match(said('Can I use it from my phone?'), /open the profile menu: My ID stands under your name/);
+  assert.match(said('Can I use it from my phone?'), older);
+  assert.match(said('Can colleagues join my company?'), /Company ID on their own device\. You find it in Settings › Team under Add a person/);
+  assert.match(said('Can colleagues join my company?'), older);
+  for (const kind of ['android', 'iphone']) {
+    const text = installSteps[kind]('Download').replace(/<[^>]+>/g, '');
+    assert.match(text, /profile menu/, kind);
+    assert.match(text, /before version 0\.3\.77: Settings [›→] Devices/, kind);
+    assert.match(text, /Back on the (computer|PC), open Settings [›→] Devices, type the full code/, kind);
+  }
+});
 const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 
 test('Search Console: every built page of the site carries the one verification tag in its <head>', () => {
@@ -209,6 +224,13 @@ test('iPhone page: the App Store is the main button, My ID is the way in, iOS 17
   assert.ok(!html.includes('Tailscale'));
 });
 
+test('FAQ: German has its own address, and the answer says what is English and what is not', async () => {
+  const html = (await import('../src/pages/faq.mjs')).default(rel);
+  const answer = html.match(/<div id="german"><p>([^<]+)<\/p>/)?.[1] ?? '';
+  assert.match(answer, /The app itself, with its menus and buttons, is in English\./);
+  assert.match(answer, /can work and answer in German/);
+});
+
 test('download page and FAQ: the iPhone app comes from the App Store, no web app, no Wi-Fi or Tailscale', async () => {
   const html = download(rel);
   assert.ok(html.includes(`href="${stores.apple}"`) && !/Home Screen|web app/.test(html), 'the short iPhone line');
@@ -274,7 +296,7 @@ test('the guest page is whole: every module, style and icon it names is there, a
   walk(join(meet, 'ui/meeting/guest-page.js'));
   assert.ok(seen.size > 20, 'walked ' + seen.size);
   const code = readFileSync(join(meet, 'ui/meeting/guest-page.js'), 'utf8') + readFileSync(join(meet, 'ui/meeting/stage.js'), 'utf8');
-  for (const icon of ['microphone', 'microphone-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
+  for (const icon of ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
     assert.ok(code.includes("'" + icon + "'") && existsSync(join(meet, 'icons', icon + '.svg')), icon);
   }
   assert.doesNotMatch(readFileSync(join(meet, 'app.css'), 'utf8'), /@import|url\((?!["']?(?:data:|#))/, 'the style loads nothing');
@@ -307,7 +329,7 @@ test('after a version switch the built site names the previous release only in i
     const zipOwn = release.fallback.macZip.version !== current.version; // and for the Mac ZIP behind the update path
     if (dmgOwn && /^(download\/mac\/|download\/index|privacy\/)/.test(f.replaceAll('\\', '/'))) continue;
     if (androidOwn && /^(download\/android\/|download\/index)/.test(f.replaceAll('\\', '/'))) continue;
-    if (androidOwn) t = t.replace(/"android":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"android": \{\s*"version": "[^"]+"/, '').replace(/Android app [\d.]+ \(/, 'Android app (');
+    if (androidOwn) t = t.replace(/"android(Full)?":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"android": \{\s*"version": "[^"]+"/, '').replace(/"full": \{\s*"version": "[^"]+"/, '').replace(/Android app [\d.]+ \(/, 'Android app (');
     if (zipOwn) t = t.replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '').replace(/ZIP button downloads version [\d.]+ \(/, 'ZIP button downloads (').replace(/"macZip": \{\s*"version": "[^"]+"/, '');
     if (dmgOwn) t = t.replaceAll('macOS stays at ' + release.fallback.mac.version, '').replaceAll('macOS ' + release.fallback.mac.version, '').replaceAll(release.files.macDmg, '').replace(/"mac":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"macos": \{\s*"version": "[^"]+"/, '').replace(/DMG \(version [\d.]+/, '').replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '');
     // The privacy notice names the previous desktop version on purpose: it still attaches a log excerpt until updated.

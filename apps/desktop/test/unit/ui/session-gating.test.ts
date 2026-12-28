@@ -16,7 +16,7 @@ import { rpc, RpcError } from '../../../src/ui/lib/rpc.ts';
 import { platform } from '../../../src/ui/lib/platform.ts';
 import { HTTPS_NOTE, blockedNote, can, isOwner, loadSession, secure, session } from '../../../src/ui/lib/session.ts';
 import { accounts, loadAll, loaded, loadError, usage } from '../../../src/ui/lib/store.ts';
-import { chatRouteAllowed, paletteActions } from '../../../src/ui/shell/gates.ts';
+import { chatRouteAllowed, hireAllowed, paletteActions } from '../../../src/ui/shell/gates.ts';
 
 const table = createHandlerTable();
 
@@ -28,6 +28,27 @@ const INSECURE = device(false);
 /** What session.info answers this scope (the same table the server dispatches with). */
 const infoFor = (scope: ClientScope): SessionInfo => sessionInfo(table, scope);
 const as = (scope: ClientScope): SessionInfo => { session.value = infoFor(scope); return session.value; };
+
+test('New agent follows the rights of the connected PC, phone or colleague', () => {
+  for (const scope of [OWNER, FULL]) {
+    as(scope);
+    assert.equal(hireAllowed(), true);
+  }
+  const person = (role: 'member' | 'ceo', startChats = true) => {
+    const id = 'per_anna0000001';
+    session.value = sessionInfo(table, { kind: 'person', personId: id, deviceId: 'dv_anna', role, secure: true }, {
+      id, role, name: 'Anna', title: '', avatar: { kind: 'initials', value: 'A' }, status: 'active', owner: false,
+      scopes: { spaces: 'all', startChats, assignAgents: true }, createdAt: 0, updatedAt: 0,
+    });
+  };
+  person('member');
+  assert.equal(hireAllowed(), false);
+  person('ceo', false);
+  assert.equal(hireAllowed(), false);
+  person('ceo');
+  assert.equal(hireAllowed(), true);
+  session.value = null;
+});
 
 const profileItems = () => [
   can('accounts.list') && 'Usage', 'Settings', 'Feedback',
@@ -122,7 +143,7 @@ test('shell gates: the owner and phones keep the chat view but not manual chat c
   session.value = null;
   assert.equal(chatRouteAllowed(), true, 'before the session answers, a chat route renders as before');
   as(OWNER);
-  assert.deepEqual([...paletteActions('ch_main')].sort(), ['a:new-task', 'a:sidebar', 'a:tasks', 'a:work-resume', 'a:work-stop']);
+  assert.deepEqual([...paletteActions('ch_main')].sort(), ['a:moonwalk', 'a:new-task', 'a:sidebar', 'a:tasks', 'a:work-resume', 'a:work-stop']);
   assert.equal(paletteActions().has('a:new-task'), false, 'New task in this chat needs an open chat');
   as(FULL);
   const actions: ReadonlySet<string> = paletteActions('ch_main');

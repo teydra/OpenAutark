@@ -33,7 +33,7 @@ function leavingOn(pc: Pc) {
     lists: async () => true,
     rows: () => pc.repo.list().filter((row) => !row.self).map((row) => ({ id: row.id, kind: row.kind, ...(row.publicKey ? { key: row.publicKey } : {}) })),
     tellPhones: async (ids) => ids,
-    parcels: { write: () => undefined, withdraw: () => undefined },
+    parcels: { write: () => undefined, withdraw: () => undefined, decide: () => undefined, heard: () => undefined },
     removeHere: async () => { run.removed++; return 'removed'; },
     givenAt: (device) => givenAt(pc.h.db, deviceKey(device)),
     revoke: (ref) => { run.revoked.push(ref); },

@@ -197,10 +197,11 @@ public final class PhoneConnection {
     private final Leaving leaving = new Leaving(pageLink);
     private Thread worker;
     private volatile RelayLink link;
-    private final PcLinks<PeerChannel> links = new PcLinks<>(PeerChannel::isClosed);
-    /** The page's channel and PC the loop announced last (loop thread). */
+    private final PcLinks<PeerChannel> links = new PcLinks<>(PeerChannel::lost);
+    /** The page's channel and PC last announced, and whether the loop owes the app a linked notice (pageGate). */
     private PeerChannel shown;
     private String shownPc;
+    private boolean linkedDue;
     /** The app is in front: the pauses between tries stay short. */
     private volatile boolean front = true;
     private volatile boolean stopped;
@@ -213,6 +214,8 @@ public final class PhoneConnection {
     private final DirectAgain directAgain = new DirectAgain(() -> knownPcs.likely(links.usedPc()));
     /** Direct channels that owed an answer and whose place was dialed once since the last question (standIns). The loop's thread only. */
     private final Set<PeerChannel> doubted = new HashSet<>();
+    /** The PCs taken off the list since the loop last looked (update, endDropped): a channel to one of them that was still opening is not taken over (take). */
+    private final Set<String> dropped = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** The PC that runs on this phone came, went or has another port (OnThisPhone): it is dialed now, also while the page rides a tunnel to it. */
     private final Runnable here = () -> { links.cameOnline(); directAgain.now(); nudge(); };
     /** 24.12.2026: a device without an address (another phone that holds Autark) is asked over the tunnel for a port, and that is dialed. */
@@ -315,7 +318,7 @@ public final class PhoneConnection {
         String fp = fingerprintOf(deviceId);
         if (fp == null) return false;
         links.wantFor(fp, PIN_MS);
-        synchronized (pageGate) { if (shown != null && !shown.isClosed() && fp.equals(shownPc)) return true; }
+        synchronized (pageGate) { if (shown != null && !shown.lost() && fp.equals(shownPc)) return true; }
         nudge();
         return false;
     }
@@ -410,11 +413,14 @@ public final class PhoneConnection {
      *  the server (its tunnels end and come back), a new order only is kept. Returns the new pairing, or null when nothing changed. */
     private Paired update(java.util.function.UnaryOperator<Paired> change) {
         Paired before, next;
+        RelayLink outdated;
         synchronized (lock) {
             before = paired;
             next = change.apply(before);
             if (next == null || (next.company == before.company && before.pcsJson().equals(next.pcsJson()))) return null;
             paired = next;
+            for (Pc pc : before.pcs) if (!pinned(pc.fingerprint)) dropped.add(pc.fingerprint);
+            outdated = lent || registersAs(before, next) ? null : link; // the link of this moment: one that ensureLink() makes from here on knows the new PCs
         }
         // A live voice does not use the channel. A PC taken off the list ends it too, even with another PC still up.
         if (!stopped && before.company == next.company) {
@@ -423,10 +429,22 @@ public final class PhoneConnection {
                     pageLink.pcRemoved(old.deviceId);
             }
         }
-        if (!PhonePairing.samePins(before.pcs, next.pcs) || next.company != before.company) endLink(); // new pins, or a new certificate (it registers with protocol 2 then): register again
+        if (outdated != null) outdated.close(); // register again
+        for (Pc pc : before.pcs) if (!pinned(pc.fingerprint)) cut(pc.fingerprint);
         nudge();
         return next;
     }
+
+    /** Close the channels of a PC taken off the list, including any held for unfinished calls.
+     *  On whatever thread brought the new list, because the loop may be dialing another PC for 15 s. */
+    private void cut(String fp) {
+        leaving.drop(fp);
+        PeerChannel open = links.open(fp);
+        if (open != null) open.close();
+    }
+
+    /** Both register alike at the meeting server: the same pins, and the same certificate (with a new one it registers with protocol 2). */
+    private static boolean registersAs(Paired a, Paired b) { return a == b || (a.company == b.company && PhonePairing.samePins(a.pcs, b.pcs)); }
 
     public Paired paired() { return paired; }
 
@@ -471,7 +489,7 @@ public final class PhoneConnection {
                 String failure = null;
                 for (String fp : links.toOpen(order, current::online, System.currentTimeMillis())) {
                     if (stopped || portFirst || door.keeps()) break; // the others open in the round that gives the kept tunnel to the page (keptBack), or in the next when a port is dialed first
-                    if (links.used() == null) say("Connecting to " + nameOf(fp) + "…", false);
+                    whenUnlinked("Connecting to " + nameOf(fp) + "…");
                     try { openChannel(fp, false); }
                     catch (IOException | RuntimeException error) {
                         links.failed(fp, System.currentTimeMillis(), front);
@@ -497,7 +515,7 @@ public final class PhoneConnection {
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
                 String here = OnThisPhone.waiting(order());
-                if (!pageCarried() && !openDirect(true)) say(here != null ? here : error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
+                if (!pageCarried() && !openDirect(true)) whenUnlinked(here != null ? here : error.getMessage() == null ? "Connection failed." : error.getMessage());
                 pause(backoff(attempt++, front));
             }
         }
@@ -507,8 +525,10 @@ public final class PhoneConnection {
 
     /** Each round, before ensureLink(): the watchdogs of the meeting-server link and of every channel, and a probe asked for
      *  (check(), probe()). 16.12.2026: behind ensureLink() they never ran while the meeting server was unreachable, so a
-     *  half-open direct channel was never checked and kept the page until a restart. */
+     *  half-open direct channel was never checked and kept the page until a restart. Also at each step of a try to reach the
+     *  server (reach), so what ends here never waits for that server. */
     private void watch() {
+        endDropped();
         boolean probing = probeNow;
         probeNow = false;
         RelayLink current = link;
@@ -519,43 +539,78 @@ public final class PhoneConnection {
         RelayLink.LATER.schedule(this::nudge, Probe.LATE_MS + 50, java.util.concurrent.TimeUnit.MILLISECONDS); // one without an answer is late by then
     }
 
+    /**
+     * A PC taken off the list lost its channels (update), and the page moves on now, even when that PC is back meanwhile. The
+     * round settles only once the server answered or the try failed, which takes 15 s, longer with each further change.
+     * Not pageCarried() here: with the link down order() holds the pinned PCs alone, and the direct channel to another device of
+     * the company, which nobody took away, would end with it.
+     */
+    private void endDropped() {
+        boolean off = false;
+        for (String fp : dropped) {
+            dropped.remove(fp); // first: taken off once more from here on, it is in again
+            if (!pinned(fp)) cut(fp); // here too: update() may have yet to, and did not see a tunnel that this loop was just handing to `leaving`
+            off = true;
+        }
+        if (!off || links.used() != null) return;
+        if (links.live() > 0) settle(order(), link, null);
+        else whenUnlinked("Reaching the meeting server…"); // ensureLink() says it too, but not when the change came just after it looked
+    }
+
     /** The page's PC after this round. A move to another PC, or its own PC back after its channel ended, tells the page's
      *  frames (PageLink: the page reconnects) and the listener. A better way to the same PC only moves the frames. */
     private void settle(List<String> order, RelayLink current, String failure) {
         Runnable after;
-        synchronized (pageGate) { after = settleGated(order, current, failure); } // the channel's choice and what the page hears of it: one step
-        if (after != null) after.run(); // the app's own listener runs outside the gate
+        PeerChannel announced;
+        synchronized (pageGate) {
+            settleGated(order, current, failure);
+            announced = shown;
+            after = linkedDue ? linked : null;
+            linkedDue = false;
+        }
+        // Also after a handover on a reader thread: the app's own listener stays on the loop, outside the gate.
+        if (after != null && !stopped && announced == links.used()) after.run();
     }
 
-    private Runnable settleGated(List<String> order, RelayLink current, String failure) {
+    private void settleGated(List<String> order, RelayLink current, String failure) {
         PeerChannel next;
         String pc;
         synchronized (lock) { next = links.pick(order); pc = links.usedPc(); lock.notifyAll(); }
-        if (stopped) return null; // a stopped connection (company switch, forget) never speaks to the page: the next one owns it
+        if (stopped) return; // a stopped connection (company switch, forget) never speaks to the page: the next one owns it
         if (next != null && pc != null) {
             if (current != null && current.isUp()) attempt = 0; // a channel that needs no meeting server leaves the pauses towards it as they are
             PhoneFloor said = floor;
             if (said != null && !pc.equals(said.fingerprint)) floor = null; // another PC carries the page now
             boolean otherPc = !pc.equals(shownPc);
-            boolean back = next != shown && (shown == null || shown.isClosed() || shown.late()); // late: what the PC said on it may be lost, as on one that ended
+            boolean back = next != shown && (shown == null || shown.lost() || shown.late()); // late: what the PC said on it may be lost, as on one that ended
             boolean moved = next != shown;
             shown = next;
             shownPc = pc;
             int others = links.live() - 1;
             if (next.direct()) sawLimit(0); // before the line below, which the page reads together with it
             say("Connected to " + nameOf(pc) + (next.direct() ? " directly" : "") + (others > 0 ? " (+" + others + ")" : "") + ".", true);
+            if (otherPc || back) linkedDue = true;
             if (moved || otherPc) pageLink.linked(next, nameOf(pc), otherPc || back); // P8: the page's frames take it
-            Runnable listener = linked;
-            return (otherPc || back) && listener != null ? () -> { if (!stopped) listener.run(); } : null;
+            return;
         }
-        if (shown != null) pageLink.unlinked();
-        shown = null;
         boolean any = false;
         for (String fp : order) any |= online(current, fp);
         String here = OnThisPhone.waiting(order);
-        if (!any) say(here != null ? here : "No device of the company is online. Autark has to be running on at least one of them.", false);
-        else if (failure != null) say(failure, false); // else: an online PC waits its retry, the last line stays
-        return null;
+        if (!any) failure = here != null ? here : "No device of the company is online. Autark has to be running on at least one of them.";
+        unlinkedGated(failure);
+    }
+
+    private void unlinkedGated(String failure) {
+        if (shown != null) pageLink.unlinked();
+        shown = null;
+        linkedDue = false;
+        if (failure != null) say(failure, false);
+        else if (lastConnected) say("Reconnecting…", false);
+    }
+
+    /** The reader may already have moved the page since the loop decided to try another PC. */
+    private void whenUnlinked(String text) {
+        synchronized (pageGate) { if (links.used() == null) say(text, false); }
     }
 
     /**
@@ -573,8 +628,7 @@ public final class PhoneConnection {
             synchronized (pageGate) {
                 if (stopped) return true;
                 if (links.live() > 0) { settleGated(order, link, null); return true; } // one came in meanwhile: it carries the page
-                if (shown != null) pageLink.unlinked();
-                shown = null;
+                unlinkedGated(null);
             }
         } catch (RuntimeException ignored) { /* the failure that brought us here is what the loop reports */ }
         return false;
@@ -597,7 +651,7 @@ public final class PhoneConnection {
         standIns(order, current, up);
         for (String fp : links.toOpen(order, fp -> knownPcs.due(fp, addressesOf(fp), up, up && current.online(fp), late), System.currentTimeMillis())) {
             if (stopped) return true;
-            if (!up && links.used() == null && Known.near(addressesOf(fp))) say("Connecting to " + nameOf(fp) + "…", false);
+            if (!up && links.used() == null && Known.near(addressesOf(fp))) whenUnlinked("Connecting to " + nameOf(fp) + "…");
             knownPcs.begin(fp);
             try { openKnown(fp, up || late); }
             catch (IOException | RuntimeException error) {
@@ -700,6 +754,9 @@ public final class PhoneConnection {
         return false;
     }
 
+    /** Taken off the list, and one of its channels may still be opening. False for a device of the company that never was on it, and for one that is back. */
+    private boolean takenOff(String fp) { return dropped.contains(fp) && !pinned(fp); }
+
     private List<String> addressesOf(String fp) {
         for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return OnThisPhone.addresses(fp, pc.addresses);
         return Collections.emptyList();
@@ -708,10 +765,12 @@ public final class PhoneConnection {
     /** 08.12.2026: while the page rides the tunnel to a PC with addresses, it is tried directly on DirectAgain's steps –
      *  not only after a resume or a network change. One without an address is asked for a port on the same steps (Door). */
     private void upgrade(List<String> order, RelayLink current) {
-        PeerChannel used = links.used();
-        String fp = links.usedPc();
-        boolean asks = used != null && asks(fp);
-        if (used == null || used.direct() || (!asks && addressesOf(fp).isEmpty())) { directAgain.reset(); return; }
+        String fp;
+        PeerChannel used;
+        synchronized (links) { fp = links.usedPc(); used = links.used(); } // the reader can move the page between the two
+        if (fp == null || used == null || used.direct()) { directAgain.reset(); return; }
+        boolean asks = asks(fp);
+        if (!asks && addressesOf(fp).isEmpty()) { directAgain.reset(); return; }
         directAgain.onTunnel(Door.nowMs());
         boolean due = directAgain.begin(Door.nowMs());
         if (asks) {
@@ -753,8 +812,9 @@ public final class PhoneConnection {
      *  page's frames move (P8: the PC answers on its newest channel), then the tunnel leaves, and closes once no call runs on it
      *  (Leaving) – closed first, it reads as a lost channel and the page reconnects and reloads. */
     private boolean tryDirect(List<String> order, RelayLink current) {
-        String fp = links.usedPc();
-        PeerChannel used = links.used();
+        String fp;
+        PeerChannel used;
+        synchronized (links) { fp = links.usedPc(); used = links.used(); }
         if (fp == null || used == null || used.direct() || addressesOf(fp).isEmpty()) return false;
         try { openChannel(fp, true); } catch (IOException | RuntimeException error) { return false; } // it stays on the tunnel
         settle(order, current, null);
@@ -763,16 +823,23 @@ public final class PhoneConnection {
     }
 
     private void ensureLink() throws IOException {
-        PhoneConnection other = lender.get();
-        if (other != null) { borrow(other.link); return; }
-        RelayLink old = link;
-        if (serves(old)) return;
+        while (!stopped) {
+            PhoneConnection other = lender.get();
+            if (other != null) { borrow(other.link); return; }
+            RelayLink old = link;
+            if (serves(old) || register(old, paired)) return;
+        }
+        throw new IOException("Stopped.");
+    }
+
+    /** False: the list changed during registration, or the previous link recovered only briefly. Try again with the current list. */
+    private boolean register(RelayLink old, Paired with) throws IOException {
         Map<String, byte[]> pins = new LinkedHashMap<>();
         for (Pc pc : guests) pins.put(pc.fingerprint, Crypto.fromB64url(pc.publicKey));
-        for (Pc pc : paired.pcs) pins.put(pc.fingerprint, Crypto.fromB64url(pc.publicKey));
+        for (Pc pc : with.pcs) pins.put(pc.fingerprint, Crypto.fromB64url(pc.publicKey));
         unwilling.clear();
         long[] upAt = { 0 };
-        RelayLink next = new RelayLink(seed, pins, paired.company, new RelayLink.Events() { // P5: with its certificate, protocol 2 where the server offers it
+        RelayLink next = new RelayLink(seed, pins, with.company, new RelayLink.Events() { // P5: with its certificate, protocol 2 where the server offers it
             // a PC came online: a failed one is tried now, not after its backoff – a flapping one keeps its pause (PcLinks.cameOnline)
             @Override public void presence(boolean online) { if (online) links.cameOnline(); nudge(); }
             @Override public void down(String reason) {
@@ -783,13 +850,18 @@ public final class PhoneConnection {
             @Override public void limit(long at) { sawLimit(at); }
             @Override public void limited(String why) { status.log("a tunnel opens as a limited one, for small messages only (" + why + ")"); }
         });
-        if (links.used() == null) say("Reaching the meeting server…", false); // a page that a direct channel carries stays connected
-        if (!reach(next, old)) return;
+        whenUnlinked("Reaching the meeting server…"); // a page that a direct channel carries stays connected
+        if (!reach(next, old, with)) return serves(old);
         upAt[0] = System.currentTimeMillis();
-        boolean borrowed = lent;
-        synchronized (lock) { link = next; lent = false; }
+        boolean borrowed = lent, current;
+        synchronized (lock) {
+            current = registersAs(with, paired);
+            if (current) { link = next; lent = false; }
+        }
+        if (!current) { next.close(); return false; }
         if (old != null && !borrowed) old.kill(); // 25.12.2026: late until now; the server let go of it when the new one registered, and a dead one never hears that
         knownPcs.linked();
+        return true;
     }
 
     /**
@@ -797,13 +869,15 @@ public final class PhoneConnection {
      * that is off), and the PC beside the phone waited it out. The try now runs on a thread of its own; this loop, the only
      * one that opens a channel, goes on watching its channels and dials the known PCs meanwhile (openDirect).
      * `old`: the link so far (null: none). When it was only late and answers before `next` registered, it stays: then false.
+     * Also false when the PCs are no longer those of `with`, which `next` registers: it is closed, not waited for.
+     * The PC on this phone itself may come up only now: it is dialed here too (openHere).
      */
-    private boolean reach(RelayLink next, RelayLink old) throws IOException {
+    private boolean reach(RelayLink next, RelayLink old, Paired with) throws IOException {
         next.beside(old);
         Exception[] failure = { null };
         java.util.concurrent.CountDownLatch ended = new java.util.concurrent.CountDownLatch(1);
         Thread reaching = new Thread(() -> {
-            try { next.connect(paired.relay); }
+            try { next.connect(with.relay); }
             catch (IOException | RuntimeException error) { failure[0] = error; }
             finally { ended.countDown(); nudge(); }
         }, "phone-link-reach");
@@ -811,6 +885,8 @@ public final class PhoneConnection {
         reaching.start();
         for (long since = Door.nowMs(); ended.getCount() > 0; watch()) {
             if (serves(old) && next.takeBack()) return false;
+            if (!registersAs(with, paired)) { if (!next.takeBack()) next.close(); return false; }
+            openHere();
             long left = attempt > 0 ? 0 : since + Known.SERVER_MS - Door.nowMs();
             openDirect(left <= 0);
             if (stopped) { next.close(); throw new IOException("Stopped."); }
@@ -874,10 +950,15 @@ public final class PhoneConnection {
         java.util.concurrent.CountDownLatch known = new java.util.concurrent.CountDownLatch(1);
         long[] openedAt = { 0 };
         boolean[] serves = { false };
+        boolean ours = pinned(fp); // a device of the company that was never on the list is heard as before
         PeerChannel.Listener listener = new PeerChannel.Listener() {
             @Override public void message(Map<String, Object> message) {
                 try { known.await(); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
                 PeerChannel current = holder[0];
+                if ((ours || dropped.contains(fp)) && !pinned(fp)) { // not heard from the moment it is off the list
+                    if (current != null) current.close(); // it missed a frame: should the PC be back a moment later, it starts anew
+                    return;
+                }
                 if (enrol.heard(current, message)) { nudge(); return; } // P5: the PC's answer to {t:'enrol'}, applied on the loop thread
                 if (pinned(fp)) LeaveHeard.others(message, current, others);
                 Offers asking = offers;
@@ -921,9 +1002,14 @@ public final class PhoneConnection {
         take(fp, next);
     }
 
-    /** The channel serves from now on; what it asks for itself follows. */
+    /** The channel serves from now on; what it asks for itself follows. One to a PC that was taken off the list while it opened ends here. */
     private void take(String fp, PeerChannel next) {
-        adopt(fp, next);
+        boolean off;
+        synchronized (lock) { // atomic with update(): if it is taken off later, cut() can find the channel
+            off = takenOff(fp);
+            if (!off) adopt(fp, next);
+        }
+        if (off) { next.close(); return; }
         if (next.isClosed()) pageLink.channelClosed(next);
         else enrol.opened(next, paired.company != null || enrolled == null); // nobody to store the answer (LeaveTeller): the company's own link asks
         askForOffers(fp);
@@ -956,8 +1042,12 @@ public final class PhoneConnection {
         if (channel != null) links.ended(fp, channel, System.currentTimeMillis()); // one that dies within 5 s of opening waits (PcLinks)
         if (channel != null) pageLink.channelClosed(channel);
         if (channel != null && knownPcs.ended(fp, channel.direct(), System.currentTimeMillis() - openedAt)) directAgain.stood();
-        synchronized (pageGate) { // task_avfwcb0x: the page's last channel is gone – the page and the bubble's call hear it now, not when the loop gets round to it
-            if (!stopped && links.live() == 0) pageLink.unlinked(); // counted inside the gate: a channel taken over a moment ago keeps the page up
+        synchronized (pageGate) {
+            // The loop may be waiting for another PC's welcome. Move the page now, but never undo a newer choice.
+            if (!stopped && shown != null && shown.lost()) {
+                if (links.live() > 0) settleGated(order(), link, null);
+                else unlinkedGated(null);
+            }
         }
         nudge();
     }

@@ -30,5 +30,10 @@
 .plugin-ways > .plugin-ways-note { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .plugin-ways > .button { min-width: 120px; margin-top: 4px; }
 
-/* Settings › Plugins: the choice between Installed and Discover. */
-.plugin-tabs { display: flex; margin: 0 0 16px; }
+/* Settings › Plugins: the choice between Installed and Discover, and the search under it, which stays in view while the plugins
+   scroll under it. A sticky box stops below the page's top padding, and rows would show above it: so it goes up by that much.
+   Its shadow covers the mark beside a row (.plugin-here, settings.css), which lies left of it. */
+.plugin-tabs { display: flex; margin: 0 0 4px; }
+.plugin-find { position: sticky; z-index: 2; top: calc(-1 * var(--settings-top)); margin: 0 0 12px; padding: 8px 0; background: var(--surface); box-shadow: -12px 0 0 var(--surface); }
+.plugin-find > .set-input { width: 100%; }
+.settings-body:has(.plugin-find) { scroll-padding-top: 64px; } /* a row the keyboard reaches is not left under the field */

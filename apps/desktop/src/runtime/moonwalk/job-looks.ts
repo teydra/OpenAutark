@@ -105,7 +105,7 @@ export class Looks {
     const { page } = at;
     const { job, guesses, note } = this.of;
     try {
-      for (const n of likely(page, job, guesses, this.met)) {
+      for (const n of likely(page, job, guesses, this.met, at.last.lines)) {
         if (page.how[n] === 'search' && this.waitingForQuery(at)) continue;
         const press = weigh(at, { do: 'press', n });
         if (press) this.begin(press, true);

@@ -84,6 +84,9 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'spaces.': 'space area branch brand private', // B-075: "company" finds companies.list – a space is an area inside one company
   'companies.': 'company firm firma profile other', // B-075: the companies on this PC; tools.call with company acts in one
   decide: 'choose choice pick option decision',
+  'call.room_reply': 'meeting room suggestion request decline invitation',
+  'call.ask': 'meeting room ask question answer person',
+  'call.presence': 'meeting room participants people present agents',
   'call.ring': 'call ring phone talk voice speak', // B-081
   'call.say': 'call voice say speak tell correct live', // calls rebuilt (P2)
   'call.invite': 'call bring join add pull knock ring invite', // Calls rebuilt (P3)
@@ -338,9 +341,22 @@ const find = defineTool<{ query: string; limit?: number }>({
   },
 });
 
+const CALL_DESCRIPTION = 'Runs a tool outside my list by name, with its arguments in args. For an old or near name the answer names the tool it ran.';
+
+/** The two workers are large schemas. Offer the short call itself where each is reachable but not already direct. */
+function callDescription(more: readonly ToolSpec[] = []): string {
+  const jobs = [];
+  if (more.some((tool) => tool.name === 'browser.moonwalk')) jobs.push('browser.moonwalk in an open PC tab');
+  if (more.some((tool) => tool.name === 'phone.moonwalk')) jobs.push('phone.moonwalk in a linked phone app');
+  if (!jobs.length) return CALL_DESCRIPTION;
+  return CALL_DESCRIPTION + ' For several clicks or taps, or whenever asked to use Moonwalk, I give the whole job in one call: '
+    + jobs.join(' or ') + ', args: {job: "goal and where to stop"}. No sign-in, uploads or irreversible steps. A single click can go direct unless they asked for Moonwalk.';
+}
+
 const call = defineTool<{ name: string; args?: Record<string, unknown>; company?: string }>({
   name: CALL_TOOL,
-  description: 'Runs any tool by its name, with its arguments in args. It is how I run a tool that is not in my list. A name from an older version or a near guess reaches the tool that does that job now, and the answer names it.',
+  description: CALL_DESCRIPTION,
+  offered: callDescription,
   inputSchema: {
     type: 'object',
     properties: {

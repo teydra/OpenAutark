@@ -31,6 +31,7 @@ import type { Account } from '../../shared/model/providers.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { defaultHome } from '../accounts/cli-homes.ts';
+import { planHears } from '../../shared/model/models-uses.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { fillTerms } from '../../shared/voice/hint.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
@@ -48,7 +49,7 @@ export const PHONE_LOGIN_UNKNOWN_MS = 10 * 60_000;
 export const PHONE_LOGIN_MARGIN_MS = 60_000;
 
 /** The plan's transcription of one take (this module's default; tests replace it). */
-export type PlanTranscription = (s: RuntimeServices, ref: FileRef, language: string | undefined, fetch?: FetchFn, signal?: AbortSignal) => Promise<Heard>;
+export type PlanTranscription<T = FileRef> = (s: RuntimeServices, ref: T, language: string | undefined, fetch?: FetchFn, signal?: AbortSignal) => Promise<Heard>;
 
 /**
  * The plan logins a dictation may use (16.11.2026, owner: "der transkriptions-Service ist schlecht"; KI-Runde 17.11.2026:
@@ -103,10 +104,13 @@ export async function refreshPlanLogin(s: RuntimeServices, account: Account): Pr
 }
 
 /** The take written down by the plan's dictation; throws a user-safe error so the caller goes on with this PC's model. */
-export const planTranscribe: PlanTranscription = async (s, ref, language, fetchFn, signal) => {
+export const planTranscribe: PlanTranscription<FileRef | Uint8Array> = async (s, ref, language, fetchFn, signal) => {
   const account = planAccount(s);
   if (!account) throw new WorkforceError('unavailable', 'No ChatGPT plan login is signed in here.');
-  const upload = await uploadOf(s, ref, uploadWay(s, ref));
+  // A room turn is already a checked WAV in memory. It never enters the file store.
+  const upload = ref instanceof Uint8Array
+    ? { count: 1, piece: () => ({ bytes: ref, mime: 'audio/wav', name: 'dictation.wav' }) }
+    : await uploadOf(s, ref, uploadWay(s, ref));
   const fetchUsed = fetchFn ?? fetch;
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
@@ -115,11 +119,17 @@ export const planTranscribe: PlanTranscription = async (s, ref, language, fetchF
     try {
       return await endpointHeard({
         url: PLAN_TRANSCRIBE_URL, key: login.token, ...(login.accountId ? { headers: { 'ChatGPT-Account-Id': login.accountId } } : {}),
-        ...(language ? { language } : {}), names: fillTerms([account]), dictation: true, fetch: fetchUsed, timeoutMs: PLAN_TRANSCRIBE_MS,
+        ...(language ? { language } : {}), names: fillTerms([account]), dictation: true, fetch: fetchUsed, signal, timeoutMs: PLAN_TRANSCRIBE_MS,
         // 30.11.2026: the cost lock without the Codex readings – this is no Codex turn, a used-up window costs it nothing (above)
         before: () => {
           signal?.throwIfAborted();
-          assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'dictation', { now: Date.now() });
+          // Even after a refresh, a room request still needs the chosen, enabled plan.
+          const current = s.accounts.get(account.id);
+          if (ref instanceof Uint8Array && (!planHears(s.settings.get().routing) || !current || !usable(current)
+            || current.provider !== 'codex' || accountCharge(current) !== 'plan')) {
+            throw new WorkforceError('unavailable', 'Room transcription is not available.');
+          }
+          assertChargeAllowed(s.settings, current ?? account, 'dictation', { now: Date.now() });
         },
       }, upload);
     } catch (error) {

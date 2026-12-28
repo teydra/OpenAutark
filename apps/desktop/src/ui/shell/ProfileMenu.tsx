@@ -3,8 +3,9 @@
 // settings in the place of everything below (AccountView.tsx) – no pop-up. The line under the bar dips around a small
 // plus: another company. Then the companies and under them, as tiles, those that lie only on my other devices
 // (CompanyTiles.tsx), and on the PC Settings (the phone has its plans and its gear in the top row, MobileShell.tsx).
-// Stanislaus 23.12.2026, once My ID is on (shared/model/my-id.ts): its number stands under the name, its QR code before the
-// gear, and its views take the place of the rows as the account view does (my-id/menu.tsx).
+// 26.12.2026: under the bar stands My ID, a small QR code with the number below it (or the number alone); a press shows it large
+// in the place of the rows, as the account view does (my-id/menu.tsx). Today it is the open company's code for this person; once
+// My ID is on (shared/model/my-id.ts), the one number of the person.
 // Only where the companies come from differs. PC window: the ones on this PC (B-072; one picked opens its window beside this
 // one – 07.12.2026: side by side – and every company's agents keep working); the plus offers a new company, the place to enter
 // another company's code, or an import (B-078). Inside the Android app or the native iPhone app (B-084, 02.12.2026): the ones
@@ -13,14 +14,14 @@
 // the same on both (Stanislaus 23.12.2026); on the PC the row's title says the @name too.
 // 20.11.2026 (owner: "ein Drei-Punkte-Menü ... neben der Firma ... dass man da
 // austreten kann ... wie Account-Einstellung"): each company row has its ⋯ (MenuItem.more, its slot always there); it
-// opens that company's menu in the same place, like the "+": the open one's account pages, Export… and (CEO 17.12.2026)
+// opens that company's menu in the same place, like the "+": the open one's name and logo, Export… and (CEO 17.12.2026)
 // one "Delete…" (settings/company-actions.ts). Stanislaus 21.12.2026: it asks one question – only this device
 // (companies.remove: its folder here goes to the recycle bin once it has stopped, other devices keep it) or all my devices
 // (companies.leave: every PC and phone of the person deletes it, one that is off when it next connects). The phone's list
 // has the same ⋯ and question once the app can leave; the app does it ({t:'leave', id, all}). Export… writes it into a picked folder (companies.export:
 // a backup with its secrets readable); "+" › Import a company makes such a folder a new company here (companies.import).
 // Stanislaus 26.12.2026: the phone's ⋯ of the open company offers what the PC's does – name and logo (the only place to
-// change them), its account pages and Export…, which there goes into the PC's Downloads folder. The person's picture, name
+// change them) and Export…, which there goes into the PC's Downloads folder. The person's picture, name
 // and "Join another profile…" are the account view's; their preferences are on Settings' page of the device in use.
 // Owns: the bubble and menu. Never: saves a name or picture itself (settings/own-profile.tsx and CompanyFields.tsx do),
 // opens or switches a company itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
@@ -59,13 +60,13 @@ import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { useMyIdMenu } from './my-id/menu.tsx';
 
 /** The PC's way into Settings, under the companies. The phone's is the gear in its top row, beside its plans (MobileShell.tsx). */
-const settingsSection = (): MenuSection => ({ items: [{ label: 'Settings', hint: shortcutHint('mod+,'), onSelect: () => go.settings() }] });
+export const settingsSection = (): MenuSection => ({ items: [{ label: 'Settings', hint: shortcutHint('mod+,'), onSelect: () => go.settings() }] });
 
 /** The companies on this PC (Settings' list too, settings-lists.ts), kept between openings: the menu opens at its full height. */
 const companies = companyList.items;
 const loadCompanies = companyList.reload;
 
-function openCompany(params: { id: string | null }): void {
+export function openCompany(params: { id: string | null }): void {
   rpc.call('companies.open', params).catch((error: unknown) => toastError(error, 'Could not open the company'));
 }
 
@@ -76,7 +77,7 @@ const addItems = (form: (mode: 'new' | 'join') => void): MenuItem[] => [
 ];
 
 /** The companies (the current one ticked; each with its logo – two of the same name look apart), each with its ⋯; none where there is no list (a test profile, the PWA). */
-function companyItems(list: CompanyEntry[], more: (company: CompanyEntry) => void): MenuItem[] {
+export function companyItems(list: CompanyEntry[], more?: (company: CompanyEntry) => void): MenuItem[] {
   return list.map((company) => {
     const account = company.profile;
     const line = account?.name || companyDetail(company);
@@ -87,13 +88,13 @@ function companyItems(list: CompanyEntry[], more: (company: CompanyEntry) => voi
       lead: <span class="profile-pair"><Badge name={company.label} photo={company.logo} square />{account && <Badge name={account.name} photo={account.photo} />}</span>,
       checked: company.current,
       onSelect: () => { if (!company.current) openCompany({ id: company.id }); },
-      more: { label: `More for ${companyMenuName(company.label, company.folder)}`, onSelect: () => more(company) },
+      ...(more ? { more: { label: `More for ${companyMenuName(company.label, company.folder)}`, onSelect: () => more(company) } } : {}),
     };
   });
 }
 
 /** "+" › Import a company: a picked export (or backup folder) becomes a new company here; its window opens. */
-async function importCompany(): Promise<void> {
+export async function importCompany(): Promise<void> {
   const pick = bridge?.files.pickFolder;
   const path = pick && await act(() => pick('restore'), 'Could not choose a folder');
   if (path) await act(() => rpc.call('companies.import', { path }), 'Could not import the company');
@@ -159,19 +160,16 @@ function removeHere(phone: boolean): RemoveHere | undefined {
   return entry && ((ask) => ask({ ...removeHereQuestion(entry.label, questionFor(entry)), run: () => removeFromHere(entry) }));
 }
 
-/** What a row of a company's ⋯ menu does: its name and logo, an account page of Settings, Export… or Delete…. */
+/** What a row of a company's ⋯ menu does: edit its name and logo, export it or delete it. */
 function companyAction(action: CompanyAction, does: { edit: () => void; export: () => void; remove: () => void }): void {
   if (action === 'edit') does.edit();
-  else if (action === 'profile') go.settings('team');
-  else if (action === 'devices') go.settings('devices');
-  else if (action === 'models') go.settings('models');
   else if (action === 'export') does.export();
-  else does.remove();
+  else if (action === 'delete') does.remove();
 }
 
 /** The phone's ⋯ rows: for the open company what the PC offers (no Export… for one that lives on the phone itself: there is
  *  no PC folder to write to); another can only be deleted from here, once the app can leave (its 'status' says leave:true). */
-function phoneRows(company: PhoneCompany, canEdit = false): CompanyRow[] {
+function phoneRows(company: PhoneCompany, canEdit: boolean): CompanyRow[] {
   const own = company.current && canEditOwnerSettings();
   return companyMenu({ current: company.current }, {
     canEdit: own && canEdit, canExport: own && can('companies.export') && !phonePcOwns(company.id), canDelete: nativeCan('leave'),
@@ -179,7 +177,7 @@ function phoneRows(company: PhoneCompany, canEdit = false): CompanyRow[] {
 }
 
 /** The companies this phone is paired with, each with its ⋯ where it has a row to offer. */
-function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void): MenuItem[] {
+function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void, canEdit: boolean): MenuItem[] {
   return list.map((company) => {
     const label = companyMenuName(company.name);
     return {
@@ -188,14 +186,14 @@ function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void)
       lead: <span class="profile-pair"><Badge name={label} photo={company.logo} square /><Badge name={company.person || '?'} photo={company.avatar} /></span>,
       checked: company.current,
       onSelect: () => { if (!company.current) switchCompany(company.id); },
-      ...(phoneRows(company).length ? { more: { label: `More for ${label}`, onSelect: () => more(company) } } : {}),
+      ...(phoneRows(company, canEdit).length ? { more: { label: `More for ${label}`, onSelect: () => more(company) } } : {}),
     };
   });
 }
 
 /** The line under the user bar. With `onAdd` it dips in a soft curve around a small plus and runs out to the side
  *  (Stanislaus's drawing, 23.12.2026); the first row below ends before it. One stroke, so the curve has no seam. */
-function BarLine(props: { onAdd?: () => void }) {
+export function BarLine(props: { onAdd?: () => void }) {
   return (
     <div class={`profile-line${props.onAdd ? ' dips' : ''}`}>
       <svg width="64" height="50" aria-hidden="true"><path d={props.onAdd ? 'M-2000 .5H0a12 12 0 0 1 12 12v19a18 18 0 0 0 18 18H64' : 'M-2000 .5H64'} /></svg>
@@ -204,16 +202,15 @@ function BarLine(props: { onAdd?: () => void }) {
   );
 }
 
-/** The user bar, the same on the PC and the phone and in every view: picture, name with the number of My ID (`line`), its QR
- *  code (`qr`), gear. In the account view the picture and the name are there to change; `title` takes the place of all but the picture. */
-function UserBar(props: { face: ComponentChildren; name: string; account: boolean; gear: RefObject<HTMLSpanElement>; onProfile: () => void; onGear: () => void; title?: string; line?: ComponentChildren; qr?: ComponentChildren }) {
+/** The user bar, the same on the PC and the phone and in every view: picture, name (`line`: what stands under it), gear. In the
+ *  account view the picture and the name are there to change; `title` takes the place of all but the picture. */
+export function UserBar(props: { face: ComponentChildren; name: string; account: boolean; gear: RefObject<HTMLSpanElement>; onProfile: () => void; onGear: () => void; title?: string; line?: ComponentChildren }) {
   if (props.title) return <div class="profile-head-row"><div class="profile-own">{props.face}<span class="profile-own-text"><span class="profile-name my-id-title" role="heading" aria-level={2}>{props.title}</span></span></div></div>;
   return (
     <div class="profile-head-row">
       {props.account
         ? <div class="profile-own"><OwnPicture face={props.face} /><span class="profile-own-text"><OwnName name={props.name} line={props.line} /></span></div>
         : <button type="button" class="profile-own" onClick={props.onProfile}>{props.face}<span class="profile-own-text"><span class="profile-name">{props.name}</span>{props.line}</span></button>}
-      {props.qr}
       <span ref={props.gear} class="profile-gear"><IconButton icon="gear-six" label="Your account" pressed={props.account} onClick={props.onGear} /></span>
     </div>
   );
@@ -231,14 +228,16 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const [joining, setJoining] = useState(false); // this company goes to another profile of the person
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
+  const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
+  const current = phoneCompanies.value.find((company) => company.current);
+  const entry = platform === 'desktop' ? companies.value.find((company) => company.current) : undefined;
   const my = useMyIdMenu({ // the account view and My ID's, in the place of the companies
-    open, gear, show: () => { loadCompanies(); setOpen(true); }, close: () => close(), settings: () => go.settings(), openCompany: (id) => openCompany({ id }),
+    open, gear, show: () => { loadCompanies(); setOpen(true); }, close: () => close(), settings: () => go.settings(), devices: () => go.settings('devices'), openCompany: (id) => openCompany({ id }),
+    company: phone ? current && companyMenuName(current.name) : entry && companyMenuName(entry.label, entry.folder),
     nameOf: (id) => { const company = companies.value.find((entry) => entry.id === id); return company && companyMenuName(company.label, company.folder); },
   });
   const account = my.top === 'account';
   if (phoneActing || account) usePhonePc(); // the app answers before Delete… or Remove asks
-  const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
-  const current = phoneCompanies.value.find((company) => company.current);
   // Stanislaus 21.12.2026: in the app the picture the phone keeps of this company's person is there at once, also right
   // after a switch – no stand-in while this page loads the picture itself.
   const face = (size: number) => phone && current?.avatar ? <Badge name={current.person || name} photo={current.avatar} size={size} /> : <OwnFace size={size} />;
@@ -259,7 +258,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   // The PC's plus is missing only where the runtime says there is no list (a test profile), not while it is read or a read failed.
   const listed = platform === 'desktop' && (companies.value.length > 0 || !companyList.loaded.value);
   const editor = useCompanyEditor(open || !!acting || !!phoneActing || !!editing);
-  const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing) : companyItems(companies.value, setActing);
+  const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing, !!editor) : companyItems(companies.value, setActing);
   const elsewhere = offered ? <CompanyTiles rows={offerRows.value} close={close} /> : undefined;
   const add = phone ? () => { close(); addCompany(); } : listed ? () => { close(); setAdding(true); } : undefined;
   return (
@@ -277,7 +276,8 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         class="profile-menu"
         label={my.label ?? 'Profile'}
         header={<>
-          <UserBar face={face(40)} name={name} account={account} gear={gear} onProfile={() => { close(); go.person(HUMAN_ID); }} onGear={() => my.toggle('account')} title={my.title} line={my.line} qr={my.qr} />
+          <UserBar face={face(40)} name={name} account={account} gear={gear} onProfile={() => { close(); go.person(HUMAN_ID); }} onGear={my.toggle} title={my.title} line={my.line} />
+          {my.small}
           {my.notice}
           <BarLine onAdd={my.top ? undefined : add} />
         </>}

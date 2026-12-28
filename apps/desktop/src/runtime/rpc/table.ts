@@ -11,8 +11,8 @@
 //            and the handler with the tools' own validator (tools/validate.ts), so a key the method does not take, a wrong
 //            type or a missing required key is a bad_request; rpc.methods hands out the schema itself. The handler still
 //            reads its values with rpc/params.ts (ids, lengths, defaults), but keeps no key list of its own.
-// The owner's window and every paired phone or browser of theirs (a device token is the owner's, one tier) call every
-// method under that one rule. The server (server.ts), session.info (with the methods that would need a secure transport)
+// A desktopOnly action requires the person's trusted renderer port. Otherwise the owner's window and paired devices
+// share one tier. The server (server.ts), session.info (with the methods that would need a secure transport)
 // and rpc.methods read this statement; nothing else lists who may do what.
 // F-52: a person of the organisation (scope kind 'person', runtime/people) reaches only methods registered `person` (the
 // same one handler) or with a person variant (`addPerson`: the tasks, the shared pane, speech and messages.send with rules
@@ -35,7 +35,10 @@ import { WorkforceError } from '../../shared/errors.ts';
 /** One method's statement at its registration (see the header). */
 export interface MethodSpec {
   agent: RpcNeed;
+  desktopOnly?: true;
   secure?: true;
+  /** Which of its calls answer at once and start no work (a permission taken back): heard also from a client with too many requests open. */
+  quick?: (params: unknown) => boolean;
   params: JsonSchema;
   /**
    * Point 22 (one handler per method): people of the organisation ('ceo': only a CEO) call this same
@@ -48,7 +51,9 @@ export interface MethodSpec {
 
 /** What the server checks for a call: the method's transport rule, and which other kinds of caller reach their variants. */
 export interface CallRule {
+  desktopOnly?: true;
   secure?: true;
+  quick?: (params: unknown) => boolean;
   /** F-52: people of the organisation reach the person variant; F13 'ceo': only a CEO. */
   person?: 'member' | 'ceo';
   /** The person variant asks for a secure transport too. */
@@ -99,10 +104,17 @@ export class HandlerTable {
     if (spec.person && this.persons.has(method)) throw new Error(`RPC method with a second handler for the same callers: ${method}`);
     this.needs.set(method, spec.agent);
     const run = guarded(method, spec.agent, handler as unknown as Handler<MethodName>);
-    const checked: Handler<MethodName> = (params, ctx) => { checkParams(spec.params, params); return run(params, ctx); };
     const rule: CallRule = {
+      ...(spec.desktopOnly ? { desktopOnly: true as const } : {}),
       ...(spec.secure ? { secure: true as const } : {}), ...(spec.person ? { person: spec.person } : {}),
-      ...(spec.personSecure ? { personSecure: true as const } : {}),
+      ...(spec.personSecure ? { personSecure: true as const } : {}), ...(spec.quick ? { quick: spec.quick } : {}),
+    };
+    const checked: Handler<MethodName> = (params, ctx) => {
+      if (rule.desktopOnly && (scopeDenial(rule, ctx.scope) || ctx.signal?.aborted !== false)) {
+        throw new WorkforceError('forbidden', 'Use the desktop window.');
+      }
+      checkParams(spec.params, params);
+      return run(params, ctx);
     };
     this.entries.set(method, { handler: checked, rule, params: spec.params });
     this.merged.delete(method); // a variant registered first may have been merged without it
@@ -181,6 +193,10 @@ export function secureScope(scope: ClientScope): boolean {
  * only over a secure transport and this one is plain LAN http – absent `secure` counts as plain), or undefined.
  */
 export function scopeDenial(rule: CallRule, scope: ClientScope): 'scope' | 'insecure' | undefined {
+  if (rule.desktopOnly) {
+    return scope?.kind === 'owner' && scope.desktop === true && !scope.main && !scope.guest
+      && scope.agentName === undefined && isPersonScope(scope) ? undefined : 'scope';
+  }
   const transport = (secure: boolean | undefined) => (secure === true && (scope as { secure?: boolean }).secure !== true ? 'insecure' : undefined);
   switch (scope.kind) {
     case 'owner': return undefined;

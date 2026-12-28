@@ -21,7 +21,7 @@ import { json, type Db, type Row } from '../../db/database.ts';
 import { linkQuote, settleAllQuotes, settleQuotes } from '../../chat/kept-quotes.ts';
 import { isCeo, mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
-import { writeChat } from './chat-ref.ts';
+import { privateKept, writeChat } from './chat-ref.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { messageFileIds, queueReclaim } from '../../chat/reclaim.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
@@ -32,6 +32,7 @@ import { cardCame } from '../../files/tool-outputs.ts';
 import { chatChanged, chatReplaced } from './chat-hold.ts';
 import { chatStands } from './deleted-chats.ts';
 import { Feed } from './feed.ts';
+import { firstRead } from './first-reads.ts';
 import { readWaits, takeMarks } from './read-marks.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
@@ -42,6 +43,7 @@ import { keyWord } from '../../accounts/new-key.ts';
 import { onlyWord } from '../../accounts/only-me.ts';
 import { removedHere } from '../../accounts/removed-rows.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
+import { keepHeard } from '../../knowledge/acl.ts';
 import { holdsDevice } from '../../company/rules.ts';
 import { selfId, syncedFrom } from './home.ts';
 import { tellAgain } from './came-again.ts';
@@ -177,7 +179,7 @@ const people: Table = {
 };
 
 const conversations: Table = {
-  name: 'conversations', skip: ['last_message_at', 'last_seq'], soft: ['updated_at'],
+  name: 'conversations', skip: ['last_message_at', 'last_seq'], soft: ['updated_at', 'space_id'], // space_id: each PC marks its own (chat-ref.ts privateKept)
   // B-078: the owner's read cursor travels as `read_id` (the last message read; seqs are per PC), so a read on one of my
   // devices clears the badge on all; one naming a message not here yet waits for it (read-marks.ts).
   // It is no edit of the chat: outside the compared row, merged by the furthest from every row that comes (`merged`).
@@ -195,7 +197,7 @@ const conversations: Table = {
     // A withdrawal takes no retention preference from here: that local edit could outrank the next invitation.
     const here = existed && !stays ? s.db.get<{ at: number; chat_ref: string }>('SELECT created_at AS at, chat_ref FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
     const later = !stays && writeChat(s.db, conversation, existed, (chat) => {
-      upsert(s.db, 'conversations', chat);
+      upsert(s.db, 'conversations', privateKept(s.db, chat));
       if (here && here.chat_ref !== chat.chat_ref) s.db.afterCommit(() => chatReplaced(s, String(row.id)));
     }, !withdrawnMeeting(row));
     if (here && Number(row.created_at) > Number(here.at)) new Feed(s.db, () => s.clock.now()).bumpChat(String(row.id));
@@ -209,6 +211,7 @@ const conversations: Table = {
         [sqlValue(row.id), sqlValue(member.member_id), sqlValue(member.kind), sqlValue(member.role), sqlValue(row.id), sqlValue(member.joined_at), sqlValue(member.left_at)],
       );
     }
+    keepHeard(s.db, String(row.settings), members, s.clock.now());
     settleQuotes(s, String(row.id));
     return stays || later ? 'kept' : undefined;
   },
@@ -372,8 +375,8 @@ const messages: Table = {
     const linked = linkQuote(s, message);
     msgs.insert(message);
     readWaits(s, chat.id, message.id);
-    if (ctx.first) s.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND read_seq = ? AND member_id <> ?', [message.seq, chat.id, message.seq - 1, ctx.marks ? HUMAN_ID : '']); // with `marks` the owner's own say what was read
-    else if (message.authorKind === 'human') convs.advanceRead(chat.id, message.authorId, message.seq);
+    if (ctx.first && firstRead(s.db, ctx.from, message, s.clock.now(), ctx.marks ? HUMAN_ID : '')) return linked ? 'kept' : undefined; // with marks the owner's own say what was read
+    if (message.authorKind === 'human') convs.advanceRead(chat.id, message.authorId, message.seq);
     else convs.advanceReadIfCaughtUp(chat.id, message.authorId, message.seq);
     return linked ? 'kept' : undefined;
   },

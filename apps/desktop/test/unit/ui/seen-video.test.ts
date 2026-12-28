@@ -79,11 +79,11 @@ function page(t: { after(fn: () => void): void }) {
   conversations.value = [{ id: CHAT, chatRef, settings: { room: true }, members: [] }] as unknown as typeof conversations.value;
   const calls = signal<readonly LiveCall[]>([{ callId: CALL, conversationId: CHAT, state: 'running' }] as unknown as LiveCall[]);
   const seen = new PeopleSeen();
-  const shows = (from: string, name: string, kind: 'camera' | 'screen' | null, source?: Stream) =>
-    seen.media(`${CALL} ${from}`, CALL, CHAT, `leg:${name}`, kind ? { video: { kind, stream: source! }, voiced: false } : null, { from, name });
+  const shows = (from: string, name: string, kind: 'camera' | 'screen' | null, source?: Stream, camera?: Stream) =>
+    seen.media(`${CALL} ${from}`, CALL, CHAT, `leg:${name}`, kind ? { video: { kind, stream: source! }, ...(camera ? { extraCamera: { kind: 'camera' as const, stream: camera } } : {}), voiced: false } : null, { from, name });
   const stop = watchSeen(calls, () => true);
   t.after(() => { stop(); for (const from of ['mia', 'sam', 'guest:7']) shows(from, '', null); callShare.value = null; lastLook.value = null; conversations.value = []; session.value = null; Object.assign(rpc, { call, on, onOpen: before }); });
-  const ask = async (tiles: Array<{ from?: string; name: string }>, extra: Record<string, unknown> = {}) => {
+  const ask = async (tiles: Array<{ from?: string; name: string; kind?: 'screen' | 'camera' }>, extra: Record<string, unknown> = {}) => {
     onLook({ callId: CALL, requestId: 7, device: 'pc', frames: 1, by: 'Ava', tiles, ...extra });
     await flush();
     return sent.filter(([method]) => method === 'calls.lookFrame').at(-1)?.[1]['frames'] as Array<{ width: number; height: number; drawn?: number[] }> | undefined;
@@ -126,6 +126,29 @@ test('a look draws the chosen videos and the own share into one picture, each wi
   assert.deepEqual(made.filter((video) => video.srcObject === mia || video.srcObject === sam).length, 2);
   assert.ok(!made.some((video) => (video.srcObject as Stream | null)?.size.join() === '640,360' && video.srcObject !== mia), 'the guest was not chosen: their stream is not even read');
   assert.equal(lastLook.value?.by, 'Ava', 'this device\'s own screen was in it');
+});
+
+test('two sources from one device: read only the chosen one and tell the peer all who see it', async (t) => {
+  const p = page(t);
+  const camera = stream(640, 360), screen = stream(1280, 720);
+  const mia = { from: 'mia', name: 'Mia' };
+  const leg = { device: 'mia', name: 'Mia', person: 'Mia', via: ['pc'] };
+  pcSays([{ ...leg, kind: 'camera', seenBy: ['Ava'] }, { ...leg, kind: 'screen', seenBy: ['Ben', 'Ava'] }]);
+  p.shows('mia', 'Mia', 'screen', screen, camera);
+  await flush();
+  assert.deepEqual(p.told().at(-1), [{ ...mia, kind: 'screen' }, { ...mia, kind: 'camera' }]);
+  assert.deepEqual([...seenPeers.value], [[CALL + ' mia', ['Ava', 'Ben']]]);
+  assert.deepEqual(await p.ask([mia]), [], 'there is no unambiguous default');
+  assert.equal(made.length, 0);
+  assert.deepEqual((await p.ask([{ ...mia, kind: 'camera' }]))?.map((one) => one.drawn), [[0]]);
+  assert.deepEqual(made.map((one) => one.srcObject), [camera]);
+  assert.equal((drawn[0] as Video).srcObject, camera);
+  p.shows('mia', 'Mia', 'screen', screen);
+  assert.deepEqual(await p.ask([{ ...mia, kind: 'camera' }]), [], 'do not switch to the screen');
+  assert.equal(drawn.length, 1);
+  assert.equal(made[0].srcObject, null);
+  assert.deepEqual((await p.ask([{ ...mia, kind: 'screen' }]))?.map((one) => one.drawn), [[0]]);
+  assert.equal((drawn[1] as Video).srcObject, screen);
 });
 
 test('a composed look cannot send an earlier picture after the chat number changes hands', async (t) => {

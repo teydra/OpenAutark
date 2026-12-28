@@ -36,10 +36,12 @@ test('Antigravity: Google\'s own models are the plan\'s two windows, the other g
   assert.deepEqual([windowLabel('weekly-claude-and-gpt'), windowLabel('5h-claude-and-gpt')], ['Weekly · Claude and GPT', '5-hour limit · Claude and GPT']);
 });
 
-test('Antigravity: the other group used up does not use up the plan; its own weekly limit does', () => {
+test('Antigravity: a group used up does not use up the plan, only its own models', () => {
   const none = { window: 'weekly', remaining_fraction: 0, reset_time: WEEK };
   assert.equal(quotaResetAt(normalizeAntigravityUsage(usage([GEMINI, { ...OTHERS, buckets: [none] }]), NOW), NOW), undefined);
-  assert.equal(quotaResetAt(normalizeAntigravityUsage(usage([{ ...GEMINI, buckets: [none] }, OTHERS]), NOW), NOW), Date.parse(WEEK));
+  const own = normalizeAntigravityUsage(usage([{ ...GEMINI, buckets: [none] }, OTHERS]), NOW);
+  assert.equal(quotaResetAt(own, NOW), undefined, 'nor do its own, while the other group runs');
+  assert.equal(quotaResetAt(own, NOW, 'gemini-4-neon'), Date.parse(WEEK));
 });
 
 test('Antigravity: nothing is made up – an unknown share, window or answer is no reading', () => {

@@ -1,4 +1,4 @@
-// Four fixed transceivers: microphone, agent voice, camera and screen.
+// Four fixed transceivers: microphone, agent voice (or a guest’s tab), camera and screen.
 // Owns: the four send/receive slots of a peer connection and their track swaps. Never: negotiates (people-audio.ts) or decides what goes on a slot (people-call.ts).
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
 
@@ -20,18 +20,24 @@ export interface SlotPeer {
   getTransceivers(): readonly SlotLike[];
 }
 
-/** What this window sends beside its microphone, the same to every peer. */
+/** What this window sends beside its microphone, on one connection. */
 export interface Outgoing {
   voice: MediaStreamTrack | null;
+  /** A guest has no agent voice. Only toward an opted-in receiver, this slot can accompany its screen instead. */
+  tabSound?: boolean;
   /** `size`, `cap`: of a track that does not know its size, or that needs other caps than its kind's (an agent's picture). */
   video: { kind: CallShareKind; track: MediaStreamTrack; size?: { width: number; height: number }; cap?: VideoCap } | null;
+  /** Only alongside a screen, on links that support both pictures. */
+  extraCamera?: Outgoing['video'];
 }
 
 /** What one peer sends beside its microphone. `voiced`: it carries the agents' live voice now. */
 export interface PeerMedia {
   voice?: MediaStream;
+  tabSound?: MediaStream;
   voiced: boolean;
   video?: { kind: CallShareKind; stream: MediaStream };
+  extraCamera?: PeerMedia['video'];
   /** Their microphone is muted (an older app does not say). */
   muted?: true;
   /** The agents that see this window's video on their side, by name. */
@@ -46,6 +52,9 @@ export const VIDEO_CAPS: Record<CallShareKind, VideoCap> = {
 };
 /** A camera's caps while it goes to one other person alone, whose window takes it (people-audio.ts LARGE). */
 export const CAMERA_LARGE: VideoCap = { width: 1280, height: 720, fps: 30, bitrate: 1_700_000 };
+
+/** Keep the screen readable; the camera alongside it is a thumbnail. */
+const COMPANION: VideoCap = { width: 320, height: 180, fps: 10, bitrate: 250_000 };
 
 /** A phone or tablet, in the app or a browser: it neither sends nor takes the large picture, what that costs it is not measured. */
 export function handheld(userAgent = globalThis.navigator?.userAgent ?? '', touch = globalThis.matchMedia?.('(pointer: coarse)').matches === true): boolean {
@@ -73,11 +82,12 @@ export class PeerSlots {
   private out: Outgoing = { voice: null, video: null };
   private queue: Promise<void> = Promise.resolve();
   private voiceOn = false;
+  private tabOn = false;
   private large = false;
-  private sendingLarge: boolean | undefined; // undefined: this track has not taken its size yet
+  private cameraCap: VideoCap | undefined; // undefined: this track has not taken its size yet
   private closed = false;
   private retry?: ReturnType<typeof setTimeout>;
-  private selected: 'camera' | 'screen' | 'off' = 'off';
+  private selected: 'camera' | 'screen' | 'both' | 'off' = 'off';
   private heard: { voice?: MediaStream; camera?: MediaStream; screen?: MediaStream } = {};
 
   constructor(pc: SlotPeer, codecs: () => unknown[] = () => [], sendOnly = false) {
@@ -115,22 +125,52 @@ export class PeerSlots {
     return role && (kind === 'audio') === (role === 'voice') && (kind === 'audio' || kind === 'video') ? role : null;
   }
 
-  /** Puts `out` on the slots (null: that slot sends nothing); resolves once it is there. */
+  private get outgoingCamera(): Outgoing['video'] {
+    const { video, extraCamera } = this.out;
+    if (video?.kind === 'camera') return video;
+    return video?.kind === 'screen' && extraCamera?.kind === 'camera' ? extraCamera : null;
+  }
+
+  /** Advertise only tracks actually installed. A live, unwanted track means this link must be closed. */
+  get installed() {
+    const { voice, video } = this.out;
+    const screen = video?.kind === 'screen' ? video.track : null;
+    const camera = this.outgoingCamera?.track ?? null;
+    const unwanted = (track: MediaStreamTrack | null, wanted: MediaStreamTrack | null) =>
+      !!track && track !== wanted && track.readyState !== 'ended';
+    return {
+      voice: !this.out.tabSound && !!voice && voice === this.sent.voice,
+      tabSound: !!this.out.tabSound && !!voice && voice === this.sent.voice && !!screen && screen === this.sent.screen,
+      screen: !!screen && screen === this.sent.screen,
+      camera: !!camera && camera === this.sent.camera,
+      unwanted: unwanted(this.sent.camera, camera) || unwanted(this.sent.screen, screen) || unwanted(this.sent.voice, voice),
+    };
+  }
+
+  /** Puts `out` on the slots (null: that slot sends nothing); a refused change stays pending for the next send. */
   send(out: Outgoing): Promise<void> {
     this.out = out;
     this.queue = this.queue.then(async () => {
-      const voice = this.out.voice;
-      const camera = this.out.video?.kind === 'camera' ? this.out.video.track : null;
-      const screen = this.out.video?.kind === 'screen' ? this.out.video.track : null;
-      if (this.sent.voice !== voice && this.voice) { await this.voice.sender.replaceTrack?.(voice); this.sent.voice = voice; }
-      for (const kind of ['camera', 'screen'] as const) {
-        const track = kind === 'camera' ? camera : screen;
+      const { voice, video } = this.out;
+      const tracks = { voice, camera: this.outgoingCamera?.track ?? null, screen: video?.kind === 'screen' ? video.track : null };
+      // Only attach a tab's sound after its screen is on this very link.
+      const tab = this.out.tabSound;
+      for (const kind of (tab ? ['screen', 'voice', 'camera'] as const : ['voice', 'camera', 'screen'] as const)) {
+        const track = tab && kind === 'voice' && (!tracks.screen || this.sent.screen !== tracks.screen || this.out.voice !== voice) ? null : tracks[kind];
         const slot = this[kind];
-        if (this.sent[kind] !== track && slot) {
-          await slot.sender.replaceTrack?.(track);
-          this.sent[kind] = track;
-          if (kind === 'camera') this.sendingLarge = undefined; // even the same cap may need a different scale
+        if (this.sent[kind] === track || !slot?.sender.replaceTrack) continue;
+        // A refused swap must not skip a stop on another slot.
+        try { await slot.sender.replaceTrack(track); }
+        catch {
+          // A still picture, or a stop on a legacy link while the same camera stays live elsewhere,
+          // may be the last change we get. Retry once, only while this peer should send that track.
+          const wanted = kind === 'voice' ? this.out.voice : kind === 'camera' ? this.outgoingCamera?.track ?? null
+            : this.out.video?.kind === 'screen' ? this.out.video.track : null;
+          if (this.closed || wanted !== track || track?.readyState === 'ended') continue;
+          try { await slot.sender.replaceTrack(track); } catch { continue; }
         }
+        this.sent[kind] = track;
+        if (kind === 'camera') this.cameraCap = undefined; // even the same cap may need a different scale
       }
       await this.cap();
     }).catch(() => undefined); // a connection closed meanwhile
@@ -143,7 +183,7 @@ export class PeerSlots {
     return this.queue;
   }
 
-  /** Whether the camera goes out in CAMERA_LARGE from now on. */
+  /** Whether a solo camera goes out in CAMERA_LARGE from now on. */
   enlarge(on: boolean): void {
     if (this.large === on) return;
     this.large = on;
@@ -159,24 +199,28 @@ export class PeerSlots {
   private async cap(): Promise<void> {
     clearTimeout(this.retry);
     if (this.closed) return;
+    const { video } = this.out;
+    if (video?.kind === 'screen' && this.sent.screen === video.track) {
+      await this.applyCap(video, video.cap ?? VIDEO_CAPS.screen).catch(() => undefined); // the camera still needs its own cap
+    }
+    const camera = this.outgoingCamera;
+    if (!camera || this.sent.camera !== camera.track) return;
+    const cap = this.out.video?.kind === 'screen' ? COMPANION : camera.cap ?? (this.large ? CAMERA_LARGE : VIDEO_CAPS.camera);
     try {
-      await this.applyCap();
+      await this.applyCap(camera, cap);
     } finally {
       // If the sender refused the new size, no later look or track change need come: a third device stops
       // the line watcher, and one that says large says so once. Try again on the same queue, with fresh parameters.
-      const video = this.out.video;
-      if (!this.closed && video?.kind === 'camera' && !video.cap && this.sent.camera === video.track && this.sendingLarge !== this.large) {
+      if (!this.closed && !camera.cap && this.cameraCap !== cap) {
         this.retry = setTimeout(() => { void this.tune(); }, 1_000);
       }
     }
   }
 
-  private async applyCap(): Promise<void> {
-    const video = this.out.video;
-    const sender = video ? this[video.kind]?.sender : undefined;
-    const parameters = video ? sender?.getParameters?.() : undefined;
-    if (!video || !parameters?.encodings?.length || !sender?.setParameters) return;
-    const cap = video.cap ?? (video.kind === 'camera' && this.large ? CAMERA_LARGE : VIDEO_CAPS[video.kind]);
+  private async applyCap(video: NonNullable<Outgoing['video']>, cap: VideoCap): Promise<void> {
+    const sender = this[video.kind]?.sender;
+    const parameters = sender?.getParameters?.();
+    if (!parameters?.encodings?.length || !sender?.setParameters) return;
     // What the browser cut from a picture that was too much for the line (down to 320x180, 10 a second) it keeps through a new
     // size, and drops when the preference changes into or out of balanced mode: so a large camera that has to go back starts afresh.
     const degradationPreference = video.kind === 'screen' && !video.cap ? 'maintain-resolution' : cap === CAMERA_LARGE ? 'maintain-framerate' : 'balanced';
@@ -186,13 +230,14 @@ export class PeerSlots {
       degradationPreference,
       encodings: parameters.encodings.map((encoding) => ({ ...encoding, maxBitrate: cap.bitrate, maxFramerate: cap.fps, scaleResolutionDownBy })),
     });
-    if (video.kind === 'camera') this.sendingLarge = cap === CAMERA_LARGE;
+    if (video.kind === 'camera') this.cameraCap = cap;
   }
 
   /** The stream of a remote slot; what shows is what the peer's media-state message says (select), nothing else. */
   got(role: 'voice' | 'camera' | 'screen', stream: MediaStream): void { this.heard[role] = stream; }
 
-  select(value: 'camera' | 'screen' | 'off', voiceOn: boolean): void {
+  select(value: 'camera' | 'screen' | 'both' | 'off', voiceOn: boolean, tabOn = false): void {
+    this.tabOn = tabOn;
     this.selected = value;
     this.voiceOn = voiceOn;
   }
@@ -200,12 +245,14 @@ export class PeerSlots {
   media(): PeerMedia {
     const { camera, screen } = this.heard;
     const voice = this.voiceOn ? this.heard.voice : undefined;
-    const kind = this.selected === 'off' ? null : this.selected;
+    const kind = this.selected === 'both' ? 'screen' : this.selected === 'off' ? null : this.selected;
     const video = kind === 'screen' ? screen : camera;
     return {
       ...(voice ? { voice } : {}),
       voiced: !!voice,
+      ...(this.tabOn && kind === 'screen' && this.heard.screen && this.heard.voice ? { tabSound: this.heard.voice } : {}),
       ...(video && kind ? { video: { kind, stream: video } } : {}),
+      ...(this.selected === 'both' && camera ? { extraCamera: { kind: 'camera' as const, stream: camera } } : {}),
     };
   }
 }

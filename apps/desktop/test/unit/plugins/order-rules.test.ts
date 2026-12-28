@@ -22,6 +22,17 @@ test('an order reads back as it was written, and its key says where, what and wh
   assert.deepEqual(readOrder(orderKey(pause), orderState(pause)), pause);
 });
 
+test('an order waits for its PC and runs after Keep', () => {
+  const { known, side } = company();
+  const here = { self: side('ada-2'), secure: false };
+  const one = order(on('ada-2'), 'human');
+  const waiting = new Set(['ada-1']);
+  known.held = (pc) => waiting.has(pc.key);
+  assert.deepEqual(decide(one, 'human', here, known), { do: 'wait' });
+  waiting.clear();
+  assert.deepEqual(decide(one, 'human', here, known), { do: 'run', tell: false });
+});
+
 test('what is no order is none', () => {
   for (const key of ['', 'company', 'company/ada.clock', 'company/ada.clock/', 'company/../human', 'company/Ada.clock/human', 'company/clock/human',
     'device:/ada.clock/human', 'device:a/b/ada.clock/human', 'user:a b/ada.clock/human', 'all/ada.clock/human', 'company/ada.clock/human/x',

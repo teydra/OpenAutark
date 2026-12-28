@@ -12,6 +12,8 @@
 // here: `gone` says up to which time that is, and only what it names as unread from before then is unread here.
 // Not a cursor's one id: with "read up to X" the lines that stand before X only here would be lost, those after X only here
 // answered twice.
+// A read line older than the newest LINES of them is not named. So one that stands here before all the named ones counts as read,
+// unless it is open; whether anybody had read it, the lines unread there say (`whoseUnread`).
 // Owns: what of a place travels and its numbers here. Never: which parts travel or go on (handover.ts), nor when.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -36,16 +38,18 @@ const markOf = (db: Db, agentId: string, conversationId: string): number | undef
 /** This place as it leaves with its agent. */
 export function placeOut(db: Db, stay: Stay): StayWire {
   const { splitId, agentId, conversationId, taskId, since, from, seen, rung, rests, goesOn, restedAt, notes, called, owner, came = [] } = stay;
-  const lines = (after: number, upTo: number) => db.all<{ id: string }>(
+  const lines = (after: number, upTo: number, but: string[] = []) => db.all<{ id: string }>(
     `SELECT id FROM messages WHERE conversation_id = ? AND author_id <> ? AND kind <> 'status' AND state <> 'streaming' AND seq > ? AND seq <= ?
-     ORDER BY seq DESC LIMIT ?`, [conversationId, agentId, after, upTo, LINES]).map((line) => line.id);
+     AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY seq DESC LIMIT ?`, [conversationId, agentId, after, upTo, JSON.stringify(but), LINES]).map((line) => line.id);
   const ref = db.get<{ chat_ref: string }>('SELECT chat_ref FROM conversations WHERE id = ?', [conversationId])?.chat_ref;
   const gone = ref ? new KvRepo(db).get<number>(OLD_GONE, ref) : undefined;
   return {
     splitId, conversationId, since, rests, notes: notes.slice(-NOTES),
     ...(taskId ? { taskId } : {}), ...(owner ? { owner } : {}), ...(goesOn ? { goesOn } : {}), ...(restedAt !== undefined ? { restedAt } : {}), ...(called !== undefined ? { called } : {}),
     main: lines(0, from), owed: lines(Math.min(markOf(db, agentId, conversationId) ?? from, from), from),
-    read: [...came, ...lines(from, seen)].slice(0, LINES), open: lines(seen, rung).filter((id) => !came.includes(id)),
+    // `came` has the newest last. A full list ends with one from before `seen`: only what stands before that one was read too.
+    // What of `came` has no room comes again there: an unread line may stand before it.
+    read: [...came.toReversed().slice(0, LINES - 1), ...lines(from, seen)].slice(0, LINES), open: lines(seen, rung, came),
     ...(gone !== undefined ? { gone } : {}),
   };
 }
@@ -78,6 +82,22 @@ const firstOf = (db: Db, conversationId: string, list: string[]): number => (lis
   'SELECT min(seq) AS seq FROM messages WHERE conversation_id = ? AND id IN (SELECT value FROM json_each(?))', [conversationId, JSON.stringify(list)])?.seq ?? 0));
 
 /**
+ * Whose a line is here that the main part has not read, by the same rules as placeHere: `owed` – the main part's, its mark waits
+ * for it; `part` – the part's; `read` – the part has read it; `passed` – this place counts it as answered. The other PC was only
+ * guessing what had been read there (move-reads.ts `unsure`), or the line stands here before all it had room to name: nobody
+ * gets it unless a note says so. `unread`: the lines the main part had not read there, in the order of that PC. When not all
+ * read ones are named, those between the last owed one and the last one named as read had been read too: that one is from before
+ * `seen` (placeOut). Before one kept by name an unread line can stand. With that last one not among `unread`, nothing is known.
+ */
+export function whoseUnread(db: Db, { conversationId, main, owed, read, open, gone = 0 }: StayWire, unread: string[]): (line: { id: string; seq: number; createdAt: number }) => 'owed' | 'part' | 'read' | 'passed' {
+  const [mains, owes, reads, opens] = [main, owed, read, open].map((list) => new Set(list)) as [Set<string>, Set<string>, Set<string>, Set<string>];
+  const [mainsFrom, readsFrom] = [firstOf(db, conversationId, main), firstOf(db, conversationId, read)];
+  const older = new Set(read.length < LINES ? [] : unread.slice(unread.findLastIndex((id) => owes.has(id)) + 1, Math.max(0, unread.indexOf(read[LINES - 1]!))));
+  return ({ id, seq, createdAt }) => (owes.has(id) ? 'owed' : mains.has(id) ? 'passed' : reads.has(id) ? 'read' : seq < mainsFrom ? 'passed'
+    : opens.has(id) ? 'part' : older.has(id) ? 'read' : createdAt < gone || seq < readsFrom ? 'passed' : 'part');
+}
+
+/**
  * The place as it stands here; it wins over an older one of this part or in this chat. `late`: the agent has worked here
  * since it came (its hand-over was owed), so what its main part has read here meanwhile is answered too.
  */
@@ -100,7 +120,7 @@ export function placeHere(s: RuntimeServices, agentId: string, wire: StayWire, l
     const { id, seq } = line;
     const owe = owes.has(id) && seq > here;
     const answered = !line.streams && !owe && (mains.has(id) || seq <= here || (line.at < gone && !opens.has(id)));
-    const had = answered || (!line.streams && !owe && (reads.has(id) || seq < readsFrom));
+    const had = answered || (!line.streams && !owe && (reads.has(id) || (seq < readsFrom && !opens.has(id))));
     if (step === 'main' && (line.own || answered || owe)) { from = seen = seq; if (owe) unread ||= seq; continue; }
     if (step !== 'open' && (line.own || had)) { step = 'read'; seen = seq; continue; }
     step = 'open';
@@ -109,6 +129,7 @@ export function placeHere(s: RuntimeServices, agentId: string, wire: StayWire, l
     else if (owe || opens.has(id)) rung = seq;
   }
   keepStay(s, { ...place, agentId, from, seen, rung: Math.max(seen, rung), ...(came.length ? { came } : {}) });
-  // Its read mark does not travel; left behind `from`, the main part would have a turn beside the part's for lines answered long ago.
+  // Its read mark came just before (agents/move-reads.ts), but not from an older release, nor late; left behind `from`, the
+  // main part would have a turn beside the part's for lines answered long ago.
   if (mark !== undefined) s.chats.markRead(conversationId, agentId, unread ? unread - 1 : from);
 }

@@ -35,6 +35,8 @@
 // Messages (3.1.216): its one background event is a notification (TYPE_NOTIFICATION_STATE_CHANGED): while phone use is on and
 // agreed, Notices keeps the newest 50 in memory (NoticeBuffer; gone when the service goes off) for notifications (read) and
 // notification_action (that action's own PendingIntent, with the reply's text for an action that takes text).
+// moon (18.1.41): one step of the PC's phone.moonwalk – the screen as its rows, or one touch for a thing of the reading before,
+// refused when it is no longer the same (MoonStep, MoonHands, MoonScreen); the newest reading stays in memory until the run ends.
 // Never: acts while paused or ended, or reads a password's text.
 package com.teydralab.autark.android.phoneuse;
 
@@ -95,7 +97,7 @@ public final class UseService extends AccessibilityService {
     private static volatile UseService current;
     private static volatile Runnable changed;
 
-    private final Random random = new Random();
+    final Random random = new Random();
     private final UseState state = new UseState();
     private final TypeTarget target = new TypeTarget();
     private volatile UseBubble bubble;
@@ -338,7 +340,12 @@ public final class UseService extends AccessibilityService {
         bubble = new UseBubble(this, new UseBubble.Person() {
             @Override public void pause() { synchronized (state) { if (state.pause()) show(); } release("Pause"); }
             @Override public void resume() { synchronized (state) { if (state.resume()) show(); } }
-            @Override public void end() { synchronized (state) { state.end(); bubble.close(); } release("ended by the person"); }
+            @Override public void end() {
+                UseState.Run shown;
+                synchronized (state) { shown = state.shownRun(); state.end(); bubble.close(); }
+                release("ended by the person");
+                UseLink.stopMoon(shown);
+            }
             private void release(String why) { Relock lock = relock; if (lock != null) lock.end(why); }
             @Override public boolean mayWrite() { return todo != null && todo.mayWrite(); }
             @Override public void wrote(UseState.Run holder, String words) { personWrote(holder, words); }
@@ -549,13 +556,13 @@ public final class UseService extends AccessibilityService {
     private static final AtomicInteger acting = new AtomicInteger();
 
     private Object runStep(UseState.Run step, String op, Map<String, Object> args) throws UseError {
-        boolean acts = RecordRule.TOUCHING.contains(op) && !("key".equals(op) && forPerson(Json.str(args, "key")));
+        boolean acts = RecordRule.TOUCHING.contains(op) && !("key".equals(op) && forPerson(Json.str(args, "key"))) && !("moon".equals(op) && args.get("act") == null);
         TodoButton button = todo;
         if (button != null) button.clearAgent(); // an open panel moves below the AI's bubble (it would cover its buttons)
         // An unlock while such a step runs is the AI's, also one by the person's face as the display goes on under the cover.
         // wakeup and show are for the person, so there it is theirs.
         boolean touches = acts && !RecordSession.busy()
-                || "screenshot".equals(op) && !interactive();
+                || ("screenshot".equals(op) || "moon".equals(op)) && !interactive();
         Relock lock = touches ? relock : null;
         if (lock != null) lock.touches(locked());
         if (acts) acting.incrementAndGet();
@@ -574,6 +581,7 @@ public final class UseService extends AccessibilityService {
                     swipe(num(args, "x1"), num(args, "y1"), num(args, "x2"), num(args, "y2"), (long) num(args, "durationMs"), args.get("via"));
                     return on;
                 }
+                case "moon": return moon(step, args);
                 case "type": { String now = type(step, Json.str(args, "text")); return now == null ? Json.map() : Json.map("text", now); }
                 case "key": return pressed(step, Json.str(args, "key"));
                 case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"), args.get("shortcut"));
@@ -618,7 +626,7 @@ public final class UseService extends AccessibilityService {
         switch (state.mode()) {
             case ACTIVE: bubble.active(); break;
             case PAUSED: bubble.held(); break;
-            default: bubble.close();
+            default: bubble.close(); moonShot = null;
         }
     }
 
@@ -669,7 +677,36 @@ public final class UseService extends AccessibilityService {
         return new UseError(why.code, why.message);
     }
 
+    /** Right before a touch: the step's time is not over, and the person did not tap Pause or ✕. */
+    void ready() throws UseError {
+        notLate();
+        if (!state.acting()) throw interrupted();
+    }
+
     // ------------------------------------------------------------------ steps
+
+    /** The reading the next touch of this run is compared with. Taken away before each step: after one that failed, the run reads first. */
+    private volatile MoonScreen.Shot moonShot;
+    private UseState.Run moonRun;
+
+    private Map<String, Object> moon(UseState.Run step, Map<String, Object> args) throws UseError {
+        long began = SystemClock.elapsedRealtime();
+        Map<String, Object> out = needsDisplay(step);
+        MoonScreen.Shot last;
+        synchronized (state) {
+            last = step.equals(moonRun) ? moonShot : null;
+            moonShot = null;
+        }
+        MoonStep.Answer answer = MoonStep.run(args, last, new MoonHands(this, began));
+        synchronized (state) {
+            if (state.presenting(step) && answer.shot != null) {
+                moonRun = step;
+                moonShot = answer.shot.kept();
+            }
+        }
+        out.putAll(answer.reply);
+        return out;
+    }
 
     private Map<String, Object> tree(UseState.Run step, boolean asSeen) throws UseError {
         String recording = RecordRule.whileRecording(RecordSession.busy(),"reading the screen (phone.ui_tree)");
@@ -1228,7 +1265,7 @@ public final class UseService extends AccessibilityService {
     // the new words, as before). No cursor guess: on the Samsung (0.3.11, 10.11.2026) WhatsApp's search – a zero-width
     // space, then "Ask Meta AI or Search", no hint – still got the words behind its placeholder; the cursor check, which
     // kept any field whose cursor was not at 0, is the one path that leaves such a field untouched.
-    private CharSequence existing(AccessibilityNodeInfo field) {
+    CharSequence existing(AccessibilityNodeInfo field) {
         CharSequence text = field.getText();
         if (field.isShowingHintText() || text == null || TypedText.placeholder(text, field.getHintText())) return "";
         if (!setText(field, "")) return text;
@@ -1237,7 +1274,7 @@ public final class UseService extends AccessibilityService {
         return "";
     }
 
-    private static boolean setText(AccessibilityNodeInfo field, CharSequence value) {
+    static boolean setText(AccessibilityNodeInfo field, CharSequence value) {
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
         boolean ok = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
@@ -1303,7 +1340,7 @@ public final class UseService extends AccessibilityService {
     boolean interactive() { return PhoneReport.lit(this); }
 
     /** A UI hint, not an assertion that authentication succeeded when the prompt goes away. Reads IDs, not text. */
-    private boolean authenticationPrompt() {
+    boolean authenticationPrompt() {
         for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
             int type = window.getType();
             if (type != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM
@@ -1379,7 +1416,7 @@ public final class UseService extends AccessibilityService {
         return "android".equals(pkg) ? null : pkg;
     }
 
-    private Map<String, Object> open(String url, String pkg, String app, Object shortcut) throws UseError {
+    Map<String, Object> open(String url, String pkg, String app, Object shortcut) throws UseError {
         Intent intent;
         Shortcuts.Entry entry = shortcut == null ? null : Shortcuts.find(this, shortcut);
         if (entry != null) {
@@ -1421,7 +1458,7 @@ public final class UseService extends AccessibilityService {
         try {
             try { startActivity(intent); } catch (RuntimeException error) { throw new UseError("conflict", "Android did not open it: " + error.getMessage()); }
             if (entry != null) return awaitEntry(entry, before);
-            if (watchingFront) awaitFront(pkg, app);
+            if (watchingFront) awaitFront(pkg, app, before);
         } finally {
             watchingFront = false;
         }
@@ -1441,23 +1478,32 @@ public final class UseService extends AccessibilityService {
 
     /** How long phone.open waits for its app to come to the front (StepDeadline's 15 s hold this and one tree read). */
     static final long OPEN_WAIT_MS = 6_000;
+    /** Of that, how long a window that came up may take until it can be read. A game's may never be. */
+    static final long READABLE_MS = 4_000;
 
     /**
      * 27.11.2026 (SimplySign: "opened", yet the app never showed): the started app has to come to the front – a window of
      * its package came up, or the window in front is its own – else the step fails with which app is there instead.
+     * Android tells of a new window one to three seconds before anything in it can be read (emulator, 28.12.2026): it waits for
+     * that too, or the agent's next look finds no window, or still the app `before`.
      */
-    private void awaitFront(String pkg, String shown) throws UseError {
+    private void awaitFront(String pkg, String shown, String before) throws UseError {
         long until = SystemClock.elapsedRealtime() + OPEN_WAIT_MS;
+        boolean came = false;
         for (int tick = 1; SystemClock.elapsedRealtime() < until; tick++) {
-            if (pkg.equals(cameUp)) return;
-            if (tick % 5 == 0) { // every half second: an app already in front brings no new window
-                if (authenticationPrompt()) return;
-                AccessibilityNodeInfo front = front();
-                if (front != null && pkg.contentEquals(front.getPackageName() == null ? "" : front.getPackageName())) return;
+            if (tick % 5 == 0 && authenticationPrompt()) return;
+            AccessibilityNodeInfo front = front(); // an app already in front brings no new window
+            String now = front == null ? "" : str(front.getPackageName());
+            if (pkg.equals(now)) return;
+            if (!came && pkg.equals(cameUp)) {
+                came = true;
+                until = Math.min(until, SystemClock.elapsedRealtime() + READABLE_MS);
             }
+            if (came && !now.isEmpty() && !now.equals(before)) return; // it led on to another app at once: a permission, a sign-in
             try { Thread.sleep(100); }
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new UseError("timeout", "The step ran out of time on the phone."); }
         }
+        if (came) return;
         AccessibilityNodeInfo front = front(); // an app already in front brings no new window: its own window counts
         String now = front == null ? null : str(front.getPackageName());
         if (pkg.equals(now) || pkg.equals(cameUp)) return;
@@ -1554,7 +1600,7 @@ public final class UseService extends AccessibilityService {
 
     private static AccessibilityNodeInfo editable(AccessibilityNodeInfo node) { return node != null && node.isEditable() ? node : null; }
 
-    private static String str(CharSequence value) { return value == null ? "" : value.toString(); }
+    static String str(CharSequence value) { return value == null ? "" : value.toString(); }
 
     private AccessibilityNodeInfo root() throws UseError {
         AccessibilityNodeInfo root = front();
@@ -1565,7 +1611,7 @@ public final class UseService extends AccessibilityService {
     /** The window in front as the person sees it: the active one – unless that is my own typing window (BubbleTyping,
      *  the floating panel); then the topmost app window under it, so the
      *  AI never reads, types into or measures the person's draft. */
-    private AccessibilityNodeInfo front() {
+    AccessibilityNodeInfo front() {
         AccessibilityNodeInfo active = getRootInActiveWindow();
         if (active == null || !typingWindow(active)) return active;
         AccessibilityNodeInfo best = null;
@@ -1581,7 +1627,7 @@ public final class UseService extends AccessibilityService {
     }
 
     /** My own typing window: the activity decor, or a one-pixel picker/permission window. */
-    private boolean typingWindow(AccessibilityNodeInfo root) {
+    boolean typingWindow(AccessibilityNodeInfo root) {
         if (!getPackageName().equals(str(root.getPackageName()))) return false;
         if (BubbleTyping.class.getName().equals(str(root.getClassName()))) return true;
         Rect bounds = new Rect();
@@ -1589,13 +1635,13 @@ public final class UseService extends AccessibilityService {
         return bounds.width() <= BubblePick.SIZE && bounds.height() <= BubblePick.SIZE;
     }
 
-    private void enter(AccessibilityNodeInfo field) throws UseError {
+    void enter(AccessibilityNodeInfo field) throws UseError {
         if (Build.VERSION.SDK_INT < 30 || !field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) {
             throw new UseError("conflict", "This field did not take Enter.");
         }
     }
 
-    private void gesture(Gestures.Stroke stroke) throws UseError { gesture(stroke, false); }
+    void gesture(Gestures.Stroke stroke) throws UseError { gesture(stroke, false); }
 
     private void gesture(Gestures.Stroke stroke, boolean onTodo) throws UseError {
         notLate();
@@ -1987,7 +2033,7 @@ public final class UseService extends AccessibilityService {
         return display == null ? 0 : display.getRotation();
     }
 
-    private int[] screen() {
+    int[] screen() {
         if (Build.VERSION.SDK_INT >= 30) {
             Rect bounds = ((android.view.WindowManager) getSystemService(WINDOW_SERVICE)).getCurrentWindowMetrics().getBounds();
             return new int[] { bounds.width(), bounds.height() };
@@ -2008,7 +2054,7 @@ public final class UseService extends AccessibilityService {
     }
 
     /** An AccessibilityNodeInfo as ScreenTree reads it (RecordWatch reads a tapped element and the pattern view with it). */
-    static final class Wrapped implements ScreenTree.Node {
+    static final class Wrapped implements MoonScreen.Node {
         final AccessibilityNodeInfo info;
         Wrapped(AccessibilityNodeInfo info) { this.info = info; }
         @Override public CharSequence text() { return info.getText(); }
@@ -2028,5 +2074,13 @@ public final class UseService extends AccessibilityService {
         @Override public boolean password() { return info.isPassword(); }
         @Override public int childCount() { return info.getChildCount(); }
         @Override public ScreenTree.Node child(int index) { AccessibilityNodeInfo child = info.getChild(index); return child == null ? null : new Wrapped(child); }
+        @Override public boolean editable() { return info.isEditable(); }
+        @Override public CharSequence hint() { return info.getHintText(); }
+        @Override public boolean showsHint() { return info.isShowingHintText(); }
+        @Override public boolean heading() { return Build.VERSION.SDK_INT >= 28 && info.isHeading(); }
+        @Override public boolean lines() { return info.isMultiLine(); }
+        @Override public boolean goesOn() { return MoonHands.further(info, false) != 0; }
+        @Override public boolean goesBack() { return MoonHands.further(info, true) != 0; }
+        @Override public boolean refresh() { return info.refresh(); }
     }
 }

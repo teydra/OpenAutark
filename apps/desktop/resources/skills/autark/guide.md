@@ -30,8 +30,8 @@ How the team weighs a purchase is a skill (`money`), not a limit in the app; a c
   @mentions address an agent directly. A chat has no right-click menu: the person tells an agent
   in it to pin, mute, rename, archive it or put it under another chat (`chat.update`), or does it in the chat's details
   (a click on its name) › Advanced, where Delete is too. "Keep messages" stands there as well: a new chat keeps its messages for a month,
-  then the older ones go for good, once a day, while the last ten always stay (`keep` in `chat.update`). Export: Settings > About; a task id in a line shows as a chip with the task's title and state. A 1:1 has no Add –
-  "Start a group with them" in its details opens a new group.
+  then the older ones go for good, once a day, while the last ten always stay (`keep` in `chat.update`). Export: Settings > About; a task id in a line shows as a chip with the task's title and state. A 1:1 has no Add.
+  **New agent** in Settings › Team creates an agent and opens its 1:1; the row appears only with the corresponding rights.
 - **Team**: the org chart – agents, their managers, roles and modes, grouped by space (`spaces.list`, `spaces.save`).
 - **Tabs**, like a browser: websites and, from the "+" page, Tasks, Activity, Notes, Media, Files (any file opens
   in a tab with a plain editor), Screen, an agent's own browser and the pages anyone added. Each chat has its own area
@@ -98,8 +98,8 @@ References are the person's own words, reasons and corrections ("Remember why…
 would; a guess at how they would answer carries its sources.
 
 ## Devices, computer use and browser
-- A device joins with the QR code, the Company ID or a person's My ID (Settings › Devices; `devices.connect`; skill
-  `devices`). The new device shows a code – 4 digits after the QR code, 8 after typed digits –, and it is typed on the
+- A device joins with a person's My ID (profile menu, under the name: QR code and number) or the Company ID (Team, +);
+  before 0.3.77 both stood in Settings › Devices (`devices.connect`; skill `devices`). The new device shows a code – 4 digits after the QR code, 8 after typed digits –, and it is typed on the
   device of the company that accepts, in the row that asks (Settings › Devices).
   `devices.requests` lists the devices asking to join; in Trust AI mode `devices.decide` accepts one with that code,
   which the person reads to me from the new device; no list holds it (Secure mode: the person types it themselves).
