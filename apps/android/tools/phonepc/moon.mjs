@@ -109,11 +109,14 @@ const BEFORE = {
   ][results.length]?.(),
   dark: (results) => {
     if (!results.length) return ['phone.open', { app: SETTINGS, screen: 'main' }];
-    if (results.length % 2) return TREE;
-    const trees = results.filter((_, index) => index && index % 2 === 1), here = trees.at(-1), was = trees.at(-2);
+    const acted = results.findLastIndex((each) => !/Format: class "text"/.test(each)), looks = results.length - 1 - acted;
+    if (!looks) return TREE;
+    const here = results.at(-1), was = results[acted - 1];
     const box = (tree) => tree && at(tree, /Switch.*Dark theme|Dark theme.*Switch/);
-    if (box(was) || results.length > 16) return undefined; // the switch stood there a step ago, so it was tapped
-    const place = box(here) ?? at(here, /"Display/);
+    if (box(was) || results.length > 20) return undefined; // the switch stood there a step ago, so it was tapped
+    const line = at(here, /"Display/);
+    if (!box(here) && line && at(was, /"Display/) && looks < 4) return TREE; // the page it tapped is still going: a second tap would hit the next one
+    const place = box(here) ?? line;
     return place ? tap(place) : ['phone.act', { action: 'swipe', x: 300, y: 900, toX: 300, toY: 300, durationMs: 400 }];
   },
 };
