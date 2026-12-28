@@ -178,7 +178,7 @@ export class SettingsStore implements SettingsService {
     return this.shared?.before(key);
   }
 
-  update(patch: SettingsPatch, how: { synced?: boolean } = {}): Settings {
+  update(patch: SettingsPatch, how: { synced?: boolean; whole?: boolean } = {}): Settings {
     checkPatchShape(patch);
     let taken = false;
     if (this.doc) {
@@ -192,7 +192,7 @@ export class SettingsStore implements SettingsService {
       const rejected = Object.fromEntries(Object.entries(this.rejected).filter(([section]) => !(section in patch))); // the change replaces what was not applied
       const undo = this.share(next, patch, how.synced === true);
       const unkeep = this.kept.ahead(next);
-      try { if (this.doc) this.write(next, true, rejected); } catch (error) { unkeep(); undo(); throw error; }
+      try { if (this.doc) this.write(next, true, rejected, how.whole); } catch (error) { unkeep(); undo(); throw error; }
       if (patch.security && 'pcUse' in patch.security) this.sharedNote = undefined; // the person answered here
       this.rejected = rejected; // only once the file says so: a failed save keeps what is held
       this.cache = next;
@@ -385,7 +385,7 @@ export class SettingsStore implements SettingsService {
 
 
   /** Writes `settings` (sections not applied stay as written); `strict` throws when it fails, else it is logged. */
-  private write(settings: Settings, strict: boolean, rejected = this.rejected): void {
+  private write(settings: Settings, strict: boolean, rejected = this.rejected, whole = false): void {
     const doc = this.doc!;
     this.writeSchema();
     const why = Object.fromEntries([...this.problems].reverse().map((problem) => [problem.section, problem.detail]));
@@ -399,7 +399,7 @@ export class SettingsStore implements SettingsService {
       return;
     }
     try {
-      doc.write(text);
+      doc.write(text, undefined, whole);
     } catch (error) {
       this.deps.log?.warn('settings.json not written', { error: String(error) });
       if (strict) throw new WorkforceError('unavailable', 'The settings could not be saved: settings.json in the Autark folder cannot be written.');

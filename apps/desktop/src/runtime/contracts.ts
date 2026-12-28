@@ -67,8 +67,11 @@ export interface Paths {
 
 export interface SettingsService {
   get(): Settings;
-  /** `synced`: what another PC of this company sent (devices/sync) – the companies here that take it over send nothing for it. */
-  update(patch: SettingsPatch, how?: { synced?: boolean }): Settings;
+  /**
+   * `synced`: what another PC of this company sent (devices/sync) – the companies here that take it over send nothing for it.
+   * `whole`: a save that cannot be put in place throws and leaves the file as it was (root/text-doc.ts).
+   */
+  update(patch: SettingsPatch, how?: { synced?: boolean; whole?: boolean }): Settings;
   /** get() with the changes on disk that were not handed over yet: before a decision that rests on what the person set. */
   latest?(): Settings;
   /** The keys whose value came from another company of this PC since this was last asked (settings/shared-values.ts). */

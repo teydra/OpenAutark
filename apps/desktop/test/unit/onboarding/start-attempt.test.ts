@@ -6,6 +6,7 @@ import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileS
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { forgetStart, keepStart, noteStart, startTakenBack, START_FILE } from '../../../src/runtime/onboarding/start-attempt.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -117,4 +118,19 @@ test('no file, a cut one, another version, one that is too large: no Start was t
     writeFileSync(file, text);
     assert.equal(startTakenBack(db, dir), undefined, text.slice(0, 30));
   }
+});
+
+test('the rows are not on the disk yet: the file stays until they are, and its receipt with it', (t) => {
+  const { db, dir, file, receipt } = folder(t);
+  const reader = new DatabaseSync(db.get<{ file: string }>('PRAGMA database_list')!.file);
+  t.after(() => { if (reader.isOpen) reader.close(); });
+  reader.exec('BEGIN');
+  reader.prepare('SELECT count(*) FROM kv').get(); // it still reads the state before the Start
+  db.tx(() => noteStart(db, dir, 1));
+  forgetStart(db, dir);
+  assert.deepEqual([existsSync(file), receipt()], [true, true]);
+  assert.equal(startTakenBack(db, dir), undefined);
+  reader.close();
+  forgetStart(db, dir);
+  assert.deepEqual([existsSync(file), receipt()], [false, false]);
 });

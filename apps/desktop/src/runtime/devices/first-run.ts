@@ -115,9 +115,9 @@ export function findableNow(s: Pick<RuntimeServices, 'settings' | 'db'>, peer: P
  * none is set yet (an employee's PC named its company after the person's folder before: "company-3").
  */
 export function finishFirstRun(s: Pick<RuntimeServices, 'settings' | 'db'>, name?: string): void {
-  leaveHome(s.db, () => {
+  leaveHome(s.db, (home) => {
     nameOwner(s, name);
-    if (s.settings.get().onboarding?.step !== 'done') s.settings.update({ onboarding: { completed: true, step: 'done' } });
+    if (s.settings.get().onboarding?.step !== 'done') s.settings.update({ onboarding: { completed: true, step: 'done' } }, { whole: home });
     isSetUp(s); // the mark
   });
 }
