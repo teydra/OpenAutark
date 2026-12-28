@@ -29,8 +29,8 @@ test('the tag, its title and the line with it', () => {
   assert.equal(shownOf(undefined), undefined);
 });
 
-test('wiring: the live bar and the time\'s title carry the temperature in their existing slots', () => {
-  assert.match(read('chat/LiveBar.tsx'), /withTemperature\(modelLine\(run\), shownOf\(run\)\)/, 'the live bar\'s title (the running run\'s model, effort and temperature)');
+test('wiring: the work view and the time\'s title carry the temperature in their existing slots', () => {
+  assert.match(read('chat/WorkRow.tsx'), /withTemperature\(modelLine\(run\), shownOf\(run\)\)/, 'a job\'s title (the running run\'s model, effort and temperature)');
   const item = read('chat/MessageItem.tsx');
   assert.match(item, /temperatureTitle\(message\.meta\.temperature\)/);
 });

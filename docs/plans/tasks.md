@@ -85,7 +85,7 @@ most one level of parts, one log (the lines of the person and the agents, quiet 
   part's title). A part has no room of its own.
 - Where a task came from is its `origin` (typed, phone, chat `<id>`, mail, schedule – `shared/model/origin.ts`, a new
   keyed source `chat:<id>`): a fact, never a place.
-- An agent's turn on a task runs in the task's room: it reads the room's new lines, its live bar shows there, and its
+- An agent's turn on a task runs in the task's room: it reads the room's new lines, its work view shows there, and its
   `<chat to="<task id>">` lines land there.
 - In code, `quest` and `todo` stay for now; the person sees "task" and "parts" (Q4).
 

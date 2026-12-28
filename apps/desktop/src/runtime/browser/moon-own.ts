@@ -9,7 +9,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { MotionStep } from '../../shared/model/pointer-motion.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { MoonBusy, type MoonAnswer, type MoonCall, type MoonRun, type MoonSeat } from '../../shared/model/moon-call.ts';
-import { MoonEngine, unreached } from '../../shared/model/moon-engine.ts';
+import { MoonEngine } from '../../shared/model/moon-engine.ts';
 import { takeHeld, withPass } from './nav-guard.ts';
 import type { CdpSessionLike, PageLike } from './page.ts';
 import { surfaceOf, useOf } from './place.ts';
@@ -69,20 +69,17 @@ class OwnJob {
   async run(call: MoonCall): Promise<MoonAnswer> {
     if (call.op === 'end') { await this.finish(); return {}; }
     if (call.op === 'begin') return this.begin(call.human);
-    if (this.over || !this.session || this.engine.closed) return unreached(call, new WorkforceError('not_found', CLOSED));
+    if (this.over || !this.session || this.engine.closed) throw new WorkforceError('not_found', CLOSED);
     const page = this.pages.get(this.engine.tabId ?? '');
     if (page) this.session.active = page;
-    let reached = false;
     try {
       this.tab = (await this.deps.browser.tabOf(this.deps.agentId, undefined, this.deps.use)).tab; // also: the browser is in use, no idle close
-      reached = true;
       return await this.engine.run(call);
     } catch (error) {
       if (this.taken) this.engine.personUsed();
-      if (!reached) return unreached(call, error);
       if (!(error instanceof MoonBusy)) throw error;
-      try { this.deps.browser.takeovers.guard(this.deps.agentId, this.deps.use); } catch (busy) { return unreached(call, busy); } // says so itself, and wakes the agent afterwards
-      return unreached(call, new WorkforceError('conflict', PERSON_USING));
+      this.deps.browser.takeovers.guard(this.deps.agentId, this.deps.use); // says so itself, and wakes the agent afterwards
+      throw new WorkforceError('conflict', PERSON_USING);
     }
   }
 

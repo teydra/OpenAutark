@@ -11,7 +11,8 @@ import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { PHONE_READING } from '../moonwalk/job-steps.ts';
-import { endOf, failedEnd, MOON_BUSY, personSeats, REVIEW_MS } from '../moonwalk/person-end.ts';
+import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
+import { withLateWords } from '../moonwalk/person-late.ts';
 import { moonWords } from '../moonwalk/work.ts';
 import type { AppPhones } from './app-driver.ts';
 import { MOONWALK } from './bubble-input.ts';
@@ -45,10 +46,11 @@ export function startPhoneMoon(services: RuntimeServices, words: string, device:
   const live = list.begin({ job, phone: device.name, device: device.id, step: PHONE_READING });
   live.listen(); // the phone still opens: what they say meanwhile is kept for the job
   const hand: Hand = { paused: false, ended: false };
-  return work(services, screen, { job: order, id: device.id }, live, hand, options).catch((error: unknown) => {
+  const late = (): string => (hand.ended ? '' : live.late()); // ✕ on the phone is a stop too
+  return withLateWords({ late, order: live.order, signal: live.signal }, order, (next) => work(services, screen, { job: next, id: device.id }, live, hand, options).catch((error: unknown) => {
     services.log.warn('moonwalk: the person\'s job on the phone ended early', { error: error instanceof Error ? error.message : String(error) });
     return failedEnd(services, error, { stopped: live.signal.aborted || hand.ended, yours: hand.paused ? YOURS : undefined });
-  }).then((end) => {
+  }), session?.earlier).then((end) => {
     live.end(live.signal.aborted && end.kind !== 'stopped' ? { kind: 'stopped', text: 'You stopped it.', did: end.did, ms: end.ms } : end);
     if (!session && !live.signal.aborted && !hand.ended) notice(services, device.id, end);
   });
@@ -84,7 +86,7 @@ async function onPhone(services: RuntimeServices, screen: Screen, job: string, i
   const worked = await workPhoneMoon(services, {
     job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, step, signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
-    review: (text) => live.review(text, REVIEW_MS), listen: live.listen, parts: true,
+    onAsk: live.ask, listen: live.listen, parts: true,
   }, { plan: takeWarm(services), ...options });
   return endOf(services, worked, yours());
 }

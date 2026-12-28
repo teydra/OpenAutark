@@ -20,7 +20,7 @@
 // 11.12.2026 (23.1.108 D, Vera's review of #643): the same wait is told to the person – after STALL_LOCAL_SAY_MS of silence the run's note
 // becomes localWaitLine (minutes counted, refreshed each minute: deps.onWait → the run's note, as the memory queue's longWaitLine does) and
 // onWait(undefined) with the first sign of life – the wait is over, the caller writes its own plain note. The one home of those words and of the knowledge "a local model is still waiting for its
-// answer"; every live line (chat header, LiveBar, WorkNow, phone) reads the note.
+// answer"; every live line (chat header, WorkView, WorkNow, phone) reads the note.
 // 11.12.2026 (3.4.77a, a beginner's first job on gemma4:12b: three minutes of a bare "Working", then Stop): the line comes after
 // STALL_LOCAL_SAY_MS = 15 s and says what the model does – it reads the request (the turn's start) or a tool's result (after a call) –
 // with the minutes. No percentage: Ollama, LM Studio and the OpenAI-compatible servers send nothing while they read and report the

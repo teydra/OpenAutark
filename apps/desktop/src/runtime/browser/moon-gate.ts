@@ -3,7 +3,7 @@
 // it would press is read by the tab's side (moon-call.ts aim), and commit-gate.ts judges and asks.
 // The person's own job (moon-person.ts) asks nobody: they sit in front of it, so such a step is left for them to press.
 // Owns: that translation, and that a command nobody could look at does not run. Never: judges a step itself, asks the person,
-// or replaces the guard of the job loop (runtime/moonwalk/guard.ts), which comes before it.
+// or knows what the job orders: that the worker judges as it chooses its step (runtime/moonwalk/rules.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';

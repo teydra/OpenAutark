@@ -1,22 +1,19 @@
 // Moonwalk's job loop: one job in words, one clear result back. The agent hands over the way, a small fast model goes it on
 // one browser tab.
-// Fast: few calls (all that a page allows in one answer), commands run while they stream, and the next page is read the moment
-// it stands still. Safe: whatever presses something is looked at by a second call before it goes (job-press.ts, job-looks.ts,
-// guard.ts); what costs money is never pressed, also when the job orders it: it is handed back ready.
+// Fast: one call per page, with all that a page allows in one answer; commands run while they stream, nothing else is asked before
+// a press, and the next page is read the moment it stands still. The worker judges by itself what the job orders (rules.ts); where
+// a step would go beyond it, it asks the person, and an agent's job ends with that question.
 // Owns: the order of a job – read, ask, run, look again –, its limits and its end. Never: a browser, a model or a stored value
-// itself; it works on the seams of types.ts. Nothing of it runs on after the result: open looks and calls are cancelled.
+// itself; it works on the seams of types.ts. Nothing of it runs on after the result: open calls are cancelled.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { bareName } from '../../shared/model/moon-permit.ts';
-import { isTrouble } from './guard.ts';
-import { nameOf } from './job-press.ts';
+import { isTrouble, nameOf } from './job-page.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import { linesOf, notYet, place } from './job-shown.ts';
 import { LISTENING_STEP, openingStep, PHONE_READING, readingStep } from './job-steps.ts';
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
-import type { MoonBill } from './types.ts';
 import { bare, changes, parse } from './words.ts';
 import type { MoonLine } from './words.ts';
 import { act } from './job-action.ts';
@@ -24,9 +21,6 @@ import { JobState, Stopped } from './job-state.ts';
 import type { MoonJob } from './job-state.ts';
 
 export type { MoonJob } from './job-state.ts';
-
-/** A second look that was still open at the end is paid all the same: its middle price. */
-const OPEN_LOOK: MoonBill = { model: 'a look still open at the end, at its middle price', in: 0, write: 0, read: 0, out: 0, dollars: 0.0009, first: 0, ms: 0, check: true };
 
 /** So long the worker waits for the rest of a sentence before it goes by the words it has. */
 export const REST_MS = 12_000;
@@ -45,16 +39,15 @@ export async function moonwalk(job: MoonJob): Promise<MoonResult> {
 class Walk extends JobState {
   /** The worker waits for the rest of the JOB. */
   private open = false;
+  /** The worker's question to the person, until it is put to them. */
+  private asked: string | null = null;
 
   async run(): Promise<MoonResult> {
     // An error must not lose the bill and what was done so far.
     try {
       await this.walk();
     } catch (error) {
-      if (this.end?.end === 'pressed') {
-        // The one press went out before the line broke or the job was stopped. That is what the agent has to know.
-      } else if (error instanceof MoonRefused) {
-        this.held += 1;
+      if (error instanceof MoonRefused) {
         this.end = { end: 'stopped', fixed: true, answer: error.message };
       } else if (error instanceof Stopped) {
         this.end = {
@@ -66,7 +59,7 @@ class Walk extends JobState {
         const unseated = error instanceof WorkforceError && error.details?.moonwalk === 'no_account';
         this.end = {
           end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). The step under way may have gone through; what stands below was done before it, nothing after it.`,
-          plain: unseated ? 'I had to stop here: no Claude account can go on right now, its limit may be reached.' : `Something went wrong: ${why.slice(0, 200)}`,
+          plain: unseated ? 'I had to stop here: no account can go on right now, its limit may be reached.' : `Something went wrong: ${why.slice(0, 200)}`,
         };
       }
     }
@@ -79,7 +72,7 @@ class Walk extends JobState {
   private async line(line: string): Promise<void> {
     const { page, at } = this;
     this.alive();
-    if (this.end || this.failed.length || this.open) return;
+    if (this.end || this.failed.length || this.open || this.asked !== null || this.waiting) return;
     const c = parse(line);
     if (!c) {
       if (/^[:*>–—-]* ?[A-Z]\S*( \S+){3}/.test(line)) this.note({ talk: line });
@@ -95,7 +88,12 @@ class Walk extends JobState {
       else this.failed.push('... : no more words come, do the JOB as it stands or stop with x');
       return;
     }
-    if (this.dirty && !['done', 'stop', 'ready'].includes(c.do)) {
+    if (c.do === 'ask') {
+      this.asked = c.text ?? '';
+      return;
+    }
+    // After any step on a phone or PC the screen is a new one. The step brought it along, so this costs no way there.
+    if ((this.dirty || (page.apps && this.acted > 0)) && !['done', 'stop'].includes(c.do)) {
       await this.settle();
       await this.look();
       this.dirty = false;
@@ -124,7 +122,6 @@ class Walk extends JobState {
         this.extra.push(`LINES with "${c.text}": ${hits.length}\n${hits.slice(0, 60).join('\n')}`);
         return;
       }
-      case 'ready': return this.ready(c);
     }
     await act(this, c, line);
   }
@@ -176,21 +173,6 @@ class Walk extends JobState {
     };
   }
 
-  /** The model leaves the costly press to the agent. */
-  private async ready(c: MoonLine): Promise<void> {
-    const { page } = this;
-    const bad = (await this.fresh()).find(isTrouble);
-    if (bad) {
-      this.failed.push(`$ : the page says "${bad.slice(0, 120)}"`);
-    } else if (c.n === undefined || page.index[c.n] === undefined) {
-      this.failed.push(`${c.n} is not on this page`);
-    } else if (/\(off\)/.test(page.state[c.n] ?? '')) {
-      this.failed.push(`$ : ${c.n} "${nameOf(page, c.n)}" can't be used yet, something is missing`);
-    } else {
-      this.handOver(c.n, c.text);
-    }
-  }
-
   // ---- the walk ----
 
   private async walk(): Promise<void> {
@@ -214,21 +196,23 @@ class Walk extends JobState {
       head = '';
       this.failed = [];
       this.extra = [];
-      if (this.bill.filter((b) => !b.check).length >= limits.calls || this.spent() > limits.dollars || this.late()) {
+      if (this.bill.length >= limits.calls || this.spent() > limits.dollars || this.late()) {
         this.end = { end: 'limit', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.`, plain: 'This took longer than one job may, so I stopped here. Tell me to go on, or do the rest yourself.' };
         return;
       }
       messages.push({ role: 'user', content });
       const before = at.last;
       const text = await this.answer(content);
-      if (!text) this.failed.push('no command came');
+      if (!text && !this.waiting) this.failed.push('no command came');
       if (this.hasEnded()) {
-        if (!this.waiting || !/^(?:answer|stopped|ready)$/.test(this.endKind())) return;
+        if (!this.waiting || !/^(?:answer|stopped)$/.test(this.endKind())) return;
         this.end = null; // the person added something while the last answer came: that is still to be done
         continue;
       }
-      const waited = this.open;
-      if (waited) await this.restOfJob();
+      const waited = this.open || this.asked !== null;
+      if (this.open) await this.restOfJob();
+      if (this.asked !== null) await this.askPerson(this.asked);
+      if (this.hasEnded()) return;
       if (this.acted) {
         await this.settle();
         const now = await this.look();
@@ -237,7 +221,7 @@ class Walk extends JobState {
         await this.signIn();
       } else if (waited) {
         await this.look(); // the person may have moved something while they spoke
-      } else if (!this.failed.length && !this.extra.length) {
+      } else if (!this.failed.length && !this.extra.length && !this.waiting) {
         this.failed.push('no command came');
       }
     }
@@ -249,6 +233,16 @@ class Walk extends JobState {
     if (await this.more(REST_MS)) return;
     this.parts = false; // one wait in vain is enough
     this.failed.push('... : the person said no more, do the JOB as it stands or stop with x and say what is missing');
+  }
+
+  /** The person's words come with the next content, right after the worker's own question. Without them the job ends here. */
+  private async askPerson(question: string): Promise<void> {
+    this.asked = null;
+    if (await this.question(question)) return;
+    this.end = {
+      end: 'stopped', answer: 'The worker needs an answer before it goes on; nothing after this was done.', claim: question,
+      plain: `I still needed to know: ${question}`, question,
+    };
   }
 
   /** The lines of an answer set the end while it streams. */
@@ -287,7 +281,6 @@ class Walk extends JobState {
     this.wrote = false;
     let chain = Promise.resolve();
     const broke: unknown[] = [];
-    this.looks.guess(this.at);
     const onLine = (line: string): void => {
       chain = chain.then(() => (broke.length ? undefined : this.line(line))).catch((error: unknown) => {
         broke.push(error);
@@ -313,17 +306,13 @@ class Walk extends JobState {
   // ---- the result ----
 
   private async result(end: MoonEnd): Promise<MoonResult> {
-    const { page, at, looks, bill } = this;
-    looks.noteIdle();
-    for (let i = looks.running; i > 0; i -= 1) bill.push({ ...OPEN_LOOK });
-    const paid = [...bill]; // what is cancelled now adds nothing any more
+    const { page, at } = this;
+    const paid = [...this.bill]; // what is cancelled now adds nothing any more
     let where: unknown = null;
     if (end.shown && end.shownAt === page.url && !this.over.signal.aborted) {
       where = await this.wait(page.find(end.shown.replace(/[[\]|]/g, ' ').trim())).catch(() => null);
     }
     const safe = (x: string): string => page.safe(x);
-    // An end that leaves this button to the agent names it itself; one that came after it, such as a stop, does not.
-    const unused = this.send?.button ?? (end.button && this.unpressed === bareName(end.button) ? null : this.unpressed);
     return {
       ...end,
       answer: safe(end.answer),
@@ -332,21 +321,13 @@ class Walk extends JobState {
       ...(end.shown ? { shown: safe(end.shown) } : {}),
       ...(end.shownAt ? { shownAt: safe(end.shownAt) } : {}),
       ...(end.said ? { said: end.said.map(safe) } : {}),
-      ...(end.button ? { button: safe(end.button) } : {}),
-      ...(end.cost ? { cost: safe(end.cost) } : {}),
       where,
       did: this.did.map(safe),
-      left: this.left.map((x) => ({ ...x, name: safe(x.name) })),
       url: safe(page.url || this.start || ''),
       title: at.last.head.split('\n')[0],
       ms: Math.round(performance.now() - this.t0),
       dollars: this.spent(),
       calls: paid.length,
-      checks: looks.checks,
-      checkMs: Math.round(looks.checkMs),
-      early: { ...looks.early, saved: Math.round(looks.early.saved) },
-      held: this.held,
-      ...(unused ? { unused: safe(unused) } : {}),
       bill: paid,
       messages: this.messages,
     };

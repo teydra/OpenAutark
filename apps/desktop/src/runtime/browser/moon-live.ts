@@ -12,9 +12,8 @@ import { realTimers, type Timers } from '../flow/timers.ts';
 export const MOON_STEP_EVERY_MS = 250;
 export const MOON_STOPPED = 'The person stopped this job.';
 
-/** A whole part of the person's speech that is only this ends the job, or lets a press they look at go at once. */
+/** A whole part of the person's speech that is only this ends the job. */
 const STOP_WORD = /^(?:stop+|halt|stop it|hör auf|aufhören|abbrechen|cancel)$/i;
-const GO_WORD = /^(?:ja|yes|ok|okay|go|go on|los|passt|senden|send it|abschicken)$/i;
 const bare = (text: string): string => text.replace(/[.,!?…]/g, '').trim();
 
 export interface MoonLiveDeps { now: () => number; emit: (state: MoonwalkState) => void; timers?: Timers }
@@ -30,8 +29,8 @@ export interface MoonHandle {
   phone(name: string): void;
   /** The program it works in now. */
   program(name: string): void;
-  /** Shows what comes next and holds: true after `ms` or once the person says go, false when they say anything else meanwhile, throws at their Stop. */
-  review(text: string, ms: number): Promise<boolean>;
+  /** The job asks the person this and waits for their words; null once it goes on. */
+  ask(text: string | null): void;
   /** From now on the person can add words while the job runs; each reaches `take`. Without it they are kept for the next `take`,
    *  behind `left`: what the last one took and did not work on. */
   listen(take?: (text: string) => void, left?: readonly string[]): void;
@@ -43,7 +42,7 @@ export interface MoonHandle {
   end(end?: MoonwalkEnd): void;
 }
 
-interface Entry { job: MoonwalkJob; stop: AbortController; go?: (go: boolean) => void; take?: (text: string) => void; kept?: string[] }
+interface Entry { job: MoonwalkJob; stop: AbortController; take?: (text: string) => void; kept?: string[] }
 
 export class MoonLive {
   private readonly entries = new Map<string, Entry>();
@@ -98,7 +97,12 @@ export class MoonLive {
         entry.job.program = name;
         this.schedule();
       },
-      review: (text, ms) => this.review(entry, running, text, ms),
+      ask: (text) => {
+        if (!running() || (entry.job.ask?.text ?? null) === text) return;
+        if (text === null) delete entry.job.ask;
+        else entry.job.ask = { text };
+        this.emitNow();
+      },
       listen: (take, left = []) => {
         if (!running()) return;
         const kept = [...left, ...entry.kept ?? []];
@@ -121,7 +125,7 @@ export class MoonLive {
       },
       end: (end) => {
         if (!running()) return;
-        delete entry.job.review;
+        delete entry.job.ask;
         delete entry.job.hears;
         if (end && !entry.job.agentId) entry.job.end = end;
         else this.entries.delete(id);
@@ -137,42 +141,14 @@ export class MoonLive {
     return running.length > 0;
   }
 
-  /** The person says go: the job `id` holds no longer. */
-  go(id: string): void { this.entries.get(id)?.go?.(true); }
-
   /** Words the person adds to the job `id`. Whether it took them. */
   say(id: string, text: string): boolean {
     const entry = this.entries.get(id);
     if (!entry || entry.job.end) return false;
     if (STOP_WORD.test(bare(text))) return this.stop(id);
     if (!entry.take) return false;
-    if (entry.go && GO_WORD.test(bare(text))) entry.go(true);
-    else {
-      entry.take(text);
-      entry.go?.(false);
-    }
+    entry.take(text);
     return true;
-  }
-
-  private review(entry: Entry, running: () => boolean, text: string, ms: number): Promise<boolean> {
-    const { signal } = entry.stop;
-    if (signal.aborted) return Promise.reject(signal.reason);
-    if (!running()) return Promise.resolve(true);
-    entry.job.review = { text, until: this.deps.now() + ms };
-    this.emitNow();
-    return new Promise((done, fail) => {
-      const over = (): void => {
-        this.timers.clear(timer);
-        signal.removeEventListener('abort', stopped);
-        entry.go = undefined;
-        if (entry.job.review) { delete entry.job.review; this.emitNow(); }
-      };
-      const go = (yes: boolean): void => { over(); done(yes); };
-      const stopped = (): void => { over(); fail(signal.reason); };
-      const timer = this.timers.set(() => { go(true); }, ms);
-      entry.go = go;
-      signal.addEventListener('abort', stopped, { once: true });
-    });
   }
 
   /** The person has read how their job ended. */

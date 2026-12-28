@@ -115,13 +115,15 @@ public final class CallWatch extends NotificationListenerService {
         });
     }
 
-    /** Apps with a launcher icon that call people: those that run calls of their own through Android (MANAGE_OWN_CALLS), and known ones that do not say so. */
+    /** Apps with a launcher icon that call people: the phone app, those that run calls of their own through Android (MANAGE_OWN_CALLS), and known ones that do not say so. */
     private static List<Map<String, Object>> callingApps(Context context) {
         PackageManager packages = context.getPackageManager();
+        android.telecom.TelecomManager telecom = context.getSystemService(android.telecom.TelecomManager.class);
+        String dialer = telecom == null ? null : telecom.getDefaultDialerPackage();
         Map<String, Map<String, Object>> found = new HashMap<>();
         for (ResolveInfo entry : packages.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
             String app = entry.activityInfo.packageName;
-            if (found.containsKey(app) || app.equals(context.getPackageName()) || !CALLING.contains(app) && !ownCalls(packages, app)) continue;
+            if (found.containsKey(app) || app.equals(context.getPackageName()) || !app.equals(dialer) && !CALLING.contains(app) && !ownCalls(packages, app)) continue;
             Map<String, Object> one = new HashMap<>();
             one.put("app", app);
             one.put("label", String.valueOf(entry.activityInfo.applicationInfo.loadLabel(packages)));

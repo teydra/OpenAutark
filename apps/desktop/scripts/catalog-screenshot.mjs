@@ -118,7 +118,7 @@ async function main() {
     const task = await rpc.call('tasks.create', { conversationId: chat.id, title: 'Write the spring announcement [[hang:web.search {"query":"spring collection announcement"}]]', to: team.Quill.id });
     await working;
     await rpc.call('tasks.update', { id: task.id, patch: { title: 'Write the spring announcement' } });
-    await page.locator('.live-bar .live-bar-line').first().waitFor({ timeout: 30_000 });
+    await page.locator('.work-view .work-tap').first().waitFor({ timeout: 30_000 });
 
     // The window: 1600×900 content, calm look, the edit marks of the rewritten lines out of the picture.
     await app.evaluate(({ BrowserWindow }, [w, h]) => {

@@ -1,7 +1,7 @@
 // The message list's rows (split from MessageList.tsx): consecutive status lines form one burst. StatusGroup
 // (MessageItem.tsx) shows its newest visible line and folds earlier lines into one row (burstView); agents' edit and
 // delete notices are hidden there (C6). A quiet text message is still a message: silence controls delivery, not grouping.
-// Who works shows in the live bar (LiveBar.tsx). A call is one item at its row (meta.call with its lines,
+// Who works shows in the work view (WorkView.tsx). A call is one item at its row (meta.call with its lines,
 // runtime/calls/call-log.ts): the rows of its lines fold into it, wherever they stand, and its transcript sheet shows them
 // (callEntries); every other row – a line typed during the call, an answer that came after it ended – stays a row.
 // Quests 20.11.2026: a task thread's line that keeps a person's whole line (quoteOf – the line that started the to-do)

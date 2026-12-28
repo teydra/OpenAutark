@@ -1,6 +1,6 @@
 // The quiet switch line of one turn (RT5), for agents/turn.ts announceSwitch: a turn on another model than the last one says
 // why in the route's own words ("my model", "X cannot run now (…)" while another stands in), an effort or temperature that was
-// asked for says so; everything else shows in the live bar. postRunLine posts one quiet line of a run in its chat (the
+// asked for says so; everything else shows in the work view. postRunLine posts one quiet line of a run in its chat (the
 // agent's own, meta.fromRun) – turn.ts, and turn-attempt.ts for a switch inside the running turn (B-083).
 // Owns: what the last turn ran on, which switch gets a line and posting a run's line. Never: routes, or reads anything but runs.
 

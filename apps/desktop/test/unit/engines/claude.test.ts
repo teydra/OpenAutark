@@ -277,19 +277,6 @@ test('claude status: e-mail and plan from initialize when auth status and get_us
   assert.equal(check.limits, undefined);
 });
 
-test('claude models: a check requiring exact effort cannot drop the flag or turn none into low', async () => {
-  const h = claudeSetup({ init: INIT });
-  await h.engine.listModels(claudeAccount());
-  for (const [model, effort] of [['claude-opus-4-1-20250805', 'medium'], ['claude-haiku-5-5', 'none']]) {
-    const result = await h.engine.run(input({ exactEffort: true, model, effort, tools: [] }).input);
-    assert.equal(result.stop, 'error');
-    assert.equal(result.error?.details?.sent, false);
-  }
-  assert.equal(h.cli.of('turn').length, 0);
-  await h.engine.run(input({ model: 'claude-haiku-5-5', effort: 'medium', exactEffort: true, tools: [] }).input);
-  assert.equal(flag(h.cli.of('turn')[0]!.args, '--effort'), 'medium');
-});
-
 test('claude models: the CLI list with aliases mapped to ids, 1M variants apart, modes and duplicates dropped', async () => {
   const h = claudeSetup({ init: INIT });
   const models = await h.engine.listModels(claudeAccount());

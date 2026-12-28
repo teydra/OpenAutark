@@ -20,7 +20,7 @@ import type { ComputerService } from './service.ts';
 
 export type PcMoonComputer = PcHands & Pick<ComputerService, 'launch'>;
 
-export interface PcMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'send' | 'startApp'> {
+export interface PcMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'startApp'> {
   computer: PcMoonComputer;
   caller: ComputerCaller;
   /** The program to begin in, by its name or words of an open window's title. Without it: the window in front. */
@@ -74,8 +74,7 @@ export async function workPcMoon(services: RuntimeServices, work: PcMoonWork, op
   try {
     const page = new MoonTabPage(hand.run, { apps: true, pc: true, signal });
     const worked = await workJob(services, {
-      // No permission for a final press: a program's "no" can follow a press that had its effect (moonwalk/job-state.ts).
-      ...rest, url: undefined, send: undefined, page, rules: PC_RULES, cut: CUT,
+      ...rest, url: undefined, page, rules: PC_RULES, cut: CUT,
       ...(app ? { startApp: async () => {
         // An agent hears that its program is missing. A person's job goes on from what is in front, like one that names none.
         await hand.start(app).catch((error: unknown) => { if (!asked || signal.aborted) throw error; });

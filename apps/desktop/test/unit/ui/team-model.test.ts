@@ -43,7 +43,7 @@ test('status: working exactly while a run runs; the line says what its own run d
   const idle = agent('a', { role: 'Video editor' });
   const live = { agentId: 'a', runId: 'run_1', note: 'rendering intro (2/5)', startedAt: 0 };
   assert.equal(agentStatusLine(idle, live, true), 'Rendering intro (2/5)');
-  assert.equal(agentStatusLine(idle, { ...live, step: 'Reading a.pdf' }, true), 'Reading a.pdf', 'its step before its note – as the live bar');
+  assert.equal(agentStatusLine(idle, { ...live, step: 'Reading a.pdf' }, true), 'Reading a.pdf', 'its step before its note – as the work view');
   assert.equal(agentStatusLine(idle, { ...live, note: '' }, true), 'Working');
   assert.equal(agentStatusLine(idle, undefined, true), 'Working', 'only parts of it run');
   assert.equal(agentStatusLine(idle, undefined, false), 'Video editor');

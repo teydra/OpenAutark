@@ -2,7 +2,7 @@
 // way (messages.send answers late while an agent works) never holds the next line. sendDraft empties the draft before
 // its first await, so the composer is free at once; the chat outbox gives the lines in order, and one without an answer
 // waits there without touching the field;
-// the live bar gives way in a short column so the composer under it stays on screen.
+// the work view gives way in a short column so the composer under it stays on screen.
 // Owns: these assertions only. Never: a real runtime (rpc.call is a fake) or rendering.
 
 import { test } from 'node:test';
@@ -73,10 +73,10 @@ test('a send without an answer never touches the field – neither a newer draft
   assert.deepEqual([waiting?.body, waiting?.meta.pending], ['lost line', 'waiting'], 'it waits in the outbox for the next connect');
 });
 
-test('the live bar shrinks in a short column (the composer under it stays), and the composer never shrinks', () => {
+test('the work view shrinks in a short column (the composer under it stays), and the composer never shrinks', () => {
   const styles = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui/styles');
-  const bar = readFileSync(path.join(styles, 'live-bar.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const view = readFileSync(path.join(styles, 'work-view.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const composer = readFileSync(path.join(styles, 'composer.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(bar, /\.live-bar \{[^}]*flex: 0 1 auto;[^}]*min-height: 36px/);
+  assert.match(view, /\.work-view \{[^}]*flex: 0 1 auto;[^}]*min-height: 44px/);
   assert.match(composer, /\.composer-area \{[^}]*flex: none;/);
 });

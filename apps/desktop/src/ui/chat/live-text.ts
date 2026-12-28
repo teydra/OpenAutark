@@ -1,11 +1,11 @@
 // The texts of running work. `doingText` is the one text for what a run does now – its step, else its note, "Folding its
-// context", "Working", or "Waits for you: allow a step" – for the live bar, header, chat row, Team and Work page alike.
+// context", "Working", or "Waits for you: allow a step" – for the work view, header, chat row, Team and Work page alike.
 // The chat header's live line: who works in this chat and what (lib/working.ts runsIn; all running parts of an agent fold into
 // one number), in three lengths picked by width only (full, narrow window, phone), so a starting call never changes the text.
-// The line opens the chat's live bar (LiveBar.tsx); a run's model line ("Opus 5.5 · High", plus " · T 0.3" with a
-// temperature, "T ≈0.3" when it is only the agent's stance) is the bar line's title. barStopRun picks which run a bar
-// line's Stop ends; keptHeight keeps the bar's height for a click inside its open lines.
-// Owns: the texts, those Stop rules and when the bar keeps its height. Never: markup, widths or a name or model the rows do not give.
+// The line opens the chat's work view (WorkView.tsx); a run's model line ("Opus 5.5 · High", plus " · T 0.3" with a
+// temperature, "T ≈0.3" when it is only the agent's stance) is in the job's title. barStopRun picks which run a
+// job's Stop ends.
+// Owns: the texts and those Stop rules. Never: markup, widths or a name or model the rows do not give.
 
 import type { Effort } from '../../shared/model/providers.ts';
 import { STANCE_MARK, shownTemperature } from '../../shared/model/runs.ts';
@@ -55,14 +55,14 @@ export function doingText(run: Doing): string {
   return capital(doingWords(run) || 'Working');
 }
 
-/** What a live bar line says while no helper wrote one: the step in the person's own words, never a file, command or tool (28.12.2026). A linked PC of an older version sends none: "Working". */
+/** What a job in the work view says while no helper wrote for it: the step in the person's own words, never a file, command or tool (28.12.2026). A linked PC of an older version sends none: "Working". */
 export function plainText(run: Doing & { waiting?: true }): string {
   if (isHeld(run) || run.step === WAITS_FOR_YOU) return WAITS_FOR_YOU;
   if (run.fold) return FOLD_TEXT;
   return run.plain ?? (run.waiting ? 'Waiting for something to finish' : 'Working');
 }
 
-/** The exact step behind a live bar line, for its title (LiveBar.tsx): a part's label first, then what it does now (doingText). */
+/** The exact step behind a job of the work view, for its title (WorkRow.tsx): a part's label first, then what it does now (doingText). */
 export function lineText(run: Doing & { split?: Parameters<typeof partLabel>[0] }): string {
   const doing = doingText(run);
   return run.split ? `${partLabel(run.split)} · ${doing}` : doing;
@@ -157,28 +157,14 @@ export function withTemperature(line: string, shown: unknown): string {
   return line && tag ? `${line} · ${tag}` : line;
 }
 
-/** F20/F21: the run a live bar line's Stop ends (LiveBar.tsx) – that agent's own run; a split part has none. */
+/** F20/F21: the run a job's Stop ends (WorkRow.tsx) – that agent's own run; a split part has none. */
 export function barStopRun(run: { runId: string; split?: { groupId: string } }, mayCancel: boolean): string | undefined {
   return mayCancel && !run.split && run.runId ? run.runId : undefined;
 }
 
-/** the split part a live bar line's Stop ends – only that part, never its agent or the parts beside it. Parts are kept on the PC they run on, so one of a linked PC has no Stop here. */
+/** the split part a job's Stop ends – only that part, never its agent or the parts beside it. Parts are kept on the PC they run on, so one of a linked PC has no Stop here. */
 export function barStopPart(run: { deviceId?: string; split?: { id: string } }, mayStop: boolean): string | undefined {
   return mayStop && !run.deviceId ? run.split?.id : undefined;
-}
-
-/** The live bar's height a click inside its open lines took, and which lines were open then (LiveBar.tsx). */
-export type KeptBar = { lines: string; height: number };
-
-/** Which of the bar's lines are open, as one key: the runs' ids in bar order. */
-export function openLines(runs: ReadonlyArray<{ runId: string }>, open: ReadonlySet<string>): string {
-  return runs.filter((run) => open.has(run.runId)).map((run) => run.runId).join(' ');
-}
-
-/** The bar's fixed height while the same lines stay open: what opens inside them (a part's steps, older steps) grows
- *  within it and scrolls there, so the rows above the click stay put. A line opening, closing or ending lets go. */
-export function keptHeight(kept: KeptBar | undefined, lines: string): number | undefined {
-  return kept && lines && kept.lines === lines ? kept.height : undefined;
 }
 
 // ---------------------------------------------------------------- how long (b1 G3)
@@ -197,7 +183,7 @@ export const STEP_SHOWN_MS = 60_000;
 
 /**
  * b1 G3 (person: "dass du 19 Minuten den gleichen Kommand läuft", "Oder ist es nur die Zeit, wie lange er arbeitet
- * insgesamt?"): the live bar's time says which time it is. `text`: "12 min total", or – while one step runs a minute or
+ * insgesamt?"): the time says which time it is. `text`: "12 min total", or – while one step runs a minute or
  * longer – "this step 9 min · 12 min total"; `title`: the same in a sentence. A split part's run is the part's own whole run.
  * 2.1.189: a step that waits says so from its first second – "waiting 17 min · 40 min total".
  */
@@ -213,12 +199,8 @@ export function runTimes(run: { startedAt: number; stepSince?: number; waiting?:
   return { text: `this step ${step} · ${total} total`, title: `The same step for ${step} · working ${total} ${whole}` };
 }
 
-/** 2.1.189: runTimes' text in the pieces the bar draws. `now` counts now ("waiting 17 min"), `total` is the whole run beside
- *  it (" · 40 min total"); a text that is only a total stays whole in `now`. `said` is the word "waiting " when the line's
- *  words before it (`line`) begin with it already. A narrow chat hides `said` and `total` (live-bar.css). */
-export function timePieces(text: string, line: string): { said: string; now: string; total: string } {
-  const at = text.indexOf(' · ');
-  const now = at < 0 ? text : text.slice(0, at);
-  const said = line.startsWith('Waiting ') && now.startsWith('waiting ') ? 'waiting ' : '';
-  return { said, now: now.slice(said.length), total: at < 0 ? '' : text.slice(at) };
+/** The one short time beside a job: how long it works, or while it waits how long it has waited – said so unless the words before it (`line`) do. */
+export function jobTime(run: { startedAt: number; stepSince?: number; waiting?: true }, line: string, now: number): string {
+  if (!run.waiting || run.stepSince === undefined) return sinceText(run.startedAt, now);
+  return `${/^waiting\b/i.test(line) ? '' : 'waiting '}${sinceText(run.stepSince, now)}`;
 }
