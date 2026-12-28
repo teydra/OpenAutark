@@ -4,8 +4,10 @@
 
 export type DirectOrder =
   | { kind: 'file'; name: string }
-  | { kind: 'share' | 'look'; words?: boolean; phone: boolean; display: number }
+  | { kind: 'share' | 'look'; phone: boolean; display: number }
   | { kind: 'moon'; phone: boolean; job: string }
+  | { kind: 'watch'; feed: 'screen' | 'camera'; who?: string }
+  | { kind: 'unwatch' }
   | { kind: 'stop' }
   | { kind: 'unshare' };
 
@@ -14,6 +16,12 @@ export function directOrder(text: string): DirectOrder | undefined {
     .replace(/[.!? ]+$/, '').replace(/,? (please|bitte)$/iu, '');
   if (/^(?:stop+p?|halt|cancel)(?: (?:it|moonwalk|the job|den auftrag))?$/iu.test(words)) return { kind: 'stop' };
   if (/^(stop sharing(?: (?:the |your )?screen)?|bildschirmfreigabe beenden|beende die bildschirmfreigabe)$/iu.test(words)) return { kind: 'unshare' };
+  if (/^(?:stop watching|stop looking|nicht mehr zuschauen|schau weg)$/iu.test(words)) return { kind: 'unwatch' };
+  const watch = /^(?:watch|look at|switch to|schau auf|wechsle zu) (?:(my|the|meine[nr]?|die|den) |([\p{L} .-]{1,60}?)(?:['’]s|s) )?(camera|video|kamera|screen|display|bildschirm)$/iu.exec(words);
+  if (watch) {
+    const who = watch[2]?.trim() ?? (watch[1] && /^(my|mein)/iu.test(watch[1]) ? 'my' : undefined);
+    return { kind: 'watch', who, feed: /^(camera|video|kamera)$/iu.test(watch[3]) ? 'camera' : 'screen' };
+  }
   // Common microphone spelling ("Plan dot P D F"). Keep the match exact after normalization.
   const filename = words.replace(/(?:\s+(?:dot|punkt)\s+|\.\s*)(p\s*d\s*f|t\s*x\s*t|m\s*d|p\s*n\s*g|j\s*p\s*e?\s*g|webp|c\s*s\s*v)$/iu,
     (_, ext: string) => '.' + ext.replace(/\s+/g, ''));
@@ -23,7 +31,7 @@ export function directOrder(text: string): DirectOrder | undefined {
   const screen = /^(?:show(?: me)?|share|zeige?(?: mir)?|teile?|starte)(?: (?:your|the|my|deinen?|meinen?|den|die|desktop|pc|phone|handy|smartphone|telefon))*[ -](?:screen|display|bildschirm(?:freigabe)?|handybildschirm|monitor|desktop)(?: (?:number |nummer )?([0-9]|one|two|eins|zwei))?(?: zeigen| teilen)?$/iu.exec(words);
   const look = /^(?:what (?:do you see|is|['’]s|does it say)|what['’]s|read|look at|was (?:siehst du|steht|ist)|lies|schau)(?: (?:there|da|dort|hier|now|jetzt|on|auf|dem|den|deinem|meinem|the|your|my|phone|handy|pc|zu sehen))*[ -](?:screen|display|bildschirm|handybildschirm|monitor|desktop)(?: now| jetzt| da)?$/iu.test(words);
   const readWords = /^(?:read (?:the )?(?:two |2 )?words(?: you (?:can )?see)? on (?:my|your|the) screen(?: now)?|lies (?:die )?(?:zwei |2 )?wörter auf (?:dem|meinem|deinem) bildschirm(?: vor)?)$/iu.test(words);
-  if (readWords) return { kind: 'look', phone, display: 0, words: true };
+  if (readWords) return { kind: 'look', phone, display: 0 };
   if (screen || look) {
     const n = screen?.[1]?.toLowerCase();
     return { kind: screen ? 'share' : 'look', phone, display: n === 'two' || n === 'zwei' ? 1 : Math.max(0, (Number(n) || 1) - 1) };

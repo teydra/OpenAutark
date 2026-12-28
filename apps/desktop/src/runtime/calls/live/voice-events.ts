@@ -185,7 +185,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
         sightPassed(hub, entry);
         hub.parts?.delegated(entry, agentId, request.trim(), mode);
       };
-      if (hears() && mine()) orders.delegate(agentId, pass);
+      if (hears() && mine()) orders.delegate(agentId, pass, request);
       else pass();
     },
     toolCall: async (name, args) => (live() && hub.parts ? hub.parts.toolCall(entry, name, args) : 'The call has ended.'),

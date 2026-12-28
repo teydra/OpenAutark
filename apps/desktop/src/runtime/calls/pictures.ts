@@ -31,6 +31,7 @@ interface Picture {
   shown: string; linked: string[];
   /** A direct Live share never goes to another device, even one joining later. */
   only?: string;
+  onEnd?: () => void;
   peers: LegPeople['peers']; inbox: LegPeople['signals'];
   abort: AbortController;
   /** Told whenever `linked` changed or the picture ended. */
@@ -78,13 +79,17 @@ export class Pictures {
   }
 
   /** The agent shows `source` instead of what it showed. A source that cannot be shown leaves that as it was. */
-  async show(call: { callId: string; conversationId: string }, agent: { id: string; name: string }, source: PictureSource, only?: string): Promise<PictureState> {
+  async show(call: { callId: string; conversationId: string }, agent: { id: string; name: string }, source: PictureSource, only?: string, current?: () => boolean): Promise<PictureState> {
     const at = `${call.callId} ${agent.id}`;
     let last = this.open.get(at);
     if (last && last.only !== only) { this.close(last); last = undefined; }
     const id = last?.id ?? randomUUID();
     const shown = (await this.deps.window({ id, do: 'show', source })).shown ?? 'something';
     const now = this.open.get(at);
+    if (current && !current()) {
+      if (!last) void this.shut(id);
+      return { shown, linked: [], devices: 0 };
+    }
     if (now && now.id !== id) { void this.shut(id); throw new WorkforceError('conflict', 'I showed something else in this call at the same moment; that is shown.'); }
     if (last && !now) { void this.shut(id); throw new WorkforceError('conflict', 'My picture was ended while this was starting.'); }
     if (now) { now.shown = shown; this.tell(now, `${now.name} shows ${shown}.`); return await this.seen(now); }
@@ -100,6 +105,13 @@ export class Pictures {
     this.meet(picture);
     void this.listen(picture);
     return await this.seen(picture);
+  }
+
+  /** A direct selection ends together with this private PC share. */
+  onEnd(callId: string, agentId: string, ended: () => void): void {
+    const picture = this.open.get(callId + ' ' + agentId);
+    if (picture?.only) picture.onEnd = ended;
+    else ended();
   }
 
   /** Back to the agent's look; false: it showed nothing. */
@@ -164,6 +176,7 @@ export class Pictures {
   private close(one: Picture): void {
     if (one.abort.signal.aborted) return;
     this.open.delete(`${one.callId} ${one.agentId}`);
+    one.onEnd?.();
     one.abort.abort(); // its leg leaves the call
     for (const over of [...one.watch]) over();
     void this.shut(one.id);

@@ -27,7 +27,10 @@ test('the voice counts as seeing once it said the words in the picture, and unti
   c.says('Copper, zebra. Your screen shows a table.');
   assert.equal(c.sees(), 'seen');
   voiceVideo(c.hub, c.entry, { videos: 2, check: 'velvet bridge' });
-  assert.equal(c.sees(), 'seen');
+  assert.equal(c.sees(), 'sent');
+  c.says('Copper zebra.');
+  voiceVideo(c.hub, c.entry, { videos: 0, check: 'copper zebra' });
+  assert.equal(c.sees(), 'sent');
   voiceVideo(c.hub, c.entry, { videos: 0, sent: { frames: 9, keyframes: 2, kB: 20, codec: 'video/H264' } });
   assert.equal(c.sees(), undefined);
   assert.deepEqual(c.lines, ['sent to the live voice', 'the live voice answered by itself', 'the live voice saw it itself', 'sent to the live voice', 'no longer sent to the live voice']);
