@@ -72,6 +72,28 @@ test('the member\'s PC shows a window in the call to the holding PC only', async
   assert.deepEqual(awayLegs(h.s, h.chat.id, h.id), [], 'a PC that does not hold the call asks nobody');
 });
 
+test('the holding PC passes the chosen source to the member and accepts no substitute or mixed reply', async () => {
+  let frames = [FRAME];
+  const h = setup('dev_ceo', () => ({ frames }));
+  const ask = { conversationId: h.chat.id, callId: h.id, leg: awayLegs(h.s, h.chat.id, h.id)[0]!, seconds: 2, by: 'Jonas' };
+  assert.deepEqual(await askAway(h.s, { ...ask, kind: 'screen' }), []);
+  assert.deepEqual(h.sent[0].params, { conversationId: h.chat.id, callId: h.id, to: 'dev_momo/device:pc', seconds: 2, by: 'Jonas', kind: 'screen' });
+  assert.deepEqual(await askAway(h.s, { ...ask, kind: 'camera' }), [FRAME]);
+  frames = [FRAME, { ...FRAME, kind: 'screen' }];
+  assert.deepEqual(await askAway(h.s, ask), [], 'one unqualified look cannot receive both');
+});
+
+test('the member asks its window for the requested kind only, and rejects invalid requests', async () => {
+  const h = setup('dev_momo');
+  const kinds: unknown[] = [];
+  h.bus.on('calls.look', (look) => { kinds.push(look.kind); answerFrames(h.s, look.requestId, look.device, [FRAME]); });
+  const ask = { conversationId: h.chat.id, callId: h.id, to: 'dev_momo/device:pc', seconds: 0, by: 'Jonas' };
+  await assert.rejects(serveLook(h.s, { ...ask, kind: 'both' }, 'dev_ceo', LIVE), /Choose camera or screen/);
+  assert.deepEqual(await serveLook(h.s, { ...ask, kind: 'screen' }, 'dev_ceo', LIVE), { frames: [] });
+  assert.deepEqual(await serveLook(h.s, { ...ask, kind: 'camera' }, 'dev_ceo', LIVE), { frames: [FRAME] });
+  assert.deepEqual(kinds, ['screen', 'camera']);
+});
+
 test('a picture that comes back after the window left is dropped', async () => {
   const h = setup('dev_momo');
   let live = true;

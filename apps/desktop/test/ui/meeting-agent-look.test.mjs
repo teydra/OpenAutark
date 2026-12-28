@@ -129,35 +129,29 @@ for (const order of ['organizer-first', 'member-first']) test(`an agent sees the
   };
 
   /** The agent's own answer to one call.look. */
-  const look = async () => {
+  const look = async (who) => {
     const since = Date.now() - 50;
-    await host.call('messages.send', { conversationId: id, body: '[[tool:call.look {}]]' });
+    await host.call('messages.send', { conversationId: id, body: '[[tool:call.look ' + JSON.stringify(who ? { who } : {}) + ']]' });
     return until('the agent answers', async () => (await host.call('messages.list', { conversationId: id }))
       .filter((message) => message.createdAt >= since && /call\.look →/.test(message.body ?? '')).at(-1)?.body ?? '', Boolean, minute);
   };
   const problems = [];
-  const expect = async (step, pattern) => {
-    const said = await look();
+  const expect = async (step, pattern, who) => {
+    const said = await look(who);
     t.diagnostic(step + ': ' + said.replace(/\s+/g, ' ').slice(0, 300));
     if (!pattern.test(said)) problems.push(step);
-    const told = await lenas.page.getByText(/sees your (screen|camera)|looked/).first().textContent({ timeout: 10_000 }).catch(() => '');
+    const told = await lenas.page.getByText(/sees your (screen|camera)|looked|Your video is visible to/).first().textContent({ timeout: 10_000 }).catch(() => '');
     t.diagnostic(step + ', Lena reads: ' + told);
     if (!told.includes(manager.name)) problems.push(step + ': the member does not read who watches');
     await shot(lenas.page, step.replace(/\W+/g, '-') + '-member');
   };
-  // Right after Join, the member's own leg may not have synced back from the company PC: the tap then says so, a later one works.
+  // Wait only for the button to be usable. The first tap must start sharing even before the organizer joins.
   const show = async (kind) => {
     const start = lenas.page.getByRole('button', { name: kind === 'screen' ? 'Share screen' : 'Turn camera on', exact: true });
     const stop = lenas.page.getByRole('button', { name: kind === 'screen' ? 'Stop sharing' : 'Turn camera off', exact: true });
-    for (let tap = 1; ; tap++) {
-      await start.click();
-      if (await stop.waitFor({ timeout: 4_000 }).then(() => true, () => false)) return t.diagnostic(kind + ' shown after taps: ' + tap);
-      if (tap < 8) continue;
-      await shot(lenas.page, kind + '-not-shown-member');
-      t.diagnostic('member calls.live: ' + JSON.stringify(await guest.call('calls.live')));
-      t.diagnostic('member reads: ' + (await lenas.page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 1500));
-      assert.fail(kind + ' is not shown after ' + tap + ' taps');
-    }
+    await start.click({ timeout: 20_000 });
+    await stop.waitFor({ timeout: 10_000 });
+    t.diagnostic(kind + ' shown after one tap');
   };
 
   if (order === 'member-first') {
@@ -167,7 +161,9 @@ for (const order of ['organizer-first', 'member-first']) test(`an agent sees the
     await show('screen');
     await expect('organizer not in yet, screen', /Screen of Lena/);
     await show('camera');
-    await expect('organizer not in yet, camera', /Camera of Lena/);
+    await expect('organizer not in yet, still screen', /Screen of Lena/);
+    await expect('organizer not in yet, camera', /Camera of Lena/, 'Lena · camera');
+    await lenas.page.getByRole('button', { name: 'Stop sharing', exact: true }).click();
     await lenas.page.getByRole('button', { name: 'Turn camera off', exact: true }).click();
     await lenas.page.getByRole('button', { name: 'Turn camera on', exact: true }).waitFor({ timeout: 20_000 });
     assert.deepEqual(await capturing(kim.page), [], 'looking opens nothing on the organizer PC');
@@ -180,19 +176,29 @@ for (const order of ['organizer-first', 'member-first']) test(`an agent sees the
   for (const [name, page] of [['Kim', kim.page], ['Lena', lenas.page]]) await until(name + ' hears the other', () => flow(page), (now) => now.audio > 0, minute);
   await show('screen');
   await seesScreen('Kim sees the screen of Lena', kim.page);
-  await expect('organizer in, screen', /Screen of Lena/);
+  await expect('organizer in, screen', /Screen of Lena/, 'Lena · screen');
   await shot(kim.page, 'organizer-in');
   await show('camera');
-  await expect('organizer in, camera', /Camera of Lena/);
+  await kim.page.waitForFunction(() => {
+    const video = document.querySelector('.meeting-strip .meeting-tile.person[aria-label^="Lena"] video');
+    return video && video.videoWidth > 0 && video.currentTime > 0;
+  });
+  await expect('organizer in, camera', /Camera of Lena/, 'Lena · camera');
+  const banner = lenas.page.locator('.meeting-stage > .meeting-notice.watching');
+  await banner.waitFor({ timeout: 10_000 });
+  assert.ok(await banner.evaluate((p) => p.clientHeight <= 4 * parseFloat(getComputedStyle(p).fontSize) + 1),
+    'a line naming the watcher must not take half the stage away from the screen');
+  await lenas.page.getByRole('button', { name: 'Stop sharing', exact: true }).click();
+  await kim.page.locator('.meeting-screen video').waitFor({ state: 'detached' });
 
   await kim.page.getByRole('button', { name: 'Leave', exact: true }).click();
   await until('the organizer lets go of microphone and camera', () => capturing(kim.page), (kinds) => kinds.length === 0);
   await pause(5_000);
   assert.equal((await running(host)).length, 1, 'the meeting goes on without the organizer');
   t.diagnostic('organizer left: Lena still captures ' + JSON.stringify(await capturing(lenas.page)));
-  await expect('organizer out, camera', /Camera of Lena/);
+  await expect('organizer out, camera', /Camera of Lena/, 'Lena · camera');
   await show('screen');
-  await expect('organizer out, screen', /Screen of Lena/);
+  await expect('organizer out, screen', /Screen of Lena/, 'Lena · screen');
   assert.deepEqual(problems, []);
   assert.deepEqual([...kim.errors, ...lenas.errors], []);
 });

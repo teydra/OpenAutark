@@ -1,5 +1,5 @@
 // The devices of this PC in a call (call-log.ts keeps the open calls): one leg per device, and what that device shows
-// there – its screen or camera (calls.share). That lives only here, in memory, on the leg: it goes when the leg goes
+// there – its screen, camera or both (calls.share). That lives only here, in memory, on the leg: it goes when the leg goes
 // (calls.end, its connection closing, a take, the call's end) and is in no row, roster or calls.live.
 // Owns: the shapes of a call's legs, releasing them, reading or setting what each shows, and the small lists CallLog keeps (who went out, who listens). Never: decides who is in a
 // call, or sees a picture.
@@ -12,7 +12,7 @@ import type { HeardNotes } from './heard-notes.ts';
 import { sameStay } from './stay.ts';
 
 /** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). `asks`: the audio epoch in which it asked for its person's sound (call-attach.ts soundOnOther). */
-export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind; asks?: number; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
+export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind | 'both'; asks?: number; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
 
 // A phone changes channels without changing its RPC connection. Keep its process marker in memory only, even when
 // the call has not started yet. An older app and other callers have none: their redial works as before (3.1.237).
@@ -178,7 +178,7 @@ export class Listeners<Told extends unknown[]> {
 }
 
 /** Sets what the device shows among `legs`; showing something without a leg there is refused, stopping never is. */
-export function setShare(legs: readonly Member[], deviceKey: string, kind: CallShareKind | null): void {
+export function setShare(legs: readonly Member[], deviceKey: string, kind: CallShareKind | 'both' | null): void {
   const mine = legs.find((member) => member.device.key === deviceKey);
   if (!kind) { delete mine?.shows; return; }
   if (!mine) throw new WorkforceError('forbidden', 'Sharing works on a device that is in a call this PC holds.');
@@ -187,11 +187,20 @@ export function setShare(legs: readonly Member[], deviceKey: string, kind: CallS
 
 /** Who shows what; two devices of one label are told apart by a number, so each label names one of them. */
 export function sharesOf(legs: readonly Member[]): CallShare[] {
-  const seen = new Map<string, number>();
+  const seen = new Set<string>();
   return legs.flatMap(({ device, shows }) => {
     if (!shows) return [];
-    const nth = (seen.get(device.name) ?? 0) + 1;
-    seen.set(device.name, nth);
-    return [{ device: device.key, name: nth > 1 ? `${device.name} (${nth})` : device.name, kind: shows }];
+    const kinds: CallShareKind[] = shows === 'both' ? ['screen', 'camera'] : [shows];
+    const label = (name: string, kind: CallShareKind) => shows === 'both' ? `${name} · ${kind}` : name;
+    let name = device.name;
+    for (let nth = 2; seen.has(name.toLowerCase()) || kinds.some((kind) => seen.has(label(name, kind).toLowerCase())); nth++) {
+      name = `${device.name} (${nth})`;
+    }
+    seen.add(name.toLowerCase());
+    return kinds.map((kind) => {
+      const title = label(name, kind);
+      seen.add(title.toLowerCase());
+      return { device: device.key, name: title, kind };
+    });
   });
 }

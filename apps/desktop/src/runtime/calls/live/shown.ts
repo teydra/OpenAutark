@@ -11,7 +11,7 @@ import type { Timers } from '../../flow/timers.ts';
 import type { LiveLegs } from '../call-peer.ts';
 import type { CallLive, CallSource } from './hub.ts';
 import type { Live } from './live-wiring.ts';
-import { choose, SEEN_IDLE_MS, sharesNow } from './seen.ts';
+import { choose, hasChoices, SEEN_IDLE_MS, sharesNow } from './seen.ts';
 
 /** Takes the call's shares into its live state; the screens hear it at once when they changed. */
 export function readShown(services: RuntimeServices, hub: CallLive, log: CallSource & Partial<LiveLegs>, callId: string): void {
@@ -29,15 +29,15 @@ export function readShown(services: RuntimeServices, hub: CallLive, log: CallSou
  */
 export function sight(services: RuntimeServices, hub: CallLive, log: CallSource, timers: Timers): Pick<Live, 'see' | 'stop'> {
   const idle = new Map<string, unknown>();
-  const see = (callId: string, agentId: string, devices: readonly string[], away: readonly string[] = []): void => {
+  const see = (callId: string, agentId: string, sources: readonly string[], away: readonly string[] = []): void => {
     const key = `${callId} ${agentId}`;
     timers.clear(idle.get(key));
     idle.delete(key);
     const entry = hub.entry(callId);
     if (!entry) return;
-    choose(entry, agentId, devices, away);
+    choose(entry, agentId, sources, away);
     readShown(services, hub, log, callId);
-    if (devices.length || away.length) idle.set(key, timers.set(() => see(callId, agentId, []), SEEN_IDLE_MS));
+    if (sources.length || away.length) idle.set(key, timers.set(() => see(callId, agentId, []), SEEN_IDLE_MS));
   };
   return { see, stop: () => { for (const timer of idle.values()) timers.clear(timer); idle.clear(); } };
 }
@@ -48,6 +48,9 @@ export function watchShown(services: RuntimeServices, hub: CallLive, log: CallSo
     const record = callRecord(message);
     if (record) queueMicrotask(() => readShown(services, hub, log, record.id));
   });
-  const offState = hub.onChange((state) => { if (state.shares?.some((share) => share.seenBy)) readShown(services, hub, log, state.callId); });
+  const offState = hub.onChange((state) => {
+    const entry = hub.entry(state.callId);
+    if (entry && hasChoices(entry)) readShown(services, hub, log, state.callId);
+  });
   return () => { offRow(); offState(); };
 }

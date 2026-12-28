@@ -7,11 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { CallJoin, CallRecord } from '../../../src/shared/model/call.ts';
-import type { CallVideo, LookFrame, LookTile } from '../../../src/shared/model/call-share.ts';
+import { sourceKey, type CallShareKind, type CallVideo, type LookFrame, type LookTile } from '../../../src/shared/model/call-share.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { createLive, setLive } from '../../../src/runtime/calls/live/live-wiring.ts';
-import { SEEN_IDLE_MS } from '../../../src/runtime/calls/live/seen.ts';
+import { awayChosenBy, chosenBy, needsChoice, SEEN_IDLE_MS, sharesNamed } from '../../../src/runtime/calls/live/seen.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
@@ -57,7 +57,7 @@ async function setup(t: { after(fn: () => void): void }) {
   const row = f.db.get<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND meta LIKE '%' || ? || '%' ORDER BY seq LIMIT 1", [chat.id, callId])!;
   const people = (...legs: Array<string | CallJoin>) => writeCallRow(services, row.id, (record: CallRecord) => ({ ...record, joined: legs.map((leg) => typeof leg === 'string' ? { participant: 'device:pc', name: `${leg}'s PC`, pc: `dev_${leg.toLowerCase()}`, person: leg } : leg) }));
   people('Mia', 'Sam');
-  const asked: Array<{ requestId: number; device: string; tiles?: LookTile[] }> = [];
+  const asked: Array<{ requestId: number; device: string; kind?: CallShareKind; tiles?: LookTile[] }> = [];
   f.bus.on('calls.look', (data) => { asked.push(data as (typeof asked)[number]); });
   const videos = (...list: CallVideo[]) => owner.call<{ device: string }>('calls.videos', { callId, videos: list });
   const run = (args: Record<string, unknown> = {}, agentId = 'ag_ava') => Promise.resolve(look.run(args, {
@@ -67,7 +67,8 @@ async function setup(t: { after(fn: () => void): void }) {
   const see = async (args: Record<string, unknown> = {}, drawn?: number[], agentId?: string) => {
     const nth = asked.length;
     const running = run(args, agentId);
-    while (asked.length === nth) await settle();
+    const returned = running.then((out) => assert.ok(asked.length > nth, textOf(out)));
+    while (asked.length === nth) await Promise.race([settle(), returned]);
     const ask = asked[nth];
     await owner.call('calls.lookFrame', { requestId: ask.requestId, frames: [frame(drawn ?? ask.tiles?.map((_, index) => index))] });
     return { ask, text: textOf(await running) };
@@ -111,12 +112,13 @@ test('several named come in one picture, each tile with its owner\'s name; the c
   const three = await f.see({ who: ['mia', 'Sam', own] });
   assert.equal(three.ask.device, 'pc');
   assert.deepEqual(three.ask.tiles?.map((tile) => tile.from), [MIA.from, SAM.from, undefined], 'its own share has no sender');
+  assert.deepEqual(three.ask.tiles?.map((tile) => tile.kind), ['camera', 'screen', 'screen']);
   assert.deepEqual(three.ask.tiles?.slice(0, 2).map((tile) => tile.name), ['Mia · camera', 'Sam · screen']);
   assert.match(three.text, /One picture of Mia \(camera\), Sam \(screen\), .+, each with its name above it, 1280×720/);
   assert.deepEqual(f.seen(), { [own]: ['Ava'], Mia: ['Ava'], Sam: ['Ava'] });
 
   const one = await f.see({ who: 'Sam' });
-  assert.deepEqual(one.ask.tiles, [{ from: SAM.from, name: 'Sam · screen' }]);
+  assert.deepEqual(one.ask.tiles, [{ from: SAM.from, kind: 'screen', name: 'Sam · screen' }]);
   assert.match(one.text, /^Screen of Sam, 1280×720/);
   assert.deepEqual(f.seen(), { [own]: [], Mia: [], Sam: ['Ava'] }, 'who is not named is no longer seen');
   assert.deepEqual((await f.see()).ask.tiles, one.ask.tiles, 'without who: the same choice again');
@@ -186,4 +188,68 @@ test('a choice no look renews ends by itself, for each agent on its own; a look 
   await f.see({ who: ['Mia'] });
   f.live.stop();
   assert.equal(f.waiting(), 0, 'nothing waits once the live parts stop');
+});
+
+test('two sources from one peer stay distinct for the picture and the live voice, even after a reversed report', async (t) => {
+  const f = await setup(t);
+  const screen: CallVideo = { ...MIA, kind: 'screen' };
+  const entry = f.live.hub.entry(f.callId)!;
+  await f.videos(MIA);
+  await f.see({ who: 'Mia · camera' });
+  await f.videos(screen, MIA);
+  assert.deepEqual(f.seen(), { 'Mia · screen': [], 'Mia · camera': ['Ava'] }, 'the voice still watches only the camera');
+  assert.deepEqual(sharesNamed(entry.state.shares!, 'Mia', 'Owner'), [], 'one name cannot silently choose both');
+  assert.deepEqual((await f.see()).ask.tiles, [{ from: MIA.from, kind: 'camera', name: 'Mia · camera' }]);
+  const both = await f.see({ who: ['Mia · screen', 'Mia · camera'] }, undefined, 'ag_ben');
+  assert.deepEqual(both.ask.tiles, [
+    { from: MIA.from, kind: 'screen', name: 'Mia · screen' },
+    { from: MIA.from, kind: 'camera', name: 'Mia · camera' },
+  ]);
+  await f.videos(MIA, screen);
+  assert.deepEqual(f.seen(), { 'Mia · screen': ['Ben'], 'Mia · camera': ['Ava', 'Ben'] });
+  await f.videos(screen);
+  assert.deepEqual(f.seen(), { Mia: ['Ben'] });
+  assert.deepEqual(chosenBy(entry, 'ag_ben'), [sourceKey(MIA.from, 'screen')]);
+  assert.ok(needsChoice(entry, 'ag_ava'));
+  const count = f.asked.length;
+  await f.run();
+  assert.equal(f.asked.length, count, 'a stopped camera never defaults to a screen');
+  await f.videos(screen, MIA);
+  assert.deepEqual(f.seen(), { 'Mia · screen': ['Ben'], 'Mia · camera': [] }, 'restarting does not renew the choice');
+  await f.videos(MIA);
+  assert.deepEqual(f.seen(), { Mia: [] });
+  assert.deepEqual(chosenBy(entry, 'ag_ben'), []);
+});
+
+test('one device can draw both own tiles, or answer an exact single-source request with no tiles', async (t) => {
+  const f = await setup(t);
+  const share = (kind: 'both' | CallShareKind) => f.owner.call('calls.share', { callId: f.callId, kind });
+  await share('both');
+  const entry = f.live.hub.entry(f.callId)!;
+  const label = (kind: CallShareKind) => entry.state.shares!.find((item) => item.kind === kind)!.name;
+  const camera = label('camera');
+  const screen = label('screen');
+  assert.notEqual(camera, screen);
+  const both = await f.see({ who: [camera, screen] });
+  assert.deepEqual(both.ask.tiles?.map(({ from, kind }) => [from, kind]), [[undefined, 'camera'], [undefined, 'screen']]);
+  const one = await f.see({ who: screen });
+  assert.equal(one.ask.kind, 'screen');
+  assert.equal(one.ask.tiles, undefined);
+  assert.deepEqual(f.seen(), { [camera]: [], [screen]: ['Ava'] });
+  f.live.see(f.callId, 'ag_ben', ['pc']);
+  assert.deepEqual(chosenBy(entry, 'ag_ben'), [], 'a legacy device choice cannot pick one of two');
+  await share('camera');
+  assert.deepEqual(chosenBy(entry, 'ag_ava'), []);
+  f.live.see(f.callId, 'ag_ben', ['pc']);
+  assert.deepEqual(chosenBy(entry, 'ag_ben'), [sourceKey('pc', 'camera')]);
+});
+
+test('an away-only choice also ends when its agent leaves', async (t) => {
+  const f = await setup(t);
+  const entry = f.live.hub.entry(f.callId)!;
+  const keys = [sourceKey(MIA.from, 'camera')];
+  f.live.see(f.callId, 'ag_ava', [], keys);
+  assert.deepEqual(awayChosenBy(entry, 'ag_ava'), keys);
+  f.live.hub.setRole(f.callId, 'ag_ava', 'out', 'person');
+  assert.deepEqual(awayChosenBy(entry, 'ag_ava'), []);
 });

@@ -9,7 +9,7 @@ import { effect, untracked } from '@preact/signals';
 import { VOICE_VIDEO_ENGINE, type LookTile } from '../../../shared/model/call-share.ts';
 import { liveStates } from '../../calls/call-live-store.ts';
 import type { rpc } from '../../lib/rpc.ts';
-import { callShare } from './call-view.ts';
+import { callShares } from './call-view.ts';
 import type { LegPeer } from './leg-peer.ts';
 import { peopleVideo } from './people-call.ts';
 import { composed } from './seen-video.ts';
@@ -35,11 +35,12 @@ function chosen(callId: string): { conversationId: string; tiles: LookTile[] } {
   const state = liveStates.value.find((one) => one.callId === callId);
   const conversationId = state?.conversationId ?? '';
   if (state?.voice?.engine !== VOICE_VIDEO_ENGINE) return { conversationId, tiles: [] };
-  const own = callShare.value;
-  const here = new Map(peopleVideo.value.filter((one) => one.callId === callId).map((one) => [one.from, one.kind]));
+  const own = callShares.value.filter((one) => one.callId === callId && one.conversationId === conversationId && shareSeenBy.value[one.kind]?.length);
+  const here = peopleVideo.value.filter((one) => one.callId === callId);
   return { conversationId, tiles: [
-    ...(own?.conversationId === conversationId && shareSeenBy.value.length ? [{ name: own.kind }] : []),
-    ...(state.shares ?? []).filter((share) => share.seenBy && share.person && here.get(share.device) === share.kind).map((share) => ({ from: share.device, name: `${share.name} · ${share.kind}` })),
+    ...own.map(({ kind }) => ({ name: kind, kind })),
+    ...(state.shares ?? []).filter((share) => share.seenBy?.length && share.person && here.some((one) => one.from === share.device && one.kind === share.kind))
+      .map((share) => ({ from: share.device, kind: share.kind, name: `${share.name} · ${share.kind}` })),
   ] };
 }
 

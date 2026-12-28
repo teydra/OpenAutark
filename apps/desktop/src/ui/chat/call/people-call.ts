@@ -4,7 +4,7 @@
 // microphone is the one chosen for calls (chosen-microphone.ts: echo cancellation, noise suppression, auto gain), and
 // each peer plays in its own audio element. Mute follows mute.ts.
 // The first read of the peers is right at the start; refresh() follows changes of devices and restricted meeting invitations.
-// The same connections carry this window's camera or screen (call-view.ts's one share, only in a
+// The same connections carry this window's camera and screen (call-view.ts, only in a
 // room or group chat) and the agents' live voice it plays (voice-out.ts); what comes back is for the meeting screen:
 // peopleVideo, peopleWatching (which agents see this window's video, as another's window says), peopleSpeaking, peopleHeard
 // (whose sound plays here – the screen shows each of them), peopleUnlinked (whom this window has no connection to yet) and
@@ -26,7 +26,7 @@ import { soundArrived } from './call-sound.ts';
 import { ChosenMicrophone } from './chosen-microphone.ts';
 import { leaveGoneDevices } from './gone-devices.ts';
 import { setInput, setOutput } from './media-leg.ts';
-import { callShare, showingToPeople } from './call-view.ts';
+import { callShare, callShares, showingToPeople } from './call-view.ts';
 import { checkingSeat, leaveSeat } from './member-camera.ts';
 import { askMediaRelay, iceServers, mediaRelayServers, withMediaRelay } from './media-relay.ts';
 import { callMuted } from './mute.ts';
@@ -92,7 +92,7 @@ const personKey = (name: string): string => `${LEG_PERSON}${name}`;
 
 /** What the page's calls receive, by call and peer: the signals are made of it. */
 export class PeopleSeen {
-  private readonly video = new Map<string, PersonVideo>();
+  private readonly video = new Map<string, PersonVideo[]>();
   private readonly voiced = new Map<string, string>();
   private readonly mute = new Map<string, string>();
   private readonly playing = new Map<string, PersonHeard>();
@@ -103,11 +103,14 @@ export class PeopleSeen {
 
   /** What the peer `key` of `callId` sends now (null: gone). */
   media(key: string, callId: string, conversationId: string, personId: string, media: PeerMedia | null, source: Pick<PersonVideo, 'from' | 'name'>): void {
-    const before = this.video.get(key);
-    const video = media?.video;
-    if (!video) this.video.delete(key);
-    else if (before?.stream !== video.stream || before.kind !== video.kind || before.personId !== personId) this.video.set(key, { callId, personId, kind: video.kind, stream: video.stream, ...source });
-    if (this.video.get(key) !== before) videos.value = [...this.video.values()];
+    const before = this.video.get(key) ?? [];
+    const next: PersonVideo[] = [media?.video, media?.extraCamera].flatMap((one) => one
+      ? [{ callId, personId, kind: one.kind, stream: one.stream, ...source }] : []);
+    if (before.length !== next.length || next.some((one, i) => before[i].stream !== one.stream || before[i].kind !== one.kind
+      || before[i].personId !== personId || before[i].from !== one.from || before[i].name !== one.name)) {
+      if (next.length) this.video.set(key, next); else this.video.delete(key);
+      videos.value = [...this.video.values()].flat();
+    }
     if (media?.muted ? this.mute.get(key) !== personId : this.mute.has(key)) {
       if (media?.muted) this.mute.set(key, personId); else this.mute.delete(key);
       mutedPeople.value = new Set(this.mute.values());
@@ -191,8 +194,7 @@ function meterOf(stream: MediaStream): (() => number) | null {
  * on that call and the chat is a room or a group – the chats with a meeting screen, which shows it. A call in a one-to-one
  * chat has no place for a picture (v2), so its share stays for the agent alone and is not sent to anyone unseen.
  */
-export function videoFor(conversationId: string, callId: string): Outgoing['video'] {
-  const share = callShare.value;
+export function videoFor(conversationId: string, callId: string, share = callShare.value): Outgoing['video'] {
   const chat = conversationMap.value.get(conversationId);
   if (share?.conversationId !== conversationId || !chat || !joinsDirectly(chat) || !showingToPeople(share, callId)) return null;
   const track = share.stream.getVideoTracks()[0];
@@ -242,13 +244,17 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
       seen.media(key(peerId), callId, conversationId, person(peerId), media, { from: from(peerId), name: input.name(peerId) });
     },
     videoCodecs: vp8Codecs,
-    large: !phone,
+    large: !phone, both: true,
     send: input.send,
     ...(input.side ? { side: input.side } : {}),
   });
   const offs = [
     effect(() => audio.setMuted(callMuted.value)),
-    effect(() => audio.setVideo(videoFor(conversationId, callId))),
+    effect(() => {
+      const primary = videoFor(conversationId, callId);
+      const extra = callShares.value[1];
+      audio.setVideo(primary, primary?.kind === 'screen' && extra ? videoFor(conversationId, callId, extra) : null);
+    }),
     effect(() => audio.setAlone(!phone && ofTwo.value.has(callId))), // each copy costs upload and CPU: with more people everyone gets the small one
     effect(() => { const now = seenPeers.value; audio.setSeen((peerId) => now.get(`${callId} ${from(peerId)}`) ?? []); }),
     effect(() => audio.setVoice(voiceOut.value?.conversationId === conversationId ? voiceOut.value.track : null)),

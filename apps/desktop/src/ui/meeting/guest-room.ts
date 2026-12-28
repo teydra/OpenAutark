@@ -54,8 +54,9 @@ export interface GuestState {
   muted: boolean;
   /** What I hear, 0 (speaker off) to 100. Only for this tab, including a rejoin. */
   volume: number;
-  /** The one picture this guest shows or will show: a page sends camera or screen, as the app does. */
-  picture?: { kind: CallShareKind; stream: MediaStream };
+  /** A camera can start as a local preview. Sharing a screen never replaces it. */
+  camera?: MediaStream;
+  screen?: MediaStream;
   people: GuestPerson[];
   lines: LiveLine[];
   /** Who records the meeting. */
@@ -78,9 +79,8 @@ export class GuestRoom {
   private you = '';
   /** The one microphone of this try, asked for or open. `release` forgets it: what it still brings counts for nobody. */
   private mic: Promise<boolean> | undefined;
-  /** Camera and screen are asked for in turn: an answer no newer than `settled` comes too late. */
-  private asks = 0;
-  private settled = 0;
+  /** Only the latest request for each source can turn it on. The two prompts may finish in either order. */
+  private readonly asks = { camera: 0, screen: 0 };
   private readonly far = new Map<string, PeerMedia>();
   /** Whom this page has no connection to: it is being made, or none came about so far. */
   private readonly links = new Map<string, 'connecting' | 'failed'>();
@@ -122,9 +122,14 @@ export class GuestRoom {
 
   /** Who is on the screen, by the app's own rules (meeting-model.ts). */
   scene(): MeetingScene<MediaStream> {
-    const { people, picture, speaking, muted, legacy } = this.state;
-    const pictures: Picture<MediaStream>[] = [...this.far].flatMap(([personId, media]) => (media.video ? [{ personId, kind: media.video.kind, stream: media.video.stream }] : []));
-    if (picture) pictures.unshift({ personId: HUMAN_ID, kind: picture.kind, stream: picture.stream });
+    const { people, camera, screen, speaking, muted, legacy } = this.state;
+    const pictures: Picture<MediaStream>[] = [];
+    if (camera) pictures.push({ personId: HUMAN_ID, kind: 'camera', stream: camera });
+    if (screen) pictures.push({ personId: HUMAN_ID, kind: 'screen', stream: screen });
+    for (const [personId, media] of this.far) {
+      if (media.video) pictures.push({ personId, ...media.video });
+      if (media.extraCamera) pictures.push({ personId, ...media.extraCamera });
+    }
     this.shares = trackShares(this.shares, pictures.filter((one) => one.kind === 'screen').map((one) => shareKey(one.personId)));
     const others = people.filter((person) => person.id !== this.you);
     const members: CallMember[] = others.filter((person) => !person.guest).map((person) => ({ kind: person.agent ? 'agent' : 'person', id: person.id, name: person.name }));
@@ -141,8 +146,9 @@ export class GuestRoom {
 
   /** The agents that see this guest's picture, as the members' windows say it (another guest's word does not count). */
   seenBy(): string[] {
+    if (!this.state.camera && !this.state.screen) return [];
     const guests = new Set(this.state.people.filter((person) => person.guest).map((person) => person.id));
-    return this.state.picture ? [...new Set([...this.far].flatMap(([id, media]) => (guests.has(id) ? [] : media.seenBy ?? [])))] : [];
+    return [...new Set([...this.far].flatMap(([id, media]) => (guests.has(id) ? [] : media.seenBy ?? [])))];
   }
 
   /** Asks to come in. The microphone is asked for here, inside the person's own click; a refusal only leaves it off. */
@@ -181,7 +187,6 @@ export class GuestRoom {
     this.set({ phase: 'in', legacy });
     if (!legacy) { this.connect(); return; }
     // only the chat works with this host: nothing here listens or films for nobody
-    this.dropPicture();
     this.release();
   }
 
@@ -199,12 +204,12 @@ export class GuestRoom {
       play: (id, stream) => { this.media.play(id, stream); this.hear(id, stream); },
       media: (id, media) => this.received(id, media),
       videoCodecs: () => this.media.videoCodecs(),
-      large: this.media.large,
+      large: this.media.large, both: true,
       send: (to, data) => Promise.resolve(this.session?.signal(to, data) ?? false),
     });
     this.audio = audio;
     audio.setMuted(this.state.muted);
-    this.sendPicture();
+    this.sendPictures();
   }
 
   private roster(people: GuestPerson[]): void {
@@ -281,32 +286,41 @@ export class GuestRoom {
     this.audio?.setMuted(!muted);
   }
 
-  /** Camera or screen on, or off when it is the one shown. */
+  /** Start or stop one source without disturbing the other. */
   async toggle(kind: CallShareKind): Promise<void> {
-    if (this.state.phase === 'over') return;
-    if (this.state.picture?.kind === kind) { this.dropPicture(); return; }
-    const ask = ++this.asks;
+    if (this.state.phase === 'over' || this.state.legacy) return;
+    const ask = ++this.asks[kind];
+    const current = this.state[kind];
+    if (current) { this.dropPicture(kind, current); return; }
     let stream: MediaStream;
     try { stream = await (kind === 'camera' ? this.media.openCamera() : this.media.openScreen()); }
-    catch { if (kind === 'camera' && ask > this.settled) this.set({ problem: CAMERA_PROBLEM }); return; } // a closed screen picker is a choice
-    if (ask <= this.settled) { for (const track of stream.getTracks()) track.stop(); return; }
-    this.settled = ask;
-    this.dropPicture();
-    stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (this.state.picture?.stream === stream) this.dropPicture(); });
-    this.set({ picture: { kind, stream }, problem: undefined });
-    this.sendPicture();
+    catch {
+      if (kind === 'camera' && ask === this.asks[kind]) this.set({ problem: CAMERA_PROBLEM });
+      return; // a closed screen picker is a choice
+    }
+    const track = stream.getVideoTracks()[0];
+    if (ask !== this.asks[kind] || !track || track.readyState === 'ended') {
+      for (const item of stream.getTracks()) item.stop();
+      return;
+    }
+    track.addEventListener('ended', () => this.dropPicture(kind, stream));
+    this.set({ [kind]: stream, ...(kind === 'camera' && this.state.problem === CAMERA_PROBLEM ? { problem: undefined } : {}) });
+    this.sendPictures();
   }
 
-  private dropPicture(): void {
-    for (const track of this.state.picture?.stream.getTracks() ?? []) track.stop();
-    if (this.state.picture) this.set({ picture: undefined });
-    this.sendPicture();
+  private dropPicture(kind: CallShareKind, stream: MediaStream): void {
+    if (this.state[kind] !== stream) return;
+    for (const track of stream.getTracks()) track.stop();
+    this.set({ [kind]: undefined });
+    this.sendPictures();
   }
 
-  private sendPicture(): void {
-    const { picture } = this.state;
-    const track = picture?.stream.getVideoTracks()[0];
-    this.audio?.setVideo(picture && track ? { kind: picture.kind, track } : null);
+  private sendPictures(): void {
+    const camera = this.state.camera?.getVideoTracks()[0];
+    const screen = this.state.screen?.getVideoTracks()[0];
+    const video = camera ? { kind: 'camera' as const, track: camera } : null;
+    if (screen) this.audio?.setVideo({ kind: 'screen', track: screen }, video);
+    else this.audio?.setVideo(video);
   }
 
   /** A typed line; the host's window sends it back to everybody, this guest too. */
@@ -317,7 +331,11 @@ export class GuestRoom {
   /** Lets every device go, also those the browser still asks the person for. */
   private release(): void {
     this.mic = undefined;
-    this.settled = this.asks;
+    for (const kind of ['camera', 'screen'] as const) {
+      this.asks[kind]++;
+      for (const track of this.state[kind]?.getTracks() ?? []) track.stop();
+    }
+    this.set({ camera: undefined, screen: undefined });
     this.hear(HUMAN_ID, null);
     this.media.close();
   }
@@ -330,11 +348,10 @@ export class GuestRoom {
     this.audio = undefined;
     for (const id of [...this.far.keys()]) this.received(id, null);
     for (const person of this.state.people) this.hear(person.id, null);
-    for (const track of this.state.picture?.stream.getTracks() ?? []) track.stop();
     this.release();
     this.shares = [];
     this.relays = [];
-    this.set({ phase: 'over', gone, picture: undefined, people: [], recording: undefined, speaking: new Set(), problem: undefined });
+    this.set({ phase: 'over', gone, people: [], recording: undefined, speaking: new Set(), problem: undefined });
   }
 }
 

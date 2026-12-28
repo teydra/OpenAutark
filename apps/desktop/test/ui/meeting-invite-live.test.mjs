@@ -1,7 +1,7 @@
 // The invited PC hears of the start once and silently; its notice leads to the meeting without opening the microphone.
 // Removing an invitation while the meeting is live: two real app windows on two linked PCs, both in an invite-only
 // meeting with microphone and camera; each shows the other their screen. What arrives and what is captured is read from each window's WebRTC and media.
-// The removed person's app ends the call and lets go of both devices, the organizer's meeting goes on, and leaving it
+// The removed person's app ends the call and releases microphone, camera and screen, the organizer's meeting goes on, and leaving it
 // frees the organizer's devices too. Microphone and camera are Chromium's fake ones; isolated profiles, fake engines.
 // Run: npm run build && node --test --import ./test/ui/lib/env.mjs test/ui/meeting-invite-live.test.mjs
 
@@ -36,25 +36,55 @@ const watch = () => {
   const capture = media.getUserMedia.bind(media);
   media.getUserMedia = async (...args) => {
     const stream = await capture(...args);
+    for (const track of stream.getTracks()) track.testSource = track.kind;
     keep(...stream.getTracks());
     return stream;
   };
   const display = media.getDisplayMedia.bind(media);
   media.getDisplayMedia = async (...args) => {
     const stream = await display(...args);
-    for (const track of stream.getTracks()) track.testScreen = true;
+    for (const track of stream.getTracks()) track.testSource = 'screen';
     keep(...stream.getTracks());
     return stream;
   };
 };
 /** The kinds of capture still running in a window. */
 const capturing = (page) => page.evaluate(() => [...new Set(window.testTracks.filter((track) => track.readyState === 'live').map((track) => track.kind))].sort());
-const screens = (page) => page.evaluate(() => window.testTracks.filter((track) => track.testScreen && track.readyState === 'live').length);
-/** The other person's screen plays on this window's stage. */
-const seesScreen = (name, page) => until(name, () => page.evaluate(() => {
-  const video = document.querySelector('.meeting-screen video');
-  return video ? { width: video.videoWidth, at: video.currentTime } : { width: 0, at: 0 };
-}), (now) => now.width > 0 && now.at > 1, minute);
+/** Original captures, without clones. Stopping one picture must not reopen the other or the microphone. */
+const sources = (page) => page.evaluate(() => {
+  const live = (kind) => window.testTracks.filter((track) => track.testSource === kind && track.readyState === 'live').map((track) => track.id);
+  return { mic: live('audio'), camera: live('video'), screen: live('screen') };
+});
+
+/** In this two-person meeting, follow the tracks actually playing in the other person's tile and on the stage.
+ * Summing decoded frames would let one moving picture hide a frozen one. */
+async function receives(page, name, pictures) {
+  const read = () => page.evaluate(async () => {
+    const inbound = [];
+    for (const peer of window.testPeers) if (peer.connectionState === 'connected') {
+      for (const stat of (await peer.getStats()).values()) if (stat.type === 'inbound-rtp') inbound.push(stat);
+    }
+    const playing = (selector) => {
+      const video = document.querySelector(selector);
+      if (!video) return null;
+      const id = video.srcObject?.getVideoTracks()[0]?.id;
+      const frames = inbound.find((stat) => stat.kind === 'video' && stat.trackIdentifier === id)?.framesDecoded ?? 0;
+      return { id, frames, at: video.videoWidth && video.clientWidth && !video.paused ? video.currentTime : 0 };
+    };
+    return {
+      camera: playing('.meeting-tile.person:not([aria-label^="You"]) video'),
+      screen: playing('.meeting-screen video'),
+      sound: inbound.reduce((sum, stat) => sum + (stat.totalAudioEnergy ?? 0), 0),
+    };
+  });
+  const ready = (now) => ['camera', 'screen'].every((kind) => pictures.includes(kind)
+    ? now[kind]?.id && now[kind].frames > 0 && now[kind].at > 0 : now[kind] === null)
+    && (!now.camera || !now.screen || now.camera.id !== now.screen.id);
+  const before = await until(name + ' sees ' + pictures.join(' and '), read, ready, minute);
+  await until(name + ' hears sound and sees motion', read, (now) => ready(now) && now.sound > before.sound
+    && pictures.every((kind) => now[kind].id === before[kind].id && now[kind].frames > before[kind].frames + 2 && now[kind].at > before[kind].at));
+}
+
 const open = (page) => page.evaluate(() => window.testPeers.filter((peer) => peer.connectionState !== 'closed').length);
 const flow = async (page) => (await received(page)).reduce((sum, one) => ({ audio: sum.audio + one.audio, energy: sum.energy + one.energy, frames: sum.frames + one.frames }), { audio: 0, energy: 0, frames: 0 });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -200,26 +230,47 @@ for (const order of ['organizer-first', 'together', 'member-first', 'ask']) test
   await shot(kim.page, '01-organizer-both');
   await shot(lenas.page, '02-invited-both');
 
-  // Each linked PC shows its screen to the other; the invited person is still sharing when removed.
+  // Kim stops the screen, keeping the same microphone and camera.
+  const kimBefore = await sources(kim.page);
+  assert.ok(kimBefore.mic.length > 0);
+  assert.equal(kimBefore.camera.length, 1);
   await kim.page.getByRole('button', { name: 'Share screen', exact: true }).click();
-  await seesScreen('Lena sees the screen of Kim', lenas.page);
+  await receives(lenas.page, 'Lena', ['screen', 'camera']);
+  assert.equal((await sources(kim.page)).screen.length, 1);
   await kim.page.getByRole('button', { name: 'Stop sharing', exact: true }).click();
-  await lenas.page.locator('.meeting-screen video').waitFor({ state: 'detached' });
-  // One picture at a time: the screen took the camera's place. Kim turns it on again, for the end of this test.
-  await kim.page.getByRole('button', { name: 'Turn camera on' }).click();
-  await kim.page.getByRole('button', { name: 'Turn camera off' }).waitFor({ timeout: 20_000 });
+  await receives(lenas.page, 'Lena', ['camera']);
+  assert.deepEqual(await sources(kim.page), kimBefore);
+
+  // Lena stops just the camera, then adds it again without restarting the screen.
+  const lenaBefore = await sources(lenas.page);
+  assert.ok(lenaBefore.mic.length > 0);
+  assert.equal(lenaBefore.camera.length, 1);
   await lenas.page.getByRole('button', { name: 'Share screen', exact: true }).click();
-  await seesScreen('Kim sees the screen of Lena', kim.page);
-  assert.equal(await screens(lenas.page), 1);
+  await receives(kim.page, 'Kim', ['screen', 'camera']);
+  const sharing = await sources(lenas.page);
+  assert.equal(sharing.screen.length, 1);
+  assert.deepEqual(sharing.camera, lenaBefore.camera);
+  assert.deepEqual(sharing.mic, lenaBefore.mic);
   await shot(kim.page, '02b-organizer-sees-screen');
+  await lenas.page.getByRole('button', { name: 'Turn camera off' }).click();
+  await receives(kim.page, 'Kim', ['screen']);
+  assert.deepEqual(await sources(lenas.page), { ...sharing, camera: [] });
+  await lenas.page.getByRole('button', { name: 'Turn camera on' }).click();
+  await receives(kim.page, 'Kim', ['screen', 'camera']);
+  const resumed = await sources(lenas.page);
+  assert.equal(resumed.camera.length, 1);
+  assert.deepEqual(resumed, { ...sharing, camera: resumed.camera });
 
   // Looking elsewhere in the app, the sharer still sees that the screen goes out, and it goes on.
   await lenas.page.evaluate(() => { location.hash = '#/calls'; });
   await lenas.page.getByText('Your screen is shared').waitFor({ timeout: 20_000 });
   await shot(lenas.page, '02c-invited-elsewhere');
+  await receives(kim.page, 'Kim while Lena is away', ['screen', 'camera']);
   await lenas.page.locator('.status-note', { hasText: 'Your screen is shared' }).getByRole('button', { name: 'Open', exact: true }).click();
   await lenas.page.getByRole('button', { name: 'Stop sharing', exact: true }).waitFor();
-  assert.equal(await screens(lenas.page), 1);
+  await lenas.page.getByRole('button', { name: 'Turn camera off' }).waitFor();
+  await receives(kim.page, 'Kim after Lena comes back', ['screen', 'camera']);
+  assert.deepEqual(await sources(lenas.page), resumed);
 
   await kim.page.locator('.meeting-tile[aria-label^="Lena"]').waitFor(); // else "detached" below proves nothing
 
@@ -228,7 +279,7 @@ for (const order of ['organizer-first', 'together', 'member-first', 'ask']) test
   await lenas.page.locator('.meeting-view').waitFor({ state: 'detached', timeout: minute });
   await lenas.page.waitForFunction(() => location.hash === '#/calls');
   // At once: well inside the 30 s a call may be missing from a PC's list before a conversation ends by itself.
-  await until('the invited app lets go of microphone and camera', () => capturing(lenas.page), (kinds) => kinds.length === 0, 10_000).catch(async (error) => {
+  await until('the invited app lets go of microphone, camera and screen', () => capturing(lenas.page), (kinds) => kinds.length === 0, 10_000).catch(async (error) => {
     t.diagnostic('still captured from: ' + await lenas.page.evaluate(() => window.testTracks.filter((track) => track.readyState === 'live').map((track) => track.kind + ' ' + track.testFrom).join(' | ')));
     await why();
     throw error;
@@ -236,7 +287,7 @@ for (const order of ['organizer-first', 'together', 'member-first', 'ask']) test
   await until('the invited app closes its connections', () => open(lenas.page), (count) => count === 0);
   await until('the organizer closes the removed connections', () => open(kim.page), (count) => count === 0);
   await kim.page.locator('.meeting-tile[aria-label^="Lena"]').waitFor({ state: 'detached' });
-  assert.equal(await screens(lenas.page), 0);
+  assert.deepEqual(await sources(lenas.page), { mic: [], camera: [], screen: [] });
   await kim.page.locator('.meeting-screen video').waitFor({ state: 'detached' });
   t.diagnostic('removal: no open connection on either PC, no capture on the invited PC');
 
