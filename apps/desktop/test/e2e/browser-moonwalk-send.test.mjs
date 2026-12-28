@@ -94,6 +94,12 @@ const AGREED = { ...CONTACT, fields: [...CONTACT.fields, { text: 'on' }], also: 
 /** A second text field without a name, transparent but not kept from a reader. */
 const clear = (text) => `<textarea readonly tabindex="-1" style="opacity:0;position:absolute;pointer-events:none;height:20px;width:300px">${text}</textarea>`;
 const topic = '<div style="position:relative;width:120px;height:24px"><svg aria-hidden="true" width="16" height="16"><circle cx="8" cy="8" r="7"/></svg><select style="opacity:0;position:absolute;inset:0"><option>Help</option><option selected>Sales</option></select></div>';
+/** A transparent control over a drawn one that holds its text itself: the list of Vuetify, a colour, a slider. No seen field holds the same, so it measures nothing. */
+const LAID = 'position:absolute;opacity:0;top:0;left:0;width:100%;height:100%;margin:0';
+const vuetify = (value, called = 'aria-label="Topic"') => `<div class="v-input v-select v-select--single"><div class="v-field v-field--dirty" style="position:relative;display:grid"><div class="v-field__input" style="display:flex;position:relative"><div class="v-select__selection"><span class="v-select__selection-text">${value}</span></div><input size="1" role="combobox" type="text" ${called} value="${value}" inputmode="none" aria-expanded="false" style="opacity:0;position:absolute;left:0;right:0;width:100%"></div><div class="v-field__append-inner"><i class="mdi-menu-down mdi v-icon" aria-hidden="true"></i></div></div></div>`;
+const laid = (type, name, value) => `<span style="position:relative;display:inline-block;width:80px;height:24px"><input type="${type}" aria-label="${name}" value="${value}" style="${LAID}"></span>`;
+/** The letter's permission with one more field, and the word that is drawn for it. */
+const plus = (name, text, ...also) => ({ ...PERMIT, fields: [...PERMIT.fields, { name, text }], also });
 /** Gravity Forms: "(Required)" is a part of each label, and the form carries what the plugin needs. */
 const gravityField = (id, label, control) => `<div class="gfield"><label class="gfield_label" for="input_1_${id}">${label}<span class="gfield_required"><span class="gfield_required_text">(Required)</span></span></label><div class="ginput_container">${control}</div></div>`;
 const GRAVITY = `<h1>Contact us</h1><form method="post" action="/contact/">${gravityField(1, 'Name', '<input name="input_1" id="input_1_1" value="Pat">')}${gravityField(2, 'Email', '<input name="input_2" id="input_1_2" type="email" value="pat@mail.example">')}${gravityField(3, 'Message', `<textarea name="input_3" id="input_1_3">${TEXT}</textarea>`)}
@@ -173,6 +179,11 @@ const GOES = [
   ['a transparent list whose entry the agent has allowed', letter('', topic), { ...PERMIT, fields: [...PERMIT.fields, { text: 'Sales' }] }],
   ['a transparent field that repeats the text', letter('', clear(TEXT)), PERMIT],
   ['a contact form of Gravity Forms', GRAVITY, GRAVITY_PERMIT],
+  ['a drawn list of Vuetify, allowed by its name', letter('', vuetify('Sales')), plus('Topic', 'Sales', 'Sales')],
+  ['a drawn list of Vuetify, allowed by the words it shows while empty', letter('', vuetify('Sales', 'placeholder="Topic"')), plus('Topic', 'Sales', 'Sales')],
+  ['a drawn list of Vuetify beside a text field that measures itself', `<form>${to()}${vuetify('Sales')}${grows(TEXT)}${clear(TEXT)}${send}</form>`, plus('Topic', 'Sales', 'Sales')],
+  ['a transparent colour field, allowed by its name', letter('', laid('color', 'Colour', '#000000')), plus('Colour', '#000000')],
+  ['a transparent slider, allowed by its name', letter('', laid('range', 'Size', '50')), plus('Size', '50')],
 ];
 
 /** What must not reach the page at all: title, page, permission, reason, and what the page does before the press. */
@@ -348,6 +359,11 @@ const STAYS = [
   ['two boxes without a name where one is allowed', letter('', semantic('checked', COPYME) + semantic('checked', TERMS)), { ...PERMIT, fields: [...PERMIT.fields, { text: 'on' }], also: [COPYME, TERMS] }, /not exactly one field holds the allowed text/],
   ['a transparent list with a chosen entry', letter('', topic), PERMIT, /a list without a name, with "Sales", is filled in too, .*\{ text: "Sales" \}/],
   ['a transparent field with a text of its own', letter('', clear('Anna too')), PERMIT, /a field without a name is filled in too, and the permission does not name it$/],
+  ['a drawn list of Vuetify that nobody named', letter('', vuetify('Sales')), PERMIT, /"Topic" is filled in too/],
+  ['a drawn list of Vuetify allowed by its name, and the word it draws is not', letter('', vuetify('Sales')), plus('Topic', 'Sales'), /^the form also shows "Sales", and the permission does not name it$/],
+  ['a drawn list of Vuetify with another entry', letter('', vuetify('Everyone')), plus('Topic', 'Sales', 'Everyone'), /the field "Topic" does not hold exactly what was allowed/],
+  ['a transparent slider that stands elsewhere', letter('', laid('range', 'Size', '70')), plus('Size', '50'), /the field "Size" does not hold exactly what was allowed/],
+  ['a transparent copy field with the name of the open chat', under('Ben', `<form>${vuetify('Ben', 'aria-label="Cc"')}${note}${send}</form>`), CHAT, /"Cc" is filled in too/],
   ['a field without a name that deletes', letter('', '<input type="hidden" value="delete">'), PERMIT, /says "delete"/],
   ['words drawn on the button that readers do not hear', by('<button>Send <span aria-hidden="true">to everyone</span></button>'), PERMIT, /may do more than send/],
   ['words on the button that only readers hear', by('<button>Send<span style="position:absolute;width:1px;height:1px;overflow:hidden"> to everyone</span></button>'), PERMIT, /not the button that was allowed/, { press: 'Send to everyone' }],
