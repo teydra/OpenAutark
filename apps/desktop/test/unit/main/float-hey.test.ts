@@ -223,6 +223,12 @@ test('a direct order starts one personal browser job, unless overtaken or locked
   }
 });
 
+test('"Moonwalk" and nothing more opens its panel, which asks by listening', async () => {
+  let opened = 0;
+  const rig = await spoken('Moonwalk', { kind: 'moonwalk', text: '' }, { openMoon: () => { opened++; } });
+  assert.deepEqual([rig.methods, opened, rig.text], [['calls.said'], 1, '']);
+});
+
 const PANEL: Partial<FloatView> = { look: 'panel' };
 
 test('legacy explicit Tasks orders never take an older draft along', async () => {

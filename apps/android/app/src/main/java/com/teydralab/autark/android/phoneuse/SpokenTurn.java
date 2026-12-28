@@ -491,11 +491,11 @@ final class SpokenTurn {
         if (kind.equals("other")) { finish(null, null); return; } // somebody talks to somebody else: nothing is said, and nothing of it kept
         String text = read.get("text") instanceof String ? (String) read.get("text") : "";
         if (last && !locked && Boolean.TRUE.equals(read.get("updateMoonwalk"))) {
-            finish(line("Update Autark on your PC for Moonwalk.", "Aktualisiere Autark am PC für Moonwalk."), text);
+            finish(line("Update Autark on your PC to use Moonwalk.", "Aktualisiere Autark am PC, um Moonwalk zu nutzen."), text);
             return;
         }
         if (kind.equals("moonwalk")) {
-            if (direct && !cut && !text.trim().isEmpty()) {
+            if (direct && !cut) { // the name alone opens the session, which then listens
                 phone.moonwalk(text, Boolean.TRUE.equals(read.get("browser")));
                 finish(null, null);
             } else if (last) finish(null, text);

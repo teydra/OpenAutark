@@ -1120,7 +1120,7 @@ public final class DraftSyncTest {
         check(send.contains("boolean line = to == null && at <= 0 && text.equals(currentText().trim());") && send.contains("line ? shared.agreed(pc.origin()) : null, true);") && !send.contains("picture.omitted() &&") && send.indexOf("shared.sent(state);") > send.indexOf("entry = put(") && send.indexOf("shared.sent(state);") < send.indexOf("draftSent();"), "the line as agreed leaves the page too, with a screenshot as well");
         check(between(button, "private Outbox.Entry put(", "\n    }").contains("boolean exact = same && body.equals(text) && parts.size() == from.files().size();"), "only with nothing added it goes under its one id");
         String moon = between(button, "private void moonwalk()", "\n    }");
-        check(moon.indexOf("if (!mayUseDraft(pc)) return;") > 0 && moon.indexOf("if (!mayUseDraft(pc)) return;") < moon.indexOf("BubbleMoon.start"), "Moonwalk guards against the captured link before any RPC");
+        check(moon.indexOf("if (!mayUseDraft(pc)) return;") > 0 && moon.indexOf("if (!mayUseDraft(pc)) return;") < moon.indexOf("openMoon(pc, currentText())"), "Moonwalk guards against the captured link before any RPC");
         check(send.indexOf("!shared.maySubmit(pc.origin())") > 0 && send.indexOf("if (pc != UseLink.linked()) throw") > 0
                 && send.indexOf("if (pc != UseLink.linked()) throw") < send.indexOf("entry = put("), "normal Send checks the captured link again after waiting for the screenshot");
         String voice = between(button, "private final class WakeHost", "private String turnLine;");

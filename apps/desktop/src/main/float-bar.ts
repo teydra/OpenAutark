@@ -367,10 +367,11 @@ export class FloatBar {
   }
 
 
-  async moonWords(wav: string): Promise<string> {
+  /** What Moonwalk's panel hears. A sentence still being spoken is read quickly and kept nowhere. */
+  async moonWords(wav: string, take: { before: string; live: boolean }): Promise<string> {
     const data = Buffer.from(wav, 'base64');
     const fileId = await upload(this.deps.rpc, 'moonwalk.wav', 'audio/wav', data);
-    return (await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000)).text.trim();
+    return (await this.deps.rpc.call('voice.transcribe', { fileId, ...(take.before ? { before: take.before } : {}), ...(take.live ? { live: true } : {}) }, 120_000)).text.trim();
   }
 
   private async transcribe(data: Uint8Array): Promise<string> {
