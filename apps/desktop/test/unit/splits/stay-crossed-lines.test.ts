@@ -241,6 +241,36 @@ test('it moves on while such a line is unread: the part gets it at the next PC, 
   assert.deepEqual([0, 21, 22, LINES + 19].map((n) => by(two, `Report ${n}.`)), [['a part'], ['a part'], [], []]);
 });
 
+for (const late of [false, true]) {
+  test(`an unread line stands before hundreds kept by name, and the place comes ${late ? 'late' : 'in time'}: the main part is told of it, once`, async (t) => {
+    const two = twoPcs(t, done, !late);
+    const { a, b } = two;
+    const [chat, aside] = ['Daily', 'Aside'].map((title) => a.w.chats.create({ agentIds: [TOM], createdBy: 'human', title }).id) as [string, string];
+    await two.settle();
+    const part = await begun(two, a, chat);
+    await two.link(false);
+    a.w.says(chat, ANSWERED);
+    await two.settle();
+    (late ? a : b).w.says(chat, UNREAD, { silent: true });
+    if (!late) await two.link(true);
+    // As an earlier move leaves it: what came after that line has been read, and only its names say so.
+    const came = Array.from({ length: LINES - 1 }, (_, n) => a.w.says(chat, `Report ${n}.`, { silent: true }).id);
+    keepStay(a.w.services, { ...stayOf(a.w.db, part)!, came });
+    await two.link(true);
+    if (late) await two.link(false);
+    two.clear();
+    two.move(b, b);
+    await two.settle();
+    if (late) await two.link(true);
+    b.w.says(aside, 'Something else.');
+    await two.settle();
+    b.w.says(chat, 'And one more.');
+    await two.settle();
+    assert.deepEqual([by(two, UNREAD), by(two, 'And one more.')], [['b main'], ['b part']]);
+    assert.deepEqual([by(two, 'Report '), by(two, ANSWERED)], [[], []]);
+  });
+}
+
 test('a line the main part still owes stands before one that was read there: the main part gets it, once, and the part never', async (t) => {
   const two = twoPcs(t);
   const { a, b } = two;

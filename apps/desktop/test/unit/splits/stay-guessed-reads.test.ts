@@ -7,7 +7,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { takeReads } from '../../../src/runtime/agents/move-reads.ts';
-import { LINES } from '../../../src/runtime/splits/stay-move.ts';
+import { LINES, placeHere } from '../../../src/runtime/splits/stay-move.ts';
 import { keepStay, stayOf, type Stay } from '../../../src/runtime/splits/stays.ts';
 import { TOM } from './stay-mail-rig.ts';
 import { begun, done, readMark, twoPcs, type Two, type TwoPc } from './two-pcs.ts';
@@ -126,6 +126,29 @@ test('older than what the other PC removed: one the part has read stays its own,
   await two.settle();
   assert.deepEqual([LOST, OTHER].map((words) => a.w.turns[0]!.input.includes(words)), [true, false]);
 });
+
+for (const count of [1, LINES - 1]) {
+  test(`older than what the other PC removed, and here only after that, before ${count} kept by name: the main part is told of it`, async (t) => {
+    const two = twoPcs(t, done, false);
+    const { a } = two;
+    const [chat, aside] = ['Daily', 'Aside'].map((title) => a.w.chats.create({ agentIds: [TOM], createdBy: 'human', title }).id) as [string, string];
+    await two.settle();
+    const past = Array.from({ length: LINES - count }, (_, n) => a.w.says(chat, `Line ${n}.`, { silent: true }).id).reverse();
+    const lost = a.w.says(chat, LOST, { silent: true });
+    const gone = lost.createdAt;
+    a.w.db.run('UPDATE messages SET created_at = ? WHERE id = ?', [gone - 1000, lost.id]);
+    const came = Array.from({ length: count }, (_, n) => a.w.says(chat, `Report ${n}.`, { silent: true }).id);
+    await two.settle();
+    const place = { splitId: 'spl_x', conversationId: chat, since: 0, rests: true, notes: [], main: [], owed: [], read: [...came, ...past], open: [], gone };
+    takeReads(a.w.services, TOM, [{ id: chat, read: past.slice(0, 100), since: gone, unread: [lost.id, ...came], gone }], { late: false, there: 'dev_b', placed: new Map([[chat, place]]) });
+    placeHere(a.w.services, TOM, place, false);
+    assert.ok(stayOf(a.w.db, place.splitId)!.seen >= lost.seq);
+    two.clear();
+    a.w.says(aside, 'Something else.');
+    await two.settle();
+    assert.ok(a.w.turns[0]!.input.includes(LOST));
+  });
+}
 
 for (const turn of [false, true]) {
   test(`the place comes only when the agent is back on the first PC, ${turn ? 'after' : 'before'} its next turn there: the main part gets it, once`, async (t) => {

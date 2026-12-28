@@ -86,12 +86,13 @@ const firstOf = (db: Db, conversationId: string, list: string[]): number => (lis
  * for it; `part` – the part's; `read` – the part has read it; `passed` – this place counts it as answered. The other PC was only
  * guessing what had been read there (move-reads.ts `unsure`), or the line stands here before all it had room to name: nobody
  * gets it unless a note says so. `unread`: the lines the main part had not read there, in the order of that PC. When not all
- * read ones are named, those between the last owed one and the first one named as read had been read too.
+ * read ones are named, those between the last owed one and the last one named as read had been read too: that one is from before
+ * `seen` (placeOut). Before one kept by name an unread line can stand. With that last one not among `unread`, nothing is known.
  */
 export function whoseUnread(db: Db, { conversationId, main, owed, read, open, gone = 0 }: StayWire, unread: string[]): (line: { id: string; seq: number; createdAt: number }) => 'owed' | 'part' | 'read' | 'passed' {
   const [mains, owes, reads, opens] = [main, owed, read, open].map((list) => new Set(list)) as [Set<string>, Set<string>, Set<string>, Set<string>];
   const [mainsFrom, readsFrom] = [firstOf(db, conversationId, main), firstOf(db, conversationId, read)];
-  const older = new Set(read.length < LINES ? [] : unread.slice(unread.findLastIndex((id) => owes.has(id)) + 1, Math.max(0, unread.findIndex((id) => reads.has(id)))));
+  const older = new Set(read.length < LINES ? [] : unread.slice(unread.findLastIndex((id) => owes.has(id)) + 1, Math.max(0, unread.indexOf(read[LINES - 1]!))));
   return ({ id, seq, createdAt }) => (owes.has(id) ? 'owed' : mains.has(id) ? 'passed' : reads.has(id) ? 'read' : seq < mainsFrom ? 'passed'
     : opens.has(id) ? 'part' : older.has(id) ? 'read' : createdAt < gone || seq < readsFrom ? 'passed' : 'part');
 }
