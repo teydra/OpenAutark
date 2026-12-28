@@ -14,6 +14,7 @@ import { endedByOther } from '../../company/heard.ts';
 import { listedDevices } from '../../company/rules.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
+import { buriedBy, pastOf } from './buried.ts';
 import { goesAgain, removedChat, roomOfLine } from './chat-ref.ts';
 import { SHORT, withoutSetup } from './agent-setup.ts';
 import { withdrawnAt } from './employee.ts';
@@ -128,6 +129,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
       return;
     }
     if (!wire) return;
+    // What goes along with it (buried.ts) is of the line as it is now: one that moved while its row was read goes as it stands.
+    if ((kind === 'tasks' || kind === 'conversations') && sync.feed.get(kind, key)?.seq !== line.seq) return add(kind, key);
     if (resume?.sha && wire.s?.sha !== resume.sha) {
       if (!wire.s) return; // removed: nothing of it waits any more
       // Saved anew: this version goes instead, from its first link on. Its own line may never come: the app can end between
@@ -136,8 +139,19 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     }
     added.add(`${kind}/${key}`);
     // Even non-members can receive a removal. Only the same person's PCs get the reference.
-    if (!wire.s && peer.device.kind === 'pc' && peer.user.n === self.user.n) Object.assign(wire, removedChat(line));
-    for (const due of outgoing(sync.s, wire, self, peer)) {
+    if (peer.device.kind === 'pc' && peer.user.n === self.user.n) {
+      if (!wire.s) Object.assign(wire, removedChat(line));
+      const past = pastOf(sync.s.db, line);
+      if (past) wire.past = past;
+    }
+    const dues = outgoing(sync.s, wire, self, peer);
+    // Someone else's PC hears no names. It can still hold what was deleted under this number: what lives here says so along with
+    // itself, and where that does not go there, the removal goes in its place, under its own version.
+    const buried = wire.s && peer.user.n !== self.user.n ? buriedBy(sync.s.db, kind, key) : undefined;
+    const goes = buried && dues.filter((due) => due.k === kind && due.id === key && due.s && mayHave(sync.s, due, self, peer));
+    if (goes?.length) for (const due of goes) due.over = buried;
+    else if (buried) dues.unshift({ k: kind, id: key, ...buried, s: null });
+    for (const due of dues) {
       const one = phone ? phone.give(due) : due;
       if (!one || !mayHave(sync.s, one, self, peer)) continue;
       if (one.k === 'devices' && one.s && !sync.numbers.user(Number(one.s.user))) continue; // whose it is nobody here knows: no other device could place it

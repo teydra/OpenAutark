@@ -33,7 +33,7 @@ export function removedChat(line: Entry): Pick<Wire, 'chatRef' | 'chatCreatedAt'
 
 /** A removal passed on to a third PC keeps its identity. If the sender knew none,
  * keep what the delete trigger noted here or what a previous removal already said. */
-export function removedChatMark(wire: Wire, feed: Feed): string {
+export function removedChatMark(wire: Wire, feed?: Feed): string {
   if (wire.k === 'tasks') {
     if (Number.isSafeInteger(wire.roomTaskAt)) return 'task:' + wire.roomTaskAt;
   } else if (!chatLine(wire.k)) return '';
@@ -42,17 +42,38 @@ export function removedChatMark(wire: Wire, feed: Feed): string {
     const mark = `chat:${wire.chatCreatedAt}:${wire.chatRef}${task}`;
     if (markOf.test(mark)) return mark;
   }
-  const line = feed.get(wire.k, wire.id);
+  const line = feed?.get(wire.k, wire.id);
   return line && removedChat(line) ? line.h : '';
 }
 
 /** What tells one task or chat from another under its number. */
-type Thing = Pick<Wire, 'chatRef' | 'chatCreatedAt' | 'roomTaskAt'>;
+export type Thing = Pick<Wire, 'chatRef' | 'chatCreatedAt' | 'roomTaskAt'>;
 
 /** A reference derived at an upgrade can differ from PC to PC for one chat, which then began at the same time; two minted
  * when a chat was made never name the same one. */
 const sameChat = (a: Thing, b: Thing): boolean => (Boolean(a.chatRef) && a.chatRef === b.chatRef)
   || (Number.isSafeInteger(a.chatCreatedAt) && a.chatCreatedAt === b.chatCreatedAt && !(a.chatRef?.startsWith('c_') && b.chatRef?.startsWith('c_')));
+
+/** Whether two names under number `id` mean one thing; undefined: they do not say. A room can be opened twice for its task,
+ * so where one side does not know the task, two references alone make no two rooms. */
+export function sameThing(db: Db, kind: string, id: string, a: Thing, b: Thing): boolean | undefined {
+  const [one, other] = [a.roomTaskAt, b.roomTaskAt];
+  if (Number.isSafeInteger(one) && Number.isSafeInteger(other)) return one === other;
+  if (kind === 'tasks') return undefined;
+  if (sameChat(a, b)) return true;
+  if (Number.isSafeInteger(one) || Number.isSafeInteger(other) || taskRoom(db, id)) return undefined;
+  return a.chatRef && b.chatRef ? false : undefined;
+}
+
+/** The task or chat that has this number here. */
+export function thingHere(db: Db, kind: string, id: string): Thing | undefined {
+  if (kind === 'tasks') {
+    const task = db.get<{ created_at: number }>('SELECT created_at FROM tasks WHERE id = ?', [id]);
+    return task && { roomTaskAt: task.created_at };
+  }
+  const chat = localChat(db, id);
+  return chat && { chatRef: chat.chat_ref, chatCreatedAt: chat.created_at, roomTaskAt: taskAt(db, id) ?? null };
+}
 
 /** kv sync.room: only while the room is here without its task. Its immutable reference, not the
  * number, carries the task's beginning across pages and restarts. Feed.watch also keeps it on
