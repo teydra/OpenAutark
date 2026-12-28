@@ -18,7 +18,7 @@ final class OfferRows {
     private OfferRows() {}
 
     /** [{key, name, icon?, on?, off?, ask?, again?}]; `key` is the company's public key. */
-    static List<Object> rows(List<Offers.Offer> offers, Companies companies, LeaveWishes wishes) {
+    static List<Object> rows(List<Offers.Offer> offers, Companies companies, LeaveWishes wishes, int slot) {
         List<Object> out = new ArrayList<>();
         Set<String> seen = new HashSet<>(HeldCompanies.keys(companies, wishes));
         for (Offers.Offer offer : offers) {
@@ -29,7 +29,7 @@ final class OfferRows {
             if (offer.ask) row.put("ask", true);
             out.add(row);
         }
-        for (LeaveWishes.Wish wish : wishes.again()) {
+        for (LeaveWishes.Wish wish : wishes.again(slot)) {
             if (!seen.add(wish.paired.company.companyPub)) continue; // a PC offers it: that way needs no meeting server
             Map<String, Object> row = row(wish.paired.company.companyPub, nameOf(wish), wish.icon);
             row.put("again", true);
@@ -53,10 +53,6 @@ final class OfferRows {
 
     /** The company `key` joins the list behind the one on screen; returns its id. Null, and nothing changes: the pairing is
      *  another company's, or one of its PCs stands in the row of another company or of one whose key is not known. */
-    static String add(Companies companies, String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired) {
-        return add(companies, key, extras, paired, companies.owner(companies.currentId()));
-    }
-
     static String add(Companies companies, String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, int user) {
         if (paired.company == null || !paired.company.companyPub.equals(key) || !companies.accepts(paired, user)) return null;
         String shown = companies.chosen();
@@ -77,7 +73,7 @@ final class OfferRows {
     /** "Delete from this phone": its goodbye is on the disk (LeaveWishes.keepAlone); false: it could not be written, so nothing may go. */
     static boolean keep(Companies companies, LeaveWishes wishes, String id, long now) {
         PhoneConnection.Paired paired = id.equals(companies.currentId()) ? companies.current() : companies.behind().get(id);
-        return wishes.keepAlone(id, paired, now, companies.nameOf(id), Json.str(card(companies, id), "logo"), person(companies, id));
+        return wishes.keepAlone(id, paired, now, companies.nameOf(id), Json.str(card(companies, id), "logo"), person(companies, id), companies.owner(id));
     }
 
     /** The person's name in company `id`: as its page says it, else as the pairing does; null when neither knows. */
@@ -89,9 +85,9 @@ final class OfferRows {
         return name instanceof String && !((String) name).trim().isEmpty() ? (String) name : null;
     }
 
-    /** Who joins when the app asks by itself: `known`, else a name this phone has in any company – a PC accepts nobody without one. */
-    static String joins(Companies companies, String known) {
-        List<String> users = companies.users();
+    /** Who joins when the app asks by itself: `known`, else a name this phone has in one of this user’s companies – a PC accepts nobody without one. */
+    static String joins(Companies companies, int slot, String known) {
+        List<String> users = companies.users(slot);
         return known != null && !known.isEmpty() ? known : users.isEmpty() ? null : users.get(0);
     }
 

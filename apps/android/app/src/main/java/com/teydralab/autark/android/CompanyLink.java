@@ -106,7 +106,7 @@ final class CompanyLink {
     }
 
     /** Starts the company's connection on its own port (an IOException when that stays taken) and its phone-use socket. */
-    static CompanyLink open(Context context, String company, PhoneConnection.Paired paired, int port, String gate, Events events) throws IOException {
+    static CompanyLink open(Context context, String company, PhoneConnection.Paired paired, int port, String gate, Events events, int slot) throws IOException {
         Context app = context.getApplicationContext();
         PhoneConnection.Status status = new PhoneConnection.Status() {
             @Override public void changed(String text, boolean connected) { events.status(text, connected); }
@@ -120,7 +120,7 @@ final class CompanyLink {
             LeaveLook.look(app, events);
         });
         connection.onEnrolled(next -> events.enrolled(company, next));
-        connection.offers((Build.MANUFACTURER + " " + Build.MODEL).trim(), mark, CompanyOffers.listener(app));
+        connection.offers((Build.MANUFACTURER + " " + Build.MODEL).trim(), mark, CompanyOffers.listener(app, connection, slot));
         connection.onLeft(heard -> events.left(app, company, heard));
         connection.onOthers((left, heard) -> events.carried(app, left, heard));
         connection.guests(wishes(app).guests(paired));
