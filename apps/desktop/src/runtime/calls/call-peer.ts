@@ -31,11 +31,13 @@ import { membership } from '../people/access.ts';
 import { invited } from '../chat/own-pair.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { inMeeting, isMeeting, isRestricted } from '../../shared/model/meeting.ts';
+import { roomEntry } from '../../shared/model/room-topics.ts';
 import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { ownerHere, ownLeg } from './live/call-people.ts';
 import { isRoomChat as isRoom, personMayJoin } from './live/calls-chat.ts';
 import type { CallLog } from './call-log.ts';
+import { admittedNote } from './topics/admission.ts';
 import { writeCallRow, callRecordOf, callRowId, deviceNote, notedDevice, personOfPc, quiet, recordingNote, thisPc, type AudioHandoff, type RecordingNote } from './call-row.ts';
 
 export const PEER_METHOD = 'calls.peer';
@@ -77,12 +79,17 @@ function goneAgent(s: RuntimeServices, conversationId: string, agent: string | u
  * chats and in a room (it adds them, calls-chat.ts personMayJoin); another CEO in the chats they read (co-ceo.ts) and in a room.
  * An invite-only meeting: invited people only, on their own PCs as on every other.
  */
-export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'> & OwnDeps & Partial<Pick<RuntimeServices, 'people'>>, conversationId: string, pc: string | undefined): boolean {
+export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'> & OwnDeps & Partial<Pick<RuntimeServices, 'people'>>, conversationId: string, pc: string | undefined, admittedJoin = false): boolean {
   if (!pc || pc === thisPc(s)) return true;
   const link = quiet(() => links(s.db).find(({ record }) => record.id === pc)?.link, undefined);
   if (link?.kind === 'employee' && s.people && s.people.get(link.personId)?.status !== 'active') return false;
-  if (link?.kind === 'employee') return quiet(() => membership(s.db, link.personId, conversationId), undefined) !== undefined || personMayJoin(s, conversationId, link.personId) === undefined;
   const chat = quiet(() => s.chats.get(conversationId), undefined);
+  if (link?.kind === 'employee') {
+    if (quiet(() => membership(s.db, link.personId, conversationId), undefined) !== undefined) return true;
+    // personMayJoin adds a member. A signal, leave or agent picture is not admission.
+    if (!admittedJoin && chat?.settings && roomEntry(chat) === 'ask') return false;
+    return personMayJoin(s, conversationId, link.personId) === undefined;
+  }
   const restricted = !!chat && isRestricted(chat.settings);
   // A colleague's or a removed PC has no link: only its own person's invitation counts, not ownRow's one-CEO answer.
   if (restricted && !link) {
@@ -121,7 +128,9 @@ export const pcLeft = (s: Pick<RuntimeServices, 'db'>, pc: string | undefined): 
 /** Whether a note does something to the call of `record`: a leave or a recording of a leg that is in it, a join of who may take part – by a PC of the company: a join from before its PC left can come here late (5.1.33). */
 export function noteCounts(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, record: CallRecord | undefined, noted: NonNullable<ReturnType<typeof notedDevice>>): boolean {
   if (!record) return false;
-  return callMember(record, callHolder(noted.device)) || (!noted.left && !noted.recording && takesPart(s, conversationId, noted.device.pc) && !pcLeft(s, noted.device.pc));
+  // CallLog.noted already checked admission for the synced join.
+  return callMember(record, callHolder(noted.device)) || (!noted.left && !noted.recording && !pcLeft(s, noted.device.pc)
+    && takesPart(s, conversationId, noted.device.pc, !isNobodysLeg(noted.device)));
 }
 
 /** The running call `callId` of the chat as this PC reads it, else undefined. */
@@ -230,7 +239,7 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   if (!record && o.op !== 'ring') throw new WorkforceError('not_found', 'That call does not run here.');
   const peer = quiet(() => links(s.db).find(({ record }) => record.id === from), undefined);
   const link = peer?.link;
-  if (!takesPart(s, o.conversationId, from)) throw new WorkforceError('forbidden', 'That person is not in this chat.');
+  if (o.op !== 'note' && !takesPart(s, o.conversationId, from)) throw new WorkforceError('forbidden', 'That person is not in this chat.');
   const pc = thisPc(s);
   if (o.op === 'ring') {
     const row = callRowId(s, o.conversationId, o.callId);
@@ -263,6 +272,8 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
     const device: CallJoin = { ...noted.device, personId: personOfPc(peer?.record ?? { id: from }) }; // the person comes from that PC's record (the id its own calls use), never from the note: a PC tells only its own people's legs
     if (isNobodysLeg(device)) delete device.personId;
     if (noted.recording && !callMember(record, callHolder(device))) throw new WorkforceError('forbidden', 'Only a device in the call records it.');
+    if ((!noted.left || device.next) && !admittedNote(s, o.conversationId, o.callId, record, device)) throw new WorkforceError('forbidden', 'Ask to join this meeting first.');
+    if (!takesPart(s, o.conversationId, from, joins && !noted.recording && !isNobodysLeg(device))) throw new WorkforceError('forbidden', 'That person is not in this chat.');
     s.chats.send(noted.recording ? recordingNote(o.conversationId, o.callId, device, noted.recording) : deviceNote(o.conversationId, o.callId, device, noted.left, noted.hungUp, noted.handoff));
     return { ok: true };
   }

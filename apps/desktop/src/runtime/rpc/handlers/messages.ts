@@ -8,7 +8,7 @@
 // messages.edit / messages.delete (a person only their own text messages in a chat they are still in; the owner's phones
 // only what the owner wrote; nobody changes what a person wrote but that person) and messages.stop (in a chat the caller
 // reads). A person's messages.send follows its own rules at nearly every step and stays a variant
-// (people/rpc-chats.ts).
+// (people/rpc-chats.ts). Both reject a queued message bound to an earlier meeting audience.
 // A plugin's send, edit and delete stand under its own name and touch only its own lines (rpc/plugin-writes.ts), in chats the
 // person of this PC may write in.
 // 04.12.2026: an agent's wf send answers with `repair` – the notes for an ask block that became nothing (agents/repair-notes.ts).
@@ -26,6 +26,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf, readerDevice, type Actor } from '../actor.ts';
+import { checkRoomSend } from '../../chat/room-visibility.ts';
 import { checkChatTarget, screenAuthor, screenReceipt } from '../chat-target.ts';
 import { asPlugin, lineKey, ownLine, pluginIn, placeOf, without, type PluginWriter } from '../plugin-writes.ts';
 import { membership } from '../../people/access.ts';
@@ -50,6 +51,7 @@ const SEND_PARAMS = {
   type: 'object', description: "A line carries no model choice (the agent's own model decides); secrets: catalog handles; marks: dictation marks (B-082); speech: a line said live (SM8); via: 'phone' for a line typed into the phone's use bubble.",
   properties: {
     conversationId: { type: 'string', maxLength: 128 }, chatRef: { type: 'string' }, body: { type: ['string', 'null'], maxLength: MAX_BODY },
+    roomPublished: { type: 'string', maxLength: 64 },
     attachments: { type: ['array', 'null'], maxItems: MAX_ATTACHMENTS }, mentions: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
     priority: { enum: ['normal', 'important', null] }, silent: { type: ['boolean', 'null'] }, replyTo: { type: ['string', 'null'], maxLength: 128 },
     clientId: { type: ['string', 'null'], maxLength: 100 }, speech: { type: ['object', 'null'] }, secrets: {}, ultra: { type: ['boolean', 'null'] }, marks: {}, via: { enum: ['phone', null] },
@@ -115,7 +117,7 @@ export function levelOf(o: Obj): { priority?: 'normal' | 'important'; silent?: b
 }
 
 /** What only the person's lines carry: an agent's own wf sends text, attachments, mentions, a level and replyTo. */
-const PERSON_ONLY = ['speech', 'secrets', 'ultra', 'marks', 'chatRef'] as const;
+const PERSON_ONLY = ['speech', 'secrets', 'ultra', 'marks', 'chatRef', 'roomPublished'] as const;
 
 /**
  * B-085: messages.send from an agent's own wf (owner scope with agentId, http/ws.ts) posts as that agent – its member
@@ -204,6 +206,7 @@ export function registerMessages(table: HandlerTable): void {
     const chat = chatOrThrow(ctx.services, conversationId);
     if (ctx.scope.kind === 'owner' && ctx.scope.agentId) return sendAsAgent(ctx, ctx.scope.agentId, conversationId, o); // B-085: an agent's own wf
     actorOf(ctx).mayAct(conversationId);
+    checkRoomSend(chat, params);
     const body = text(o, 'body', { max: MAX_BODY, allowEmpty: true, multiline: true });
     const attachments = attachmentsOf(ctx.services, o.attachments);
     const secrets = attachedSecrets(ctx.services, conversationId, o.secrets);

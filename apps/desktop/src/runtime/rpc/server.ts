@@ -216,7 +216,7 @@ export class RpcServer {
   }
 
   private async handleRequest(client: Client, request: RpcRequest, via?: CallVia): Promise<void> {
-    if (client.open.size >= MAX_INFLIGHT) {
+    if (client.open.size >= MAX_INFLIGHT && !(typeof request.method === 'string' && this.table.get(request.method)?.rule.quick?.(request.params))) {
       this.send(client, { id: request.id, error: { code: 'rate_limited', message: 'Too many requests at once.', retryAfterMs: 1000 } });
       return;
     }

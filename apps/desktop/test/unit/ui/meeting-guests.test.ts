@@ -28,6 +28,7 @@ const STUBS: Record<string, string> = {
     export const leaveGone = () => {}; export const showsChat = (id) => (at) => at.chat === id;`,
   'lib/session.ts': `import { signal } from '@preact/signals';
     export const session = lab.session = signal({ kind: 'owner' });
+    export const negotiated = session, sessionConfirmed = () => true;
     export const can = (method) => !lab.allowed || lab.allowed.includes(method);`,
   'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { lab.requests.push([method, params]); return {}; } };',
   'lib/toasts.ts': 'export const pushToast = () => {}; export const toastError = () => {};',
@@ -46,6 +47,7 @@ const STUBS: Record<string, string> = {
   'chat/chat-actions.ts': `export const setGuests = async (chat, guests) => { lab.saved.push(guests); lab.chat.value = { ...chat, settings: { ...chat.settings, guests } }; };
     export const archive = () => {}; export const changeImage = () => {}; export const remove = () => {}; export const rename = () => {}; export const setEveryone = async () => {}; export const setMuted = () => {}; export const setOutsideAgents = async () => {}; export const setOutsideLink = () => {};`,
   'chat/details/Members.tsx': 'export const Members = () => null; export const visibleMemberRows = () => [];',
+  'meeting/NewMeeting.tsx': 'export const newMeeting = { value: false };',
   'meeting/open-meeting.ts': `export const meetingName = (chat) => chat.title; export const canInvite = () => true; export const inviteTo = () => {};
     export const joinMeeting = async () => undefined; export const openMeeting = () => {}; export const runningMeeting = () => undefined;`,
   'meeting/guest-link.ts': `let ids = 0;
@@ -59,7 +61,7 @@ const STUBS: Record<string, string> = {
 };
 
 const bundle = await build({
-  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact'; export { signal } from '@preact/signals'; export { GuestChat, GuestSheet, MeetingLink } from './meeting/MeetingGuests.tsx';
+  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact'; export { signal } from '@preact/signals'; export { CopyGuestLink, GuestChat, GuestSheet, MeetingLink } from './meeting/MeetingGuests.tsx';
     export { GUEST_HINT, MeetingSettings } from './meeting/MeetingSettings.tsx'; export { endGuests, guestRoom, removeGuest, startGuests, watchGuests } from './meeting/guest-host.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
@@ -257,16 +259,20 @@ test('the open guest chat counts as read, also when its log is full and every li
 
 test('a meeting card’s "Copy link" makes the guest link at the first press, not before; a meeting’s own link is copied as it is', async () => {
   const { lab, draw } = app();
-  const card = draw('MeetingLink', { chat: { id: 'c1', title: 'Standup', settings: { room: true } } });
+  const chat = { id: 'c1', title: 'Standup', settings: { room: true } };
+  const press = draw('CopyGuestLink', { chat });
+  assert.equal(draw('MeetingLink', { chat }).textContent, '', 'no row before there is a link');
   assert.equal(lab.links.length, 0, 'showing the card makes no link');
-  card.all('button')[0]!.fire('Click');
+  press.all('button')[0]!.fire('Click');
   await until('copied', () => lab.copied.length === 1);
   assert.deepEqual([...lab.copied], ['https://openautark.com/meet/#1']);
+  const card = draw('MeetingLink', { chat });
   await until('shown', () => card.textContent.includes('https://openautark.com/meet/#1') && card.textContent.includes('until you leave the meeting'));
 
   const own = 'https://meet.google.com/abc-defg-hij';
   const other = draw('MeetingLink', { chat: { id: 'c2', title: 'Sales', settings: { room: true, outsideLink: own } } });
   assert.ok(other.textContent.includes(own));
+  assert.equal(draw('CopyGuestLink', { chat: { id: 'c2', title: 'Sales', settings: { room: true, outsideLink: own } } }).all('button').length, 0, 'one Copy link, in that link\'s row');
   other.all('button')[0]!.fire('Click');
   await until('its own link copied', () => lab.copied.length === 2);
   assert.deepEqual([lab.copied[1], lab.links.length], [own, 1]);

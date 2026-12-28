@@ -71,6 +71,13 @@ public final class BubbleNowTest {
         equal("Bruno|Done with it", chats.get(1).title + "|" + BubbleNow.body(chats.get(1)), "its name and its newest words");
         BubbleNow.Row bound = BubbleNow.chats(List.of(Json.map("id", "1.2.3", "chatRef", "chat-a", "title", "A"))).get(0);
         equal("chat-a", BubbleNow.to(bound).get("chatRef"), "chats.list supplies the target");
+        check(!BubbleNow.to(bound).containsKey("roomPublished"), "no new field on ordinary chats");
+        Map<String, Object> summary = Json.map("id", "1.2.3", "chatRef", "chat-a", "title", "A", "importantUnread", 1,
+                "settings", Json.map("roomPublished", "shared"));
+        BubbleNow.Row shared = BubbleNow.chats(List.of(summary)).get(0);
+        check(shared.people && "Company · A".equals(BubbleNow.name(shared)), "show the wider audience; suppress automatic screenshots and speech audio");
+        equal("shared", BubbleNow.to(shared).get("roomPublished"), "from the selected summary");
+        equal("shared", BubbleQuick.chats(List.of(summary)).get(0).roomPublished, "important chat fallback");
         BubbleNow.Row task = BubbleNow.rows(Json.map("rows", List.of(Json.map("kind", "task", "id", "part", "taskCreatedAt", 123)))).get(0);
         check(task.needsRoom() && task.room(Json.map("id", "room")) == null, "wait for a room identity");
         BubbleNow.Row room = task.room(Json.map("id", "room", "chatRef", "chat-b"));

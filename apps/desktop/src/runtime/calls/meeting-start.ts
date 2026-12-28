@@ -6,6 +6,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { callHolder, callRecord, callState, type CallDevice, type CallRecord } from '../../shared/model/call.ts';
+import { roomEntry } from '../../shared/model/room-topics.ts';
 import { isMeeting } from '../../shared/model/meeting.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -25,6 +26,12 @@ const METHOD = 'calls.meeting';
 const missing = () => new WorkforceError('unavailable', 'Could not join the meeting on the company PC. Try again.');
 const refused = () => new WorkforceError('forbidden', 'This meeting is not open to this device.');
 
+// In an Ask meeting there is no one to approve a request until the host joins. Never create an
+// empty holder or add a member on a start request. After approval Join names the exact running call.
+function requireDirect(chat: Parameters<typeof roomEntry>[0]): void {
+  if (roomEntry(chat) === 'ask') throw new WorkforceError('forbidden', 'Wait for the host to start this meeting, then ask to join.');
+}
+
 /** Company end: the caller speaks only for the person of the link. No device or person supplied by the caller. */
 export function reserveMeeting(s: RuntimeServices, log: CallLog, params: unknown, from: string): string {
   const { conversationId, chatRef } = (params ?? {}) as { conversationId?: unknown; chatRef?: unknown };
@@ -33,8 +40,9 @@ export function reserveMeeting(s: RuntimeServices, log: CallLog, params: unknown
   const link = links(s.db).find(({ record }) => record.id === from)?.link;
   if (link?.kind !== 'employee' || s.people?.get(link.personId)?.status !== 'active' || !thisPc(s) || removedHere(s.db) || pcLeft(s, from)) throw refused();
   const chat = s.chats.get(conversationId);
-  if (!chat || chat.archivedAt !== undefined || chat.chatRef !== chatRef || !isMeeting(chat.settings) ||
-      personMayJoin(s, conversationId, link.personId)) throw refused();
+  if (!chat || chat.archivedAt !== undefined || chat.chatRef !== chatRef || !isMeeting(chat.settings)) throw refused();
+  requireDirect(chat);
+  if (personMayJoin(s, conversationId, link.personId)) throw refused();
   return log.reserve(conversationId);
 }
 
@@ -77,6 +85,7 @@ export function meetingAtCompany(s: RuntimeServices, conversationId: string, con
   const signal = connection ? AbortSignal.any([stay, connection]) : stay;
   const chat = s.chats.get(conversationId);
   if (!chat?.chatRef || chat.archivedAt !== undefined || signal?.aborted) throw missing();
+  requireDirect(chat);
   admit(s, conversationId);
   const target = { conversationId, chatRef: chat.chatRef };
   const check = () => {

@@ -36,23 +36,51 @@ export const chosenAudio = signal<AudioChoice>(audioChoice());
 /** Counts every pick of a microphone, also of the same one again: after a refusal that asks for another try. */
 export const microphonePicks = signal(0);
 
+/** What stands under the key; null: nothing yet, undefined: nothing can be read here. */
+const written = (): string | null | undefined => { try { return deviceStore()?.getItem(AUDIO_KEY); } catch { return undefined; } };
+/** What this window last read or wrote there: anything else is a pick made in another window. */
+let seen = written();
+
+function adopt(next: AudioChoice, picked: boolean): void {
+  const now = chosenAudio.peek();
+  batch(() => { // together: one pick is one try
+    if (now.input !== next.input || now.output !== next.output) chosenAudio.value = next;
+    if (picked) microphonePicks.value = microphonePicks.peek() + 1;
+  });
+}
+
+/** The one choice this window goes by, also right after a pick in another window, and where nothing can be remembered.
+ *  It may write `chosenAudio`: a component reads `chosenAudio.value` while it renders. */
+export function choiceNow(): AudioChoice {
+  const found = written();
+  if (found !== undefined && found !== seen) {
+    seen = found;
+    const next = audioChoice();
+    adopt(next, next.input !== chosenAudio.peek().input);
+  }
+  return chosenAudio.peek();
+}
+
 /** Remembers a change (undefined or '' in the patch: back to the default). */
 export function rememberAudio(patch: AudioChoice, store: ChoiceStore | undefined = deviceStore()): AudioChoice {
-  const next: AudioChoice = { ...audioChoice(store) };
+  const own = store === deviceStore();
+  const next: AudioChoice = { ...(own ? choiceNow() : audioChoice(store)) };
   for (const key of ['input', 'output'] as const) {
     if (!(key in patch)) continue;
     const value = patch[key];
     if (value) next[key] = value; else delete next[key];
   }
-  try { store?.setItem(AUDIO_KEY, JSON.stringify(next)); } catch { /* not remembered */ }
-  if (store !== deviceStore()) return next;
-  const now = chosenAudio.peek();
-  batch(() => { // together: one pick is one try
-    if (now.input !== next.input || now.output !== next.output) chosenAudio.value = next;
-    if ('input' in patch) microphonePicks.value = microphonePicks.peek() + 1;
-  });
+  const text = JSON.stringify(next);
+  try {
+    store?.setItem(AUDIO_KEY, text);
+    if (own && store) seen = text;
+  } catch { /* not remembered: it holds in this window */ }
+  if (own) adopt(next, 'input' in patch);
   return next;
 }
+
+// Another window's pick reaches this one at once, also while nothing here asks for the choice.
+globalThis.addEventListener?.('storage', (event) => { if (event.key === null || event.key === AUDIO_KEY) choiceNow(); });
 
 type Named = readonly Pick<MediaDeviceInfo, 'deviceId'>[];
 /** The part of a choice that is no longer among the devices. An empty list says nothing: a page that may not name them gets none. */

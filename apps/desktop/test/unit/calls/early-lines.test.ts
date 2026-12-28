@@ -10,7 +10,7 @@ import type { CallLineMeta } from '../../../src/shared/model/call.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { MIC_TURN_MAX } from '../../../src/shared/model/mic-turn.ts';
 import type { VoicesAnswer, VoicesAsk } from '../../../src/shared/voice/voices.ts';
-import { takeMicTurn, useVoicesAsk } from '../../../src/runtime/calls/live/mic-turns.ts';
+import { severalVoices, takeMicTurn, useVoicesAsk } from '../../../src/runtime/calls/live/mic-turns.ts';
 import { setLive } from '../../../src/runtime/calls/live/live-wiring.ts';
 import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
@@ -144,6 +144,21 @@ test('one person alone: one whole line per text and no label, as before', async 
   c.sink.heard(c.text(), 'person-mic');
   await tick();
   assert.deepEqual(c.rows().map((row) => [c.speaker(row), row.body]), [[undefined, WHOLE]]);
+  assert.equal(severalVoices(c.s.hub, 'call_1'), false);
+  c.s.live.stop();
+});
+
+test('several voices at the microphone stay known when the live voice is gone, until the call ends', async () => {
+  const c = await call(true);
+  assert.equal(severalVoices(c.s.hub, 'call_1'), false);
+  for (const turn of TALK) await c.say(turn);
+  assert.equal(severalVoices(c.s.hub, 'call_1'), true);
+  c.sink.closed();
+  await c.s.flush();
+  assert.equal(severalVoices(c.s.hub, 'call_1'), true, 'dictation hears the same people');
+  c.s.log.end(c.s.call, 'call_1');
+  await c.s.flush();
+  assert.equal(severalVoices(c.s.hub, 'call_1'), false);
   c.s.live.stop();
 });
 

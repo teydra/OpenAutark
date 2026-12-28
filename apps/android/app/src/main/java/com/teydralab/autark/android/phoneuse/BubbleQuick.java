@@ -33,8 +33,12 @@ final class BubbleQuick {
         Chat(String id, String title, int important, long at, String preview) {
             this(id, title, important, at, preview, "");
         }
-        final String chatRef;
+        final String chatRef, roomPublished;
         Chat(String id, String title, int important, long at, String preview, String chatRef) {
+            this(id, title, important, at, preview, chatRef, null);
+        }
+        Chat(String id, String title, int important, long at, String preview, String chatRef, String roomPublished) {
+            this.roomPublished = roomPublished;
             this.chatRef = chatRef;
             this.id = id;
             this.title = title;
@@ -64,7 +68,7 @@ final class BubbleQuick {
                 Object text = ((Map<?, ?>) last).get("text");
                 preview = text instanceof String ? (String) text : null;
             }
-            found.add(new Chat((String) id, title instanceof String ? ((String) title).trim() : "", important, at, preview, BubbleNow.reference(chat)));
+            found.add(new Chat((String) id, title instanceof String ? ((String) title).trim() : "", important, at, preview, BubbleNow.reference(chat), BubbleNow.published(chat)));
         }
         found.sort((a, b) -> Long.compare(b.at, a.at));
         return found.size() > MAX ? new ArrayList<>(found.subList(0, MAX)) : found;

@@ -49,7 +49,7 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
   lifecycle: 'company',
   plugins: 'here', // the folders they name are this company's on this PC
   ai: { taskSpendUsd: 'company' },
-  calls: { floor: 'company', audioPort: 'here', audioPortNumber: 'here', phone: 'here' },
+  calls: { floor: 'company', roomDefaults: 'company', audioPort: 'here', audioPortNumber: 'here', phone: 'here' },
 };
 
 /**

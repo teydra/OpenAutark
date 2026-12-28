@@ -16,6 +16,7 @@ import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { roomDefaults } from '../../../src/shared/model/room-defaults.ts';
 import { COMPANY_NOTE_MAX } from '../../../src/shared/model/settings-scope.ts';
 import { tempDir } from '../store/helpers.ts';
 import { silentLog } from './fakes.ts';
@@ -279,7 +280,34 @@ test('linked before the PC knows it joined: taken when the lists arrive', async 
   assert.equal(member.profile().company, 'Northlight Studio');
 });
 
-test('a company of their own keeps its own name, logo and note', async (t) => {
+test('new meeting defaults travel to a seat independently of the note, not backwards from an offline PC', async (t) => {
+  const { a, b, company, member, quiet } = await pair(t);
+  const mark = (node: Node, l: number) => new Feed(node.db, () => 0).put('settings', 'calls.roomDefaults', { l, at: 100 * l, by: idOf(node) });
+  const entry = () => roomDefaults(member.settings.get().calls?.roomDefaults);
+  mark(a, 50);
+  company.settings.update({ calls: { roomDefaults: { restricted: 'open', company: 'ask' } } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.deepEqual(entry(), { restricted: 'open', company: 'ask' });
+
+  const { c, studio } = await otherPc(t, b);
+  noted(c, 90, 9_000);
+  mark(c, 40);
+  studio.settings.update({ profile: { companyNote: 'New note' }, calls: { roomDefaults: { restricted: 'ask' } } });
+  await quiet();
+  assert.equal(member.profile().companyNote, 'New note');
+  assert.deepEqual(entry(), { restricted: 'open', company: 'ask' }, 'the newer note does not carry older defaults with it');
+
+  mark(a, 60);
+  company.settings.update({ calls: { roomDefaults: { restricted: 'ask' } } });
+  await quiet();
+  assert.deepEqual(entry(), { restricted: 'ask', company: 'ask' }, 'only the entry choice changed on the first PC');
+  assert.equal(member.profile().companyNote, 'New note');
+});
+
+test('a company of their own keeps its own name, logo, note and entry defaults', async (t) => {
   const { b, company, member, quiet, relink } = await pair(t, { own: true });
   const logo = await company.files.put(png(1), 'logo.png', 'image/png');
   const mine = await member.files.put(png(9), 'mine.png', 'image/png');
@@ -291,6 +319,9 @@ test('a company of their own keeps its own name, logo and note', async (t) => {
   await quiet();
   await relink();
   assert.deepEqual([member.profile().company, member.profile().logoFileId, member.profile().companyNote], ["Ben's Bikes", mine.id, 'The workshop PC is mine.']);
+  company.settings.update({ calls: { roomDefaults: { restricted: 'open' } } });
+  await quiet();
+  assert.equal(member.settings.get().calls?.roomDefaults, undefined);
   assert.equal(cardSource.takesCompanyCard(b.db), false, 'their own company keeps the pencil');
   assert.equal(member.files.get(logo.id), undefined);
 });
@@ -363,7 +394,8 @@ test("the company's PC gives a member's PC its logo and no other file, and a mem
   company.card.start();
   member.card.start();
   const ask = (params: unknown) => b.mesh.call(idOf(a), 'company.card', params).then((answer) => answer ?? null);
-  assert.deepEqual(await ask({}), { company: 'Northlight Studio', logo: logo.id, note: '', noteAt: { l: 0, at: 0 } }, "and not the owner's own note");
+  assert.deepEqual(await ask({}), { company: 'Northlight Studio', logo: logo.id, note: '', noteAt: { l: 0, at: 0 },
+    roomDefaults: { restricted: 'ask', company: 'open' }, entryAt: { l: 0, at: 0 } }, "and not the owner's own note");
   assert.ok(await ask({ logo: logo.id, offset: 0 }));
   for (const params of [{ logo: secret.id, offset: 0 }, { logo: null, offset: 0 }, { logo: logo.id, offset: -1 }, { logo: logo.id }, { logo: `${logo.id}/../x`, offset: 0 }]) {
     assert.equal(await ask(params), null, JSON.stringify(params));
