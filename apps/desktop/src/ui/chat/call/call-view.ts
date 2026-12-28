@@ -15,6 +15,7 @@ import { batch, computed, signal } from '@preact/signals';
 import { LOOK_FRAME_CHARS, LOOK_FRAMES_MAX, type CallShareKind, type LookFrame } from '../../../shared/model/call-share.ts';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { armMedia, friendlyError, stopStream } from '../../blocks/ui/recorder.ts';
+import { deviceTrack, followLook } from '../../camera/camera-picture.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { conversationMap } from '../../lib/store.ts';
 import { liveStates } from '../../calls/call-live-store.ts';
@@ -153,7 +154,7 @@ async function startShare(conversationId: string, kind: CallShareKind): Promise<
   opening.set(kind, binding);
   try {
     const { stream, phone } = await openShare(kind);
-    const track = stream.getVideoTracks()[0];
+    const track = deviceTrack(stream);
     if (opening.get(kind) !== binding || shareState(binding) !== 'ready' || track?.readyState === 'ended') {
       phone?.stop(); stopStream(stream); return;
     }
@@ -173,10 +174,15 @@ async function openShare(kind: CallShareKind): Promise<Pick<Share, 'stream' | 'p
     const phone: PhoneScreen = await openPhoneScreen(() => { if (callShare.peek()?.phone === phone) stopShare(undefined, 'screen'); });
     return { stream: phone.stream, phone };
   }
+  if (kind === 'camera') return { stream: await openCamera() };
   await armMedia(['video']);
-  return { stream: kind === 'camera'
-    ? await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing }, audio: false })
-    : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }) };
+  return { stream: await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }) };
+}
+
+/** The camera a call shows, with the picture as set for it (ui/camera); also for a look at it before it is shown. */
+export async function openCamera(): Promise<MediaStream> {
+  await armMedia(['video']);
+  return followLook(await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing }, audio: false }));
 }
 
 /** Hang-up stops both; a specific Stop also cancels only that source's pending picker. */

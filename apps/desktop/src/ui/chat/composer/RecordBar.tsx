@@ -24,6 +24,8 @@ import type { ComponentChildren } from 'preact';
 import { duration } from '../../blocks/ask.ts';
 import { LIVE_TITLE, liveLine, useLiveWords } from '../../blocks/ui/live-words.ts';
 import { canRecordLive, unsentTake, useRecorder } from '../../blocks/ui/recorder.ts';
+import { CameraPicture } from '../../camera/CameraPicture.tsx';
+import { mirroredForAll } from '../../camera/camera-picture.ts';
 import { RecordDevice } from '../../blocks/ui/RecordDevice.tsx';
 import { confirm } from '../../lib/dialog.tsx';
 import { Button, Icon, IconButton } from '../../lib/ui.tsx';
@@ -207,7 +209,7 @@ function RecordBar(props: BarProps) {
   else primary = { label: props.file ? 'Attach' : mode === 'audio' ? 'Stop' : 'Record' }; // the device is opening
   const secondary = rec.take && !attaching ? { label: 'Retake', onClick: retake }
     : rec.state === 'ready' && mode === 'video' ? { label: 'Photo', onClick: () => void photo() } : null;
-  const mirrored = rec.facing ? rec.facing === 'user' : true; // a selfie view; a camera facing away is not mirrored
+  const mirrored = (rec.facing ? rec.facing === 'user' : true) && !(rec.stream && mirroredForAll(rec.stream)); // a selfie view; a camera facing away is not mirrored
 
   return (
     <div class={`record-bar mode-${mode}`} role="group" aria-label={mode === 'audio' ? 'Record audio' : 'Record video'}
@@ -219,6 +221,7 @@ function RecordBar(props: BarProps) {
         </div>
       )}
       <div class={`record-status tabular${tone}`} role="status">{typeof status === 'string' ? <span class="record-status-text" title={status}>{status}</span> : status}</div>
+      {rec.state === 'ready' && mode === 'video' && !attaching && <CameraPicture stream={rec.stream} says="This is how it is recorded." />}
       {secondary && <Button variant="secondary" onClick={secondary.onClick}>{secondary.label}</Button>}
       <Button variant="primary" class="record-primary" icon={primary.label === 'Stop' && recording ? 'stop' : undefined}
         busy={!primary.onClick} onClick={primary.onClick}>{primary.label}</Button>

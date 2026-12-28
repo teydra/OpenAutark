@@ -5,6 +5,7 @@
 // Owns: the strip. Never: starts a share (AudioPicker.tsx) or answers a look (chat/call/share-link.ts).
 
 import type { CallShareKind } from '../../shared/model/call-share.ts';
+import { CameraPicture } from '../camera/CameraPicture.tsx';
 import { CallShare } from '../chat/call/CallShare.tsx';
 import { callShare, callShares, stopShare } from '../chat/call/call-view.ts';
 import { peopleWatching } from '../chat/call/people-call.ts';
@@ -42,6 +43,7 @@ export function ShareStrip(props: { conversationId: string }) {
       <div class="call-share-strip" role="status">
         <Icon name={share.kind === 'screen' ? 'monitor' : 'camera'} size={16} />
         <span>{words.what}{words.looked && <small>{words.looked}</small>}</span>
+        {share.kind === 'camera' && <CameraPicture stream={share.stream} says="This is how you are seen." />}
         <button type="button" class="button small call-share-stop" onClick={() => stopShare(props.conversationId, share.kind)}>Stop</button>
       </div>
       <CallShare conversationId={props.conversationId} />

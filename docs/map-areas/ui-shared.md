@@ -11,6 +11,7 @@
 - `ui/onboarding` - first-run cards: about, AI plan setup, connect, old data choices, security mode | worth a look: plan-setup.ts:1, plan-actions.tsx:1, plan-status.ts:1 overlap settings ModelSetup.tsx:1; security-mode.ts:1 duplicates Settings security
 - `ui/splits` - split view showing parallel agent parts as lanes with text and menu | worth a look: split-lanes.ts:1/split-model.ts:1/SplitRows.tsx:1 vs team activity run rows
 - `ui/meeting` - meeting room view: tiles, bar, controls, sound | worth a look: MeetingView.tsx:1 overlaps calls InCall.tsx:1 and Roster.tsx:1 (two call-like UIs)
+- `ui/camera` - the own camera's picture: turned, mirrored, zoomed, for calls and video recordings alike; the look is remembered per camera
 - `ui/repair` - repair screen shown when the app fails to start, with state and texts
 - `ui/boot` - startup: desktop bootstrap, readiness gate, voice-live flag | worth a look: voice-live.ts:1 is 100 lines for one boolean
 - `ui/sandbox` - wf.ts: the workflow API injected into sandboxed mini-app frames
