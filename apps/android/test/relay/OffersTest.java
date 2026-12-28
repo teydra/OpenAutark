@@ -64,6 +64,11 @@ public final class OffersTest {
         plain.offers.due(Arrays.asList(d.channel));
         plain.offers.turn(1);
         equal("[{\"t\":\"companies\",\"offers\":{}}]", d.sent().toString());
+        // A company began on the PC after the first question (28.12.2026: the menu stayed empty until the app was opened again).
+        plain.hears(d, answer());
+        check(plain.offers.list().isEmpty(), "the PC has no other company yet");
+        plain.asks(d, offer(THIRD, "Third Lab"));
+        equal(1, plain.offers.list().size());
         // The same PC over the same channel, asked again: what it offered before goes when its answer no longer names it.
         for (Map<String, Object> without : Arrays.asList(answer(), Json.map("t", "companies", "companies", Collections.emptyList()))) {
             plain.asks(d, offer(SECOND, "Second Lab"));

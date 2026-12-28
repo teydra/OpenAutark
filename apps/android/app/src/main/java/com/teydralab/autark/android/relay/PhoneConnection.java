@@ -365,6 +365,9 @@ public final class PhoneConnection {
     /** What is offered now; empty when nobody asked for it. */
     public List<Offers.Offer> offers() { Offers asked = offers; return asked == null ? Collections.emptyList() : asked.list(); }
 
+    /** The page looks at the list: the PCs are asked again, so a company that began after the last question shows too. */
+    public void lookForOffers() { if (offers != null) { askForOffers(); nudge(); } }
+
     /** The person tapped the offer of company `key`: the listener hears how it ends. */
     public void addOffered(String key) { Offers asked = offers; if (asked != null) { asked.tap(key); nudge(); } }
 
