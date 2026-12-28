@@ -45,7 +45,7 @@ export interface GuestPerson { id: string; name: string; agent?: true; guest?: t
 /** One line of the live chat with guests. `from`: the sender's id in this session. */
 export interface GuestLine { from: string; name: string; text: string; guest?: true }
 /** Why a guest is out. `lost`: the connection went away; `refused`: the link is wrong, used up or full. */
-export type GuestGone = 'declined' | 'removed' | 'ended' | 'off' | 'lost' | 'refused';
+export type GuestGone = 'declined' | 'removed' | 'ended' | 'off' | 'lost' | 'refused' | 'oldServer' | 'oldHost';
 const GONE: readonly GuestGone[] = ['declined', 'removed', 'ended', 'off'];
 /** A guest on the host's side. */
 export interface HostedGuest { id: string; name: string; state: 'asking' | 'in' }
@@ -350,7 +350,7 @@ export async function joinAsGuest(events: GuestEvents, invite: { fragment: strin
   const look = () => net.find(number);
   const net = endpoint(relay, await identity(), {
     ready: look,
-    down() { if (state !== 'over') { state = 'over'; events.ended(why); } },
+    down(reason) { if (state !== 'over') { state = 'over'; events.ended(reason ?? why); } },
     async found(entries) {
       if (!looking) return;
       looking = false;

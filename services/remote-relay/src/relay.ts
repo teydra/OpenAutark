@@ -46,6 +46,7 @@ export interface Relay {
 }
 
 interface Conn {
+  directOnly: boolean;
   ws: WebSocket;
   /** The client source limits count under (limits.ts sourceOf). */
   source: string;
@@ -216,7 +217,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const old = byFp.get(fp);
     if (old) { old.ws.close(4009, 'replaced'); drop(old); }
     const member = frame.v === PROTOCOL_V2 ? membershipOf(frame, pub) : undefined; // P5: a device of a company
-    Object.assign(conn, { fp, pub: b64url(pub), box: b64url(box), boxSig: frame.boxSig as string, findable: frame.findable === true, port: portOf(frame.port), peers, codes: member ? [] : chainCodes(frame, fp), member, removed: member ? removedOf(frame.removed) : new Set<string>() });
+    Object.assign(conn, { directOnly: frame.directOnly === true, fp, pub: b64url(pub), box: b64url(box), boxSig: frame.boxSig as string, findable: frame.findable === true, port: portOf(frame.port), peers, codes: member ? [] : chainCodes(frame, fp), member, removed: member ? removedOf(frame.removed) : new Set<string>() });
     byFp.set(fp, conn);
     if (member) byCompany.set(member.company, (byCompany.get(member.company) ?? new Set<Conn>()).add(conn));
     index(conn);
@@ -351,6 +352,8 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const known = visible(conn, to);
     const grant = conn.found.get(frame.to);
     if (!known && (!grant || grant.until <= now() || grant.listing !== to.listing || !to.findable || !listed(to) || !listed(conn))) return fail(conn, 'unavailable', ref);
+    // Only an eligible caller learns that the other device needs an update.
+    if (!conn.directOnly || !to.directOnly) return fail(conn, 'update_required', ref);
     if (conn.pending.size >= limits.maxPendingPairs || to.pending.size >= limits.maxPendingPairs) return fail(conn, 'rate_limited', ref);
     for (const id of conn.pending) {
       const other = pairs.get(id)!;
@@ -532,7 +535,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const source = sourceOf(ip);
     if (conns.size >= limits.maxConnections || (perIp.get(source) ?? 0) >= limits.maxPerIp) { ws.close(1013, 'busy'); return; }
     const conn: Conn = {
-      ws, source, wide: wideOf(ip), ip, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), listing: Symbol(), pending: new Set(), found: new Map(), alive: true,
+      ws, directOnly: false, source, wide: wideOf(ip), ip, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), listing: Symbol(), pending: new Set(), found: new Map(), alive: true,
       control: new Bucket(limits.controlPerSecond, limits.controlPerSecond * 3, now),
     };
     conns.add(conn);

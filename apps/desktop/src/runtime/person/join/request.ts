@@ -305,7 +305,7 @@ export class Request {
   #why(): Stop {
     const said = (...codes: string[]) => codes.some((code) => this.#refusals.has(code));
     if (said(CODES.blocked, CODES.rateLimited)) return { stop: 'busy', again: this.#deps.clock.now() + (this.#wait ?? 60) * 1_000 };
-    return { stop: said(CODES.full, CODES.sameAddress) ? 'full' : said(CODES.oldApp) ? 'old-app' : said(CODES.timeout, CODES.noMatch) ? 'late' : this.#code && this.#refusals.size ? 'scan' : 'nobody' };
+    return { stop: said(CODES.full, CODES.sameAddress) ? 'full' : said(CODES.oldApp, CODES.updateRequired) ? 'old-app' : said(CODES.timeout, CODES.noMatch) ? 'late' : this.#code && this.#refusals.size ? 'scan' : 'nobody' };
   }
 
   #end(outcome: Right | Stop, code: string): void {

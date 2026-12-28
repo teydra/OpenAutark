@@ -24,6 +24,8 @@ const GONE: Record<GuestGone | 'left' | 'link', { title: string; text?: string; 
   ended: { title: 'The meeting is over' },
   off: { title: 'The host turned guests off' },
   lost: { title: 'The connection was lost', again: 'Join again' },
+  oldServer: { title: 'The meeting server needs an update', text: 'It cannot set up a direct connection yet. Try this link again later.', again: 'Try again' },
+  oldHost: { title: 'The host needs to update Autark', text: 'Ask the host to update Autark and send you a new meeting link.' },
   refused: { title: 'You cannot join right now', text: 'The host may be away, the meeting full or the link no longer valid.', again: 'Try again' },
   left: { title: 'You left the meeting', again: 'Join again' },
   link: { title: 'This link is not complete', text: 'Ask the host for a new one.' },

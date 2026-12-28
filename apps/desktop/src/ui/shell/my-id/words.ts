@@ -95,7 +95,7 @@ export function stopOf(stop: JoinStop, scans: boolean, when?: string, left = fal
     case 'scan': return { line: scan('Scan the code again.', 'Your other device did not answer. Type its My ID again.'), next: 'type' };
     case 'offline': return { line: scan('Connect to the internet first, or scan the QR code on your other device.', 'Connect to the internet first.'), next: 'again', button: 'Try again' };
     case 'busy': return { line: when ? `Could not connect. Try again at ${when}.` : 'Could not connect. You can try again now.', next: 'again', button: 'Try again' };
-    case 'old-app': return { line: 'Update Autark on the other device.', next: 'again', button: 'Try again' };
+    case 'old-app': return { line: 'Update Autark on both devices, then try again. Keep your existing companies and pairings.', next: 'again', button: 'Try again' };
     case 'removed': return { line: `The device that answered has removed this one.${now} Try with another of your devices.`, next: 'type' };
     case 'finished': return { line: `That My ID has reached its limit.${now} Take another one.`, next: 'type' };
   }

@@ -71,6 +71,7 @@ test('pins changed while registering reach the server after ready; no data forwa
   ws.frame({ t: 'challenge', v: 1, n: 'n' });
   await drained(client);
   const hello = ws.sent[0] as Record<string, unknown>;
+  assert.equal(hello.directOnly, true);
   assert.deepEqual(hello.peers, []);
   client.setPeers([{ fp, pub: peerPub }], false); // paired while 'hello' was on its way
   assert.equal(ws.sent.length, 1, 'nothing is sent before ready');

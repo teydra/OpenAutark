@@ -17,6 +17,27 @@ async function pinned(port: number) {
   return { caller, target };
 }
 
+test('only an eligible peer learns an older client needs an update; no SDP is forwarded', async (t) => {
+  const relay = await createRelay({ host: '127.0.0.1' });
+  t.after(() => relay.close());
+  const old = device();
+  const current = await connect(relay.port, { peers: [old.fp] });
+  await current.next('ready');
+  const legacy = await connect(relay.port, { me: old, peers: [current.fp], extra: { directOnly: undefined } });
+  await legacy.next('ready');
+  await current.next('presence');
+  const stranger = await connect(relay.port);
+  await stranger.next('ready');
+  stranger.send(offer(old.fp));
+  assert.equal((await stranger.next('error')).code, 'unavailable');
+  for (const [from, to] of [[current, legacy], [legacy, current]] as const) {
+    from.send(offer(to.fp));
+    assert.deepEqual(await from.next('error'), { t: 'error', ref: 77, code: 'update_required' });
+    assert.deepEqual(to.frames, []);
+  }
+  assert.equal(relay.stats().introductions, 0);
+});
+
 test('even mutually pinned clients have no tunnel, TURN, sealed forwarding or binary path', async (t) => {
   const legacy = { tunnels: true, turn: async () => { throw Error('obsolete'); } };
   const relay = await createRelay({ ...legacy, host: '127.0.0.1' });

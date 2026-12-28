@@ -42,7 +42,7 @@ export async function connect(port: number, options: { peers?: string[]; findabl
     if (isBinary) { binary.push(Buffer.from(raw)); return; }
     const frame = JSON.parse(String(raw)) as Frame;
     if (frame.t === 'challenge') {
-      ws.send(JSON.stringify({ t: 'hello', v: 1, pub: me.pub, sig: options.badSig ? me.sign('wrong') : me.sign(helloText(frame.n)), box: me.box, boxSig: me.sign(boxText(me.box)), peers: options.peers ?? [], findable: options.findable === true, ...(options.peerPort ? { port: options.peerPort } : {}), ...options.extra }));
+      ws.send(JSON.stringify({ t: 'hello', directOnly: true, v: 1, pub: me.pub, sig: options.badSig ? me.sign('wrong') : me.sign(helloText(frame.n)), box: me.box, boxSig: me.sign(boxText(me.box)), peers: options.peers ?? [], findable: options.findable === true, ...(options.peerPort ? { port: options.peerPort } : {}), ...options.extra }));
       return;
     }
     const index = waiters.findIndex((waiter) => waiter.type === frame.t && waiter.match(frame));

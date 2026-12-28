@@ -16,7 +16,7 @@ export interface EndpointHooks {
   offer?(from: string, wire: GuestWire): void;
   left?(from: string): void;
   /** The connection is gone (once). */
-  down(): void;
+  down(reason?: 'oldServer' | 'oldHost'): void;
 }
 
 /** Fresh keys for one session. */
@@ -33,6 +33,7 @@ export function endpoint(relay: string, { device, me, box }: Awaited<ReturnType<
   let greeted = false;
   let live = false;
   const send = (frame: object) => { if (!closed && ws.readyState === 1) ws.send(JSON.stringify(frame)); };
+  let reason: 'oldServer' | 'oldHost' | undefined;
   const close = () => {
     if (closed) return;
     closed = true;
@@ -40,7 +41,7 @@ export function endpoint(relay: string, { device, me, box }: Awaited<ReturnType<
     for (const wire of [...channels.values()]) wire.close();
     channels.clear();
     ws.close();
-    on.down();
+    on.down(reason);
   };
   let watchdog = setTimeout(close, 25_000);
   const beat = () => { clearTimeout(watchdog); if (!closed) watchdog = setTimeout(close, RELAY_WATCHDOG_MS); };
@@ -53,16 +54,21 @@ export function endpoint(relay: string, { device, me, box }: Awaited<ReturnType<
     if (f.t === 'beat') return send({ t: 'beat' });
     if (f.t === 'challenge') {
       const signed = async (value: string) => b64url(await sign(device.privateKey, utf8(value)));
-      return send({ t: 'hello', v: 1, pub: b64url(device.pub), sig: await signed(helloText(String(f.n))),
+      return send({ t: 'hello', v: 1, directOnly: true, pub: b64url(device.pub), sig: await signed(helloText(String(f.n))),
         box: box.pub, boxSig: await signed(boxText(box.pub)), findable, peers: [] });
     }
     if (f.t === 'ready') {
-      if (f.fp !== me || greeted || f.directOnly !== true) return close();
+      if (f.fp !== me || greeted) return close();
+      if (f.directOnly !== true) { reason = 'oldServer'; return close(); }
       greeted = true;
       return on.ready();
     }
     if (!greeted) return close();
     if (f.t === 'error') {
+      if (!findable && f.ref === 1 && f.code === 'update_required' && channels.size) {
+        reason = 'oldHost';
+        return close();
+      }
       if (on.found && f.ref === 3) return on.found([]);
       if (!findable) close();
       return;

@@ -22,7 +22,10 @@ export type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayEvent
 
 const unavailable = (message: string) => new WorkforceError('unavailable', message);
 /** `details`: the server's own word, and how many seconds it asks to wait. */
-const refused = ({ code, wait }: Record<string, unknown>) => new WorkforceError('unavailable', `The meeting server refused this (${String(code).slice(0, 20)}).`, { details: { code: String(code).slice(0, 20), ...(Number.isFinite(wait) ? { wait } : {}) } });
+const refused = ({ code, wait }: Record<string, unknown>) =>
+  code === 'update_required'
+    ? new WorkforceError('unavailable', 'Update Autark on the other device to connect directly. Keep the existing pairing.', { details: { code } })
+    : new WorkforceError('unavailable', `The meeting server refused this (${String(code).slice(0, 20)}).`, { details: { code: String(code).slice(0, 20), ...(Number.isFinite(wait) ? { wait } : {}) } });
 
 interface Pending { expect: string; resolve(frame: Record<string, unknown>): void; reject(error: Error): void; handle: unknown }
 
@@ -231,7 +234,7 @@ export class RelayClient {
         }
         this.v2 = Number(frame.max) >= 2; // P5: a server from before speaks protocol 1 only
         this.announced = this.pins();
-        this.sendJson({ t: 'hello', v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.visible(), ...portTold(this.ws, this.port, this.outside), ...this.companyFrame() });
+        this.sendJson({ t: 'hello', directOnly: true, v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.visible(), ...portTold(this.ws, this.port, this.outside), ...this.companyFrame() });
         return;
       }
       case 'ready':

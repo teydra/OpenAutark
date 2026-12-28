@@ -294,6 +294,7 @@ test('no malformed lookup, no tunnel on failure, and only typed introductions re
   await until('chat and signal', () => seen.lines.length === 1 && seen.signals.length === 1);
   assert.ok(net.traffic.sealed.length >= 3);
   assert.deepEqual(frames.map((frame) => JSON.parse(frame).t), ['hello', 'hello', 'find', 'hello', 'find', 'intro', 'intro']);
+  for (const frame of frames.map((raw) => JSON.parse(raw))) if (frame.t === 'hello') assert.equal(frame.directOnly, true);
   for (const frame of [...frames, ...net.traffic.proofs, ...net.traffic.sealed.map((bytes) => new TextDecoder().decode(bytes))]) {
     assert.doesNotMatch(frame, /GuestPrivateName|PrivateWords|PrivateCall|hidden.local/);
     assert.ok(!frame.includes(fragment));
@@ -394,4 +395,42 @@ test('a guest looks again when the host is not back yet', { timeout: 20_000 }, a
   const jo = await net.guest(fragment, 'Jo');
   await until('in', () => !!jo.seen.inside);
   assert.equal(jo.seen.gone, undefined);
+});
+
+test('an older server stops lookup; an older host stops the introduction with different advice', { timeout: 10_000 }, async (t) => {
+  const net = await rig(t);
+  const { fragment, seen } = await net.host();
+  const Real = globalThis.WebSocket;
+  const frames: string[] = [];
+  let oldServer = true;
+  globalThis.WebSocket = class extends Real {
+    constructor(url: string | URL) {
+      super(url);
+      this.addEventListener('message', (event) => {
+        const frame = JSON.parse(event.data);
+        if (!oldServer || frame.t !== 'ready' || !frame.directOnly) return;
+        event.stopImmediatePropagation();
+        delete frame.directOnly;
+        this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frame) }));
+      });
+    }
+    override send(data: Parameters<WebSocket['send']>[0]) {
+      const frame = JSON.parse(String(data));
+      frames.push(frame.t);
+      if (frame.t !== 'intro') return super.send(data);
+      this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ t: 'error', ref: frame.ref, code: 'update_required' }) }));
+    }
+  };
+  t.after(() => { globalThis.WebSocket = Real; });
+  const first = await net.guest(fragment, 'Jo');
+  await until('server update', () => !!first.seen.gone);
+  assert.equal(first.seen.gone, 'oldServer');
+  assert.deepEqual(frames, ['hello']);
+  oldServer = false;
+  const second = await net.guest(fragment, 'Jo');
+  await until('host update', () => !!second.seen.gone);
+  assert.equal(second.seen.gone, 'oldHost');
+  assert.deepEqual(frames, ['hello', 'hello', 'find', 'intro']);
+  assert.deepEqual(seen.guests, []);
+  assert.equal(net.traffic.proofs.length, 0);
 });
