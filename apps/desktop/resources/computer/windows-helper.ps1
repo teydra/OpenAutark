@@ -438,6 +438,8 @@ namespace WorkforceHelper
         [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
         [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
         [DllImport("user32.dll")] public static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFOEX info);
         [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
@@ -1853,20 +1855,96 @@ namespace WorkforceHelper
             return found;
         }
 
+        /// A window's whole tree in one call takes a seventh of the time of one call per element (1571 elements: 0.5 s, not 3.4 s),
+        /// but it can't be cut short: a list with thousands of rows would hold the helper until its deadline. So only a window
+        /// that was read before and is small, or a dialog of Windows, is read at once, and none with a long list of the old kind.
+        const int AtOnceNodes = 1700;
+        const int AtOnceRows = 300;
+        static readonly HashSet<long> Small = new HashSet<long>();
+
+        /// Rows scrolled out of sight are dropped by the job anyway (computer/moon-pc-screen.ts). In the save dialog's folder tree they
+        /// are most of the window, and Windows asks the program for every property of every row.
+        static readonly Condition Shown = new AndCondition(Automation.ControlViewCondition, new NotCondition(new AndCondition(
+            new PropertyCondition(AutomationElement.IsOffscreenProperty, true),
+            new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TreeItem), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)))));
+
+        static bool AtOnce(IntPtr hwnd)
+        {
+            bool fits = Small.Contains(hwnd.ToInt64()) || ClassOf(hwnd) == "#32770";
+            if (!fits || LongList(hwnd)) return false;
+            Native.EnumChildWindows(hwnd, delegate (IntPtr child, IntPtr lParam) { fits = !LongList(child); return fits; }, IntPtr.Zero);
+            return fits;
+        }
+
+        static string ClassOf(IntPtr hwnd)
+        {
+            StringBuilder cls = new StringBuilder(256);
+            Native.GetClassName(hwnd, cls, cls.Capacity);
+            return cls.ToString();
+        }
+
+        /// Windows' own lists say how many rows they hold (WinForms' names contain theirs); one that does not answer counts as long.
+        static bool LongList(IntPtr hwnd)
+        {
+            string cls = ClassOf(hwnd).ToUpperInvariant();
+            uint count = cls.Contains("SYSLISTVIEW32") ? 0x1004u // LVM_GETITEMCOUNT
+                : cls.Contains("SYSTREEVIEW32") ? 0x1105u // TVM_GETCOUNT
+                : cls.Contains("LISTBOX") || cls == "COMBOLBOX" ? 0x018Bu : 0u; // LB_GETCOUNT
+            if (count == 0) return false;
+            IntPtr rows;
+            return Native.SendMessageTimeout(hwnd, count, IntPtr.Zero, IntPtr.Zero, 2, 200, out rows) == IntPtr.Zero || rows.ToInt64() > AtOnceRows;
+        }
+
+        static void WalkCached(AutomationElement el, int depth, int maxDepth, int parent,
+            Func<AutomationElement, int, int, int> visit, Func<bool> full, ref bool truncated)
+        {
+            if (full()) { truncated = true; return; }
+            int index = visit(el, depth, parent);
+            if (index < 0 || depth >= maxDepth) return;
+            foreach (AutomationElement child in el.CachedChildren)
+            {
+                if (full()) { truncated = true; return; }
+                WalkCached(child, depth + 1, maxDepth, index, visit, full, ref truncated);
+            }
+        }
+
+        /// Reads one window for a job into nodes, at once where that is safe. Returns its root.
+        static AutomationElement ReadWindow(IntPtr hwnd, int maxDepth, int maxNodes, bool job, List<object> nodes, ref bool truncated)
+        {
+            CacheRequest request = Request();
+            AutomationElement root = Root(hwnd, request);
+            int from = nodes.Count;
+            bool cut = false;
+            Func<AutomationElement, int, int, int> visit = delegate (AutomationElement el, int depth, int parent) { nodes.Add(Node(el, depth, parent, job)); return nodes.Count - 1; };
+            Func<bool> full = delegate () { return nodes.Count >= maxNodes; };
+            AutomationElement whole = null;
+            if (job && AtOnce(hwnd))
+            {
+                CacheRequest all = Request();
+                all.TreeScope = TreeScope.Subtree;
+                all.TreeFilter = Shown;
+                try { whole = root.GetUpdatedCache(all); } catch (Exception) { } // some programs answer only element by element
+            }
+            if (whole != null) WalkCached(whole, 0, maxDepth, -1, visit, full, ref cut);
+            else Walk(new TreeWalker(Automation.ControlViewCondition), request, root, 0, maxDepth, -1, visit, full, ref cut);
+            if (job)
+            {
+                if (Small.Count > 500) Small.Clear();
+                if (!cut && nodes.Count - from <= AtOnceNodes) Small.Add(hwnd.ToInt64()); else Small.Remove(hwnd.ToInt64());
+            }
+            if (cut) truncated = true;
+            return root;
+        }
+
         public static Dictionary<string, object> Tree(Dictionary<string, object> a)
         {
             IntPtr hwnd = Hwnd(a, true);
             int maxDepth = Args.Clamp(Args.Int(a, "depth", 12), 1, 40);
             int maxNodes = Args.Clamp(Args.Int(a, "maxNodes", 400), 10, 3000);
             bool job = Args.Get(a, "job") is bool && (bool)Args.Get(a, "job");
-            CacheRequest request = Request();
-            AutomationElement root = Root(hwnd, request);
             List<object> nodes = new List<object>();
-            TreeWalker walker = new TreeWalker(Automation.ControlViewCondition);
             bool truncated = false;
-            Walk(walker, request, root, 0, maxDepth, -1,
-                delegate (AutomationElement el, int depth, int parent) { nodes.Add(Node(el, depth, parent, job)); return nodes.Count - 1; },
-                delegate () { return nodes.Count >= maxNodes; }, ref truncated);
+            AutomationElement root = ReadWindow(hwnd, maxDepth, maxNodes, job, nodes, ref truncated);
             Dictionary<string, object> d = new Dictionary<string, object>();
             if (job)
             {
@@ -1874,12 +1952,7 @@ namespace WorkforceHelper
                 foreach (IntPtr popup in Popups(hwnd))
                 {
                     int from = nodes.Count;
-                    try
-                    {
-                        Walk(walker, request, Root(popup, request), 0, maxDepth, -1,
-                            delegate (AutomationElement el, int depth, int parent) { nodes.Add(Node(el, depth, parent, job)); return nodes.Count - 1; },
-                            delegate () { return nodes.Count >= maxNodes; }, ref truncated);
-                    }
+                    try { ReadWindow(popup, maxDepth, maxNodes, job, nodes, ref truncated); }
                     catch (Exception) { } // it closed while it was read
                     if (nodes.Count > from) popups.Add(new Dictionary<string, object> { { "hwnd", popup.ToInt64() }, { "from", from } });
                 }

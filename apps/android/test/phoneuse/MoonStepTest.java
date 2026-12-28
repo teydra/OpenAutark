@@ -404,6 +404,15 @@ public final class MoonStepTest {
         quick.after(() -> { }, TAP);
         check(quick.clock < 250); // a changed, steady page needs no quarter-second sleep
 
+        // most apps answer a moment after the touch: that moment and one short second look, no more
+        Phone soon = new Phone(send());
+        soon.onTouch = () -> soon.at.put(soon.clock + 60, () -> soon.show(new MoonFake("TextView", "Sent", 0, 0, 1000, 100)));
+        equal(true, soon.after(() -> { }, TAP).get("changed"));
+        check(soon.clock < 350);
+        Phone first = new Phone(send());
+        first.step("still", true);
+        check(first.clock < 200); // the first look of a job, on a screen that stands
+
         // a running clock does not hold it up for long, a page that never rests ends at the longest wait
         Phone runs = new Phone(new MoonFake("TextView", "0", 0, 0, 100, 100), send());
         tick(runs, () -> runs.page.get(0).text = "" + runs.clock);
