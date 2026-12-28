@@ -32,6 +32,7 @@ import { ClosedTabs } from './workspace-tab-memory.ts';
 import { ShownTabs, fit } from './workspace-shown.ts';
 import { TabMarks } from './workspace-marks.ts';
 import { TabGuards, type TabGuardHooks } from './workspace-guard.ts';
+import { askInBox } from './box-window.ts';
 
 interface Tab { view: WebContentsView; error?: string; favicon?: string; iconAsk: number; closing?: boolean }
 
@@ -82,9 +83,8 @@ export class WorkspaceBrowser {
     this.onTab = options.onTab; this.watched = options.keep; this.sitePreload = options.sitePreload; this.guard = new TabGuards(options.guard);
     this.saved = new PersonalTabs({ file: options.tabsFile, oldFile: options.oldTabsFile });
     if (options.tabsFile) watchTabsFile(options.tabsFile, () => this.fileChanged());
-    this.rules = new WorkspaceSession(this.browserSession, { tabOf: (contents) => this.idOf(contents), changed: () => this.publish() }, {
-      downloadsDir: options.downloadsDir, reveal: (file) => shell.showItemInFolder(file),
-    });
+    this.rules = new WorkspaceSession(this.browserSession, { tabOf: (contents) => this.idOf(contents), changed: () => this.publish() },
+      { downloadsDir: options.downloadsDir, reveal: (file) => shell.showItemInFolder(file), ask: askInBox });
     this.chrome = new TabChrome({
       window: () => this.getWindow(), publish: () => this.publish(),
       mainKey: (id, action) => { try { this.command(action === 'reopen' ? { action, space: this.saved.spaceOf(id) } : { action, id }); } catch { /* the tab went meanwhile */ } },
