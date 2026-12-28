@@ -84,7 +84,7 @@ test('the bubble: dot with the mark, a tap opens the panel, Close puts it away',
   await main.locator('#settings-moonwalk').waitFor();
   await search.fill('');
   await search.press('Escape');
-  await main.getByText('From any app', { exact: true }).waitFor();
+  await main.getByText('Keyboard shortcut', { exact: true }).waitFor();
   for (const theme of ['light', 'dark']) {
     await main.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
     await main.waitForTimeout(300);

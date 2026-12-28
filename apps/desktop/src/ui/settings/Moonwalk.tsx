@@ -40,7 +40,11 @@ function WaysIn() {
     navigate({ view: 'settings', section });
   };
   const missing = phone && (!phone.on || phone.screen !== 'on');
-  const say = 'Say “Hey Autark, Moonwalk, …” followed by your job.';
+  const voiceHint = (on: boolean, out: boolean) => {
+    const example = '“Hey Autark, Moonwalk, find my open orders.”';
+    if (!on) return 'Hey Autark is off. Once it’s on, say ' + example;
+    return (out ? 'Say ' : 'Show the bubble, then say ') + example;
+  };
   return (
     <Group title="Start a job" hint="Tell Moonwalk what to do. It clicks and types for you, leaving the last press to you for things like paying.">
       <Row label={phone ? 'On this phone' : 'On the web'} hint={phone ? 'Tap the moon at the top of the app.' : 'Press the moon beside the address in Autark’s browser.'}>
@@ -50,15 +54,15 @@ function WaysIn() {
       {missing && <Row label="Phone use is off" hint="Moonwalk needs access to the screen to work in your apps.">
         <button type="button" class="button ghost small" onClick={() => jump('devices', phone.on ? 'Use its screen and apps' : 'Agents may work on this phone')}>Set up</button>
       </Row>}
-      {quick && <Row label="From any app" hint={bubble.moonKeys ? `Press ${keys} or choose Moonwalk in the tray.` : `${keys} is unavailable. Choose Moonwalk in the tray.`} />}
-      {quick && os === 'windows' && <Row label="By voice" hint={!settings.value?.voice.hey ? 'Hey Autark is off.' : bubble.out ? say : 'Show the bubble to use Hey Autark.'}>
+      {quick && <Row label="Keyboard shortcut" hint={bubble.moonKeys ? `Press ${keys} or choose Moonwalk in the tray to start a browser job.` : `${keys} is unavailable. Choose Moonwalk in the tray to start a browser job.`} />}
+      {quick && os === 'windows' && <Row label="By voice" hint={voiceHint(!!settings.value?.voice.hey, bubble.out)}>
         {!settings.value?.voice.hey ? <button type="button" class="button ghost small" onClick={() => jump('general', 'Hey Autark')}>Set up</button>
           : !bubble.out && <button type="button" class="button ghost small" onClick={() => bridge?.bubbleHandle?.('press')}>Show bubble</button>}
       </Row>}
       {phone && !missing && <Row label="From any app" hint="Open the bubble, type or dictate a job, then tap the moon beside the microphone.">
         {!bubbleState.value.out && <button type="button" class="button ghost small" onClick={() => sendNative({ t: 'bubble.pull' })}>Show bubble</button>}
       </Row>}
-      {phone && !missing && wake !== undefined && <Row label="By voice" hint={!wake ? 'Hey Autark is off.' : bubbleState.value.out ? say : 'Show the bubble to use Hey Autark.'}>
+      {phone && !missing && wake !== undefined && <Row label="By voice" hint={voiceHint(wake, bubbleState.value.out)}>
         {!wake && <button type="button" class="button ghost small" onClick={() => sendNative({ t: 'bubble.gear' })}>Set up</button>}
       </Row>}
     </Group>
@@ -74,8 +78,8 @@ export function MoonwalkSettings() {
     <>
     <WaysIn />
     <Group title="Your jobs" id="settings-moonwalk">
-      <Row label="Longest job" hint="Then it stops and says how far it got; it can go on from there">
-        <Select label="Longest Moonwalk job" value={String(minutes)} options={options}
+      <Row label="Time limit per job" hint="When time runs out, Moonwalk stops and says how far it got.">
+        <Select label="Time limit per job" value={String(minutes)} options={options}
           onChange={(value) => void act(() => updateSettings({ moonwalk: { minutes: Number(value) } }), 'Could not save')} />
       </Row>
       <Row label="Slow enough to follow" hint="In the browser only, Moonwalk moves the pointer and types at a person's pace.">

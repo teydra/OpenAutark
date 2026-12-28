@@ -73,15 +73,17 @@ test('Moonwalk explains unavailable starts and opens the phone gear without chan
     await page.evaluate(([settings, phone]) => window.show(settings, phone), [defaultSettings(), phone]);
     await page.getByRole('button',{name:'Moonwalk',exact:true}).click();
     await page.evaluate(() => window.content());
+    await page.getByText(/Hey Autark is off.*Hey Autark, Moonwalk, find my open orders/).waitFor();
+    await page.getByText('Time limit per job', { exact: true }).waitFor();
     if (phone) {
-      await page.getByText('Hey Autark is off.').waitFor();
       await page.getByRole('button',{name:'Set up',exact:true}).click();
       await page.waitForFunction(() => window.messages.some(m => m.t === 'bubble.gear'));
       assert.deepEqual(await page.evaluate(() => window.messages.find(m => m.t === 'bubble.gear')), {t:'bubble.gear'});
     } else {
       await page.getByText(/Ctrl\+Alt\+M is unavailable/).waitFor();
       await page.evaluate(() => window.keys(true));
-      await page.getByText(/Press Ctrl\+Alt\+M/).waitFor();
+      await page.getByText('Keyboard shortcut', { exact: true }).waitFor();
+      await page.getByText(/Press Ctrl\+Alt\+M .* to start a browser job/).waitFor();
     }
     if (shots) for (const theme of ['light','dark']) {
       await page.evaluate(theme => {document.documentElement.dataset.theme = theme;},theme);
