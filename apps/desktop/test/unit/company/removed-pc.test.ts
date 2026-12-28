@@ -7,10 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KEEP_MS, READS_REFUSAL, type Removed } from '../../../src/runtime/company/removed.ts';
 import { commOnlyDevice, toolRefusal } from '../../../src/runtime/devices/comm-only.ts';
-import { b64url } from '../../../src/runtime/devices/keys.ts';
+import { b64url, fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { removalText, type Removal } from '../../../src/shared/company/index.ts';
-import { apart, company as companyOf, join, level, makePc, type Pc } from './pcs.ts';
+import { apart, company as companyOf, join, level, makePc, pair, type Pc } from './pcs.ts';
+import { phoneKeys } from './phone.ts';
 import { World, settle, type HandTimers } from './rig.ts';
 
 const id = (pc: Pc) => pc.dev.identity.deviceId;
@@ -291,4 +292,32 @@ test('each PC of the CEO waits for the removed one at the meeting server, for 30
   assert.deepEqual(pins(a), []);
   a.clock.advance(-2 * KEEP_MS);
   assert.deepEqual(pins(a), [], 'a removal far ahead of this clock does not hold it longer');
+});
+
+test('a removed phone is waited for at the meeting server too, for 30 days or until it is paired again', async () => {
+  const { a, b } = await two();
+  const keys = phoneKeys();
+  const phone = a.dev.numbers.device(await pair(a, { keys }))!;
+  await level(a, b);
+  assert.deepEqual([texts(a).pins(), texts(b).pins()], [[], []]);
+  a.clock.advance(1000);
+  a.dev.company.remove(phone.key);
+  await level(a, b);
+  const at = a.dev.numbers.deviceByKey(phone.key)!.removedAt!;
+  const waits = [{ fp: fingerprintOf(fromB64url(phone.key)), pub: phone.key, until: at + KEEP_MS }];
+  assert.deepEqual([texts(a).pins(), texts(b).pins()], [waits, waits], 'on each PC: the phone may know only one of them');
+  b.clock.advance(at + KEEP_MS - b.s.clock.now());
+  assert.deepEqual(texts(b).pins(), []);
+  a.clock.advance(1000);
+  await pair(a, { keys });
+  assert.deepEqual(texts(a).pins(), [], 'paired again: its new row says it');
+});
+
+test('a phone whose row ended for another one of the same phone is not waited for', async () => {
+  const { a } = await two();
+  const old = a.dev.numbers.device(await pair(a))!;
+  a.clock.advance(3_600_000); // a phone in use a moment ago is not replaced
+  await pair(a, { replace: true });
+  assert.notEqual(a.dev.numbers.deviceByKey(old.key)!.removedAt, undefined);
+  assert.deepEqual(texts(a).pins(), []);
 });
