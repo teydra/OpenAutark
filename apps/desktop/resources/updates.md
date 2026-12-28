@@ -8,6 +8,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 
 ## 0.3.77-beta.1
 - Hey Autark: when it asks “Send it to Thomas?” and you answer with a new message, the new message counts. Before, the old draft could go out in its place. If it is not clear which message you mean or who should get it, nothing is sent and it asks again. What you want to say on a call also stays as a draft when the recognizer writes “sagt” or a pause. A locked phone no longer says “Sent.” while a message still waits in the bubble. Update both the phone and the PC. Not tried on a real phone yet.
+- Hey Autark: “Call Hanna's brother” or “Tell Hanna Smith …” could ring or write to the Hanna you know, also as an answer to “Send it to whom?”. It no longer does that without asking. “Tell Hanna the key is outside, but don't send it yet” and “Call Hanna, but not yet” stay as a draft. If “don't send it” may be part of the message, it asks. Tested with replayed text, not live speech. Not tried on a real phone yet. Nothing to repair.
 - If Autark on your computer is too old to check the chat, a new message from the Android bubble waits and goes out automatically after you update the computer. Tasks can still go through. Messages already held for review stay there: check the chat before sending those yourself.
 
 ## 0.3.76
