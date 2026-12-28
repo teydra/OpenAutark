@@ -42,7 +42,7 @@ test('interruption of a gesture is not evidence that nothing happened',async()=>
 });
 test('a disconnect after the tap is not evidence that the tap did not happen',async()=>{
   const phone=screen();
-  const {result}=await run({open:async()=>assert.fail(),moon:async(_serial,args)=>{
+  const {result}=await run({moon:async(_serial,args)=>{
     const reply=await phone.step(args);
     if(args.act) throw new WorkforceError('unavailable',phoneGone(true));
     return reply;
@@ -52,23 +52,21 @@ test('a disconnect after the tap is not evidence that the tap did not happen',as
   assert.match(result.answer,/may have/);
   assert.doesNotMatch(result.answer,/the rest was not/);
 });
-for (const kind of ['pause','ended','abort','no window']) test('first look: '+kind,async()=>{
+// The app opens and brings its first screen in one request. A refusal of it ends the job: nothing follows, and no model is asked.
+for (const kind of ['pause','ended','abort','no window']) test('first request: '+kind,async()=>{
   const stop=new AbortController();
-  const phone=screen();
-  const events:string[]=[];
+  const events:unknown[]=[];
   const job=run({
     moon:async(_serial,args)=>{
-      if(events.length) return phone.step(args);
-      events.push('look');
+      events.push(args.act??'look');
       if(kind==='abort') { stop.abort(); throw new WorkforceError('cancelled','Cancelled.'); }
       if(kind==='no window') throw new WorkforceError('unavailable','The screen has no readable window right now');
       throw new WorkforceError('conflict',kind==='pause'?'The person paused my phone use with Pause and has the phone; this step did not run.':'The person ended my phone use for this task with ✕; this step did not run.');
     },
-    open:async()=>{ events.push('open requested'); throw new WorkforceError('conflict','open refused'); },
   },'Notes',stop.signal);
   const reason=await job.then(()=>'',(error:Error)=>error.message);
-  console.log(kind,events,reason);
-  assert.deepEqual(events,kind==='no window'?['look','open requested']:['look']);
+  assert.deepEqual(events,['open']);
+  assert.match(reason,{pause:/paused my phone use/,ended:/ended my phone use/,abort:/[Cc]ancel|stopped/,'no window':/no readable window/}[kind]!);
 });
 test('dialog opens during reading',async()=>{
   const phone=screen();
