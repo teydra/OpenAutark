@@ -459,3 +459,28 @@ test('the tool names what is missing or not allowed', async (t) => {
   await assert.rejects(run({ action: 'stop_sharing' }), /in no outside meeting/);
   await assert.rejects(run({ action: 'join', link: MEET }), /needs a live voice/);
 });
+
+test('Zoom: the bar before the waiting room is not in, and a guest sent back waits', (t) => {
+  const page = { body: '', leave: true };
+  const element = (text: string) => ({ innerText: text, getAttribute: () => null });
+  const globals = globalThis as unknown as { document?: unknown; location?: unknown };
+  const before = { document: globals.document, location: globals.location };
+  t.after(() => Object.assign(globals, before));
+  Object.assign(globals, { location: { hostname: 'app.zoom.us' }, document: {
+    get body() { return element(page.body); },
+    querySelectorAll: (selector: string) => (selector.startsWith('button') && page.leave ? [element('Leave')] : []),
+  } });
+  const look = (entered: boolean) => lookAtMeeting(MEETING_WORDS.zoom, ROBOT, 'Ava (AI)', entered);
+  page.body = 'Joining Meeting... Zoom Meeting Audio Video Participants Chat Share React More Leave';
+  assert.deepEqual(look(false), { phase: 'joining' }, 'the bar shows before the waiting room does');
+  page.body = 'Zoom Meeting Audio Video 2 Participants Chat Share React More Leave';
+  assert.deepEqual(look(false), { phase: 'in' });
+  page.leave = false;
+  page.body = 'The host will admit you when they’re ready Exit';
+  assert.deepEqual(look(true), { phase: 'waiting', words: 'host will admit you when they\'re ready Exit' });
+  page.body = 'Host has joined. We’ve let them know you’re here. Exit';
+  assert.equal(look(false).phase, 'waiting');
+  assert.deepEqual(look(true), { phase: 'waiting', words: "We've let them know you're here" });
+  page.body = 'You have been removed from this meeting by the host. Exit';
+  assert.equal(look(true).phase, 'ended');
+});
