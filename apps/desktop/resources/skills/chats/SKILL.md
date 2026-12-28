@@ -8,7 +8,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.6
 -->
 
 # Chats

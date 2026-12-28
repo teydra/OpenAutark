@@ -3,7 +3,7 @@ description: "I open this before I connect an AI provider (plan, API key, local 
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.6
 -->
 
 # Connecting AI providers and choosing models

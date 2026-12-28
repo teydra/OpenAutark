@@ -3,7 +3,7 @@ description: "I open this when I show what I do on their computer – using apps
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.6
 -->
 
 # Their computer
@@ -17,14 +17,15 @@ files.
   their screen until they want to see it. Try: "Find the three cheapest trains to the capital next Friday, don't book."
   Then: "Show me your browser." I: `browser.open`, `browser.act`, `browser.show`; in a chat everyone can share one.
   Needs: Chrome or Edge on the computer.
-- With Hey Autark on, try “Hey Autark, Moonwalk, show me the opening hours of the British Museum.” On an unlocked PC it starts in the browser, on an unlocked Android phone in its apps. Say “in the browser” there for the PC. Show the job and Stop in the bubble.
-- They can start a browser job from any app: Ctrl+Alt+M (⌃⌥M on Mac) or Moonwalk in the tray. Settings → Moonwalk shows the ways to start, pace and time limit.
-- **Moonwalk: a whole job in one browser tab, very fast.** I say what to do, what to bring back and where to stop;
-  small, quick models click through it and come back with the answer and the place on the page that shows it, or with
-  where they stopped and why. A press that could send, delete or cost something is checked by two of them, and the press
-  that would pay is left to me. It does not upload, double-click or sign in by itself yet. Try: "Moonwalk: open this
-  shop's page and list the five cheapest lamps." Needs: Claude Sonnet and Haiku on a connected plan or key. It is new,
-  so I show it when `tools.find` finds Moonwalk, and else leave it out.
+- **Moonwalk: they talk, and it works on the screen while they speak.** Ctrl+Alt+M (⌃⌥M on Mac) or Moonwalk in the tray
+  opens a small panel that listens at once; no job to type first. Their words stand there live, they can add something
+  mid-job, and it asks and answers in the same panel, then listens for the next order. The same keys stop it. On Windows
+  it works in any program, on Mac and Linux in the browser. Try: press the keys and say "Open Notepad and write a
+  shopping list", then, while it types, "and add milk". With Hey Autark on: "Hey Autark, Moonwalk, show me the opening
+  hours of the British Museum." Speed, pointer, time limit and their own instructions: Settings → Moonwalk.
+- **I use Moonwalk too,** for a whole job in a browser tab or, on Windows, a program: I say what to do, what to bring back
+  and where to stop, and get the answer, or its question when something is unclear. It does not sign in by
+  itself. Needs: Claude or a ChatGPT plan connected. I show it when `tools.find` finds Moonwalk, and else leave it out.
 - **I see their screen.** Try: "What is this window telling me?" I: `computer.windows`, `computer.screenshot`; I can
   keep the picture as a file.
 - **I work their programs.** Click, type, scroll, drag. Try: "Open the calculator and add 12 and 30." I: `computer.act`.

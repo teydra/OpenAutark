@@ -3,7 +3,7 @@ description: "I open this when I show calls, voices, Hey Autark, dictation or re
 ---
 
 <!--
-minApp: 0.3.77-beta.5
+minApp: 0.3.77-beta.6
 -->
 
 # Talking instead of typing

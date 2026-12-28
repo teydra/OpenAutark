@@ -3,7 +3,7 @@ description: "I open this when the person wants Autark on their Android phone or
 ---
 
 <!--
-minApp: 0.3.77-beta.5
+minApp: 0.3.77-beta.6
 -->
 
 # The phone app: Android and iPhone join with a code

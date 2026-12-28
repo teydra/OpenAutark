@@ -3,7 +3,7 @@ description: "I open this when I show everyday work – chats, tasks and reminde
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.6
 -->
 
 # Everyday work
