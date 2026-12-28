@@ -68,16 +68,17 @@ const TITLE: Record<MoonEndKind, string> = {
 const flat = (line: string): string => line.replace(/[\r\n\u2028\u2029\u0085\v\f]+/g, ' ');
 
 /** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. */
-export function report(r: MoonResult): string {
+export function report(r: MoonResult, on: 'tab' | 'phone' = 'tab'): string {
+  const page = on === 'tab' ? 'page' : 'phone';
   const claim = r.end === 'answer' ? r.answer : r.claim;
   return [
-    r.end === 'answer' ? `${TITLE.answer}: check the tab before acting on any claim of success.` : `${TITLE[r.end]}: ${r.answer}`,
+    r.end === 'answer' ? `${TITLE.answer}: check the ${on} before acting on any claim of success.` : `${TITLE[r.end]}: ${r.answer}`,
     claim || r.end === 'answer' ? `Worker said: ${JSON.stringify(claim)}` : '',
     r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${quote(r.shown)}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
-    r.said?.length ? `The page then said: ${r.said.map(quote).join(' / ')}` : '',
+    r.said?.length ? `The ${page} then said: ${r.said.map(quote).join(' / ')}` : '',
     r.did.length ? `What was done: ${r.did.join('; ')}` : r.end === 'answer' ? 'No input steps recorded.' : '',
     r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `${quote(x.name)} (${x.why})`).join('; ')}` : '',
     r.unused ? `${quote(r.unused)} was not pressed: the job ended before it.` : '',
-    `The tab stands at ${r.url}`,
+    on === 'tab' ? `The tab stands at ${r.url}` : `The phone shows ${(r.title || r.url).replace(/^PAGE /, '')}`,
   ].filter(Boolean).map(flat).join('\n');
 }

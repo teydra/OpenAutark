@@ -29,6 +29,7 @@ function commandOf(c: MoonLine): MoonCommand {
 /** An address the job does not name and no page links to is asked about, or refused. It puts the whole address into the command. */
 async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean> {
   const { at } = walk;
+  if (walk.page.apps) return true; // a phone: the words name an app, not a site
   const whole = address(c.text, walk.page.raw ?? '');
   if (!whole) return true; // the hands say that this is no address
   c.whole = whole;
@@ -160,6 +161,14 @@ async function hand(walk: JobState, c: MoonLine): Promise<string | null> {
   return page.do(command);
 }
 
+/** The hands could not do it. A phone says so together with its new screen: the worker decides on that one, not on the old. */
+async function missed(walk: JobState, why: string): Promise<void> {
+  walk.failed.push(why);
+  if (!walk.page.apps || walk.acted) return; // after an act the walk looks by itself
+  await walk.settle();
+  await walk.look();
+}
+
 /** A change of target needs a new worker answer. A change of terms needs a new check, at most once. */
 export async function act(walk: JobState, c: MoonLine, line: string): Promise<void> {
   const { page, at } = walk;
@@ -183,7 +192,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
   let value: string | undefined;
   if (submit && c.n !== undefined) {
     const why = await hand(walk, action);
-    if (why) { walk.failed.push(why); return; }
+    if (why) return missed(walk, why);
     keep(walk, action, nameOf(page, c.n));
     await walk.look(false);
     if (page.focus !== c.n || target(at, c) !== chosen) return walk.refuse(line, changed);
@@ -229,7 +238,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     else why = `${why}; ${changed}`;
   }
   walk.note({ line, name: label, ms: Math.round(performance.now() - from), ...(why ? { why } : {}) });
-  if (why) walk.failed.push(why);
+  if (why) await missed(walk, why);
   else {
     keep(walk, action, label);
     if (submit) walk.lastOne = c;

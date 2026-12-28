@@ -12,7 +12,7 @@
 // (run.upserted with its end), that phone hears 'done' and its bubble goes at once instead of lingering (owner 19.11.:
 // "sehe ich immer noch, dass sie gerade mein Handy verwendet, obwohl sie schon längst aufgehört hat").
 // The phone's refusals reach the AI in its own words. A type step brings back what the field reads afterwards (`text`): extra words show at once.
-// status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep; an agent's own code (18.1.3, script.ts): codeStep.
+// status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep; an agent's own code (18.1.3, script.ts): codeStep; a Moonwalk job (18.1.41, moon-run.ts): moon.
 // useOf tells the rest of the runtime (RuntimeServices.phones) whether an app phone is attached and its phone use on.
 // A phone found locked (2.1.98) says so in a step's answer (`relock`): it gets life signs (`alive`, relock.ts) until its run is really over.
 // Owns: the attached phones, the request/answer pairing (its waiting steps: shared/flow/pending.ts), the runs that used each phone, and turning answers into PhoneDriver values.
@@ -31,7 +31,7 @@ import { isShow } from './adb-args.ts';
 import { entriesOf, forApp, openedOf, placeOf } from './entries.ts';
 import { entriesOfIphone, isIphone, NEEDS_IPHONE_APP } from './iphone-entries.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
-import { NEEDS_BUBBLE_APP, NEEDS_RECORD_APP, NEEDS_SHORTCUTS_APP, tooOldFor, tooOldForShow } from './old-app.ts';
+import { NEEDS_BUBBLE_APP, NEEDS_MOON_APP, NEEDS_RECORD_APP, NEEDS_SHORTCUTS_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
 import type { PhoneApp, PhoneDriver, PhoneEntries, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTouched, PhoneTree } from './driver.ts';
 import { MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type RawRecording } from '../secrets/input-sequence.ts';
@@ -310,10 +310,9 @@ export class AppPhones implements PhoneDriver {
     return this.ask(this.pick(serial), op, args, { ...(op === 'let_through' ? { by: step?.by } : {}), signal: step?.signal, job: step?.job });
   }
 
-  async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {
-    const device = this.pick(serial); return { serial: device, answer: await this.ask(device, op, args, step) };
-  }
+  async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> { const device = this.pick(serial); return { serial: device, answer: await this.ask(device, op, args, step) }; }
   async codeStep(serial: string | undefined, args: Record<string, unknown>, limitMs: number, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> { const device = this.pick(serial); return { serial: device, answer: await this.ask(device, 'code', args, step, limitMs) }; }
+  async moon(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> { return this.ask(this.pick(serial), 'moon', args, step).catch(tooOldFor('moon', NEEDS_MOON_APP)); }
 
   // ---------------------------------------------------------------- internals
 
@@ -336,7 +335,7 @@ export class AppPhones implements PhoneDriver {
       if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by, room: step.room }); this.unidle(step.job); }
       this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, deadlineMs: deadline, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) }); // goes with the first phone-use minApp ≥ 0.3.49: chat in the request (an older app sends the line there)
     }, {
-      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) },
+      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) && (op !== 'moon' || args.act !== undefined) },
       deadline, signal: step?.signal, stopped: () => new WorkforceError('cancelled', 'Cancelled.'),
     });
   }

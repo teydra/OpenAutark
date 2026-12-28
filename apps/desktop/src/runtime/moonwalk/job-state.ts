@@ -37,6 +37,8 @@ export interface MoonJob {
    * other one is prepared and left to the agent. Money is never pressed either way.
    */
   send?: MoonPermit | null;
+  /** What the worker is told about its screen and its commands; without it a web page (rules.ts). */
+  rules?: string;
   /** The agent's stop: nothing is pressed after it, and the result comes at once. */
   signal?: AbortSignal;
   /** What happens, line by line, for a log: names and numbers, never a stored value. */
@@ -57,6 +59,7 @@ export class JobState {
   send: MoonPermit | null;
   /** The button whose permission is spent although its press did not go. */
   unpressed: string | null = null;
+  protected readonly rules: string | undefined;
   protected readonly start: string | null;
   protected readonly words: string[];
   protected readonly limits: { calls: number; dollars: number; seconds: number };
@@ -105,11 +108,12 @@ export class JobState {
   lastOne: MoonLine | null = null;
   protected told = false;
 
-  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, send = null, signal, log, onStep }: MoonJob) {
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, send = null, rules, signal, log, onStep }: MoonJob) {
     this.job = job;
     this.page = page;
     this.logins = logins;
     this.send = send;
+    this.rules = rules;
     this.log = log;
     this.onStep = onStep;
     this.start = url ? web(url) : null;

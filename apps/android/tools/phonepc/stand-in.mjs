@@ -48,9 +48,10 @@ const closing = (id) => [{ tool: /tasks.?.?save$/, args: { id, status: 'dropped'
  * (`CHAT=… WORKDIR=…`): with them the stand-in makes the calls of `plan(marks, tools, results so far)` one after another – a later step may be
  * made of what an earlier one gave – and then says DONE into the chat, or FAILED when a step did not give what it `gives`. A step's `args` may depend on the
  * tool that was found for it. A request without marks or without tools (a title, a weighing) gets one word.
+ * `say(body)` may answer a request without tools itself, with words or a promise of them; `claude`: the models an Anthropic key finds here (moon.mjs).
  * `hold(tag, results so far)` may give a promise: the answer waits for it. `seen.turns` is its book: one entry for every turn that began, with what it is about, when, its results, whether each was right, and the pictures it was shown (chat dialect).
  */
-export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined }) {
+export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined, say = () => undefined, claude = [] }) {
   const seen = { requests: 0, turns: [], tools: {} }; // tools: the names offered to the turn about it
   const server = http.createServer((req, res) => {
     const plain = (value) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
@@ -58,12 +59,18 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
       const dialect = dialectOf(req.url);
-      if (req.method === 'GET' || req.method === 'HEAD') { plain({ object: 'list', data: [{ id: MODEL, object: 'model' }] }); return; }
+      if (req.method === 'GET' || req.method === 'HEAD') { plain({ object: 'list', data: (req.headers['anthropic-version'] ? claude : [MODEL]).map((id) => ({ id, object: 'model' })) }); return; }
       if (!dialect) { plain(req.url.includes('count_tokens') ? { input_tokens: 100 } : {}); return; }
       let body;
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { log(`a request to ${req.url} that is no JSON (${req.headers['content-encoding'] ?? 'plain'})`); res.writeHead(400).end(); return; }
       seen.requests += 1;
       const { tools, text, results, pictures } = dialect.read(body, (words) => subject(words) !== undefined);
+      const own = tools.length ? undefined : say(body);
+      if (own !== undefined) {
+        const id = `${seen.requests}_${Date.now()}`;
+        Promise.resolve(own).then((words) => dialect.write(res, body, { text: words }, id)).catch((error) => { log(`no answer: ${error.message}`); res.writeHead(500).end(); });
+        return;
+      }
       const about = tools.length ? subject(text) : undefined;
       const steps = !about ? [] : about.task ? closing(about.task) : plan(about, tools, results);
       const step = steps[results.length];

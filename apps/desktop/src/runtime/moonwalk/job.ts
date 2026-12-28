@@ -50,12 +50,15 @@ class Walk extends JobState {
         this.held += 1;
         this.end = { end: 'stopped', fixed: true, answer: error.message };
       } else if (error instanceof Stopped) {
-        this.end = { end: 'stopped', answer: 'The job was stopped from outside. What stands below was done before that; the rest was not.', plain: 'You stopped it.' };
+        this.end = {
+          end: 'stopped', plain: 'You stopped it.',
+          answer: 'The job was stopped from outside. The step under way may have gone through; what stands below was done before it, nothing after it.',
+        };
       } else {
         const why = error instanceof Error ? error.message : String(error);
         const unseated = error instanceof WorkforceError && error.details?.moonwalk === 'no_account';
         this.end = {
-          end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). What stands below was done before that; the rest was not.`,
+          end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). The step under way may have gone through; what stands below was done before it, nothing after it.`,
           plain: unseated ? 'I had to stop here: no Claude account can go on right now, its limit may be reached.' : `Something went wrong: ${why.slice(0, 200)}`,
         };
       }
@@ -261,7 +264,7 @@ class Walk extends JobState {
     this.step(readingStep(this.host()));
     let text: string;
     try {
-      text = await this.wait(this.ask({ role: 'work', system: RULES, messages: this.messages, onLine }, this.bill));
+      text = await this.wait(this.ask({ role: 'work', system: this.rules ?? RULES, messages: this.messages, onLine }, this.bill));
     } catch (error) {
       await chain;
       // Cancelling the worker must not hide the gate's reason for stopping it.
