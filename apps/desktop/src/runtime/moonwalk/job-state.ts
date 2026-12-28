@@ -47,8 +47,8 @@ export interface MoonJob {
   /** What it is doing right now, in a few words for a person: names on the page, never what is written or stored. */
   onStep?: (step: string) => void;
   /** A press that can't be taken back and that the job orders goes after this pause, in which the person can stop it. Without it
-   *  such a press is left to whoever gave the job. Money is left either way. */
-  review?: (text: string) => Promise<void>;
+   *  such a press is left to whoever gave the job. Money is left either way. False: they said something meanwhile, so look again before it. */
+  review?: (text: string) => Promise<boolean>;
   /** The person's own job: what they add while it runs belongs to the job. */
   listen?: (take: (text: string) => void) => void;
 }

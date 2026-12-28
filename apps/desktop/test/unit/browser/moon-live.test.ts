@@ -89,3 +89,24 @@ test('what the window gets can not change the list, and a listener that fails do
   const broken = new MoonLive({ now: () => 1, emit: () => { throw new Error('gone'); } });
   assert.doesNotThrow(() => broken.begin({ job: 'x', step: 'b' }).end());
 });
+
+test('words during the look before a press hold it back, "ok" lets it go, and "stop" alone ends the job', async () => {
+  const { live, due } = rig();
+  const job = live.begin({ job: 'Write to Tom', step: 'a' });
+  assert.equal(live.say(job.id, 'and to Ada'), false, 'it takes no words yet');
+  const heard: string[] = [];
+  job.listen((text) => heard.push(text));
+  const changed = job.review('press "Send"', 5000);
+  assert.equal(live.say(job.id, 'No, write tomorrow instead.'), true);
+  assert.equal(await changed, false);
+  const fine = job.review('press "Send"', 5000);
+  live.say(job.id, 'Ok.');
+  assert.equal(await fine, true);
+  assert.deepEqual(heard, ['No, write tomorrow instead.']);
+  const waited = job.review('press "Send"', 5000);
+  due.at(-1)!.fn();
+  assert.equal(await waited, true);
+  assert.equal(live.state().jobs[0]!.review, undefined);
+  live.say(job.id, 'Stopp!');
+  assert.equal(job.signal.aborted, true);
+});

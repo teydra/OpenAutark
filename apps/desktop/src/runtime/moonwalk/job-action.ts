@@ -113,8 +113,9 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
   }
   // The job orders it, and the person sits in front of it: they see what comes and can still stop it. act() looks once more after it.
   if (walk.review) {
-    await walk.wait(walk.review(page.safe(told(page, c))));
-    return 'go';
+    if (await walk.wait(walk.review(page.safe(told(page, c)))) !== false) return 'go';
+    walk.refuse(line, 'The person said something while they looked at this, so it was not pressed. Read their words first: they may change it');
+    return null;
   }
   walk.held += 1;
   await walk.leave(c, press);

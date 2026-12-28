@@ -128,7 +128,8 @@ export function goOnOrder(job: MoonwalkJob): string {
 
 /** `tab`: the tab the person looks at; without it (or with `url`) the job opens one of its own beside theirs. `phone`: it works the apps of the phone this call comes from, in no tab. */
 /** `pc`: true works in the PC's programs, false in the browser; without it the words of the job decide (computer/moon-place.ts). */
-export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true; pc?: boolean }
+/** `earlier`, with `phone`: the bubble's open session starts it and shows the answer itself. What the person ordered there before, [] for the first job. */
+export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true; pc?: boolean; earlier?: string[] }
 
 declare module '../api/methods.ts' {
   interface Methods {
