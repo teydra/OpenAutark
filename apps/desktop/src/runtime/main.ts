@@ -63,6 +63,7 @@ import { startContextAnswers } from './context/context-ask.ts';
 import { startHearingAnswers } from './voice/linked-hearing.ts';
 import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
+import { startProofs } from './accounts/proof.ts';
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
 import { isPhoneCli } from '../shared/model/providers.ts';
 import { keepClisCurrent, type UpdatedCli } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
@@ -247,6 +248,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offOldLines = startOldLines(s); // once a day, messages older than their chat's time (chat/old-lines.ts)
   let offHeld = (): void => {};
   begin('timed tasks and watches', () => loading.run(() => { offHeld = afterFirstStart(s, () => { core.scheduler.start(); watches.start(); }); })); // a company opened from a backup waits for its Start
+  const offProofs = prepare('plan proofs', () => startProofs(s)); // a plan that signs in and still refuses every prompt (accounts/proof.ts)
   // Initial read, provider pushes and bounded automatic refreshes; the first checks wait for logins the person's other PCs renewed meanwhile.
   let reads = false; // before that not at a wake either: a home asks no AI account anything
   prepare('plan readings', () => { reads = true; loading.run(() => core.accountMonitor.start(firstPulled(s, sync.core))); });
@@ -320,6 +322,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offPicture?.();
       offHeld();
       offOldLines();
+      offProofs();
       watches.stop();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });
