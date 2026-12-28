@@ -110,7 +110,8 @@ export class MoonPointer {
     this.tab.seat.drawn?.([{ x, y, t: 0 }], true);
     const seat = this.tab.seat;
     const all: Promise<unknown>[] = [];
-    const send = (going: Promise<unknown>): void => { going.catch(() => {}); all.push(going); }; // it may fail while I still wait to let go
+    let broken: { error: unknown } | null = null;
+    const send = (going: Promise<unknown>): void => { going.catch((error: unknown) => { broken ??= { error }; }); all.push(going); }; // it may fail while I still wait to let go
     for (let clickCount = 1; clickCount <= (again ? 2 : 1); clickCount += 1) {
       if (clickCount === 2 && again) {
         await this.tab.unlessHeld(Promise.all(all)); // the first click may replace the button
@@ -121,6 +122,8 @@ export class MoonPointer {
       send(this.release(x, y, { button, clickCount }, seat));
     }
     await this.tab.unlessHeld(Promise.race([Promise.all(all), this.clock.sleep(1500)])); // a page that works on its press for long is looked at meanwhile
+    const failed = broken as { error: unknown } | null;
+    if (failed) throw failed.error; // the wait may have ended first
   }
 
   /** What went down comes up again, also when the person is at the tab by then. */

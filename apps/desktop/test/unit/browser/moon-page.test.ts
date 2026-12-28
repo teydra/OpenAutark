@@ -36,6 +36,7 @@ function tab(id = 'first') {
   const state = {
     unchanged: true, spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1,
     focused: true, moveOnKey: false, tag: 'INPUT', focusTarget: null as TargetRead | null, onProof: () => {}, onDown: () => {},
+    timer: false, // the safety timer of a click ends before the browser answers
   };
   function evaluate(script: string): unknown {
     if (script === '__moon.unchanged()') return state.unchanged;
@@ -84,7 +85,7 @@ async function setup(human = false, gate?: MoonGate, way?: (call: MoonCall, wait
   const now = () => time;
   const wait = (ms: number): void => { time += ms; };
   const engine = new MoonEngine({ now, sleep: async (ms) => {
-    if (ms === 1500) return new Promise<void>(() => {}); // a safety timer racing a click, not a pause in the motion
+    if (ms === 1500 && !one.state.timer) return new Promise<void>(() => {}); // a safety timer racing a click, not a pause in the motion
     time += ms;
     one.state.person = false;
   } }, () => 0.75);
@@ -421,11 +422,14 @@ test('whatever ends the allowed press before it touches the page is a reason; fo
 });
 
 test('an error once the allowed press has begun stays an error: nobody knows whether it went', async () => {
-  const made = await setup();
-  made.one.state.onDown = () => { throw new Error('Target closed'); };
-  await assert.rejects(made.page.do({ do: 'press', n: 100, permit: PERMIT, within: 1000 }), /Target closed/);
-  assert.equal(downs(made.one), 1);
-  await made.page.close();
+  for (const [human, timer] of [[false, false], [false, true], [true, true]]) {
+    const made = await setup(human);
+    made.one.state.timer = timer!;
+    made.one.state.onDown = () => { throw new Error('Target closed'); };
+    await assert.rejects(made.page.do({ do: 'press', n: 100, permit: PERMIT, within: 5000 }), /Target closed/, `${human} ${timer}`);
+    assert.equal(downs(made.one), 1);
+    await made.page.close();
+  }
 });
 
 test('a tab or a job that ends while the allowed press goes leaves it uncertain; any other press goes on as before', async () => {

@@ -551,7 +551,10 @@ test('a field of one line takes one line: a break in the text sends nothing, and
         const n = tab.order.find((i) => tab.names[i] === 'Message');
         assert.equal(await tab.do({ do: 'type', n, text: 'Hi\n' }), null);
         assert.equal(await value(), 'Hi');
-        for (const step of [{ do: 'add', n }, { do: 'write' }]) assert.match(String(await tab.do({ ...step, text: '\n' })), /press enter as a key/, step.do);
+        for (const step of [{ do: 'add', n }, { do: 'write' }]) {
+          await tab.look();
+          assert.match(String(await tab.do({ ...step, text: '\n' })), /press enter as a key/, step.do);
+        }
         assert.equal(await tab.do({ do: 'write', text: ' Ben\nSee you\r\n' }), null);
         assert.equal(await value(), 'Hi Ben See you');
         await page.waitForTimeout(100);
