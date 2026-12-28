@@ -90,6 +90,8 @@ export interface AgentActivity {
   startedAt: number;
   /** What it does now: the agent's own sentence or its current step ("Reading invoices.pdf"); absent: none yet. */
   step?: string;
+  /** `step` in the person's own words, without a file, command or tool ("Looking through files", text/plain-step.ts): the live bar's line while no helper wrote one. */
+  plain?: string;
   /** b1 G3 (20.12.2026): when `step` became its step – the live bar says how long this one step runs beside the whole run. */
   stepSince?: number;
   /** 2.1.189: its `step` is a wait – for tests, for checks on GitHub, for memory; the step's own words say for what. */

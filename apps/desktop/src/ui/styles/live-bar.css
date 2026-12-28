@@ -51,7 +51,16 @@ button.live-bar-line:hover { background: var(--hover); color: var(--text); }
 .live-bar-identity > .live-bar-job { min-width: 0; max-width: none; }
 .live-bar-identity > .live-bar-name:last-child { max-width: 100%; }
 .live-bar-progress { flex: 1 1 0; overflow: hidden; }
-.live-bar-progress > .live-bar-text { min-width: 0; }
+.live-bar-progress > .live-bar-text { flex: 0 1 auto; min-width: 0; }
+.live-bar-text + .live-bar-amount::before { content: '· '; color: var(--muted); }
+/* 28.12.2026: an agent's name stands once above its rows; without a job's name the words themselves lead the row */
+.live-bar-row.again .live-bar-name { display: none; }
+.live-bar-row.again :is(.live-bar-name + .live-bar-job, .live-bar-name + .live-bar-text, .lead .live-bar-text)::before { content: none; }
+.live-bar-line.lead > .live-bar-identity { flex: none; }
+@container chat-column (min-width: 600px) {
+  .live-bar-line.plain:not(.lead) > .live-bar-identity { max-width: 70%; } /* the plain step is short: the job's name has the room */
+  .live-bar-line.plain:not(.lead) > .live-bar-progress { flex: 1 1 auto; }
+}
 .live-bar-amount { flex: 0 0 auto; max-width: min(75%, calc(100% - 62px)); overflow: hidden; text-overflow: ellipsis; }
 /* how far a job is, beside its words (ui/chat/glance.ts) – a piece each up to ten, the one at work breathing; else one bar that glides */
 .live-bar-meter { display: flex; flex: none; gap: 2px; width: 56px; height: 4px; overflow: hidden; border-radius: 2px; }
@@ -96,8 +105,8 @@ button.live-bar-line:hover { background: var(--hover); color: var(--text); }
   .live-bar-row.needs .live-bar-text { min-width: 50%; }
   .live-bar-line .live-bar-name { flex-shrink: 1; min-width: 0; }
   .live-bar-line .live-bar-job { min-width: 0; }
-  /* The title stays one line. Under it, give the count its meter first; the full stage shares
-     that line when it fits, or starts a new one instead of being clipped. */
+  /* The title stays one line. Under it the words, whole; the count and its meter share their
+     line when they fit, or start a new one instead of being clipped. */
   .live-bar-moon .live-bar-line, .live-bar-line.has-progress { flex-wrap: wrap; height: auto; min-height: 42px; padding-block: 4px; row-gap: 2px; }
   /* The device and the step each need a line: “Moonwalk on Sams…” cannot identify the phone. */
   .live-bar-moon .live-bar-name { flex: 1 1 0; max-width: none; white-space: normal; overflow-wrap: anywhere; }
@@ -108,8 +117,11 @@ button.live-bar-line:hover { background: var(--hover); color: var(--text); }
   .live-bar-progress > :is(.live-bar-text, .live-bar-amount) {
     flex: 0 0 auto; max-width: 100%; overflow-wrap: anywhere;
   }
-  .live-bar-progress > .live-bar-text { order: 1; }
-  .live-bar-progress > .live-bar-text::before { content: none; }
+  .live-bar-progress > .live-bar-text::before, .live-bar-text + .live-bar-amount::before { content: none; }
+  /* words that lead the row stand beside the dot, not under it */
+  .live-bar-line.lead { min-height: 34px; }
+  .live-bar-line.lead > .live-bar-identity { flex: none; max-width: 40%; }
+  .live-bar-line.lead > .live-bar-progress { flex: 1 1 0; order: 0; }
   .live-bar-meter { width: 32px; gap: 1px; }
   .live-bar-stop { width: 28px; }
   .live-bar-stop > .stop-run { justify-content: center; width: 100%; padding: 0; }
