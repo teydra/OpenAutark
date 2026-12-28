@@ -74,9 +74,12 @@ public final class PersonPage {
         TAKES.put("enter", Arrays.asList("digits", "group"));
         TAKES.put("decline", Collections.emptyList());
         TAKES.put("scan", Collections.singletonList("instead"));
+        TAKES.put("companies", Collections.emptyList());
+        TAKES.put("load", Collections.singletonList("key"));
+        TAKES.put("loading", Collections.singletonList("key"));
     }
     private static final Set<String> MAY_MISS = new HashSet<>(Arrays.asList("instead", "waiting"));
-    private static final Set<String> PRESSED = new HashSet<>(Arrays.asList("first", "connect", "again", "remove", "enter", "decline", "scan"));
+    private static final Set<String> PRESSED = new HashSet<>(Arrays.asList("first", "connect", "again", "remove", "enter", "decline", "scan", "load"));
 
     /** The person's presses; whoever sees the touches tells it. */
     public final OwnPress press = new OwnPress();
@@ -219,6 +222,9 @@ public final class PersonPage {
             case "decline": ask(call, my -> { my.decline(); call.is(Json.map("ok", true)); }); break;
             case "falls": ask(call, my -> call.is(Json.map("falls", my.falls(key)))); break;
             case "remove": ask(call, my -> my.remove(key, (List<String>) params.get("mine"), (List<String>) params.get("asked"), call)); break;
+            case "companies": ask(call, my -> call.is(my.companies())); break;
+            case "load": ask(call, my -> my.load(key, call)); break;
+            case "loading": ask(call, my -> my.loading(key, call)); break;
             case "qr":
                 open.code = digits;
                 ask(call, my -> call.is(digits ? code(my) : null));

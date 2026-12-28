@@ -7,7 +7,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 
 type Off = () => void;
-type Run = () => Off | void;
+/** False: the company does not stand yet. This step and those behind it wait on, until the line is opened again. */
+type Run = () => Off | void | false;
 interface Step { name: string; run: Run; off?: Off }
 interface Line { waiting: Step[]; open?: true }
 interface Home { prepare: Line; begin: Line; log: RuntimeServices['log'] }
@@ -20,7 +21,7 @@ export interface HomeSteps {
 }
 
 const homes = new WeakMap<Db, Home>();
-const end = (off: Off | void): Off => (typeof off === 'function' ? off : () => {});
+const end = (off: ReturnType<Run>): Off => (typeof off === 'function' ? off : () => {});
 
 export function homeSteps(s: Pick<RuntimeServices, 'db' | 'log' | 'settings'>, home: boolean): HomeSteps {
   if (!home) {
@@ -33,8 +34,10 @@ export function homeSteps(s: Pick<RuntimeServices, 'db' | 'log' | 'settings'>, h
   if (step && step !== 'tour') prepareCompany(s.db); // closed on a card of "New company": it opens there again
   const add = (line: Line) => (name: string, run: Run): Off => {
     const entry: Step = { name, run };
-    if (line.open) take(here, entry); // the person was faster than the rest of the start
-    else line.waiting.push(entry);
+    if (!line.open || !take(here, entry)) { // open already: the person was faster than the rest of the start
+      delete line.open;
+      line.waiting.push(entry);
+    }
     return () => {
       line.waiting = line.waiting.filter((other) => other !== entry);
       const off = entry.off;
@@ -67,13 +70,21 @@ export function companyWaits(db: Db): boolean {
 function open(here: Home, line: Line): void {
   if (line.open) return;
   line.open = true; // first: a step may lead here again
-  for (const step of line.waiting.splice(0)) take(here, step);
+  const steps = line.waiting.splice(0);
+  for (const [i, step] of steps.entries()) {
+    if (take(here, step)) continue;
+    delete line.open;
+    line.waiting.unshift(...steps.slice(i));
+    return;
+  }
 }
 
 /** The company stands already: one step that fails keeps neither the person's Start nor the next step from its turn. */
-function take(here: Home, step: Step): void {
+function take(here: Home, step: Step): boolean {
   try {
     const off = step.run();
+    if (off === false) return false;
     if (typeof off === 'function') step.off = off;
   } catch (error) { here.log.warn('start step failed', { step: step.name, error: String(error) }); }
+  return true;
 }

@@ -125,6 +125,7 @@ const api: WorkforceDesktopApi = {
   },
   platform: process.platform,
   ...(process.argv.includes('--autark-local-users') ? { showLocalUsers: () => invoke<void>(IPC.showLocalUsers) } : {}),
+  ...(process.argv.includes('--autark-company') ? { holdsCompany: true } : {}),
   development: process.argv.includes('--autark-development'), // main/window.ts adds it only when the app is not packaged
   titleBarHeight: TITLE_BAR_HEIGHT,
   setTitleBarLayout: layout => { ipcRenderer.send(IPC.titleBarLayout, layout === 'compact' ? 'compact' : 'columns'); },

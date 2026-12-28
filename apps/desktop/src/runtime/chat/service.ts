@@ -49,7 +49,7 @@ import { cleanSettings } from './clean-settings.ts';
 import { withKeep } from './keep.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { heldBack } from '../devices/sync/chat-hold.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isPersonId, OWNER_ALIAS } from '../../shared/model/people.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { assertKeepsAccess, joinsByPosting } from './membership-rules.ts';
 import '../contracts/people.ts';
@@ -398,6 +398,7 @@ export class ChatServiceImpl implements ChatService {
     if (isPluginAuthor(memberId)) return externalMemberLabel(memberId)!;
     if (memberId.startsWith('ext:')) return memberId.split(':').pop() || memberId; // C8: 'Added Research-Bot', '@Research-Bot'
     if (isPersonId(memberId)) return this.s.people?.nameOf(memberId) ?? 'Former colleague'; // F-52: people of the organisation
+    if (memberId === OWNER_ALIAS) return this.s.people?.nameOf(memberId) ?? 'CEO'; // the company's CEO on a linked PC
     return this.s.org?.get(memberId)?.name ?? memberId;
   }
 

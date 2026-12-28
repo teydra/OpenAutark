@@ -15,6 +15,7 @@ export function createPeople(s: RuntimeServices): PeopleService {
   });
   people.ensureOwner();
   s.bus.on('message.created', (message) => { try { people.recordChatChange(message); } catch (error) { s.log.warn('people: chat audit failed', { error: String(error) }); } });
+  s.bus.on('numbers.changed', ({ list, n }) => { if (list === 'users') try { people.userListed(n); } catch (error) { s.log.warn('people: colleague not told', { error: String(error) }); } });
   s.people = people;
   keepEveryoneIn(s);
   return people;

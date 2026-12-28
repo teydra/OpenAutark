@@ -237,3 +237,30 @@ test('a worker code needs a CEO: a member\'s device is refused; a second worker 
   assert.equal(c.numbers.self()?.user, cloud.n, "Cloud PC's second device, no second person");
   assert.equal(a.numbers.users().filter((user) => user.name === 'Cloud PC').length, 1);
 });
+
+test('while a code still looks for its company the state says so, to a window that did not begin it too, and no longer than that', async () => {
+  const { world, a } = await companyOf();
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  const heard: boolean[] = [];
+  b.bus.on('remote.updated', (state) => heard.push(state.starting === true));
+  let answer!: () => void;
+  const waits = new Promise<void>((resolve) => { answer = resolve; });
+  b.via = async (address, body) => { await waits; return world.post(b, address, body); };
+  const code = a.company.ids().companyId!;
+  const first = b.remote.connect({ code, name: 'Bea' });
+  assert.deepEqual([b.remote.state().starting, b.remote.state().outgoing], [true, undefined]);
+  assert.deepEqual(heard, [true]);
+  await assert.rejects(b.remote.connect({ code, name: 'Bea' }), failure('conflict', /starting already/));
+  assert.equal(b.remote.state().starting, true, 'a second press ends nothing');
+  answer();
+  await first;
+  assert.deepEqual([b.remote.state().starting, b.remote.state().outgoing?.status], [undefined, 'waiting']);
+  assert.equal(heard.at(-1), false);
+  b.remote.cancel();
+  await settle();
+  heard.length = 0;
+  a.off = true;
+  await assert.rejects(b.remote.connect({ code, name: 'Bea' }));
+  assert.equal(b.remote.state().starting, undefined);
+  assert.deepEqual([heard[0], heard.at(-1)], [true, false], 'found nothing: that is told as well');
+});

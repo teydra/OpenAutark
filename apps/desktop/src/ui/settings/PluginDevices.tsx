@@ -1,5 +1,5 @@
-// Settings › Plugins for another device: at the top of the page one chooses the device, and then its own bar and its own plugins
-// stand where this device's stood. A phone or a browser holds no plugin, so it has a bar alone; on the PC of somebody else a CEO
+// Settings › Plugins for another device: one chooses the device on the page, and then its own bar and its own plugins stand
+// where this device's stood. A phone or a browser holds no plugin, so it has a bar alone; on the PC of somebody else a CEO
 // sees what came there for the company, and no bar. What is set here goes there by itself, also when that device is off now.
 // Owns: the choice of the device, and these two groups. Never: what stands in a bar (plugins/device-bar.ts), the calls
 // (plugins/devices.ts), or the sentences (device-words.ts).
@@ -124,7 +124,7 @@ function DevicePlugins({ device, find }: { device: PluginDevice; find: Find }) {
   );
 }
 
-/** The chosen device in place of this one. */
+/** The chosen device in place of this one. In a search its choice stands further down (PluginsPage.tsx), so the title names it. */
 export function OtherDevice({ device, find }: { device: PluginDevice; find: Find }) {
   const bar = barThere(device, deviceList.value?.devices ?? []);
   return (
@@ -134,7 +134,7 @@ export function OtherDevice({ device, find }: { device: PluginDevice; find: Find
           {bar?.rows.length ? bar.rows.map(({ id }, at) => <BarRow key={`${device.key} ${id}`} device={device} bar={bar} at={at} />) : <Row label="Its dashboards" hint={noBar(device, bar !== undefined)} />}
         </Group>
       )}
-      <Group key={device.key} title="Its plugins" id="settings-device-plugins" hint={device.kind === 'pc' ? pluginsHint(device) : undefined}>
+      <Group key={device.key} title={find.words ? `Plugins on “${device.name}”` : 'Its plugins'} id="settings-device-plugins" hint={device.kind === 'pc' ? pluginsHint(device) : undefined} hintLast={!!find.words}>
         <DevicePlugins device={device} find={find} />
       </Group>
     </>

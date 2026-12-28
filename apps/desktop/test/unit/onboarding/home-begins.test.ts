@@ -19,7 +19,9 @@ import { createRuntime, type Runtime } from '../../../src/runtime/main.ts';
 import { markSetUp } from '../../../src/runtime/devices/first-run.ts';
 import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
 import { START_FILE } from '../../../src/runtime/onboarding/start-attempt.ts';
+import { companyWaits } from '../../../src/runtime/onboarding/home-steps.ts';
 import { inHome } from '../../../src/runtime/onboarding/user-home.ts';
+import { homeHere } from '../../../src/runtime/person/home.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { PowerEvent } from '../../../src/shared/api/host-bridge.ts';
@@ -107,19 +109,32 @@ function hold(t: TestContext, file: string): () => void {
   t.after(free);
   return free;
 }
+/** Until the returned call nothing can take the place of `file`, as while another program has it open. */
+function keepPlace(t: TestContext, file: string): () => void {
+  const real = fs.renameSync;
+  const kept = t.mock.method(fs, 'renameSync', ((from: string, to: string) => {
+    if (to === file) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    real(from, to);
+  }) as never);
+  syncBuiltinESMExports();
+  const free = () => { kept.mock.restore(); syncBuiltinESMExports(); };
+  t.after(free);
+  return free;
+}
 const chats = (runtime: Runtime) => runtime.services.chats.list({ includeHidden: true }).length;
 const patch = (runtime: Runtime, params: unknown) =>
   handlers.get('settings.update')!.handler(params as never, { scope: owner, services: runtime.services, extras: runtime.network.extras } as never);
 
 /**
  * How many rows each table holds, and every stored key by its name instead of their number. Ids drawn at random are left out
- * of a name, and so is the push key: it is written whenever its random pair is ready, not at a step of the start.
+ * of a name, and so are the push key and this PC's report on its plugins: each is written whenever it is ready, not at a step
+ * of the start.
  */
 function everything({ services: { db } }: Runtime): string[] {
   const tables = db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", []);
-  const rows = tables.filter(({ name }) => name !== 'kv').map(({ name }) => `${name}: ${db.get<{ n: number }>(`SELECT count(*) AS n FROM "${name}"${name === 'feed' ? " WHERE kind <> 'vapid'" : ''}`, [])!.n}`);
-  const keys = db.all<{ ns: string; key: string }>("SELECT ns, key FROM kv WHERE ns <> 'pwa' ORDER BY ns, key", [])
-    .map(({ ns, key }) => `${ns}/${key}`.replace(/acc_\w+|(?<=^plugin-reports\/)[\w-]+/, '…'));
+  const rows = tables.filter(({ name }) => name !== 'kv').map(({ name }) => `${name}: ${db.get<{ n: number }>(`SELECT count(*) AS n FROM "${name}"${name === 'feed' ? " WHERE kind NOT IN ('vapid', 'plugin_reports')" : ''}`, [])!.n}`);
+  const keys = db.all<{ ns: string; key: string }>("SELECT ns, key FROM kv WHERE ns NOT IN ('pwa', 'plugin-reports') ORDER BY ns, key", [])
+    .map(({ ns, key }) => `${ns}/${key}`.replace(/acc_\w+/, '…'));
   return [...rows, ...keys];
 }
 
@@ -538,7 +553,7 @@ test('an old company whose person closed every chat and never had a meeting stay
   }
 });
 
-test('a Start was taken back, and the person has written since: nobody greets them now, and the mark goes', { timeout: 60_000 }, async (t) => {
+test('a Start was taken back, and the person has written since: nobody greets them now, only the meeting comes, and the mark goes', { timeout: 60_000 }, async (t) => {
   const here = pc(t);
   let runtime = await here.start();
   await runtime.shutdown('quit');
@@ -546,11 +561,12 @@ test('a Start was taken back, and the person has written since: nobody greets th
   runtime = await here.start();
   const [chat] = runtime.services.chats.list({ includeHidden: true });
   runtime.services.chats.send({ conversationId: chat!.id, body: 'Hello', authorId: HUMAN_ID, authorKind: 'human', deliver: false });
-  const said = rows(runtime);
+  const lines = () => runtime.services.db.all('SELECT id FROM messages ORDER BY id', []);
+  const said = lines();
   await runtime.shutdown('quit');
   cutOff(here.first);
   runtime = await here.start();
-  assert.deepEqual(rows(runtime), said);
+  assert.deepEqual([agents(runtime), chats(runtime), lines()], [1, 2, said]);
   assert.deepEqual(marks(runtime, here.first), [false, false]);
 });
 
@@ -609,16 +625,23 @@ test('a Start inside a transaction that is taken back: "done" is saved, so the c
 
 test('the mark cannot be read while the person presses Start, and the Start fails: nothing of a company stays, and the next one makes it whole', { timeout: 60_000 }, async (t) => {
   const here = pc(t);
-  const runtime = await here.start();
-  const before = everything(runtime);
+  const file = path.join(here.first, USER_HOME_FILE);
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  writeFileSync(file, JSON.stringify({ version: 1, user: readHome(here.first)!.user, begin: 'new' }));
+  runtime = await here.start();
+  const [before, mark] = [everything(runtime), readHome(here.first)];
+  assert.equal(mark?.begin, 'new');
   const { settings } = runtime.services;
   const save = settings.update;
   settings.update = () => { throw new Error('the file is in use'); };
-  const free = hold(t, path.join(here.first, USER_HOME_FILE));
+  const free = hold(t, file);
   assert.throws(() => pressStart(runtime), /in use/);
+  assert.equal(inHome(runtime.services.db), true, 'a home also while nobody can read it');
   free();
   settings.update = save;
   assert.deepEqual(everything(runtime), before);
+  assert.deepEqual(readHome(here.first), mark, 'also how it began');
   pressStart(runtime);
   assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
 });
@@ -667,4 +690,159 @@ test('the PC with the agents gives no list: the person sees which one it is and 
   runtime = await here.start('lan');
   assert.equal(agents(runtime), 1);
   assert.deepEqual(await ask('onboarding.waiting'), { pcs: [] });
+});
+
+test('the settings file cannot be replaced at Start: it keeps every word, the home stays, and Start works once it can', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  const file = path.join(here.first, 'settings.json');
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  writeFileSync(file, JSON.stringify({ profile: { name: 'Alex', company: 'Dojo' }, onboarding: { completed: false, step: 'ai' } }));
+  runtime = await here.start();
+  const text = readFileSync(file, 'utf8');
+  const free = keepPlace(t, file);
+  assert.throws(() => pressStart(runtime), /could not be saved/);
+  assert.equal(readFileSync(file, 'utf8'), text);
+  assert.ok(homeIn(here.first));
+  assert.deepEqual([agents(runtime), chats(runtime)], [0, 0]);
+  await runtime.shutdown('quit');
+  free();
+  runtime = await here.start();
+  assert.equal(runtime.services.settings.get().profile.company, 'Dojo');
+  pressStart(runtime);
+  assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
+  assert.equal(runtime.services.settings.get().profile.company, 'Dojo');
+});
+
+test('another save in a home does not empty the settings file either when it cannot be replaced', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  const file = path.join(here.first, 'settings.json');
+  const runtime = await here.start();
+  patch(runtime, { profile: { name: 'Alex', company: 'Dojo' }, onboarding: { completed: false, step: 'ai' } });
+  const text = readFileSync(file, 'utf8');
+  const free = keepPlace(t, file);
+  const real = fs.writeFileSync as (...args: unknown[]) => void;
+  const full = t.mock.method(fs, 'writeFileSync', ((...args: unknown[]) => {
+    if (args[0] !== file) return real(...args);
+    real(file, ''); // written over in its place, and then the disk gives up
+    throw Object.assign(new Error('EIO'), { code: 'EIO' });
+  }) as never);
+  syncBuiltinESMExports();
+  t.after(() => { full.mock.restore(); syncBuiltinESMExports(); });
+  await assert.rejects(async () => patch(runtime, { profile: { company: 'Studio' } }), /could not be saved/);
+  assert.equal(readFileSync(file, 'utf8'), text);
+  full.mock.restore();
+  free();
+  syncBuiltinESMExports();
+  patch(runtime, { profile: { company: 'Studio' } });
+  assert.equal(JSON.parse(JSON.stringify(runtime.services.settings.latest!())).profile.company, 'Studio');
+});
+
+test('a mark that cannot be read just now is no answer to who uses this device', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  const file = path.join(here.first, USER_HOME_FILE);
+  writeFileSync(file, JSON.stringify({ version: 1, user: readHome(here.first)!.user, begin: 'connect' }));
+  const free = hold(t, file);
+  runtime = await here.start();
+  const { app } = runtime.services.host;
+  assert.equal(inHome(runtime.services.db), true);
+  assert.throws(() => homeHere(app), { code: 'unavailable' });
+  free();
+  assert.equal(homeHere(app)?.begin, 'connect');
+});
+
+test('an older folder whose Start cannot be made up for, and somebody writes meanwhile: the meeting still comes, without a late greeting', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  userHomes.on = false; // the fixture puts back what it found
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  userHomes.on = true;
+  runtime = await here.start();
+  runtime.services.db.exec("CREATE TRIGGER no_room BEFORE INSERT ON conversations WHEN NEW.id = 'ch_default_company_room' BEGIN SELECT RAISE(ABORT, 'not now'); END");
+  await runtime.shutdown('quit');
+  cutOff(here.first);
+  writeFileSync(path.join(here.first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' }, onboarding: { completed: true, step: 'done' } }));
+  runtime = await here.start();
+  const has = () => [agents(runtime), chats(runtime), runtime.services.db.all<{ body: string }>('SELECT body FROM messages', []).map(({ body }) => body), marks(runtime, here.first)[0]];
+  assert.deepEqual(has(), [1, 1, [], true]);
+  const [chat] = runtime.services.chats.list({ includeHidden: true });
+  runtime.services.chats.send({ conversationId: chat!.id, body: 'Hello', authorId: HUMAN_ID, authorKind: 'human', deliver: false });
+  await runtime.shutdown('quit');
+  runtime = await here.start();
+  assert.deepEqual(has(), [1, 1, ['Hello'], true], 'still not possible: asked again at the next start');
+  runtime.services.db.exec('DROP TRIGGER no_room');
+  await runtime.shutdown('quit');
+  runtime = await here.start();
+  assert.deepEqual(has(), [1, 2, ['Hello'], false]);
+});
+
+for (const again of ['the next change of the settings', 'the next start'] as const) {
+  test(`a Start cannot be made up for: no Manager comes without his greeting, and ${again} makes the whole company, once`, { timeout: 60_000 }, async (t) => {
+    const here = pc(t);
+    let runtime = await here.start();
+    runtime.services.db.exec("CREATE TRIGGER no_words BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'not now'); END");
+    await runtime.shutdown('quit');
+    cutOff(here.first);
+    writeFileSync(path.join(here.first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' }, onboarding: { completed: true, step: 'done' } }));
+    runtime = await here.start();
+    const waits = (when: string) => {
+      assert.deepEqual([agents(runtime), chats(runtime), companyWaits(runtime.services.db)], [0, 0, true], when);
+      assert.equal(marks(runtime, here.first)[0], true, when);
+    };
+    waits('at the start');
+    patch(runtime, { profile: { name: 'Kim' } });
+    waits('after a change that finds the same trouble');
+    runtime.services.db.exec('DROP TRIGGER no_words');
+    if (again === 'the next start') {
+      await runtime.shutdown('quit');
+      runtime = await here.start();
+    } else patch(runtime, { profile: { name: 'Momo' } });
+    const words = () => runtime.services.db.all('SELECT id FROM messages ORDER BY id', []);
+    assert.deepEqual([agents(runtime), chats(runtime), companyWaits(runtime.services.db)], [1, 2, false]);
+    const said = words();
+    assert.ok(said.length > 0, 'he greets');
+    assert.deepEqual(marks(runtime, here.first), [false, false]);
+    patch(runtime, { profile: { name: 'Alex' } });
+    await runtime.shutdown('quit');
+    runtime = await here.start();
+    assert.deepEqual([agents(runtime), chats(runtime), words()], [1, 2, said], 'once');
+  });
+}
+
+for (const held of [false, true]) {
+  test(`the mark cannot be read when the app starts: it is still a home, and Start makes the company${held ? ' also before it can' : ' once it can'}`, { timeout: 60_000 }, async (t) => {
+    const here = pc(t);
+    let runtime = await here.start();
+    await runtime.shutdown('quit');
+    const free = hold(t, path.join(here.first, USER_HOME_FILE));
+    runtime = await here.start();
+    assert.deepEqual([inHome(runtime.services.db), agents(runtime), chats(runtime)], [true, 0, 0]);
+    if (!held) {
+      free();
+      assert.ok(homeIn(here.first));
+    }
+    pressStart(runtime);
+    if (held) free();
+    assert.equal(readHome(here.first), undefined);
+    await runtime.shutdown('quit');
+    runtime = await here.start();
+    assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
+  });
+}
+
+test('a company whose old mark cannot be read stays a company', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  let runtime = await here.start();
+  const mark = readFileSync(path.join(here.first, USER_HOME_FILE), 'utf8');
+  pressStart(runtime);
+  const has = () => [ids(runtime), chats(runtime), runtime.services.db.all('SELECT id FROM messages ORDER BY id', [])];
+  const stands = has();
+  await runtime.shutdown('quit');
+  writeFileSync(path.join(here.first, USER_HOME_FILE), mark);
+  hold(t, path.join(here.first, USER_HOME_FILE));
+  runtime = await here.start();
+  assert.deepEqual([inHome(runtime.services.db), companyWaits(runtime.services.db)], [false, false]);
+  assert.deepEqual(has(), stands);
 });

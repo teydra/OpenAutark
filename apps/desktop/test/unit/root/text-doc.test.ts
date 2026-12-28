@@ -3,13 +3,15 @@
 //   a folder or a link instead of a file);
 // - the atomic write (folder created, no temporary file left, the watcher told) and the app's own write
 //   versus an outside edit (isOutside, adopt), the read cache following the file;
+// - a whole write whose place is taken: it throws and the old file is untouched, where a plain one writes in place;
 // - the rejected copy's name, move and copy;
 // - the quiet notice hook (notice.ts): told only when a problem comes, changes or goes.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import type { TextNotice } from '../../../src/runtime/root/notice.ts';
 import { canonical, isRejectedName, readText, rejectedPath, staleBase, TextDoc, writeAtomic, type OwnWrites } from '../../../src/runtime/root/text-doc.ts';
@@ -130,4 +132,26 @@ test('quiet notice: the hook hears a problem when it comes, changes or goes – 
     const start = t.notices[0]!.at;
     assert.deepEqual(t.notices.map((notice) => notice && notice.at - start), [0, 5, undefined]);
   } finally { t.temp.cleanup(); }
+});
+
+test('whole write: while nothing can take the file\'s place it throws and the old text stays; a plain one writes in place', (t) => {
+  const s = setup();
+  try {
+    s.doc.write('old');
+    const refused = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); });
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => s.doc.write('whole', undefined, true), { code: 'EBUSY' });
+      assert.equal(s.read(), 'old');
+      assert.deepEqual(readdirSync(path.dirname(s.file)), ['identity.md'], 'no temporary file');
+      assert.equal(s.writes.length, 1, 'the watcher is told of no write');
+      s.doc.write('plain');
+      assert.equal(s.read(), 'plain');
+    } finally {
+      refused.mock.restore();
+      syncBuiltinESMExports();
+    }
+    s.doc.write('whole', undefined, true);
+    assert.equal(s.read(), 'whole');
+  } finally { s.temp.cleanup(); }
 });

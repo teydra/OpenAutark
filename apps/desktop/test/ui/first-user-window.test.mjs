@@ -26,12 +26,14 @@ const nobody = (home = {}) => ({ ...base, is: 'ask', home });
 const alex = { ...base, is: 'in', number: NUMBER, home: { name: 'Alex Berger' }, devices: [{ key: 'k-here', name: 'New PC', kind: 'pc', here: true }] };
 
 /** Runs in the page before the app's script: the bridge of the PC window and the stand-in's memory. */
-function setUp() {
-  window.workforce = { connect() {}, platform: 'win32', files: { pickFolder: async () => undefined } };
+function setUp(company) {
+  window.workforce = { connect() {}, platform: 'win32', files: { pickFolder: async () => undefined }, ...(company ? { holdsCompany: true } : {}) };
   window.rpcCalls = [];
   window.refuse = {}; // method → the error it answers with, once
   window.down = []; // methods that fail until they are taken out
   window.held = {}; // method → let the waiting call go on; put there as true, it waits
+  window.slow = []; // methods whose every call stays open until the test answers it: out[method][n].done(value) or .fail(text)
+  window.out = {};
 }
 
 /** The test page runs on http, not on the Electron app's origin: the My ID door gets the claimed port it would have there. */
@@ -58,6 +60,7 @@ test('the first start asks for the user, then shows the menu without a company',
     import { isMobile } from './src/ui/lib/platform.ts';
     import { navigate, route, startRouter } from './src/ui/lib/router.ts';
     import { rpc } from './src/ui/lib/rpc.ts';
+    import { paletteOpen } from './src/ui/lib/shell-state.ts';
     import { loaded, settings } from './src/ui/lib/store.ts';
     import { Shell } from './src/ui/shell/Shell.tsx';
     import { myIdOn } from './src/ui/shell/my-id/door.ts';
@@ -66,10 +69,11 @@ test('the first start asks for the user, then shows the menu without a company',
     const merged = (one, two) => (two && typeof two === 'object' && !Array.isArray(two) ? { ...one, ...Object.fromEntries(Object.entries(two).map(([key, value]) => [key, merged(one?.[key], value)])) } : two);
     const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
     rpc.on = (event, fn) => { (heard[event] ??= new Set()).add(fn); return () => heard[event].delete(fn); };
-    const remoteState = () => ({ self: { ceo: true }, hosts: [], incoming: [], ...(window.outgoing ? { outgoing: window.outgoing } : {}) });
+    const remoteState = () => ({ self: { ceo: true }, hosts: [], incoming: [], ...(window.outgoing ? { outgoing: window.outgoing } : {}), ...(window.starting ? { starting: true } : {}) });
     rpc.call = async (method, params) => {
       window.rpcCalls.push({ method, params: copy(params) });
       if (window.refuse[method]) { const error = window.refuse[method]; delete window.refuse[method]; throw new Error(error); }
+      if (window.slow.includes(method)) return copy(await new Promise((done, fail) => { (window.out[method] ??= []).push({ done, fail: (text) => fail(new Error(text)) }); }));
       if (window.down.includes(method)) throw new Error('no answer');
       if (window.held[method]) await new Promise((done) => { window.held[method] = () => { delete window.held[method]; done(); }; });
       switch (method) {
@@ -89,22 +93,23 @@ test('the first start asks for the user, then shows the menu without a company',
           settings.value = merged(copy(settings.peek()), { profile: { name: params.name } });
           return copy(window.mine);
         case 'myId.connect': window.mine = { ...window.mine, home: { begin: 'connect' }, joining: { digits: '48', until: Date.now() + 300_000 } }; return copy(window.mine);
-        case 'myId.cancel': window.mine = { ...window.mine, home: {}, joining: undefined }; return copy(window.mine);
+        case 'myId.cancel': window.mine = { ...window.mine, home: window.mine.home.name ? { name: window.mine.home.name } : {}, joining: undefined }; return copy(window.mine);
         case 'myId.qr': return null;
+        case 'agents.activity': case 'calendar.sources': return [];
         case 'calls.live': case 'calls.recent': return { calls: [] };
         default: return /(?:^|\\.)list$/.test(method) ? [] : { ok: true };
       }
     };
     window.put = (patch) => { window.mine = { ...window.mine, ...patch }; say('myId.updated', { at: Date.now() }); };
     window.asks = (out) => { window.outgoing = out; say('remote.updated', remoteState()); };
-    window.app = { navigate, route, settings };
+    window.app = { navigate, route, settings, paletteOpen };
     window.show = (given) => {
-      Object.assign(window, { mine: given.mine, after: given.after, accepted: given.accepted, down: given.down, held: Object.fromEntries(given.held.map((method) => [method, true])) });
+      Object.assign(window, { mine: given.mine, after: given.after, accepted: given.accepted, down: given.down, slow: given.slow, starting: given.starting, held: Object.fromEntries(given.held.map((method) => [method, true])) });
       userHomes.on = given.on;
       myIdOn.value = given.on;
       isMobile.value = given.narrow;
       settings.value = given.settings;
-      loaded.value = true;
+      loaded.value = given.loaded;
       rpc.status.value = 'open';
       startRouter();
       navigate({ view: 'tasks' });
@@ -116,7 +121,7 @@ test('the first start asks for the user, then shows the menu without a company',
   t.after(() => browser.close());
   if (shots) await mkdir(shots, { recursive: true });
 
-  const start = async (test, { mine = nobody(), on = true, accepted = true, name = '', step = 'tour', width = 1100, height = 760, down = [], held = [] } = {}) => {
+  const start = async (test, { mine = nobody(), on = true, accepted = true, name = '', step = 'tour', width = 1100, height = 760, down = [], held = [], slow = [], starting = false, unset = false, company = false, loaded = true } = {}) => {
     const context = await browser.newContext({ viewport: { width, height } });
     test.after(() => context.close());
     const page = await context.newPage();
@@ -126,14 +131,15 @@ test('the first start asks for the user, then shows the menu without a company',
     });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
-    await page.addInitScript(setUp);
+    await page.clock.install(); // it runs on as usual; a test can jump ahead
+    await page.addInitScript(setUp, company);
     await page.goto('http://127.0.0.1/');
     await page.addStyleTag({ content: style.text });
     await page.addScriptTag({ content: script.text });
     const settings = defaultSettings();
     settings.profile = { ...settings.profile, name, company: '' };
     settings.onboarding = { ...settings.onboarding, step };
-    await page.evaluate((given) => { document.documentElement.dataset.theme = 'light'; window.show(given); }, { mine, after: alex, on, accepted, settings, narrow: width < 700, down, held });
+    await page.evaluate((given) => { document.documentElement.dataset.theme = 'light'; window.show(given); }, { mine, after: alex, on, accepted, settings: unset ? null : settings, narrow: width < 700, down, held, slow, starting, loaded });
     /** Waits for it; when it does not come, the message says what the page shows and which errors it had. */
     const shows = (wanted) => wanted.waitFor({ timeout: 10_000 }).catch(async (error) => {
       const text = await page.evaluate(() => document.body.innerText.slice(0, 600));
@@ -141,7 +147,13 @@ test('the first start asks for the user, then shows the menu without a company',
     });
     const card = (id) => page.locator(`#${id}, [data-card="${id}"], section[aria-labelledby="${id}-title"]`).first();
     return {
-      page, errors, card,
+      page, errors, card, settings,
+      /** The time a question gets is over. */
+      late: () => page.clock.fastForward(11_000),
+      /** Waits until so many calls of a slow method are open, then answers one of them. */
+      asked: (method, times) => page.waitForFunction(([name, wanted]) => window.out[name]?.length >= wanted, [method, times], { timeout: 5000 }),
+      answer: (method, at, value) => page.evaluate(async ([name, one, given]) => { window.out[name][one].done(given); await new Promise((done) => setTimeout(done, 50)); }, [method, at, value]),
+      fail: (method, at, words) => page.evaluate(async ([name, one, given]) => { window.out[name][one].fail(given); await new Promise((done) => setTimeout(done, 50)); }, [method, at, words]),
       button: (label) => page.getByRole('button', { name: label }),
       item: (label) => page.getByRole('menuitem', { name: label }),
       title: (words) => shows(page.getByRole('heading', { name: words, exact: true })),
@@ -150,6 +162,7 @@ test('the first start asks for the user, then shows the menu without a company',
       calls: (method) => page.evaluate((wanted) => window.rpcCalls.filter((one) => one.method === wanted).map((one) => one.params), method),
       /** Nothing of a company stands beside the screen, and nothing runs past the window. */
       alone: async (what) => {
+        assert.deepEqual(errors, [], what); // an error in the middle of drawing leaves old parts standing: it is the cause, not they
         const seen = await page.evaluate(() => ({
           beside: ['.rail', '.sidebar', '.global-pane', '.mobile-shell', '[data-cell="workspace"]'].filter((one) => document.querySelector(one)),
           past: document.documentElement.scrollWidth > innerWidth,
@@ -206,6 +219,7 @@ test('the first start asks for the user, then shows the menu without a company',
     await alone('the menu');
     for (const words of ['Alex Berger', 'No company yet']) await page.locator('.home-menu').getByText(words, { exact: true }).waitFor({ timeout: 5000 });
     for (const label of [/New company/, /Connect to an existing company/, /Import a company/, /Settings/]) assert.equal(await item(label).count(), 1, `${label} stands there once`);
+    assert.equal(await page.locator('.home-menu').evaluate((one) => getComputedStyle(one).overflowX), 'clip', 'the line under the user bar ends at the menu’s edge');
     await shoot('3-menu');
     await page.keyboard.press('Escape');
     await menu();
@@ -300,6 +314,7 @@ test('the first start asks for the user, then shows the menu without a company',
     const { page, errors, title } = await start(test, { accepted: false, held: ['terms.state'] });
     await page.locator('.first-run-hold').waitFor({ timeout: 10_000 });
     assert.equal(await page.getByText('Who uses this device?').count(), 0);
+    await page.waitForFunction(() => typeof window.held['terms.state'] === 'function', undefined, { timeout: 5000 });
     await page.evaluate(() => window.held['terms.state']());
     await title('Before you use Autark');
     await page.getByRole('button', { name: 'Accept and continue' }).click();
@@ -421,6 +436,246 @@ test('the first start asks for the user, then shows the menu without a company',
     await says('This device is joining the company. It opens in a moment.');
     assert.equal(await button('Cancel').count(), 0);
     assert.equal(await item(/New company/).count(), 0);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('a code that is being looked for is sent once, also after Back; its failure waits in the menu until OK', async (test) => {
+    const { page, errors, item, button, title, menu, calls, asked, fail } = await start(test, { mine: alex, name: 'Alex Berger', slow: ['remote.connect'] });
+    const inMenu = (words) => page.locator('.home-menu').getByText(words);
+    await menu();
+    await item(/Connect to an existing company/).click();
+    await title('Connect to an existing company');
+    const field = page.getByRole('textbox', { name: 'Code' });
+    await field.fill(COMPANY_ID);
+    await field.press('Enter');
+    await field.press('Enter');
+    await asked('remote.connect', 1);
+    await button('Back').click();
+    await inMenu('Looking for the company').waitFor({ timeout: 5000 });
+    await item(/Connect to an existing company/).click();
+    await page.getByText('Looking for the company').waitFor({ timeout: 5000 });
+    assert.equal(await field.evaluate((one) => one.readOnly), true, 'no second code while one is looked for');
+    await field.press('Enter');
+    assert.equal((await calls('remote.connect')).length, 1);
+    await button('Back').click();
+    await menu();
+    await fail('remote.connect', 0, 'No device of this company answered.');
+    const failed = inMenu('Could not connect to the company. No device of this company answered.');
+    await failed.waitFor({ timeout: 5000 });
+    assert.equal(await item(/New company/).isEnabled(), true, 'nothing is open any more');
+    await button('OK').click();
+    await failed.waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('a window that was loaded again knows that a company is being looked for', async (test) => {
+    const { page, errors, item, button, title, menu } = await start(test, { mine: alex, name: 'Alex Berger', starting: true });
+    await menu();
+    await page.locator('.home-menu').getByText('Looking for the company').waitFor({ timeout: 5000 });
+    await item(/New company/).click();
+    await page.getByText('Autark is still looking for the company you want to join.').waitFor({ timeout: 5000 });
+    await item(/Connect to an existing company/).click();
+    await title('Connect to an existing company');
+    const field = page.getByRole('textbox', { name: 'Code' });
+    await page.locator('input[readonly]').waitFor({ timeout: 5000 }); // the card asks for itself
+    assert.equal(await field.evaluate((one) => one.readOnly), true);
+    await page.evaluate(() => { window.starting = false; window.asks(undefined); });
+    await page.getByText('On a device of that company: Company ID under Team, +. Enter it here.').waitFor({ timeout: 5000 });
+    assert.equal(await field.evaluate((one) => one.readOnly), false);
+    await button('Back').click();
+    await item(/New company/).waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('no answer whether a company is being joined: the menu says so and asks again; news wins over an older answer', async (test) => {
+    const { page, errors, item, button, menu, asked, answer, late } = await start(test, { mine: alex, name: 'Alex Berger', slow: ['remote.state'] });
+    const says = (words) => page.locator('.home-menu').getByText(words).waitFor({ timeout: 5000 });
+    await menu();
+    await asked('remote.state', 1);
+    assert.equal(await item(/New company/).isDisabled(), true, 'not before it is known');
+    await late();
+    await says('Autark could not check whether this device is joining a company.');
+    await button('Try again').click();
+    await asked('remote.state', 2);
+    await page.evaluate(() => window.asks({ status: 'waiting', name: 'Northlight Studio' }));
+    await says('Waiting for the company');
+    await answer('remote.state', 1, { self: { ceo: true }, hosts: [], incoming: [] });
+    await says('Waiting for the company');
+    await item(/New company/).click();
+    await says('You asked to join a company. Cancel that first.');
+    assert.deepEqual(errors, []);
+  });
+
+  for (const [method, first, second] of [['terms.state', { accepted: false }, { accepted: true }], ['myId.get', { ...alex, home: { name: 'Somebody Else' } }, nobody()]]) {
+    await t.test(`${method} without an answer ends the waiting, and an older answer changes nothing later`, async (test) => {
+      const { page, errors, button, title, alone, asked, answer, late } = await start(test, { slow: [method] });
+      await page.locator('.first-run-hold').waitFor({ timeout: 10_000 });
+      await asked(method, 1);
+      const before = await page.evaluate((name) => window.out[name].length, method);
+      await late();
+      await title('Autark could not start here yet');
+      await alone('the held start');
+      await button('Try again').click();
+      await asked(method, before + 1);
+      await answer(method, before, second);
+      await title('Who uses this device?');
+      for (let at = 0; at < before; at++) await answer(method, at, first);
+      await title('Who uses this device?');
+      assert.equal(await page.getByText('Before you use Autark').count(), 0);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  await t.test('a user’s menu says when a request to another device could not be cancelled', async (test) => {
+    const { page, errors, button, menu, calls, works, shoot } = await start(test, { mine: { ...alex, joining: { digits: '48', until: Date.now() + 300_000 } }, name: 'Alex Berger' });
+    await menu();
+    await page.getByLabel('Your two numbers').waitFor({ timeout: 5000 });
+    await page.evaluate(() => { window.down = ['myId.cancel']; });
+    await button('Back').click();
+    const failed = page.locator('.home-menu').getByText('Could not cancel. Your request to connect may still be open.');
+    await failed.waitFor({ timeout: 5000 });
+    await shoot('9-not-cancelled');
+    await works();
+    await button('Try again').click();
+    await failed.waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal((await calls('myId.cancel')).length, 2);
+    assert.deepEqual(errors, []);
+  });
+
+  for (const [how, away] of [['gets no answer', false], ['loses the runtime', true]]) {
+    await t.test(`a cancel that ${how} says that the request may still be open`, async (test) => {
+      const { page, errors, button, title, asked, late } = await start(test);
+      await title('Who uses this device?');
+      await button('Connect to my other device').click();
+      await page.getByRole('textbox', { name: 'Type My ID' }).fill(NUMBER);
+      await button('Connect').last().click();
+      await page.getByLabel('Your two numbers').waitFor({ timeout: 5000 });
+      await page.evaluate(() => { window.slow = ['myId.cancel']; });
+      await button('Back').click();
+      await title('Who uses this device?');
+      await asked('myId.cancel', 1);
+      const failed = page.getByText('Could not cancel. Your request to connect may still be open.');
+      assert.equal(await failed.count(), 0, 'the answer may still come');
+      if (away) {
+        await page.evaluate(() => { window.testPort.value = null; });
+        await page.locator('.first-run-hold').waitFor({ timeout: 5000 });
+        await page.evaluate(() => { window.testPort.value = Symbol(); });
+      } else await late();
+      await failed.waitFor({ timeout: 5000 });
+      await page.evaluate(() => { window.slow = []; });
+      await button('Try again').click();
+      await failed.waitFor({ state: 'detached', timeout: 5000 });
+      await button('Connect to my other device').click();
+      await page.getByRole('textbox', { name: 'Type My ID' }).waitFor({ timeout: 5000 });
+      assert.equal(await page.getByLabel('Your two numbers').count(), 0);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  for (const [how, away] of [['gets no answer', false], ['loses the runtime', true]]) {
+    await t.test(`a cancel that ${how} while a new user is typed says so there too`, async (test) => {
+      const { page, errors, button, title, asked, late, alone, shoot } = await start(test);
+      await title('Who uses this device?');
+      await button('Connect to my other device').click();
+      await page.getByRole('textbox', { name: 'Type My ID' }).fill(NUMBER);
+      await button('Connect').last().click();
+      await page.getByLabel('Your two numbers').waitFor({ timeout: 5000 });
+      await page.evaluate(() => { window.slow = ['myId.cancel']; });
+      await button('Back').click();
+      await asked('myId.cancel', 1);
+      await button('Create a new user').click();
+      await title('Create a new user');
+      if (away) {
+        await page.evaluate(() => { window.testPort.value = null; });
+        await page.locator('.first-run-hold').waitFor({ timeout: 5000 });
+        await page.evaluate(() => { window.testPort.value = Symbol(); });
+      } else await late();
+      await title('Create a new user');
+      const failed = page.getByText('Could not cancel. Your request to connect may still be open.');
+      await failed.waitFor({ timeout: 5000 });
+      await alone('create with the notice');
+      if (!away) await shoot('10-create-not-cancelled');
+      await page.evaluate(() => { window.slow = []; });
+      await button('Try again').click();
+      await failed.waitFor({ state: 'detached', timeout: 5000 });
+      await title('Create a new user');
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  await t.test('before the settings are here nothing of a company is drawn', async (test) => {
+    const { page, errors, title, alone, late, settings } = await start(test, { unset: true });
+    await page.locator('.first-run-hold').waitFor({ timeout: 10_000 });
+    await alone('no settings yet');
+    for (const keys of ['Control+k', 'Control+,', 'Control+b']) await page.keyboard.press(keys);
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(await page.getByRole('navigation', { name: 'Settings pages' }).count(), 0);
+    await late();
+    await title('Autark could not start here yet');
+    await page.evaluate((given) => { window.app.settings.value = given; }, settings);
+    await title('Who uses this device?');
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('a folder with a company keeps its frame before the settings are here; a search left open does not stay over a first start', async (test) => {
+    const { page, errors, title, alone, settings, asked, answer } = await start(test, { unset: true, company: true, slow: ['myId.get'] });
+    await page.locator('.rail').waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator('.first-run-hold').count(), 0);
+    await page.keyboard.press('Control+k');
+    await page.getByRole('dialog').waitFor({ timeout: 5000 });
+    await page.evaluate((given) => { window.app.settings.value = given; }, settings); // the hint was wrong
+    await asked('myId.get', 1);
+    await answer('myId.get', 0, nobody());
+    await title('Who uses this device?');
+    assert.deepEqual(await page.getByRole('dialog').evaluateAll((all) => all.map((one) => one.outerHTML.slice(0, 200))), []);
+    await page.waitForFunction(() => !window.app.paletteOpen.value, undefined, { timeout: 5000 }); // nor does it come back with a company
+    await alone('the question');
+    assert.deepEqual(errors, []);
+  });
+
+  for (const unset of [true, false]) {
+    await t.test(`the first load gets no answer, ${unset ? 'and no settings came' : 'but the settings came by themselves'}: the window offers to ask again`, async (test) => {
+      const { page, errors, button, title, alone, asked, answer, late, settings } = await start(test, { unset, loaded: false, slow: ['settings.get'] });
+      await page.locator('.first-run-hold').waitFor({ timeout: 10_000 });
+      await late();
+      await title('Autark could not start here yet');
+      await alone('the first load');
+      await button('Try again').click();
+      await asked('settings.get', 1);
+      await answer('settings.get', 0, settings);
+      await title('Who uses this device?');
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  await t.test('a picture that is still read holds the save, also after Back; then the user is saved once, with it', async (test) => {
+    const { page, errors, button, title, menu, calls } = await start(test);
+    await title('Who uses this device?');
+    await page.evaluate(() => {
+      const read = window.createImageBitmap.bind(window);
+      window.createImageBitmap = (file) => new Promise((done) => { window.picture = () => done(read(file)); });
+    });
+    await button('Create a new user').click();
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await name.fill('Alex Berger');
+    const chooser = page.waitForEvent('filechooser', { timeout: 5000 });
+    await button('Add photo').click();
+    await (await chooser).setFiles({ name: 'me.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
+    await page.waitForFunction(() => typeof window.picture === 'function', undefined, { timeout: 5000 });
+    await button('Back').click();
+    await title('Who uses this device?');
+    await button('Create a new user').click();
+    assert.equal(await button('Create user').isDisabled(), true, 'the picture is still on its way');
+    await name.press('Enter');
+    assert.deepEqual(await calls('myId.newUser'), []);
+    await page.evaluate(() => window.picture());
+    await button('Change photo').waitFor({ timeout: 5000 });
+    await name.press('Enter');
+    await menu();
+    const saved = await calls('myId.newUser');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].name, 'Alex Berger');
+    assert.match(saved[0].picture, /^data:image\/jpeg/);
     assert.deepEqual(errors, []);
   });
 

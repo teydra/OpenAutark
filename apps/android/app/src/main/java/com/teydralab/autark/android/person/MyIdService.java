@@ -16,6 +16,7 @@ package com.teydralab.autark.android.person;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +47,10 @@ public final class MyIdService {
         void changed();
         /** A new device asks ("pc", "phone", or "both" for a shared notice); null: take the notice away. */
         default void ring(String kind) {}
+        /** The keys of the companies on this phone. */
+        default Collection<String> held() { return Collections.emptyList(); }
+        /** Another device gave this company for the key of `seed` and the number `ref`: checks the grant and stores it beside the others. `stored` hears its id here, or null, once and on any thread. */
+        default void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { stored.accept(null); }
     }
 
     /** One notification for all requests. Its words must still fit if either device withdraws. */
@@ -92,6 +97,8 @@ public final class MyIdService {
     private Object timer;
     private boolean stopped;
     private final Joining joining;
+    /** The companies on this person's other devices. */
+    private final TheirCompanies theirs;
     /** It has the key for a request to join, and no lines. */
     private Speaker joiner;
     /** Whom this phone asks, and whether the person said that it may leave its My ID for that one. */
@@ -111,6 +118,7 @@ public final class MyIdService {
         this.server = server;
         this.nets = nets;
         this.joining = new Joining(parts, clock, new Joining.Ways(server, nets, timers, chance, random), new Joins());
+        this.theirs = new TheirCompanies(parts.companies, new Mine(), timers, clock);
         parts.notes.hold(timers, new Missed.Healing() {
             @Override public void sure() { look(); }
             @Override public void written() { if (now == null) host.changed(); else now.noted(); }
@@ -440,6 +448,7 @@ public final class MyIdService {
             throw failed;
         }
         told(now, false);
+        theirs();
         host.changed();
     }
 
@@ -448,6 +457,7 @@ public final class MyIdService {
         joining.close();
         Open was = now;
         now = null;
+        theirs.lines(null);
         if (was == null) return;
         try { was.stop(); } finally {
             if (!keep && joining.run.busy()) joiner = was.speaker;
@@ -460,6 +470,53 @@ public final class MyIdService {
         if (timer != null) timers.clear(timer);
         timer = timers.set(() -> { timer = null; start(); }, ms);
     }
+
+    /** What stands to the other devices may be another one now. Out of the list nothing of theirs stays here. */
+    private void theirs() {
+        if (now == null) return;
+        try {
+            Look look = look();
+            if (look.is != Look.Is.IN) { theirs.end(); return; }
+            if (lines == null || lines.open != now) theirs.lines(lines = new TheirLines(now)); else theirs.look();
+        } catch (RuntimeException notNow) { /* the record cannot be read now: the next line or list says it again */ }
+    }
+
+    private TheirLines lines;
+
+    private final class TheirLines implements TheirCompanies.Lines {
+        final Open open;
+        TheirLines(Open open) { this.open = open; }
+        @Override public String root() { return look().root; }
+        @Override public String me() { return look().me; }
+        @Override public Collection<String> others() {
+            Look look = look();
+            List<String> others = new ArrayList<>(look.list.standing().in);
+            others.remove(look.me);
+            return others;
+        }
+        @Override public Object line(String peer) { return open.links.line(peer); }
+        @Override public boolean say(Object line, Map<String, Object> message) { return ((Line) line).further(message); }
+        @Override public void close(String peer) { Line line = open.links.line(peer); if (line != null) line.close(); }
+        @Override public String name(String peer) { Notes.Card card = parts.notes.read().cards.get(peer); return card == null ? "" : card.name; }
+        @Override public String sign(byte[] text) { return open.speaker.sign(text, Speaker.As.NOW); }
+    }
+
+    private final class Mine implements TheirCompanies.Here {
+        @Override public Collection<String> held() { return host.held(); }
+        @Override public String name() { return host.card().name; }
+        @Override public void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { host.store(grant, company, seed, ref, id -> timers.set(() -> stored.accept(id), 0)); }
+        @Override public void changed() { host.changed(); }
+    }
+
+    /** What is on this person's other devices: {rows, older, loads}. */
+    public Map<String, Object> companies() { return theirs.companies(); }
+
+    /** "Add to this device", pressed here: {ok, id}, {reason, on, ...}, or {going} while it runs (`loading` says the end). */
+    public void load(String company, Answer answer) { guarded(answer, () -> theirs.load(company, answer)); }
+
+    public void loading(String company, Answer answer) { guarded(answer, () -> theirs.loading(company, answer)); }
+
+    private static void guarded(Answer answer, Runnable work) { try { work.run(); } catch (RuntimeException failed) { answer.no(said(failed)); } }
 
     /** Whoever calls this goes on first. Not at all once this phone speaks anew or not any more. */
     private void soon(Open open, long ms, Runnable work) { timers.set(() -> { if (now == open) work.run(); }, ms); }
@@ -573,15 +630,19 @@ public final class MyIdService {
 
         private void others() { meeting.refresh(); }
 
+        @Override public void further(Line line, Map<?, ?> said) { if (now == this) theirs.hears(line.peer, line, said); }
+
         @Override public Notes.Card card() { return host.card(); }
         @Override public void noted() {
             if (looks != null) told(this, false);
+            if (now == this) theirs();
             host.changed();
         }
         /** The list is another one. */
         @Override public void changed() {
             if (now != this) return;
             listed();
+            theirs();
             host.changed();
         }
 

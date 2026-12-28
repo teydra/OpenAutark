@@ -4,6 +4,7 @@ package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.Crypto;
 import java.io.IOException;
+import com.teydralab.autark.android.relay.PhoneConnection;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -39,6 +40,15 @@ final class Device implements MyIdService.Host {
     @Override public Notes.Card card() { named.run(); return new Notes.Card(NAME, Notes.Card.PHONE); }
     @Override public int companies() { return 3; }
     @Override public void changed() {}
+    /** The companies another device gave to this phone, by their keys. */
+    final Map<String, PhoneConnection.Paired> given = new java.util.concurrent.ConcurrentHashMap<>();
+    @Override public Collection<String> held() { return given.keySet(); }
+    @Override public void store(Object grant, String company, byte[] seed, String ref, java.util.function.Consumer<String> stored) {
+        PhoneConnection.Paired paired = com.teydralab.autark.android.relay.Offers.paired(grant, company, seed);
+        if (paired == null || !paired.deviceId.equals(ref)) { stored.accept(null); return; }
+        given.put(company, paired);
+        stored.accept("c" + given.size());
+    }
 
     /** What the service answers to `what`, as the page would get it; a refusal comes as it is. */
     Map<String, Object> asks(BiConsumer<MyIdService, MyIdService.Answer> what) throws InterruptedException {

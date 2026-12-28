@@ -7,10 +7,9 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { persistChanges } from '../../host/replacement-durability.ts';
 import { again } from '../../host/user-home.ts';
 import type { Db } from '../db/database.ts';
-import { writeWholeSync } from '../devices/files/writer.ts';
+import { writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
 
 export const START_FILE = 'start-pending.json';
@@ -23,10 +22,8 @@ const LARGEST = 1024;
 /** In the Start's transaction, before "done" is saved. Throws when the file cannot be written: "done" must not stand without it. */
 export function noteStart(db: Db, dir: string, now: number): void {
   const id = randomUUID();
-  const file = path.join(dir, START_FILE);
-  writeWholeSync(file, `${JSON.stringify({ version: 1, id })}\n`, { mode: 0o600, flush: true });
-  // Before "done" also after a power cut. Some drives cannot sync a folder: without the file the company gets its Manager alone.
-  try { persistChanges([], [dir]); } catch { /* as above */ }
+  // Whole: before "done" also after a power cut. On a drive that cannot sync a folder the company could get its Manager alone.
+  writeAtomic(path.join(dir, START_FILE), `${JSON.stringify({ version: 1, id })}\n`, undefined, undefined, true);
   keepStart(db, id, now);
 }
 
@@ -42,9 +39,19 @@ export function startTakenBack(db: Db, dir: string): string | undefined {
   return id !== undefined && id !== new KvRepo(db).get<string>(KEPT.ns, KEPT.key) ? id : undefined;
 }
 
-/** Nothing is left to make up for. The file goes first: a receipt alone says nothing, the file alone would. */
+/**
+ * Nothing is left to make up for. The file goes first: a receipt alone says nothing, the file alone would. It goes once the
+ * company's rows are on the disk, not only committed: after a power cut it must still be there when they are not.
+ */
 export function forgetStart(db: Db, dir: string): void {
-  try { rmSync(path.join(dir, START_FILE), { force: true }); } catch { return; } // in use: the next start asks again, and the receipt still answers
+  const file = path.join(dir, START_FILE);
+  try {
+    if (lstatSync(file, { throwIfNoEntry: false })) {
+      const wal = db.get<{ log: number; checkpointed: number }>('PRAGMA wal_checkpoint(PASSIVE)');
+      if (wal && wal.log !== wal.checkpointed) return;
+      rmSync(file, { force: true });
+    }
+  } catch { return; } // in use: the next start asks again, and the receipt still answers
   try {
     const kv = new KvRepo(db);
     if (kv.has(KEPT.ns, KEPT.key)) kv.delete(KEPT.ns, KEPT.key);

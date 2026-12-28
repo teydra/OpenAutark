@@ -57,7 +57,7 @@ import { SignInSheet } from '../settings/SignInSheet.tsx'; // 2.1.110: once for 
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { bareWindow, beforeUser, firstRunActive } from '../onboarding/first-run.ts';
 import { inHome, useHome } from '../onboarding/home.ts';
-import { HoldCard } from '../onboarding/HomeCards.tsx';
+import { HoldCard, StartHold } from '../onboarding/HomeCards.tsx';
 import { readTerms, TermsCard, termsAsked } from '../onboarding/TermsCard.tsx';
 import { termsKnown, termsUnread } from '../onboarding/terms-asked.ts';
 
@@ -66,7 +66,7 @@ function useGlobalHotkeys(): void {
     const off = [
       hotkey('mod+k', () => { if (!bareWindow()) paletteOpen.value = !paletteOpen.value; }, { label: 'Search and commands' }),
       hotkey('mod+,', () => { if (!beforeUser()) toggleSettings(); }, { label: 'Open or close Settings' }),
-      hotkey('mod+b', toggleSidebar, { label: 'Show or hide sidebar', shown: () => !isMobile.value }), // the phone stack has no sidebar
+      hotkey('mod+b', () => { if (!bareWindow()) toggleSidebar(); }, { label: 'Show or hide sidebar', shown: () => !isMobile.value }), // the phone stack has no sidebar
     ];
     return () => off.forEach((fn) => fn());
   }, []);
@@ -99,7 +99,7 @@ function Overlays() {
   useEffect(() => startFeedback(), []); // sends what an earlier run left; the Android crash report
   return (
     <>
-      <CommandPalette />
+      {!bareWindow() && <CommandPalette />}
       <ShortcutsDialog />
       <ConfirmHost />
       <SignInSheet />
@@ -137,6 +137,7 @@ function DesktopShell({ bare }: { bare: boolean }) {
   const views = desktopViews(route.value);
   const side = views.side;
   const main: typeof views.main = termsAsked.value ? { key: 'terms', body: <TermsCard /> }
+    : held && !(loaded.value || loadError.value) ? { key: 'start-hold', body: <StartHold /> } // the terms are read only after the first load
     : held ? { key: 'terms-hold', body: <HoldCard failed={termsUnread.value} again={readTerms} /> } : views.main; // 19.12.2026 (#115): before anything else, on every route
   return (
     <div class="app">
@@ -175,6 +176,7 @@ export function Shell() {
   useEffect(() => watchConnection(rpc.status), []); // the connection line comes after a short grace (connection-line.ts)
   useHome();
   const home = bareWindow(); // also while it is not known yet: the rail does not flash up
+  useEffect(() => { if (home) paletteOpen.value = false; }, [home]); // it lists a company's places; without one it does not come back later
   const ready = loaded.value || Boolean(loadError.value);
   useEffect(() => (ready ? watchWorkspaceAttention() : undefined), [ready]); // both layouts: the phone's ways in land in the open chat's area, else in its global sheet
   useEffect(() => { if (ready) readTerms(); }, [ready]);

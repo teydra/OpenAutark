@@ -24,6 +24,9 @@ test('People: labels, manager choices, scopes and reports', () => {
   const people = [person('human', 'Mara', { title: 'CEO' }), person('per_a', 'Anna'), person('per_b', 'Ben', { status: 'revoked' })];
   const agents = [agent('ag_1', 'Research'), agent('ag_2', 'Old', { archivedAt: 1 })];
   assert.deepEqual(managerOptions('per_a', people, agents).map((option) => option.value), ['', 'human', 'ag_1']);
+  // on a linked PC the company's people are listed too: the CEO can be chosen, a colleague can't (the save refuses them)
+  const company = [person('owner', 'Olga', { fromEmployer: true }), person('per_c', 'Cem', { fromEmployer: true })];
+  assert.deepEqual(managerOptions('ag_1', company, []).map((option) => option.value), ['', 'owner']);
 });
 
 test('F13: a second CEO – the role choice and its line for either role, now given on the person\'s own page', async () => {
