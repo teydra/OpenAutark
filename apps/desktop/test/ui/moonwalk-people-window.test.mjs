@@ -225,6 +225,17 @@ test('a person gives Moonwalk a job on the PC and on the phone, sees its step, s
   await until('an empty field on the new tab, ready to type in', async () => (await address.inputValue().catch(() => null)) === '' && await typesInto());
   await win.keyboard.press('Control+w');
   await until('the shop again', async () => (await pane.getByRole('button', { name: 'Website address' }).textContent().catch(() => ''))?.includes('/shop'));
+  // the same with letters typed and suggestions open: they stay behind too, or Enter would open one in the new tab
+  const suggestions = pane.getByRole('listbox', { name: 'Suggestions' });
+  await pane.getByRole('button', { name: 'Website address' }).focus();
+  await win.keyboard.press('Control+l');
+  await until('the address to type over again', async () => (await address.inputValue().catch(() => '')).endsWith('/shop') && await typesInto());
+  await win.keyboard.type('harb');
+  await suggestions.waitFor();
+  await win.keyboard.press('Control+t');
+  await until('a new tab without the other tab\'s suggestions', async () => (await address.inputValue().catch(() => null)) === '' && await typesInto() && await suggestions.count() === 0);
+  await win.keyboard.press('Control+w');
+  await until('the shop once more', async () => (await pane.getByRole('button', { name: 'Website address' }).textContent().catch(() => ''))?.includes('/shop'));
 
   // ---- 4. spoken into the same field ----
   if (await field.count() === 0) await pane.getByRole('button', { name: 'Moonwalk: give this tab a job' }).click();
