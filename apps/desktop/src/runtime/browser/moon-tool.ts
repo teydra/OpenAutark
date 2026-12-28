@@ -22,7 +22,7 @@ type Job = On & { job: string; url?: string; human?: boolean; send?: MoonPermit 
 export function moonTool(browser: BrowserService, places: Places, options: MoonLineOptions = {}): ToolDef {
   return defineTool<Job>({
     name: 'browser.moonwalk',
-    description: 'Runs a job in one open browser tab on this PC (Moonwalk preview). I say what to do, what to bring back and where to stop. With url it opens that address first. No tab yet: I use browser.open first. No uploads or automatic sign-in. Needs Sonnet and Haiku; model calls can cost money. Returns a worker answer, page quotes and actions or where it stopped. Neither the answer nor a page quote confirms a final action. It is built to leave what can\'t be taken back (send, delete, publish, pay) to me: it prepares, I check and press. With send I allow one such press, never a payment. The models can make mistakes. I keep high-risk steps out of the job.',
+    description: 'For several clicks, or whenever asked to use Moonwalk, I give it the whole job in one open PC tab. No tab yet: browser.open first. With url it visits that page. Say the goal and where to stop. No uploads or automatic sign-in. Sonnet and Haiku calls may cost money. Returns steps, quotes and an answer or where it stopped, not proof of a final action. Leave sending, deleting, publishing and paying for review; send permits one checked send, never a payment.',
     category: 'device', localAgentOnly: true, hideArgs: ['job', 'url', 'send'],
     needs: { gate: 'web', web: 'show' },
     inputSchema: {

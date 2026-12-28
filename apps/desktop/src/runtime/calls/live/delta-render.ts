@@ -7,6 +7,7 @@
 import { CALL_DELTA_TOKENS, type CallDelta, type CallDeltaLine } from '../../../shared/model/call-live.ts';
 import type { CallShare } from '../../../shared/model/call-share.ts';
 import { oneLine } from '../../../shared/text/step-label.ts';
+import { moonOrder } from '../../context/moon-order.ts';
 import { sharesLine } from './seen.ts';
 
 /** About four characters a token – the budget's estimate. */
@@ -56,7 +57,7 @@ export function lineText(line: CallDeltaLine, view: DeltaView): string {
   switch (line.who) {
     case 'person':
       // an app on this PC marked this as the person's voice (the Audio Port's source 'person'): the agent sees that door
-      return `${line.name || view.person}${line.source === 'person' ? ' (through the Audio Port)' : ''}: ${quote(line.text)}`;
+      return `${line.name || view.person}${line.source === 'person' ? ' (through the Audio Port)' : ''}: ${quote(line.text)}${moonOrder(line.text)}`;
     case 'caller':
       return `The caller said: ${quote(line.text)}`;
     case 'app':
@@ -92,7 +93,7 @@ export function fitLines(lines: CallDeltaLine[], view: DeltaView, budget: number
 
 function readText(delta: CallDelta): string | undefined {
   if (!delta.voiceRead) return undefined;
-  return `  My voice's read: ${clip(delta.voiceRead.text, 400)} – ${delta.voiceRead.mode === 'now' ? 'now' : 'for my next step'}.`;
+  return `  My voice's read: ${clip(delta.voiceRead.text, 400)} – ${delta.voiceRead.mode === 'now' ? 'now' : 'for my next step'}.${moonOrder(delta.voiceRead.text)}`;
 }
 
 /** The lines block: "New since my last step (…):", the collapsed note, the lines and the voice's read. */

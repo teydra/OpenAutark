@@ -46,7 +46,7 @@ async function nameOf(driver: Driver, serial: string | undefined, ctx: ToolConte
 export function moonTool(driver: Driver, options: MoonLineOptions = {}): ToolDef {
   return defineTool<Job>({
     name: 'phone.moonwalk',
-    description: 'Runs a whole job on the phone\'s own screen in one call (Moonwalk preview): it reads, taps, types and scrolls by itself. I say what to do, what to bring back and where to stop; with app it opens that app first. Needs the Autark app on a phone linked to this PC; model calls can cost money. Returns an answer, quotes, its steps and, if it did something, the screen as it stands now with the points for phone.act; none of it confirms a final action. What can\'t be taken back (send, delete, order, call, pay) it leaves to me: I check and press with phone.act. Its models make mistakes: no high-risk steps in the job.',
+    description: 'For several taps, or whenever asked to use Moonwalk, I give it the whole job on a linked phone’s main screen. It reads, taps, types and scrolls, starting in app or the app in front. Say the goal and where to stop. Needs the Autark app; model calls may cost money. Returns steps, quotes and an answer or where it stopped, not proof of a final action. Leave sending, deleting, ordering, calling and paying for review.',
     category: 'device', localAgentOnly: true, remote: true, onPhone: true,
     // No job kind: a job types too, so where the person is asked, each job is its own question, held to one app.
     needs: { gate: 'phone' }, waitsOn: 'phone',

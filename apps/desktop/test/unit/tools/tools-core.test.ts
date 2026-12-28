@@ -112,3 +112,22 @@ test('B-050 K10: chat.read and chat.open join the base core for less than 600 to
   for (const name of ['chat.read', 'chat.open']) assert.ok(BASE_CORE.includes(name), name);
   assert.ok(chars(specs) / 4 < 600, `${chars(specs)} characters`);
 });
+
+test('the first offer gives a whole job to Moonwalk without loading two large schemas on every turn', () => {
+  const { registry, modes, agentIn, services } = rig();
+  Object.assign(services, { phones: { adbInstalled: () => true } });
+  for (const key of ['general', 'research', 'browser']) {
+    const mode = modes.get(key);
+    const who = agentIn(key);
+    const allowed = names(registry.specsFor(who, mode));
+    const offer = registry.offerFor(who, mode, CODEX);
+    const call = offer.find((spec) => spec.name === CALL_TOOL)!.description;
+    for (const name of ['browser.moonwalk', 'phone.moonwalk']) {
+      const direct = offer.find((spec) => spec.name === name);
+      assert.equal(call.includes(name), allowed.includes(name) && !direct, key + ': ' + name);
+      if (allowed.includes(name)) assert.match(direct?.description ?? call, /several.*asked to use Moonwalk/);
+    }
+    assert.ok(call.length < 500);
+  }
+  assert.doesNotMatch(registry.get(CALL_TOOL)!.offered!([], 'claude'), /Moonwalk/);
+});

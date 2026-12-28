@@ -20,6 +20,7 @@ import { elideApps } from '../../shared/blocks/fences.ts';
 import { stampText } from './time.ts';
 import { isRecording, type AttachmentTexts } from './attachments.ts';
 import { secretLines } from '../secrets/metadata.ts';
+import { moonOrder } from './moon-order.ts';
 import { viaNote } from './via-note.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { pluginLineLabel, pluginQuote, saidInLabel, wordsOf } from '../../shared/text/plugin-label.ts';
@@ -412,7 +413,9 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     if (!text) continue;
     if (message.authorKind === 'human') persons.add(lines.length);
     ids.push(message.id);
-    lines.push(`${lineLabel(ctx, message)} ${text}`);
+    const hint = options.fresh && message.authorKind === 'human' && message.kind === 'text' && !message.meta.recording && !message.meta.imported
+      ? moonOrder(message.body) : '';
+    lines.push(`${lineLabel(ctx, message)} ${text}${hint}`);
   }
   const max = options.maxImages ?? 8;
   return { lines, ids, images: images.length > max ? images.slice(-max) : images, pendingSeq, persons, edits };
