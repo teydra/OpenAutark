@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 
 const globals = globalThis as Record<string, unknown>;
 globals.window = { workforce: { platform: 'win32', connect: () => Promise.reject(new Error('not in this test')) }, addEventListener: () => undefined, removeEventListener: () => undefined };
+// The app's own window, by its address: only that one has a port to this PC's runtime.
+Object.assign(globals.window as object, { top: globals.window, location: { protocol: 'app:', host: 'app' } });
 
 const { platform } = await import('../../../src/ui/lib/platform.ts');
 const { desktopPort, rpc } = await import('../../../src/ui/lib/rpc.ts');
