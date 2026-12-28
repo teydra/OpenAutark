@@ -351,8 +351,9 @@ final class HostedPc {
             String phone = prefs(app).getString(PHONE, null);
             own = OwnStart.own(prefs(app));
             List<String> command = new java.util.ArrayList<>(Arrays.asList("node", "/opt/autark-runtime/app/runtime-cli.mjs", "--data", DATA, "--port", "0",
-                // it listens on 127.0.0.1 only: a PC's company it reaches by itself, and its own is for this app. The networks a phone passes through find no port that stays open
-                "--peer", own ? "self" : "off", "--attended", "--key-in", "--name", name(app)));
+                // it listens on 127.0.0.1 only, for this app: its own company opens there, and in a PC's company a job on this phone's screen
+                // needs no way through a PC or a server (28.12.2026). The networks a phone passes through find no port that stays open
+                "--peer", "self", "--attended", "--key-in", "--name", name(app)));
             if (own) command.add("--own");
             founder = own && OwnStart.unfinished(prefs(app)) ? prefs(app).getString("founder", null) : null;
             if (founder != null) command.add("--founder-in");

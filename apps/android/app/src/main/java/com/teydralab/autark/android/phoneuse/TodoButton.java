@@ -5442,7 +5442,7 @@ final class TodoButton {
         if (!joining.isEmpty() || shooting || shots.coming() || !post.bare() || shared.offers(company(), false)) {
             say("Moonwalk takes words only. Keep the attachments for a task."); return;
         }
-        if (pc == null || !pc.reachable()) { say("No connection. Try again when Autark is connected."); return; }
+        if (pc == null || !pc.moonReach()) { say(UseLink.noMoon(service)); return; }
         if (DotCall.PHONE.active()) { say("The call has the microphone."); return; }
         if (!Mic.allowed(service)) { withMic(this::moonwalk); return; }
         String problem = openMoon(pc, currentText());
@@ -5462,6 +5462,7 @@ final class TodoButton {
             voiceChanged();
         });
         moon = next;
+        pc.moonOpens(); // the model gets ready while they say the job
         if (next.start(first)) { keepAwake(); return null; }
         moon = null;
         voiceChanged();
@@ -5668,7 +5669,7 @@ final class TodoButton {
      * but as one phoneUse.line for the run `job` that holds the phone, never a task (`chat`: for a PC from before phoneUse.line). `taken` runs on the main
      * thread once the PC has it; `lost` when the PC says that run no longer holds the phone (or refuses it for good).
      */
-    void line(String job, String words, Runnable taken, Runnable lost) {
+    void line(UseState.Run holder, String words, Runnable taken, Runnable lost) {
         boolean wasLocked = locked(); // as the person sent it
         String choice = lockChoiceNow();
         String reply = BubbleLock.reply(choice, wasLocked, words);
@@ -5678,7 +5679,8 @@ final class TodoButton {
             Outbox.Entry entry;
             try {
                 if (!mayWrite()) { main.post(lost); return; }
-                entry = outbox.putLine(company, job, reply, System.currentTimeMillis());
+                if (UseLink.lineHere(holder, reply, () -> main.post(taken), () -> main.post(lost))) return;
+                entry = outbox.putLine(company, holder.job, reply, System.currentTimeMillis());
             } catch (IOException | RuntimeException error) {
                 android.util.Log.w("autark", "bubble line failed: " + error.getClass().getName());
                 main.post(() -> {

@@ -242,12 +242,12 @@ public final class BubbleTargetTest {
         check(method(bubble, "private void startTyping()").contains("holder == null") && !method(bubble, "private void startTyping()").contains("chat"), "a field is offered only for a holder with a job");
         check(method(bubble, "void stepFrom(String agent, UseState.Run run, boolean sameJob)").contains("holder = run != null && run.job != null ? run : null;"), "the bubble keeps the step's exact holder");
         check(method(bubble, "public void attach(BubbleTyping window)").contains("editor.setHint(BubbleChat.destination(toName))"), "the empty field names the agent");
-        String line = method(button, "    void line(String job, String words, Runnable taken, Runnable lost)");
-        check(line.contains("outbox.putLine(company, job, reply,") && !line.contains("outbox.put(") && !line.contains("tasks.addLine") && !line.contains("messages.send"), "the line is a phoneUse.line for the run, never a task or a message");
+        String line = method(button, "    void line(UseState.Run holder, String words, Runnable taken, Runnable lost)");
+        check(line.contains("outbox.putLine(company, holder.job, reply,") && !line.contains("outbox.put(") && !line.contains("tasks.addLine") && !line.contains("messages.send"), "the line is a phoneUse.line for the run, never a task or a message");
         check(method(button, "private Outbox.Wire wire(UseLink link)").contains("Outbox.forGood(method, refused.code)"), "not_found is final for phoneUse.line only, decided by the method");
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
         String wrote = method(service, "private void personWrote(UseState.Run holder, String words)");
-        check(wrote.contains("button.line(holder.job, words, () -> {") && wrote.contains("open.accept(null)") && !wrote.contains("accept(words") && !wrote.contains("SayChoices"),
+        check(wrote.contains("button.line(holder, words, taken, lost);") && wrote.contains("open.accept(null)") && !wrote.contains("accept(words") && !wrote.contains("SayChoices"),
                 "once the PC has the typed line it ends a waiting question, which gets none of the words");
         check(wrote.contains("state.ownsBubble(holder)") && wrote.contains("lost.run(); return;") && wrote.indexOf("state.ownsBubble(holder)") < wrote.indexOf("button.line("),
                 "a holder that no longer has the bubble sends nothing: the words go back into the field");

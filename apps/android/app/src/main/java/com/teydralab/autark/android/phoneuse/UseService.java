@@ -452,20 +452,21 @@ public final class UseService extends AccessibilityService {
         synchronized (state) { holds = state.ownsBubble(holder); open = asking; openRun = askRun; }
         Runnable lost = () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); };
         if (button == null || !holds || holder.job == null) { lost.run(); return; }
-        if (holder.job.startsWith("moonwalk:")) { // the person's own job, whose session is closed: the words go into it
+        if (holder.job.startsWith(MoonWay.JOB)) { // the person's own job, whose session is closed: the words go into it
             UseLink pc = UseLink.linked();
             if (pc == null) { lost.run(); return; }
-            new BubbleMoon(pc, button.main()).say(holder.job.substring("moonwalk:".length()), words, (now, problem, code) -> { if (problem != null) lost.run(); });
+            new BubbleMoon(pc, button.main()).say(holder.job.substring(MoonWay.JOB.length()), words, (now, problem, code) -> { if (problem != null) lost.run(); });
             return;
         }
-        button.line(holder.job, words, () -> {
+        Runnable taken = () -> {
             boolean answers;
             synchronized (state) {
                 answers = open != null && asking == open && holder.equals(openRun);
                 if (!answers) state.wrote(holder);
             }
             if (answers) open.accept(null);
-        }, lost);
+        };
+        button.line(holder, words, taken, lost);
     }
 
     interface Step { Object run() throws UseError; }

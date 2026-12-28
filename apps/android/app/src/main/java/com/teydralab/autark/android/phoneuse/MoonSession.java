@@ -130,7 +130,9 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
     private void state(Object data) {
         if (over) return;
         stateAt = now();
+        boolean ran = talk.running();
         talk.state(data);
+        if (ran && !over && !talk.running()) link.moonOpens(); // for the next words
     }
 
     // ---- MoonEar.Words, on the ear's thread ----

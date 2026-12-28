@@ -197,7 +197,13 @@ public final class PhonePcService extends Service {
         @Override public synchronized void awake(boolean on) { if (on && current()) awake.acquire(); else if (awake.isHeld()) awake.release(); }
         @Override public void joined() { if (current()) pc.joined(PhonePcService.this); }
         @Override public void grant(String line) { if (current()) pc.own.grant(PhonePcService.this, line); }
-        @Override public void peer(int port) { if (current()) pc.own.peer(port); }
+        /** Its own company is opened at that port. In a company that lives on other PCs the page stays with them, and what works on
+         *  this phone's screen (Moonwalk) runs in here. */
+        @Override public void peer(int port, String fp) {
+            if (OwnStart.own(pc.prefs(PhonePcService.this))) { if (current()) pc.own.peer(port); }
+            else if (port == 0) com.teydralab.autark.android.relay.OnThisPhone.notBeside(fp);
+            else if (current()) com.teydralab.autark.android.relay.OnThisPhone.beside(fp, port);
+        }
         @Override public void due(long at) { if (current()) DueAlarm.set(PhonePcService.this, pc.id, at); }
         @Override public void program(PcRun.Program now) { if (current()) pc.program(now); }
         @Override public void log(String line, Throwable why) { Log.w("PhonePc", line, why); }

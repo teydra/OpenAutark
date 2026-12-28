@@ -270,7 +270,9 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void moonwalk(String words, boolean browser) {
         if (locked || host.locked() || !take.clearWake() || host.drafted()) return;
-        if (alone()) { WakeLine.show(context, "Connect to your PC for Moonwalk."); return; }
+        if (browser ? alone() : link == null || !link.moonReach()) {
+            WakeLine.show(context, browser ? "Connect to your PC for Moonwalk." : UseLink.noMoon(context)); return;
+        }
         if (!browser) { host.moonwalk(words); return; }
         if (words.trim().isEmpty()) return;
         link.callAsync("moonwalk.start", Json.map("job", words, "phone", false), new UseLink.Answer() {

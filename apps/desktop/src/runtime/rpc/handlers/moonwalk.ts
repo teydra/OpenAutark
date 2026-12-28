@@ -11,6 +11,7 @@ import { startPcMoon } from '../../computer/moon-person.ts';
 import { placeNow } from '../../computer/moon-place.ts';
 import { maybePart, startInParts } from '../../computer/moon-start.ts';
 import { moonMarksOf } from '../../moonwalk/marks.ts';
+import { warmPhoneMoon } from '../../phone/moon-ahead.ts';
 import { startPhoneMoon } from '../../phone/moon-person.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { input, onlyKeys, optBool, optId, optStrings, optText, text } from '../params.ts';
@@ -67,6 +68,13 @@ export function register(table: HandlerTable): void {
       });
     } else void startPersonMoon(ctx.services, { job, ...(url ? { url } : {}), ...(tab ? { tab } : {}) }, { openTab });
     return moonLiveOf(ctx.services).state();
+  });
+
+  table.add('moonwalk.warm', { agent: 'person', secure: true, params: {
+    ...NONE, description: 'The person opened the moon on a phone: the model of the job they are about to say gets ready. ready false: no account here can work.',
+  } }, (_params, ctx) => {
+    personsTabs(ctx);
+    return { ready: warmPhoneMoon(ctx.services) };
   });
 
   table.add('moonwalk.stop', { agent: 'person', secure: true, params: {

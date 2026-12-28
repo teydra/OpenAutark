@@ -64,6 +64,8 @@ export interface NetworkOptions {
   port?: number;
   /** Peer listener mode for this process (headless CLI `--peer`; 'self': devices/connect.ts); default settings.devices.peer. */
   peer?: PeerMode | 'self';
+  /** False: nobody joins through this device (devices/connect.ts). */
+  findable?: false;
   /** 2.1.87: the meeting server for this process (headless CLI `--relay`; '' = off); default settings.devices.relay. */
   relay?: string;
 }
@@ -123,7 +125,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
   registerPane(core.mesh, services); // 21.11.2026: the pane between people – put, remove, share, relay (runtime/pane)
   const devices = await createDevices({
     s, identity: core.identity, mesh: core.mesh, computer, browser,
-    adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer, relay: options.relay,
+    adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer, findable: options.findable, relay: options.relay,
     rpc: () => rpc, // P8: a linked phone's calls run on the RPC server (made below; a phone links only after the start)
   });
   if (options.peer === 'off' || options.peer === 'self') keepRelayShut(s); // 24.12.2026: the setting still says 'lan' on a phone

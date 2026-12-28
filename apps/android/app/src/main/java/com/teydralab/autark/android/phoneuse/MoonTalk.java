@@ -30,7 +30,7 @@ final class MoonTalk {
     }
 
     static final String LISTENING = "Listening. Say what to do.";
-    static final String GONE = "The job ended on your PC. Say what to do next.";
+    static final String GONE = "The job is gone. Say what to do next.";
     /** So long without a word and without a job, and the microphone closes by itself. */
     static final long QUIET_MS = 90_000;
     private static final int EARLIER = 3, WORDS_MAX = 4000, TRIES = 5;
