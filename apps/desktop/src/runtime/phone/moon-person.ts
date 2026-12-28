@@ -27,7 +27,7 @@ interface Hand { paused: boolean; ended: boolean }
 
 const YOURS = 'You paused it on the phone, so I stopped.';
 const TITLES: Record<MoonwalkEndKind, string> = {
-  answer: 'Moonwalk is done', ready: 'Moonwalk: the last step is yours', stopped: 'Moonwalk stopped', limit: 'Moonwalk stopped', failed: 'Moonwalk could not do it',
+  answer: 'Moonwalk is done', stopped: 'Moonwalk stopped', limit: 'Moonwalk stopped', failed: 'Moonwalk could not do it',
 };
 
 /** The open bubble on the phone talks with the person and shows the answer itself. `earlier`: what they ordered in it before. */
