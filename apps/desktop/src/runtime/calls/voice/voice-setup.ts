@@ -34,7 +34,7 @@ export function candidatesNow(s: RuntimeServices, held: Held[]): EngineCandidate
     listed: (account) => catalog.filter((entry) => entry.provider === account.provider && (!entry.accounts.length || entry.accounts.includes(account.id))).map((entry) => entry.model),
     mayBill: (account) => withinPlan(s.settings, [account], now).length > 0,
     liveOn: (accountId) => held.filter((one) => one.accountId === accountId && one.engine === 'codex-live' && !one.closed).length,
-    held: (account) => { const hold = holdOf(account, now); return hold && `${hold.limited ? 'limit' : 'cooling'} until ${stampText(hold.until, profileZone(s), now)}`; },
+    held: (account) => { const hold = holdOf(account, now, undefined, 'calls'); return hold && `${hold.reserve ? 'reserve' : hold.limited ? 'limit' : 'cooling'} until ${stampText(hold.until, profileZone(s), now)}`; },
   });
 }
 

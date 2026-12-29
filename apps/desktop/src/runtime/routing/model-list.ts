@@ -87,7 +87,7 @@ function accountLines(s: RuntimeServices, chosen: string | undefined): string[] 
       const left = headroom(account, now, model);
       const week = account.limits?.windows.find((window) => window.resetsAt && window.resetsAt > now && window.windowMinutes >= 10_000 && (!model || windowApplies(window.name, model, account.limits)));
       return [left !== undefined ? `${Math.round(left)}% left` : undefined, week ? `week resets ${stampText(week.resetsAt!, zone, now)}` : undefined,
-        hold ? `held until ${stampText(hold.until, zone, now)}` : undefined].filter(Boolean).join(' · ');
+        hold ? `${hold.reserve ? 'at its reserve' : 'held'} until ${stampText(hold.until, zone, now)}` : undefined].filter(Boolean).join(' · ');
     };
     // two pools are two quotas, never one figure (1.9.5)
     const quotas = hasPools(account.limits) ? POOLS.map(([name, model]) => `${name}: ${quota(model) || 'unknown'}`) : [quota()].filter(Boolean);
