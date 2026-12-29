@@ -3,10 +3,12 @@
 // Never: trusts the list alone for a member, or beside another CEO; a device's own words prove nothing.
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { PC_WORD } from '../accounts/signer.ts';
+import { broughtOf } from '../company/brought.ts';
 import { isCeo, liveDevice, severalCeos } from '../company/rules.ts';
 import type { Db } from '../db/database.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
-import type { Numbers } from '../numbers/types.ts';
+import { deviceKey, givenAt, giftOf } from '../devices/sync/kinds/assigned.ts';
+import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import { cameByHand } from './by-hand.ts';
 
@@ -37,16 +39,31 @@ export function ownPc(here: Here, record: Linked): { pub: string; name: string; 
 
 /**
  * Whether a device the list has as this person's really is, so that it may hear of their other companies. For the only CEO
- * the list is enough: it takes a device of theirs from their own devices alone (company/rules.ts mayPlace). For a member, or
- * beside another CEO, a CEO's device can bring one in this person's name: then it takes "It is mine", said here about that
- * PC, or their own Accept on this PC. "Not mine" always refuses.
+ * the list is enough: it takes a device of theirs from their own devices alone (company/rules.ts mayPlace), save one that came
+ * by another person's (byAnother). For a member, or beside another CEO, a CEO's device can bring one in this person's name.
+ * Then it takes "It is mine", said here about that PC, or their own Accept on this PC. "Not mine" always refuses.
  */
 export function proven({ db, numbers }: Pick<Here, 'db' | 'numbers'>, kind: 'pc' | 'phone', pub: string): boolean {
   const kv = new KvRepo(db);
   const word = kind === 'pc' ? kv.get<boolean>(PC_WORD, pub) : undefined;
   if (word !== undefined) return word;
   const onlyCeo = numbers !== undefined && isCeo(numbers.user(numbers.self()?.user ?? 0)) && !severalCeos(numbers);
-  return onlyCeo || cameByHand(db, kind, pub);
+  return (onlyCeo && !byAnother(db, numbers, pub)) || cameByHand(db, kind, pub);
+}
+
+/**
+ * Whether another person's device added this one or brought it into the list here, a removed one too: by whose it was then, as
+ * a device may be given away later. Not the device this PC joined through, nor one that a device of their own brought as well.
+ */
+function byAnother(db: Db, numbers: Numbers, pub: string): boolean {
+  const self = numbers.self()!;
+  const entry = pub ? numbers.deviceByKey(pub) : undefined;
+  if (!entry || entry.n === numbers.device(self.device)?.addedBy) return false;
+  const own = numbers.user(self.user)?.ref;
+  const others = (device: DeviceEntry | undefined): boolean => device !== undefined
+    && ((givenAt(db, deviceKey(device)) ?? 0) > entry.addedAt ? giftOf(db, deviceKey(device)).from : numbers.user(device.user)?.ref) !== own;
+  const brought = (broughtOf(db)[pub]?.by ?? []).map((key) => numbers.deviceByKey(key)).filter((device) => device !== undefined);
+  return (entry.addedBy !== undefined && others(numbers.device(entry.addedBy))) || (brought.length > 0 && brought.every(others));
 }
 
 /** The person's own PC that may hear of their other companies here, and get one. */
