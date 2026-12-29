@@ -1,6 +1,7 @@
 // Moonwalk's panel on the PC. Owns: the microphone, the field and what is shown, no job logic. Only talks to moon-window.ts.
 import { captureSource } from './float-bar-page.ts';
 import { moonEar } from './moon-ear.ts';
+import { moonLine } from './moon-line.ts';
 
 export function moonPage(): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -52,6 +53,7 @@ textarea::placeholder{color:var(--muted)}
 <script>
 ${captureSource()}
 const moonEar = ${moonEar.toString()};
+const moonLine = ${moonLine.toString()};
 const $ = id => document.getElementById(id);
 const field = $('field'), form = document.querySelector('form'), KEY = navigator.platform.startsWith('Mac') ? '⌘D' : 'Ctrl+D';
 const QUIET_MS = 90000, ESC = 'Press Esc again to stop.';
@@ -118,7 +120,14 @@ window.paint = state => {
   $('fresh').hidden = on || starting || !turns.length;
   now();
 };
+const line = moonLine({
+  ask: step => post({act:'line',step}),
+  heard: (piece, words) => ear.heard(piece, words),
+  lost: () => ear.lost(),
+});
+setInterval(() => line.tick(),100);
 const newEar = () => moonEar({
+  line,
   async hear(samples, before, live) {
     const bytes = pcm16Wav([pcm16Bytes(samples)],16000);
     let bin = '';
@@ -141,6 +150,7 @@ window.listen = async on => {
   if (on === wanted) return;
   wanted = on; wordAt = Date.now(); controls();
   post({act:'listen',on}).catch(() => {});
+  line.want(on);
   if (!on) { mic?.close(); mic = null; ear.sound(new Float32Array(16000)); return; }
   error('');
   try {
@@ -149,13 +159,13 @@ window.listen = async on => {
     if (!wanted || mic) opened.close(); else mic = opened;
   } catch {
     if (!wanted) return;
-    wanted = false; controls();
+    wanted = false; controls(); line.want(false);
     post({act:'listen',on:false}).catch(() => {});
     error('No microphone. Check its permission or type your job.');
   }
 };
 // Stopped: what is half said counts no more either.
-window.halt = () => { window.listen(false); ear.close(); ear = newEar(); live = sent = ''; now(); };
+window.halt = () => { window.listen(false); ear.close(); line.close(); ear = newEar(); live = sent = ''; now(); };
 setInterval(() => { if (wanted && !running() && !starting && !ear.speaking() && Date.now() - wordAt > QUIET_MS) window.listen(false); },5000);
 for (const act of ['show','close','setup','fresh']) $(act).onclick = () => ask(act);
 $('stop').onclick = () => { window.halt(); ask('stop'); };

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { moonEar } from '../../../src/main/moon-ear.ts';
+import { moonLine, type LineStep, type LineTold } from '../../../src/main/moon-line.ts';
 import { moonTalk, type MoonTurn } from '../../../src/main/moon-talk.ts';
 import type { MoonwalkJob, MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 
@@ -79,4 +80,38 @@ test('the ear reads a sentence while it is spoken, ends it at a pause, and cuts 
   await speak(13_000);
   assert.ok(parts.length >= 3, 'a minute without a breath still arrives');
   assert.ok(takes.every((length) => length <= 6100 * 16));
+});
+
+test('on the live line words come one by one, count when the whole sentence gets no answer, and without the line it is read again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const live: string[] = [], parts: string[] = [], steps: LineStep[] = [];
+  let told: LineTold = { state: 'up', items: [] }, reads = 0, whole = async () => 'Send it tomorrow.';
+  const line = moonLine({ async ask(step) { steps.push(step); const now = told; told = { ...now, items: [] }; return now; }, heard: (n, words) => ear.heard(n, words), lost: () => ear.lost() });
+  const ear = moonEar({ line, hear: () => { reads++; return whole(); }, live: (words) => live.push(words), part: (words) => parts.push(words), unheard: () => assert.fail('unheard') });
+  const speak = async (ms: number, loud = 0.2) => { for (let at = 0; at < ms; at += 32) { t.mock.timers.tick(32); line.tick(); ear.sound(Float32Array.from({ length: 512 }, (_, i) => Math.sin(i / 5) * loud)); await tick(); } };
+  line.want(true);
+  await speak(1000, 0.0005);
+  await speak(500);
+  told = { state: 'up', items: [{ n: 0, words: 'Send' }] };
+  await speak(300);
+  told = { state: 'up', items: [{ n: 0, words: 'Send it' }] };
+  await speak(300);
+  assert.deepEqual([live, parts, reads], [['Send', 'Send it'], [], 0], 'it grows, and nothing counts yet');
+  await speak(1000, 0.0005);
+  assert.deepEqual(parts, ['Send it tomorrow.'], 'what counts is the whole sentence');
+  assert.equal(steps.filter((step) => step.end).length, 1);
+
+  whole = () => new Promise(() => {});
+  await speak(500);
+  told = { state: 'up', items: [{ n: 1, words: 'No, the other one' }] };
+  await speak(300);
+  await speak(4000, 0.0005);
+  assert.equal(parts[1], 'No, the other one', 'an answer that never comes holds nothing up');
+
+  whole = async () => 'read';
+  told = { state: 'gone', items: [] };
+  await speak(200, 0.0005);
+  await speak(6000, 0.0005);
+  await speak(2500);
+  assert.equal(live.at(-1), 'read', 'without the line the sentence so far is read');
 });
