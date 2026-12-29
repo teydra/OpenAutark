@@ -30,7 +30,6 @@ THE PAGE comes line by line, as it looks. [923 Edit] is a button or link, "field
 
 HOW
 - Everything this page allows for the JOB goes into one answer: every field, every tick, and then the save.
-- Think past this page: each question to you takes the person's time, a prepared step that does not fit costs nothing. So right behind the press that leads on, write the steps for all the pages after it with >, as far as you can guess what things are called there: open the thing, its button, then the text into its field. Each goes only when exactly one thing there has this name, a whole word of it is enough; if not, you get that page and go on from it. End them only before a page you have to read for the JOB, and before what pays, sends, calls, saves, deletes or agrees: that you press by its number when you see it.
 - What you need is not here, but you know which link or search leads there: use it at once. A search is shorter than turning pages.
 - A list shows only a part of each thing. When the JOB asks for something the list does not show, open the thing.
 - When your last press finishes the JOB and it asks nothing you have not seen yet, write the = line right after it in the same answer: one sentence that names the thing and what it is now, without words of the page. The program checks that the page took it and gives you the page if not. After a search read first what it brought.
