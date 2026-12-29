@@ -23,6 +23,8 @@ export interface WakeFile {
   v: 1;
   /** The meeting server (wss://…); missing while none is set. */
   relay?: string;
+  /** The helper also stands at the public relays (sleeper-relays.ts, 29.12.2026). */
+  find?: true;
   /** Same ICE settings as the running PC. [] means no STUN; absent uses the default. */
   stun?: string[];
   /** The helper's Ed25519 key: raw public base64url and PKCS#8 base64. */
@@ -31,8 +33,8 @@ export interface WakeFile {
   pins: WakePin[];
 }
 
-/** Somebody could wake this PC: a meeting server and a device of mine. Otherwise the helper connects to nothing. */
-export const wakeable = (file: WakeFile): file is WakeFile & { relay: string } => file.relay !== undefined && file.pins.length > 0;
+/** Somebody could wake this PC: a place where the helper hears and a device of mine. Otherwise it connects to nothing. */
+export const wakeable = (file: WakeFile): boolean => (file.relay !== undefined || file.find === true) && file.pins.length > 0;
 
 const FP = /^[0-9a-f]{64}$/;
 const B64URL = /^[A-Za-z0-9_-]+$/;
@@ -74,5 +76,5 @@ export function parseWakeFile(text: string): WakeFile | undefined {
   if (!Array.isArray(o.pins)) return undefined;
   if (o.stun !== undefined && (!Array.isArray(o.stun) || o.stun.length > 4 || o.stun.some((url) => typeof url !== 'string' || !/^stun:\S{1,270}$/.test(url)))) return undefined;
   const pins = o.pins.filter((pin): pin is WakePin => Boolean(pin && FP.test(pin.fp) && key32(pin.pub) && fingerprintOf(fromB64url(pin.pub)) === pin.fp)).slice(0, MAX_PINS);
-  return { v: 1, ...(o.relay !== undefined ? { relay: o.relay } : {}), ...(o.stun ? { stun: o.stun } : {}), key: { pub: o.key.pub, pkcs8: o.key.pkcs8 }, pins };
+  return { v: 1, ...(o.relay !== undefined ? { relay: o.relay } : {}), ...(o.find === true ? { find: true as const } : {}), ...(o.stun ? { stun: o.stun } : {}), key: { pub: o.key.pub, pkcs8: o.key.pkcs8 }, pins };
 }

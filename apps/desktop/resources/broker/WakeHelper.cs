@@ -644,7 +644,7 @@ namespace AutarkWake
             single = new Mutex(true, "Local\\AutarkWakeHelper-" + tag, out created);
             if (!created || Life.OtherHelper(MarkPid(), Process.GetCurrentProcess().Id, HelperAlive)) return 0;
             // Same choice as wake-sign.ts wakeable; the Node script validates the file before it listens.
-            if (MiniJson.Str(wake, "relay") != null && ((List<object>)wake["pins"]).Count > 0) return Direct(file);
+            if ((MiniJson.Str(wake, "relay") != null || (wake.ContainsKey("find") && true.Equals(wake["find"]))) && ((List<object>)wake["pins"]).Count > 0) return Direct(file);
             markFile = Path.Combine(dir, "sleeper.json");
             try { Write("sleeper.json", "{\"pid\":" + Process.GetCurrentProcess().Id + ",\"at\":" + startedAt + "}\n"); }
             catch (Exception) { /* no mark: the broker may start a second helper, which the mutex ends */ }

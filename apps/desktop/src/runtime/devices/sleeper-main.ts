@@ -16,7 +16,7 @@
 // (relay-address.json, relay-address.ts); only for a wss:// one, and not with a proxy from the environment.
 // 12.1.3 (24.12.2026): a wake another PC sent by itself starts the app only while run-state.json says that the company rests, read at
 // that wake (shared/model/company-rest.ts resting). Unlike the native helper (WakeHelper.cs) it holds no power request: this PC may fall asleep.
-// 12.1.21 (24.12.2026): a company nobody could wake (no linked device or no meeting server, wake-sign.ts wakeable) has a helper too, for
+// 12.1.21 (24.12.2026): a company nobody could wake (no linked device or nowhere to be asked, wake-sign.ts wakeable) has a helper too, for
 // what is open or due. It connects to nothing, and on a Mac or Linux it ends with nothing planned unless a conditional start was handed off:
 // only a run of the app plans something, and
 // that run's end starts the next helper. Until then such a company takes no memory. On Windows it stays, like the small native helper: the
@@ -40,6 +40,10 @@ import { resting } from '../../shared/model/company-rest.ts';
 import { appRunning, companyGone, dueDelay, DUE_TICK_MS, launchOnce, otherHelper } from './sleeper-life.ts';
 import { parseWakeFile, wakeable } from './wake-sign.ts';
 import { proxied } from '../http/env-proxy.ts';
+import { nodeWorld } from './lines.ts';
+import { TAKEN_FILE } from './wake-judge.ts';
+import { Finder } from '../../shared/link/find/finder.ts';
+import relays from '../../shared/link/find/relays-v1.json' with { type: 'json' };
 
 const [file = '', ...rest] = process.argv.slice(2);
 const backgroundArgs = [...(rest[0] === '--' ? rest.slice(1) : rest), '--background']; // every start by the helper: no window
@@ -119,6 +123,9 @@ const sleeper = new Sleeper({
     if (kept) ws.on('upgrade', (response) => { remote = response.socket.remoteAddress; });
     return ws;
   },
+  // These timers keep the process alive: between two tries at the relays nothing else might
+  find: (own) => new Finder({ ...nodeWorld({ warn: (line, fields) => log(`${line} ${JSON.stringify(fields ?? {})}`) }), timers: { set: setTimeout, clear: (one) => clearTimeout(one as ReturnType<typeof setTimeout>) } }, relays, own),
+  taken: { read: () => read(path.join(dir, TAKEN_FILE)), write: (text) => write(TAKEN_FILE, text) },
   ready: () => addresses.worked(wake!.relay!, remote), // only a file with a meeting server connects
   startApp,
   exit: () => { log('ending'); unmark(); process.exit(0); },
