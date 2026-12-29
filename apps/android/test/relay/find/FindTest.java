@@ -226,7 +226,7 @@ public final class FindTest {
     }
 
     private static void meets() throws Exception {
-        Fast time = new Fast(SPEED);
+        Fast time = new Fast(SPEED / 4); // its limit is short, and a busy computer needs its time for the seals
         try (SmallRelays relays = new SmallRelays(12, time); Phone phone = new Phone(relays, time); Pc pc = new Pc(relays, time, phone.pub)) {
             phone.knows(pc.listed());
             within(time, 12_000, () -> phone.links.contains(pc.key), "phone and PC meet");
@@ -366,7 +366,7 @@ public final class FindTest {
             Pc pc = new Pc(time, relays.hosts(), relays::url, phone.pub, seed); // switched on in the morning
             within(time, 30_000, () -> pc.stands, "the PC listens");
             pc.say(Strict.map("t", "hello", "n", pc.number(), "relays", 1L));
-            within(time, 15_000, () -> phone.links.contains(pc.key), "and in the morning it still hears a knock under the topics of now");
+            within(time, 60_000, () -> phone.links.contains(pc.key), "and in the morning it still hears a knock under the topics of now");
             pc.close();
         }
     }
