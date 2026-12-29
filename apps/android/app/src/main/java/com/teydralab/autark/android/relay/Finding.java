@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -39,6 +40,17 @@ public final class Finding {
         made = null;
         maker = how;
         if (before != null) before.due.stop();
+    }
+
+    private static volatile Consumer<Consumer<Finder.Passage>> passages;
+
+    /** Who asks the company of this phone for a PC that passes on (FindSetup, over the phone's link to its PC). */
+    public static void passages(Consumer<Consumer<Finder.Passage>> ask) { passages = ask; }
+
+    static void passage(Consumer<Finder.Passage> then) {
+        Consumer<Consumer<Finder.Passage>> ask = passages;
+        if (ask == null) then.accept(null);
+        else ask.accept(then);
     }
 
     /** Null: this process has no relays. */

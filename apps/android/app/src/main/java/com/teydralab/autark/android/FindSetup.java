@@ -17,7 +17,9 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.Finding;
+import com.teydralab.autark.android.relay.PcPassage;
 import com.teydralab.autark.android.relay.find.Due;
 import com.teydralab.autark.android.relay.find.Relays;
 import java.io.ByteArrayOutputStream;
@@ -28,7 +30,9 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 final class FindSetup {
     /** A little more than the knock's own half hour (find/Pair), so that one is due when it rings. */
@@ -44,6 +48,17 @@ final class FindSetup {
             @Override public long elapsed() { return SystemClock.elapsedRealtime(); }
             @Override public long wall() { return System.currentTimeMillis(); }
         }, new Kept(app.getSharedPreferences("find", Context.MODE_PRIVATE))));
+        Finding.passages(then -> PcPassage.get(FindSetup::askPc, then));
+    }
+
+    /** One call to the PC of the company this phone is in now. */
+    private static void askPc(Map<String, Object> params, Consumer<Object> answer) {
+        UseLink link = UseLink.linked();
+        if (link == null) { answer.accept(null); return; }
+        link.callAsync(PcPassage.METHOD, params, new UseLink.Answer() {
+            @Override public void result(Object result) { answer.accept(result); }
+            @Override public void error(String message) { answer.accept(null); } // no PC there, or one from before this
+        });
     }
 
     private static List<String> relays(Context app) {

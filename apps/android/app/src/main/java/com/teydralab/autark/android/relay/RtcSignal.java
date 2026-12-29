@@ -1,5 +1,6 @@
 // Direct data channels only. Rebuild a single, complete SDP before it goes to the introduction
-// service or into libwebrtc. No remote ICE servers, trickle, names, media or relay candidates.
+// service or into libwebrtc. No remote ICE servers, trickle, names or media; a relay candidate only in a try
+// through a company PC, and only with an address such a PC makes up.
 package com.teydralab.autark.android.relay;
 
 import java.io.IOException;
@@ -109,7 +110,13 @@ final class RtcSignal {
 
     private static IOException bad() { return new IOException("Expected a direct data channel."); }
 
-    static String description(String raw, boolean offer) throws IOException {
+    /** The addresses a company PC that passes on gives out (the desktop's relay-host.ts): they lead nowhere outside of it. */
+    private static final String MADE_UP = "(192\\.0\\.2|198\\.51\\.100|203\\.0\\.113)\\..*";
+
+    static String description(String raw, boolean offer) throws IOException { return description(raw, offer, false); }
+
+    /** `passed`: a try through a company PC. */
+    static String description(String raw, boolean offer, boolean passed) throws IOException {
         if (raw == null || raw.length() > 14 * 1024 || !raw.matches("[ -~\\r\\n]+")) throw bad();
         String[] lines = raw.split("\\r?\\n");
         if (lines.length < 7 || lines.length > 56 || !lines[0].equals("v=0")
@@ -130,7 +137,7 @@ final class RtcSignal {
                 if (parts.length < 8 || !parts[0].matches("a=candidate:[A-Fa-f0-9]{1,32}") || !parts[1].equals("1")
                         || !parts[2].equalsIgnoreCase("udp") || !parts[3].matches("[1-9][0-9]{0,9}")
                         || Long.parseLong(parts[3]) > Integer.MAX_VALUE || !parts[5].matches("[1-9][0-9]{0,4}")
-                        || !parts[6].equals("typ") || !parts[7].matches("host|srflx")) throw bad();
+                        || !parts[6].equals("typ") || !(parts[7].matches("host|srflx") || passed && parts[7].equals("relay") && parts[4].matches(MADE_UP))) throw bad();
                 if (!allowedAddress(parts[4], Integer.parseInt(parts[5]))) continue;
                 // ICE extensions (including related addresses and network ids) are not needed for checking this pair.
                 candidates.add(String.join(" ", Arrays.copyOf(parts, 8)));

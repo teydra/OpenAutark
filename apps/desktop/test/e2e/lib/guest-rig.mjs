@@ -38,13 +38,14 @@ export async function onlyRelays(page, side, asked = []) {
 
 /** The guests.* calls of a window, answered as the app's runtime does (runtime/rpc/handlers/guests.ts takes them from the desktop
  * window only, never from a browser page; unit/devices/guest-doors.test.ts has that way). */
-function guestCalls(side, offer) {
+function guestCalls(side, offer, through) {
   const finder = side.finder();
-  const doors = new GuestDoors({ finding: { way: (spec) => finder.way(spec), onChange: () => () => undefined }, offer: (_to, one) => offer(one) });
+  const doors = new GuestDoors({ finding: { way: (spec) => finder.way(spec), onChange: () => () => undefined }, offer: (_to, one) => offer(one), through });
   const answer = {
     'guests.listen': ({ door, root, place }) => ({ on: doors.listen('pc', { door, root: fromB64url(root), place: fromB64url(place) }) }),
     'guests.answer': ({ door, id, sdp }) => { doors.answer('pc', door, id, sdp ?? undefined); return { ok: true }; },
     'guests.met': ({ door, id }) => { doors.met('pc', door, id); return { ok: true }; },
+    'guests.left': ({ door, id }) => { doors.left('pc', door, id); return { ok: true }; },
     'guests.close': ({ door }) => { doors.close('pc', door); return { ok: true }; },
   };
   return (method, params) => answer[method]?.(params);
@@ -65,11 +66,12 @@ export const asWindow = (side, also = () => false) => (page) => {
   });
 };
 
-/** The guest page of this checkout as the place where a host's window runs: `window.guestRpc` is what hostGuests asks for. */
-export async function openHost(browser, relays, seen, watch) {
+/** The guest page of this checkout as the place where a host's window runs: `window.guestRpc` is what hostGuests asks for.
+ * `through`: two logins at a PC that passes on (GuestDoors). */
+export async function openHost(browser, relays, seen, watch, through) {
   const side = relays.side();
   const page = await openGuest(browser, side, 'https://openautark.com/meet/3/', {}, seen, watch);
-  const guests = guestCalls(side, (offer) => page.evaluate((one) => window.guestOffer?.(one), offer).catch(() => undefined));
+  const guests = guestCalls(side, (offer) => page.evaluate((one) => window.guestOffer?.(one), offer).catch(() => undefined), through);
   await page.exposeFunction('guestCall', (method, params) => guests(method, params));
   await page.evaluate(() => {
     window.guestRpc = { call: (method, params) => window.guestCall(method, params), on: (_event, hear) => { window.guestOffer = hear; return () => undefined; } };

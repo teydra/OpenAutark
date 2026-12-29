@@ -595,9 +595,9 @@
    ]
   },
   "skills/devices/linking-pcs.md": {
-   "v": 11,
-   "sha256": "21127a62ea81b95aa36447254e79d863b79abf8023fe7a7a4ace744b50cf5f23",
-   "minApp": "0.3.77-beta.6",
+   "v": 13,
+   "sha256": "119da966b80133b5c549e6b43ab8524650c1ff191c67768d508c9da2f13b846d",
+   "minApp": "0.3.77-beta.8",
    "uses": [
     "devices.add_mine",
     "devices.connect",

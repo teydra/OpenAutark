@@ -33,6 +33,8 @@ export class RtcSocket implements SocketLike {
   closed = false;
   /** The code it closed with (REFUSED_CLOSE: the handshake refused the key; 1006: the data channel went away). */
   code?: number;
+  /** How it runs: straight, or through a company PC that passes on (pass.ts). */
+  way: 'rtc' | 'pc' = 'rtc';
   private readonly channel: DataChannelLike;
   private readonly messageListeners: Array<(data: Buffer, isText: boolean) => void> = [];
   private readonly closeListeners: Array<(code?: number) => void> = [];

@@ -57,6 +57,7 @@ export interface CompanyWaysDeps {
   /** This PC's own addresses, `http://ip:port`. */
   addresses(): readonly string[];
   dial(address: string, to: string): Promise<SocketLike>;
+  through?: PairDeps['through'];
   /** The rows that let this PC in. */
   rows(): readonly unknown[];
   /** A device with this key is known: in the list, also as removed or held, or this PC. */
@@ -201,12 +202,13 @@ export class CompanyWays implements MeshRelays {
       link: (open) => mesh.linkOver(id, open),
       incoming: async (socket) => {
         if (phone) await phones.acceptDirect(socket, (key) => keyOf(key, fp));
-        else if (await mesh.accept(socket, fp, 'rtc') === undefined) throw new Error('the other link stays');
+        else if (await mesh.accept(socket, fp, socket.way) === undefined) throw new Error('the other link stays');
       },
       ...(phone ? {} : { found: (addresses: readonly string[]) => this.found(id, fp, addresses) }),
       word: (word) => (word.w === 'row' ? undefined : this.take(id, pair, word)), // a row: it is in the list already
       due: () => [...(phone ? [] : deps.gone?.due(publicKey!) ?? []), ...(deps.texts?.due(publicKey!) ?? [])], // the phone apps do not read `gone` yet
       rows: () => deps.rows() as readonly Plain[],
+      through: deps.through,
       known: () => this.kv.has(HEARD, fp),
       heard: () => { this.kv.set(HEARD, fp, true, deps.clock.now()); log.info('heard on the public relays for the first time', { deviceId: id }); },
     });

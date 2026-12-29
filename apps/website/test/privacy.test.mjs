@@ -64,7 +64,7 @@ test('both notices separate introductions, direct calendar sync, company PC medi
   for (const html of [privacy(release.fallback), plainPrivacy()['legal/privacy/index.html']]) {
     assert.match(html, /does not carry join requests, chats, files, calendar entries or calls, even encrypted/);
     assert.match(html, /technical offers and answers/);
-    assert.match(html, /PC linked to the company that runs the meeting can pass on encrypted sound/);
+    assert.match(html, /PC linked to the company can then pass on what they send each other, encrypted: the data between two devices/);
     assert.match(html, /Older versions of Autark and the current iPhone app still use our meeting server the older way/);
     assert.match(html, /calendar data travels between devices over an end-to-end encrypted direct connection, not through the meeting server/);
     assert.doesNotMatch(html, /passes through our meeting server|meeting server names a relay server|as a fallback and counts/);

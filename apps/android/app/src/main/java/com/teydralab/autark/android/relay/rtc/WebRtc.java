@@ -1,9 +1,10 @@
 // Threema's libwebrtc, loaded only when a direct connection needs ICE. One ordered
-// data channel, no media or TURN. Never block a native callback on a caller or log SDP.
+// data channel, no media, TURN only at a company PC that passes on. Never block a native callback on a caller or log SDP.
 package com.teydralab.autark.android.relay.rtc;
 
 import com.teydralab.autark.android.relay.RtcEngine;
 import com.teydralab.autark.android.relay.RtcPipe;
+import com.teydralab.autark.android.relay.find.Pass;
 import android.content.Context;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -54,10 +55,12 @@ public final class WebRtc implements RtcEngine {
         }
     }
 
-    @Override public Peer start(String offer, List<String> stun, Events events) throws IOException {
+    @Override public Peer start(String offer, List<String> stun, Events events) throws IOException { return start(offer, stun, null, events); }
+
+    @Override public Peer start(String offer, List<String> stun, Pass pass, Events events) throws IOException {
         PeerConnectionFactory made = factory(context);
         Watch watch = new Watch(events);
-        PeerConnection pc = made.createPeerConnection(WebRtcConfig.of(stun), watch);
+        PeerConnection pc = made.createPeerConnection(WebRtcConfig.of(stun, pass), watch);
         if (pc == null) throw new IOException("WebRTC refused the configuration.");
         Session peer = new Session(pc, watch);
         try {
@@ -74,8 +77,8 @@ public final class WebRtc implements RtcEngine {
                 local = step(done -> pc.createAnswer(done, new MediaConstraints()));
             }
             step(done -> pc.setLocalDescription(done, local));
-            // No trickle. If a STUN server is silent, use the direct candidates gathered so far.
-            try { watch.gathered.await(3, TimeUnit.SECONDS); }
+            // No trickle. If a STUN server or the PC that passes on is silent, use the candidates gathered so far.
+            try { watch.gathered.await(pass == null ? 3 : 4, TimeUnit.SECONDS); }
             catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new IOException("Interrupted."); }
             SessionDescription gathered = pc.getLocalDescription();
             if (gathered == null) throw new IOException("No local description.");

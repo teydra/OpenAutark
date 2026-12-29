@@ -48,6 +48,16 @@ export function register(table: HandlerTable): void {
     ctx.extras.guests.met(requireCallSignalKey(ctx.scope), text(o, 'door', { max: 64 }), text(o, 'id', { max: 64 }));
     return { ok: true };
   });
+  table.add('guests.left', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'A meeting window: the connection of this guest, who proved the link, is gone.',
+    properties: { door: name, id: name },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    ctx.extras.guests.left(requireCallSignalKey(ctx.scope), text(o, 'door', { max: 64 }), text(o, 'id', { max: 64 }));
+    return { ok: true };
+  });
   table.add('guests.close', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'A meeting window: the guest link ended, nobody new finds it.',

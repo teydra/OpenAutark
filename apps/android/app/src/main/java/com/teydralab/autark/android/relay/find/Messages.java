@@ -101,8 +101,10 @@ final class Messages {
     private static final Field[] ENVELOPE = {must("v", whole(1, Integer.MAX_VALUE)), must("t", value -> value instanceof String), must("m", hex(8)), must("f", hex(8)), must("ts", whole(0, SECONDS))};
     private static final Map<String, Field[]> KINDS = new LinkedHashMap<>(), WORDS = new LinkedHashMap<>();
 
+    static boolean isPass(Object value) { return isObject(value) && fits(PASS, Strict.object(value)); }
+
     static {
-        Predicate<Object> pass = value -> isObject(value) && fits(PASS, Strict.object(value)), at = places(4, Places::place), object = Messages::isObject;
+        Predicate<Object> pass = Messages::isPass, at = places(4, Places::place), object = Messages::isObject;
         Predicate<Object> key = Keys::isKey, sig = Keys::isSig, name = value -> value instanceof String && !((String) value).isEmpty() && ((String) value).length() <= 80;
         Predicate<Object> chain = list(1, 201, object), many = list(0, MOST, object);
         Field[] note = {must("me", key), must("them", key), must("by", key), must("signed", sig)};
