@@ -112,8 +112,9 @@ export interface FriendRow {
   name: string;
   at: number;
   gone?: true;
-  /** The note one of their devices signed for this person, and the one a device of this person signed for them. */
-  theirs: FriendNote;
+  /** The note one of their devices signed for this person, and the one a device of this person signed for them. `theirs` is missing
+   * until it came back to the one who typed the digits; joining two rows of the same `n` keeps whichever note is there. */
+  theirs?: FriendNote;
   mine?: FriendNote;
   /** Their My ID list as far as it is known here: from it come their devices' keys. */
   list: Entries;
