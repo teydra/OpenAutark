@@ -44,6 +44,8 @@ if (existsSync(join(root, 'public'))) await cp(join(root, 'public'), siteDir, { 
 // The guest page at /meet/2/ uses exactly the desktop link core and WebRTC implementation. No remote scripts.
 // /meet/ itself is the page for hosts older than 0.3.77-beta.6, finished in public/meet; its start.js chooses between the two.
 // Copy only the browser-safe modules it imports, not a desktop bundle or company RPC client.
+// Its hello to the meeting server says the desktop version these sources are.
+const { version } = JSON.parse(await readFile(join(root, '../desktop/package.json'), 'utf8'));
 for (const module of [
   'shared/brand/loader', 'shared/bytes', 'shared/home-address', 'shared/ids', 'shared/flow/again', 'shared/model/call', 'shared/model/media-relay', 'shared/model/outside-meeting', 'shared/model/picture-leg', 'shared/model/relay', 'shared/model/remote', 'shared/text/avatar-looks', 'shared/voice/capture',
   'shared/link/crypto', 'shared/link/number', 'shared/link/seal', 'ui/meeting/guest-direct', 'ui/lib/pcm', 'ui/calls/digest-line',
@@ -51,7 +53,7 @@ for (const module of [
   'ui/meeting/guest-code', 'ui/meeting/guest-endpoint', 'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-reading-player', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
 ]) {
   const source = await readFile(join(root, '../desktop/src', module + '.ts'), 'utf8');
-  await out('meet/2/' + module + '.js', guestModule(source, module));
+  await out('meet/2/' + module + '.js', guestModule(source, module, version));
 }
 // Its look is the app's own: the same tokens, base styles, meeting screen and icons, and the same Preact (src/vendor).
 for (const [file, text] of Object.entries(await guestAssets(root))) await out('meet/2/' + file, text);
@@ -115,7 +117,7 @@ await out('site.webmanifest', JSON.stringify({
 // Pages whose visible text names the current version change with every release; the others carry the date of their last edit.
 const releasePages = ['', 'access', 'brand', 'changelog', 'compare', 'download', 'how-it-works', 'product',
   ...platforms.filter((p) => p.file).map((p) => `download/${p.id}`)];
-const lastModified = { privacy: '2026-12-24', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
+const lastModified = { privacy: '2026-12-29', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
 // The last edit that changed every page (03.12.2026: footer links to Teydra Lab, the founder and GitHub; JSON-LD sameAs).
 // No page reports an older date than this; move it when such an edit ships.
 const SITEWIDE_EDIT = '2026-12-03';
@@ -231,7 +233,7 @@ await out('facts.json', JSON.stringify({
     moneyLimit: false,
     stopAllAgentWork: 'this PC only, holds across a restart',
   },
-  privacy: { dataLocation: 'user\'s own computer', vendorServersHoldData: true, vendorServersHoldDataNote: 'Chats, tasks, memory, agents and secrets stay on the user’s devices; the desktop app can register My ID automatically, including after an update. Our server keeps the registration record indefinitely even if a different company server is set.', meetingServer: 'in the direct-only version, reserves My ID and new Company ID numbers and introduces devices without forwarding user data', individualTracking: false, individualTrackingNote: 'no device or installation ID, account, cookie or fingerprint is sent or stored with any count; the apps send no app version, content or location; we store no IP address', anonymousUsageCounts: { what: 'plain counters only: each signal adds 1 to a number; nothing says which device or person it came from', desktop: 'always on, no switch since 0.3.71 ("Count my use anonymously" existed from 0.3.49 to 0.3.70; none from 0.3.29 to 0.3.48): while the app is in use, at most one signal per hour adds 1 to a counter for that hour and platform; the first signal of a day also adds 1 to that day\'s active-devices counter and, from 0.3.38, 1 to one of seven "used on N of the last 7 days" counters; no ID, version or content', android: 'same signals, sent only while the app is in front; the app\'s own switch "Count my use anonymously" (on by default; off sends nothing from the phone, computers count on)', iphone: 'none: the iPhone app sends no usage signal', website: 'download-click counter only: a click on a download button adds 1 to a counter for that day and platform; nothing is sent when you only read the site', ipAddress: 'Google receives the IP address as with any internet request; we store none and the counters carry none', policy: `${site.url}/privacy/#counts` }, appReadsProviderTokens: false, connectedCalendars: "read and stored only on the user's PC (entries 7 days back to 60 days ahead, sign-ins encrypted); never on Teydra Lab servers; what an agent reads goes to the user's AI provider; Remove deletes them", policy: `${site.url}/privacy/`, terms: `${site.url}/terms/` },
+  privacy: { dataLocation: 'user\'s own computer', vendorServersHoldData: true, vendorServersHoldDataNote: 'Chats, tasks, memory, agents and secrets stay on the user’s devices; the desktop app can register My ID automatically, including after an update. Our server keeps the registration record indefinitely even if a different company server is set.', meetingServer: 'in the direct-only version, reserves My ID and new Company ID numbers and introduces devices without forwarding user data', individualTracking: false, individualTrackingNote: 'no device or installation ID, account, cookie or fingerprint is sent or stored with any count; these counts carry no app version, content or location; we store no IP address', anonymousUsageCounts: { what: 'plain counters only: each signal adds 1 to a number; nothing says which device or person it came from', desktop: 'always on, no switch since 0.3.71 ("Count my use anonymously" existed from 0.3.49 to 0.3.70; none from 0.3.29 to 0.3.48): while the app is in use, at most one signal per hour adds 1 to a counter for that hour and platform; the first signal of a day also adds 1 to that day\'s active-devices counter and, from 0.3.38, 1 to one of seven "used on N of the last 7 days" counters; no ID, version or content', android: 'same signals, sent only while the app is in front; the app\'s own switch "Count my use anonymously" (on by default; off sends nothing from the phone, computers count on)', iphone: 'none: the iPhone app sends no usage signal', website: 'download-click counter only: a click on a download button adds 1 to a counter for that day and platform; nothing is sent when you only read the site', ipAddress: 'Google receives the IP address as with any internet request; we store none and the counters carry none', policy: `${site.url}/privacy/#counts` }, appReadsProviderTokens: false, connectedCalendars: "read and stored only on the user's PC (entries 7 days back to 60 days ahead, sign-ins encrypted); never on Teydra Lab servers; what an agent reads goes to the user's AI provider; Remove deletes them", policy: `${site.url}/privacy/`, terms: `${site.url}/terms/` },
   openSource: true,
   license: 'Apache-2.0',
   statusLabels,

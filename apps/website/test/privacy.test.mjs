@@ -53,6 +53,13 @@ test('both privacy pages distinguish online My ID lookup from the stored number 
   }
 });
 
+test('both notices say that the apps send their version number to the meeting server and what it counts', () => {
+  for (const html of [privacy(release.fallback), plainPrivacy()['legal/privacy/index.html']]) {
+    const section = html.slice(html.indexOf('id="meeting-server"'), html.indexOf('id="calendars"'));
+    assert.match(section, /The apps also send their version number\. The server counts its own use per day, app version and kind of use, as plain amounts without addresses, IDs, codes, keys or names/);
+  }
+});
+
 test('both notices separate introductions, direct calendar sync, company PC media and older servers', () => {
   for (const html of [privacy(release.fallback), plainPrivacy()['legal/privacy/index.html']]) {
     assert.match(html, /does not carry join requests, chats, files, calendar entries or calls, even encrypted/);

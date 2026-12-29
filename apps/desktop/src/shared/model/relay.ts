@@ -22,6 +22,15 @@ export const RELAY_BEAT = 'beat';
 /** A meeting-server connection without any frame or ping this long is ended (the server pings and beats every 30 s). */
 export const RELAY_WATCHDOG_MS = 60_000;
 
+declare const __APP_VERSION__: string | undefined; // set by the build (scripts/build.mjs; the website's guest page)
+/**
+ * What a hello to the meeting server says of the app, spread into it: its version number, so the server can count which
+ * versions still use it. Nothing where there is none (a run from source) or in a form the server does not count.
+ */
+export function helloApp(version = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : undefined): { app?: string } {
+  return version && /^\d{1,2}\.\d{1,3}\.\d{1,4}(-beta\.\d{1,3})?$/.test(version) ? { app: version } : {};
+}
+
 /** What Settings › Devices shows about the meeting server (remote.relay; `relay.updated` carries changes). */
 export interface RelayState {
   /** Off: no address set (devices.relay empty); a code then reaches only devices on this network. */

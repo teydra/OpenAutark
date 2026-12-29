@@ -19,7 +19,7 @@ import { byItself, checkWake, wakeable, wakeFpOf, type WakeFile } from './wake-s
 import { againIn, jittered, PACE } from '../../shared/flow/again.ts';
 import { DirectWire, only, word, type Frame } from './rendezvous/direct-wire.ts';
 import { PcRtc } from './rendezvous/pc-rtc.ts';
-import { DEFAULT_STUN, RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
+import { DEFAULT_STUN, helloApp, RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
 import { WAKE_CLOSED } from '../../shared/model/wake.ts';
 
 /** The part of a `ws` WebSocket the helper uses. */
@@ -135,7 +135,7 @@ export class Sleeper {
       const sign = (text: string) => b64url(signEd25519(this.key, Buffer.from(text, 'utf8')));
       const box = (await this.box).pub;
       if (this.ws !== ws || this.ended) return;
-      send(ws, { t: 'hello', directOnly: true, v: 1, pub: this.deps.file.key.pub, sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [], findable: true });
+      send(ws, { t: 'hello', directOnly: true, v: 1, pub: this.deps.file.key.pub, sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [], findable: true, ...helloApp() });
     } else if (frame.t === 'ready') {
       if (frame.directOnly !== true) { this.ready = false; ws.close(); return; }
       this.ready = true;
