@@ -61,6 +61,8 @@ public final class RelayLink implements WebSocketClient.Listener {
     public static final String PAIR_INFO = "wf-relay-pair-v1";
     public static final String TUNNEL_INFO = "wf-relay-tunnel-v1";
     private static final long WATCHDOG_MS = 65_000;
+    /** The app's own version number, set at the start (CrashReport); the hello says it so the server can count which versions still use it. */
+    public static volatile String appVersion;
     /** One daemon thread for every one-shot check of the relay package (a probe's answer, a stream's first bytes). */
     static final ScheduledExecutorService LATER = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "autark-relay-later");
@@ -510,6 +512,8 @@ public final class RelayLink implements WebSocketClient.Listener {
                 "sig", Crypto.b64url(key.sign(Crypto.utf8("wf-relay-v1|hello|" + n))),
                 "box", boxPub, "boxSig", Crypto.b64url(key.sign(Crypto.utf8("wf-relay-v1|box|" + boxPub))),
                 "peers", presence.pinned(), "findable", false);
+        String app = appVersion;
+        if (app != null && app.matches("\\d{1,2}\\.\\d{1,3}\\.\\d{1,4}(-beta\\.\\d{1,3})?")) hello.put("app", app); // the server counts no other form
         if (company) { hello.put("cert", this.company.cert); hello.put("users", java.util.Collections.singletonList(this.company.user)); hello.put("removed", new ArrayList<Object>()); }
         return hello;
     }

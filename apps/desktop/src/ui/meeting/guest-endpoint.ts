@@ -4,7 +4,7 @@ import { b64url, utf8 } from '../../shared/bytes.ts';
 import { fingerprint, newDeviceKey, sign } from '../../shared/link/crypto.ts';
 import { boxText, helloText, newBox } from '../../shared/link/seal.ts';
 import { GuestWire } from './guest-direct.ts';
-import { RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
+import { helloApp, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
 
 export const MAX_GUESTS = 8;
 export type Json = Record<string, unknown>;
@@ -55,7 +55,7 @@ export function endpoint(relay: string, { device, me, box }: Awaited<ReturnType<
     if (f.t === 'challenge') {
       const signed = async (value: string) => b64url(await sign(device.privateKey, utf8(value)));
       return send({ t: 'hello', v: 1, directOnly: true, pub: b64url(device.pub), sig: await signed(helloText(String(f.n))),
-        box: box.pub, boxSig: await signed(boxText(box.pub)), findable, peers: [] });
+        box: box.pub, boxSig: await signed(boxText(box.pub)), findable, peers: [], ...helloApp() });
     }
     if (f.t === 'ready') {
       if (f.fp !== me || greeted) return close();
