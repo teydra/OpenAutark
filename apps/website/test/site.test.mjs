@@ -344,7 +344,7 @@ test('all guest pages are whole: every module, style and icon they name is there
       if (seen.has(file)) return;
       seen.add(file);
       const code = readFileSync(file, 'utf8');
-      for (const [, , spec] of code.matchAll(/(^import\s*|\bfrom\s*)['"]([^'"]+)['"]/gm)) {
+      for (const [, spec] of code.matchAll(/^(?!\s*(?:\*|\/\/))(?:import\s*|.*\bfrom\s*)['"]([^'"]+)['"]/gm)) {
         assert.match(spec, /^\.{1,2}\/.+\.js$/, file + ' loads ' + spec);
         walk(join(file, '..', spec));
       }

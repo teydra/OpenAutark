@@ -48,8 +48,8 @@ export class GuestDoors {
   }
   /** The window's answer to an offer; without `sdp` it refuses. */
   answer(key: string, id: string, guest: string, sdp?: string): void { this.mine(key, id)?.asked.get(guest)?.answer(sdp); }
-  /** The guest proved the link. False: its try was over before, the connection is to be closed. */
-  met(key: string, id: string, guest: string): boolean { return this.mine(key, id)?.asked.get(guest)?.one.done() ?? false; }
+  /** The guest proved the link. */
+  met(key: string, id: string, guest: string): void { this.mine(key, id)?.asked.get(guest)?.one.done(); }
   close(key: string, id: string): void { if (this.mine(key, id)) this.shut(id); }
   stop(): void {
     this.off();

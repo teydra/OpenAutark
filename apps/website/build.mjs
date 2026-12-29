@@ -46,13 +46,13 @@ if (existsSync(join(root, 'public'))) await cp(join(root, 'public'), siteDir, { 
 // Copy only the browser-safe modules it imports, not a desktop bundle or company RPC client.
 const { version } = JSON.parse(await readFile(join(root, '../desktop/package.json'), 'utf8'));
 for (const module of [
-  'shared/brand/loader', 'shared/bytes', 'shared/home-address', 'shared/ids', 'shared/flow/again', 'shared/flow/timers', 'shared/model/call', 'shared/model/media-relay', 'shared/model/outside-meeting', 'shared/model/picture-leg', 'shared/model/relay', 'shared/model/remote', 'shared/text/avatar-looks', 'shared/voice/capture',
-  'shared/link/crypto', 'shared/link/number', 'shared/link/seal', 'shared/link/sdp-check', 'shared/person/keys', 'shared/person/main-group',
+  'shared/brand/loader', 'shared/bytes', 'shared/home-address', 'shared/ids', 'shared/flow/again', 'shared/model/call', 'shared/model/guest-door', 'shared/model/media-relay', 'shared/model/outside-meeting', 'shared/model/picture-leg', 'shared/model/relay', 'shared/text/avatar-looks', 'shared/voice/capture',
+  'shared/link/crypto', 'shared/link/seal', 'shared/link/sdp-check', 'shared/person/keys', 'shared/person/main-group',
   'shared/link/find/address', 'shared/link/find/clock', 'shared/link/find/event', 'shared/link/find/finder', 'shared/link/find/knock', 'shared/link/find/line', 'shared/link/find/links', 'shared/link/find/messages',
   'shared/link/find/roots', 'shared/link/find/tries', 'shared/link/find/walk', 'shared/link/find/way', 'shared/link/find/web',
   'ui/meeting/guest-direct', 'ui/lib/pcm', 'ui/calls/digest-line',
   'ui/chat/call/people-audio', 'ui/chat/call/people-channel', 'ui/chat/call/people-large', 'ui/chat/call/people-media', 'ui/chat/call/people-sdp', 'ui/chat/call/speaking', 'ui/chat/call/levels',
-  'ui/meeting/guest-code', 'ui/meeting/guest-endpoint', 'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-reading-player', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
+  'ui/meeting/guest-endpoint', 'ui/meeting/guest-finder', 'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-reading-player', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
 ]) {
   const source = await readFile(join(root, '../desktop/src', module + '.ts'), 'utf8');
   await out('meet/3/' + module + '.js', guestModule(source, module, version));

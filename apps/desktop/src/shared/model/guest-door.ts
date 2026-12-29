@@ -2,7 +2,7 @@
 // the public relays, the window makes the connections and lets people in.
 //   guests.listen {door, root, place}      // when the link is made, and again every GUEST_DOOR_AGAIN while it is valid
 //   event guests.offer {door, id, f, sdp}  // a guest wants to connect; guests.answer {door, id, sdp}, without sdp: refused
-//   guests.met {door, id}                  // the guest proved the link: {open: false} means too late, close the connection
+//   guests.met {door, id}                  // the guest proved the link: this try is over, and it went well
 //   guests.close {door}
 // Owns: these methods' and the event's shape. Never: the link's text or its secret; only what is made of them to be found comes here.
 
@@ -18,7 +18,7 @@ declare module '../api/methods.ts' {
     /** `root` (32 bytes) and `place` (8 bytes) in base64url. `on` false: this PC keeps to itself, no guest can find it. */
     'guests.listen': { params: { door: string; root: string; place: string }; result: { on: boolean } };
     'guests.answer': { params: { door: string; id: string; sdp?: string }; result: { ok: true } };
-    'guests.met': { params: { door: string; id: string }; result: { open: boolean } };
+    'guests.met': { params: { door: string; id: string }; result: { ok: true } };
     'guests.close': { params: { door: string }; result: { ok: true } };
   }
 }

@@ -1,5 +1,5 @@
-// Owns: One invitation, one reliable ordered data channel. Only the ICE/DTLS description goes to the
-// introduction service. The first message proves the invitation; every subsequent message is sealed too.
+// Owns: One guest link, one reliable ordered data channel. Only the ICE/DTLS description leaves it for the way over the
+// relays. The host's word and the guest's proof of the link come first, one text each; every message after them is sealed.
 import { fromUtf8, utf8 } from '../../shared/bytes.ts';
 import type { CounterCipher } from '../../shared/link/seal.ts';
 import { DEFAULT_STUN } from '../../shared/model/relay.ts';
@@ -73,17 +73,26 @@ export class GuestWire {
     return 'autark-guest-direct-v1|' + dtls(guest.sdp) + '|' + dtls(host.sdp);
   }
 
-  knock(make: () => Promise<object>): void {
-    this.dc.onopen = () => {
-      void make().then((proof) => { if (!this.closed) this.dc.send(JSON.stringify(proof)); }).catch(() => this.close());
-    };
+  /** Says who the host is as soon as the channel stands; `check` gets the guest's proof. */
+  asHost(word: object, check: (proof: Json) => Promise<void>): void {
+    this.dc.onopen = () => { if (!this.closed) this.dc.send(JSON.stringify(word)); };
+    this.first(check);
   }
 
-  listen(check: (proof: Json) => Promise<void>): void {
+  /** `prove` gets the host's word and makes the proof, or throws: this is not the host. */
+  asGuest(prove: (word: Json) => Promise<object>): void {
+    this.first(async (word) => {
+      const proof = await prove(word);
+      if (!this.closed) this.dc.send(JSON.stringify(proof));
+    });
+  }
+
+  /** The other side's one text; anything after it before `onMessage` ends the channel. */
+  private first(read: (said: Json) => Promise<void>): void {
     this.dc.onmessage = ({ data }) => {
       this.dc.onmessage = () => this.close();
       if (typeof data !== 'string' || data.length > 2048) return this.close();
-      void Promise.resolve().then(() => check(JSON.parse(data) as Json)).catch(() => this.close());
+      void Promise.resolve().then(() => read(JSON.parse(data) as Json)).catch(() => this.close());
     };
   }
 

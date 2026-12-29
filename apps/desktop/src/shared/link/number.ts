@@ -1,6 +1,6 @@
 // The 9 digits a key is found under at the meeting server: eight from a SHA-256, the ninth a Luhn check digit
-// (shared/company/codes.ts: Company ID and My ID; ui/meeting/guest-code.ts: a meeting's guest link). The meeting server
-// (services/remote-relay/src/protocol.ts) and the runtime (runtime/remote/id.ts) derive the same digits with Node.
+// (shared/company/codes.ts: Company ID and My ID). The meeting server (services/remote-relay/src/protocol.ts) and the runtime
+// (runtime/remote/id.ts) derive the same digits with Node.
 // Owns: the derivation. Never: reads what a person typed, network, trust.
 
 import { hex, readU32, utf8 } from '../bytes.ts';

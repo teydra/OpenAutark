@@ -40,12 +40,13 @@ export function register(table: HandlerTable): void {
   });
   table.add('guests.met', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'A meeting window: this guest proved the link. open false: too late, close the connection.',
+    description: 'A meeting window: this guest proved the link.',
     properties: { door: name, id: name },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return { open: ctx.extras.guests.met(requireCallSignalKey(ctx.scope), text(o, 'door', { max: 64 }), text(o, 'id', { max: 64 })) };
+    ctx.extras.guests.met(requireCallSignalKey(ctx.scope), text(o, 'door', { max: 64 }), text(o, 'id', { max: 64 }));
+    return { ok: true };
   });
   table.add('guests.close', { agent: 'person', secure: true, params: {
     type: 'object',
