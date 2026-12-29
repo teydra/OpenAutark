@@ -114,7 +114,7 @@ public final class LanFirstTest {
     private static void unlistedComesLater() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting(); Try t = new Try(meeting.url(), false)) {
             t.connection.start();
-            check(until(MUST_MS, () -> t.said.stream().anyMatch(line -> line.contains("No device of the company is online"))), "nobody is there: " + t.said);
+            check(until(MUST_MS, () -> new ArrayList<>(t.said).stream().anyMatch(line -> line.contains("No device of the company is online"))), "nobody is there: " + t.said);
             Thread.sleep(500);
             t.peer();
             t.connection.check();
