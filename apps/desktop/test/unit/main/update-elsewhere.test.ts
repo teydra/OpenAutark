@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ANSWER_FIRST_MS, DesktopUpdates, updateFromElsewhere } from '../../../src/main/updates-wiring.ts';
+import { ANSWER_FIRST_MS, DesktopUpdates } from '../../../src/main/updates-wiring.ts';
+import { updateFromElsewhere } from '../../../src/main/updates/update-elsewhere.ts';
 import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
 import { desktopDeps, fakeUpdater, settle } from './update-fakes.ts';
 

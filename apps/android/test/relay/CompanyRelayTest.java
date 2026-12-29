@@ -36,6 +36,7 @@ public final class CompanyRelayTest {
                 "cert", cast(v.get("cert")).get("value"), "row", cast(v.get("row")).get("value"), "me", Json.map("user", 2, "device", 3)))), phone);
         check(member != null, "the phone's membership");
         hello(member);
+        version();
         presence(member);
         order();
         System.out.println(assertions + " protocol-2 registration and company presence assertions passed.");
@@ -56,6 +57,19 @@ public final class CompanyRelayTest {
         check(Json.num(sentHello(member, "{\"t\":\"challenge\",\"n\":\"n1\",\"max\":2}"), "v", 0) == 2, "max: 2 → v 2 on the wire");
         check(Json.num(sentHello(member, "{\"t\":\"challenge\",\"n\":\"n1\"}"), "v", 0) == 1, "no max → v 1 on the wire");
         check(Json.num(sentHello(null, "{\"t\":\"challenge\",\"n\":\"n1\",\"max\":2}"), "v", 0) == 1, "max: 2 without a certificate → v 1");
+    }
+
+    private static void version() throws Exception {
+        check(!sentHello(null, "{\"t\":\"challenge\",\"n\":\"n1\"}").containsKey("app"), "no version known: the hello says none");
+        for (String plain : new String[] {"0.3.80", "0.3.80-beta.1"}) {
+            RelayLink.appVersion = plain;
+            check(plain.equals(Json.str(sentHello(null, "{\"t\":\"challenge\",\"n\":\"n1\"}"), "app")), "the hello says the app's version: " + plain);
+        }
+        for (String other : new String[] {"?", "", "0.3.80-debug", "0.3"}) {
+            RelayLink.appVersion = other;
+            check(!sentHello(null, "{\"t\":\"challenge\",\"n\":\"n1\"}").containsKey("app"), "another form is not sent: " + other);
+        }
+        RelayLink.appVersion = null;
     }
 
     private static Map<String, Object> sentHello(Membership member, String challenge) throws Exception {

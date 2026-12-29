@@ -54,7 +54,8 @@ import { guardAllContents, installSessionGuards } from './session-guards.ts';
 import { SettingsView, changedPreferences } from './settings-view.ts';
 import { desktopStop } from './shutdown.ts'; import { onOwnScreen, onPassingScreen, systemdEnds } from './linux-service.ts'; import { applyWaker, helperRuns, startSleeper, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
 import { AppTray } from './tray.ts';
-import { DesktopUpdates, inactiveUpdater, loadUpdater, settleAfterStart, siblingUpdates, updateFromElsewhere } from './updates-wiring.ts';
+import { DesktopUpdates, inactiveUpdater, loadUpdater, settleAfterStart, siblingUpdates } from './updates-wiring.ts';
+import { updateFromElsewhere } from './updates/update-elsewhere.ts';
 import { MainWindow } from './window.ts';
 import { WorkspaceBrowser } from './workspace-browser.ts';
 import { wireMacRights } from './mac-rights/wiring.ts'; // 22.12.2026: macOS's rights in one window of Autark

@@ -36,6 +36,7 @@ public final class CrashReport extends Application {
         File file = new File(getFilesDir(), FILE);
         String version;
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception unknown) { version = "?"; }
+        com.teydralab.autark.android.relay.RelayLink.appVersion = version;
         String head = "Autark " + version + "\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL + "\nAndroid " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")";
         Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {

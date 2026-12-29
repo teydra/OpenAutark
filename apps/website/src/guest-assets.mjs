@@ -8,11 +8,13 @@ import { join } from 'node:path';
 
 const ICONS = ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x'];
 
-/** A desktop module as the browser loads it from /meet/2/<module>.js. */
-export function guestModule(source, module) {
+/** A desktop module as the browser loads it from /meet/2/<module>.js. `version`: the desktop version these sources are,
+ * put where they ask for __APP_VERSION__ (the app's own build does the same). */
+export function guestModule(source, module, version) {
   const up = '../'.repeat(module.split('/').length - 1);
-  return stripTypeScriptTypes(source).replaceAll(".ts'", ".js'")
+  const code = stripTypeScriptTypes(source).replaceAll(".ts'", ".js'")
     .replaceAll("from 'preact'", `from '${up}vendor/preact.js'`).replaceAll("from 'preact/hooks'", `from '${up}vendor/hooks.js'`);
+  return version ? code.replaceAll('__APP_VERSION__', JSON.stringify(version)) : code;
 }
 
 /** Every other file of /meet/2 by its path there. `root`: apps/website. */

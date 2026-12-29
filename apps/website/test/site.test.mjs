@@ -357,6 +357,15 @@ test('both guest pages are whole: every module, style and icon they name is ther
   }
 });
 
+test('the guest page at /meet/2/ says the app version of the sources it is built from in its hello to the meeting server', async () => {
+  execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
+  const built = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'meet/2');
+  const { helloApp } = await import(pathToFileURL(join(built, 'shared/model/relay.js')).href);
+  const { version } = JSON.parse(readFileSync(join(root, '../desktop/package.json'), 'utf8'));
+  assert.deepEqual(helloApp(), { app: version });
+  assert.match(readFileSync(join(built, 'ui/meeting/guest-endpoint.js'), 'utf8'), /\.\.\.helloApp\(\)/);
+});
+
 test('the page for hosts older than 0.3.77-beta.6 is byte for byte the one that was online with 0.3.77-beta.5', () => {
   const meet = join(root, 'public', 'meet');
   const files = readdirSync(meet, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
