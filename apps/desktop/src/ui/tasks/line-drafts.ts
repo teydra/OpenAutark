@@ -6,15 +6,12 @@ import { againIn, PACE } from '../../shared/flow/again.ts';
 import { newId } from '../../shared/ids.ts';
 import { pageStorage, type KeyValue, type Outbox } from '../lib/outbox.ts';
 import { pushToast } from '../lib/toasts.ts';
-import type { Agreed, Body } from './line-base.ts';
+import { same, type Agreed, type Body, type OldShare } from './line-base.ts';
 import { source } from './line-delivery.ts';
 
-/** A save without an answer yet; `said` as in the agreed state it becomes. */
-export interface Sent { id: string; body: Body; said?: string }
-
-/** The line as this device keeps it: with what it last agreed on, so a restart merges like the page that closed.
- *  `others`: the same for the PCs before this one, newest first (missing in a line an older version kept). */
-export interface KeptLine { key: 'line'; slot?: string; at: number; body: Body; base: Agreed; others?: Agreed[]; sent: Sent[]; picked?: string | null; dropped?: string[] }
+/** The line as this device keeps it. One from before 29.12.2026 has what it shared with a PC beside it (OldShare), until this
+ *  page has settled that with the PC (line-shared.ts). */
+export interface KeptLine extends Partial<OldShare> { key: 'line'; slot?: string; at: number; body: Body; picked?: string | null; dropped?: string[] }
 
 const isBody = (value: unknown): value is Body => {
   const body = value as Partial<Body> | null | undefined;
@@ -26,10 +23,10 @@ const isAgreed = (value: unknown): value is Agreed => {
 };
 export const isKeptLine = (value: unknown): value is KeptLine => {
   const kept = value as Partial<KeptLine> | null;
-  return !!kept && kept.key === 'line' && (kept.slot === undefined || typeof kept.slot === 'string') && isBody(kept.body) && isAgreed(kept.base)
+  return !!kept && kept.key === 'line' && (kept.slot === undefined || typeof kept.slot === 'string') && isBody(kept.body) && (kept.base === undefined || isAgreed(kept.base))
     && (kept.others === undefined || (Array.isArray(kept.others) && kept.others.every(isAgreed)))
     && (kept.dropped === undefined || Array.isArray(kept.dropped))
-    && Array.isArray(kept.sent) && kept.sent.every((save) => typeof save?.id === 'string' && isBody(save.body));
+    && (kept.sent === undefined || (Array.isArray(kept.sent) && kept.sent.every((save) => typeof save?.id === 'string' && isBody(save.body))));
 };
 
 const snapshot = (line?: KeptLine) => line && JSON.stringify({ ...line, at: 0, slot: undefined });
@@ -49,7 +46,7 @@ export class LineDrafts {
   }
 
   async load(legacy?: Outbox<KeptLine>, stopped?: () => boolean): Promise<KeptLine | undefined> {
-    // Restore one intact task at a time, before any outstanding clears for the PC.
+    // Restore one intact task at a time, before an empty line that only has something to settle with the PC.
     const empty = (line: KeptLine) => Number(!line.body.text && !line.body.attachments.length);
     const lines = await this.list();
     this.seen = lines.sort((a, b) => empty(a) - empty(b) || a.at - b.at)[0];
@@ -75,7 +72,8 @@ export class LineDrafts {
     if (changed) {
       let slot = this.seen?.slot ?? 'line';
       const current = await this.kv.get(this.prefix + slot);
-      const conflict = isKeptLine(current) && snapshot(current) !== before;
+      // The same words from a sibling tab are the same draft, whatever stands beside them.
+      const conflict = isKeptLine(current) && snapshot(current) !== before && !(line && same(current.body, line.body));
       if (conflict && line) slot = 'line:' + newId('up');
       entry = line && { ...line, slot };
       const key = this.prefix + slot;
@@ -92,7 +90,19 @@ export class LineDrafts {
     this.seen = entry;
   }
 
-  /** A failed write can leave an older draft here, even if the PC has the latest one. */
+  /** The draft as a sibling tab left it, when this page shows it unchanged (`mine`) from before; undefined: nothing to follow.
+   *  Without `now` it is sent or deleted there. Call it under withPickedLock. */
+  async elsewhere(mine: () => Body): Promise<{ now?: KeptLine } | undefined> {
+    const from = this.seen;
+    if (!from || !this.kv) return undefined;
+    const current = await this.kv.get(this.prefix + (from.slot ?? 'line'));
+    const now = isKeptLine(current) ? current : undefined;
+    if (!same(from.body, mine()) || (now && same(now.body, from.body))) return undefined;
+    this.seen = now;
+    return now ? { now } : {};
+  }
+
+  /** A failed write can leave an older draft here. */
   get hasCopy(): boolean { return !!this.seen; }
 
   async used(): Promise<Set<string | undefined>> {

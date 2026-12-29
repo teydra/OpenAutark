@@ -1,5 +1,5 @@
-// Tasks that have not reached the PC, one entry each above the to-dos: given without a connection, not taken by the PC, or
-// waiting in the phone's bubble. Each has its own words to change, its files, Send and Delete. It goes when the PC has the
+// Tasks that have not reached the PC, one entry each above the to-dos: given without a connection, not taken by the PC,
+// waiting in the phone's bubble, or left on the PC from when page and bubble shared one line. Each has its own words to change, its files, Send and Delete. It goes when the PC has the
 // task or the person deletes it, never by itself. On its way its words stay as they are.
 // Owns: these entries' markup and words. Never: the list (unsent-tasks.ts), the queue or sending (line-engine.ts).
 
@@ -17,6 +17,7 @@ import { UnsentEdit, unsentTasks, type UnsentTask } from './unsent-tasks.ts';
 function why(task: UnsentTask): string {
   if (task.state === 'sending') return 'Sending…';
   if (task.note) return task.note;
+  if (task.onPc && rpc.status.value !== 'open') return 'On your PC, waiting for a connection';
   if (task.state === 'held') return 'Waiting for you to send it';
   return task.own && rpc.status.value === 'open' ? 'Sending…' : 'Waiting for a connection, then it goes out by itself';
 }
@@ -28,7 +29,8 @@ function UnsentRow({ task, first }: { task: UnsentTask; first: boolean }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const text = mine ?? task.text;
   const held = task.own && task.state === 'held' ? waitingLines.value.find((entry) => entry.id === task.id) : undefined;
-  const fixed = task.state === 'sending' || task.state === 'tried';
+  const away = !!task.onPc && rpc.status.value !== 'open';
+  const fixed = away || task.state === 'sending' || task.state === 'tried';
   useLayoutEffect(() => { if (field.current) fitHeight(field.current, 160); }, [text]);
   useEffect(() => { if (!writing.current && mine === task.text) setMine(undefined); }, [mine, task.text]);
   useEffect(() => () => void edit.end(), [edit]);
@@ -59,7 +61,7 @@ function UnsentRow({ task, first }: { task: UnsentTask; first: boolean }) {
         {task.state !== 'sending' && (
           <div class="wcard-actions">
             {!fixed && <button type="button" class="wcard-btn primary" disabled={!text.trim() && !task.files.length} onClick={() => { edit.send().catch(failed); }}>Send</button>}
-            <button type="button" class="wcard-btn" aria-label="Delete unsent task" title="Delete" onClick={() => { edit.remove().catch((error) => toastError(error, 'Could not delete it')); }}><Icon name="x" size={16} /></button>
+            <button type="button" class="wcard-btn" aria-label="Delete unsent task" title="Delete" disabled={away} onClick={() => { edit.remove().catch((error) => toastError(error, 'Could not delete it')); }}><Icon name="x" size={16} /></button>
           </div>
         )}
       </div>
@@ -67,7 +69,7 @@ function UnsentRow({ task, first }: { task: UnsentTask; first: boolean }) {
   );
 }
 
-/** Still shared with the bubble and other windows until he writes in the new field. */
+/** What was left in the field: the unsent line itself until he writes in the new field. */
 function DraftRow({ row }: { row: AsideLine }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const sync = activeLineSync();

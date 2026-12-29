@@ -1,16 +1,17 @@
 // The tasks that have not reached the PC, each alone: this page's own (line-outbox.ts) and, in the Android app, those the
-// phone's bubble holds, in one list, oldest first. A line both sent stands in it once: the bubble says which agreed line it was,
-// and whether its task holds more than that line (a screenshot). Then the bubble's is the one that stays.
+// phone's bubble holds, in one list, oldest first; with them the line left on the PC from when page and bubble shared one
+// (line-shared.ts). A phone app from then says which agreed line its task was, and whether it holds more than that line (a
+// screenshot): sent on both sides it stands here once, and the bubble's is the one that stays.
 // The bubble's tasks stay the app's: a change goes to it as a message and shows with its next list (pwa/native-port.ts).
 // Owns: that list, words written in a bubble task until the app has them. Never: the queues, sending, or the rows' markup.
 
 import { computed, signal } from '@preact/signals';
 import type { DraftState } from '../../shared/model/task-draft.ts';
 import { toastError } from '../lib/toasts.ts';
-import { nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
-import { idOfLine, type Dropped } from './line-base.ts';
+import { onNative, sendNative } from '../pwa/native-port.ts';
+import { idOfLine } from './line-base.ts';
 import type { LineSync } from './line-engine.ts';
-import { waitingLines } from './page-state.ts';
+import { lineOf, waitingLines } from './page-state.ts';
 
 export interface UnsentTask {
   id: string;
@@ -20,6 +21,8 @@ export interface UnsentTask {
   /** held: it waits for the person's Send; tried: its answer is unknown, so its words stay. */
   state: 'held' | 'waiting' | 'tried' | 'sending';
   own: boolean;
+  /** It stands on the PC only: changing or sending it needs the link. */
+  onPc?: true;
   /** The bubble's: who it is for, and why it waits. */
   to?: string;
   note?: string;
@@ -48,6 +51,11 @@ export const unsentTasks = computed<UnsentTask[]>(() => {
       state: entry.id === sendingLine.value ? 'sending' : entry.refused ? 'held' : entry.tried ? 'tried' : 'waiting',
     };
   });
+  const left = lineOf('main').onPc.value;
+  const id = left && idOfLine(left);
+  if (left && id && !own.some((task) => task.id === id) && !bubbleTasks.value.some(({ line }) => line && idOfLine(line) === id)) {
+    own.push({ id, text: left.text, at: 0, own: true, onPc: true, files: left.attachments.map((file) => file.name || 'File'), state: 'held' });
+  }
   return [...own, ...bubbleTasks.value.filter((task) => !dropped.value.has(task.id) && !own.some(({ id }) => twinOf(id)(task)))].sort((a, b) => a.at - b.at);
 });
 
@@ -73,30 +81,11 @@ function parse(value: unknown): BubbleTask | undefined {
   };
 }
 
-/** The agreed lines the bubble made tasks of. */
-export const bubbleLines = (): DraftState[] => bubbleTasks.peek().flatMap(({ line }) => (line ? [line] : []));
-/** Tells the bubble that this agreed line went out here. */
-export const tellTook = ({ store, rev }: DraftState): boolean => nativeCan('bubbleTasks') && sendNative({ t: 'bubble.took', store, rev });
-
-let droppedThere: Dropped | undefined;
-/** What he deleted of an agreed line in the bubble, as it last said. */
-export const bubbleDropped = (): Dropped | undefined => droppedThere;
-/** Tells the bubble what he deleted of this agreed line here. */
-export const tellDropped = (what: Dropped): boolean => nativeCan('bubbleTasks') && sendNative({ t: 'bubble.gone', ...what });
-
-function parseDropped(value: unknown): Dropped | undefined {
-  const gone = value as Partial<Dropped> | null | undefined;
-  if (typeof gone?.store !== 'string' || typeof gone.rev !== 'number') return undefined;
-  const files = (Array.isArray(gone.files) ? gone.files : []).filter((id) => typeof id === 'string');
-  return { store: gone.store, rev: gone.rev, ...(gone.text === true ? { text: true } : {}), ...(files.length ? { files } : {}) };
-}
-
 /** Once, with the page's line. `sync`: the one of the person here now. */
 export function startBubbleTasks(sync: () => LineSync | undefined): void {
   onNative('bubble.tasks', (msg) => {
     const list = (Array.isArray(msg.list) ? msg.list : []).map(parse).filter((task) => task !== undefined);
     bubbleTasks.value = list;
-    droppedThere = msg.away === true ? undefined : parseDropped(msg.gone);
     if (msg.away === true) { // the phone is locked: nothing left, it is only not shown
       for (const edit of written.values()) edit.again = true;
       return;
@@ -121,9 +110,8 @@ export function startBubbleTasks(sync: () => LineSync | undefined): void {
     for (const { id, line, more, state } of list) {
       if (line && (more || state !== 'held')) void sync()?.leave(idOfLine(line), () => !dropped.peek().has(id)).catch(() => undefined);
     }
-    sync()?.bubble();
+    sync()?.next();
   });
-  onNative('status', () => sync()?.bubble());
   onNative('port', () => { for (const id of written.keys()) flush(id); });
 }
 

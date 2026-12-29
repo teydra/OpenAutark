@@ -2,10 +2,9 @@
 // only the fresh answer on this link may take it to a PC.
 // Owns: the shared field, its recording hooks and the active LineSync. Never: routing or retries.
 
-import { batch, effect, untracked } from '@preact/signals';
+import { batch, effect } from '@preact/signals';
 import { newId } from '../../shared/ids.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
-import { DRAFT_FILES_MAX, DRAFT_TEXT_MAX } from '../../shared/model/task-draft.ts';
 import { keepTakes } from '../chat/composer/field-words.ts';
 import { dayZone } from '../lib/day-store.ts';
 import type { TakeFile } from '../lib/dictation.ts';
@@ -13,7 +12,6 @@ import { pickedScope } from '../lib/local-file-store.ts';
 import { Outbox } from '../lib/outbox.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can, session, sessionConfirmed } from '../lib/session.ts';
-import { pushToast } from '../lib/toasts.ts';
 import type { PhraseChoice } from '../../shared/model/task-line.ts';
 import type { PendingLine } from './line-delivery.ts';
 import { isKeptLine, LineDrafts, type KeptLine } from './line-drafts.ts';
@@ -21,7 +19,7 @@ import { LineSync } from './line-engine.ts';
 import { LineOutbox } from './line-outbox.ts';
 import { clearLineTakes, keepLineTake } from './line-takes.ts';
 import { clearLine, lineOf, micKey, waitingLines, type Line } from './page-state.ts';
-import { bubbleDropped, bubbleLines, sendingLine, startBubbleTasks, tellDropped, tellTook } from './unsent-tasks.ts';
+import { sendingLine, startBubbleTasks } from './unsent-tasks.ts';
 import { joinSaid } from './when-text.ts';
 
 export { isKeptLine, type KeptLine } from './line-drafts.ts';
@@ -31,7 +29,7 @@ export { LineSync } from './line-engine.ts';
 let sync: LineSync | undefined;
 export const activeLineSync = (): LineSync | undefined => sync;
 
-/** Once, before the first connect: the field's recordings have their place, and the line finds its other side. */
+/** Once, before the first connect: the field's recordings have their place, and the line its storage. */
 export function startLineSync(): void {
   const line = lineOf('main'); // the pane's is the same one
   const keep = {
@@ -51,10 +49,10 @@ export function startLineSync(): void {
   keepTakes(micKey('main'), keep);
   keepTakes(micKey('pane'), keep);
   startBubbleTasks(() => sync);
-  rpc.on('task.draft', (event) => sync?.news(event));
+  rpc.on('task.draft', () => sync?.news());
   rpc.onOpen(() => sync?.news());
-  effect(() => { if (rpc.status.value !== 'open') untracked(() => sync?.bubble()); }); // without the PC the two sides of the phone tell each other
-  globalThis.document?.addEventListener('visibilitychange', () => { if (document.hidden) sync?.rest(); });
+  globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) sync?.seen(); });
+  globalThis.window?.addEventListener?.('focus', () => sync?.seen());
   let identity: string | undefined;
   effect(() => {
     const who = session.value;
@@ -66,7 +64,7 @@ export function startLineSync(): void {
       sync.stop();
       sync = undefined;
       clearLineTakes();
-      batch(() => { clearLine(line); line.aside.value = undefined; line.giving.value = false; waitingLines.value = []; sendingLine.value = undefined; });
+      batch(() => { clearLine(line); line.aside.value = undefined; line.onPc.value = undefined; line.giving.value = false; waitingLines.value = []; sendingLine.value = undefined; });
     }
     identity = next;
     if (!allowed) return;
@@ -90,13 +88,10 @@ function makeSync(line: Line, scope: string, localOnly: boolean): LineSync {
     box: new LineDrafts(`taskdraft:${encodeURIComponent(scope)}:`),
     ...(legacy ? { legacy } : {}),
     read: () => rpc.call('tasks.draft'),
-    save: (draft) => rpc.call('tasks.saveDraft', draft),
-    open: () => rpc.status.peek() === 'open' && sessionConfirmed() && pickedScope() === scope && can(localOnly ? 'tasks.addLine' : 'tasks.saveDraft'),
+    empty: ({ store, rev }) => rpc.call('tasks.saveDraft', { store, rev, text: '', attachments: [], save: newId('up') }),
+    open: () => rpc.status.peek() === 'open' && sessionConfirmed() && pickedScope() === scope && can('tasks.addLine'),
     id: () => newId('up'), zone: () => dayZone.peek(),
-    took: tellTook, taken: bubbleLines, dropped: tellDropped, droppedThere: bubbleDropped,
     sending: (id) => { if (sync === own) sendingLine.value = id; },
-    gone: (files) => pushToast({ title: 'No longer on your PC', body: files.map((file) => file.name || 'File').join(', '), tone: 'error' }, 10_000),
-    tooBig: (what) => pushToast({ title: 'Not saved on your PC', body: what === 'words' ? `More than ${DRAFT_TEXT_MAX.toLocaleString('en')} characters` : `More than ${DRAFT_FILES_MAX} files`, tone: 'error' }, 10_000),
   });
   return own;
 }
