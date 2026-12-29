@@ -128,7 +128,8 @@ export type FriendBody =
   | { w: 'row'; row: FriendRow }
   | { w: 'copy'; friend: string; text: string }; // a line of this person, written on that device
 
-/** One message, delivered at least once and in order per device. `id` is the line's id for 'line' and 'copy'. */
+/** One message, delivered at least once and in order per device. `id` is the line's id for 'line' and 'copy' ([A-Za-z0-9_-], up to 64).
+ * For the others the sender makes it, any text up to 200 characters: the reader looks at its length and nothing else. */
 export interface FriendSaid { kind: 'friend'; id: string; at: number; body: FriendBody }
 
 declare module '../api/methods.ts' {
