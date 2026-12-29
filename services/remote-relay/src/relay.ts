@@ -2,6 +2,7 @@
 // number reservations and one WebRTC offer/answer per introduction. No application frames.
 // A discovered device is not trusted: pairing and authentication belong on the direct link.
 import { description } from './intro.ts';
+import { appOf, createCounts, useOf, type Counts } from './counts.ts';
 import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -28,6 +29,8 @@ export interface RelayOptions {
   ipHeader?: string;
   /** Where person and new company numbers are kept (number-store.ts numbersFromEnv); absent: this server gives out none. */
   numbers?: NumberStore;
+  /** Where uses are counted (counts.ts), when another server counts into the same; absent: its own, into `numbers` if it can. */
+  counts?: Counts;
   /** Mounted on another HTTP server instead of listening: that server passes upgrades to `handleUpgrade`. */
   noServer?: boolean;
   log?: (message: string, data?: Record<string, number | string>) => void;
@@ -42,8 +45,8 @@ export interface Relay {
   stats(): { connections: number; devices: number; introductions: number; directOnly: boolean; numbersOn: boolean };
   /** Mounted (noServer): takes one WebSocket upgrade from the host server. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
-  /** Takes over an open socket that answered `challenge` with `hello` elsewhere (legacy/relay.ts); `ip` as seen there. */
-  adopt(ws: WebSocket, ip: string, challenge: string, hello: Buffer): void;
+  /** Takes over an open socket that answered `challenge` with `hello` elsewhere (legacy/relay.ts); `ip` and `page` as seen there. */
+  adopt(ws: WebSocket, ip: string, challenge: string, hello: Buffer, page?: boolean): void;
   close(): Promise<void>;
 }
 
@@ -75,6 +78,11 @@ interface Conn {
   removed: Set<string>;
   /** The person whose number it answers for (`have` said yes); it is then found under that number alone. */
   person?: PersonProof;
+  /** For the counts (counts.ts): the app version of its hello, and whether a browser or app window opened the socket. */
+  app?: string;
+  page: boolean;
+  /** Its hello named no user of a company, as a courier's does. */
+  bare?: boolean;
   /** A number command of it is with the database (one at a time). `hide`: it said meanwhile that it is not to be found. */
   numbering?: { hide: boolean };
   /** The devices it has presence for now (pins or company). */
@@ -115,6 +123,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   let nextPair = 1;
 
   const numbers = options.numbers && createNumbers({ store: options.numbers, limits, now, log });
+  const counts = options.counts ?? createCounts({ store: options.numbers, log, now });
 
   const send = (conn: Conn, frame: Frame) => {
     // A client that never reads its replies must not fill memory.
@@ -219,13 +228,14 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const old = byFp.get(fp);
     if (old) { old.ws.close(4009, 'replaced'); drop(old); }
     const member = frame.v === PROTOCOL_V2 ? membershipOf(frame, pub) : undefined; // P5: a device of a company
-    Object.assign(conn, { directOnly: frame.directOnly === true, fp, pub: b64url(pub), box: b64url(box), boxSig: frame.boxSig as string, findable: frame.findable === true, port: portOf(frame.port), peers, codes: member ? [] : chainCodes(frame, fp), member, removed: member ? removedOf(frame.removed) : new Set<string>() });
+    Object.assign(conn, { app: appOf(frame.app), bare: Array.isArray(frame.users) && !frame.users.length, directOnly: frame.directOnly === true, fp, pub: b64url(pub), box: b64url(box), boxSig: frame.boxSig as string, findable: frame.findable === true, port: portOf(frame.port), peers, codes: member ? [] : chainCodes(frame, fp), member, removed: member ? removedOf(frame.removed) : new Set<string>() });
     byFp.set(fp, conn);
     if (member) byCompany.set(member.company, (byCompany.get(member.company) ?? new Set<Conn>()).add(conn));
     index(conn);
     const online = [...around(conn)].filter((other) => visible(conn, other));
     for (const other of online) { conn.seen.add(other); other.seen.add(conn); }
     send(conn, { t: 'ready', directOnly: true, fp, online: online.map(entry) });
+    counts.add('sign-in', conn);
     for (const other of online) presence(other, conn, true);
     if (conn.removed.size) refreshCompany(member?.company); // its removed list may hide devices of its company from each other
   }
@@ -270,6 +280,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     }
     discovered(conn, named);
     send(conn, { t: 'found', ref, ...(named.length ? { root: named[0].person!.root } : {}), entries: named.map((other) => ({ pub: other.pub, box: other.box, boxSig: other.boxSig, links: other.person!.links })) });
+    if (!conn.page) counts.add('typed-number', conn); // a page searches on its way to a meeting: it counts as guest
   }
 
   function find(conn: Conn, frame: Frame): void {
@@ -310,6 +321,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     if (company && !found.length) numbers!.missed(conn.wide);
     discovered(conn, found);
     send(conn, { t: 'found', ref: frame.ref, ...(company ? { kind: 'company' } : {}), entries: found.map((other) => ({ pub: other.pub, box: other.box, boxSig: other.boxSig, ...proof(other, id) })) });
+    if (!conn.page && fp === undefined) counts.add('typed-number', conn); // with `fp`: a later step of the same search
   }
 
   // A search grants one offer per named result, to that exact listing on that exact connection.
@@ -387,6 +399,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     conn.pending.add(rid);
     to.pending.add(rid);
     send(to, { t: 'intro', ref: rid, from: conn.fp, pub: conn.pub, src: tagOf(to.person ? conn.wide : conn.source), op, sdp });
+    counts.add(useOf(conn, to), conn);
   }
 
 
@@ -533,14 +546,14 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const wss = new Server({ ...(server ? { server } : { noServer: true }), maxPayload: MAX_REGISTRATION_BYTES, perMessageDeflate: false });
   const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws, request));
 
-  function connect(ws: WebSocket, ip: string, challenge: string): Conn | undefined {
+  function connect(ws: WebSocket, ip: string, challenge: string, page: boolean): Conn | undefined {
     // First, before any early return: a socket without an 'error' listener that sends a bad frame while it closes
     // ('busy') would end the whole process – and with it a host program this server is mounted in.
     ws.on('error', () => undefined);
     const source = sourceOf(ip);
     if (conns.size >= limits.maxConnections || (perIp.get(source) ?? 0) >= limits.maxPerIp) { ws.close(1013, 'busy'); return undefined; }
     const conn: Conn = {
-      ws, directOnly: false, source, wide: wideOf(ip), ip, port: 0, challenge, peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), listing: Symbol(), pending: new Set(), found: new Map(), alive: true,
+      ws, page, directOnly: false, source, wide: wideOf(ip), ip, port: 0, challenge, peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), listing: Symbol(), pending: new Set(), found: new Map(), alive: true,
       control: new Bucket(limits.controlPerSecond, limits.controlPerSecond * 3, now),
     };
     conns.add(conn);
@@ -554,11 +567,11 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     return conn;
   }
   wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
-    const conn = connect(ws, clientIp(request), newChallenge());
+    const conn = connect(ws, clientIp(request), newChallenge(), request.headers.origin !== undefined);
     if (conn) send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1, companyNumbers: 1 } : {}) }); // P5: a client of protocol 2 may say v 2
   });
-  const adopt = (ws: WebSocket, ip: string, challenge: string, hello: Buffer) => {
-    const conn = connect(ws, ip, challenge);
+  const adopt = (ws: WebSocket, ip: string, challenge: string, hello: Buffer, page = false) => {
+    const conn = connect(ws, ip, challenge, page);
     if (conn) control(conn, hello);
   };
 
@@ -580,7 +593,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     return { connections: conns.size, devices: byFp.size, introductions: pairs.size, directOnly: true, numbersOn: Boolean(numbers) };
   }
 
-  const close = () => new Promise<void>((done) => {
+  const shut = () => new Promise<void>((done) => {
     clearInterval(keepalive);
     for (const conn of [...conns]) { conn.ws.terminate(); drop(conn); }
     wss.close();
@@ -588,6 +601,10 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     server.close(() => done());
     server.closeAllConnections?.();
   });
+  const close = async () => {
+    await shut();
+    if (!options.counts) await counts.close();
+  };
   if (!server) return { port: 0, stats, handleUpgrade, adopt, close };
   return new Promise((resolve, reject) => {
     server.once('error', reject);

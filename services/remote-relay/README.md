@@ -41,7 +41,7 @@ that and stop trying to route through this server.
   in-flight introductions and whether numbers are enabled.
 - **My ID.** The challenge advertises `numbers: 1` with a configured store. `take` and `have`
   reserve and confirm a number after verification of the device proof. **What is stored** is the number, the hash of the root key it belongs to, and whether it is set up – no device, no address, no name; the addresses that the limits count stay in
-  memory. The store is a Firestore database (`src/number-store.ts`): put the service account's JSON file, as it is or in
+  memory. Beside the numbers the same database keeps how often the server was used (below). The store is a Firestore database (`src/number-store.ts`): put the service account's JSON file, as it is or in
   base64, into `RELAY_NUMBERS_ACCOUNT` and let nobody but that account read or write there. Without it, or when it does not
   answer, everything else goes on and only new numbers wait. `GET /healthz` shows `numbersOn`.
 - **New Company IDs.** With `challenge.companyNumbers: 1` the same store and limits also serve
@@ -58,6 +58,38 @@ that and stop trying to route through this server.
   sleeps after minutes without inbound traffic (Render Free: 15 min; WebSocket pongs may not count there). It is
   additive: an app from before ignores the beat and stays connected by its pongs, and a client never sends it unasked.
   The desktop app ends a meeting-server connection that brought no frame and no ping for 60 s.
+
+## How often the server is still used
+
+So that one can tell when it can be switched off, the server counts its own use (`src/counts.ts`): per UTC day, per app
+version and kind, amounts only – no address, ID, meeting code, key or name.
+
+| Kind | One is counted when |
+|---|---|
+| `link` | one device reaches another: an introduction is passed on, or (old apps) a tunnel opens |
+| `typed-number` | a program searches by a nine-digit number |
+| `guest` | a meeting page, or an app's meeting window, reaches its host |
+| `courier` | a link where one end signs in as the courier that carries a removal does: a company certificate, no user named, not to be found, no linked device |
+| `sign-in` | a connection registers. No use in itself: it shows which versions are still there, also those that reach each other by the address the server told them |
+
+Not counted: answers, the search of a meeting page on its way to its host, pairing and join requests, TURN logins.
+
+The version is the `app` of the `hello`, if it has the form `1.2.3` or `1.2.3-beta.4`. A hello without one counts as
+`unknown` when it says `directOnly` (0.3.77-beta.6 and later), else as `before-0.3.77-beta.6`. **No app up to now sends
+`app` here**, so an app has to start sending it before its use can be told from that of those versions. Past 32 versions
+on one day the rest is `other`, so check that one too.
+
+**Where.** With numbers on, the same database keeps one document per day, `counts/YYYY-MM-DD`, with a field per version
+and kind (`0.3.80 link`). `minutes` is how long the counter ran that day (about 1440 for a whole day, more when two
+servers ran at once) and `starts` how often it was started: a day that is missing or short on minutes is a gap, not a
+day without use. A free host that sleeps without traffic leaves minutes out too. A restart loses at most what was not
+yet saved, about a minute of uses and five of `minutes`. Read it in the database's console; nothing of it is served.
+The log also says `uses today` (hourly when something changed, at the end of a day and on stopping), which without a
+database is all there is.
+
+"No version with the new way has used the server for 14 days" is then: 14 documents in a row, each with about 1440
+`minutes` and none with a field of such a version. Read `unknown` and `other` with it, as either can hide one. The
+fields of older versions say how many uses still come from them.
 
 ## Run it
 
