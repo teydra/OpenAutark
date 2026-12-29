@@ -6,12 +6,14 @@
 // Everything here is public, so nothing has to take the same time for every input.
 // Owns: this one question. Never: keys, signatures, anything secret.
 
-const P = 2n ** 255n - 19n;
+/** The prime both Ed25519 and X25519 count by. */
+export const P = 2n ** 255n - 19n;
 /** The order of the main group: that many times a point of it is the neutral one. */
 export const ORDER = 2n ** 252n + 27742317777372353535851937790883648493n;
 const ORDER_BITS = ORDER.toString(2);
 
-function power(base: bigint, exponent: bigint): bigint {
+/** `base` to the `exponent`, by P. */
+export function power(base: bigint, exponent: bigint): bigint {
   let out = 1n;
   for (let b = base, e = exponent; e > 0n; e >>= 1n, b = b * b % P) if (e & 1n) out = out * b % P;
   return out;
