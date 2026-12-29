@@ -37,6 +37,8 @@ final class HomePage {
         void pairFromHome(String code);
         /** The page did not stand in time. */
         void homeSilent(String code);
+        /** It did not stand in time for the first time: once more. */
+        void homeAgain();
         boolean linked();
         /** A company on this phone itself: the question first, then the pairing levels while it is made. */
         void newCompanyFromHome(int slot, String name, String company);
@@ -55,14 +57,14 @@ final class HomePage {
     private final Runnable late = this::late;
     private FirstUser user;
     private final SharedPreferences people;
-    private boolean adding, picking, creating, returnMenu;
-    private int previous;
+    private boolean adding, picking = true, creating, returnMenu;
+    private int previous, stood = HomeRule.NOBODY;
     private String begin;
     /** The terms the person accepted, read once and after each change. */
     private int accepted;
     private Entrance entrance;
     private String code;
-    private boolean ready, behind;
+    private boolean ready, behind, retried;
     private long ended = HomeRule.NEVER;
 
     HomePage(Context context, Host host) {
@@ -85,7 +87,7 @@ final class HomePage {
         previous = people.getInt("previous", current);
         begin = people.getString("begin", null);
         creating = people.getBoolean("creating", false);
-        picking = !people.contains("pending") || people.getBoolean("picking", false);
+        picking = people.contains("pending") ? people.getBoolean("picking", false) : adding || !HomeRule.stays(stood, slot, known(slot));
         returnMenu = false;
         if (link != null) {
             // A company link is never consent to start a new company.
@@ -99,6 +101,15 @@ final class HomePage {
         }
         return slot;
     }
+
+    /** The user who stands in the menu; NOBODY while the page asks who, or for a name or My ID (that waits on the disk). */
+    int menu() { return picking || begin != null ? HomeRule.NOBODY : Start.selected(); }
+
+    /** While Android makes the screen anew: menu() of the screen before. */
+    void back(int slot) { stood = slot; }
+
+    /** The link's code that no page has taken yet. */
+    String waiting() { return code; }
 
     void selected() {
         user = user(app, Start.selected());
@@ -249,7 +260,9 @@ final class HomePage {
     private void late() {
         if (entrance == null || ready) return;
         Log.w("Autark", "home: the page did not stand in time");
-        giveUp();
+        if (retried) { giveUp(); return; }
+        retried = true;
+        host.homeAgain();
     }
 
     private void giveUp() {
@@ -286,6 +299,7 @@ final class HomePage {
         switch (in.optString("call")) {
             case "ready":
                 ready = true;
+                retried = false;
                 main.removeCallbacks(late);
                 end(answer, id, "result", new JSONObject());
                 break;

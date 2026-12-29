@@ -159,6 +159,17 @@ test('accepted on the phone before it had a company: its first company never ask
   assert.deepEqual(one.said, [TERMS_VERSION], 'not at every connection');
 });
 
+test('accepted on the phone without a company, and the PC then names another person: they are asked, and nothing is told as theirs', async () => {
+  const one = phone();
+  one.kept.set(TERMS_KEY, JSON.stringify({ person: 'per_lena', version: TERMS_VERSION }));
+  one.here = TERMS_VERSION;
+  one.pc = { accepted: false, person: 'per_nico' };
+  one.start();
+  await one.connect();
+  assert.equal(termsAsked.value, true);
+  assert.deepEqual(one.said, []);
+});
+
 test('accepted there, and the PC goes before it heard so: the next connection tells it', async () => {
   const one = phone();
   one.here = TERMS_VERSION;
