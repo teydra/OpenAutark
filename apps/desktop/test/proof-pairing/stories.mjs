@@ -100,6 +100,16 @@ function fourDigits(read) {
 
 const digitsOf = (read) => read.split('\n').map((line) => line.replace(/\D/g, '')).find((digits) => digits.length >= 8) ?? '';
 
+/** The new device's request on the side that has My ID: it opens by itself as the menu opens, or stands there as a row.
+ *  `key` is what the opened request shows. */
+async function openRequest(old, key, ms) {
+  await openProfile(old);
+  await old.until('request from the new device', async () => await old.has(key, 500) || await old.has('askRow', 500), ms);
+  await old.shot('somebody-asks');
+  if (!await old.has(key, 500)) await old.click('askRow');
+  await old.see(key);
+}
+
 async function bothConnected(old, fresh) {
   await fresh.see('newConnected', 60_000);
   await fresh.shot('connected');
@@ -141,7 +151,6 @@ async function byNumber({ old, fresh }) {
   await openAndSetUp(old);
   await newOwnDevice(fresh);
   const number = await showMyId(old);
-  await old.press('Escape');
   await fresh.type('typeMyId', number);
   await fresh.shot('typed-number');
   await fresh.click('connectButton');
@@ -149,11 +158,7 @@ async function byNumber({ old, fresh }) {
   await fresh.see('newDigits', 120_000);
   await fresh.shot('shows-four-digits');
   const digits = fourDigits(await fresh.read('newDigits'));
-  await openProfile(old);
-  await old.see('askRow', 60_000);
-  await old.shot('somebody-asks');
-  await old.click('askRow');
-  await old.see('digitsInput');
+  await openRequest(old, 'digitsInput', 60_000);
   await old.type('digitsInput', digits);
   await old.shot('typed-digits');
   await old.click('digitsConfirm');
@@ -181,14 +186,13 @@ async function byLink({ old, fresh }) {
   await showMyId(old);
   await old.click('copyLink');
   await old.shot('copied-link');
-  const link = await old.clipboard();
-  if (!link.startsWith('https://')) throw new Error('what was copied is not a link');
+  const link = await old.until('copied link', async () => { const text = await old.clipboard(); return text.startsWith('https://') && text; }, 10_000);
   await fresh.clipboard(link);
   await fresh.paste('typeMyId');
   await fresh.shot('pasted-link');
   await fresh.click('connectButton');
   await fresh.shot('looking');
-  await old.see('oneTapAccept', 120_000);
+  await openRequest(old, 'oneTapAccept', 120_000);
   await old.shot('asks-for-one-tap');
   await old.click('oneTapAccept');
   await bothConnected(old, fresh);

@@ -45,27 +45,26 @@ export const screens = {
   /** The device that has My ID. */
   myIdShow: 'button.my-id-show',
   myIdLarge: '.my-id-large',
-  myIdQr: '.my-id-large img[alt="QR code of My ID"]',
+  myIdQr: '.my-id-code img[alt="QR code of My ID"]',
 
-  // ---------------------------------------------------------------- to fill in: My ID by number, QR code and link (#5)
+  // ---------------------------------------------------------------- My ID by number, QR code and link
 
-  /** New device: the element that shows the FOUR digits to read to the other side (today: two, .my-id-digits[role=img]). */
-  newDigits: null,
-  /** Device with My ID: the row or card that says another device asks, and what opens it (today: .my-id-asks). */
-  askRow: null,
-  /** Where the four digits are typed there (today: role=textbox[name="The two numbers"]). */
-  digitsInput: null,
-  /** The button after typing them, if there is one; keep '' when typing the last digit is enough. */
-  digitsConfirm: null,
-  /** Device with My ID, large view: "Copy the link as text" (today: 'Copy My ID' copies the digits). */
-  copyLink: null,
+  /** New device: the FOUR digits to read to the other side (its spoken label holds them). */
+  newDigits: '.my-id-digits[role=img]',
+  /** Device with My ID: the row that says another device asks. The request also opens by itself as the menu opens. */
+  askRow: 'button.my-id-asks',
+  /** Where the four digits are typed there. */
+  digitsInput: 'role=textbox[name="The four numbers"]',
+  /** No button: typing the last digit is enough. */
+  digitsConfirm: '',
+  /** Device with My ID, large view: the link as text (there once the QR code shows). */
+  copyLink: 'button.my-id-copy-link',
   /** There: the one tap when somebody came with the copied link. */
-  oneTapAccept: null,
-  /** Device with My ID: says the new device was added (today: .my-id-added). */
-  deviceAdded: null,
-  /** New device: says it is connected. */
-  newConnected: null,
-
+  oneTapAccept: '.my-id-own button:has-text("Yes")',
+  /** Device with My ID: "<name> was added." */
+  deviceAdded: '.my-id-added',
+  /** New device: its "Connected." sentence, or what follows it once everything arrived. */
+  newConnected: '.my-id-wait:has-text("Connected"), .home-menu, .shell',
   // ---------------------------------------------------------------- to fill in: a company (#6)
 
   /** Company side: what opens the place that shows the Company ID and its QR code (one click from the app). */
