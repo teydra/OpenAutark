@@ -1,14 +1,12 @@
 // The tables linked PCs share, row by row (kinds/rows.ts moves them): stored files' metadata (their bytes: blobs.ts),
 // spaces, people, chats with their members, agents, tasks, the calendar, accounts (metadata; a plan's login: kinds/logins.ts),
-// messages (a streaming answer too, with its live values) and the chats' shared notes – in this order, so what a row points at arrives before
-// it. Per table: its key (`key`, default id), what never leaves this PC (`skip`: per-PC counters, cursors, live
+// messages (a streaming answer too, with its live values) and the chats' shared notes – in this order, so what a row points at arrives before it. Per table: its key (`key`, default id), what never leaves this PC (`skip`: per-PC counters, cursors, live
 // state), what travels but is no change on its own (`soft`: updated_at), the row as it leaves (`view`), how an incoming one is written – through the repositories that keep the full-text indexes
 // (messages, tasks) or as an upsert of its columns – and the service event that follows. Which rows an employee's
 // PC gets: the chats its person is or was in (so a removal arrives), their messages the person may read, the tasks
 // the person may read (people/access.ts – so a reassignment in their chats arrives; what comes back: employee.ts).
 // Not synced (per PC): devices, tokens, push subscriptions, runs, wakes, context items, engine
-// sessions, kv, vectors, drafts, splits, spend, the model catalog (each PC lists what its accounts run) – the
-// users and devices travel as units of their own (kinds/numbers.ts), push subscriptions too (kinds/push.ts); phones have
+// sessions, kv, vectors, drafts, splits, spend, the model catalog (each PC lists what its accounts run) – the users and devices travel as units of their own (kinds/numbers.ts), push subscriptions too (kinds/push.ts); phones have
 // no tokens since identity-sync P8. The owner's read cursor travels with the chat's members as the last read message's id
 // (B-078; a person's stays per PC), with the device it moved on (migration 150, kinds/rows.ts 'reads'). Not yet: connected calendars and colleagues' appointments, the media library. Secrets travel encrypted (kinds/secrets.ts), files and settings as their own units (kinds/files.ts, kinds/settings.ts).
 // Owns: these rules. Never: decides who wins (apply.ts, the version order) or sends anything (the engine).
@@ -74,6 +72,8 @@ export interface Table {
   drop(id: string, ctx: Apply): void | 'kept';
   /** A row removed here is removed on this PC only: no other PC hears of it, and it may come again (feed.ts hereOnly). */
   dropsHere?: true;
+  /** Can hold hundreds of thousands of rows: once it has lines, those without one are looked for page by page after the start (feed.ts missingRows). */
+  large?: true;
   /** The service event after a write. */
   emit(id: string, ctx: Apply, existed: boolean): void;
   /** A row held here came again from `ctx.from` (kinds/kind.ts). */
@@ -144,7 +144,7 @@ const exists = (db: Db, table: string, id: unknown) => typeof id === 'string' &&
 // cache are this PC's. Its bytes come when first needed (blobs.ts); each PC clears its own unused files. Another card for
 // bytes that are only a tool's answer here keeps them here, also one that is older than this PC's and is not written.
 const files: Table = {
-  name: 'files', skip: ['refs', 'text_preview'], dropsHere: true,
+  name: 'files', skip: ['refs', 'text_preview'], dropsHere: true, large: true,
   write: (row, { s }) => { cardCame(s.db, row); upsert(s.db, 'files', row); },
   again: (row, { s }) => cardCame(s.db, row),
   drop: () => {},

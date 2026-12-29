@@ -37,6 +37,18 @@ export async function lookThrough(sync: DeviceSync, looks: Looks, stopped: () =>
   // Only PC peers need the folder index. Leave writes synchronous: while we yield,
   // the store already notes a changed row in its transaction. Never replace that line.
   const pause = givingWay();
+  if (first) {
+    looks.at('files', false);
+    let added = 0;
+    try {
+      for (const missing of sync.feed.missingRows()) {
+        added += missing;
+        await pause();
+        if (stopped()) return;
+      }
+    } catch (error) { sync.s.log.warn('sync: not noted', { kind: 'files', error: errorText(error) }); }
+    if (added) sync.poke(); // a phone may have asked already
+  }
   for (const kind of paged) {
     if (stopped()) return;
     looks.at(kind.name, false);

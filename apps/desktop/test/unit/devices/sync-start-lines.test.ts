@@ -19,6 +19,9 @@ test('rows without a line get one with their own time, oldest first; a line that
   file(db, 'a-late', 30);
   file(db, 'b-early', 20);
   feed.watch()();
+  assert.deepEqual(feed.of('files').map(({ id }) => id), ['known'], 'the large table waits until the app is up');
+  assert.equal([...feed.missingRows()].reduce((sum, added) => sum + added, 0), 2);
+  assert.deepEqual([...feed.missingRows()], [0], 'a second look finds nothing left');
   const lines = feed.of('files').map(({ id, l, at, by, gone }) => ({ id, l, at, by, gone }));
   assert.deepEqual(lines, [
     { id: 'known', l: 7, at: 7, by: 'pc', gone: false },
