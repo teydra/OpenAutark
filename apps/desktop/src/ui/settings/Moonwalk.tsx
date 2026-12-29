@@ -87,7 +87,7 @@ export function MoonwalkSettings() {
         <Select label="Time limit per job" value={String(minutes)} options={options}
           onChange={(value) => void act(() => updateSettings({ moonwalk: { minutes: Number(value) } }), 'Could not save')} />
       </Row>
-      <Row label="Speed" hint="Deliberate moves the pointer and types at a person's pace, so you can follow.">
+      <Row label="Speed" hint="Deliberate moves the pointer and types at a person's pace, so you can follow">
         <Segmented label="Moonwalk speed" value={moonwalkSpeed(own)} options={SPEEDS} onChange={(speed) => save({ speed })} />
       </Row>
       {!!bridge && <Row label="Mouse pointer" hint="With its own, yours stays free where the program allows it. With yours, you see it go to each press.">
