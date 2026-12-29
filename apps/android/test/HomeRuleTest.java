@@ -68,6 +68,9 @@ public final class HomeRuleTest {
             "PhoneWeb.admit(origin, gate)", "loadPage(HomeRule.PATH)", "port.home()", "home.loading()");
         for (String head : new String[] { "private void open(PhoneConnection.Paired paired)", "private void teardown()", "private void leaveWeb()" })
             check(method(main, head).contains("leaveHome();"), "the home's entrance goes: " + head);
+        check(page.contains("private static String code;") && page.contains("static String waiting() { return code; }"), "a waiting link outlives the screen that heard it");
+        inOrder(method(main, "private void start(Bundle state)"), "a screen made anew goes on with it, an agents' screen never", "boolean anew = state != null;",
+            "showStart(anew && companies.screen() == null ? HomePage.waiting() : null);");
         inOrder(method(page, "String open(String code, String gate)"), "one entrance", "close();", "new Entrance(HomeRule.PORT", "new Entrance(0");
         inOrder(method(page, "void heard(JSONObject in"), "who may ask", "if (!stands(origin))", "HomeRule.NOT_HERE", "return;", "switch (");
         inOrder(method(port, "private void receive(String data)"), "what a home may say", "!atHome() &&", "atHome() && !HomeRule.takes(", "return;", "switch (", "HomePage.refuse(");

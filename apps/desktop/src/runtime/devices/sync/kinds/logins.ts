@@ -100,7 +100,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
       if (there) homes.set(homeKey(there), { id: other.id, home: there, row: true });
     }
     for (const shared of s.paths?.accounts ? loginStores(s.paths.accounts).flatMap((root) => sharedLogins(root, platform)) : []) {
-      if (shared.provider === account.provider && !homes.has(homeKey(shared.home))) homes.set(homeKey(shared.home), { id: shared.id, home: shared.home }); // Codex and Claude Code only: home = login folder
+      if (shared.provider === account.provider && !homes.has(homeKey(shared.home))) homes.set(homeKey(shared.home), { id: shared.id, home: shared.home }); // cli-homes.ts SHARED_CLIS only: home = login folder
     }
     homes.delete(homeKey(home));
     for (const other of homes.values()) {

@@ -13,7 +13,7 @@ import type { Timers } from '../../shared/flow/timers.ts';
 import type { ProviderId } from '../../shared/model/providers.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { DeviceOffer, HomeOffer, OwnOffer } from '../accounts/adoption.ts';
-import { defaultLogin, loginDir, loginFiles, oneLogin, personLogins, planWho, sameEmail, sharedLogins, type SharedLogin } from '../accounts/cli-homes.ts';
+import { defaultLogin, homeLogin, loginDir, loginFiles, oneLogin, personLogins, planWho, sameEmail, SHARED_CLIS, sharedLogins, type SharedLogin } from '../accounts/cli-homes.ts';
 import { defaultKey, homeKey } from '../accounts/company-homes.ts';
 import { homeLoginKey, loginKey } from '../accounts/dismissed.ts';
 import { knownHomes } from '../accounts/home-access.ts';
@@ -95,11 +95,11 @@ export function personOffers(
   for (const { provider, home, signer, signedIn, email: noted } of offerLogins(app, accounts)) {
     if (!(signer ? signer === 'own' : surelyOwn(app, home))) continue;
     if (signedIn === false) continue;
-    const email = noted ?? defaultLogin(provider, { CODEX_HOME: home, CLAUDE_CONFIG_DIR: home }).email;
+    const email = noted ?? homeLogin({ provider, home }).email;
     if (!signedIn && !keychain({ provider, home, email, signedIn })) continue;
     add(provider, home, signedIn === true, email, planWho({ provider, home, email }, env, homeDir));
   }
-  for (const provider of ['claude', 'codex'] as const) {
+  for (const provider of SHARED_CLIS) {
     if (!offersDefault(app, provider)) continue;
     const file = loginFiles(provider)[0];
     const dir = file ? loginDir({ provider }, env, homeDir) : undefined;
@@ -160,7 +160,7 @@ export class OwnPlans {
     await Promise.all(devices.filter(({ online }) => online !== false).map(async ({ key }) => {
       const { no, body } = await own.ask(key, 'plan.offers', {}, ASK_MS);
       if (this.closed || no || !own.sure(key)) return;
-      const plans = heardFrom(body).plans.filter(({ provider }) => provider === 'claude' || provider === 'codex');
+      const plans = heardFrom(body).plans.filter(({ provider }) => SHARED_CLIS.some((one) => one === provider));
       kv.set(HEARD, key, { plans }, this.deps.now());
     }));
   }

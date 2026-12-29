@@ -48,6 +48,9 @@ final class HomePage {
     }
 
     private static boolean silent;
+    /** The code of a link that waits until the person's page asks for the company. Static: a switch between light and dark makes the screen,
+     *  and with it this object, anew. Never in a file. */
+    private static String code;
 
     private final Context app;
     private final Host host;
@@ -61,7 +64,6 @@ final class HomePage {
     /** The terms the person accepted, read once and after each change. */
     private int accepted;
     private Entrance entrance;
-    private String code;
     private boolean ready, behind;
     private long ended = HomeRule.NEVER;
 
@@ -221,10 +223,13 @@ final class HomePage {
 
     static boolean silent() { return silent; }
 
+    /** The link a screen made anew goes on with; null when none waits. */
+    static String waiting() { return code; }
+
     /** The page's origin behind a fresh entrance for `gate`; null when no port is free. An entrance that stood goes first. */
     String open(String code, String gate) {
         close();
-        if (code != null) this.code = code;
+        if (code != null) HomePage.code = code;
         UiFiles files = new UiFiles(asset(app.getAssets()));
         try { entrance = new Entrance(HomeRule.PORT, gate, files); }
         catch (IOException taken) {
