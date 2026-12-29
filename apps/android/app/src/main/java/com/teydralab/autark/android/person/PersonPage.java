@@ -496,6 +496,9 @@ public final class PersonPage {
             this.friend = friend;
         }
 
+        /** It looks for a friend's code, not for one of the person's devices. */
+        public boolean forFriend() { return friend; }
+
         /** Null: the code belongs here. */
         private String wrong(String code) {
             boolean friends = ofFriend(code), device = ofThisVersion(code) || ScanCode.read(code) != null;

@@ -159,6 +159,8 @@ final class NativePort {
         /** The page's voice capture went live (on) or ended; kind 'call', 'dictation' or null; connected: a call's voice is up;
          *  starting: a call was tapped and has no voice yet (7.1.13; a page before it never says so). */
         void voiceLive(boolean on, String kind, boolean connected, boolean starting);
+        /** A call with a friend by My ID has its sound in the page now, or no longer. It belongs to no company. */
+        void friendTalk(boolean on);
         void updateIdle(long request, boolean ready);
         boolean inFront();
         /** The company on the screen, null without one, and this phone's device id in it. */
@@ -573,8 +575,8 @@ final class NativePort {
         boolean on = myId.ready();
         if (status.optBoolean("myId") == on) return false;
         try {
-            if (on) status.put("myId", true).put("myIdPad", true).put("myIdFour", true);
-            else for (String name : new String[] { "myId", "myIdPad", "myIdFour" }) status.remove(name);
+            if (on) status.put("myId", true).put("myIdPad", true).put("myIdFour", true).put("myIdFriends", true);
+            else for (String name : new String[] { "myId", "myIdPad", "myIdFour", "myIdFriends" }) status.remove(name);
         } catch (JSONException ignored) { /* only booleans */ }
         return true;
     }
@@ -624,6 +626,13 @@ final class NativePort {
     private void syncReady(int probe) {
         if (attached == null || (probe != 0 && (probe != syncProbe || !listener.inFront()))) return;
         attached.pageState(syncGeneration, listener.inFront(), true);
+    }
+
+    private boolean friendTalk;
+    private void friendTalk(boolean on) {
+        if (friendTalk == on) return;
+        friendTalk = on;
+        listener.friendTalk(on);
     }
 
     /** The voice notice's End: the page ends its call or recording (and answers 'voice.live' off); false without a page. */
@@ -680,6 +689,7 @@ final class NativePort {
         sink = null;
         ridden = null;
         if (voice) voice(false, null, false, false, null);
+        friendTalk(false);
         CallSound.unlisten(callSound);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
@@ -707,6 +717,7 @@ final class NativePort {
         switch (in.optString("t")) {
             case "home": if (atHome()) home.heard(in, origin.get(), this::send); else if (home != null) HomePage.refuse(in, this::send); break;
             case "myId": case "myId.pad": if (myId != null) myId.heard(in, data); break;
+            case "myId.friendTalk": friendTalk(myId != null && in.optBoolean("on")); break;
             case "link": linkFrame(data); break;
             case "texts": texts(data); break;
             case "sync.ready": syncReady(in.optInt("probe", 0)); break;

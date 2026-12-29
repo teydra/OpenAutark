@@ -97,6 +97,9 @@ public final class MyIdService {
         Turn(Work work, Consumer<PersonError> no) { this.work = work; this.no = no; }
     }
 
+    /** In no My ID, so without a friend: the app then need not stay reachable for them. */
+    private static final Map<String, Object> NO_FRIENDS = Json.map("t", "myId.friends", "state", FriendDesk.nobody());
+
     private final Parts parts;
     private final LongSupplier clock;
     private final Timers timers;
@@ -711,7 +714,7 @@ public final class MyIdService {
                 try { friends = new FriendDesk(parts, new FriendDesk.Me(() -> look().list, speaker, look.root, look.me), joins, clock, new People()); }
                 catch (RuntimeException notNow) { friends = null; } // the person's devices go on without them
                 joining.open(speaker, meeting, look.root, look.me, this::places, friends == null ? null : friends.meet);
-            }
+            } else host.friends(NO_FRIENDS);
             if (look.me != null && look.root != null) {
                 FoundOthers relays = new FoundOthers(parts, speaker, links, timers, look.me, look.is == Look.Is.IN, () -> { if (now == this) changed(); });
                 if (relays.there()) found = relays;
@@ -776,6 +779,7 @@ public final class MyIdService {
             joining.close();
             if (friends != null) friends.close();
             friends = null;
+            host.friends(NO_FRIENDS);
             links.end(look, () -> soon(this, 0, () -> quiet(false)));
         }
 

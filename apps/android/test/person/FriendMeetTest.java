@@ -211,6 +211,35 @@ public final class FriendMeetTest {
         equal("< still there?", play.chat(first, play.mia).get(3), "and hears her");
     }
 
+    /** Mia has Ben already when she lets a new phone of hers in: it gets him, writes to him and hears him. Taken out again, it has nobody. */
+    private static void newPhone() {
+        Play play = new Play(1);
+        play.adds(play.mia, play.ben);
+        play.enters(play.ben, "4217");
+        play.writes(play.mia, play.ben, "from the first");
+        Home second = play.home("Mia's new phone", "Mia", new Phone()).start();
+        play.world.later(SECOND);
+        equal(NOBODY, play.people(second), "a new phone knows nobody");
+        String number = play.number(play.mia);
+        Heard.of(play.world, answer -> second.service.join(number, null, false, answer)).good();
+        play.world.later(5 * SECOND);
+        String digits = (String) ((Map<?, ?>) second.page().get("joining")).get("digits");
+        play.mia.enter(digits);
+        play.world.later(MINUTE);
+        equal("in", second.is(), "let in");
+        equal(Collections.singletonList("Ben"), play.people(second), "and Ben is there, without anybody asking for him");
+        play.writes(second, play.ben, "from the new one");
+        equal(Arrays.asList("< from the first", "< from the new one"), play.chat(play.ben, play.mia), "for Ben it is the same Mia");
+        play.writes(play.ben, play.mia, "to both");
+        equal("< to both", play.chat(second, play.ben).get(play.chat(second, play.ben).size() - 1), "the new one hears him");
+        check(play.chat(play.mia, play.ben).contains("< to both"), "and so does the first");
+        second.events.clear();
+        play.mia.remove(second).good();
+        play.world.later(MINUTE);
+        equal("no", play.state(second).get("is"), "taken out");
+        check(second.events.stream().anyMatch(one -> one.get("state") instanceof Map<?, ?> state && NOBODY.equals(state.get("friends"))), "its page and its background service hear that nobody is left");
+    }
+
     /** What Ben gives back is lost, and Mia's app is closed: she has him all the same, and he hears what she wrote before. */
     private static void lostAndClosed() {
         Play play = new Play(1);
@@ -262,6 +291,7 @@ public final class FriendMeetTest {
         own.put("the link, with his yes", () -> code(true, true));
         own.put("the link, with his no", () -> code(true, false));
         own.put("Ben has two phones", FriendMeetTest::twoPhones);
+        own.put("Mia lets a new phone in when she has Ben already", FriendMeetTest::newPhone);
         own.put("the note is lost and the app was closed", FriendMeetTest::lostAndClosed);
         own.put("a call rings", FriendMeetTest::rings);
         List<Map<String, Object>> cases = new ArrayList<>();

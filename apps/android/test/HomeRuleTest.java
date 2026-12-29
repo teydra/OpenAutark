@@ -50,7 +50,7 @@ public final class HomeRuleTest {
         check(!HomeRule.stands(null, false, home) && !HomeRule.stands(null, false, null), "no entrance stands");
         check(HomeRule.PORT < 47920, "never a company's port");
 
-        for (String kind : new String[] { "home", "myId", "myId.pad", "offers", "offerAdd", "switch", "usage", "beta", "colors", "haptic" }) check(HomeRule.takes(kind), kind);
+        for (String kind : new String[] { "home", "myId", "myId.pad", "myId.friendTalk", "offers", "offerAdd", "switch", "usage", "beta", "colors", "haptic" }) check(HomeRule.takes(kind), kind);
         for (String kind : new String[] { "link", "sync.ready", "forget", "add", "call", "mic", "notify", "hotword", "route", "" }) check(!HomeRule.takes(kind), "not taken: " + kind);
 
         check(HomeRule.again(true, 5, HomeRule.NEVER), "a page that stood opens again");

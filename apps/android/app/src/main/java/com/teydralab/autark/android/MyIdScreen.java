@@ -41,6 +41,7 @@ final class MyIdScreen implements PersonPage.Here, Timers {
     private MyIdCamera camera;
     private Runnable status, returned;
     private final Runnable change = page::updated;
+    private final Consumer<Map<String, Object>> friends = page::friends;
 
     MyIdScreen(MainActivity activity, HomePage home) { this.activity = activity; this.home = home; }
 
@@ -56,6 +57,7 @@ final class MyIdScreen implements PersonPage.Here, Timers {
         pad = new MyIdPad(activity, this, view, send);
         page.opened(send);
         Start.onChanged(change);
+        Start.onFriends(friends);
     }
 
     boolean ready() {
@@ -70,6 +72,7 @@ final class MyIdScreen implements PersonPage.Here, Timers {
     void close() {
         if (web == null) return;
         Start.offChanged(change);
+        Start.offFriends(friends);
         page.closed();
         pad.close();
         cameraOff();
@@ -85,6 +88,7 @@ final class MyIdScreen implements PersonPage.Here, Timers {
         MyIdNotice.here(this, true);
         if (web == null) return;
         Start.onChanged(change);
+        Start.onFriends(friends);
         returned.run();
         status.run();
         if (asks()) MyIdNotice.seen(activity);
