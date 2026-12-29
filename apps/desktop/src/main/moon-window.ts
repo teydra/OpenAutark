@@ -61,7 +61,7 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
   const heard = (on: boolean) => { if (on !== listening) { listening = on; deps.listening?.(on); } };
   const listen = () => { if (win?.webContents.isLoading()) toListen = true; else run('window.listen(true)'); };
   const talk = moonTalk({
-    start: job => deps.rpc.call('moonwalk.start', { job }),
+    start: job => deps.rpc.call('moonwalk.start', { job, pc: true }), // a person's job works on the whole device
     say: (id, text) => deps.rpc.call('moonwalk.say', { id, text }),
     stop: id => deps.rpc.call('moonwalk.stop', { id }),
     changed: draw,

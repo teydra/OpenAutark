@@ -42,6 +42,8 @@ export interface FloatDeps {
   call(conversationId: string, chatRef?: string): void;
   /** Ends the page's call in that chat. */
   endCall(conversationId: string): void;
+  /** Opens the live Moonwalk panel (moon-window.ts); left out where there is none, and then there is no moon. */
+  moon?(): void;
   /** The bubble shows (true) or was hidden (false): the tray's Show/Hide entry. */
   shownChanged?(shown: boolean): void;
   /** A timer (default setTimeout); returns its cancel. */
@@ -70,6 +72,8 @@ export interface FloatView {
   add?: { n: number; words: string };
   /** The page's call (the pill; a folded tab shows it as its colour); `title` is "Calling…" until the page reports it. */
   call?: { title: string };
+  /** The moon beside the call button. */
+  moon?: true;
   quick?: QuickLine[]; // the panel's quick area, open: the phone's rows (float-quick.ts)
 }
 
@@ -91,5 +95,5 @@ export type FloatAction =
   | { act: 'hold' }
   | { act: 'quick'; wav: string }
   | { act: 'ear'; pcm: string } // a piece of the listening microphone (float-hey.ts), never a take
-  | { act: 'hide' } | { act: 'app' }
+  | { act: 'hide' } | { act: 'app' } | { act: 'moon' }
   | { act: 'hangup' } | { act: 'details' } | { act: 'go'; to: string };

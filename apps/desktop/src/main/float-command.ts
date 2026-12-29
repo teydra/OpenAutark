@@ -100,7 +100,7 @@ export async function doSpoken(words: string, deps: SpokenDeps): Promise<SpokenA
     if (!command.text) { deps.openMoon?.(); return; }
     let state: MoonwalkState;
     try {
-      state = await deps.rpc.call('moonwalk.start', { job: command.text });
+      state = await deps.rpc.call('moonwalk.start', { job: command.text, pc: true });
     } catch (error) {
       if (off()) return;
       await draft(words);
