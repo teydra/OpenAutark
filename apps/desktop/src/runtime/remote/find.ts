@@ -110,6 +110,21 @@ export function refuseHeld(companies: readonly string[], held: ((company: string
 /** The company keys the devices found proved. */
 export const companiesOf = (found: readonly Proven[]): string[] => found.map((candidate) => candidate.proof.company);
 
+const SOON_MS = 4_000;
+
+/** What a search finds; within a moment where a device also asks without the server (`both`, join-lanes.ts): nobody found says nothing there. */
+export async function seenSoon(search: Promise<Proven[]>, both: boolean): Promise<Proven[]> {
+  if (!both) return search;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const soon = new Promise<Proven[]>((resolve) => { timer = setTimeout(() => resolve([]), SOON_MS); });
+  try {
+    return await Promise.race([search.catch((error: unknown): Proven[] => {
+      if (error instanceof WorkforceError && error.code === 'not_found') return [];
+      throw error;
+    }), soon]);
+  } finally { clearTimeout(timer); }
+}
+
 /** The devices of the company `code` (and `by`) names: on this network, else at the meeting server; none: not_found. */
 export async function findCode(deps: FindDeps, code: string, by: FindBy = {}): Promise<Proven[]> {
   const near = await provenAll(await (deps.lan?.().catch((): Found[] => []) ?? Promise.resolve([])), code, deps.self, by);

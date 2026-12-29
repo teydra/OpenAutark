@@ -27,7 +27,7 @@ import type { Asking, Standing } from './company-offers.ts';
 import { forgetWord } from './plan-offers.ts';
 import { followGate } from './followed.ts';
 import { applyGrant, finishGrant, joinRefusal, type GrantDeps, type LocalFollow } from './grant.ts';
-import { companiesOf, findCode, placesNear, refuseHeld, type FindBy, type HeldLook } from './find.ts';
+import { companiesOf, findCode, placesNear, refuseHeld, seenSoon, type FindBy, type HeldLook } from './find.ts';
 import type { ConnectInput } from './join.ts';
 import { JoinLanes } from './join-lanes.ts';
 import { ShownRequests, type Decision } from './shown.ts';
@@ -221,15 +221,16 @@ export class RemoteService {
     return out;
   }
   /**
-   * Is a device of the company `code` (nine digits; `by`: its key, when known) names reachable? None: not_found. Nobody is asked to accept.
+   * Is the company `code` (nine digits; `by`: its key, when known) names not here yet? Nobody found: not_found, or no answer (find.ts seenSoon). Nobody is asked to accept.
    * A company this folder or another one here (`held`) holds already – a stopped copy too – is refused here, before "+" › Connect makes a new folder:
    * one whose key is known at once, so also when none of its devices answers.
    */
   async find(code: string, by: FindBy = {}, held?: HeldLook['by']): Promise<void> {
     const refuse = (companies: readonly string[]) => refuseHeld(companies, (company) => this.deps.alreadyHere?.(company), { by: held, own: this.deps.company.keys.heldPub() });
     if (by.company) refuse([by.company]);
-    refuse(companiesOf(await this.search(code, by)));
+    refuse(companiesOf(await seenSoon(this.search(code, by), this.deps.pairing !== undefined)));
   }
+  deviceKey(): string { return this.self().pub; }
   private search(code: string, by: FindBy, at?: string) {
     const lan = this.deps.lan;
     return findCode({ self: this.deps.identity.deviceId, ...(lan ? { lan: () => lan(at ? [at] : undefined) } : {}), meeting: this.deps.meeting }, code, by);

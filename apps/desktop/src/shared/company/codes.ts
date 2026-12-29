@@ -12,6 +12,7 @@ import { luhnDigit, validRemoteId } from '../model/remote.ts';
 import { PHONE_PAIR_LINK } from '../api/methods-phone.ts';
 import { b64url, fromB64url, hex } from '../bytes.ts';
 import { sha256 } from '../link/crypto.ts';
+import { readQr } from '../link/find/links.ts';
 import { codeOf, numberOfKey } from '../link/number.ts';
 
 export const CODE_LENGTH = 9;
@@ -62,8 +63,12 @@ export const pairText = (code: PairCode): string => (code.company ? codeLink(cod
 const PAIR_LINK = /\/pair\/?(?:#|%23)(.*)$/is;
 export const CUT_LINK = 'This link is not complete. Scan the QR code again.';
 
-/** Whether a text is what pairText writes: nine digits, or the whole link that names the company's key with them. */
+/** The text of the QR code a company shows: it names one device and a value of its own, neither the number nor the company's key. */
+export const isCompanyQr = (text: unknown): text is string => readQr(text)?.want === 'company';
+
+/** Whether a text is what pairText writes: nine digits, or the whole link that names the company's key with them. The QR code's text stands as it is. */
 export function isPairText(text: unknown): text is string {
+  if (isCompanyQr(text)) return true;
   try { return typeof text === 'string' && pairText(readPairCode(text)) === text; } catch { return false; }
 }
 

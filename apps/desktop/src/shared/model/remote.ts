@@ -244,7 +244,7 @@ declare module '../api/methods.ts' {
     /** Owner: accept (with the `code` the new device shows) or decline a request waiting here or on another device (`via`) – the joining side names its person; `name`: the person here does, where it named nobody. `next`: the digits were right, and Accept is still to come. */
     'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; code?: string; replace?: boolean; as?: string; name?: string }; result: { ok: true; next?: 'accept' } };
     /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). The company's code holds for one device and half an hour. */
-    'remote.qr': { params: void; result: { companyId?: CodeQr; myId?: CodeQr } };
+    'remote.qr': { params: { code: string } | void; result: { companyId?: CodeQr; myId?: CodeQr; /** Only with `code`: it is one of this company. */ sameCompany?: boolean } };
     /** Owner on a CEO's device: a new Company ID (for someone who left on bad terms) – every device takes the new key. */
     'remote.newCompanyId': { params: void; result: { companyId: string } | { pending: true } };
     /** Owner: a single-use join code (30 minutes) for a PC with nobody at it (2.1.87) – the code is in this answer only. */

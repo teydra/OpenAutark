@@ -110,7 +110,7 @@ test('a name changed before the digits goes with the proof', async () => {
 
 test('an agent\'s request asks nobody before the person says yes', async () => {
   const { home, eva } = await two();
-  const asked = await soon(eva.remote.connect({ code: number(home), name: 'Eva', agent: 'Manager' }));
+  const asked = await soon(eva.remote.connect({ code: number(home), name: 'Eva', agent: true }));
   assert.deepEqual([asked.status, asked.code, rows(home)], ['confirm', '', []]);
   const sure = await soon(eva.remote.confirm());
   assert.deepEqual([sure.status, rows(home).length], ['waiting', 1]);

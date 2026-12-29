@@ -24,7 +24,6 @@ import { loadingOf } from '../../host/company-loading.ts';
 import { homeIn } from '../../host/home-folder.ts';
 import { holdsCompanyAt } from '../../host/company-folder.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
-import { codeLink, type PairCode } from '../../shared/company/index.ts';
 import { resting } from '../../shared/model/company-rest.ts';
 import { RUN_STATE_FILE, type RunState } from '../../shared/model/launch.ts';
 import { WorkforceError, isErrorCode } from '../../shared/errors.ts';
@@ -162,18 +161,15 @@ export async function withOtherFacts(app: CompanyApp, entries: CompanyEntry[], o
 }
 
 /**
- * The company running on this PC beside this one whose Company ID or My ID `code` is, as it says itself (remote.qr over
- * loopback, `timeoutMs` each). A code from a link that names its company's key means that company alone: two companies can have the
- * same nine digits. One that does not run cannot say.
+ * The company running on this PC beside this one whose code this is (pairLine: a Company ID, a My ID or a QR code), as it
+ * says itself (remote.qr with the code over loopback, `timeoutMs` each; no QR code opens for that). One that does not run cannot say.
  */
-export async function companyWithCode(app: CompanyApp, code: PairCode, options: { signal?: AbortSignal; timeoutMs: number }): Promise<CompanyEntry | undefined> {
-  type Shown = { code?: unknown; url?: unknown };
-  const means = (shown?: Shown) => (code.company ? shown?.url === codeLink(code.digits, code.company) : shown?.code === code.digits);
+export async function companyWithCode(app: CompanyApp, code: string, options: { signal?: AbortSignal; timeoutMs: number }): Promise<CompanyEntry | undefined> {
   const found = await Promise.all(listCompanies(app).map(async (entry) => {
     const dir = entry.current || entry.home ? undefined : companyFolder(app, entry.id);
     if (!dir) return undefined;
-    const own = await callCompany(dir, 'remote.qr', undefined, options).catch(() => undefined) as { companyId?: Shown; myId?: Shown } | null | undefined;
-    return means(own?.companyId) || means(own?.myId) ? entry : undefined;
+    const said = await callCompany(dir, 'remote.qr', { code }, options).catch(() => undefined) as { sameCompany?: unknown } | null | undefined;
+    return said?.sameCompany === true ? entry : undefined;
   }));
   return found.find((entry) => entry !== undefined);
 }
