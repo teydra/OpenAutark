@@ -77,14 +77,15 @@ export class EmulatorPhone {
     if (over) this.log(`over the picture ${name}: Android says ${over[1]} does not respond`);
     try { writeFileSync(file, await run(['exec-out', 'screencap', '-p'], 30_000)); } catch (error) { this.log(`no picture ${name}: ${error.message}`); }
   }
-  /** Taps what a person would tap, once it is there and nothing lies over it. */
-  tap(role, name, ms) { return this.touch(() => this.page.find(role, name), `${role} "${name}"`, ms); }
-  async touch(find, what, ms = 30_000) {
+  /** Taps what a person would tap, once it is there and nothing lies over it. `did`: for a button that already acts on the press and is
+   *  another one when the finger leaves, so that no click comes (the microphone, 29.12.2026): whether the page shows that it acted. */
+  tap(role, name, ms, did) { return this.touch(() => this.page.find(role, name), `${role} "${name}"`, ms, did); }
+  async touch(find, what, ms = 30_000, did = () => false) {
     for (let go = 1; ; go += 1) {
       await this.until(find, (at) => at?.hit, `${what} to tap`, ms);
       await sleep(400); // a sheet that slides in is somewhere else a moment later
       const missed = await this.page.tapAimed(await find());
-      if (!missed) return;
+      if (!missed || await did()) return;
       this.log(`the tap missed ${what}: ${missed > 1 ? `it had moved by ${missed} px` : 'the page got no click'}`); // a person sees that and taps again
       if (go === 3) throw new Error(`three taps did not come to ${what}`);
     }

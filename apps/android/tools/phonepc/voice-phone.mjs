@@ -88,7 +88,7 @@ export class SpokenTo extends OnAndroid {
   async dictate(samples) {
     await this.inTheChat();
     const rested = await this.finger();
-    await this.phone.tap('button', 'Dictate');
+    await this.phone.tap('button', 'Dictate', undefined, () => this.page.eval(`Boolean(document.querySelector('button[aria-label="Stop dictation"], .dictation-busy'))`));
     console.log(`   the finger rested on the microphone for ${await rested()} ms`);
     await until(() => this.page.eval(`Boolean(document.querySelector('button[aria-label="Stop dictation"]'))`), (on) => on === true, 'the dictation to run', 30_000);
     await this.speak(samples);
