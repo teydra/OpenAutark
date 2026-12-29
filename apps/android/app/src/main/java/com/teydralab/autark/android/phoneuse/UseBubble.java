@@ -601,7 +601,7 @@ final class UseBubble {
         }
 
         @Override public void resized() {
-            int width = activity.room()[0];
+            int width = activity.room()[2]; // left, top, width, height: the left edge here made a field 0 wide, with no keyboard
             activity.place(params, Math.min(params.width, width));
         }
 
