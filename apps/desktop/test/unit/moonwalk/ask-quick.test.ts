@@ -7,7 +7,9 @@ import { entered } from '../models/harness.ts';
 import type { FetchFn } from '../../../src/runtime/engines/http/common.ts';
 import { warmQuick } from '../../../src/runtime/moonwalk/ask-quick.ts';
 import { workJob } from '../../../src/runtime/moonwalk/work.ts';
+import type { ProviderModelEntry } from '../../../src/shared/model/provider-entries.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
+import { modelAccess } from '../../../src/runtime/routing/pool.ts';
 import { company, plan, program, refused, speaks } from './ask-company.ts';
 import { B, F, Site, StagePage, type Sheet } from './job-stage.ts';
 
@@ -48,8 +50,9 @@ const CLAUDE = plan('acc_claude', 'claude');
 const KEY = entered('acc_openai', 'openai');
 
 /** The mail job in a company with these accounts; `answer`: Luna's answer to her request number `at`, from 1. */
-async function played(accounts: Account[], answer: (asked: Asked, at: number) => Response | Promise<Response> = (asked) => decides(asked)) {
+async function played(accounts: Account[], answer: (asked: Asked, at: number) => Response | Promise<Response> = (asked) => decides(asked), models?: ProviderModelEntry[]) {
   const h = await company(accounts);
+  if (models) h.settings.update({ providers: { [KEY.id]: { key: 'secret://sec_acc_openai', models } } });
   const next = accounts.includes(CLAUDE) ? 'claude' : 'openai'; // whose model works on where Luna's press ends
   const turns = program(h.engine(next), (turn) => speaks(turn, [worker(turn.input.map((item) => (item.type === 'text' ? item.text : '')).join(''))])).turns;
   const asked: string[] = [];
@@ -90,6 +93,17 @@ test('an OpenAI key only, and /v1/decisions refuses: normal Luna does the whole 
 test('Claude only: nobody asks OpenAI, a ChatGPT plan is no key', async () => {
   const t = await played([CLAUDE, plan('acc_codex', 'codex')]);
   assert.deepEqual([t.asked, t.quick, t.turns], [[], [], 4]);
+});
+
+test('a key kept to live video: Luna presses once its entry names her, and no other call may take the key by itself', async () => {
+  const live: ProviderModelEntry = { id: 'gpt-live-1.2', uses: ['voice'] };
+  const kept = await played([KEY, CLAUDE], undefined, [live]);
+  assert.deepEqual([kept.asked, kept.quick], [[], []]);
+  const named = await played([KEY, CLAUDE], undefined, [live, { id: 'gpt-6-luna' }]);
+  assert.deepEqual([named.quick, named.turns], [['gpt-6-luna', 'gpt-6-luna'], 2]);
+  const luna = named.h.catalog.list().find((one) => one.id === 'openai:gpt-6-luna')!;
+  assert.equal(modelAccess(named.h.services).accountsFor(luna).length, 1); // the key could run her
+  assert.deepEqual(modelAccess(named.h.services, new Set(), 'decision', 'work').autoFor(luna), []);
 });
 
 test('Luna is not sure: every press is the next model\'s', async () => {
