@@ -280,8 +280,8 @@ test('the helper refuses a stranger, a stale or replayed wake; 4009 ends it; ano
   const fresh = signWake((data) => b.identity.sign(data), fp, box, now, b64url(randomBytes(18)));
   assert.equal(((await helper.request(b.identity.fingerprint, fresh)) as { ok: boolean }).ok, true);
   now += 10;
-  assert.equal(((await helper.request(b.identity.fingerprint, fresh)) as { ok: boolean }).ok, false, 'a replay after the wake is refused');
-  assert.equal(helper.started.length, 1);
+  assert.equal(((await helper.request(b.identity.fingerprint, fresh)) as { ok: boolean }).ok, true, 'the same wake again (it comes both ways) gets its answer again');
+  assert.equal(helper.started.length, 1, 'and starts nothing');
 
   const other = await playedHelper(file, () => now);
   other.close(1006);
