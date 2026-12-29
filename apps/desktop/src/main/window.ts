@@ -105,7 +105,7 @@ export class MainWindow {
   /** A call, conversation or dictation of the page is live: its timers keep full speed while the window is hidden,
    *  minimized or behind another app (voice goes on); without voice the page is throttled again. */
   setVoiceLive(on: boolean): void {
-    try { this.browserWindow?.webContents.setBackgroundThrottling(!on); } catch { /* window closing */ }
+    this.deps.renderer.setVoiceLive(on);
     if (this.voice.setLive(on)) this.browserWindow?.close(); // the close the person asked for while voice was live
   }
 
