@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { entered } from '../models/harness.ts';
 import type { FetchFn } from '../../../src/runtime/engines/http/common.ts';
+import { warmQuick } from '../../../src/runtime/moonwalk/ask-quick.ts';
 import { workJob } from '../../../src/runtime/moonwalk/work.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { company, plan, program, refused, speaks } from './ask-company.ts';
@@ -58,6 +59,8 @@ async function played(accounts: Account[], answer: (asked: Asked, at: number) =>
     asked.push((init.headers as Record<string, string>).Authorization);
     return answer(JSON.parse(String(init.body)), asked.length);
   };
+  warmQuick(h.services, fetch); // the bubble opened a moment before the job
+  await new Promise((done) => { setImmediate(done); });
   const site = mail();
   const page = Object.assign(new StagePage(site), { open: async () => {} });
   const { result, dollars } = await workJob(h.services, { job: JOB, page, signal: new AbortController().signal, payer: 'ag_x', ref: 'run_x', cut: { answer: '', plain: '' } }, { fetch });

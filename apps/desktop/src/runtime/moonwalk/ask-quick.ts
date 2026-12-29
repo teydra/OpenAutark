@@ -22,6 +22,8 @@ import type { MoonQuick } from './types.ts';
 const WAIT_MS = 400;
 /** A late request still ends by itself, so that its connection stays open and what it cost is booked. */
 const REQUEST_MS = 3000;
+/** So long after an answer its connection still counts as open: seen open after 110 s. */
+const OPEN_MS = 100_000;
 /** After so many late or failed answers the job goes on without. */
 const LATE_MOST = 2;
 /** Dollars per token read; answers cost nothing (OpenAI's price list, 29.12.2026). */
@@ -33,7 +35,9 @@ const open = streamOver(new https.Agent({ keepAlive: true }));
 
 interface Rest { tries: number; until: number }
 const resting = new WeakMap<RuntimeServices, Map<string, Rest>>();
-const warming = new WeakMap<RuntimeServices, Promise<void>>();
+/** While its connection is being opened a press does not wait for it, the next model takes that one. */
+const warming = new WeakSet<RuntimeServices>();
+const answeredAt = new WeakMap<RuntimeServices, number>();
 
 /** The key a press may go to now, asked again for every one: a setting can change while a job runs. */
 function quickAccount(s: RuntimeServices): Account | undefined {
@@ -59,14 +63,15 @@ async function keyOf(s: RuntimeServices, account: Account): Promise<string> {
 /** Opens the connection before the first press needs it, with a request that costs nothing. Without a key it does nothing. */
 export function warmQuick(s: RuntimeServices, fetch: FetchFn = open): void {
   const account = quickAccount(s);
-  if (!account || warming.has(s)) return;
-  const ready = (async () => {
+  if (!account || warming.has(s) || performance.now() - (answeredAt.get(s) ?? -OPEN_MS) < OPEN_MS) return;
+  warming.add(s);
+  void (async () => {
     const response = await fetch(`${endpointFor(account)}/models/${QUICK_MODEL}`, {
       method: 'GET', headers: { Authorization: `Bearer ${await keyOf(s, account)}` }, redirect: 'error', signal: AbortSignal.timeout(REQUEST_MS),
     });
     await response.text(); // read to its end, else the connection is not free again
+    answeredAt.set(s, performance.now());
   })().catch(() => {}).finally(() => { warming.delete(s); }); // what is wrong with the key, the first press shows
-  warming.set(s, ready);
 }
 
 export interface QuickOptions {
@@ -86,11 +91,11 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
 
   /** One request to its end, whoever still waits for it. */
   const send = async (account: Account, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> => {
-    await warming.get(s);
     try {
       const headers = { Authorization: `Bearer ${await keyOf(s, account)}` };
       const response = await postJson(fetch, `${endpointFor(account)}/decisions`, headers, body, AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]));
       const answer = await response.json() as { usage?: { input_tokens?: unknown } } | null;
+      answeredAt.set(s, performance.now());
       const tokens = answer?.usage?.input_tokens;
       if (typeof tokens === 'number' && tokens > 0) {
         options.onUsage?.({ account, route: routeOf(account), usage: { inputTokens: tokens, outputTokens: 0, costUsd: tokens * TOKEN_USD } });
@@ -108,6 +113,10 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
     const account = quickAccount(s);
     const body = account && quickBody({ job, look, page, did }, options.safe);
     if (!account || !body) return null;
+    if (warming.has(s)) {
+      s.log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: 0, why: 'opening' });
+      return null;
+    }
     const from = performance.now();
     let timer: NodeJS.Timeout | undefined;
     const tooLate = new Promise<QuickSaid>((done) => { timer = setTimeout(() => done({ why: 'late' }), waitMs); });
