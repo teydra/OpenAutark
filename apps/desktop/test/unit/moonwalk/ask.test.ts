@@ -31,7 +31,7 @@ test('the request: streamed, short, cached on the standing text and the newest m
   assert.equal(url, 'https://api.anthropic.com/v1/messages');
   assert.equal(sentKey, 'key-of-acc_key');
   assert.deepEqual(body, {
-    model: 'claude-sonnet-5-6', max_tokens: 1200, stream: true,
+    model: 'claude-haiku-5-5', max_tokens: 1200, stream: true,
     system: [{ type: 'text', text: 'The rules.', cache_control }],
     messages: [
       { role: 'user', content: [{ type: 'text', text: 'one' }] },
@@ -61,7 +61,7 @@ test('one bill line and one usage report per call, with the cache and the dollar
   await t.ask();
   assert.equal(t.bill.length, 1);
   const { dollars, first, ms, ...rest } = t.bill[0];
-  assert.deepEqual(rest, { model: 'claude-sonnet-5-6', in: 10, write: 90, read: 900, out: 20 });
+  assert.deepEqual(rest, { model: 'claude-haiku-5-5', in: 10, write: 90, read: 900, out: 20 });
   assert.ok(dollars !== undefined && dollars > 0 && dollars < 0.01, `${dollars}`);
   assert.ok(first <= ms);
   assert.deepEqual(t.used, ['acc_key 1000/20']);
@@ -167,11 +167,23 @@ test('a used-up account hands the question to another one, and the job stays the
   assert.equal(t.used.length, 2, 'the refused try used nothing');
 });
 
-test('it goes over once: a third account is not tried', async () => {
-  const t = await line([() => refused(429)], [key, entered('acc_b', 'anthropic'), entered('acc_c', 'anthropic')]);
-  await assert.rejects(t.ask(), code('rate_limited'));
-  assert.equal(new Set(t.sent.map((one) => one.key)).size, 2);
-  assert.equal(t.sent.length, 4);
+test('it goes on along the connected accounts as long as there is a next one', async () => {
+  const accounts = [key, entered('acc_b', 'anthropic'), entered('acc_c', 'anthropic')];
+  const found = await line([() => refused(429), () => refused(429), () => answered('done')], accounts);
+  assert.equal(await found.ask(), 'done');
+  assert.equal(new Set(found.sent.map((one) => one.key)).size, 3);
+  const none = await line([() => refused(429)], accounts);
+  await assert.rejects(none.ask(), code('rate_limited'));
+  assert.equal(new Set(none.sent.map((one) => one.key)).size, 3);
+});
+
+test('a worker that never answers gives way to the next one, for the whole job', async () => {
+  const t = await line([silent, () => answered('done')], [key, entered('acc_b', 'anthropic')]);
+  assert.equal(await t.ask({ timeoutMs: 60 }), 'done');
+  await t.ask();
+  const [first, second, third] = t.sent.map((one) => one.key);
+  assert.notEqual(second, first);
+  assert.equal(third, second);
 });
 
 test('a refused key is not tried again, nor its twin, and no error shows it', async () => {

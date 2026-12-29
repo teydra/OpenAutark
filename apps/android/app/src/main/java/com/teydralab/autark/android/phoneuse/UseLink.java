@@ -21,7 +21,7 @@
 // The link that runs is linked() (one per paired company; the to-do button shows while one does); an attach answer tells
 // the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to
 // the live frames of the chat topic it subscribed (listen(): every live frame besides the two above, and the link's end).
-// `task.draft` (the PC's unsent line changed) goes to the bubble's draft alone (onDraft, DraftSync).
+// `task.draft` (the PC's old shared line changed) goes nowhere: the bubble's draft is its own (DraftHandover).
 // The app's incoming calls use it too (CallNotice: calls.live after each attach answer, calls.decline at a tap), and so do
 // other apps' calls noticed for Meetings (CallWatch: appCalls.report).
 // An adb stream with the phone's debugging rights (op `shell`, 2.1.145) goes to shell/FullAccess, which asks its own switch.
@@ -83,7 +83,6 @@ public final class UseLink {
     private static volatile UseLink linked;
     private static volatile Runnable linkChanged;
     private static volatile Runnable reachChanged;
-    private static volatile java.util.function.Consumer<Map<String, Object>> draftEar;
     private static volatile java.util.function.Consumer<Map<String, Object>> moonEar;
 
     private final Context context;
@@ -167,9 +166,6 @@ public final class UseLink {
 
     /** `listener` hears (any thread) when reachable() changed: the way to the device ended or stands again. */
     static void onReach(Runnable listener) { reachChanged = listener; }
-
-    /** `listener` hears (any thread) when the unsent line on the linked company's PC changed: {store, rev, save}. */
-    static void onDraft(java.util.function.Consumer<Map<String, Object>> listener) { draftEar = listener; }
 
     /** `listener` hears (any thread) what the linked company's Moonwalk jobs do now (moonwalk.state): the open session in the bubble. */
     static void onMoon(java.util.function.Consumer<Map<String, Object>> listener) { moonEar = listener; }
@@ -525,15 +521,11 @@ public final class UseLink {
     /** An agent's step may run: the person lets it (AgentsHere, the disclosure) and Android has the service on. */
     private boolean ready(UseService service) { return service != null && UseConsent.agreed(context) && AgentsHere.screen(context); }
 
-    /** A live frame of the device: a notice becomes the app's own, the unsent line's change goes to the bubble's draft; every
+    /** A live frame of the device: a notice becomes the app's own, the old shared line's change is nobody's here; every
      *  other one goes to the bubble's call, if it listens. */
     private void live(String event, Map<String, Object> data) {
         if ("notify".equals(event)) { AppNotices.event(context, data); return; }
-        if ("task.draft".equals(event)) {
-            java.util.function.Consumer<Map<String, Object>> draft = draftEar;
-            if (draft != null && linked == this) draft.accept(data);
-            return;
-        }
+        if ("task.draft".equals(event)) return;
         if ("moonwalk.state".equals(event)) moonState(link.pageIsHere(), data);
         Events ear = events;
         if (ear != null) ear.event(event, data);

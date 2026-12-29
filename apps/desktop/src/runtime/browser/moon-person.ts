@@ -13,6 +13,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { openingStep, readingStep } from '../moonwalk/job-steps.ts';
 import { sitesIn } from '../moonwalk/job-text.ts';
+import { errorSpot, mayStart, shortId } from '../moonwalk/job-story.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
 import { withLateWords } from '../moonwalk/person-late.ts';
 import { personGate } from './moon-gate.ts';
@@ -40,9 +41,12 @@ export interface PersonMoonOptions extends MoonLineOptions {
 /** Starts the job and comes back at once; the promise ends with it (nobody but a test has to wait for it). */
 export function startPersonMoon(services: RuntimeServices, args: MoonwalkStart, options: PersonMoonOptions): Promise<void> {
   const list = moonLiveOf(services);
-  if (!options.begun && list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
-  const url = moonStart(services, args);
-  personSeats(services);
+  const url = mayStart(services, 'browser', () => {
+    if (!options.begun && list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
+    const page = moonStart(services, args);
+    personSeats(services);
+    return page;
+  });
   const job = args.job.trim();
   const own = args.tab === undefined;
   const start = url ?? (own ? homeOf(services, job) : undefined);
@@ -53,7 +57,8 @@ export function startPersonMoon(services: RuntimeServices, args: MoonwalkStart, 
   const hand = { theirs: false };
   const at: At = { start, tab: args.tab };
   return withLateWords(live, job, (order) => work(services, order, at, live, hand, options).catch((error: unknown) => {
-    services.log.warn('moonwalk: the person\'s job ended early', { error: error instanceof Error ? error.message : String(error) });
+    services.log.warn('moonwalk: the person\'s job ended early', { job: shortId(live.id), ...errorSpot(error) });
+    live.story.broke(error);
     return failedEnd(services, closedTab(error), { stopped: live.signal.aborted, yours: hand.theirs ? YOURS : undefined });
   })).then(live.end);
 }
@@ -84,7 +89,7 @@ async function work(services: RuntimeServices, job: string, at: At, live: MoonHa
   const run = afterHand(sideMoon(caller, { tab: at.tab, space: GLOBAL_SPACE }, { onTab: (id) => { at.tab = id; live.tab(id); } }), hand, signal, wait);
   const own = services.settings.get().moonwalk; // read as each job starts: a change counts from the next one
   const worked = await workMoon(services, {
-    job: withInstructions(job, own), url: start, signal, run, gate: personGate(services), payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
+    job: withInstructions(job, own), url: start, signal, run, gate: personGate(services), story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(own), human: moonwalkSpeed(own) === 'deliberate', onStep: live.step,
     onAsk: live.ask, listen: live.listen, parts: true,
   }, line);

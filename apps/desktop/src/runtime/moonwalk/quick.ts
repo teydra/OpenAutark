@@ -1,0 +1,114 @@
+// The next press as a choice: a decision model gets the job and the things of the screen as a list and says which one comes next
+// and how sure it is (OpenAI /v1/decisions). It writes nothing, so it answers in a fraction of the time a worker needs.
+// A wrong press costs more than a slow one: one goes only where every sign says sure, everything else is the worker's step.
+// The limits were set on 22 phone screens and then tried on others (29.12.2026). What the model never noticed there is two people
+// with the same first name: it takes one of them and is sure, so the program looks for namesakes itself.
+// Owns: the questions, the limits, and what the answers mean. Never: sends, waits or presses (ask-quick.ts, job.ts).
+
+import type { MoonNow, MoonPage } from './types.ts';
+
+export const QUICK_MODEL = 'gpt-6-luna';
+
+/** From here on a press goes out: how sure the choice is, its share against the runner-up, and the two questions beside it. */
+const SURE = { confidence: 0.6, share: 0.85, ready: 0.9, several: 0.1 };
+/** From here on the next press counts as one that cannot be taken back. */
+const LAST_STEP = 0.5;
+/** A screen with more things than this is the worker's. */
+const MOST_THINGS = 150;
+/** So many of the last steps say where the job stands. */
+const DID_MOST = 12;
+
+const OTHER = [
+  { value: 'write', description: 'Text has to be written into a field first, or a search is the way.' },
+  { value: 'unclear', description: 'Two or more people or things here fit the name in the JOB, and nothing says which one is meant.' },
+  { value: 'finished', description: 'The JOB is done already, or the answer it asks for stands on this screen.' },
+  { value: 'nothing', description: 'This is the wrong app or page for the JOB, or it has to be scrolled.' },
+];
+
+/** Questions of one request are answered independently of each other, so each one stands for itself. */
+const PRESS = 'What comes next to get the JOB done? One press on this screen, or one of the last four. A notice over the page is closed without agreeing to it.';
+const BESIDE = [
+  { type: 'predicate', name: 'final', instructions: 'The next press that gets the JOB done sends, posts, calls, pays, orders, books, deletes or agrees to something, so that it cannot simply be taken back.' },
+  { type: 'predicate', name: 'several', instructions: 'The JOB names a person or thing, and two or more different entries on this screen fit that name equally well, so one would have to guess which is meant.' },
+  { type: 'predicate', name: 'ready', instructions: 'One press on a button or row of this screen, with nothing written first, is the right next step for the JOB, and it is clear which one.' },
+];
+
+const lineOf = (lines: readonly string[], n: number): string => lines.find((line) => new RegExp(`\\[(?:[a-z ]+ )?${n}\\b`).test(line)) ?? '';
+
+/** The request for this screen, or null where nothing on it can be chosen. `safe` takes secrets out of what goes to the model. */
+export function quickBody({ job, look, page, did }: Pick<MoonNow, 'job' | 'look' | 'page' | 'did'>, safe: (text: string) => string = String): Record<string, unknown> | null {
+  const seen = new Set<string>();
+  const things = page.order.filter((n) => {
+    if (page.kinds[n] === 'field') return false;
+    if (!page.names[n]) return true;
+    const same = `${page.names[n]}|${lineOf(look.lines, n).replace(/\d{3,4}/g, '')}`; // one button drawn twice, as Reply above and below a mail
+    return !seen.has(same) && !!seen.add(same);
+  });
+  if (!things.length || things.length > MOST_THINGS) return null;
+  const describe = (n: number): string => {
+    const own = page.names[n] || 'button without a name';
+    const line = lineOf(look.lines, n).replace(/\[(?:[a-z ]+ )?\d{3,4} ?/g, '[').slice(0, 90);
+    return safe(line && line !== `[${own}]` ? `${own} – in the line: ${line}` : own);
+  };
+  return {
+    model: QUICK_MODEL,
+    input: safe(`An assistant works ${page.apps ? (page.pc ? 'a window on a Windows PC' : 'an Android phone') : 'a web page in a browser'} for a person, one press at a time.
+JOB: ${job}
+DONE SO FAR: ${did.length ? did.slice(-DID_MOST).join(', ') : 'nothing yet'}
+
+THE SCREEN NOW, line by line. [923 Edit] is a button or row with its number, "field" takes text, "box" is on or off:
+${look.head}
+${look.lines.join('\n')}`),
+    questions: [
+      { type: 'choice', name: 'press', instructions: PRESS, choices: [...things.map((n) => ({ value: String(n), description: describe(n) })), ...OTHER] },
+      ...BESIDE,
+    ],
+  };
+}
+
+/** What the answers say. `n` only where the press may go; `why` in a word where it may not, for the log. `sure`: 0 to 1. */
+export interface QuickSaid { n?: number; sure?: number; why?: string }
+
+const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {});
+const rate = (value: unknown): number => (typeof value === 'number' && value >= 0 && value <= 1 ? value : NaN);
+
+/** Reads the answers to `quickBody`. A shape it does not know, a refusal and every doubt are the worker's step. */
+export function quickSaid(answer: unknown, now: Pick<MoonNow, 'job' | 'look' | 'page'>): QuickSaid {
+  const { answers } = record(answer);
+  if (!Array.isArray(answers) || answers.length !== 1 + BESIDE.length) return { why: 'unreadable' };
+  const [press, final, several, ready] = answers.map(record);
+  if (answers.some((one) => record(one).type === 'refusal')) return { why: 'refused' };
+  const sure = rate(press.confidence);
+  const chances = (Array.isArray(press.probabilities) ? press.probabilities : []).map((one) => rate(record(one).probability)).sort((a, b) => b - a);
+  const share = chances.length > 1 ? chances[0] / (chances[0] + chances[1]) : NaN;
+  if (typeof press.choice !== 'string' || [sure, share, rate(final.probability), rate(several.probability), rate(ready.probability)].some(Number.isNaN)) return { why: 'unreadable' };
+  if (OTHER.some((one) => one.value === press.choice)) return { sure, why: press.choice };
+  const n = Number(press.choice);
+  if (!now.page.order.includes(n) || now.page.kinds[n] === 'field') return { sure, why: 'unreadable' };
+  if (rate(final.probability) >= LAST_STEP) return { sure, why: 'last step' };
+  if (sure < SURE.confidence || share < SURE.share || rate(ready.probability) < SURE.ready || rate(several.probability) >= SURE.several) return { sure, why: 'unsure' };
+  if (namesake(now, n)) return { sure, why: 'namesake' };
+  return { n, sure };
+}
+
+/** The words of a text, "Anna's" and "Annas" as "anna". */
+const wordsOf = (text: string): string[] => (text.toLowerCase().match(/[\p{L}\p{N}]+(?:['’]s)?/gu) ?? [])
+  .map((word) => word.replace(/['’]s$/, '')).filter((word) => word.length > 2).map((word) => (word.length > 3 ? word.replace(/s$/, '') : word));
+
+/**
+ * Whether something else on the screen could be meant just as well: in another line, with the words of the job the chosen thing
+ * was taken for, or with one the job writes as a name. A thing whose whole name stands in the job, and only once here, is meant.
+ */
+export function namesake({ job, look, page }: { job: string; look: Pick<MoonNow['look'], 'lines'>; page: Pick<MoonPage, 'order' | 'kinds' | 'names'> }, n: number): boolean {
+  const ordered = wordsOf(job);
+  const asked = new Set(ordered);
+  const names = new Set(wordsOf((job.match(/\p{Lu}[\p{L}\p{N}]*(?:['’]s)?/gu) ?? []).join(' ')));
+  const own = wordsOf(page.names[n] ?? '');
+  const shared = [...new Set(own)].filter((word) => asked.has(word));
+  if (!shared.length) return false;
+  const mine = lineOf(look.lines, n);
+  const others = page.order.filter((one) => one !== n && page.kinds[one] !== 'field' && lineOf(look.lines, one) !== mine).map((one) => wordsOf(page.names[one] ?? ''));
+  const whole = ` ${ordered.join(' ')} `.includes(` ${own.join(' ')} `) && !others.some((other) => other.join(' ') === own.join(' '));
+  if (whole) return false;
+  return others.some((other) => shared.every((word) => other.includes(word)) || shared.some((word) => names.has(word) && other.includes(word)));
+}

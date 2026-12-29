@@ -113,9 +113,13 @@ export class ClaudeStreamParser {
   private retrying = false; // an API retry's note is showing
   private readonly quietTasks = new Set<string>(); // B-080: ambient or awaited task ids – never background work of the turn
 
-  constructor(emit: (event: EngineEvent) => void, now: () => number) {
+  private readonly tellAnswer: boolean; // finalResultOnly: say where an answer begins and a text block of it is complete
+  private readonly textBlocks = new Set<number>(); // open streamed text blocks: content index
+
+  constructor(emit: (event: EngineEvent) => void, now: () => number, tellAnswer = false) {
     this.emit = emit;
     this.now = now;
+    this.tellAnswer = tellAnswer;
   }
 
   /** Final answer blocks, else `result.result` (never an error text or a streamed work update). */
@@ -187,6 +191,7 @@ export class ClaudeStreamParser {
         if (event.type === 'message_delta') this.observe(delta);
         if (event.type === 'content_block_delta' && delta.type === 'text_delta' && typeof delta.text === 'string') {
           this.streamedText = true;
+          this.textBlocks.add(num(event.index) ?? 0);
           s.text += delta.text;
           this.emit({ type: 'text', delta: delta.text });
         } else if (event.type === 'content_block_delta' && delta.type === 'thinking_delta' && typeof delta.thinking === 'string' && delta.thinking) {
@@ -206,7 +211,11 @@ export class ClaudeStreamParser {
           this.emit({ type: 'reasoning_end', id: this.thinking.get(index)!, ...(signature ? { signature } : {}) });
           this.thinking.delete(index);
           this.signatures.delete(index);
+        } else if (event.type === 'content_block_stop' && this.textBlocks.delete(num(event.index) ?? 0)) {
+          if (this.tellAnswer) this.emit({ type: 'answer', at: 'end' });
         } else if (event.type === 'message_start' && isRecord(event.message)) {
+          this.textBlocks.clear();
+          if (this.tellAnswer) this.emit({ type: 'answer', at: 'start' });
           this.observe(event.message);
           this.messageId = str(event.message.id) ?? '';
           s.modelCalls++; // package C: one main-thread model call

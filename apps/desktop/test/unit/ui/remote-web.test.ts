@@ -118,7 +118,7 @@ test('the remote tab: no keyboard grab on a picture appearing, the address row\'
   const toolbar = /<div class="browser-live-toolbar">([^]*?)\n {6}<\/div>/.exec(tab)?.[1] ?? '';
   const order = ['label="Back"', 'label="Forward"', 'label="Reload"', 'class="remote-web-mark"', '<Address', 'browser-live-trail'].map((cell) => toolbar.indexOf(cell));
   assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!)), `Back, Forward, Reload first, the menu cell last: ${order.join(', ')}`);
-  assert.match(source('WorkspacePane.tsx'), /<RemoteWebTab [^>]*trail=\{<>\{moonTabOf\(entry\) && <MoonButton entry=\{entry\} \/>\}<PaneMenu id=\{entry\.id\} \/><\/>\}/, 'the pane\'s menu cell (All tabs, History, Full view) is there');
+  assert.match(source('WorkspacePane.tsx'), /<RemoteWebTab [^>]*trail=\{<PaneMenu id=\{entry\.id\} \/>\}/, 'the pane\'s menu cell (All tabs, History, Full view) is there');
   assert.match(tab, /const connected = rpc\.status\.value === 'open'/);
   assert.match(tab, /const late = useLate\(connected \? farProblem\(error, state\?\.error\) : null, PROBLEM_GRACE_MS\)/, 'show a far PC problem only while connected, after its grace');
   assert.match(tab, /const problem = connected \? late : null;\s*[^\n]*\n\s*const shown = problem \? null : frame/, 'the connection line alone speaks, with or without a picture');

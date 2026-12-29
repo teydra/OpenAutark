@@ -47,6 +47,8 @@ export interface AfterPress {
   dirty: boolean;
   /** The last command was Enter in a field. */
   entered: boolean;
+  /** The last command only closed something or went back. */
+  closed: boolean;
   shown: string | undefined;
   /** Whether those words stand on a page. */
   stands: boolean;
@@ -55,7 +57,7 @@ export interface AfterPress {
 }
 
 /** The last press and the answer came together: why the page does not show yet that it took it, else null. */
-export function notYet({ page, before, now, fresh, changed, dirty, entered, shown, stands, woes }: AfterPress): string | null {
+export function notYet({ page, before, now, fresh, changed, dirty, entered, closed, shown, stands, woes }: AfterPress): string | null {
   if (page.ask) return 'the page asks something first';
   if (page.pending) return 'the page is still working on it';
   if (inside(now) && (!inside(before) || now.head !== before.head)) return 'a window opened';
@@ -65,5 +67,6 @@ export function notYet({ page, before, now, fresh, changed, dirty, entered, show
   const same = before.head === now.head && (dirty ? changes(quiet(before), quiet(now)) : changes(before, now)) === null;
   if (!changed || same) return 'nothing changed on the page, it does not show yet that this is done';
   if (shown && !stands) return 'the words you give do not stand on the page';
+  if (closed) return 'that only closed something, read first what lies behind it'; // its words may stand there since before
   return entered && !shown ? 'read first what Enter brought' : null;
 }

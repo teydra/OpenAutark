@@ -1,14 +1,13 @@
 // Owns: the desktop sidebar's bubble handle, pointer capture and visibility state from main.
 // Never: places the native floating window or decides which PC owns it.
 
-import { signal } from '@preact/signals';
-import { useBubbleHandle } from '../lib/bubble-handle.ts';
+import { desktopBubble, useBubbleHandle } from '../lib/bubble-handle.ts';
 import type { BubbleHandleState, BubbleWhy } from '../../shared/api/desktop.ts';
 import { HOME_SNAP, MARK_PATHS } from '../../shared/brand/autark-mark.ts';
 import { bridge as desktop } from '../lib/platform.ts';
 import { pushToast } from '../lib/toasts.ts';
 
-export const desktopBubble = signal<BubbleHandleState>({ available: false, out: false });
+export { desktopBubble };
 
 /** Why the bubble does not come here, with what helps: at the icon, after a click on it, and in Settings. */
 export const BUBBLE_WHY: Record<BubbleWhy, string> = {

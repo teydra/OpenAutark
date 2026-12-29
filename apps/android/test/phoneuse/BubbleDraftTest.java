@@ -152,7 +152,7 @@ public final class BubbleDraftTest {
         String close = method(button, "void close()");
         check(close.contains("draftWork.shutdown();") && !close.contains("draftWork.shutdownNow()"), "closing never cuts a write off");
         String keep = method(button, "private void keepDraft()");
-        check(keep.contains("if (closed) return;") && keep.contains("kept.changed(text, caret, headDevice, headId, shared.state());"), "the teardown never overwrites the kept words");
+        check(keep.contains("if (closed) return;") && keep.contains("kept.changed(text, caret, headDevice, headId, home.state());"), "the teardown never overwrites the kept words");
         check(button.contains("BubbleCaret.insert(draft, draftStart, draftCaret, text)") && button.contains("if (field == null) { draft = text; draftStart = draftCaret = caret; keepDraft(); return; }"),
                 "words that land while the window is gone are kept too");
     }

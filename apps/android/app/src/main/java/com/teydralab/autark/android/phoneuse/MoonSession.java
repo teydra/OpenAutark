@@ -1,11 +1,13 @@
 // The person's open Moonwalk session on this phone: the microphone, the ear, the words' way (MoonTalk) and the bubble, tied together.
 // Owns: when it listens – from the tap until ✕, the moon again, a dark screen without a job, or a long quiet – and that it does not
-// take a video's voice for the person's: while sound plays that was not there at the start, it hears nothing and says so.
+// take a video's voice for the person's: while sound plays that was not there at the start, it hears nothing and says so. It comes back to
+// listening by itself – the sound over, the microphone free again – or with one tap on the bubble (again); never by asking for text.
 // Never: decides what words mean, or keeps sound. Everything but the microphone's and the ear's threads is the main thread's.
 package com.teydralab.autark.android.phoneuse;
 
 import android.content.Context;
 import android.media.AudioManager;
+import android.media.AudioRecordingConfiguration;
 import android.os.Handler;
 import android.os.SystemClock;
 import com.teydralab.autark.android.R;
@@ -15,8 +17,8 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
     interface Owner { void over(MoonSession session); }
 
     private static final long LOOK_MS = 3000, STATE_MS = 15_000, SOUND_MS = 400;
-    private static final String PLAYS = "Not listening while sound plays. Tap to write.";
-    private static final String NO_MIC = "The microphone is off. Tap to write.";
+    private static final String PLAYS = "Sound is playing. Tap to talk anyway.";
+    private static final String NO_MIC = "Another app has the microphone. Tap to talk here.";
 
     private final Context context;
     private final UseLink link;
@@ -24,13 +26,14 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
     private final Handler main;
     private final Owner owner;
     private final HeldAudio.Hearer hearer;
+    private final String language;
     private final BubbleMoon calls;
     private final MoonTalk talk;
     private final AudioManager audio;
     private final Runnable looking = this::look;
     private Mic mic;
     private MoonEar ear;
-    private boolean over;
+    private boolean over, dark;
     private long stateAt;
     /** Sound plays that was not there when the session began (the microphone's thread asks). */
     private volatile boolean plays;
@@ -42,6 +45,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         this.bubble = bubble;
         this.main = main;
         this.owner = owner;
+        this.language = language;
         hearer = Dictation.hearer(link, language, () -> {});
         calls = new BubbleMoon(link, main);
         talk = new MoonTalk(calls, this, link.deviceId());
@@ -68,7 +72,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
                 if (net == null) net = new VoiceEar(Hotword.net(context, R.raw.silero_vad));
                 return net.heard(block, count);
             }
-        }, hearer, this);
+        }, hearer, this, new MoonLine(listener -> link.hearing().line(language, listener)));
         long[] asked = { 0 };
         boolean opened = next.start((block, count) -> {
             long at = SystemClock.elapsedRealtime();
@@ -100,16 +104,35 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         plays = false;
     }
 
-    /** Another app took the microphone: a running job goes on, and words for it can be written. */
+    /** Another app took the microphone: a running job goes on, and the bubble listens again once that app is through (look). */
     private void lost() {
         deaf();
-        if (talk.running()) changed(); else talk.close();
+        changed();
+    }
+
+    /** Whether nobody else records or is in a call: the bubble takes the microphone from nobody by itself. */
+    private boolean free() {
+        TodoButton todo = todo();
+        if (dark || !Mic.allowed(context) || todo != null && todo.micTaken() || audio == null || audio.getMode() != AudioManager.MODE_NORMAL) return false;
+        for (AudioRecordingConfiguration one : audio.getActiveRecordingConfigurations()) if (!Mic.own(one.getClientAudioSessionId())) return false;
+        return true;
+    }
+
+    private void listenAgain() {
+        if (listen()) { TodoButton todo = todo(); if (todo != null) todo.moonListens(); }
+        changed();
+    }
+
+    private static TodoButton todo() {
+        UseService service = UseService.current();
+        return service == null ? null : service.todo();
     }
 
     /** The screen went dark, or is unlocked again: nobody's voice reaches a running job through a locked phone. */
     void dark(boolean dark) {
+        this.dark = dark;
         if (over) return;
-        if (!dark) { if (mic == null && listen()) changed(); return; }
+        if (!dark) { if (mic == null) listenAgain(); return; }
         if (talk.running()) deaf(); else talk.close();
     }
 
@@ -118,8 +141,9 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
     private void look() {
         if (over) return;
         if (UseLink.linked() != link) { talk.close(); return; }
-        talk.look(ear != null && ear.speaking());
+        talk.look(ear != null && ear.speaking() || bubble.writesToSession()); // who writes is not quiet
         if (over) return;
+        if (mic == null && free()) listenAgain();
         if (talk.running() && now() - stateAt >= STATE_MS) {
             stateAt = now();
             calls.look((state, problem, code) -> { if (problem == null) state(state); });
@@ -139,17 +163,31 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
 
     @Override public void live(String words) { main.post(() -> talk.live(words)); }
 
-    @Override public void part(String words) { main.post(() -> talk.words(words)); }
+    @Override public void part(String words, MoonEar.How how) { main.post(() -> talk.words(words, how)); }
 
     @Override public void unheard() { main.post(talk::unheard); }
 
     // ---- UseBubble.Session ----
 
-    @Override public String line() { return talk.line() + (mic == null ? "\n" + NO_MIC : plays ? "\n" + PLAYS : ""); }
+    @Override public String line() {
+        String why = mic == null ? NO_MIC : plays ? PLAYS : null, says = talk.line();
+        return why == null ? says : MoonTalk.LISTENING.equals(says) ? why : says + "\n" + why; // never "Listening" while it does not
+    }
+
+    @Override public boolean hears() { return mic != null && !plays; }
+
+    /** The person's tap on the bubble that does not listen: what plays is theirs, and the microphone comes back here. */
+    @Override public void again() {
+        if (over) return;
+        if (mic == null) { listenAgain(); return; }
+        playedBefore = true;
+        plays = false;
+        changed();
+    }
 
     @Override public String heard() { return talk.heard(); }
 
-    @Override public void wrote(String words) { talk.words(words); }
+    @Override public void wrote(String words) { talk.words(words, MoonEar.How.TYPED); }
 
     /** The ✕, the moon again, or the service going off: the job ends too. */
     @Override public void close() { talk.close(); }

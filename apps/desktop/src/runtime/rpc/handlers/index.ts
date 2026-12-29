@@ -61,6 +61,7 @@ import { register as terms } from './terms.ts'; // 19.12.2026: the terms, accept
 import { register as securityMode } from './security-mode.ts'; // 19.11.2026: the security mode's topic texts
 import { register as securityApprovals } from './security-approvals.ts'; // 19.11.2026: security requests, answers, window apps
 import { register as voicePlan } from './voice-plan.ts'; // STIMME 21.11.2026: voice.planLogin – my phone hears dictation at the plan itself
+import { register as voiceLine } from './voice-line.ts'; // 3.1.71: Moonwalk's panel hears words while they are spoken
 import { register as voiceClaude } from './voice-claude.ts'; // 18.1.37: Claude Code listens at this PC, after the person's yes
 import { register as receipts } from './receipts.ts'; // identity-sync P6: sync.receipts – the version vectors as the chat's ticks
 import { register as github } from './github.ts'; // 3.1.152: the one GitHub sign-in
@@ -73,7 +74,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts registers system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, moonwalk, pane, work, remote, myId, friends, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, guests, appCalls, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, plugins, pluginStore, pluginSettings, pluginDevices, companies, sideTabs, phoneUse, direct, securityMode, fullAutark, terms, securityApprovals, voicePlan, voiceClaude, receipts, texts, github, githubGit, rpcMethods, screen, session];
+const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, moonwalk, pane, work, remote, myId, friends, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, guests, appCalls, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, plugins, pluginStore, pluginSettings, pluginDevices, companies, sideTabs, phoneUse, direct, securityMode, fullAutark, terms, securityApprovals, voicePlan, voiceLine, voiceClaude, receipts, texts, github, githubGit, rpcMethods, screen, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

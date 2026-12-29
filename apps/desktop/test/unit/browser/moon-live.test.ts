@@ -24,7 +24,7 @@ function rig() {
 test('steps reach the window at most once in the interval, with the latest one', () => {
   const { live, clock, sent, due } = rig();
   const job = live.begin({ agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.example' });
-  assert.deepEqual(sent[0]!.jobs, [{ id: 'moon-1', agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.example', startedAt: 1000 }]);
+  assert.deepEqual(sent[0]!.jobs, [{ id: job.id, agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.example', startedAt: 1000 }]);
   clock.now += 10;
   job.step('pressing "A"');
   job.step('pressing "B"');

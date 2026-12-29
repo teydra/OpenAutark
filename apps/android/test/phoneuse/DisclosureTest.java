@@ -39,7 +39,7 @@ public final class DisclosureTest {
             String strings = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("autark.android") + "/app/src/main/res/values/strings.xml")), java.nio.charset.StandardCharsets.UTF_8);
             check(strings.contains("<string name=\"use_label\" translatable=\"false\">" + DisclosureText.SERVICE + "</string>"));
             String pull = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(base + "BubblePull.java")), java.nio.charset.StandardCharsets.UTF_8);
-            String agreed = disclosure.substring(disclosure.indexOf("if (UseConsent.agreed(this))"), disclosure.indexOf("LinearLayout column"));
+            String agreed = disclosure.substring(disclosure.indexOf("if (agreed && !moon)"), disclosure.indexOf("LinearLayout column"));
             check(agreed.contains("Toast.makeText(") && agreed.contains("DisclosureText.turnOn(section)") && agreed.indexOf("Toast.makeText(") < agreed.indexOf("openSettings()"));
             // Mika 27.11.2026: the settings are asked to scroll to Autark's own row (the service's flattened name)
             String open = disclosure.substring(disclosure.indexOf("private void openSettings()"));
@@ -56,7 +56,9 @@ public final class DisclosureTest {
             check(disclosure.contains("UseService.appFront(true);") && disclosure.contains("UseService.appFront(false);"));
             // 26.12.2026: open on an agents' screen it leaves the person's button as it is, on both ways
             check(disclosure.contains("overIt = getWindowManager().getDefaultDisplay().getDisplayId() == Display.DEFAULT_DISPLAY; if (overIt) UseService.appFront(true);") && disclosure.contains("if (overIt) UseService.appFront(false);"));
-            check(disclosure.contains("UseConsent.agree(this); UseService.notifyChanged(); if (UseService.current() == null) openSettings(); finish();"));
+            String tap = disclosure.substring(disclosure.indexOf("agree.setOnClickListener("), disclosure.indexOf("buttons.addView(agree,"));
+            check(tap.indexOf("UseConsent.agree(this);") > 0 && tap.indexOf("UseConsent.agree(this);") < tap.indexOf("if (UseService.current() == null) {")
+                    && tap.indexOf("if (UseService.current() == null) {") < tap.indexOf("openSettings();") && tap.indexOf("openSettings();") < tap.indexOf("finish();"));
             // 24.12.2026: a switch whose thumb is pulled changes without a click, so what is saved follows the change
             String files = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(base + "FilesDisclosure.java")), java.nio.charset.StandardCharsets.UTF_8);
             check(files.contains("toggle.setOnCheckedChangeListener(") && !files.contains("toggle.setOnClickListener("));

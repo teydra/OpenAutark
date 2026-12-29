@@ -114,6 +114,22 @@ test('a field says by itself what it holds and that it has the cursor: no window
   assert.deepEqual(did, ['set_value File name: list.txt', 'focus Tags', 'enter']);
 });
 
+test('words without a field go to the window itself, brought in front first', async () => {
+  const did: string[] = [];
+  let front = false;
+  const computer = {
+    windows: async () => [{ hwnd: 7, title: 'Calculator', process: 'Calc', pid: 7, rect: [0, 0, 800, 600], minimized: false, foreground: front, app: false }],
+    nodes: async () => ({ hwnd: 7, title: 'Calculator', popups: [], truncated: false, nodes: [{ d: 0, p: -1, rid: '1', role: 'window', name: 'Calculator', rect: [0, 0, 800, 600] }] }),
+    focusWindow: async () => { front = true; did.push('front'); return { focused: true }; },
+    type: async ({ text }: { text: string }) => { did.push(text); },
+  } as unknown as PcHands;
+  let now = 1000;
+  const side = new MoonPcSide({ computer, caller: {} as never, signal: new AbortController().signal, launch: async () => false, wait: async (ms) => { now += ms; }, now: () => now });
+  await side.step({});
+  assert.equal((await side.step({ act: 'text', mode: 'add', text: '12*34', seen: side['count'] as number })).done, true);
+  assert.deepEqual(did, ['front', '12*34']);
+});
+
 /** Ctrl+S opens a save window while the slow look at the note is still under way. */
 function saves() {
   let now = 1000;

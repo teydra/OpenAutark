@@ -1,12 +1,11 @@
-/* Moonwalk's strip under the page (ui/workspace/MoonBar.tsx): the field for a job, the line of the one that runs, and
-   how the person's own job ended. It takes its height from the page above it, so nothing lies over the page. The phone's
-   sheet (MoonSheet.tsx) shows the same parts with more room.
+/* Moonwalk's line under the page (ui/workspace/MoonBar.tsx): an agent's job that runs there, with Stop. It takes its
+   height from the page above it, so nothing lies over the page.
    Owns: these looks. Never: the page above it or its address row. */
 .moon-bar {
   display: flex; flex: none; flex-direction: column; gap: 6px; box-sizing: border-box; min-width: 0; padding: 8px;
   border-top: 1px solid var(--line); background: var(--surface); -webkit-app-region: no-drag; app-region: no-drag;
 }
-/* the page keeps the rest of the height, whether or not the strip stands under it */
+/* the page keeps the rest of the height, whether or not the line stands under it */
 .workspace-pane > :has(+ .moon-bar) { min-height: 0; overflow: hidden; }
 
 .moon-line { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 32px; padding: 0 0 0 8px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); white-space: nowrap; }
@@ -14,44 +13,9 @@
 .moon-step { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .moon-step::before { content: '· '; color: var(--muted); }
 .moon-time { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-variant-numeric: tabular-nums; }
-.moon-link { flex: none; height: 28px; padding: 0 8px; border-radius: 8px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); white-space: nowrap; }
-.moon-link:hover:not(:disabled) { background: var(--hover); }
-.moon-link:disabled { color: var(--muted); }
-
-.moon-field { display: flex; align-items: flex-end; gap: 2px; padding: 4px 6px 4px 4px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
-.moon-field:focus-within { border-color: var(--focus); }
-.moon-mark { display: grid; flex: none; place-items: center; width: 30px; height: 32px; color: var(--muted); }
-.moon-input {
-  display: block; flex: 1 1 auto; min-width: 0; min-height: 32px; box-sizing: border-box; padding: 6px 2px; resize: none; outline: none; border: 0;
-  background: transparent; color: var(--text); caret-color: var(--text); font: inherit; font-size: calc(14px * var(--ui-text, 1)); line-height: 20px; scrollbar-width: none;
-}
-.moon-input::placeholder { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
-.moon-field > .icon-button { margin-bottom: 2px; } /* 28 px in a line of 32: the microphone and the arrow stand level with the words */
-
-.moon-end { display: flex; flex-direction: column; min-width: 0; padding: 4px 4px 8px 8px; border: 1px solid var(--line); border-radius: var(--r-md); }
-.moon-end-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 32px; color: var(--muted); font-size: calc(12.5px * var(--ui-text, 1)); }
-.moon-end.is-answer .moon-end-head > .icon { color: var(--success); }
-.moon-end.is-ready .moon-end-head > .icon, .moon-end.is-limit .moon-end-head > .icon { color: var(--warn); }
-.moon-end.is-failed .moon-end-head > .icon { color: var(--danger); }
-.moon-end-job { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.moon-end-body { max-height: min(40vh, 320px); padding-right: 8px; overflow-y: auto; overscroll-behavior: contain; font-size: calc(14px * var(--ui-text, 1)); line-height: 1.45; user-select: text; }
-.moon-end-text { margin: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.moon-end-quote { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--line); color: var(--secondary); overflow-wrap: anywhere; }
-.moon-end-did { margin-top: 8px; color: var(--muted); font-size: calc(12.5px * var(--ui-text, 1)); }
-.moon-end-did > summary { cursor: pointer; }
-.moon-end-did > ol { margin: 4px 0 0; padding-left: 20px; }
-.moon-end-did li { overflow-wrap: anywhere; }
-
-.moon-sheet-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; outline: none; }
-.moon-about { margin: 0; color: var(--secondary); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.45; }
-.moon-order { margin: 0; color: var(--text); font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
-.moon-sheet .moon-line { padding-left: 2px; white-space: normal; }
-.moon-sheet .moon-step { overflow-wrap: anywhere; line-height: 1.35; }
-.moon-sheet .moon-end-body { max-height: min(55vh, 560px); }
 
 .mobile-shell .moon-bar { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
-.mobile-shell .moon-input { font-size: calc(16px * var(--ui-text, 1)); line-height: 22px; } /* 16 px: no iOS zoom on focus */
 @media (pointer: coarse) {
-  .moon-line, .moon-end-head { min-height: 40px; }
-  .moon-link, .moon-line > .stop-run { height: 34px; }
+  .moon-line { min-height: 40px; }
+  .moon-line > .stop-run { height: 34px; }
 }

@@ -35,6 +35,7 @@
 // HOTWORD 16.12.2026: page → app {t:'hotword', on?}, app → page {t:'hotword', on, available, title, text} (replayed) –
 // the phone's "Listen for 'Hey Autark'" switch and, as always? and locked? with their title and text, its two more (lib/hotword.ts); an older app never answers and the row stays hidden.
 // AGENTS ON THIS PHONE 22.12.2026: page → app {t:'agentsHere', on?, screen?}, app → page {t:'agentsHere', on, screen} (lib/agents-phone.ts; never from the Lite app)
+// MOONWALK 29.12.2026: page → app {t:'moon'} – the moon was tapped: the app steps back and its small bubble listens ('status' says moon:true; workspace/moonwalk.ts).
 // PHONE PC 22.12.2026: page → app {t:'phonePc', on?, code?, remove?, licences?}, app → page {t:'phonePc', on, state, joined, …}
 // (replayed) – this phone as a PC of its company (lib/phone-pc.ts); an older app and the one from Google Play never answer.
 // BETA 19.12.2026: page → app {t:'beta', on}, app → page {t:'beta', on} – the person's "Beta versions" (lib/beta.ts).
@@ -78,14 +79,12 @@
 // {instead?}), app → page myId {id, result} | {id, error}, myId.updated, myId.show (replayed); 'status' says myId:true
 // (shell/my-id/door.ts).
 // UNSENT TASKS 25.12.2026: app → page bubble.tasks {list: [{id, text, files: [{name, kind: 'audio' | 'image' | 'file'}], to?, state:
-// 'held' | 'waiting' | 'sending', note?, at, line?: {store, rev}}], away?, gone?} (replayed; at every page load and change) – the tasks the
-// to-do bubble has not sent, only of the company on screen; `line`: the agreed line (tasks.draft) a task was, gone once its words
-// change; away:true with an empty list: locked or not running, so nothing left, it is only not shown. Page → app bubble.task {id,
-// act: 'send' | 'delete' | 'text', text?} – the next list is the answer; for a task on its way or gone the list alone. Page → app
-// bubble.took {store, rev} – the page made a task of this agreed line, so the bubble's line loses it; for a task with `line` the
-// page does the same. `gone` {store, rev, text?: true, files?: [fileId]}, and page → app bubble.gone with the same fields: what he
-// deleted of this agreed line on one side (all its words, those recordings), for the other while the PC is away. 'status' says
-// bubbleTasks:true (tasks/unsent-tasks.ts).
+// 'held' | 'waiting' | 'sending', note?, at, line?: {store, rev}}], away?} (replayed; at every page load and change) – the tasks the
+// to-do bubble has not sent, only of the company on screen: never what is still being written in it (owner, 29.12.2026). `line`: the line
+// page and bubble once shared (shared/model/task-draft.ts), on a task an app of before made of it; the page's own copy goes.
+// away:true with an empty list: locked or not running, so nothing left, it is only not shown. Page → app bubble.task {id,
+// act: 'send' | 'delete' | 'text', text?} – the next list is the answer; for a task on its way or gone the list alone. 'status'
+// says bubbleTasks:true (tasks/unsent-tasks.ts).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface

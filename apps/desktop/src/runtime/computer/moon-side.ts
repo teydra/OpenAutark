@@ -266,7 +266,10 @@ export class MoonPcSide implements MoonPhoneSide {
         await this.politely(() => computer.drag({ x1: from.x, y1: from.y, x2: to.x, y2: to.y, durationMs: 500, ...how }));
         return;
       }
-      case 'text': return this.write(need(row), step);
+      case 'text':
+        if (step.row !== undefined) return this.write(need(row), step);
+        await this.front(); // no field: the window itself takes the keys
+        return this.type(step.text ?? '');
       case 'enter': case 'key': {
         if (!menu) await this.front();
         if (row) await this.cursor(row);
@@ -346,8 +349,12 @@ export class MoonPcSide implements MoonPhoneSide {
     // A chat sends on Enter: a line break is typed as the one that never does.
     for (const [i, line] of breaks(text).split('\n').entries()) {
       if (i) await this.keys('shift+enter');
-      for (let at = 0; at < line.length; at += TYPE_MAX) await this.politely(() => this.deps.computer.type({ text: line.slice(at, at + TYPE_MAX), ...this.how() }));
+      await this.type(line);
     }
+  }
+
+  private async type(line: string): Promise<void> {
+    for (let at = 0; at < line.length; at += TYPE_MAX) await this.politely(() => this.deps.computer.type({ text: line.slice(at, at + TYPE_MAX), ...this.how() }));
   }
 
   /** Sets the value of a field by itself. False: it did not take it. */

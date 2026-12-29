@@ -207,10 +207,10 @@ test('without an account that can work now it says in their words what is missin
     return [text, r.services];
   };
   const used = (id: string, hours: number) => plan(id, 'claude', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 100, resetsAt: T0 + hours * 3_600_000 }] } });
-  const connect = 'Moonwalk needs a Claude or ChatGPT account that can work now. You can connect one in Settings › Models.';
+  const connect = 'Moonwalk has no AI account it can use. Connect Claude, ChatGPT or an API key in Settings › Models.';
   assert.equal((await says([]))[0], connect);
   const [full, services] = await says([used('acc_late', 9), used('acc_soon', 2)]);
-  assert.equal(full, `Your Claude plan is at its limit until ${stampText(T0 + 2 * 3_600_000, profileZone(services), T0)}. Moonwalk can work again then.`);
+  assert.equal(full, `Your connected AI accounts are paused or at their limit until ${stampText(T0 + 2 * 3_600_000, profileZone(services), T0)}. Moonwalk can work again then.`);
   assert.equal((await says([account('acc_key', 'anthropic', { secretId: 'sec_acc_key' })], false))[0], 'Only an account that is billed per use could run Moonwalk now, and paid use is off.');
 });
 
