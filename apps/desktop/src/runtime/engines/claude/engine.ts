@@ -315,7 +315,7 @@ export class ClaudeEngine implements Engine {
     if (ref && !this.kept.has(ref)) return { text: '', stop: 'error', error: KEPT_GONE };
     ref ??= await this.startKept(exe, input);
     const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* isolate */ } };
-    const line = await this.kept.say(ref, await userContent(this.files, input), emit, input.signal, input.beforeDispatch);
+    const line = await this.kept.say(ref, await userContent(this.files, input), emit, input.signal, input.beforeDispatch, input.finalResultOnly);
     const s = line.parser.state;
     this.rememberWindows(input.account.id, s.contextWindows);
     const result: EngineTurnResult = { ...line.parser.completion(input), usage: s.usage, contextTokens: s.contextTokens, session: { ref, generation: input.session?.generation ?? 1 } };

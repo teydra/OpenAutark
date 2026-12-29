@@ -14,6 +14,7 @@ import type { EngineTurnResult } from '../engines/types.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
 import { HELPER_DIR, runOnce } from '../decision/engine-runner.ts';
 import { assertCurrent, MAX_ANSWER, type MoonTry } from './ask-key.ts';
+import { onceReader } from './ask-once.ts';
 import type { MoonSeat } from './ask-seats.ts';
 import type { MoonQuestion } from './types.ts';
 
@@ -58,8 +59,10 @@ export function planLine(s: RuntimeServices): PlanLine {
     if (kept) await opening;
     const full = new AbortController();
     const most = (question.max ?? MAX_ANSWER) * CHARS_PER_TOKEN;
-    // A CLI can retry behind the engine's back. Deltas from a discarded try are not commands.
-    // Count them to bound the turn, but dispatch only the final text, once.
+    // The worker's lines go out as they are written, each once, although a CLI can retry behind the engine's back (ask-once.ts).
+    // Any other question needs its whole answer.
+    const once = onceReader(feed);
+    const live = question.role === 'work';
     let size = 0;
     const run = (one: Talk | undefined): Promise<EngineTurnResult> => {
       assertCurrent(s, seat);
@@ -72,6 +75,9 @@ export function planLine(s: RuntimeServices): PlanLine {
           if (event.type === 'text') {
             size += event.delta.length;
             if (size > most) full.abort();
+            else if (live && !signal.aborted) once.push(event.delta);
+          } else if (event.type === 'answer') {
+            if (event.at === 'start') { size = 0; once.start(); } else if (live && !full.signal.aborted && !signal.aborted) once.block();
           } else if (event.type === 'limits') s.accounts.updateLimits(seat.account.id, event.limits, seat.account);
         },
         ...(kept ? { keep: true as const } : {}),
@@ -93,7 +99,9 @@ export function planLine(s: RuntimeServices): PlanLine {
       throw error;
     }
     const cut = full.signal.aborted || result.text.length > most;
-    const done = result.stop === 'done' && !result.error && !cut && !signal.aborted;
+    const ended = result.stop === 'done' && !result.error && !cut && !signal.aborted;
+    // Said something else than what was pressed: the program is told anew what really went out, and the job looks again.
+    const done = ended && once.end(result.text);
     const session = result.session ?? one?.session;
     if (kept && session) {
       const next: Talk = { seat, system: question.system, session: { ref: session.ref, generation: session.generation }, said: [...question.messages], answer: result.text.trim() };
@@ -101,11 +109,8 @@ export function planLine(s: RuntimeServices): PlanLine {
     }
     const usage = result.usage && tokensOf(result.usage);
     if (cut) return { stop: 'interrupted', cut, usage, error: { code: 'unavailable', message: 'The plan answer was too long.' } };
-    if (done) {
-      feed(result.text);
-      return { stop: 'done', usage };
-    }
-    return { stop: result.stop, usage, error: result.error ?? { code: 'unavailable', message: 'The model stopped without an answer.' } };
+    if (done) return { stop: 'done', usage };
+    return { stop: ended ? 'interrupted' : result.stop, usage, error: result.error ?? { code: 'unavailable', message: ended ? 'The model began its answer again and said something else.' : 'The model stopped without an answer.' } };
   };
 
   return {
