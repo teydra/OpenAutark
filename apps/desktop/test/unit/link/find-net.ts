@@ -16,8 +16,8 @@ export const ALL: readonly Body['t'][] = ['hello', 'offer', 'answer', 'ask', 'ta
 
 /** WebCrypto works in threads: how many of its jobs are under way. */
 let working = 0;
-for (const name of ['digest', 'encrypt', 'decrypt', 'importKey', 'deriveBits', 'deriveKey', 'sign', 'verify'] as const) {
-  const real = crypto.subtle[name].bind(crypto.subtle) as (...args: unknown[]) => Promise<unknown>;
+for (const name of ['digest', 'encrypt', 'decrypt', 'importKey', 'exportKey', 'generateKey', 'deriveBits', 'deriveKey', 'sign', 'verify'] as const) {
+  const real = (crypto.subtle[name] as (...args: never[]) => unknown).bind(crypto.subtle) as (...args: unknown[]) => Promise<unknown>;
   Object.defineProperty(crypto.subtle, name, { value: (...args: unknown[]) => { working++; return real(...args).finally(() => { working--; }); } });
 }
 /** Lets every promise and every job under way come to its end; the time stands still meanwhile. */
