@@ -155,3 +155,57 @@ test('a phone that was let go, one that waits, a wrong chat, and a file', async 
   await comes(text({ clientId: 'msg_x3', conversationId: 'ch_oldnumber1' }));
   assert.deepEqual(bodies(pc, chat), ['hello'], 'the chat has another number by now');
 });
+
+test('dictated words are written, a recording waits for the link', async (t) => {
+  const { net, make } = company(t);
+  const pc = make('dev_one', 1), at = box(t, net, pc);
+  const phone = phoneAt(net, at, 'dev_phone', 1, { kind: 'device', deviceId: 'dev_phone', secure: true });
+  const chat = open(pc);
+  const chatRef = pc.h.db.get<{ ref: string }>('SELECT chat_ref AS ref FROM conversations WHERE id = ?', [chat])!.ref;
+  const said = (clientId: string, body: string, speech: Record<string, string>): Promise<void> =>
+    at.texts.take(`key_${phone}`, { w: 'text', msg: { kind: 'send', params: { conversationId: chat, chatRef, body, clientId, speech } } });
+  await said('msg_dictated1', 'dictated', { source: 'endpoint' });
+  await said('msg_recorded1', 'recorded', { source: 'endpoint', recording: 'f'.repeat(64) });
+  assert.deepEqual(bodies(pc, chat), ['dictated']);
+});
+
+test('the notice of a line goes to the phone that got it this way, and is dropped once the chat is read', async (t) => {
+  const { net, make } = company(t);
+  const pc = make('dev_one', 1), at = box(t, net, pc);
+  const phone = phoneAt(net, at, 'dev_phone', 1, { kind: 'device', deviceId: 'dev_phone', secure: true });
+  const chat = open(pc);
+  const tell = (more: Record<string, unknown> = {}): void => pc.h.bus.emit('notify', { conversationId: chat, title: 'Anna', body: 'hello', ...more } as never);
+  const notes = (): string[] => at.texts.waiting(`key_${phone}`).filter((id) => id.startsWith('note|'));
+  tell();
+  await wait(1200);
+  assert.deepEqual(notes(), [], 'no line of this chat went to it');
+  say(pc, chat, 'hello');
+  await wait(500);
+  tell();
+  tell({ to: 'pc' });
+  tell({ notDevice: phone });
+  tell({ onlyDevice: 'dev_another' });
+  await wait(1200);
+  assert.equal(notes().length, 1);
+  tell({ clear: true });
+  assert.deepEqual(notes(), []);
+  pc.h.clock.advance(1000);
+  tell();
+  await wait(1200);
+  pc.h.clock.advance(59 * 60_000);
+  const [note] = taken(at, phone).filter((msg) => msg.kind === 'note');
+  assert.equal((note!.data as { title: string }).title, 'Anna');
+  say(pc, chat, 'more');
+  await wait(500);
+  tell();
+  await wait(1200);
+  assert.equal(notes().length, 1);
+  pc.h.clock.advance(61 * 60_000);
+  assert.deepEqual(notes(), [], 'after an hour it says nothing new');
+  say(pc, chat, 'and more');
+  await wait(500);
+  at.linked.add(phone);
+  tell();
+  await wait(1200);
+  assert.deepEqual(notes(), [], 'its link brings it');
+});
