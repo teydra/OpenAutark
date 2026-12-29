@@ -35,6 +35,7 @@ export const IPC = {
   updateState: 'update:state', // main → renderer
   prepareRestart: 'app:prepare-restart', // main → renderer (request id)
   prepareRestartAck: 'app:prepare-restart-ack', // renderer → main (request id, ok)
+  prepareRestartStep: 'app:prepare-restart-step', // renderer → main (request id, RestartStep): what it begins now, for the log
   // microphone / camera arming (user action): dictation, voice conversation, calls and recorder widgets
   mediaArm: 'media:arm',
   // misc host helpers
@@ -129,6 +130,10 @@ export interface NavigateRequest { moonTab?: string; moonSettings?: true; hear?:
  * carries JSON-RPC frames (protocol.ts) both ways, owner scope. After `onRuntime({state:'up'})` following a restart,
  * connect again.
  */
+/** What the page does between main's request to save the drafts and its answer; 'heard': the request arrived. */
+export const RESTART_STEPS = ['heard', 'all drafts', 'task line', 'open chat'] as const;
+export type RestartStep = typeof RESTART_STEPS[number];
+
 export interface WorkforceDesktopApi {
   /** This app is not packaged (a development or test run): the UI may show its demo states (ui/calls/call-live-store.ts). */
   development?: boolean;
@@ -154,7 +159,7 @@ export interface WorkforceDesktopApi {
   };
   onUpdate(listener: (state: UpdateState) => void): () => void;
   /** Called before an update restart; resolve after drafts are saved (they normally already are). */
-  onPrepareRestart(handler: () => Promise<void> | void): () => void;
+  onPrepareRestart(handler: (step: (name: RestartStep) => void) => Promise<void> | void): () => void;
   /** Arms microphone/camera permission for 15 s (call from a user gesture before getUserMedia). */
   armMedia(kinds: Array<'audio' | 'video'>): Promise<void>;
   capture: {
