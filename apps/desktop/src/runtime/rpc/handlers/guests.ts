@@ -35,7 +35,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    ctx.extras.guests.answer(requireCallSignalKey(ctx.scope), text(o, 'door', { max: 64 }), text(o, 'id', { max: 64 }), optText(o, 'sdp', { max: MOST_SDP }));
+    ctx.extras.guests.answer(requireCallSignalKey(ctx.scope), text(o, 'door', { max: 64 }), text(o, 'id', { max: 64 }), optText(o, 'sdp', { max: MOST_SDP, multiline: true }));
     return { ok: true };
   });
   table.add('guests.met', { agent: 'person', secure: true, params: {

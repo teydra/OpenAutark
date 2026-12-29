@@ -125,7 +125,8 @@ test('over RPC only a call window or a paired phone opens a door, and only it he
   t.after(h.cleanup);
   Object.assign(h.services, { people: { caller: () => ({ id: 'per_x' }) } });
   const asked: unknown[] = [];
-  Object.assign(h.extras, { guests: { listen: (key: string, door: { door: string; root: Uint8Array; place: Uint8Array }) => { asked.push([key, door.door, door.root.length, door.place.length]); return true; } } });
+  const answers: unknown[] = [];
+  Object.assign(h.extras, { guests: { listen: (key: string, door: { door: string; root: Uint8Array; place: Uint8Array }) => { asked.push([key, door.door, door.root.length, door.place.length]); return true; }, answer: (...said: unknown[]) => { answers.push(said); } } });
   const door = { door: 'a', root: b64url(bytes(32)), place: b64url(bytes(8)) };
   const [win, mobile, ...others] = [desktop, phone, ...Object.values(denied)].map((scope) => new TestClient(h.server, scope));
   for (const client of [win!, mobile!, ...others]) await client.call('events.subscribe', { topics: ['system'] });
@@ -149,4 +150,10 @@ test('over RPC only a call window or a paired phone opens a door, and only it he
   assert.deepEqual(win!.events('guests.offer'), [{ event: 'guests.offer', data: offer }]);
   assert.equal(mobile!.events('guests.offer').length, 1);
   for (const client of others) assert.deepEqual(client.events('guests.offer'), []);
+
+  // The window's answer comes through whole, line breaks and all; without one the guest is refused.
+  const mine = sdp('answer', 6000);
+  assert.deepEqual(await win!.call('guests.answer', { door: 'a', id: 'x', sdp: mine }), { ok: true });
+  assert.deepEqual(await win!.call('guests.answer', { door: 'a', id: 'y' }), { ok: true });
+  assert.deepEqual(answers, [['pc', 'a', 'x', mine], ['pc', 'a', 'y', undefined]]);
 });
