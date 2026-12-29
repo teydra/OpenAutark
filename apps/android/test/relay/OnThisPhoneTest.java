@@ -166,7 +166,7 @@ public final class OnThisPhoneTest {
             try {
                 check(until(MUST_MS, () -> other.dialed.get() > 0), "the port was dialed");
                 Thread.sleep(1_500);
-                check(connection.used() == null && said.stream().noneMatch(line -> line.startsWith("true")), "a wrong key on the port carries nothing: " + said);
+                check(connection.used() == null && new ArrayList<>(said).stream().noneMatch(line -> line.startsWith("true")), "a wrong key on the port carries nothing: " + said);
             } finally { connection.stop(); OnThisPhone.gone(); }
         }
     }
