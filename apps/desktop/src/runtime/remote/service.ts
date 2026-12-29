@@ -27,8 +27,9 @@ import type { Asking, Standing } from './company-offers.ts';
 import { forgetWord } from './plan-offers.ts';
 import { followGate } from './followed.ts';
 import { applyGrant, finishGrant, joinRefusal, type GrantDeps, type LocalFollow } from './grant.ts';
-import { companiesOf, findCode, refuseHeld, type FindBy, type HeldLook } from './find.ts';
-import { RemoteJoiner, type ConnectInput } from './join.ts';
+import { companiesOf, findCode, placesNear, refuseHeld, type FindBy, type HeldLook } from './find.ts';
+import type { ConnectInput } from './join.ts';
+import { JoinLanes } from './join-lanes.ts';
 import { ShownRequests, type Decision } from './shown.ts';
 import { OwnCodes } from './own-codes.ts';
 import { secureHolderText, TargetRequests, type Accepted, type Decided, type Naming, type Timers } from './requests.ts';
@@ -54,7 +55,7 @@ export class RemoteService {
   /** Requests that need no server; absent in a test without relays. */
   private readonly typed?: TypedRequests;
   private readonly codes: OwnCodes;
-  private readonly joiner: RemoteJoiner;
+  private readonly joiner: JoinLanes;
   private readonly invitesHere: Invites;
   private readonly shown?: ShownRequests;
   private lastFindable?: boolean; private stopped = false;
@@ -104,11 +105,13 @@ export class RemoteService {
       back: (back, info, mark) => this.back(back, info, mark),
       twin: (request) => this.typed?.twin(request) ?? 'shown',
     });
+    const sign = (text: string) => b64url(deps.identity.sign(new TextEncoder().encode(text)));
     if (deps.pairing) this.typed = new TypedRequests({
-      ...both, pairing: deps.pairing, invites: this.invitesHere, at: () => (this.findable() ? this.codes.at() : undefined),
-      sign: (text) => b64url(deps.identity.sign(new TextEncoder().encode(text))),
+      ...both, pairing: deps.pairing, invites: this.invitesHere, at: () => (this.findable() ? this.codes.at() : undefined), sign,
     });
-    this.joiner = new RemoteJoiner({
+    this.joiner = new JoinLanes({
+      ...(deps.pairing ? { pairing: deps.pairing } : {}), sign,
+      places: (code, by, at) => (deps.lan ? placesNear(() => deps.lan!(at ? [at] : undefined), code, deps.identity.deviceId, by) : Promise.resolve([])),
       now, timers, log: deps.log, signer: deps.identity,
       self: () => this.self(),
       refusal: () => joinRefusal(deps.db, deps.company) ?? deps.byHand?.(),
@@ -169,6 +172,7 @@ export class RemoteService {
     this.offCompany();
     this.target.stop();
     this.typed?.stop();
+    this.joiner.stop();
     this.shown?.stop();
     this.deps.responder?.answer(undefined);
   }

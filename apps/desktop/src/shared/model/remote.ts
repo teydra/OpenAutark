@@ -127,6 +127,10 @@ export interface RemoteOutgoing {
   myName?: string;
   /** A Company ID join: the company's people this device may join as (plain names ≤ 80). Absent, like `name`, while eight digits show. */
   people?: string[];
+  /** Asked with the company's QR code: nothing is compared, only accepted there. */
+  qr?: true;
+  /** Somebody there typed the right digits (or showed the QR code): what is left is Accept. */
+  right?: true;
   /** A join code's request (devices.invite): the code names whom it joins as, and nothing is compared or accepted. */
   invite?: boolean;
   deviceId: string;

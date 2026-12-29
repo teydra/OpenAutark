@@ -42,7 +42,7 @@ export const MEETING_TIMEOUT_MS = 45_000;
 export const MEETING_OFF = 'Meeting server off (devices.relay)';
 export const MEETING_UNREACHABLE = 'Meeting server not reachable';
 
-export const NO_INVITE_DEVICE = 'No device of the company that made this join code is online. Start that device, or check that this one reaches the meeting server.';
+export const NO_INVITE_DEVICE = 'The device that made this join code did not answer. Start Autark there, or check the internet on both.';
 
 /** not_found: what was searched and what to do; `meeting` is why devices in other networks could not be asked. */
 export function notFoundText(meeting?: string): string {
@@ -78,6 +78,12 @@ async function provenAll(list: readonly Found[], code: string, self: string, by:
   if (new Set(out.map((found) => found.proof.company)).size > 1) throw new WorkforceError('conflict', SEVERAL_COMPANIES);
   // a Personal ID: that person's own devices before the CEOs' devices that answer for it
   return out.sort((a, b) => Number(a.kind === 'personal' && a.proof.user !== a.user) - Number(b.kind === 'personal' && b.proof.user !== b.user));
+}
+
+/** Where in this network devices stand that prove the code, as `ip:port` (join-lanes.ts asks them without the server). */
+export async function placesNear(lan: () => Promise<Found[]>, code: string, self: string, by: FindBy): Promise<string[]> {
+  const near = await lan().then((list) => provenAll(list, code, self, by)).catch((): Proven[] => []);
+  return near.flatMap((found) => found.addresses).flatMap((address) => /^http:\/\/(\d{1,3}(?:\.\d{1,3}){3}:\d{1,5})\/?$/.exec(address)?.[1] ?? []).slice(0, 8);
 }
 
 /** The refusal of a code that names the very company it was typed in. */

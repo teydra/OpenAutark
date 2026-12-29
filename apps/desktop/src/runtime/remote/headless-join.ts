@@ -18,7 +18,7 @@ export interface HeadlessJoinDeps {
 
 export type HeadlessJoinResult = 'already' | 'joined' | 'failed';
 
-/** How long the device that made the code may be unreachable at the start (the meeting server still connecting, the PC waking). */
+/** How long the device that made the code may be unreachable at the start (the relays still connecting, the PC waking). */
 export const FIND_FOR_MS = 3 * 60_000;
 const FIND_EVERY_MS = 10_000;
 /** The answer's longest way: a request lives 5 minutes, and the grant comes in pieces. */
@@ -43,28 +43,38 @@ export async function joinOnStart(deps: HeadlessJoinDeps, code: string): Promise
     return 'failed';
   }
   const findUntil = deps.now() + FIND_FOR_MS;
+  const again = async (why: string) => {
+    if (!said) deps.line(`[join] ${why} Trying again for ${Math.round(FIND_FOR_MS / 60_000)} minutes.`);
+    said = true;
+    await deps.sleep(FIND_EVERY_MS);
+  };
   let out: RemoteOutgoing | undefined;
-  for (let said = false; !out;) {
-    try {
-      out = await deps.remote.connect({ code });
-    } catch (error) {
-      if (!notYet(error) || deps.now() >= findUntil) {
-        deps.line(`[join] failed: ${textOf(error)}`);
-        return 'failed';
-      }
-      if (!said) deps.line(`[join] ${textOf(error)} Trying again for ${Math.round(FIND_FOR_MS / 60_000)} minutes.`);
-      said = true;
-      await deps.sleep(FIND_EVERY_MS);
-    }
-  }
-  deps.line(`[join] asked ${out.company ?? 'the company'} through ${out.name ?? 'one of its devices'} – waiting for its answer.`);
-  const answerUntil = deps.now() + ANSWER_FOR_MS;
+  let said = false, answerUntil = 0;
   for (;;) {
+    if (!out) {
+      try {
+        out = await deps.remote.connect({ code });
+        if (!said) deps.line(`[join] asked ${out.company ?? 'the company'} through ${out.name ?? 'one of its devices'} – waiting for its answer.`);
+        answerUntil = deps.now() + ANSWER_FOR_MS;
+      } catch (error) {
+        if (!notYet(error) || deps.now() >= findUntil) {
+          deps.line(`[join] failed: ${textOf(error)}`);
+          return 'failed';
+        }
+        await again(textOf(error));
+        continue;
+      }
+    }
     const request = deps.remote.state().outgoing;
     if (request && request.id === out.id && DONE.has(request.status)) {
       if (request.status === 'accepted') {
         deps.line(`[join] joined ${request.company ?? 'the company'} (company ${deps.remote.ids().companyId ?? request.typed}) through ${request.name ?? 'one of its devices'}.`);
         return 'joined';
+      }
+      if (request.reason === NO_INVITE_DEVICE && deps.now() < findUntil) { // it asked, and nobody was there
+        out = undefined;
+        await again(request.reason);
+        continue;
       }
       deps.line(`[join] failed (${request.status}): ${request.reason ?? 'the request ended.'}`);
       return 'failed';

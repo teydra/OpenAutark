@@ -123,7 +123,9 @@ export class Doors {
         },
         over: (asked, end) => {
           qr.over(asked, end);
-          if (one.used === asked.q) one.until = timers.set(() => this.#drop(one, true), REQUEST_FOR); // its answer may have got lost
+          if (one.used !== asked.q) return;
+          timers.clear(one.until);
+          one.until = timers.set(() => this.#drop(one, true), REQUEST_FOR); // its answer may have got lost
         },
       }).catch(() => undefined),
     };
