@@ -59,7 +59,7 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   const menu = read('shell', 'ProfileMenu.tsx');
   assert.equal(existsSync(path.join(UI, 'settings', 'CompaniesGroup.tsx')), false, 'one place for companies: the profile menu');
   assert.match(menu, /more: \{ label: `More for \$\{companyMenuName\(company\.label, company\.folder\)\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
-  assert.match(menu, /companyItems\(mine\?\.companies \?\? \[\], name, setActing\)/);
+  assert.match(menu, /companyItems\(once\(mine\?\.companies \?\? \[\]\), name, setActing\)/);
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
   assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder, canEdit: !!editor \}\)/);
   assert.match(menu, /if \(action === 'edit'\) does\.edit\(\);\n\s*else if \(action === 'export'\) does\.export\(\);\n\s*else if \(action === 'delete'\) does\.remove\(\);/, 'only actions on the company');
@@ -83,7 +83,7 @@ test('Stanislaus 21.12.2026 – the phone list: the same ⋯ and question once t
   const menu = read('shell', 'ProfileMenu.tsx');
   assert.match(menu, /canDelete: nativeCan\('leave'\),/, 'an older app has no Delete… (it would not understand the message)');
   assert.match(menu, /\.\.\.\(phoneRows\(company, canEdit\)\.length \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
-  assert.match(menu, /phoneItems\(phoneCompanies\.value, current\?\.person \|\| name, setPhoneActing, !!editor\)/);
+  assert.match(menu, /phoneItems\(once\(phoneCompanies\.value\), current\?\.person \|\| name, setPhoneActing, !!editor\)/);
   assert.match(menu, /remove: \(\) => void deletePhoneCompany\(phoneActing\),/);
   // 27.12.2026: the phone's ⋯ offers for the open company what the PC's does – the same rows and rights; its export goes to
   // the PC's Downloads folder, not offered for a company that lives on the phone.
