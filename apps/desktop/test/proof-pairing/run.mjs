@@ -16,7 +16,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { build } from '../../scripts/esbuild-api.mjs';
 import { screens } from './screens.mjs';
-import { scrub, Side } from './sides.mjs';
+import { PERSON, scrub, Side } from './sides.mjs';
 import { STORIES } from './stories.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -84,14 +84,13 @@ async function held(side, holds) {
   return { ok: list.length === 1, connected: !why, line: `${side.role}: ${list.length} new device(s)${list.length === 1 && !why ? ', connected' : why}` };
 }
 
-/** What a person connects a second device for: their name there, and their companies to open. */
+/** What a person connects a second device for: their name there, and their companies to open. Read off the new device's screen. */
 async function arrived(old, fresh) {
-  const name = (await old.rpc('settings.get')).profile.name;
-  const company = (await old.rpc('companies.list')).companies.find((entry) => entry.current)?.label;
-  const there = async () => ({ name: (await fresh.rpc('settings.get')).profile.name === name, company: (await fresh.rpc('myId.companies')).some((row) => row.name === company) });
-  if (!name || !company) throw new Error('the old side has no name or no company to pass on');
+  const there = async () => {
+    const text = await fresh.read('homeMenu');
+    return { name: text.includes(PERSON.name), company: text.includes(PERSON.company) };
+  };
   await fresh.until('name and company', async () => { const now = await there(); return now.name && now.company; }, 60_000).catch(() => undefined);
-  await fresh.pause(2_000); // the screen draws what the app has just heard
   await fresh.shot('in-the-end');
   await old.shot('in-the-end');
   const now = await there();

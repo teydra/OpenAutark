@@ -13,6 +13,9 @@ import { screens } from './screens.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+/** The person with a company, by the name nobody else in a story has: one name would make two people look like one. */
+export const PERSON = { name: 'Eva Example', company: 'Example Workshop' };
+
 /** A screen a story needs that has no selector yet. */
 export class Waiting extends Error {
   constructor(key) { super(`screen "${key}" has no selector yet`); }
@@ -99,7 +102,7 @@ export class Side {
   }
 
   /** Skips the first run as the person who already has a company. */
-  async setUp() { await this.rpc('settings.update', { profile: { name: 'Nora Example' }, onboarding: { completed: true, step: 'done' } }); }
+  async setUp() { await this.rpc('settings.update', { profile: PERSON, onboarding: { completed: true, step: 'done' } }); }
 
   async shot(what) {
     if (!this.up) return;
