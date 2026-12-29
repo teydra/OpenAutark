@@ -6,6 +6,7 @@
 import type { Methods } from '../../../shared/api/methods.ts';
 import type { JoinStop, MyCompany, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, MyIdFalls, MyIdHome, MyIdIs, MyIdJoining, MyIdNews, MyIdQr, MyLoad, MyLoadNo } from '../../../shared/model/my-id.ts';
 import { picture } from '../../pwa/phone-companies.ts';
+import { readFriendAnswer } from '../friends/answers.ts';
 import type { MyIdMethod } from './door.ts';
 
 type Fields = Record<string, unknown>;
@@ -134,6 +135,7 @@ const ended = (row?: Fields): unknown => {
 };
 
 function answer(method: MyIdMethod, value: unknown): unknown {
+  if (method.startsWith('myId.friend')) return readFriendAnswer(method, value);
   const row = fields(value);
   switch (method) {
     case 'myId.qr': return value === null ? null : readQr(row);

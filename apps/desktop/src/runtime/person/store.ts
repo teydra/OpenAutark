@@ -56,6 +56,8 @@ export class PersonStore {
 
   /** What the devices tell each other beside the signed list, and who holds the lock (notes.ts). */
   get notes(): string { return this.#base + '.notes'; }
+  /** The folder of the person's friends and what they wrote (friends/store.ts). */
+  get friends(): string { return this.#base + '.friends'; }
 
   /** Taken only after this profile's lock, never waited for. Two older profiles on this PC can be one person's. */
   beginning(): Lock {
