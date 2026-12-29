@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import os from 'node:os';
 import path from 'node:path';
 import { REMOTE_KINDS } from '../../../src/runtime/remote/service.ts';
-import { Courier } from '../../../src/runtime/devices/rendezvous/courier.ts';
+import { Courier, type CourierDeps } from '../../../src/runtime/devices/rendezvous/courier.ts';
 import { Meeting } from '../../../src/runtime/devices/rendezvous/service.ts';
 import { createLeaving } from '../../../src/runtime/company/compose.ts';
 import type { Leaving } from '../../../src/runtime/company/leaving.ts';
@@ -52,7 +52,7 @@ export class Stage {
       people: { get: (ref: string) => ({ id: ref, owner: false, status: 'active' }), revoke: (ref: string) => { pc.revoked.push(ref); } },
       host: { app, removeCompany: async () => { pc.removed++; dev.off = true; meeting.stop(); return { ok: true }; } },
     };
-    pc.leaving = createLeaving({ s: s as never, company: dev.company, mesh: dev.mesh, lists: async (id) => { pc.asked.push(id); return true as never; }, tellPhones: async () => [], relay: () => this.relay.url });
+    pc.leaving = createLeaving({ s: s as never, company: dev.company, identity: dev.identity, mesh: dev.mesh, lists: async (id) => { pc.asked.push(id); return true as never; }, tellPhones: async () => [], relay: () => this.relay.url });
     const meeting = new Meeting({
       db: dev.db, bus: dev.bus, log: silentLog, clock: dev.clock, identity: dev.identity, mesh: dev.mesh,
       remote: { handle: (body, from) => dev.remote.handle(body, from), wellKnown: () => dev.remote.wellKnown(), kinds: REMOTE_KINDS },
@@ -66,8 +66,8 @@ export class Stage {
   }
 
   /** Another Autark that runs on that PC: it carries what the PC still has to tell. */
-  courier(pc: Pc, now: () => number = () => pc.dev.clock.now()): Courier {
-    const courier = new Courier({ dir: pc.dir, log: silentLog, now });
+  courier(pc: Pc, now: () => number = () => pc.dev.clock.now(), more: Partial<CourierDeps> = {}): Courier {
+    const courier = new Courier({ dir: pc.dir, log: silentLog, now, ...more });
     this.ends.push(() => courier.stop());
     courier.start();
     return courier;

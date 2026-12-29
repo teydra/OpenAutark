@@ -1,6 +1,6 @@
 // Asking a closed PC to start, over the public relays and the meeting server at once (29.12.2026): over the relays the signed wake goes to the inbox of that PC's wake helper
 // (sleeper-relays.ts), and its answer comes to an inbox of this PC, both under the root the two keys share. The way closes after it.
-//   mesh.setRelayWaker(new RelayWaker(finding, identity));   // then mesh.wake(deviceId) and rest-wake.ts ask over both (WakeWays)
+//   const off = wakeOverRelays(finding, identity, mesh);   // then mesh.wake(deviceId) and rest-wake.ts ask over both (WakeWays)
 // The meeting server stays beside them until it is switched off: a PC that was not updated yet hears only that.
 // Owns: the asking side at the relays, and which answer counts. Never: when a PC is woken (mesh.ts, rest-wake.ts), the knocks of a link.
 
@@ -75,6 +75,15 @@ export class RelayWaker {
     way.close();
     return got ? 'taken' : closed ? 'closed' : 'silent';
   }
+}
+
+/** The mesh's wakes go over the relays too, for as long as the app's Finder is open. */
+export function wakeOverRelays(finding: WakeFinding & { readonly open: boolean; onChange(run: () => void): () => void }, identity: Pick<DeviceIdentity, 'publicKey' | 'sign' | 'pairRoot'>, mesh: { setRelayWaker(waker: RelayWaker | undefined): void }): () => void {
+  const waker = new RelayWaker(finding, identity);
+  const set = () => mesh.setRelayWaker(finding.open ? waker : undefined);
+  const off = finding.onChange(set);
+  set();
+  return () => { off(); mesh.setRelayWaker(undefined); };
 }
 
 /**

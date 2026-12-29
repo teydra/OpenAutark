@@ -22,19 +22,20 @@ import type { DeviceIdentity } from './identity.ts';
 import { b64url, fingerprintOf, fromB64url } from './keys.ts';
 import { deviceName, validAddress, type PeerInfo } from './pair-proof.ts';
 import { DevicesRepo, publicDevice, type DeviceRecord } from './repo.ts';
-import { MAX_ADDRESSES, addressesPatch, openChannel, seenText, waysTo, type MeshCompany, type MeshMeeting, type Via } from './reach.ts';
+import { MAX_ADDRESSES, addressesPatch, waysTo, NEEDS_PC, type MeshCompany, type MeshMeeting, type MeshRelays, type Via } from './reach.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import type { DeviceLoad } from './load.ts';
 import { withLink } from './link-quality.ts';
 import { RpcPeer, type PeerHandler } from './rpc-peer.ts'; import type { LinkTraffic } from './link-traffic.ts';
 import { MeshRetries, type RetryReason } from './mesh-retry.ts';
+import { MeshDial } from './mesh-dial.ts';
 import { MeshDirect, type DirectLink } from './mesh-direct.ts';
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
 import { capsTold, helperWaits, startResting, wakeKey, type Asked, type Waker } from './wake.ts';
 import { WakeWays, type RelayWaker } from './relay-wake.ts';
 import { lanWakeOf, ownMacs, wakeOwn } from './wol.ts';
 import { EVERY_LINK, MeshMethods, kindOf, type LinkKind, type MethodOptions } from './mesh-methods.ts';
-import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
+import { belowFloor, needsServer, outdatedError, tooOldHere } from './floor.ts';
 import { behindOf, waitsOf } from './sync/health.ts'; import { underCompany } from './sync/seat.ts';
 
 export type { Timers };
@@ -72,12 +73,14 @@ export class DeviceMesh implements DeviceService {
   private readonly timers: Timers;
   private links = new Map<string, Link>();
   private dialing = new Map<string, Promise<RpcPeer>>();
+  private readonly dials: MeshDial;
   private readonly retries: MeshRetries;
   private readonly direct: MeshDirect; // 16.1.4: a link on the tunnel moves to a straight way
   /** Linked PCs whose last dial failed or whose link closed (status 'offline'). */
   private unreachable = new Set<string>();
   private readonly methods = new MeshMethods();
   private meeting?: MeshMeeting;
+  private relays?: MeshRelays;
   private company?: MeshCompany; private readonly wakes: WakeWays;
   private phones?: Pick<DeviceService, 'call' | 'online'>; // P8: linked phones (devices/phones) – called over their channel, online while linked
   /** The addresses and caps this PC last sent its links (a change goes out, sendAddresses). */
@@ -94,6 +97,11 @@ export class DeviceMesh implements DeviceService {
       ways: (id) => { const record = this.wanted(id); return record && { ...this.ways(record), fingerprint: record.fingerprint }; },
       wanted: (id) => { const record = this.wanted(id); return Boolean(record && !record.away); },
       peerOf: (id, channel, via) => this.peerOf(id, channel, via), attach: (id, peer, dialer, via) => this.attach(id, peer, dialer, via),
+    });
+    this.dials = new MeshDial({
+      me: deps.identity.deviceId, log: deps.log, signer: () => this.signer(), ways: (record) => this.ways(record), live: (id) => this.live(id),
+      wanted: (id) => { const record = this.wanted(id); if (!record) throw notLinked(id); return record; }, blocked: (record) => this.relays?.blocked(record) ?? false,
+      peerOf: (id, channel, via) => this.peerOf(id, channel, via), attach: (id, peer, dialer, via) => this.attach(id, peer, dialer, via), refused: async (said) => await this.company?.refused?.(said) ?? false,
     });
     deps.bus.on('numbers.changed', () => { for (const [id, link] of this.links) if (!link.mine && this.mine(id)) this.sendAddresses(id); }); // a linked PC that is mine from now on hears how this one is woken
     const floor = { floor: true }; // these also pass on an update-only link (floor.ts): its own updater hears this PC's version
@@ -127,6 +135,7 @@ export class DeviceMesh implements DeviceService {
       return handler(params, deviceId, signal ?? new AbortController().signal);
     }
     if (this.phones?.online(deviceId)) return this.phones.call(deviceId, method, params, signal, timeoutMs); // P8: a linked phone
+    if (NEEDS_PC.has(method) && !this.live(deviceId)) { const record = this.wanted(deviceId); if (record) this.relays?.needed(record); }
     const peer = await this.connectUntil(deviceId, signal);
     if (signal?.aborted) throw cancelled(deviceId);
     if (belowFloor(peer.channel.peerVersion) && !this.methods.floor(method)) { const pc = this.repo.get(deviceId); throw outdatedError(deviceId, pc?.name ?? deviceId, pc?.caps.version); } // an update-only link (floor.ts)
@@ -145,6 +154,7 @@ export class DeviceMesh implements DeviceService {
 
   /** The meeting server's extra ways in, and (setWaker) the connection a wake goes through (wake.ts) – undefined: none. */
   setMeeting(meeting: MeshMeeting | undefined): void { this.meeting = meeting; }
+  setRelays(relays: MeshRelays | undefined): void { this.relays = relays; }
   setWaker(waker: Waker | undefined): void { this.wakes.server = waker; } setRelayWaker(waker: RelayWaker | undefined): void { this.wakes.relays = waker; } // the same wake over the public relays
   setPhones(phones: Pick<DeviceService, 'call' | 'online'> | undefined): void { this.phones = phones; } // P8: devices.call reaches a linked phone
   setCompany(company: MeshCompany | undefined): void { this.company = company; } // P5: rows in my hellos, trust by a row
@@ -286,7 +296,7 @@ export class DeviceMesh implements DeviceService {
     if (inflight) return inflight;
     const record = this.wanted(deviceId);
     if (!record) return Promise.reject(notLinked(deviceId));
-    const attempt = this.dial(record).then(
+    const attempt = this.dials.dial(record).then(
       (peer) => { this.dialing.delete(deviceId); return peer; },
       (error: unknown) => {
         this.dialing.delete(deviceId);
@@ -308,6 +318,8 @@ export class DeviceMesh implements DeviceService {
     return attempt;
   }
 
+  linkOver(deviceId: string, open: () => Promise<SocketLike>, via?: Via): Promise<RpcPeer> { return this.dials.linkOver(deviceId, open, via); } // a way the relays found (rendezvous/meet.ts)
+  answers(deviceId: string, timeoutMs: number): Promise<boolean> { return this.dials.answers(deviceId, timeoutMs); }
   private connectUntil(deviceId: string, signal?: AbortSignal): Promise<RpcPeer> {
     if (!signal) return this.connect(deviceId);
     if (signal.aborted) return Promise.reject(cancelled(deviceId));
@@ -319,27 +331,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   /** The routes to a linked PC (direct sockets or WebRTC only). */
-  private ways(record: DeviceRecord) { return waysTo(record, this.repo.get(this.deps.identity.deviceId)?.addresses ?? [], (address, to) => this.deps.dial(address, to), this.meeting); }
-
-  /** One dial over the routes in their order. `refused`: a socket opened and the other PC closed it before answering the handshake – it does not accept this PC. */
-  private async dial(record: DeviceRecord): Promise<RpcPeer> {
-    const deviceId = record.id;
-    const ways = this.ways(record);
-    const result = await openChannel(ways.routes, this.signer(), record.fingerprint, () => Boolean(this.live(deviceId)));
-    if ('stale' in result) {
-      const peer = this.live(deviceId);
-      if (peer) return peer; // the link the other PC dialed meanwhile stays
-    } else if ('channel' in result) {
-      const way = ways.way(), peer = this.attach(deviceId, this.peerOf(deviceId, result.channel, way), this.deps.identity.deviceId, way);
-      if (peer.channel === result.channel) this.deps.log.info('peer dialed', { deviceId, way }); // accepted links log 'peer connected' (http/peer.ts)
-      return peer;
-    }
-    const { error, said, ...ended } = 'stale' in result ? { refused: false, error: new Error('the link that came up meanwhile closed again'), said: [] } : result; let { refused } = ended;
-    for (const text of said) if (await this.company?.refused?.(text)) { refused = true; break; } // each until one is believed: a wrong device may have said the first
-    const latest = this.repo.get(deviceId) ?? record;
-    const message = `${latest.name} is not reachable (${seenText(latest.lastSeenAt, this.deps.clock.now())}).`;
-    throw new WorkforceError('unavailable', message, { cause: error, details: { deviceId, reachable: false, ...(refused ? { refused } : {}) } }); // connect logs it
-  }
+  private ways(record: DeviceRecord) { return waysTo(record, this.repo.get(this.deps.identity.deviceId)?.addresses ?? [], (address, to) => this.deps.dial(address, to), this.meeting, this.relays, (reason) => this.deps.log.info('server-used', { deviceId: record.id, reason })); }
 
   /** The live link's peer, if one is up. */
   private live(deviceId: string): RpcPeer | undefined { const link = this.links.get(deviceId); return link && !link.peer.channel.closed ? link.peer : undefined; }
@@ -366,6 +358,7 @@ export class DeviceMesh implements DeviceService {
     const link: Link = { peer, dialer, at: now, ...(outdated ? { outdated: true as const } : {}), ...(via ? { via } : {}) };
     if (current && current.peer !== peer && !current.peer.channel.closed && !this.direct.meet(deviceId, current, link)) return current.peer;
     this.links.set(deviceId, link);
+    this.dials.arrived(deviceId, peer);
     this.unreachable.delete(deviceId);
     this.retries.cancel(deviceId);
     if (!outdated) this.deps.bus.emit('link.up', { deviceId }); // before 'online': who caught up at the link before does it again
@@ -408,8 +401,8 @@ export class DeviceMesh implements DeviceService {
   /** The devices that are out here and that a person is asked about (company/asks.ts): they are not in list(). */
   asked(): Device[] { return this.company?.hold ? this.repo.list({ includeRevoked: true }).filter((record) => record.revokedAt !== undefined).map((record) => this.view(record)).filter((device) => device.held) : []; }
 
-  /** A linked PC this mesh connects to: not revoked, not held, not this PC, not a colleague's (P5: unlinked until P6); none once this PC was removed. */
-  private linkable(record: DeviceRecord): boolean {
+  /** The one rule of which PCs this one links with: not revoked, not held, not this PC, not a colleague's (P5: unlinked until P6); none once this PC was removed. */
+  linkable(record: DeviceRecord): boolean {
     return record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing' && record.joinedAs !== 'colleague' && !this.company?.removed?.() && !this.company?.awaitingRow?.() && !(record.publicKey && this.company?.held?.(record.publicKey));
   }
 
@@ -431,7 +424,7 @@ export class DeviceMesh implements DeviceService {
   private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
     const user = record.user, userName = user === undefined ? undefined : this.deps.userName?.(user), member = user !== undefined && this.deps.userRole?.(user) === 'member', held = record.publicKey ? this.company?.hold?.(record.publicKey) : undefined; // 2.1.83: a member's security is the CEO's word
     const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(held ? { held, ...(record.revokedAt || record.self ? {} : { status: 'offline' as const }) } : {}), ...(userName ? { userName } : {}), ...(member ? { member: true as const } : {}), ...(member && record.self && underCompany(this.deps.db) ? { seat: true as const } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
-    const link = this.links.get(record.id), shown = link?.via && !link.peer.channel.closed ? { ...device, via: link.via, ...waitsOf(this.deps.db, record.id, link.via) } : device; // 7-2.4: direct, WebRTC or the meeting tunnel
+    const link = this.links.get(record.id), shown = link?.via && !link.peer.channel.closed ? { ...device, via: link.via, ...(needsServer(link.peer.channel.peerVersion) ? { needsServer: true as const } : {}), ...waitsOf(this.deps.db, record.id, link.via) } : device; // 7-2.4: direct, WebRTC or the meeting tunnel
     return this.updateOnly(record.id) ? { ...shown, outdated: record.caps.version ? { version: record.caps.version } : {} } : shown;
   }
 

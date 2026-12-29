@@ -7,14 +7,17 @@ import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { findKey, hourOf, inboxPlace, pairRoot, topic } from '../../../src/shared/link/find/roots.ts';
 import { b64url, exportPrivate, fingerprintOf, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
-import { RelayWaker, wakeEitherWay, WakeWays } from '../../../src/runtime/devices/relay-wake.ts';
-import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
+import { AppFinder } from '../../../src/runtime/devices/finding.ts';
+import { RelayWaker, wakeEitherWay, wakeOverRelays, WakeWays } from '../../../src/runtime/devices/relay-wake.ts';
+import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { Sleeper } from '../../../src/runtime/devices/sleeper.ts';
 import { launchOnce } from '../../../src/runtime/devices/sleeper-life.ts';
-import { notAccepted, silent, wakeFileFor } from '../../../src/runtime/devices/wake.ts';
+import { notAccepted, silent, wakeFileFor, wakeKey } from '../../../src/runtime/devices/wake.ts';
 import { WakeJudge } from '../../../src/runtime/devices/wake-judge.ts';
 import { parseWakeFile, signWake, wakeable, wakeFpOf, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
 import { MINUTE, Net, SECOND } from '../link/find-net.ts';
+import { silentLog } from './fakes.ts';
+import { idOf, linkedPair, settle } from './mesh-nodes.ts';
 
 let net: Net;
 afterEach(() => net?.stop());
@@ -32,9 +35,9 @@ type Device = ReturnType<typeof device>;
 const nonce = () => b64url(crypto.getRandomValues(new Uint8Array(18)));
 
 /** A PC that rests, with its helper at the relays; `again` starts the helper anew with what it kept on its disk. */
-function resting(pins: Device[], rests = () => false) {
+function resting(pins: Device[], rests = () => false, own?: WakeFile) {
   const key = device();
-  const file: WakeFile = parseWakeFile(JSON.stringify({ v: 1, find: true, key: { pub: key.pin.pub, pkcs8: key.pkcs8 }, pins: pins.map((one) => one.pin) }))!;
+  const file: WakeFile = own ?? parseWakeFile(JSON.stringify({ v: 1, find: true, key: { pub: key.pin.pub, pkcs8: key.pkcs8 }, pins: pins.map((one) => one.pin) }))!;
   const pc: { key: Device; file: WakeFile; disk: string; started: boolean[]; exits: number; sleeper: Sleeper; again(disk?: string): void } = { key, file, disk: '', started: [] as boolean[], exits: 0, sleeper: undefined as unknown as Sleeper, again: (disk = pc.disk) => {
     pc.disk = disk;
     pc.sleeper = new Sleeper({
@@ -199,6 +202,35 @@ test('without the meeting server the relays carry a wake alone', async () => {
   assert.equal(ways.ready(), true);
   assert.equal(await outcome(ways.send(record(pc), false)), 'taken');
   assert.deepEqual(pc.started, [false]);
+});
+
+test('the app: while its Finder is open, the mesh wakes a resting PC over the relays with no meeting server; off again, it cannot', async () => {
+  net = new Net();
+  const { a, b } = await linkedPair();
+  a.mesh.start(); // Laptop tells its wake key
+  await settle();
+  const pc = resting([], () => true, wakeFileFor({ relay: undefined, find: true, key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() })!);
+  (await b.mesh.connect(idOf(a))).channel.close();
+  await settle();
+  const on = { is: false };
+  const finding = new AppFinder({ on: () => on.is, open: () => net.finder('tower'), log: silentLog });
+  const off = wakeOverRelays(finding, b.identity, b.mesh);
+  assert.equal(b.mesh.restWakeReady(), false);
+  on.is = true;
+  finding.look();
+  await net.time.advance(10 * SECOND);
+  assert.equal(b.mesh.restWakeReady(), true);
+  const wake = b.mesh.startResting(idOf(a));
+  await net.time.advance(25 * SECOND);
+  assert.equal(await wake, 'taken');
+  assert.deepEqual(pc.started, [true]);
+  on.is = false;
+  finding.look();
+  assert.equal(b.mesh.restWakeReady(), false);
+  on.is = true;
+  finding.look();
+  off();
+  assert.equal(b.mesh.restWakeReady(), false, 'nor once the app stops');
 });
 
 test('the helper\'s file: the relays alone are enough to be woken, and an older file keeps its server', async () => {

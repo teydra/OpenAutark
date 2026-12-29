@@ -171,7 +171,7 @@ test('both PCs recover their stranded lines when the LAN comes back after a fail
   net.hears(b);
   assert.deepEqual([a.mesh.online(b.id), b.mesh.online(a.id)], [false, false]);
   b.timers.fire();
-  await assert.rejects(b.mesh.connect(a.id), /not reachable/);
+  await assert.rejects(b.mesh.connect(a.id), /is off or offline/);
   assert.deepEqual([has(b, fromA), has(a, fromB)], [false, false]);
 
   net.reachable.direct = true;
