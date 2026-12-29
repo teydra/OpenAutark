@@ -27,23 +27,28 @@ public final class Finder {
         final boolean phone, known, removed;
         /** Its kind is not known: it is taken for a phone until one of its offers is missed (Pair). */
         final boolean unsure;
+        /** Never gets a link: it is a friend's, so only texts and their confirmations go between the two (Pair). */
+        final boolean texts;
         final List<Map<String, Object>> row;
         final Map<String, Object> gone;
 
-        private Other(String key, Boolean phone, boolean known, boolean removed, List<Map<String, Object>> row, Map<String, Object> gone) {
+        private Other(String key, Boolean phone, boolean known, boolean removed, boolean texts, List<Map<String, Object>> row, Map<String, Object> gone) {
             this.key = key;
             this.phone = phone == null || phone;
             unsure = phone == null;
             this.known = known;
             this.removed = removed;
+            this.texts = texts;
             this.row = row;
             this.gone = gone;
         }
 
         /** `phone`: null when nobody here knows it. `known`: heard over the relays in an earlier run. `row`: what shows it that this device belongs to it, or null. */
-        public static Other listed(String key, Boolean phone, boolean known, List<Map<String, Object>> row) { return new Other(key, phone, known, false, row, null); }
+        public static Other listed(String key, Boolean phone, boolean known, List<Map<String, Object>> row) { return new Other(key, phone, known, false, false, row, null); }
         /** Taken out: it hears `gone` (a word) when it knocks, and nothing else. */
-        public static Other removed(String key, Map<String, Object> gone) { return new Other(key, true, true, true, null, gone); }
+        public static Other removed(String key, Map<String, Object> gone) { return new Other(key, true, true, true, false, null, gone); }
+        /** To write with, and nothing else. */
+        public static Other texts(String key) { return new Other(key, null, true, false, true, null, null); }
     }
 
     public interface Exchange { CompletableFuture<String> with(String sdp); }
@@ -205,7 +210,7 @@ public final class Finder {
             for (Iterator<Pair> all = pairs.values().iterator(); all.hasNext(); ) {
                 Pair pair = all.next();
                 Other other = now.get(pair.other.key);
-                if (other != null && other.removed == pair.other.removed) { pair.other = other; continue; }
+                if (other != null && other.removed == pair.other.removed && other.texts == pair.other.texts) { pair.other = other; continue; }
                 pair.close();
                 seen.remove(pair.way);
                 all.remove();
@@ -249,6 +254,9 @@ public final class Finder {
 
     /** Says a word to this device until it has it; nothing of it outlives the app. */
     public void say(String other, String doc, Map<String, Object> word, Runnable got) { with(other, pair -> pair.words.say(doc, word, got)); }
+
+    /** It is not said any more. */
+    public void drop(String other, String doc) { with(other, pair -> pair.words.drop(doc)); }
 
     /** Asks the small process of a PC that rests to start the app. `body` gets the topic to sign; `answer` hears "got", "closed" or null. */
     public void wake(byte[] wakeKey, Function<String, Map<String, Object>> body, Consumer<String> answer) {

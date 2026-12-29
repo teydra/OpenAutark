@@ -50,7 +50,7 @@ public final class HomeRuleTest {
         check(!HomeRule.stands(null, false, home) && !HomeRule.stands(null, false, null), "no entrance stands");
         check(HomeRule.PORT < 47920, "never a company's port");
 
-        for (String kind : new String[] { "home", "myId", "myId.pad", "offers", "offerAdd", "switch", "usage", "beta", "colors", "haptic" }) check(HomeRule.takes(kind), kind);
+        for (String kind : new String[] { "home", "myId", "myId.pad", "myId.friendTalk", "offers", "offerAdd", "switch", "usage", "beta", "colors", "haptic" }) check(HomeRule.takes(kind), kind);
         for (String kind : new String[] { "link", "sync.ready", "forget", "add", "call", "mic", "notify", "hotword", "route", "" }) check(!HomeRule.takes(kind), "not taken: " + kind);
 
         check(HomeRule.again(true, 5, HomeRule.NEVER), "a page that stood opens again");
@@ -81,6 +81,9 @@ public final class HomeRuleTest {
         String port = new String(Files.readAllBytes(java.resolve("NativePort.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         String page = new String(Files.readAllBytes(java.resolve("HomePage.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(main.contains("if (HomeRule.on()) home = new HomePage("), "switched off there is no home");
+        String friends = method(main, "private void forFriends()");
+        check(friends.contains("KeepAlive.start(this)") && friends.contains("AppNotices.askOnce(this, preferences)"), "a friend and no company: reachable, and asked for notices, without which Android 13+ shows no ring");
+        check(method(main, "static void friendsKept(").contains("!current.paused) current.forFriends();") && method(main, "private void resumed()").contains("else forFriends();"), "at the first friend, and when the app is opened again");
         inOrder(method(main, "private void showStart(String code)"), "the start page", "HomeRule.opens(companies.currentId(), companies.screen(), HomePage.silent())", "leaveWeb();", "selectUser(home.enter(false, code))", "openHome(code)");
         inOrder(method(main, "private void openHome(String code)"), "load the selected user", "home.open(code, gate)",
             "PhoneWeb.admit(origin, gate)", "loadPage(HomeRule.PATH)", "port.home()", "home.loading()");

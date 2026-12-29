@@ -12,7 +12,7 @@ import { Tries } from '../../../src/runtime/person/join/tries.ts';
 import { root } from './app.ts';
 
 type Spec = Parameters<TakingDeps['pairing']['listen']>[0];
-const ASKED = { q: 'one', lane: 'internet', kind: 'pc', left: 3 } as unknown as Parameters<Spec['came']>[0];
+const ASKED = { q: 'one', want: 'device', lane: 'internet', kind: 'pc', left: 3 } as unknown as Parameters<Spec['came']>[0];
 
 /** A device that is in, with one request at it; the desk says to the typed digits what the test says. */
 async function asked(t: TestContext, enter: (spec: Spec) => Promise<string>): Promise<Taking> {

@@ -34,9 +34,14 @@ export function keepMediaRelay(next: MediaRelayLogin | null, now = Date.now()): 
   login = next ? { servers: next.servers, until: now + next.ttl * 1000 } : undefined;
 }
 
-export function iceServers(): RTCIceServer[] {
+/** The public STUN servers alone, as the settings have them: all a call with a friend uses. */
+export function stunServers(): RTCIceServer[] {
   const stun = allowed() ? settings.peek()?.devices?.stun ?? DEFAULT_STUN : [];
-  return [...(stun.length ? [{ urls: [...stun] }] : []), ...mediaRelayServers()];
+  return stun.length ? [{ urls: [...stun] }] : [];
+}
+
+export function iceServers(): RTCIceServer[] {
+  return [...stunServers(), ...mediaRelayServers()];
 }
 
 /** Asks for the login of the call this window is in; true: there is another one now than before. */

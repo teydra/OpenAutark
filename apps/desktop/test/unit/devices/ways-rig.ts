@@ -100,12 +100,13 @@ const removedOf = ({ db, numbers, clock, bus, company, mesh }: Dev): Removed =>
   (company as typeof company & { removed?: Removed }).removed ?? new Removed({ s: { db, numbers, log: silentLog, clock, bus }, company, mesh, endWork: () => undefined });
 export const goneOf = (dev: Dev): GoneWords => new GoneWords({ company: dev.company, removed: removedOf(dev), db: dev.db, numbers: () => dev.numbers, clock: dev.clock });
 /** This PC of a company (company/rig.ts) on the relays, with its removals and leaves, as devices/connect.ts wires it. */
-export function companyOnRelays(net: Net, air: Air, dev: Dev): Found {
+export function companyOnRelays(net: Net, air: Air, dev: Dev, more: Partial<CompanyWaysDeps> = {}): Found {
   const gone = goneOf(dev);
   const found: Found = onRelays(net, air, dev, {
     gone, over: () => found.finding.look(), rows: () => dev.company.state.rows(),
     knows: (of) => of === dev.company.selfKey || Boolean(dev.numbers.deviceByKey(of)) || removalsOf(dev.db).some((one) => one.key === of),
     admit: (rows, key) => admitRows({ db: dev.db, numbers: dev.numbers, log: silentLog, clock: dev.clock }, rows, key),
+    ...more,
   });
   found.ways.words = async (deviceId, word, answered) => { if (word.w === 'gone') await gone.read(dev.repo.get(deviceId)!.publicKey!, word, answered); };
   dev.company.onChange(() => found.finding.look());

@@ -22,6 +22,7 @@ import { PairWay, type PairDeps } from './pair-way.ts';
 import { PcRtc } from './pc-rtc.ts';
 import { relayPhone, type PhoneBridge } from './phone.ts';
 import { keyOf } from './relay-wire.ts';
+import type { Texts } from './texts.ts';
 import type { Due } from './until-got.ts';
 
 /** Which devices this PC heard on the relays, by fingerprint: also after a restart. */
@@ -64,6 +65,8 @@ export interface CompanyWaysDeps {
   /** Takes the device with this key by the rows it shows (company/trust.ts admitRows). */
   admit(rows: readonly unknown[], key: string): Promise<boolean>;
   gone?: Tells;
+  /** The texts that wait for a device (texts.ts), by its key. */
+  texts?: Pick<Texts, 'due' | 'onChange'>;
   /** The last way that was held for a confirmation is free (holding). */
   over?(): void;
 }
@@ -95,7 +98,7 @@ export class CompanyWays implements MeshRelays {
 
   start(): void {
     const { bus, finding, mesh } = this.deps, look = (): void => this.look();
-    this.offs = [bus.on('device.upserted', look), bus.on('numbers.changed', look), bus.on('link.up', look), finding.onChange(() => this.anew()), ...(this.deps.gone ? [this.deps.gone.onChange(look)] : [])];
+    this.offs = [bus.on('device.upserted', look), bus.on('numbers.changed', look), bus.on('link.up', look), finding.onChange(() => this.anew()), ...(this.deps.gone ? [this.deps.gone.onChange(look)] : []), ...(this.deps.texts ? [this.deps.texts.onChange(look)] : [])];
     mesh.setRelays(this);
     this.anew();
   }
@@ -203,7 +206,7 @@ export class CompanyWays implements MeshRelays {
       },
       ...(phone ? {} : { found: (addresses: readonly string[]) => this.found(id, fp, addresses) }),
       word: (word) => (word.w === 'row' ? undefined : this.take(id, pair, word)), // a row: it is in the list already
-      ...(phone ? {} : { due: () => deps.gone?.due(publicKey!) ?? [] }), // the phone apps do not read it yet
+      due: () => [...(phone ? [] : deps.gone?.due(publicKey!) ?? []), ...(deps.texts?.due(publicKey!) ?? [])], // the phone apps do not read `gone` yet
       rows: () => deps.rows() as readonly Plain[],
       through: deps.through,
       known: () => this.kv.has(HEARD, fp),

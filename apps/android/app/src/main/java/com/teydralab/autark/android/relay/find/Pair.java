@@ -90,6 +90,7 @@ final class Pair {
         if (other.removed) return;
         long at = finder.due.time.elapsed();
         finder.due.off(next);
+        if (other.texts) { greet(at); return; }
         if (at - seriesAt < SERIES_MS) { next = finder.due.after(seriesAt + SERIES_MS - at, this::knock); return; }
         if (!finder.stands()) { waits = true; return; }
         waits = false;
@@ -97,6 +98,18 @@ final class Pair {
         step = 0;
         if (now == null) n = null;
         cast();
+    }
+
+    /** Where only texts go nobody waits for a link: one hello, so that a device with texts for this one says them now; and what waits here once more, as nobody answers a hello there. */
+    private void greet(long at) {
+        if (at - castAt < MINUTE_MS) { next = finder.due.after(castAt + MINUTE_MS - at, this::knock); return; }
+        waits = !finder.stands();
+        if (waits) return;
+        castAt = at;
+        n = nonce();
+        hello();
+        words.heard();
+        pace();
     }
 
     /** This device can be heard from now on. A knock from before may have had its answer sent to lines that were gone already, so one more goes out. */
@@ -114,7 +127,10 @@ final class Pair {
     /** The same when dead lines are found out one after the other, so that there was always one that seemed to stand. A relay that ends its lines again and again brings a knock a minute at most. */
     void renewed(long sure) {
         if (waits || castAt < sure) return;
-        long at = Math.max(finder.due.time.elapsed(), Math.max(castAt + SERIES_MS, renewedAt + LOOKING_MS));
+        if (other.texts) { knock(); return; }
+        long time = finder.due.time.elapsed();
+        // One that is still to come keeps its time: each further line would else put it off by another minute.
+        long at = Math.max(time, Math.max(castAt + SERIES_MS, renewedAt > time ? renewedAt : renewedAt + LOOKING_MS));
         renewedAt = at;
         again(at);
     }
@@ -163,7 +179,8 @@ final class Pair {
     }
 
     private void paced() {
-        if (finder.stands()) cast();
+        if (other.texts) knock();
+        else if (finder.stands()) cast();
         else waits = true;
     }
 
@@ -229,8 +246,8 @@ final class Pair {
             finder.app.heard(other.key);
         }
         switch (t) {
-            case "hello": hello(message); break;
-            case "offer": offer(message); break;
+            case "hello": if (!other.texts) hello(message); break;
+            case "offer": if (!other.texts) offer(message); break;
             case "answer": answer(message); break;
             case "say": words.piece(message); break;
             case "got": words.got((String) message.get("doc")); break;
@@ -345,7 +362,7 @@ final class Pair {
     }
 
     private void word(Map<String, Object> word, Runnable stored) {
-        if ("row".equals(word.get("w"))) { stored.run(); return; } // it is in the list already
+        if ("row".equals(word.get("w")) || other.texts && !"text".equals(word.get("w"))) { stored.run(); return; } // it is in the list already, or has no say in one
         finder.app.word(other.key, word, stored);
     }
 

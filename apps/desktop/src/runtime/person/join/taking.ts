@@ -19,6 +19,7 @@ import { fromB64url } from '../../devices/keys.ts';
 import type { Listening, Pairing, Root } from '../../devices/typed.ts';
 import { bothOf, type Twins } from '../../devices/typed-twins.ts';
 import type { Timers } from '../../flow/timers.ts';
+import type { Door } from '../friends/asked.ts';
 import { cardOf, type Card } from '../notes.ts';
 import type { SaidLine } from '../said.ts';
 import type { Speaker } from '../speaker.ts';
@@ -39,6 +40,8 @@ export interface TakingDeps {
   card(): Card;
   /** Where the own network finds this device, `ip:port`. */
   places(): string[];
+  /** Who deals with a person who asks under the same number. Absent: only devices are heard. */
+  friends?: Door;
   events: { changed(): void; ring(kind: MyDeviceKind): void; came(add: Add, card: Card | undefined): void };
 }
 
@@ -70,16 +73,21 @@ export class Taking {
 
   constructor(deps: TakingDeps) {
     this.#deps = deps;
-    const { tries, twins, clock, events } = deps;
+    const { tries, twins, clock, events, friends } = deps;
+    const person = (asked: Asked): Door | undefined => (asked.want === 'person' ? friends : undefined);
     void this.#listen({ number: deps.number, whose: 'person' }, {
-      admit: async (asked, mine, { session }) => this.#admit(asked, mine, session.join),
+      admit: async (asked, mine, { session }) => person(asked)?.admit(asked, mine) ?? this.#admit(asked, mine, session.join),
       came: (asked) => {
+        const door = person(asked);
+        if (door) { door.came(asked, () => this.#typed?.desk); return; }
         this.#came.set(asked.q, clock.now());
         const before = twins.rang(bothOf(asked));
         twins.came(bothOf(asked));
         if (!tries.quiet && !before) events.ring(asked.kind);
       },
       over: (asked, end) => {
+        const door = person(asked);
+        if (door) { door.over(asked, end); return; }
         this.#came.delete(asked.q);
         if (this.#stopped) return;
         if (end.ok) { tries.agentsMay(); tries.loud(); } else tries.miss();
@@ -87,6 +95,7 @@ export class Taking {
         // Heard only after right digits (#enter), so it must not say that they were wrong.
         this.#settle(asked.q, new WorkforceError('unavailable', 'The new device did not finish. Tap New numbers on it.'));
       },
+      ...(friends ? { takes: ['device', 'person'] as const, back: (note: Parameters<Door['back']>[0]) => friends.back(note) } : {}),
     }).then((listening) => { this.#typed = listening; }, () => {});
   }
 
@@ -189,7 +198,7 @@ export class Taking {
 
   // ---------------------------------------------------------------- what is typed
 
-  get #first(): Asked | undefined { return this.#typed?.desk.list()[0]; }
+  get #first(): Asked | undefined { return this.#typed?.desk.list().find(({ want }) => want === 'device'); }
 
   #meant(digits: string): Asked | undefined {
     if (!isDigits(digits)) throw new WorkforceError('bad_request', 'Type the four digits the new device shows.');
@@ -262,7 +271,7 @@ export class Taking {
 
   // ---------------------------------------------------------------- what is listened to
 
-  async #listen(root: Root, on: Pick<DeskSpec, 'admit' | 'came' | 'over'>): Promise<Listening> {
+  async #listen(root: Root, on: Pick<DeskSpec, 'admit' | 'came' | 'over'> & Partial<Pick<Parameters<Pairing['listen']>[0], 'takes' | 'back'>>): Promise<Listening> {
     const { pairing, speaker, root: id, me, events } = this.#deps;
     const listening = await pairing.listen({
       root, takes: ['device'], places: 1, me: { key: me, sign: (text) => speaker.sign(utf8(text), 'now') },

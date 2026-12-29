@@ -7,7 +7,9 @@ package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.Found;
 import com.teydralab.autark.android.relay.Pipe;
+import com.teydralab.autark.android.relay.Texts;
 import com.teydralab.autark.android.relay.find.Rows;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -46,6 +48,9 @@ final class FoundOthers implements Found.Side {
 
     /** False: this process has no relays. */
     boolean there() { return found != null; }
+
+    /** Messages for friends' devices go this way too; before the first follow(). Null: this process has no relays. */
+    FriendPost post(File folder, FriendPost.To to) { return found == null ? null : new FriendTexts(new Texts(folder), found, timers, to); }
 
     /** The devices as Links has them now, and which of them have a line. */
     void follow() {
