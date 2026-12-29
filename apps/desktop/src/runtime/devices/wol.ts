@@ -134,6 +134,9 @@ export async function sendMagic(macs: readonly string[], targets: readonly strin
 export const macsOf = (record: Pick<DeviceRecord, 'caps'> | undefined): string[] =>
   (Array.isArray(record?.caps.macs) ? record!.caps.macs : []).map(normalMac).filter((mac): mac is string => Boolean(mac)).slice(0, MAX_MACS);
 
+/** A helper that is there has answered by now; the relays are asked for longer (wake.ts WAKE_REPLY_MS), and a PC that sleeps should not wait for that. */
+const PACKET_AFTER_MS = 4_000;
+
 const lastSent = new WeakMap<object, Map<string, number>>();
 
 /**
@@ -158,11 +161,14 @@ export async function wakeOnLan(owner: object, record: DeviceRecord, options: { 
  * starting. `packet`: only that went out, which proves nothing. A helper that answers but does not start it (`answered`): the PC is on, so its reason stands.
  */
 export async function wakeOwn(owner: object, record: DeviceRecord | undefined, now: number, signedWake: () => Promise<void>): Promise<{ packet: boolean; helper: boolean }> {
+  let sent: Promise<boolean> | undefined;
+  const packet = () => sent ??= record && ownPc(record) ? wakeOnLan(owner, record, { now, force: true }) : Promise.resolve(false);
+  const early = setTimeout(() => void packet(), PACKET_AFTER_MS); // a PC that is on does not mind it
   try { await signedWake(); return { packet: false, helper: true }; } catch (error) {
     const answered = error instanceof WorkforceError && error.details?.answered === true;
-    if (answered || !record || !ownPc(record) || !(await wakeOnLan(owner, record, { now, force: true }))) throw error;
+    if (answered || !(await packet())) throw error;
     return { packet: true, helper: false };
-  }
+  } finally { clearTimeout(early); }
 }
 
 /** 8-L3: a packet for my own linked PC that a call could not reach and is not online, at most once per RESEND_MS. */

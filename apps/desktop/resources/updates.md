@@ -6,6 +6,11 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.8
+
+- PCs of a company, and a person's own PCs, find each other through public message relays that belong to others (Nostr servers; the README names them) and then connect directly, without our meeting server. The relays see internet addresses and sealed messages, not whose they are or what they say. A PC that still runs an older version is reached through the meeting server as before, and Settings > Devices then shows “Update Autark on …” beside it. When a PC is on, but the two networks let no direct connection through and the meeting server cannot help, Autark says so (“… is on, but the two networks block each other.”) instead of calling it offline. Nothing to repair.
+- A PC whose app is closed but may be woken now also gets its wake through those relays, from every PC of its person with this version: “Start” works there without our meeting server. Before, it only listened there. Not tried between two real home networks yet. Nothing to repair.
+
 ## 0.3.77-beta.7
 
 - An app update no longer waits for hours because of a message field: an empty one never holds the restart back, and a started message that this device has kept does not either; it stands in the field again after the restart. Before, Autark showed “The window did not confirm that its drafts are saved”, tried again and again, and each try could interrupt the agents of the other companies on that PC. Now the window that updates is asked first, so a no there interrupts nobody, and logs/main.log names the reason behind “update not installed”. This works from the update after this one; if the update to this version is held back that way, open a page without a message field, such as Calendar, and leave the PC alone for a few minutes.
