@@ -40,6 +40,7 @@
 // restart or an update) – and, with no voice live, its notice is "Listening for “Hey Autark”" with Off, or why it does not listen
 // just now (hears, 22.12.2026). The wake lock for the locked phone's listener (Hotword.locked) is TodoButton's, which knows when it
 // is dark. holdsMicrophone stays the page's voice alone.
+// 29.12.2026: it holds the half-hourly alarm of finding other devices without our server (FindSetup.Beat).
 // Never: connects, reads or sends anything, records itself, makes a projection, or posts its plain notice again while nothing changed.
 package com.teydralab.autark.android;
 
@@ -114,6 +115,8 @@ public final class KeepAlive extends Service {
     private boolean phoneCall;
     private long since;
     private PowerManager.WakeLock awake;
+    /** The half-hourly look for the devices this phone misses; null where Android refused it. */
+    private FindSetup.Beat beat;
 
     /** Starts the service (from the app on screen, or from MainActivity.linkBehind); nothing while it runs already. */
     public static void start(Context context) {
@@ -241,6 +244,7 @@ public final class KeepAlive extends Service {
     @Override public void onCreate() {
         super.onCreate();
         service = this;
+        try { beat = new FindSetup.Beat(this); } catch (RuntimeException refused) { /* the phone then looks again when something wakes it */ }
         if (com.teydralab.autark.android.person.Parts.ON) {
             try { Start.hold(this, Start.KEEP, new LoadedCompanies(), MyIdNotice.at(getApplicationContext())); }
             catch (RuntimeException unavailable) { /* independent of the company link */ }
@@ -271,6 +275,8 @@ public final class KeepAlive extends Service {
     }
 
     @Override public void onDestroy() {
+        if (beat != null) beat.close();
+        beat = null;
         if (com.teydralab.autark.android.person.Parts.ON) {
             try { Start.let(Start.KEEP); }
             catch (RuntimeException unavailable) { /* independent of the company link */ }

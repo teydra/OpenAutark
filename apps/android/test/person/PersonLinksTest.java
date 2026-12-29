@@ -380,6 +380,7 @@ public final class PersonLinksTest {
         PeerChannel.dial(pipe[0], new DeviceKey() {
             @Override public byte[] pub() { return Crypto.fromB64url(PersonLineTest.pub("B")); }
             @Override public byte[] sign(byte[] data) { return own.sign(data); }
+            @Override public byte[] pairRoot(byte[] theirs) { return own.pairRoot(theirs); }
         }, "my-id", Crypto.fromB64url(pub("A")), new PeerChannel.Done() {
             @Override public void open(PeerChannel channel) {}
             @Override public void failed() {}

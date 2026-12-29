@@ -19,6 +19,8 @@ final class Own {
     static Own fleeting(Chance chance) { return new Own(chance.bytes(32)); }
 
     String sign(byte[] data) { return Crypto.b64url(Crypto.sign(seed, data)); }
+    /** What this key and that one share (find.Roots). */
+    byte[] pairRoot(byte[] theirs) { return com.teydralab.autark.android.relay.find.Roots.pair(seed, theirs); }
     String sign(String text) { return sign(Crypto.utf8(text)); }
 
     static final class Made {
