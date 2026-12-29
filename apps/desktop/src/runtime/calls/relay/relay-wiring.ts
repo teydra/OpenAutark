@@ -7,13 +7,14 @@
 // a runtime, links and a relay of its own.
 // Owns: that wiring and the window's question (calls.pcRelay). Never: a port, a login or a choice of its own.
 
+import type { PhonePass, PhonePassAsk } from '../../../shared/api/methods-phone.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callDevices, callHolder, callState } from '../../../shared/model/call.ts';
 import type { MediaRelayAnswer } from '../../../shared/model/media-relay.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { watchNetwork } from '../../devices/net-change.ts';
 import { EVERY_LINK } from '../../devices/mesh-methods.ts';
-import { PassDesk, type Passage } from '../../devices/pass.ts';
+import { PassDesk, PhonePasses, type Passage } from '../../devices/pass.ts';
 import { removedHere } from '../../devices/removed-here.ts';
 import { links } from '../../devices/sync/home.ts';
 import { Pinhole } from '../../http/pinhole.ts';
@@ -34,7 +35,7 @@ const LOGIN_MS = 25_000;
 /** So long after the start the firewall's rules are read ahead of the first meeting. */
 export const READ_AHEAD_MS = 20_000;
 
-interface Parts { host: RelayHost; desk: RelayDesk; pass: PassDesk; log: CallLog; rings: Rings; stop: () => void }
+interface Parts { host: RelayHost; desk: RelayDesk; pass: PassDesk; phones: PhonePasses; log: CallLog; rings: Rings; stop: () => void }
 const wired = new WeakMap<object, Parts>();
 
 /** The address a test profile relays at; without one it never relays, so that no test opens a port or asks a router. */
@@ -107,6 +108,7 @@ export function wireMeetingRelay(s: RuntimeServices, { log, rings, firewall }: {
   const ask = (pc: string, op: RelayOp, params: object, ms: number) => Promise.resolve().then(() => s.devices.call(pc, METHOD, { op, ...params }, undefined, ms));
   const desk = new RelayDesk({ log: () => s.log, now: () => s.clock.now(), pcs: () => pcsNow(s), ask, legs: (conversationId, callId) => legsHere(s, conversationId, callId) });
   const pass = new PassDesk({ log: () => s.log, now: () => s.clock.now(), self: () => thisPc(s), pcs: () => pcsNow(s), ask });
+  const phones = new PhonePasses(() => pass.get(false, false));
   const offEnd = log.onEnd((_conversationId, callId) => { void desk.end(callId); });
   const offNet = watchNetwork(() => { void host.networkChanged(); });
   // Reading the firewall's rules took up to 17 seconds on a busy PC (25.12.2026). Asked for the first time by a guest who
@@ -115,7 +117,7 @@ export function wireMeetingRelay(s: RuntimeServices, { log, rings, firewall }: {
   const early = setTimeout(() => { void host.offer().then(() => host.keepOpen()).catch(() => undefined); }, READ_AHEAD_MS);
   early.unref?.();
   const offStart = log.onStart(ahead); // a no is read again after a while (firewall.ts)
-  const parts: Parts = { host, desk, pass, log, rings, stop: () => { clearTimeout(early); offStart(); offEnd(); offNet(); desk.stop(); pass.stop(); void host.stop(); } };
+  const parts: Parts = { host, desk, pass, phones, log, rings, stop: () => { clearTimeout(early); offStart(); offEnd(); offNet(); desk.stop(); phones.stop(); pass.stop(); void host.stop(); } };
   wired.set(s, parts);
   const mesh = s.devices as unknown as { register?: (method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly string[]) => void } | undefined;
   if (typeof mesh?.register === 'function') mesh.register(METHOD, (params, from) => serve(s, parts, params, from), EVERY_LINK);
@@ -126,6 +128,9 @@ export const relaysMeeting = (services: object): boolean => (wired.get(services)
 
 /** Two logins at a PC of the company that passes on, for two devices that found no direct way (undefined: no PC can now). Whoever asks ends it. `guest`: for a meeting's guest. */
 export const passThrough = (services: object, guest = false): Promise<Passage | undefined> => wired.get(services)?.pass.get(guest) ?? Promise.resolve(undefined);
+
+/** The same for a phone of this PC that asks (`phone.pass`). */
+export const passForPhone = (services: object, phone: string, ask: PhonePassAsk): Promise<PhonePass> => wired.get(services)?.phones.ask(phone, ask) ?? Promise.resolve({});
 
 export function stopMeetingRelay(services: object): void { wired.get(services)?.stop(); wired.delete(services); }
 

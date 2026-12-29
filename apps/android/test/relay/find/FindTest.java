@@ -26,7 +26,7 @@ import java.util.function.Consumer;
 public final class FindTest {
     private static final int SPEED = 20;
     private static int assertions;
-    static String offer, answer;
+    static String offer, answer, passedOffer, passedAnswer;
 
     /** Fast time that can jump, as a phone's does while it sleeps. A computer that is short of memory halts the whole test for a moment, which would be many seconds here: such a halt counts as `HALT` at most. */
     static final class Fast implements Due.Time {
@@ -67,6 +67,11 @@ public final class FindTest {
         final List<String> addresses = new CopyOnWriteArrayList<>(), heard = new CopyOnWriteArrayList<>(), old = new CopyOnWriteArrayList<>(), rows = new CopyOnWriteArrayList<>();
         final List<Map<String, Object>> words = new CopyOnWriteArrayList<>();
         volatile boolean admits = true;
+        /** Its network lets nothing straight through; `company`: a PC of its company passes on. */
+        volatile boolean blocked, company;
+        final List<Room> rooms = new CopyOnWriteArrayList<>();
+        final List<String> through = new CopyOnWriteArrayList<>();
+        volatile int asked;
 
         Phone(Due.Time time, List<String> hosts, java.util.function.Function<String, String> url, java.util.function.Function<String, Long> date) {
             due = new Due(time);
@@ -93,6 +98,28 @@ public final class FindTest {
             links.add(key);
             finder.linked(key, true);
         }
+        @Override public void offer(String key, Pass pass, Finder.Exchange exchange) {
+            if (!blocked) { offer(key, exchange); return; }
+            offers.add(key);
+            exchange.with(pass == null ? offer : passedOffer).thenAccept(sdp -> { if (pass != null && sdp.equals(passedAnswer)) runs(key, pass); });
+        }
+        @Override public void answer(String key, String sdp, Pass pass, Consumer<String> send) {
+            if (!blocked) { answer(key, sdp, send); return; }
+            answers.add(key);
+            send.accept(pass == null ? answer : passedAnswer);
+            if (pass != null && sdp.equals(passedOffer)) runs(key, pass);
+        }
+        private void runs(String key, Pass pass) {
+            through.add(pass.user);
+            links.add(key);
+            finder.linked(key, true);
+        }
+        @Override public void passage(Consumer<Finder.Passage> then) {
+            asked++;
+            Room room = company ? new Room(due.time) : null;
+            if (room != null) rooms.add(room);
+            then.accept(room);
+        }
         @Override public void addresses(String key, List<String> at) { addresses.addAll(at); }
         @Override public void heard(String key) { heard.add(key); }
         @Override public void old(String key, boolean thisOne) { old.add(key + thisOne); }
@@ -106,6 +133,33 @@ public final class FindTest {
             stored.run();
         }
         @Override public void close() { finder.close(); due.post(lines::close); }
+    }
+
+    /** A room at a company PC: two logins that meet, until it is given back. */
+    static final class Room implements Finder.Passage {
+        private static int made;
+        final Pass mine, theirs;
+        volatile boolean ended;
+        Room(Due.Time time) {
+            int number = ++made;
+            mine = login(time, "a" + number);
+            theirs = login(time, "b" + number);
+        }
+        static Map<String, Object> words(Due.Time time, String user) {
+            return Strict.map("urls", new ArrayList<Object>(Arrays.asList("turn:198.51.100.7:47813?transport=udp", "turn:198.51.100.7:47813?transport=tcp")),
+                "user", user, "word", "0123456789abcdefABCDEF_-", "until", time.wall() / 1000 + 600);
+        }
+        private static Pass login(Due.Time time, String user) {
+            Pass pass = Pass.of(words(time, user));
+            that(pass != null, "a login as the PC gives it");
+            return pass;
+        }
+        @Override public Pass mine() { return mine; }
+        @Override public Pass theirs() { return theirs; }
+        @Override public void end() { ended = true; }
+        boolean holds(Phone one, Phone two) {
+            return one.through.contains(mine.user) && two.through.contains(theirs.user) || one.through.contains(theirs.user) && two.through.contains(mine.user);
+        }
     }
 
     /** A PC as the design has it, by its own small code: answers a hello with a hello, takes the offer meant for it, answers. */
@@ -124,6 +178,8 @@ public final class FindTest {
         volatile String address = "198.51.100.7:47812", n;
         volatile boolean deaf, onlyDoor, stands, plain;
         volatile long version = 1;
+        /** The login its hellos bring, from when its own first try failed. */
+        volatile Map<String, Object> brings;
         private long nAt;
 
         Pc(Due.Time time, List<String> hosts, java.util.function.Function<String, String> url, byte[] phone) { this(time, hosts, url, phone, Crypto.random(32)); }
@@ -152,7 +208,7 @@ public final class FindTest {
             got.add(t);
             all.add(message);
             if (plain) return; // it only listens
-            if (t.equals("hello")) say(Strict.map("t", "hello", "n", number(), "relays", 1L, "a", Collections.singletonList(address)));
+            if (t.equals("hello")) say(Strict.map("t", "hello", "n", number(), "relays", 1L, "a", Collections.singletonList(address), "pass", brings));
             if (t.equals("offer") && message.get("re").equals(n) && message.get("to").equals(run)) {
                 say(Strict.map("t", "answer", "to", message.get("f"), "re", message.get("n"), "sdp", answers.apply((String) message.get("sdp"))));
                 n = null; // the next try has its own
@@ -184,6 +240,7 @@ public final class FindTest {
         scenes.put("bad relays", FindTest::badRelays);
         scenes.put("losses", FindTest::losses);
         scenes.put("two phones", FindTest::phones);
+        scenes.put("through a PC", FindTest::throughPc);
         scenes.put("network", FindTest::network);
         scenes.put("sleep", FindTest::sleep);
         scenes.put("night", FindTest::night);
@@ -217,12 +274,17 @@ public final class FindTest {
         Path file = Paths.get(System.getProperty("autark.android", "."), "../desktop/test/link-vectors/find-v1.json");
         for (Object value : Strict.list(Strict.object(Files.readAllBytes(file)).get("sdp"))) {
             Map<String, Object> one = Strict.object(value);
+            if (one.get("out") != null && (Long) one.get("try") == 2 && passedOffer == null) passedOffer = (String) one.get("out");
             if (one.get("out") == null || (Long) one.get("try") != 1) continue;
             if (one.get("op").equals("offer")) { if (offer == null) offer = (String) one.get("out"); } else if (answer == null) answer = (String) one.get("out");
         }
         that(offer != null && answer != null, "the vectors hold an offer and an answer");
         offer = SdpCheck.own(offer, true, 1); // in the order it goes out
         answer = SdpCheck.own(answer, false, 1);
+        passedOffer = SdpCheck.own(passedOffer, true, 2);
+        String relayed = Arrays.stream(passedOffer.split("\r\n")).filter(line -> line.contains(" typ relay")).findFirst().get(), straight = Arrays.stream(answer.split("\r\n")).filter(line -> line.contains(" typ ")).findFirst().get();
+        passedAnswer = SdpCheck.own(answer.replace(straight, straight + "\r\n" + relayed), false, 2);
+        that(passedAnswer.contains(" typ relay") && !String.valueOf(SdpCheck.own(passedAnswer, false, 1)).contains(" typ relay"), "a relayed address only in try 2");
     }
 
     private static void meets() throws Exception {
@@ -308,6 +370,61 @@ public final class FindTest {
                     one.finder.looking(true);
                     one.knows(Finder.Other.listed(pc.key, null, true, null));
                     within(time, 90_000, () -> one.links.contains(pc.key), "one that only answers is reached, round " + round);
+                }
+            }
+        }
+    }
+
+    /** Two networks that block each other: the second try goes through a company PC, and only that one gets through here. */
+    private static void throughPc() throws Exception {
+        Fast time = new Fast(SPEED);
+        try (SmallRelays relays = new SmallRelays(12, time)) {
+            for (int round = 0; round < 6; round++) {
+                try (Phone one = new Phone(relays, time); Phone two = new Phone(relays, time)) {
+                    Phone smaller = one.finder.run.compareTo(two.finder.run) < 0 ? one : two, larger = smaller == one ? two : one;
+                    one.blocked = two.blocked = true;
+                    smaller.company = round % 3 != 1;
+                    larger.company = round % 3 != 0;
+                    one.knows(Finder.Other.listed(two.key, true, true, null));
+                    two.knows(Finder.Other.listed(one.key, true, true, null));
+                    String who = round % 3 == 0 ? "the one that offers has a PC" : round % 3 == 1 ? "the one that answers has a PC" : "both have a PC";
+                    within(time, 60_000, () -> one.links.contains(two.key) && two.links.contains(one.key), "they meet through a PC, " + who);
+                    List<Room> rooms = new ArrayList<>(one.rooms);
+                    rooms.addAll(two.rooms);
+                    within(time, 5_000, () -> rooms.stream().filter(room -> !room.ended).count() == 1, "one room is kept, " + who);
+                    Room room = rooms.stream().filter(kept -> !kept.ended).findFirst().get();
+                    that(room.holds(one, two), "both came in with the two logins of the room that is kept, " + who);
+                    pass(time, 60_000);
+                    that(!room.ended, "the room stands as long as the link, " + who);
+                    one.company = two.company = false;
+                    one.finder.linked(two.key, false);
+                    two.finder.linked(one.key, false);
+                    within(time, 5_000, () -> room.ended, "the room is given back with the link, " + who);
+                }
+            }
+            try (Phone one = new Phone(relays, time); Phone two = new Phone(relays, time)) {
+                one.blocked = two.blocked = true;
+                one.finder.looking(true);
+                two.finder.looking(true);
+                one.knows(Finder.Other.listed(two.key, true, true, null));
+                two.knows(Finder.Other.listed(one.key, true, true, null));
+                pass(time, 150_000);
+                that(one.links.isEmpty() && two.links.isEmpty(), "without a PC they do not meet");
+                that(one.asked >= 1 && one.asked <= 3 && two.asked <= 3, "a phone asks its company once a minute at most: " + one.asked + " and " + two.asked);
+            }
+            // A PC asks its own company and brings the login in its hello, also while the phone still tries the straight way.
+            for (int round = 0; round < 2; round++) {
+                try (Phone phone = new Phone(relays, time); Pc pc = new Pc(relays, time, phone.pub)) {
+                    phone.blocked = phone.company = true;
+                    pc.answers = sdp -> sdp.equals(passedOffer) ? passedAnswer : answer;
+                    phone.knows(pc.listed());
+                    within(time, 20_000, () -> phone.offers.size() == 1 && pc.count("offer") == 1, "the straight way is tried first");
+                    if (round == 1) pass(time, 12_000);
+                    that(phone.links.isEmpty(), "and does not get through");
+                    pc.brings = Room.words(time, "pc" + round);
+                    pc.say(Strict.map("t", "hello", "n", pc.number(), "relays", 1L, "pass", pc.brings));
+                    within(time, 60_000, () -> phone.links.contains(pc.key), "phone and PC meet through the PC that passes on, round " + round);
+                    that(phone.through.contains("pc" + round) && phone.asked == 0, "with the login the PC brought; the phone asks nobody");
                 }
             }
         }

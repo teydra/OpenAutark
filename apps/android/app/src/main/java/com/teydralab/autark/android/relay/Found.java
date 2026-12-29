@@ -5,6 +5,7 @@
 package com.teydralab.autark.android.relay;
 
 import com.teydralab.autark.android.relay.find.Finder;
+import com.teydralab.autark.android.relay.find.Pass;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -276,18 +277,22 @@ public final class Found {
     }
 
     final Finder.App app = new Finder.App() {
-        @Override public void offer(String key, Finder.Exchange exchange) {
-            RtcMeet.offer(exchange::with, pipe -> { if (pipe != null) ready(key, pipe); });
+        @Override public void offer(String key, Finder.Exchange exchange) { offer(key, null, exchange); }
+        @Override public void answer(String key, String offer, Consumer<String> send) { answer(key, offer, null, send); }
+        @Override public void passage(Consumer<Finder.Passage> then) { Finding.passage(then); }
+
+        @Override public void offer(String key, Pass pass, Finder.Exchange exchange) {
+            RtcMeet.offer(pass, exchange::with, pipe -> { if (pipe != null) ready(key, pipe); });
         }
 
-        @Override public void answer(String key, String offer, Consumer<String> send) {
+        @Override public void answer(String key, String offer, Pass pass, Consumer<String> send) {
             One one;
             synchronized (Found.this) {
                 one = byKey.get(key);
                 if (one == null || one.answers >= ANSWERS) return;
                 one.answers++;
             }
-            RtcMeet.answer(offer, send, pipe -> {
+            RtcMeet.answer(pass, offer, send, pipe -> {
                 synchronized (Found.this) { one.answers--; }
                 if (pipe == null) return;
                 String fp = fpOf(key);

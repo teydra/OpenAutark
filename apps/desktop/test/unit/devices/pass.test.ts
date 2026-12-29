@@ -4,7 +4,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { PassDesk } from '../../../src/runtime/devices/pass.ts';
+import { PassDesk, PhonePasses, type Passage } from '../../../src/runtime/devices/pass.ts';
 import { VERSION, readMessage, writeMessage } from '../../../src/shared/link/find/messages.ts';
 
 interface Held { pc: string; op: string; meeting?: string; words?: Array<{ name: string; word: string }>; link?: boolean }
@@ -74,4 +74,33 @@ test('renewed with the same logins until it is ended', async (t) => {
   passage.end();
   t.mock.timers.tick(60 * 60_000);
   assert.deepEqual(asked.slice(3).map(({ op, meeting }) => [op, meeting]), [['end', asked[0].meeting]]);
+});
+
+test('a phone asks: its own login leads to every address, the passage lasts while it names it, and only it can', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const { desk, asked } = rig(t, { office: {} });
+  const phones = new PhonePasses(() => desk.get(false, false));
+  const ends = () => asked.filter(({ op }) => op === 'end').length;
+  const { id, logins } = await phones.ask('my phone', {});
+  assert.deepEqual(logins!.map(({ urls }) => urls.length), [6, 6], 'the phone is not in this house');
+  for (let minute = 0; minute < 40; minute += 4) {
+    t.mock.timers.tick(4 * 60_000);
+    assert.deepEqual(await phones.ask('my phone', { id }), { id });
+  }
+  assert.deepEqual([await phones.ask('another', { id }), await phones.ask('another', { id, end: true }), ends()], [{}, {}, 0]);
+  await phones.ask('my phone', { id, end: true });
+  assert.deepEqual([ends(), await phones.ask('my phone', { id })], [1, {}]);
+  await phones.ask('my phone', {});
+  t.mock.timers.tick(10 * 60_000);
+  assert.equal(ends(), 2, 'a phone that is gone');
+});
+
+test('a phone has four passages at most; without a PC that passes on it gets none', async () => {
+  const passage: Passage = { logins: [{ urls: [], user: '', word: '', until: 0 }, { urls: [], user: '', word: '', until: 0 }], end() {} };
+  const phones = new PhonePasses(async () => passage);
+  for (let i = 0; i < 4; i++) assert.ok((await phones.ask('my phone', {})).id);
+  assert.deepEqual(await phones.ask('my phone', {}), {});
+  assert.ok((await phones.ask('another', {})).id);
+  phones.stop();
+  assert.deepEqual(await new PhonePasses(async () => undefined).ask('my phone', {}), {});
 });

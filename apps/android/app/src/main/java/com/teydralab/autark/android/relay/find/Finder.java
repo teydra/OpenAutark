@@ -48,12 +48,25 @@ public final class Finder {
 
     public interface Exchange { CompletableFuture<String> with(String sdp); }
 
+    /** A room at a company PC for this phone and one other, kept until `end` (which must not wait). */
+    public interface Passage {
+        /** This phone's login, and the one for the other. */
+        Pass mine();
+        Pass theirs();
+        void end();
+    }
+
     /** The app behind it. A wrong device can cause each of these but never get through the handshake that follows. */
     public interface App {
         /** Makes an offer, gives its SDP to `exchange` and goes on with the answer's. */
         void offer(String key, Exchange exchange);
         /** Answers an offer; the SDP goes to `send`. */
         void answer(String key, String offer, Consumer<String> send);
+        /** The same two, also through the company PC of `pass` (null: straight only). */
+        default void offer(String key, Pass pass, Exchange exchange) { offer(key, exchange); }
+        default void answer(String key, String offer, Pass pass, Consumer<String> send) { answer(key, offer, send); }
+        /** Asks this phone's company for a PC that passes on; null when there is none. */
+        default void passage(Consumer<Passage> then) { then.accept(null); }
         /** Where the other device (a PC) can be reached from outside now: ip:port. */
         void addresses(String key, List<String> at);
         /** The first word of it in this run. */
