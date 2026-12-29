@@ -113,7 +113,7 @@ export class Joining {
     void open.digits.then((number) => {
       if (this.#open !== open) return;
       this.#number = number;
-      if (pairing && twins) this.#taking = new Taking({ pairing, twins, speaker, root, me, number, tries: this.#tries, clock, timers, card, places: () => open.near?.places() ?? [], events });
+      if (pairing && twins) this.#taking = new Taking({ pairing, twins, speaker, root, me, number, tries: this.#tries, clock, timers, card, places: () => open.near?.places() ?? [], events, ...((door) => (door ? { friends: door } : {}))(this.#deps.friends?.door) });
       this.#deps.changed();
     });
     const reach = this.#reach = new Reach({ clock, timers });
@@ -165,7 +165,7 @@ export class Joining {
   get asking(): DeskState | undefined { return this.#taking?.state() ?? this.#desk?.state(); }
   get entry(): Desk['entry'] | undefined { return this.#taking?.entry ?? this.#desk?.entry; }
   /** No digits stand on this window, and no typed ones wait or are tried here: another process of this PC would know of neither. */
-  get free(): boolean { const { run, entry } = this; return !run.busy && !entry?.waiting && !entry?.checking; }
+  get free(): boolean { const { run, entry } = this; return !run.busy && !entry?.waiting && !entry?.checking && (this.#deps.friends?.free ?? true); }
   cancelEntry(waiting: string): void { this.#desk?.cancelEntry(waiting); }
   get quiet(): boolean { return this.#desk?.quiet ?? false; }
   async enter(digits: string): Promise<Entered> {

@@ -31,11 +31,13 @@ import { LoadHolder } from './companies/holder.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import type { callCompany } from '../root/companies.ts';
+import { localProfile } from '../root/profiles.ts';
 import { bindingFile, bound } from '../root/person.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import { alone, beforeIn, type Before } from './alone.ts';
 import { besideIn, sayBeside } from './beside.ts';
 import { checkCompanies } from './companies.ts';
+import { Friends } from './friends/index.ts';
 import { nearFor } from './join/near-ask.ts';
 import { Linked, LINKED } from './linked.ts';
 import { Near, NEAR_PORT, type NearDeps } from './near.ts';
@@ -54,6 +56,8 @@ declare module '../contracts.ts' {
     myId?: MyIdService;
     /** The person's other devices in this company, as far as My ID goes (linked.ts). */
     myIdLinked?: Linked;
+    /** The people this person writes with (friends/index.ts). */
+    friends?: Friends;
   }
 }
 
@@ -134,6 +138,8 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     delete s.myIdLinked;
     s.myId?.stop();
     s.myId = undefined;
+    s.friends?.stop();
+    delete s.friends;
   };
   /** The company belongs to a local profile, and to another one once its person joined that. */
   const follow = () => {
@@ -161,7 +167,13 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       const { companies, incomplete } = mine();
       return !incomplete && alone(companies.filter(({ entry }) => !entry.home).map(({ folder, whose }) => (whose === profile ? besideIn(folder) : undefined)), soon);
     };
+    const nearFind: NonNullable<MyIdDeps['nearFind']> = (to, found, place) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found, place);
+    const friends = s.friends = new Friends({
+      store, bus: s.bus, clock: s.clock, timers, log: s.log, host: s.host, near: nearFind, name: () => personName(s), call: (call, input) => own.friend(call, input), lookMs,
+      ...(start.finding ? { finding: start.finding } : {}), ...(start.pairing ? { pairing: start.pairing } : {}),
+    });
     const myId = s.myId = new MyIdService({
+      friends,
       warn: (from, given) => {
         const tried = claims.warn(from, given);
         if (tried) changed();
@@ -193,10 +205,10 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         } catch { return { incomplete: 'other' }; }
       },
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
-      nearFind: (to, found, place) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found, place),
+      nearFind,
       relay: { ...(process.env.WORKFORCE_TEST_DATA ? { url: NOWHERE } : {}), ...start.relay }, // also where a test may use the network
     });
-    own.attach({ app, timers, look: () => store.look(), blocks: (key) => claims.blocks(key), kept: () => myId.kept(), links: () => myId.links, letIn: (word) => myId.letIn(word), ...(start.call ? { call: start.call } : {}) });
+    own.attach({ app, timers, look: () => store.look(), blocks: (key) => claims.blocks(key), kept: () => myId.kept(), links: () => myId.links, letIn: (word) => myId.letIn(word), friend: (call, input) => friends.do(call, input), ...(start.call ? { call: start.call } : {}) });
     if (!homeHere(app)) {
       s.myIdLinked = new Linked({
         db: s.db, numbers: () => s.numbers, timers, log: s.log, look: () => store.look(), own, myId, card, begins: () => begins(true),
@@ -252,6 +264,12 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       end();
     },
   };
+}
+
+/** The person's own name, as a friend reads it; without one, what they call this PC. */
+function personName(s: RuntimeServices): string {
+  try { const name = localProfile(s.host.app)?.name.trim(); if (name) return name; } catch { /* the PC's own */ }
+  return ownName(s);
 }
 
 /** What the person calls this PC, as its company knows it. */

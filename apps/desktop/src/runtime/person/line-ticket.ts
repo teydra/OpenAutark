@@ -8,6 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { FRIEND_CALLS, type FriendCallName } from '../../shared/model/friends.ts';
 import type { LineGiven, LineWish } from '../../shared/model/my-id.ts';
 import { isJoin, isKey as isPersonKey, isSig } from '../../shared/person/index.ts';
 import { dirOf, siblings } from '../remote/profile-pc.ts';
@@ -79,6 +80,7 @@ function readWish(value: unknown): LineWish | undefined {
   const { what, key, kind, body, ms, but } = value;
   if (what === 'fresh') return but === undefined ? { what } : isKey(but) ? { what, but } : undefined;
   if (what === 'letIn') { const word = readLetIn(value); return word && { what, ...word }; }
+  if (what === 'friend') return FRIEND_CALLS.includes(value.call as FriendCallName) ? { what, call: value.call as FriendCallName, input: value.input } : undefined;
   if (!isKey(key) || typeof kind !== 'string') return undefined;
   if (what === 'send') return { what, key, kind, body };
   return what === 'ask' && typeof ms === 'number' && ms >= 0 && ms <= MAX_ASK_MS ? { what, key, kind, body, ms } : undefined;
@@ -94,6 +96,11 @@ function readGiven(value: unknown, what: LineWish['what']): LineGiven | undefine
     if (!isObject(letIn) || !Array.isArray(letIn.list)) return undefined;
     const card = cardOf(letIn.card);
     return { letIn: { list: letIn.list, ...(card ? { card } : {}) } };
+  }
+  if (what === 'friend') {
+    const { friend, friendNo } = value;
+    if (isObject(friendNo) && typeof friendNo.code === 'string' && typeof friendNo.message === 'string') return { friendNo: { code: friendNo.code, message: friendNo.message } };
+    return isObject(friend) ? { friend } : undefined;
   }
   if (what === 'send') return typeof sent === 'boolean' ? { sent } : undefined;
   if (what === 'ask') return !isObject(answer) ? undefined : { answer: typeof answer.no === 'string' ? { no: answer.no } : { body: answer.body } };
