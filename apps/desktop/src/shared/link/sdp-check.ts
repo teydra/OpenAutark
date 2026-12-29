@@ -26,6 +26,24 @@ function candidate(line: string, ufrag: string, attempt: 1 | 2): string | undefi
   return `a=candidate:${foundation} 1 udp ${priority} ${ip} ${port} typ ${kind}${related ? ` raddr ${related} rport ${Number(relatedPort)}` : ''}`;
 }
 
+const WORTH = ['srflx', 'relay', 'host'];
+/**
+ * Our own SDP as the other side will take it: without candidates it would refuse (a name instead of an address, TCP, a low port)
+ * and without those beyond its caps, the last of its addresses at home first. Undefined: nothing is left, or a line in it is not a known one.
+ */
+export function fitSdp(sdp: string, op: 'offer' | 'answer', attempt: 1 | 2): string | undefined {
+  const lines = sdp.split(/\r?\n/).filter(Boolean);
+  const ufrag = lines.find((line) => line.startsWith('a=ice-ufrag:'))?.slice('a=ice-ufrag:'.length) ?? '';
+  const kind = (line: string): number => WORTH.indexOf(/ typ (\w+)/.exec(line)![1]!);
+  const fit = lines.filter((line) => candidate(line, ufrag, attempt)).sort((one, other) => kind(one) - kind(other)).slice(0, MAX_CANDIDATES);
+  const rest = lines.filter((line) => !line.startsWith('a=candidate:'));
+  for (; fit.length; fit.pop()) {
+    const text = checkSdp([...rest, ...fit, ''].join('\r\n'), op, attempt);
+    if (text !== undefined && checkSdp(text, op, attempt) === text) return text;
+  }
+  return undefined;
+}
+
 /** The SDP written new from its checked values, or undefined. `attempt`: 1 direct, 2 through a passing PC. */
 export function checkSdp(value: unknown, op: 'offer' | 'answer', attempt: 1 | 2): string | undefined {
   if (typeof value !== 'string' || /[^\x20-\x7e\r\n]/.test(value) || value.length + (value.match(/[\r\n]/g)?.length ?? 0) > MAX_SDP) return undefined;
