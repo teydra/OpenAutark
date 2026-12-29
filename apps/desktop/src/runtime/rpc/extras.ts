@@ -168,7 +168,11 @@ export interface RemoteApi {
   /** This new folder's company followed from the person's other PC: `take` gets its grant for this device; `dir`: the folder whose add must still stand (remote/followed.ts). */
   followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>, dir?: string): Promise<{ ok: true }>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
-  decide(id: string, accept: boolean, naming: Naming): void | Promise<void>;
+  decide(id: string, accept: boolean, naming: Naming): import('../remote/request-types.ts').Decided;
+  /** This device's public key: does a company's QR code name this very device (remote.qr {code})? */
+  deviceKey?(): string;
+  /** The text of the company's QR code; undefined while this device takes no requests. */
+  qrText?(): Promise<string | undefined>;
   /** A new Company ID (a CEO's device): every device takes the new key. */
   newCompanyId(): Promise<string | undefined>;
   /** 2.1.87: a single-use join code (remote/invites.ts) – its text is in this answer only. */

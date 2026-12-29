@@ -72,9 +72,15 @@ test('the number the server gave shows at once, comes into the file by itself, a
   const office = await home(t, 'Office', server, { timers: calm });
   const open = full(office);
   await office.service.start();
-  const number = await numberOf(office);
+  const { number } = await office.get(); // the note of the server's yes is what the full disk keeps out
+  assert.ok(number);
   assert.equal(inFile(office).number, undefined);
-  const { length } = server.calls;
+  // The server's own rounds after the start are over once nothing new comes for a while.
+  let [length, since] = [server.calls.length, Date.now()];
+  await until('the server is quiet', () => {
+    if (server.calls.length !== length) [length, since] = [server.calls.length, Date.now()];
+    return Date.now() - since > 1_500;
+  }, LONG);
   open();
   await until('it stands in the file', () => inFile(office).number === office.pc.store.look().root, LONG);
   assert.equal(await numberOf(office), number);

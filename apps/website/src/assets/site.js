@@ -156,22 +156,26 @@
   }
 
   /* ── /pair/: show the code a device's QR code carries (#<company key>#<code>, of an older PC #<code>; the
-     code is a Company ID or My ID) ── */
+     code is a Company ID or My ID). A company's newer code (#id2.…) is for the app alone: no ID to show or copy ── */
   const pairId = $('[data-pair-id]');
   if (pairId) {
     let hash = location.hash.slice(1);
     try { hash = decodeURIComponent(hash); } catch { /* a damaged % stays as it is; the rest of the page goes on */ }
-    const link = hash.replace(/[^\w# -]/g, '').trim().slice(0, 96);
+    const link = hash.replace(/[^\w#. -]/g, '').trim().slice(0, 120);
+    const whole = link.startsWith('id2.');
     const id = link.slice(link.lastIndexOf('#') + 1).trim();
-    const copy = $('[data-pair-copy]');
+    const copy = whole ? null : $('[data-pair-copy]');
+    if (whole) {
+      $('[data-pair-label]').hidden = true; $('[data-pair-steps]').hidden = true; $('[data-pair-new]').hidden = false;
+    }
     if (id) {
-      pairId.textContent = id; pairId.classList.add('is-on');
+      pairId.textContent = whole ? 'Company QR code' : id; pairId.classList.add('is-on');
       // Copy: the nine digits, which the code field of every app takes, older ones too; the whole link is for opening.
       if (copy) { copy.hidden = false; copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(id); $('span', copy).textContent = 'Copied'; } catch { /* clipboard blocked */ } }); }
       // Android: hand the same address to the app (Android ends the address at the last #, so its own # stay); no app → the Android page.
       // iPhone: the Camera opened Safari – the code belongs in the app.
       const ios = $('[data-pair-ios]');
-      if (ios && os === 'iphone') ios.hidden = false;
+      if (ios && os === 'iphone' && !whole) ios.hidden = false;
       const open = $('[data-pair-open]');
       if (open && os === 'android') {
         open.href = `intent://${location.host}${location.pathname}#${link.replace(/ /g, '')}#Intent;scheme=https;package=${open.dataset.package};S.browser_fallback_url=${encodeURIComponent(open.dataset.fallback)};end`;

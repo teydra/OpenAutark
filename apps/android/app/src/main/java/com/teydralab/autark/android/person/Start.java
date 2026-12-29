@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 
 import com.teydralab.autark.android.ConnectionAddress;
 import com.teydralab.autark.android.relay.Crypto;
+import com.teydralab.autark.android.relay.Finding;
 import com.teydralab.autark.android.relay.NetworkWake;
 
 public final class Start {
@@ -127,7 +128,7 @@ public final class Start {
             WifiManager.MulticastLock lock = lock(app);
             return new MyIdService(parts(app, slot), System::currentTimeMillis, loop, Crypto::random, Math::random, host,
                 Meeting.over(ConnectionAddress.DEFAULT_RELAY, loop, loop.io()),
-                () -> new LanNet(loop, loop.io(), LanNet.Where.PHONE, () -> held(lock, true), () -> held(lock, false)));
+                () -> new LanNet(loop, loop.io(), LanNet.Where.PHONE, () -> held(lock, true), () -> held(lock, false)), Joining.Doors.of(Finding::pairing));
         }, () -> { synchronized (Start.class) { if (selected == slot) NetworkWake.also(app, null); } loop.stop(); });
     }
 

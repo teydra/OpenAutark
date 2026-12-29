@@ -1,5 +1,5 @@
-// This device joins a My ID (joining, 24.12.2026), as the desktop's join/run.ts: it finds who answers for a number typed or scanned, shows
-// two digits, and once one device proved them it gives its word and takes the list.
+// This device joins a My ID (joining, 24.12.2026), as the desktop's join/run.ts: it asks who answers for a number typed or a code scanned
+// (JoinLanes, both ways at once), and once one device proved that request it gives its word and takes the list.
 // - A typed number needs the server: what the own network says waits until the server has answered too, and all of them are asked together.
 //   A scanned code names its device, so there either way is enough.
 // - From the moment its word went out the join may have happened on the other side. Then nothing ends it but the list, or that device
@@ -12,10 +12,13 @@ package com.teydralab.autark.android.person;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.DigitProof;
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.find.Rules;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -31,6 +34,8 @@ final class JoinRun {
         JoinFinds.Server line(Speaker speaker, String key);
         /** Devices of that number on the own network; null: there is no own network. */
         JoinFinds.Around near(JoinRequest.To to);
+        /** The way without the server; null: there is none, and it asks the old way alone. */
+        default JoinLanes.Door door(JoinRequest.To to) { return null; }
         /** This device is in another My ID: it leaves that one now, unless its key there is silent. `then` hears once: null, or what went wrong. */
         void leave(Consumer<RuntimeException> then);
         /** It is in, through `by`. `card` null: that one sent none. */
@@ -58,10 +63,12 @@ final class JoinRun {
         final String digits;
         /** When they end. */
         final long until;
+        /** Beside four digits: a device of an older version holds the request too and takes the first two. */
+        final boolean older;
         /** Null: it goes on. */
         final JoinStop stop;
-        private State(boolean scanned, boolean proved, String digits, long until, JoinStop stop) {
-            this.scanned = scanned; this.proved = proved; this.digits = digits; this.until = until; this.stop = stop;
+        private State(boolean scanned, boolean proved, String digits, long until, boolean older, JoinStop stop) {
+            this.scanned = scanned; this.proved = proved; this.digits = digits; this.until = until; this.older = older; this.stop = stop;
         }
     }
 
@@ -69,8 +76,11 @@ final class JoinRun {
         final JoinRequest.To to;
         boolean over;
         boolean bound;
-        JoinRequest request;
-        JoinSearch search;
+        /** Null: it asks nobody, its word is out already. */
+        JoinLanes lanes;
+        /** Its word, once it went out the new way. */
+        Word out;
+        Consumer<Boolean> held;
         JoinFinds.Server line;
         JoinFinds.Around near;
         final ListAsk.Slot list = new ListAsk.Slot();
@@ -80,6 +90,8 @@ final class JoinRun {
         /** Null: it rests nowhere. */
         Runnable wake;
         Run(JoinRequest.To to) { this.to = to; }
+        /** Who may give the list. A code of the new kind names no number, but the My ID that proved it has one. */
+        JoinRequest.To reach() { return out == null ? to : JoinRequest.To.number(PersonProof.numberOf(PersonProof.longOf(out.root))); }
     }
 
     /** The join whose word is out. */
@@ -113,15 +125,15 @@ final class JoinRun {
     State state() {
         Run now = run;
         if (now == null) return null;
-        boolean scanned = now.to.code != null;
-        if (now.stop != null) return new State(scanned, false, null, 0, now.stop);
-        if (now.bound || now.request != null && now.request.proved()) return new State(scanned, true, null, 0, null);
-        String digits = now.request == null ? null : now.request.digits();
-        return new State(scanned, false, digits, digits == null ? 0 : now.request.shownUntil(), null);
+        boolean scanned = !now.to.typed();
+        if (now.stop != null) return new State(scanned, false, null, 0, false, now.stop);
+        if (now.bound || now.lanes != null && now.lanes.proved()) return new State(scanned, true, null, 0, false, null);
+        String digits = now.lanes == null ? null : now.lanes.digits();
+        return new State(scanned, false, digits, digits == null ? 0 : now.lanes.until(), digits != null && now.lanes.older(), null);
     }
 
     /** Its word is out, or a device proved the digits: nobody can say that it did not come in. */
-    boolean bound() { return busy() && (run.bound || run.request != null && run.request.proved()); }
+    boolean bound() { return busy() && (run.bound || run.lanes != null && run.lanes.proved()); }
     boolean busy() { return run != null && !run.over; }
 
     /** Comes back at once; the rest shows in `state`. */
@@ -129,7 +141,7 @@ final class JoinRun {
         if (bound()) return;
         drop(run);
         Run mine = run = new Run(to);
-        long rest = to.code == null ? tries.rest(to.number) : 0;
+        long rest = to.typed() ? tries.rest(to.number) : 0;
         if (rest != 0) { stop(mine, JoinStop.until(JoinStop.Why.REST, rest)); return; }
         host.changed();
         Speaker speaker;
@@ -213,22 +225,69 @@ final class JoinRun {
     // ---------------------------------------------------------------- one run
 
     private void ask(Run mine, Speaker speaker, String key) {
-        JoinFinds.Server line = mine.line = host.line(speaker, key);
-        mine.request = new JoinRequest(mine.to, key, tries, clock, timers, host::changed, new JoinRequest.Outcome() {
+        Rules.Self me = new Rules.Self() {
+            @Override public String key() { return key; }
+            @Override public String sign(String text) { return speaker.sign(text.getBytes(StandardCharsets.UTF_8), Speaker.As.NEXT); }
+        };
+        mine.lanes = new JoinLanes(mine.to, key, me, host.door(mine.to), tries, clock, timers, digits, new JoinLanes.Runner() {
+            @Override public JoinFinds.Server line() {
+                if (mine.line == null) mine.line = host.line(speaker, key);
+                return mine.line;
+            }
+            @Override public JoinFinds.Around near(JoinRequest.To to) { return host.near(to); }
+            @Override public Notes.Card card() { return host.card(); }
+            @Override public void word(Rules.Met by, long at, JoinLanes.Word then) { JoinRun.this.word(mine, speaker, key, by, at, then); }
+            @Override public void took(Rules.Met by, Object list, Notes.Card card, Consumer<Boolean> held) {
+                if (mine.over || mine.out == null) { held.accept(false); return; }
+                mine.held = held;
+                guard(mine, () -> JoinRun.this.took(mine, mine.out, by.key, list, card, () -> held(mine, false)));
+            }
             @Override public void right(JoinRequest.Right right) {
-                if (mine.search != null) mine.search.stop();
                 if (mine.over || mine.stop != null) { right.talk.end(JoinWords.CANCELLED); return; }
                 guard(mine, () -> join(mine, speaker, key, right));
             }
             @Override public void stopped(JoinStop why) {
-                if (mine.search != null) mine.search.stop();
                 if (mine.over || mine.stop != null) return;
-                long rest = mine.to.code == null && why.why == JoinStop.Why.NO_MATCH ? tries.rest(mine.to.number) : 0;
+                long rest = mine.to.typed() && why.why == JoinStop.Why.NO_MATCH ? tries.rest(mine.to.number) : 0;
                 stop(mine, rest == 0 ? why : JoinStop.until(JoinStop.Why.REST, rest));
             }
-        }, digits.get());
-        mine.search = new JoinSearch(mine.to, line, mine.request, host.near(mine.to), clock, timers, why -> stop(mine, why));
-        mine.search.run();
+            @Override public void out(Rules.Met by, JoinStop.Why no) {
+                if (mine.over || mine.stop != null) return;
+                guard(mine, () -> { if (no != null) forget(mine, mine.out, no); else on(mine, mine.out); });
+            }
+            @Override public void changed() { host.changed(); }
+        });
+        mine.lanes.run();
+    }
+
+    /** The new way: its word goes with this device's proof, so all that has to come first happens here. */
+    private void word(Run mine, Speaker speaker, String key, Rules.Met by, long at, JoinLanes.Word then) {
+        if (mine.over || mine.stop != null) { then.of(null, null); return; }
+        mine.bound = true;
+        host.changed();
+        BooleanSupplier late = () -> Math.abs(clock.getAsLong() - at) > JoinWords.JOIN_MS;
+        giving(then, () -> {
+            JoinStop.Why no = late.getAsBoolean() ? JoinStop.Why.LATE : whyOf(speaker.mayJoin(by.id, by.key));
+            if (no != null) { then.of(null, no); return; }
+            host.leave(wrong -> giving(then, () -> {
+                if (wrong != null || mine.over || late.getAsBoolean()) { then.of(null, JoinStop.Why.LATE); return; }
+                Speaker.JoinWord word = speaker.joinBy(by.id, by.key, by.join); // on the disk before it is sent
+                if (word.why != null) { then.of(null, whyOf(word.why)); return; }
+                mine.out = new Word(speaker, key, by.id, by.key, new ArrayList<>());
+                then.of(word.sig, null);
+            }));
+        });
+    }
+
+    private static void giving(JoinLanes.Word then, Runnable work) {
+        try { work.run(); } catch (RuntimeException broken) { then.of(null, JoinStop.Why.LATE); }
+    }
+
+    /** The new way's other side hears once whether its list was kept. */
+    private static void held(Run mine, boolean yes) {
+        Consumer<Boolean> held = mine.held;
+        mine.held = null;
+        if (held != null) held.accept(yes);
     }
 
     private void join(Run mine, Speaker speaker, String key, JoinRequest.Right right) {
@@ -332,8 +391,9 @@ final class JoinRun {
     /** Whoever answers for the number now, by both ways. */
     private void everybody(Run mine, Consumer<List<JoinFinds.Met>> then) {
         if (mine.near != null) mine.near.stop();
-        mine.near = host.near(mine.to);
-        JoinFinds.everybody(mine.near, mine.line, mine.to.number, () -> mine.over, all -> guard(mine, () -> { if (!mine.over) then.accept(all); }));
+        JoinRequest.To reach = mine.reach();
+        mine.near = host.near(reach);
+        JoinFinds.everybody(mine.near, mine.line, reach.number, () -> mine.over, all -> guard(mine, () -> { if (!mine.over) then.accept(all); }));
     }
 
     /** `refused`: this was no list it can stand in. */
@@ -341,8 +401,9 @@ final class JoinRun {
         Runnable take = () -> {
             Speaker.Joined is = out.speaker.joined(list, out.told);
             if (is == Speaker.Joined.REFUSED) { refused.run(); return; }
-            if (is != Speaker.Joined.IN) { stop(mine, JoinStop.of(is == Speaker.Joined.REMOVED ? JoinStop.Why.REMOVED : JoinStop.Why.FINISHED)); return; }
-            tries.joined(mine.to.number);
+            if (is != Speaker.Joined.IN) { held(mine, true); stop(mine, JoinStop.of(is == Speaker.Joined.REMOVED ? JoinStop.Why.REMOVED : JoinStop.Why.FINISHED)); return; }
+            held(mine, true); // it stands on the disk
+            if (mine.to.number != null) tries.joined(mine.to.number);
             drop(mine);
             if (run == mine) run = null;
             host.came(out.root, by, card);
@@ -389,8 +450,8 @@ final class JoinRun {
     private static void drop(Run mine) {
         if (mine == null || mine.over) return;
         mine.over = true;
-        if (mine.search != null) mine.search.stop();
-        if (mine.request != null) mine.request.cancel(JoinWords.CANCELLED);
+        if (mine.lanes != null) mine.lanes.stop();
+        held(mine, false);
         if (mine.close != null) mine.close.run();
         mine.list.stop();
         if (mine.near != null) mine.near.stop();

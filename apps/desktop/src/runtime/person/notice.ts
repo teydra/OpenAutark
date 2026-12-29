@@ -2,15 +2,15 @@
 // company is open there, and goes on all of them once the request is over: answered on any of them, withdrawn or expired. A tap
 // opens the request in the window that speaks for the key (main/host-services.ts), and that is the window it comes from.
 // The windows of this PC's other companies cannot answer. They read in the notes that somebody asks, and show whose window it is.
-// Owns: its words, taking it back, that one line of the notes. Never: the two digits, a word the new device wrote, when it rings
+// Owns: its words, taking it back, that one line of the notes. Never: the digits, a word the new device wrote, when it rings
 // (join/desk.ts).
 
-import { MY_ID_TAG, type MyDeviceKind } from '../../shared/model/my-id.ts';
+import { MY_ID_TAG } from '../../shared/model/my-id.ts';
 import type { Host } from '../host.ts';
 import type { DeskState } from './join/desk.ts';
 import type { Notes } from './notes.ts';
 
-const TITLE: Record<MyDeviceKind, string> = { pc: 'A new PC wants to join', phone: 'A new phone wants to join' };
+const TITLE = 'A new device of yours';
 
 export class Notice {
   readonly #notes: Notes;
@@ -21,9 +21,9 @@ export class Notice {
 
   constructor(notes: Notes, host?: Pick<Host, 'notify' | 'unnotify'>) { this.#notes = notes; this.#host = host; }
 
-  ring(kind: MyDeviceKind): void {
+  ring(): void {
     this.#stands = true;
-    void this.#host?.notify({ title: TITLE[kind], body: '', tag: MY_ID_TAG }).catch(() => false);
+    void this.#host?.notify({ title: TITLE, body: '', tag: MY_ID_TAG }).catch(() => false);
   }
 
   /** After every change at the desk. A request that does not ring is not told to the other windows either. */

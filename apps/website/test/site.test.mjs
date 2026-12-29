@@ -198,7 +198,7 @@ test('/my-id/ is a browser help page, not a way to connect or pass a QR code to 
   assert.match(html, /<em>Use another My ID<\/em>.*<em>No, connect it to my other device<\/em>/);
   assert.match(html, /<em>On your other devices<\/em>.*<em>Add to this device<\/em>/);
   assert.match(html, /<h2>On iPhone<\/h2>\s*<p>.*<em>iPhone or older Autark app<\/em>.*<em>Scan QR code<\/em>.*<em>Enter a code instead<\/em>.*accept the request/);
-  assert.match(html, /Enter the two numbers shown on the phone on the device that displayed the QR code/);
+  assert.match(html, /If the phone shows numbers, type them on the device that displayed the QR code/);
   assert.doesNotMatch(html, /data-pair|intent:/);
   const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
   const from = js.indexOf("const pairId = $('[data-pair-id]');");
@@ -225,6 +225,25 @@ test('/pair/ Copy: the nine digits, which every app\'s code field takes, also fr
     assert.deepEqual(copied, [digits], `${os} ${hash}`);
     assert.equal(parts.span.textContent, 'Copied');
     if (os === 'android') assert.ok(parts['[data-pair-open]'].href.includes(`/pair/${decodeURIComponent(hash)}#Intent;`), 'opening hands the whole link on');
+  }
+});
+
+test('/pair/ with a company\'s newer QR code: the whole link goes to the app, no ID to copy, and an iPhone is told to use the Company ID', async () => {
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  const from = js.indexOf("const pairId = $('[data-pair-id]');");
+  const block = js.slice(from, js.indexOf('/* ── hero: the company at work', from));
+  const start = /COMPANY_QR_START = '([^']+)'/.exec(readFileSync(join(root, '..', 'desktop', 'src', 'shared', 'link', 'find', 'links.ts'), 'utf8'))?.[1];
+  assert.equal(new URL(start).pathname, '/pair/', 'the address in a company\'s QR code is this page');
+  const { hash } = new URL(`${start}${'A'.repeat(91)}.id`);
+  const html = (await import('../src/pages/pair.mjs')).default(rel);
+  const names = ['[data-pair-id]', '[data-pair-label]', '[data-pair-steps]', '[data-pair-new]', '[data-pair-copy]', '[data-pair-ios]', '[data-pair-open]', 'span'];
+  for (const name of names.slice(0, -1)) assert.ok(html.includes(name.slice(1, -1)), name);
+  for (const os of ['iphone', 'android', 'windows']) {
+    const parts = Object.fromEntries(names.map((name) => [name, { hidden: !['[data-pair-label]', '[data-pair-steps]'].includes(name), textContent: '', dataset: { package: 'p', fallback: 'f' }, classList: { add() {} }, addEventListener() {} }]));
+    new Function('$', 'location', 'navigator', 'os', block)((name) => parts[name], { hash, host: 'openautark.com', origin: 'https://openautark.com', pathname: '/pair/' }, {}, os);
+    assert.equal(parts['[data-pair-id]'].textContent, 'Company QR code');
+    assert.deepEqual(names.filter((name) => !parts[name].hidden && name !== 'span' && name !== '[data-pair-id]'), ['[data-pair-new]', ...os === 'android' ? ['[data-pair-open]'] : []], os);
+    if (os === 'android') assert.ok(parts['[data-pair-open]'].href.startsWith(`intent://openautark.com/pair/${hash}#Intent;`), 'the app gets the whole code');
   }
 });
 

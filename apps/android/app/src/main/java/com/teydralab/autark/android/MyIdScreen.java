@@ -1,5 +1,5 @@
 // Owns: the phone around PersonPage. Only the installed app's main page has a port here. The page asks for a native pad,
-// but only the pad gives an entry its two numbers. App headers and links never carry a press or a code.
+// but only the pad gives an entry its numbers. App headers and links never carry a press or a code.
 // Never: a company, a second WebView, or a connection. With Parts.ON off no instance is made.
 package com.teydralab.autark.android;
 

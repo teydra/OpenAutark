@@ -62,7 +62,8 @@ test('without any server two devices of one person find each other and exchange 
   await comesIn(laptop, office);
   await online(office, 'Laptop');
   await online(laptop, 'Office');
-  assert.equal((await office.get()).waits, 'offline'); // the number still needs the internet
+  const { waits, number } = await office.get(); // the number stands without the server's word (29.12.2026)
+  assert.deepEqual([waits, /^[0-9]{9}$/.test(number ?? '')], [undefined, true]);
   const key = laptop.pc.me;
   assert.deepEqual(await office.service.remove({ key, asked: [], mine: [] }, press()), { ok: true });
   await until('the removed one hears it here too', async () => (await laptop.get()).is === 'out');

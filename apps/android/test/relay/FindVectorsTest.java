@@ -231,6 +231,10 @@ public final class FindVectorsTest {
             Map<String, Object> read = FindBytes.readQr(text(one, "text"));
             for (String field : new String[] {"want", "fingerprint", "value", "at"}) same("QR read: " + field, one.get(field), read.get(field));
         }
+        for (Object value : list(qr, "also")) {
+            Map<String, Object> one = of(value), read = FindBytes.readQr(text(one, "text"));
+            same("QR: " + one.get("why"), one.get("as"), FindBytes.qrText(FindBytes.qrBytes(text(read, "want"), bytes(read, "fingerprint"), bytes(read, "value"), list(read, "at"))));
+        }
         for (Object value : list(qr, "bad")) same("bad QR: " + of(value).get("why"), null, FindBytes.readQr(text(of(value), "text")));
         byte[] hostKey = bytes(link, "hostKey");
         same("host text", link.get("hostText"), "autark-meet-v3|" + Crypto.b64url(hostKey));

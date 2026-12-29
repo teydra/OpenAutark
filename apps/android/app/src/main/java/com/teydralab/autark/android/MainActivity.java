@@ -828,10 +828,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PhoneConnection.Pairing[] running = new PhoneConnection.Pairing[1];
         int user = Start.selected();
         running[0] = pairing = pair(id, (paired) -> {
-            if (pairing != running[0]) return;
+            if (pairing != running[0]) { running[0].stored(false); return; }
             pairing = null;
             if (paired != null) {
                 if (!companies.accepts(paired, user)) {
+                    running[0].stored(false);
                     PairScreens.failed("This company is already on this phone for another user.");
                     return;
                 }
@@ -841,6 +842,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 List<String> devices = companies.deviceIdsExcept(null);
                 String added = companies.add(paired, false, user);
                 if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); } // joined again while its Delete… waited for a PC: the person changed their mind
+                running[0].stored(true);
                 CompanyLink.removedMark(this).clear(added);
                 devices.removeAll(companies.deviceIdsExcept(null)); // paired anew the phone is another device there: full access asks for the person again (2.1.145)
                 for (String old : devices) { com.teydralab.autark.android.shell.FullAccess.off(this, old); com.teydralab.autark.android.code.AgentCode.off(this, old); }

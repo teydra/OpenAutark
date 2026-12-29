@@ -22,6 +22,7 @@ import { HttpServer } from '../http/server.ts';
 import { DEFAULT_PORT, bindHostFor } from '../http/listen.ts';
 import type { PeerMode, PeerServer } from '../http/peer-server.ts';
 import type { Finding } from '../devices/finding.ts';
+import type { Pairing } from '../devices/typed.ts';
 import { startFeedbackReceiver } from '../feedback/receive.ts';
 import { Onboarding } from '../onboarding/service.ts';
 import { createTeamStart } from './team-start.ts';
@@ -85,6 +86,7 @@ export interface Network {
   peer: PeerServer;
   /** This PC's one Finder over the public relays, for My ID too (main.ts). */
   finding: Finding;
+  pairing: Pairing;
   /** The device connections (meeting server, connect requests, LAN answers): stopped before the peer listener. */
   devices?: { stop(): void; loaded?(): void };
   /** The updater's restart pause (system.prepareRestart): closed first at shutdown, so its timer never starts agent work again. */
@@ -232,7 +234,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
 
   return Object.assign(network, {
     rpc, http, pwa: devices.pwa, computer, browser, portability, extras, pluginCode,
-    peer: devices.peer, finding: devices.finding,
+    peer: devices.peer, finding: devices.finding, pairing: devices.pairing,
     devices: { stop: devices.stop, loaded: () => devices.remote.refresh() },
     restartPause, cleanup,
     /** What this PC offers linked PCs (computer use, browser); phones are probed on request only. */

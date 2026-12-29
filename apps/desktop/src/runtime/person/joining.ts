@@ -6,15 +6,19 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { boxSigned, boxText, type Box } from '../../shared/link/index.ts';
 import { utf8 } from '../../shared/bytes.ts';
-import { longOf, personNumberOf, standingOf } from '../../shared/person/index.ts';
+import { longOf, personNumberOf, standingOf, type Add } from '../../shared/person/index.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
-import { Desk, type AgentEntered, type Entered, type Knocked } from './join/desk.ts';
+import { Twins } from '../devices/typed-twins.ts';
+import { Desk } from './join/desk.ts';
+import type { AgentEntered, DeskState, Entered, Knocked } from './join/desk-types.ts';
 import { Introduce } from './join/introduce.ts';
 import { askList, type ListAnswer } from './join/list-ask.ts';
 import { Reach } from './join/reach.ts';
+import type { NearTo, Target } from './join/lanes.ts';
 import type { Found } from './join/request.ts';
-import { JoinRun, type Came, type Target, type Word } from './join/run.ts';
+import { JoinRun, type Came, type Word } from './join/run.ts';
 import { ServerLine } from './join/server-line.ts';
+import { Taking } from './join/taking.ts';
 import { Tries } from './join/tries.ts';
 import { entryId } from './line.ts';
 import type { PersonMeeting } from './meeting.ts';
@@ -22,11 +26,12 @@ import type { Near, NearAsks } from './near.ts';
 import { Notice } from './notice.ts';
 import type { Card, Notes } from './notes.ts';
 import type { SaidLine } from './said.ts';
+import type { Look } from './look.ts';
 import type { MyIdDeps } from './deps.ts';
 import type { Speaker } from './speaker.ts';
 
 /** Who has that number on the own network (join/near-ask.ts). */
-export type NearFind = (to: { number: string; at?: string[] }, found: (found: Found) => void) => Promise<void>;
+export type NearFind = (to: NearTo, found?: (found: Found) => void, place?: (at: string) => void) => Promise<void>;
 
 export interface JoiningHost {
   /** Who signs for this device's own request; it takes the lock when nobody has it. */
@@ -46,11 +51,12 @@ export type LetIn = Omit<Word, 'card'> & { root: string; card?: Card };
 
 interface Open { speaker: Speaker; meeting: PersonMeeting; root: string; me: string; digits: Promise<string>; near?: Pick<Near, 'places'> }
 
-/** Why a device that speaks for the My ID `root` does not ask `to`: its own number leads nowhere, and another one takes its place
- *  only when the person says so. */
-export async function staysIn(root: string | undefined, to: Target, instead = false): Promise<WorkforceError | undefined> {
-  const own = root && await personNumberOf(await longOf(root));
-  if (own === ('number' in to ? to.number : to.code.number)) return new WorkforceError('conflict', 'This device is in this My ID already.');
+/** Why a device that speaks for a My ID (`root`, its `list`) does not ask `to`: its own number, and the code of one of
+ *  its devices, lead nowhere, and another one takes its place only when the person says so. */
+export async function staysIn({ root, list = [] }: Pick<Look, 'root' | 'list'>, to: Target, instead = false): Promise<WorkforceError | undefined> {
+  const own = 'qr' in to ? [...standingOf(list).in].some((key) => fingerprintOf(fromB64url(key)) === Buffer.from(to.qr.fingerprint).toString('hex'))
+    : root !== undefined && await personNumberOf(await longOf(root)) === ('number' in to ? to.number : to.code.number);
+  if (own) return new WorkforceError('conflict', 'This device is in this My ID already.');
   return instead ? undefined : new WorkforceError('conflict', 'This device already has a My ID.');
 }
 
@@ -63,6 +69,9 @@ export class Joining {
   #open: Open | undefined;
   #number: string | undefined;
   #desk: Desk | undefined;
+  /** Requests that come without the server; missing where nothing can carry them. */
+  #taking: Taking | undefined;
+  #twins: Twins | undefined;
   #reach: Reach | undefined;
   #introduce: Introduce | undefined;
 
@@ -70,13 +79,14 @@ export class Joining {
     this.#deps = deps;
     this.#notes = notes;
     this.#host = host;
-    const { clock, timers, log, card, nearFind, relay } = deps;
+    const { clock, timers, log, card, nearFind, relay, pairing } = deps;
     const tries = this.#tries = new Tries(`${deps.store.notes}.tries`, clock);
     this.run = new JoinRun({
       clock, timers, log, tries, card,
       speaker: (resumes) => host.speaker(resumes),
       line: (speaker, key) => new ServerLine({ key, sign: (data) => speaker.sign(data, 'next'), log, timers, ...(relay ? { relay } : {}) }),
-      ...(nearFind ? { near: (to, found) => nearFind('code' in to ? { number: to.code.number, at: to.code.at } : to, found) } : {}),
+      ...(nearFind ? { near: nearFind } : {}),
+      ...(pairing ? { pairing } : {}),
       leave: () => host.leave(),
       came: (came) => this.#came(came),
       idle: () => host.idle(),
@@ -87,25 +97,31 @@ export class Joining {
   /** The service speaks for `me` now. `near` comes a moment later, because it is told of requests from its first moment. */
   open({ speaker, meeting, root, me }: Omit<Open, 'digits' | 'near'>): void {
     this.close();
-    const { store, clock, timers, card, changed, host } = this.#deps;
+    const { store, clock, timers, card, host, pairing } = this.#deps;
     const open: Open = this.#open = { speaker, meeting, root, me, digits: longOf(root).then(personNumberOf) };
-    void open.digits.then((digits) => { if (this.#open === open) this.#number = digits; });
     const notice = new Notice(this.#notes, host);
+    const events = {
+      changed: () => { notice.look(this.asking); this.#deps.changed(); },
+      ring: () => notice.ring(),
+      came: (add: Add, other: Card | undefined) => {
+        this.#host.signed(entryId(add)); // before the others hear of it, so that they hear which agent it was
+        if (other) this.#notes.change((kept) => { kept.cards[add.key] = other; }, `named ${add.key}`);
+        this.#host.listChanged();
+      },
+    };
+    const twins = this.#twins = pairing && new Twins(timers, () => this.#desk?.twins());
+    void open.digits.then((number) => {
+      if (this.#open !== open) return;
+      this.#number = number;
+      if (pairing && twins) this.#taking = new Taking({ pairing, twins, speaker, root, me, number, tries: this.#tries, clock, timers, card, places: () => open.near?.places() ?? [], events });
+      this.#deps.changed();
+    });
     const reach = this.#reach = new Reach({ clock, timers });
-    const desk = this.#desk = new Desk({
-      speaker, store, tries: this.#tries, reach, clock, timers, card,
+    this.#desk = new Desk({
+      speaker, store, tries: this.#tries, twins: twins ?? { of: () => 'shown' }, reach, clock, timers, card,
       box: () => meeting.box,
       place: () => { const number = this.number; return number ? { number, device: fingerprintOf(fromB64url(me)), at: this.#open?.near?.places() ?? [] } : undefined; },
-      events: {
-        changed: () => { notice.look(desk.state()); changed(); },
-        ring: (kind) => notice.ring(kind),
-        came: (add, other) => {
-          this.#host.signed(entryId(add)); // before the others hear of it, so that they hear which agent it was
-          if (other) this.#notes.change((kept) => { kept.cards[add.key] = other; }, `named ${add.key}`);
-          this.#host.listChanged();
-        },
-        met: () => this.#host.listChanged(),
-      },
+      events: { ...events, met: () => this.#host.listChanged() },
     });
     this.#introduce = new Introduce({
       clock, timers,
@@ -128,13 +144,16 @@ export class Joining {
   /** The requests that wait here and the rounds end; this device's own request goes on. */
   close(): void {
     this.#desk?.stop();
+    this.#taking?.stop();
+    this.#twins?.stop();
+    this.#taking = this.#twins = undefined;
     this.#reach?.stop();
     this.#introduce?.stop();
     this.#desk = this.#reach = this.#introduce = this.#open = this.#number = undefined;
   }
 
-  /** The nine digits, once the server has said yes: before, they may be somebody else's as well. */
-  get number(): string | undefined { return this.#open && this.#notes.read().number === this.#open.root ? this.#number : undefined; }
+  /** The nine digits. They follow from this My ID alone, so they stand with or without a server. */
+  get number(): string | undefined { return this.#open && this.#number; }
 
   /** The server took this device for its number, or the connection to it is gone. */
   reached = (at: boolean): void => { this.#reach?.reached(at); };
@@ -143,22 +162,27 @@ export class Joining {
 
   // ---------------------------------------------------------------- the older device
 
-  get asking(): ReturnType<Desk['state']> { return this.#desk?.state(); }
-  get entry() { return this.#desk?.entry; }
+  get asking(): DeskState | undefined { return this.#taking?.state() ?? this.#desk?.state(); }
+  get entry(): Desk['entry'] | undefined { return this.#taking?.entry ?? this.#desk?.entry; }
   /** No digits stand on this window, and no typed ones wait or are tried here: another process of this PC would know of neither. */
   get free(): boolean { const { run, entry } = this; return !run.busy && !entry?.waiting && !entry?.checking; }
   cancelEntry(waiting: string): void { this.#desk?.cancelEntry(waiting); }
   get quiet(): boolean { return this.#desk?.quiet ?? false; }
   async enter(digits: string): Promise<Entered> {
-    return this.#desk ? this.#desk.enter(digits) : { no: 'none' };
+    return (this.#four(digits) ?? this.#desk)?.enter(digits) ?? { no: 'none' };
   }
   async agentEnters(digits: string, line: SaidLine): Promise<AgentEntered> {
-    return this.#desk ? this.#desk.agentEnters(digits, line) : { no: 'none' };
+    return (this.#four(digits) ?? this.#desk)?.agentEnters(digits, line) ?? { no: 'none' };
   }
+  /** Four digits stand on a device that asks without the server, two on one that asks through it. */
+  #four(digits: string): Taking | undefined { return digits.length === 2 ? undefined : this.#taking; }
   get onlyTyped(): boolean { return this.#tries.onlyTyped; }
-  async decline(): Promise<void> { await this.#desk?.decline(); }
-  code(): ReturnType<Desk['openCode']> | undefined { return this.#desk?.openCode(); }
-  codeClosed(): void { this.#desk?.codeClosed(); }
+  async decline(): Promise<void> { if (this.#taking?.state()) this.#taking.decline(); else await this.#desk?.decline(); }
+  async answer(id: string, yes: boolean): Promise<Entered> { return this.#taking ? this.#taking.answer(id, yes) : { no: 'none' }; }
+  /** What the QR code says, and the link that is copied; undefined: this device has no My ID yet. */
+  async code(): Promise<string | undefined> { this.#desk?.loud(); return this.#taking?.code(); }
+  codeClosed(): void { this.#taking?.codeClosed(); }
+  async link(): Promise<string | undefined> { return this.#taking?.link(); }
 
   /** A device that a company knows as this person's own: linked.ts checked that. One that is in already gets the list once more. */
   letIn({ root, key, join, sig, card }: LetIn): { list: unknown; card: Card } | undefined {

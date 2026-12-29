@@ -68,6 +68,15 @@ final class Places {
         return all[0] < 0xff00 && (all[0] & 0xffc0) != 0xfe80;
     }
 
+    /** `ip:port` in a network at home or on this device, and no port of the system's own (the PC's lanSource). */
+    static boolean own(String place) {
+        int port = place.indexOf(':');
+        if (place(place) != 4 || !port(place.substring(port + 1), 1024)) return false;
+        String[] parts = place.split("\\.");
+        int a = Integer.parseInt(parts[0]), b = Integer.parseInt(parts[1]);
+        return a == 10 || a == 127 || a == 172 && b >= 16 && b <= 31 || a == 192 && b == 168 || a == 169 && b == 254;
+    }
+
     private static boolean elsewhere(int a, int b) { return a != 0 && a != 127 && a < 224 && !(a == 169 && b == 254); }
 
     /** 4 or 6 when `text` is `turn:<place>?transport=udp` or `=tcp`, else 0. */

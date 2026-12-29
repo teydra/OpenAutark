@@ -4,6 +4,7 @@
 // Owns: these types. Never: logic.
 
 import type { JoinKind, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
+import type { Twin } from '../devices/typed-twins.ts';
 import type { About, Back, Cert } from '../../shared/company/index.ts';
 import type { Redeemed, Refusal } from './invites.ts';
 import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
@@ -22,6 +23,8 @@ export interface Naming {
   replace?: boolean;
   /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
   as?: string;
+  /** The person here says whose device it is, where the device named nobody (typed-requests.ts). */
+  name?: string;
   localPhone?: true; // a person typed the phone's code in the holder's own window, never sent between PCs
   byHand?: true; // this PC's person themselves, here (rpc/own-word.ts); never sent between PCs
   byAgent?: boolean; // an agent's Accept (devices.decide, here or from a linked PC): taken only in Trust AI mode here (2.1.82); absent: a person's
@@ -35,8 +38,12 @@ export interface Meaning { kind: JoinKind; user?: number }
  * says about itself (the companies it holds, its device mark); absent from an app before 22.12.2026. `byHand`: the person
  * pressed Accept on this device itself or on a phone it has proven (rpc/own-word.ts), or tapped the device here where another
  * company of theirs has proven it (service.ts linkPc, linkPhone) – no other device, no agent and no join code did.
+ * `short`: a grant longer than `room` goes shortened (typed-grant.ts); only one that is too long even then is refused.
  */
-export interface Accepted { room?: number; localPhone?: true; byHand?: true; wanted?: () => boolean; accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean; about?: About }
+export interface Accepted { room?: number; short?: true; localPhone?: true; byHand?: true; wanted?: () => boolean; accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean; about?: About }
+
+/** An answer to a request, once it is given; 'accept': the digits were right, and the Accept itself is still to come. */
+export type Decided = void | Promise<'accept' | void>;
 
 /** One request in memory on the accepting side (requests.ts). */
 export interface PairRequest {
@@ -73,6 +80,10 @@ export interface PairRequest {
   /** That look, once for all its waits. */
   lettingBack?: Promise<void>;
   proposedName?: string;
+  /** The same device's request without the server (typed-twins.ts); it proves nothing, it only hides this one. */
+  both?: string;
+  /** A person here heard of it. */
+  told?: boolean;
   /** The joining phone made a new account: it never joins as someone who is here. */
   newAccount?: boolean;
   linking?: Promise<Reply | undefined>;
@@ -113,6 +124,8 @@ export interface TargetDeps {
   shown(view: RemoteIncoming): void;
   changed(): void;
   log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void };
+  /** How it stands with the request without the server that an old one says it is as well (typed-requests.ts). */
+  twin?(both: string): Twin;
   /** The join codes made here (invites.ts); absent: a request that names one is refused. */
   invites?: {
     known(id: unknown, pub: string): Refusal | undefined;

@@ -1,5 +1,5 @@
-// A new device asks (design 1.4): its two numbers are typed here, on a device that is in. The boxes go by themselves after the
-// second digit. Cancel takes back only an entry still waiting for a try. Escape and Back leave it open – only Decline
+// A new device asks (design 1.4): its four numbers are typed here, on a device that is in, two for one with an older version. The
+// boxes go by themselves after the last digit, and a wrong one can be typed again while tries are left. Cancel takes back only an entry still waiting for a try. Escape and Back leave it open – only Decline
 // says no. Nothing the new device sent stands here: a stranger can ask too, and could write "PC, code 48" into a name.
 // Owns: the view of a request and its line in the menu. Never: a name before the digits were proved, a second try by itself.
 
@@ -15,19 +15,19 @@ import { plainDigits } from './digits.ts';
 import { askMyId, onPhone, ownPad } from './door.ts';
 import { PhonePad } from './pad.tsx';
 import { andLoad, myId } from './state.ts';
-import { askElsewhere, askTitle, enteredLine, enterLine, NOT_YOURS, tooMany } from './words.ts';
+import { askElsewhere, askTitle, codeHelps, enteredLine, enterLine, NOT_YOURS, tooMany } from './words.ts';
 
-/** What of a request the menu keeps while it is answered: how many and which kind. */
-export type Asked = Pick<MyIdAsking, 'count' | 'kind'>;
+/** What of a request the menu keeps while it is answered: how many, which kind, and how it is answered. */
+export type Asked = Pick<MyIdAsking, 'count' | 'kind' | 'digits' | 'tap'>;
 
-/** Two large digits, one field: typed, pasted or read out by a screen reader as one. */
-export function TwoDigits(props: { value: string; label: string; busy?: boolean; onType?: (digits: string) => void }) {
-  const boxes = [0, 1].map((place) => <span key={place} class={`my-id-digit${props.onType && !props.busy && props.value.length === place ? ' next' : ''}`} aria-hidden="true">{props.value[place] ?? ''}</span>);
+/** Four large digits, or the two of an older version, in one field: typed, pasted or read out by a screen reader as one. */
+export function DigitBoxes(props: { value: string; places: number; label: string; busy?: boolean; onType?: (digits: string) => void }) {
+  const boxes = Array.from({ length: props.places }, (_, place) => <span key={place} class={`my-id-digit${props.onType && !props.busy && props.value.length === place ? ' next' : ''}`} aria-hidden="true">{props.value[place] ?? ''}</span>);
   if (!props.onType) return <div data-first tabIndex={-1} class="my-id-digits" role="img" aria-label={`${props.label}: ${[...props.value].join(' ')}`}>{boxes}</div>;
   return (
     <label class="my-id-digits" aria-busy={props.busy || undefined}>
       <input data-first inputMode="numeric" autoComplete="off" enterKeyHint="done" aria-label={props.label} value={props.value} readOnly={props.busy}
-        onInput={(event) => { const field = event.currentTarget; const digits = plainDigits(field.value).replace(/\D/g, '').slice(0, 2); field.value = digits; props.onType!(digits); }} />
+        onInput={(event) => { const field = event.currentTarget; const digits = plainDigits(field.value).replace(/\D/g, '').slice(0, props.places); field.value = digits; props.onType!(digits); }} />
       {boxes}
     </label>
   );
@@ -47,6 +47,8 @@ function CancelWait({ waiting, onPress }: { waiting: string; onPress: () => void
 
 export function AskView(props: { asking?: MyIdAsking; asked: Asked; onAdded: (device: string) => void; onLeave: () => void; onQr?: () => void }) {
   const { asking, asked } = props;
+  const four = asked.digits;
+  const places = four ?? 2;
   const [typed, setTyped] = useState('');
   // The picture can arrive or go away while an answer stands. Keep the result, not a sentence about the previous picture.
   const [said, setSaid] = useState<string | Extract<MyIdEntered, { no: string }>>('');
@@ -64,7 +66,7 @@ export function AskView(props: { asking?: MyIdAsking; asked: Asked; onAdded: (de
   };
   useLayoutEffect(() => () => { active.current = null; }, []);
   const until = asking?.until;
-  // A scan needs both digits afresh, even when it arrived between keystrokes or before the previous answer.
+  // A scan needs all digits afresh, even when it arrived between keystrokes or before the previous answer.
   useLayoutEffect(() => {
     if (!asking) return;
     // A replacement may take input while the old reply is in flight. No replacement: keep its result.
@@ -85,7 +87,7 @@ export function AskView(props: { asking?: MyIdAsking; asked: Asked; onAdded: (de
       if (!current() || !live || live.full || live.entry?.waiting || live.entry?.checking) return;
     }
     setTyped(digits); setSaid(''); decline.clear();
-    if (digits.length !== 2) return;
+    if (digits.length !== places) return;
     const entry = { withdrawn: false };
     active.current = entry;
     setSubmitting(true);
@@ -93,7 +95,7 @@ export function AskView(props: { asking?: MyIdAsking; asked: Asked; onAdded: (de
       const came = await andLoad(askMyId('myId.enter', { digits, ...(group ? { group } : {}) }));
       if (active.current !== entry || !current()) return;
       if ('ok' in came) props.onAdded(came.device);
-      else if (came.no !== 'none' || !entry.withdrawn) setSaid({ no: came.no });
+      else if (came.no !== 'none' || !entry.withdrawn) setSaid({ no: came.no, ...(came.left ? { left: came.left } : {}) });
     } catch (cause) {
       if (active.current === entry && current()) setSaid(errorText(cause));
     } finally {
@@ -105,8 +107,8 @@ export function AskView(props: { asking?: MyIdAsking; asked: Asked; onAdded: (de
     }
   };
   const full = !busy && asking?.full;
-  const many = tooMany(asked.kind, !!props.onQr);
-  const line = typeof said === 'string' ? said : enteredLine(said.no, asked.kind, !!props.onQr);
+  const many = tooMany(asked.kind, !!props.onQr, four);
+  const line = typeof said === 'string' ? said : enteredLine(said, asked.kind, !!props.onQr, four);
   const suggestsScan = typeof said !== 'string' && (said.no === 'scan' || said.no === 'full');
   const problem = (full && suggestsScan ? '' : line) || decline.error;
   return (
@@ -114,11 +116,11 @@ export function AskView(props: { asking?: MyIdAsking; asked: Asked; onAdded: (de
       {full ? <p class="my-id-lead">{whole(many)}</p>
         : unavailable && !submitting ? asking && <p class="my-id-lead">This request can’t be answered here. Reopen My ID on the device that received it.</p> : <>
         <p class="my-id-lead" role="status">{busy ? 'Checking…' : enterLine(asked)}</p>
-        {ownPad() ? group && <PhonePad mode="enter" group={group} busy={busy} press={(_, digits) => void type(digits)} />
-          : <TwoDigits value={typed} label="The two numbers" busy={busy} onType={type} />}
+        {ownPad() ? group && <PhonePad mode="enter" group={group} places={places} busy={busy} press={(_, digits) => void type(digits)} />
+          : <DigitBoxes value={typed} places={places} label={four ? 'The four numbers' : 'The two numbers'} busy={busy} onType={type} />}
       </>}
       <p class="my-id-error" role="alert">{whole(problem)}</p>
-      {!busy && (full || suggestsScan) && asked.kind !== 'pc' && props.onQr && <Button onClick={props.onQr}>Open the QR code</Button>}
+      {!busy && (full || suggestsScan) && codeHelps(asked.kind, four) && props.onQr && <Button onClick={props.onQr}>Open the QR code</Button>}
       {!busy && !unavailable && <p class="my-id-small">{whole(NOT_YOURS)}</p>}
       {waiting ? <CancelWait key={waiting} waiting={waiting} onPress={() => { if (active.current) active.current.withdrawn = true; }} />
         : !unavailable && <Button busy={decline.busy} disabled={busy} onClick={() => void decline.submit(async () => {

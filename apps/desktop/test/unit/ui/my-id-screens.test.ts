@@ -11,7 +11,7 @@ import type { JoinStop, MyDevice, MyId, MyIdAsking, MyIdEntered, MyIdIs } from '
 import { plainDigits } from '../../../src/ui/shell/my-id/digits.ts';
 import { readAnswer, readMyId } from '../../../src/ui/shell/my-id/phone-answers.ts';
 import {
-  askElsewhere, asksFirst, askTitle, behindLine, comesLine, companiesLine, deviceLine, enteredLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, quietLine, removeLabel, stopOf, tooMany,
+  addedThen, arrivingLine, askElsewhere, asksFirst, askTitle, behindLine, codeHelps, comesLine, companiesLine, deviceLine, enteredLine, enterLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, olderLine, ownLine, quietLine, removeLabel, stopOf, tooMany,
 } from '../../../src/ui/shell/my-id/words.ts';
 
 const mine = (is: MyIdIs, more: Partial<MyId> = {}): MyId => ({ is, devices: [], companies: 0, news: [], ...more });
@@ -60,39 +60,39 @@ test('every stop has its sentence and a way on; a PC is never told to scan, by i
   assert.equal(stopOf('busy', false).line, 'Could not connect. You can try again now.', 'its time is over');
   assert.deepEqual(stopOf('two-ids', true), { line: 'Two different My IDs answer to this number. Scan the QR code on your other device.', next: 'type' });
   assert.deepEqual(stopOf('two-ids', false), { line: 'Two different My IDs answer to this number. On your other device choose “Use another My ID”, then type the new number here.', next: 'type' });
-  for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine(no, 'pc', true), /scan/i, no);
+  for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine({ no }, 'pc', true), /scan/i, no);
   assert.doesNotMatch(tooMany('pc', true), /scan/i);
   assert.match(tooMany('phone', true), /scan it with the new device/);
-  assert.deepEqual(stopOf('scan', true), { line: 'Scan the code again.', next: 'type' }, 'the Scan button stands beside the empty field');
-  assert.match(enteredLine('scan', 'phone', true), /^Open the QR code here and scan it/);
-  assert.doesNotMatch(enteredLine('scan', 'phone', true), /match/, 'nothing may have been tried');
+  assert.deepEqual(stopOf('scan', true), { line: 'Your other device did not answer. Scan its code again.', next: 'type' }, 'the Scan button stands beside the empty field');
+  assert.match(enteredLine({ no: 'scan' }, 'phone', true), /^Open the QR code here and scan it/);
+  assert.doesNotMatch(enteredLine({ no: 'scan' }, 'phone', true), /match/, 'nothing may have been tried');
 });
 
 test('only a phone can scan here, and only while this code is ready', () => {
   for (const no of ['full', 'scan'] as const) {
-    const plain = enteredLine(no, 'phone', false);
-    assert.equal(enteredLine(no, 'pc', true), plain);
-    assert.equal(enteredLine(no, 'both', false), plain);
-    assert.match(enteredLine(no, 'phone', true), /Open the QR code here/);
-    const mixed = enteredLine(no, 'both', true);
+    const plain = enteredLine({ no }, 'phone', false);
+    assert.equal(enteredLine({ no }, 'pc', true), plain);
+    assert.equal(enteredLine({ no }, 'both', false), plain);
+    assert.match(enteredLine({ no }, 'phone', true), /Open the QR code here/);
+    const mixed = enteredLine({ no }, 'both', true);
     assert.ok(mixed.startsWith(plain), 'the PC still has a way forward');
     assert.match(mixed, /For a new phone, .*QR code here/);
   }
-  assert.doesNotMatch(enteredLine('no-match', 'phone', true), /scan|QR/);
+  assert.doesNotMatch(enteredLine({ no: 'no-match' }, 'phone', true), /scan|QR/);
 });
 
 test('without a QR code no sentence speaks of one, and each still names a way that is there', () => {
   const KINDS = ['pc', 'phone', 'both'] as const;
   const plain = [
     ...(Object.keys(STOPS) as JoinStop[]).flatMap((stop) => [stopOf(stop, false).line, stopOf(stop, false, '14:30', true).line]),
-    ...(Object.keys(NO) as Array<keyof typeof NO>).flatMap((no) => KINDS.map((kind) => enteredLine(no, kind, false))),
+    ...(Object.keys(NO) as Array<keyof typeof NO>).flatMap((no) => KINDS.map((kind) => enteredLine({ no }, kind, false))),
     ...KINDS.map((kind) => tooMany(kind, false)), nothingArrives(false), quietLine(false), largeLine(false),
   ];
   for (const line of plain) assert.doesNotMatch(line, /scan|QR|camera|the code/i, line);
   for (const kind of KINDS) {
     assert.equal(tooMany(kind, false), 'Too many devices are asking. Put both devices on the same Wi-Fi, or try again in 5 minutes.');
-    assert.equal(enteredLine('full', kind, false), tooMany(kind, false));
-    assert.match(enteredLine('scan', kind, false), /Tap New numbers on the new device\. If it fails again, wait 5 minutes\.$/);
+    assert.equal(enteredLine({ no: 'full' }, kind, false), tooMany(kind, false));
+    assert.match(enteredLine({ no: 'scan' }, kind, false), /Tap New numbers on the new device\. If it fails again, wait 5 minutes\.$/);
   }
   assert.equal(nothingArrives(false), 'Nothing arrives? Open the profile menu on your other device.');
   assert.equal(quietLine(false), 'Requests no longer ring here. They still show in this menu.');
@@ -106,7 +106,7 @@ test('a request that ends after this device had left its old My ID says so, and 
     assert.deepEqual(stopOf('late', phone, undefined, true), {
       line: 'Joining did not finish. This device left its old My ID and has no My ID now. Tap New numbers to try again.', next: 'again', button: 'New numbers',
     });
-    assert.deepEqual(stopOf('late', phone), { line: 'Nobody typed the numbers in time.', next: 'again', button: 'New numbers' }, 'nothing was left');
+    assert.deepEqual(stopOf('late', phone), { line: 'Nobody typed the numbers in time, or the connection broke off.', next: 'again', button: 'New numbers' }, 'nothing was left');
     // The other three ends that can come after it (runtime/person/join/run.ts): their own reason, what the device is in now, the way on.
     for (const [stop, line, plain] of [
       ['nobody', 'No device answers under this number. This device left its old My ID and has no My ID now. Open Autark on your other device.', 'No device answers under this number. Open Autark on your other device.'],
@@ -124,10 +124,26 @@ test('a request that ends after this device had left its old My ID says so, and 
 
 test('a request is a number of devices and a kind, whatever it carried', () => {
   const carried = { count: 1, kind: 'pc', until: 9, name: 'PC, code 48', text: 'code 48' } as MyIdAsking;
-  assert.equal(askTitle(carried), 'A new PC wants to join');
+  assert.equal(askTitle(carried), 'A new device of yours');
   assert.equal(askElsewhere(carried), 'A new PC asks to join');
   assert.equal(askTitle({ count: 2, kind: 'phone' }), '2 new phones want to join');
   assert.equal(askElsewhere({ count: 2, kind: 'both' }), '2 new devices ask to join');
+});
+
+test('four digits: how many tries are left, and after the third what helps; a new PC takes the link, a phone the code', () => {
+  assert.equal(enterLine({ count: 1, digits: 4 }), 'Enter its four numbers.');
+  assert.equal(enterLine({ count: 1 }), 'Enter its two numbers.', 'an older version');
+  assert.equal(enteredLine({ no: 'no-match', left: 2 }, 'pc', true, 4), 'That did not match. Look at the numbers on the new device again. 2 tries left.');
+  assert.equal(enteredLine({ no: 'no-match', left: 1 }, 'pc', true, 4), 'That did not match. Look at the numbers on the new device again. One try left.');
+  assert.equal(enteredLine({ no: 'scan' }, 'pc', true, 4), 'That did not match. Open the QR code here, copy its link and paste it on the new PC.');
+  assert.equal(enteredLine({ no: 'scan' }, 'phone', true, 4), 'That did not match. Open the QR code here and scan it with the new device.');
+  assert.match(enteredLine({ no: 'scan' }, 'pc', false, 4), /^That did not match\. Tap New numbers on the new device\./);
+  assert.equal(tooMany('pc', true, 4), 'Too many devices are asking. Open the QR code here, copy its link and paste it on the new PC.');
+  assert.deepEqual([codeHelps('pc'), codeHelps('pc', 4), codeHelps('phone')], [false, true, true], 'an older PC cannot take a link');
+  assert.equal(ownLine('pc'), 'Add this PC as your own?');
+  assert.equal(ownLine('phone'), 'Add this phone as your own?');
+  assert.equal(olderLine(false), 'Older version? Type the first two.');
+  assert.equal(olderLine(true), 'Your other device has an older version. Type the first two.');
 });
 
 test('the companies are named before a number is typed', () => {
@@ -138,6 +154,19 @@ test('the companies are named before a number is typed', () => {
   assert.equal(companiesLine(5), 'Every device of that My ID can then open the 5 companies on this device.');
 });
 
+test('a new device says "Connected" only once a line stands, and why none does', () => {
+  const says = (...others: Partial<MyDevice>[]) => arrivingLine({
+    is: 'in', home: {}, companies: 0, devices: [{ key: 'me', here: true }, ...others.map((more, at) => ({ key: `k${at}`, name: `PC ${at}`, ...more }))],
+  } as unknown as MyId);
+  assert.equal(says({ link: 'connecting' }), 'Added. Connecting to PC 0…');
+  assert.equal(says({ link: 'connecting' }, { online: true }), 'Connected. Your name and companies are on their way.');
+  assert.equal(says({ link: 'silent' }), 'Added, but PC 0 is off or offline.');
+  assert.equal(says({ link: 'silent' }, { link: 'network' }), 'Can’t reach PC 1. It is on, but the two networks block each other.');
+  assert.equal(says({ link: 'relays' }), 'Added, but not connected yet. Check the internet on this device.');
+  assert.equal(says(), '');
+  assert.equal(arrivingLine({ is: 'in', home: { name: 'Eva' }, devices: [] } as unknown as MyId), '');
+});
+
 test('the devices, what happened, and what a removed device had let in', () => {
   const line = (more: Partial<MyDevice>) => deviceLine({ key: 'k', ...more }, time, day);
   assert.equal(line({ here: true, online: true }), 'This device');
@@ -145,6 +174,13 @@ test('the devices, what happened, and what a removed device had let in', () => {
   assert.equal(line({ lastSeen: 5 }), 'Last seen time 5');
   assert.equal(line({ left: 3, lastSeen: 5 }), 'Left on day 3');
   assert.equal(line({}), 'Not seen yet');
+  assert.equal(line({ link: 'connecting' }), 'Added. Connecting…');
+  assert.equal(line({ link: 'silent' }), 'Added, but off or offline');
+  assert.equal(line({ link: 'silent', lastSeen: 5 }), 'Last seen time 5');
+  assert.equal(line({ link: 'network', lastSeen: 5 }), 'On, but the two networks block each other');
+  assert.equal(addedThen({ key: 'k' }), '');
+  assert.equal(addedThen({ key: 'k', link: 'connecting' }), 'Connecting…');
+  assert.equal(addedThen({ key: 'k', online: true }), 'It is connected.');
   const news = { id: 'n', at: 3, device: 'Office PC' } as const;
   assert.equal(newsLine({ ...news, what: 'added', by: 'Alex’s PC', agent: 'Sarah' }, day), 'Office PC was added by Alex’s PC, by the agent Sarah');
   assert.equal(newsLine({ ...news, what: 'removed', by: 'Alex’s PC' }, day, 'Alex’s PC'), 'Office PC was removed on this device');
@@ -195,6 +231,25 @@ test('the phone pad follows just its current entry, including a wait or a commit
   for (const bad of [null, {}, { group: '' }, { group: 4 }, { group: ' ' }, { group: 'a'.repeat(65) },
     { group, waiting: '' }, { group, waiting: 4 }, { group, waiting: 'b'.repeat(65) },
     { group, checking: 'true' }, { group, waiting, checking: true }]) assert.equal(read(bad), undefined);
+});
+
+test('the phone app’s four digits, the tries left, the copied link and its yes', () => {
+  const read = (more: object) => readMyId({ is: 'in', devices: [], companies: 1, news: [], ...more });
+  const asking = (more: object) => read({ asking: { count: 1, kind: 'phone', until: 9, ...more } })?.asking;
+  assert.deepEqual(asking({ digits: 4, left: 2 }), { count: 1, kind: 'phone', until: 9, digits: 4, left: 2 });
+  assert.deepEqual(asking({ tap: { id: 'one', name: 'Phone', key: 'k' } })?.tap, { id: 'one', name: 'Phone' });
+  for (const bad of [{ digits: 2 }, { digits: '4' }, { left: 'two' }, { tap: {} }, { tap: { id: 7 } }, { tap: 'one' }]) assert.deepEqual(asking(bad), { count: 1, kind: 'phone', until: 9 });
+  assert.deepEqual(read({ joining: { digits: '4071', until: 9, older: true } })?.joining, { digits: '4071', until: 9, older: true });
+  for (const digits of ['407', '40717', 4071]) assert.equal(read({ joining: { digits, until: 9 } })?.joining?.digits, undefined);
+  const url = `https://openautark.com/my-id/#id2.${'a'.repeat(91)}.id`;
+  assert.deepEqual(readAnswer('myId.link', { url, more: 1 }), { url });
+  assert.equal(readAnswer('myId.link', null), null, 'no link yet');
+  for (const bad of [{}, { url: 7 }, { url: 'https://example.org/#id2.a' }]) assert.equal(readAnswer('myId.link', bad), undefined);
+  for (const call of ['myId.enter', 'myId.own'] as const) {
+    assert.deepEqual(readAnswer(call, { no: 'no-match', left: 1 }), { no: 'no-match', left: 1 });
+    assert.deepEqual(readAnswer(call, { ok: true, device: 'Phone' }), { ok: true, device: 'Phone' });
+    assert.equal(readAnswer(call, { yes: true }), undefined);
+  }
 });
 
 test('the phone app may say every state of the contract, also that this device is a copy', () => {

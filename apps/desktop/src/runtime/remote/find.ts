@@ -42,7 +42,7 @@ export const MEETING_TIMEOUT_MS = 45_000;
 export const MEETING_OFF = 'Meeting server off (devices.relay)';
 export const MEETING_UNREACHABLE = 'Meeting server not reachable';
 
-export const NO_INVITE_DEVICE = 'No device of the company that made this join code is online. Start that device, or check that this one reaches the meeting server.';
+export const NO_INVITE_DEVICE = 'The device that made this join code did not answer. Start Autark there, or check the internet on both.';
 
 /** not_found: what was searched and what to do; `meeting` is why devices in other networks could not be asked. */
 export function notFoundText(meeting?: string): string {
@@ -80,6 +80,12 @@ async function provenAll(list: readonly Found[], code: string, self: string, by:
   return out.sort((a, b) => Number(a.kind === 'personal' && a.proof.user !== a.user) - Number(b.kind === 'personal' && b.proof.user !== b.user));
 }
 
+/** Where in this network devices stand that prove the code, as `ip:port` (join-lanes.ts asks them without the server). */
+export async function placesNear(lan: () => Promise<Found[]>, code: string, self: string, by: FindBy): Promise<string[]> {
+  const near = await lan().then((list) => provenAll(list, code, self, by)).catch((): Proven[] => []);
+  return near.flatMap((found) => found.addresses).flatMap((address) => /^http:\/\/(\d{1,3}(?:\.\d{1,3}){3}:\d{1,5})\/?$/.exec(address)?.[1] ?? []).slice(0, 8);
+}
+
 /** The refusal of a code that names the very company it was typed in. */
 export const OWN_COMPANY = 'You already have this company on this PC.';
 
@@ -103,6 +109,21 @@ export function refuseHeld(companies: readonly string[], held: ((company: string
 
 /** The company keys the devices found proved. */
 export const companiesOf = (found: readonly Proven[]): string[] => found.map((candidate) => candidate.proof.company);
+
+const SOON_MS = 4_000;
+
+/** What a search finds; within a moment where a device also asks without the server (`both`, join-lanes.ts): nobody found says nothing there. */
+export async function seenSoon(search: Promise<Proven[]>, both: boolean): Promise<Proven[]> {
+  if (!both) return search;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const soon = new Promise<Proven[]>((resolve) => { timer = setTimeout(() => resolve([]), SOON_MS); });
+  try {
+    return await Promise.race([search.catch((error: unknown): Proven[] => {
+      if (error instanceof WorkforceError && error.code === 'not_found') return [];
+      throw error;
+    }), soon]);
+  } finally { clearTimeout(timer); }
+}
 
 /** The devices of the company `code` (and `by`) names: on this network, else at the meeting server; none: not_found. */
 export async function findCode(deps: FindDeps, code: string, by: FindBy = {}): Promise<Proven[]> {

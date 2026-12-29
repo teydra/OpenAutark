@@ -54,16 +54,20 @@ const entry = (row?: Fields): MyIdAsking['entry'] => {
   return row.checking === true ? { group: row.group, checking: true } : undefined;
 };
 
+/** Who came with the copied link: its answer goes back by this id. */
+const tap = (row?: Fields): MyIdAsking['tap'] => (row && entryName(row.id) ? kept<NonNullable<MyIdAsking['tap']>>({ id: row.id, name: text(row.name) }) : undefined);
+
 const asking = (row?: Fields): MyIdAsking | undefined => {
   const many = count(row?.count);
   const kind = row?.kind === 'both' ? 'both' : kindOf(row?.kind);
   const until = count(row?.until);
-  return row && many && kind && until !== undefined ? kept<MyIdAsking>({ count: many, kind, until, entry: entry(fields(row.entry)), scanned: row.scanned === true || undefined, full: row.full === true || undefined }) : undefined;
+  return row && many && kind && until !== undefined ? kept<MyIdAsking>({ count: many, kind, until, entry: entry(fields(row.entry)), scanned: row.scanned === true || undefined, full: row.full === true || undefined,
+    digits: row.digits === 4 ? 4 : undefined, left: count(row.left), tap: tap(fields(row.tap)) }) : undefined;
 };
 
 const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoining>({
-  digits: typeof row.digits === 'string' && /^\d\d$/.test(row.digits) ? row.digits : undefined,
-  until: count(row.until), scanned: row.scanned === true || undefined, proved: row.proved === true || undefined,
+  digits: typeof row.digits === 'string' && /^\d\d(\d\d)?$/.test(row.digits) ? row.digits : undefined,
+  until: count(row.until), scanned: row.scanned === true || undefined, proved: row.proved === true || undefined, older: row.older === true || undefined,
   stop: STOPS.find((stop) => stop === row.stop), soon: row.soon === true || undefined, again: count(row.again),
 });
 
@@ -135,10 +139,14 @@ function answer(method: MyIdMethod, value: unknown): unknown {
     case 'myId.qr': return value === null ? null : readQr(row);
     case 'myId.falls': return Array.isArray(row?.falls) ? { falls: each(row.falls, falls) } : undefined;
     case 'myId.remove': return row?.ok === true ? { ok: true } : row?.no === 'changed' || row?.no === 'full' ? { no: row.no } : undefined;
-    case 'myId.enter': {
+    case 'myId.link': {
+      const url = whole(row?.url, 300);
+      return value === null ? null : url?.startsWith('https://openautark.com/my-id/#') ? { url } : undefined;
+    }
+    case 'myId.enter': case 'myId.own': {
       if (row?.ok === true) return { ok: true, device: text(row.device) ?? 'The new device' };
       const no = NO.find((known) => known === row?.no);
-      return no && { no };
+      return no && kept({ no, left: count(row?.left) });
     }
     case 'myId.decline': case 'myId.qrClosed': return row?.ok === true ? { ok: true } : undefined;
     case 'myId.companies': return Array.isArray(row?.rows) ? each(row.rows, company) : undefined;

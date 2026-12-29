@@ -1,6 +1,6 @@
 // Owns: every value of apps/desktop/test/link-vectors/find-v1.json and row-v1.json through the app's own classes (relay/find), and
 // BIP-340's vectors for the envelope. relay/FindVectorsTest computes the same values with code of its own, as the second opinion.
-// Not here: proof-v2.json and the QR and link texts, whose classes do not exist yet; the network (FindTest).
+// Not here: proof-v2.json (relay/PairingVectorsTest), the network (FindTest, PairingTest).
 package com.teydralab.autark.android.relay.find;
 
 import com.teydralab.autark.android.person.DeviceList;
@@ -29,6 +29,7 @@ public final class FindClassesTest {
         List<Object> each = list(at(find, "devices"), "each");
         devices(at(find, "devices"), each);
         for (Object value : list(find, "roots")) root(of(value), each);
+        qr(at(find, "qr"));
         topics(at(find, "topics"), at(find, "order"));
         seal(at(find, "seal"));
         messages(at(find, "messages"), (Long) find.get("now"), Roots.derive(bytes(at(find, "topics"), "root"), "seal"));
@@ -75,10 +76,30 @@ public final class FindClassesTest {
             byte[] key = bytes(of(each.get(number(from.get("listener")))), "key");
             same("door", one.get("root"), Strict.hex(Roots.door(key)));
             same("door's place", one.get("place"), Strict.hex(Roots.place(key)));
+        } else if (!kind.equals("link")) { // the root of a friend's link is made by nobody here yet
+            Roots.Meeting meeting = kind.equals("number") ? Roots.number((String) from.get("digits"), from.get("whose").equals("company"))
+                : kind.equals("qr") ? Roots.qr(bytes(from, "value")) : kind.equals("code") ? Roots.code((String) from.get("last43"))
+                : Roots.talk(bytes(from, "replySeed"), bytes(from, "answerKey"), bytes(from, "q"), new Roots.Meeting(root, place));
+            same(kind, one.get("root"), Strict.hex(meeting.root));
+            same(kind + "'s place", one.get("place"), Strict.hex(meeting.place));
+            if (kind.equals("talk")) same("talk from the other side", one.get("root"), Strict.hex(Roots.talk(bytes(from, "answerSeed"), bytes(from, "replyKey"), bytes(from, "q"), meeting).root));
         }
         for (String name : new String[] {"topic", "seal"}) same(kind + ": " + name + " key", at(one, "keys").get(name), Strict.hex(Roots.derive(root, name)));
         same(kind + ": topic", one.get("topic"), Roots.topic(Roots.derive(root, "topic"), 499583));
         same(kind + ": order", one.get("order"), Roots.order(place, sorted(list(one, "order"))));
+    }
+
+    private static void qr(Map<String, Object> qr) {
+        for (Object value : list(qr, "good")) {
+            Map<String, Object> one = of(value);
+            String text = (String) one.get("text");
+            same("QR written", text, new Qr((String) one.get("want"), bytes(one, "fingerprint"), bytes(one, "value"), texts(list(one, "at"))).text());
+            Qr read = Qr.read(text);
+            same("QR read", one.get("want") + " " + one.get("fingerprint") + " " + one.get("value") + " " + one.get("at"),
+                read == null ? null : read.want + " " + Strict.hex(read.fingerprint) + " " + Strict.hex(read.value) + " " + read.at);
+        }
+        for (Object value : list(qr, "also")) same("QR: " + of(value).get("why"), of(value).get("as"), Qr.read((String) of(value).get("text")).text());
+        for (Object value : list(qr, "bad")) same("no QR: " + of(value).get("why"), true, Qr.read((String) of(value).get("text")) == null);
     }
 
     private static void topics(Map<String, Object> topics, Map<String, Object> order) {

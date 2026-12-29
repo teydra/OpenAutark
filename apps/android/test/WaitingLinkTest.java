@@ -33,6 +33,13 @@ public final class WaitingLinkTest {
         String withKey = "WyaWn9C-L7ucAZUUiwnbFwTvHgo2PjaOBZP0uCVx7yI#811926419"; // desktop/test/fixtures/same-number-companies.json
         new WaitingLink(store(disk)).keep(withKey, tapped);
         check(withKey.equals(new WaitingLink(store(disk)).take(tapped + 60_000)), "with the company's key, when the link has it");
+        for (String at : new String[] {"pair", "my-id"}) { // test/link-vectors/find-v1.json, `qr`: a company's
+            String newer = "https://openautark.com/" + at + "/#id2.AgM0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAA.id";
+            new WaitingLink(store(disk)).keep(newer, tapped);
+            check(newer.equals(new WaitingLink(store(disk)).take(tapped + 60_000)), "the newer QR code of a company, whole");
+            disk.put("waitingLink", newer.replace(".id", "") + " " + tapped);
+            check(new WaitingLink(store(disk)).take(tapped) == null && disk.isEmpty(), "half of it is no link");
+        }
         check(new WaitingLink(store(disk)).take(tapped + 60_000) == null && disk.isEmpty(), "it is taken once and nothing of it stays");
 
         WaitingLink waiting = new WaitingLink(store(disk));

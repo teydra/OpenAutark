@@ -47,7 +47,7 @@
 .my-id-large > span:first-child { flex: 1 0 100%; text-align: center; }
 .my-id-large > .my-id-number { font-size: calc(24px * var(--ui-text, 1)); line-height: 1.3; }
 
-/* The two digits: one real field lies invisible over the two boxes, so that typing, pasting and a screen reader have one. */
+/* The digits: one real field lies invisible over their boxes, so that typing, pasting and a screen reader have one. */
 .my-id-digits { position: relative; display: flex; align-self: center; justify-content: center; gap: 12px; padding: 2px 0; }
 .my-id-digits > input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; border: 0; padding: 0; background: transparent; color: transparent; caret-color: transparent; font-size: max(16px, 1em); opacity: 0; cursor: text; }
 .my-id-digit { box-sizing: border-box; display: grid; place-items: center; width: 60px; height: 72px; border: 1px solid var(--field); border-radius: 12px; background: var(--surface); font-size: min(calc(36px * var(--ui-text, 1)), 48px); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }

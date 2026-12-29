@@ -1,6 +1,7 @@
 // Owns: the one place of this process on the public relays (29.12.2026): their list, the lines to them, the clock, which pairs
-// have heard each other there before, and a Finder for each device key of this phone. Made when the first one asks; without a
-// list of relays (host tests, a build without the file) there is none, and everything goes as before.
+// have heard each other there before, a Finder for each device key of this phone and the one door for pairing by number, QR code
+// or join code. Made when the first one asks; without a list of relays (host tests, a build without the file) there is none, and
+// everything goes as before.
 // Never: which devices a key knows or what a found pipe is for (Found and its owners), or Android (CrashReport hands that in).
 package com.teydralab.autark.android.relay;
 
@@ -8,6 +9,7 @@ import com.teydralab.autark.android.relay.find.Clock;
 import com.teydralab.autark.android.relay.find.Due;
 import com.teydralab.autark.android.relay.find.Finder;
 import com.teydralab.autark.android.relay.find.Lines;
+import com.teydralab.autark.android.relay.find.Pairing;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -53,6 +55,7 @@ public final class Finding {
     private final Due due;
     private final Clock clock;
     private final Lines lines;
+    private final Pairing pairing;
     private final Set<Found> all = new CopyOnWriteArraySet<>();
 
     /** `hosts`: the relays; `url`: a relay's address by its host; `date`: what a host's HTTPS answer says the time is, or null. */
@@ -63,6 +66,13 @@ public final class Finding {
         due = new Due(time);
         clock = new Clock(due, hosts, date);
         lines = new Lines(due, clock, hosts, url);
+        pairing = new Pairing(due, clock, lines);
+    }
+
+    /** The door for pairing with a device this phone does not know yet. Null: this process has no relays. */
+    public static Pairing pairing() {
+        Finding here = here();
+        return here == null ? null : here.pairing;
     }
 
     /** `door`: a device this key does not know may show its rows. */

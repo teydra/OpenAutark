@@ -3,9 +3,11 @@ package com.teydralab.autark.android.person;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.DeviceKey;
 import com.teydralab.autark.android.relay.DirectPipe;
+import com.teydralab.autark.android.relay.Finding;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PeerChannel;
 import com.teydralab.autark.android.relay.Pipe;
+import com.teydralab.autark.android.relay.find.Due;
 import java.io.IOException;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -61,6 +63,7 @@ public final class PersonNearTest {
         tests.put("a connection that is still asking counts for its address, until its time is over", one -> reading());
         tests.put("a line whose key is proved takes no place, and its end gives none back twice", one -> proved());
         tests.put("a web page, another request and an address from outside open no line", one -> refused());
+        tests.put("a socket that asks for /pair goes to the door for pairing, where there is one", one -> pairs());
         tests.put("a request that comes in drops ends after its time", one -> drops());
         tests.put("more connections than there is room for are closed at once", one -> most());
         tests.put("the port of all is taken: it still asks and hears the answers", one -> taken());
@@ -492,6 +495,30 @@ public final class PersonNearTest {
         door.where.outside = "127.0.0.5";
         equal(null, door.says(ASKS + "\r\n", "127.0.0.5"), "an address from outside");
         until(() -> door.lines.size() == 1, "one line in all");
+    }
+
+    private static void pairs() throws Exception {
+        Door door = new Door();
+        String asks = ASKS.replace("GET /", "GET /pair");
+        equal(null, door.says(asks + "\r\n", "127.0.0.1"), "a phone without relays has no door for pairing");
+        Finding.use(() -> new Finding(Collections.singletonList("none.test"), host -> "ws://127.0.0.1:1", host -> null, new Due.Time() {
+            @Override public long elapsed() { return System.nanoTime() / 1_000_000; }
+            @Override public long wall() { return System.currentTimeMillis(); }
+            @Override public long real(long ms) { return ms; }
+        }, new Finding.Memory() {
+            @Override public boolean has(String pair) { return false; }
+            @Override public void add(String pair) {}
+        }));
+        try {
+            List<Socket> held = new ArrayList<>();
+            for (Socket one; held.size() < LanNet.EACH_OPEN && (one = line("127.0.0.10", door.port, asks)) != null;) held.add(one);
+            check(held.size() > 0, "it goes to the door for pairing");
+            check(line("127.0.0.10", door.port, asks) == null, "and one address has only so many");
+            equal(null, door.says(asks + "Origin: http://127.0.0.2\r\n\r\n", "127.0.0.11"), "a web page");
+            equal(0, door.lines.size(), "My ID hears of none");
+            for (Socket one : held) one.close();
+            until(() -> { try { return line("127.0.0.10", door.port, asks) != null; } catch (IOException no) { return false; } }, "their end makes room again");
+        } finally { Finding.use(null); }
     }
 
     private static void drops() throws Exception {

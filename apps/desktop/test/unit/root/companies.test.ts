@@ -146,12 +146,15 @@ test('remote.find: this company\'s own code and one of a company running here ar
   settingsIn(path.join(beside, 'company-2'), '{ "profile": { "company": "Side Shop" } }');
   settingsIn(path.join(beside, 'company-3'), '{ "profile": { "company": "Not running" } }');
   const asked: string[] = [];
+  // The company beside this one says itself whether a code is its own (remote.qr with the code); it hands out no QR code for that.
+  const its = ['482913076', codeLink('482913076', KEYS[0])];
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
-      asked.push((JSON.parse(body) as { method: string }).method);
-      res.end(JSON.stringify({ id: 1, result: { companyId: { code: '482913076', url: codeLink('482913076', KEYS[0]) } } }));
+      const call = JSON.parse(body) as { method: string; params?: { code?: string } };
+      asked.push(call.method);
+      res.end(JSON.stringify({ id: 1, result: { sameCompany: its.includes(call.params?.code ?? '') } }));
     });
   });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });

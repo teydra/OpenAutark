@@ -22,6 +22,10 @@ final class Held {
     /** Who sent it, on the own network; null: it came through the server. */
     String address;
     Object timer;
+    /** What the same device's request without the server is called (Twins); null: it sent none. */
+    String both;
+    /** The person sees that one instead. */
+    boolean hidden;
     /** Digits were typed against it. */
     boolean tried;
     /** Our proof went out to it: from here on it has had its try. */

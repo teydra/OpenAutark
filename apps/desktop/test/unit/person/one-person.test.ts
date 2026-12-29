@@ -162,7 +162,7 @@ test('a device in a My ID stays in it, whichever companies come to stand beside 
   const after = open(t, at, { server });
   assert.equal(await numberOf(after), number);
   assert.deepEqual([(await asks(after)).others, (await after.get()).devices.map(({ key }) => key)], [undefined, devices.map(({ key }) => key)]);
-  assert.equal(server.records.size, 1);
+  await until('the server knows it', () => server.records.size === 1); // the number shows before the server has it
 });
 
 test('an unreadable profile can hide the existing number: retry checks it again', { timeout: 120_000 }, async (t) => {
@@ -214,7 +214,7 @@ test('a registration folder without its card cannot separate users until the car
   registers(at, ANNA);
   assert.equal((await asks(two)).incomplete, undefined);
   assert.notEqual(await numberOf(two), number);
-  assert.equal(server.records.size, 2);
+  await until('the server knows it', () => server.records.size === 2); // the number shows before the server has it
 });
 
 test('after a failed check the person can try again without restarting', { timeout: 120_000 }, async (t) => {
@@ -235,7 +235,7 @@ test('after a failed check the person can try again without restarting', { timeo
     if (other) await app.call('myId.first'); // another profile: still ask; alone: the check can start it
     assert.ok(await numberOf(app), what);
   }
-  assert.equal(server.records.size, 2);
+  await until('the server knows it', () => server.records.size === 2); // the number shows before the server has it
 });
 
 test('a binding lost during setup stops the write and releases the locks', { timeout: 120_000 }, async (t) => {

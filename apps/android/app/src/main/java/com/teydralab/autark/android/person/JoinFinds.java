@@ -33,6 +33,8 @@ final class JoinFinds {
     /** One look around the own network; `done` runs once nobody else will be found by it. */
     interface Around {
         void look(Each each, Runnable done);
+        /** One look that only says where somebody of that number listens, "address:port". */
+        default void places(Consumer<String> place, Runnable done) { done.run(); }
         /** Stop discovery and release lines not taken by a request. */
         default void stop() {}
     }

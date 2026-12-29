@@ -266,7 +266,7 @@ export class HttpServer {
       if (method !== 'GET' && method !== 'HEAD') return sendError(res, 405, 'bad_request', 'Method not allowed.', { Allow: 'GET, HEAD' });
       return path === '/sandbox/app' ? this.sandbox.serve(res, info.url, method === 'HEAD') : this.sandbox.servePlugin(res, info.url, method === 'HEAD');
     }
-    if (path === '/ws' || path === '/peer') return sendError(res, 426, 'bad_request', 'WebSocket upgrade required.', { Upgrade: 'websocket' });
+    if (path === '/ws' || path === '/peer' || path === '/pair') return sendError(res, 426, 'bad_request', 'WebSocket upgrade required.', { Upgrade: 'websocket' });
     return this.files.serve(req, res, path);
   }
 
@@ -285,6 +285,7 @@ export class HttpServer {
       });
       return;
     }
+    if (path === '/pair' && this.deps.pairing.pair) return this.deps.pairing.pair(req, socket, head);
     if (path === '/peer') {
       if (misdirected(info.url, this.deps.pairing)) return rejectUpgrade(socket, MISDIRECTED_STATUS); // another company on this PC (http/peer.ts)
       if (this.peers.size >= MAX_PEERS) return rejectUpgrade(socket, 503);

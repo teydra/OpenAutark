@@ -4,7 +4,7 @@
 // Never: business rules (services validate meaning), logging of values (params may hold secrets).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { readPairCode, type PairCode } from '../../shared/company/index.ts';
+import { isCompanyQr, pairText, readPairCode } from '../../shared/company/index.ts';
 
 export type Obj = Record<string, unknown>;
 
@@ -44,10 +44,11 @@ export function text(o: Obj, key: string, options: TextOptions = {}): string {
   return value;
 }
 
-/** A Company ID or My ID, typed or as its QR's link: its nine digits, and the company's key when the link names it. */
-export function pairCode(o: Obj, key: string): PairCode {
-  const typed = text(o, key, { max: 200 });
-  try { return readPairCode(typed); } catch (error) { throw new WorkforceError('bad_request', error instanceof Error ? error.message : String(error)); }
+/** A company's code as one line to keep and hand on: the nine digits of a Company ID or My ID, the link that names the company's key with them, or a QR code's text as it is. */
+export function pairLine(o: Obj, key: string): string {
+  const typed = text(o, key, { max: 200 }).trim();
+  if (isCompanyQr(typed)) return typed;
+  try { return pairText(readPairCode(typed)); } catch (error) { throw new WorkforceError('bad_request', error instanceof Error ? error.message : String(error)); }
 }
 
 export function optText(o: Obj, key: string, options: TextOptions = {}): string | undefined {

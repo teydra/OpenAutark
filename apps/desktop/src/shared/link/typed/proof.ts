@@ -19,6 +19,7 @@ import { longOf, personNumberOf } from '../../person/proof.ts';
 import { confirmation, generator, lvCat, sessionKey, type Said } from '../cpace.ts';
 import { fingerprint, hkdf, x25519, type Ephemeral } from '../crypto.ts';
 import { readB64u, type DeviceKind, type FriendNote, type Want, type Word } from '../find/messages.ts';
+import { isDigits } from './rules.ts';
 
 /** What both sides know from `ask` and `take`. `place`: the nine digits, `qr` or `code`. */
 export interface Talk { q: Bytes; rk: Bytes; ak: Bytes; kind: DeviceKind; want: Want; place: string }
@@ -31,9 +32,9 @@ export type Done = Extract<Word, { w: 'done' }>;
 
 const NONE = new Uint8Array(0);
 
-/** The four digits as they go into CPace; the other two secrets are bytes already. */
+/** The digits as they go into CPace; the other two secrets are bytes already. */
 export function digitsSecret(digits: string): Bytes {
-  if (!/^[0-9]{4}$/.test(digits)) throw new Error('four digits are needed');
+  if (!isDigits(digits)) throw new Error('not the digits of a request');
   return utf8(digits);
 }
 /** Bytes of the last 43 characters of a join code: 16 that name its maker (bindOf) and the 16 secret ones. */

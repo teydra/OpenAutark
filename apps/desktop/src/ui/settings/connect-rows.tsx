@@ -4,7 +4,7 @@
 // QR's link (remote.connect, my profile name going with it as the name I propose for my person); a code already typed under
 // "+" › Connect (remote.state `enter`) fills it in and goes out by itself, once – and, while this device's own request
 // runs, that request: the code to type on the device that answered and Cancel (an older one there shows the code, and
-// after typed digits CodeCheck asks for it, remote.checkCode), or Yes / Cancel while an agent's request waits for a person
+// after typed digits CodeCheck asks for it, remote.checkCode; it stands below the digits while no device has answered), or Yes / Cancel while an agent's request waits for a person
 // (remote.confirm), then the outcome with Close (remote.cancel). Plus the live-state hooks they read (remote.state /
 // remote.relay, kept current by their events). CEO 17.12.2026: the joining side picks whom it joins as – one of the
 // company's people or a new person (JoinAs, remote.joinAs); the accepting side only accepts or declines.
@@ -16,6 +16,7 @@ import type { RelayState } from '../../shared/model/relay.ts';
 import { codeText, type RemoteOutgoing, type RemoteSelf } from '../../shared/model/remote.ts';
 import { inTime } from '../lib/in-time.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
+import { OLD_SHOWS, OLD_SHOWS_HINT, olderAsks } from './join-text.ts';
 import { can, negotiated, sessionConnection } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
@@ -102,25 +103,27 @@ function JoinRunning(props: { out: RemoteOutgoing }) {
   const [busy, run] = useBusy();
   const yes = () => void run(() => rpc.call('remote.confirm'));
   const end = () => void act(() => rpc.call('remote.cancel'), line.act === 'close' ? 'Could not close' : 'Could not cancel');
-  if (line.check) return <CodeCheck line={line} cancel={end} />;
+  if (line.check && !line.code) return <CodeCheck line={line} cancel={end} />;
   return (
     <div class="remote-join" role="status" aria-live="polite">
-      <Row class="remote-join-row" label={<span class={line.tone ? `remote-${line.tone}` : undefined}>{line.title}</span>} hint={line.hint} reserve={line.tone === 'error' ? 2 : true}>
+      <Row class="remote-join-row" label={<span class={line.tone ? `remote-${line.tone}` : undefined}>{line.title}</span>} hint={line.hint} reserve={line.tone === 'error' || line.code ? 2 : true}>
         {line.code && <span class="remote-code-big" aria-label={`Code ${line.code.split('').join(' ')}`}>{codeText(line.code)}</span>}
         {line.act === 'confirm' && <Button variant="primary" class="small" busy={busy} onClick={yes}>Yes</Button>}
         <Button variant="ghost" class="small" onClick={end}>{line.act === 'close' ? 'Close' : 'Cancel'}</Button>
       </Row>
-      {props.out.kind === 'company' && !props.out.invite && (props.out.status === 'waiting' || props.out.status === 'confirm') && <JoinAs out={props.out} />}
+      {line.older && <p class="remote-older muted">{olderAsks(line.older)}</p>}
+      {line.check && <CodeCheck line={{ title: OLD_SHOWS, hint: OLD_SHOWS_HINT }} />}
+      {props.out.kind === 'company' && !props.out.invite && !(props.out.right && !props.out.qr) && (props.out.status === 'waiting' || props.out.status === 'confirm') && <JoinAs out={props.out} />}
     </div>
   );
 }
 
 /** After typed digits, with an older device there: the person types the 4 digits it shows; until then nothing here says who answered. */
-function CodeCheck({ line, cancel }: { line: JoinLine; cancel: () => void }) {
+function CodeCheck({ line, cancel }: { line: Pick<JoinLine, 'title' | 'hint'>; cancel?: () => void }) {
   const [typed, setTyped] = useState('');
   const field = useRef<HTMLInputElement>(null);
   const form = useSubmit();
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => { if (cancel) field.current?.focus(); }, []); // below the digits it is only for an older version there
   const send = () => typed.length === 4 && void form.submit(() => rpc.call('remote.checkCode', { code: typed }).finally(() => { setTyped(''); field.current?.focus(); }));
   return (
     <Row class="remote-check-row" label={line.title} hint={<span class={form.error ? 'remote-error' : undefined} role="status">{form.error || line.hint}</span>}>
@@ -128,7 +131,7 @@ function CodeCheck({ line, cancel }: { line: JoinLine; cancel: () => void }) {
         onInput={(event) => { const input = event.currentTarget as HTMLInputElement; input.value = input.value.replace(/\D/g, ''); setTyped(input.value); form.clear(); }}
         onKeyDown={(event) => { if (event.key === 'Enter') send(); }} />
       <Button variant="primary" class="small" busy={form.busy} disabled={typed.length !== 4} onClick={send}>Continue</Button>
-      <Button variant="ghost" class="small" onClick={cancel}>Cancel</Button>
+      {cancel && <Button variant="ghost" class="small" onClick={cancel}>Cancel</Button>}
     </Row>
   );
 }
@@ -165,24 +168,45 @@ interface IdRowsProps { self?: RemoteSelf; relay?: RelayState; only?: 'company' 
 function LinkIdRows(props: IdRowsProps) {
   const self = props.self;
   const inMenu = myIdHere();
-  const qr = useAsync(() => (can('remote.qr') ? rpc.call('remote.qr') : Promise.resolve(undefined)), [self?.companyId, self?.myId]);
+  const qr = useAsync(() => (can('remote.qr') ? rpc.call('remote.qr') : Promise.resolve(undefined)), [self?.companyId, self?.myId, useFreshQr()]);
   return (
     <>
-      {self?.companyId && props.only !== 'my' && <IdRow label="Company ID" id={self.companyId} hint={qr.error ?? idHint(props.relay, self.findable, COMPANY_ID_HINT)} url={qr.data?.companyId?.qrDataUrl} loading={qr.loading && !qr.data} />}
+      {self?.companyId && props.only !== 'my' && <IdRow label="Company ID" id={self.companyId} hint={qr.error ?? idHint(props.relay, self.findable, COMPANY_ID_HINT)} url={qr.data?.companyId?.qrDataUrl} link={qr.data?.companyId?.url} loading={qr.loading && !qr.data} />}
       {self?.myId && !inMenu && props.only !== 'company' && <IdRow label="Device code" id={self.myId} hint={qr.error ?? MY_ID_HINT} url={qr.data?.myId?.qrDataUrl} loading={qr.loading && !qr.data} />}
     </>
   );
 }
 
-/** One code: its digits in groups of three, Copy, and its QR in a fixed box (the loader in it until it is here). */
-function IdRow(props: { label: string; id: string; hint: string; url?: string; loading: boolean }) {
-  const copy = () => {
-    navigator.clipboard.writeText(groupDigits(props.id)).then(() => pushToast({ title: `${props.label} copied` }), (cause: unknown) => toastError(cause, 'Could not copy'));
+/** The company's QR code lets in one device and ends after a while: counts up when it is time to read the next one. */
+function useFreshQr(): number {
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!can('remote.qr')) return undefined;
+    let scanned = '';
+    const next = () => setRound((at) => at + 1);
+    const timer = setInterval(next, QR_FRESH_MS);
+    const off = rpc.on('remote.updated', ({ incoming }) => {
+      const now = incoming.filter((request) => request.typed === 'accept').map((request) => request.id).sort().join(' ');
+      if (now !== scanned) next();
+      scanned = now;
+    });
+    return () => { clearInterval(timer); off(); };
+  }, []);
+  return round;
+}
+/** Well within the time a shown code lives (rules.ts CODE_FOR). */
+const QR_FRESH_MS = 10 * 60_000;
+
+/** One code: its digits in groups of three, Copy, and its QR in a fixed box (the loader in it until it is here). `link`: the QR's text, for a PC that cannot scan. */
+function IdRow(props: { label: string; id: string; hint: string; url?: string; link?: string; loading: boolean }) {
+  const copy = (text = groupDigits(props.id), what = props.label) => {
+    navigator.clipboard.writeText(text).then(() => pushToast({ title: `${what} copied` }), (cause: unknown) => toastError(cause, 'Could not copy'));
   };
   return (
     <Row class="remote-id-row with-qr" label={props.label} hint={props.hint}>
       <span class="remote-id">{groupDigits(props.id)}</span>
-      <button type="button" class="button ghost small" onClick={copy}>Copy</button>
+      <button type="button" class="button ghost small" onClick={() => copy()}>Copy</button>
+      {props.link && <button type="button" class="button ghost small remote-copy-link" title="The QR code as a link, for a PC" onClick={() => copy(props.link, 'Link')}>Copy link</button>}
       {can('remote.qr') && (
         <div class={`remote-qr${props.url ? '' : ' empty'}`}>
           {props.url && <img class="remote-qr-code" src={props.url} alt={`QR code of the ${props.label}`} width={96} height={96} />}

@@ -17,6 +17,8 @@ import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { broadcastAddresses } from '../devices/discovery.ts';
 import type { Finding } from '../devices/finding.ts';
+import { rtcStun } from '../devices/rendezvous/rtc.ts';
+import type { Pairing } from '../devices/typed.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { PersonCompanies } from './companies/start.ts';
@@ -56,7 +58,7 @@ declare module '../contracts.ts' {
 }
 
 /** Tests turn it on here, never by changing the constant. */
-export interface MyIdStart { mesh?: Pick<DeviceMesh, 'call' | 'online' | 'register'>; identity?: DeviceIdentity; finding?: Finding; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
+export interface MyIdStart { mesh?: Pick<DeviceMesh, 'call' | 'online' | 'register'>; identity?: DeviceIdentity; finding?: Finding; pairing?: Pairing; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
 
 /** An address on this PC where nobody answers: a test profile must not knock at our server. */
 const NOWHERE = 'ws://127.0.0.1:9';
@@ -165,7 +167,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         if (tried) changed();
         return tried;
       },
-      store, clock: s.clock, timers, log: s.log, ...(start.finding ? { finding: start.finding } : {}), host: s.host, company, card, changed, kinds: own.kinds,
+      store, clock: s.clock, timers, log: s.log, ...(start.finding ? { finding: start.finding, relays: { stun: () => rtcStun(s.settings.get().devices) } } : {}), ...(start.pairing ? { pairing: start.pairing } : {}), host: s.host, company, card, changed, kinds: own.kinds,
       alone: () => begins(),
       linked: (is) => {
         if (is !== 'in' && is !== 'ask') return {};
@@ -191,7 +193,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         } catch { return { incomplete: 'other' }; }
       },
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
-      nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),
+      nearFind: (to, found, place) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found, place),
       relay: { ...(process.env.WORKFORCE_TEST_DATA ? { url: NOWHERE } : {}), ...start.relay }, // also where a test may use the network
     });
     own.attach({ app, timers, look: () => store.look(), blocks: (key) => claims.blocks(key), kept: () => myId.kept(), links: () => myId.links, letIn: (word) => myId.letIn(word), ...(start.call ? { call: start.call } : {}) });

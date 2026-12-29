@@ -103,8 +103,9 @@ test('Settings › Devices without codes, My ID in the profile menu, a request a
   const companyRow = adding.locator('.set-row', { has: page.locator('.set-row-label', { hasText: 'Company ID' }) });
   await companyRow.locator('.remote-qr img.remote-qr-code').waitFor({ timeout: 15_000 });
   assert.equal((await companyRow.locator('.remote-id').textContent()).trim(), grouped(companyId));
-  assert.equal(await companyRow.getByRole('button', { name: 'Copy' }).count(), 1);
-  await companyRow.locator('.set-row-hint', { hasText: 'only this network (meeting server off)' }).waitFor({ timeout: 10_000 });
+  assert.equal(await companyRow.getByRole('button', { name: 'Copy', exact: true }).count(), 1);
+  assert.equal(await companyRow.getByRole('button', { name: 'Copy link', exact: true }).count(), 1, 'the QR code as text, for a PC');
+  await companyRow.locator('.set-row-hint', { hasText: 'older versions only on this network (meeting server off)' }).waitFor({ timeout: 10_000 });
   await shot('devices-10-team-company-id');
   await page.keyboard.press('Escape');
   await adding.waitFor({ state: 'detached', timeout: 5_000 });
