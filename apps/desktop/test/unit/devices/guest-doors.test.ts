@@ -144,4 +144,9 @@ test('over RPC only a call window or a paired phone opens a door, and only it he
   await settle();
   assert.deepEqual(mobile!.events('guests.offer'), [{ event: 'guests.offer', data: offer }]);
   for (const client of [win!, ...others]) assert.deepEqual(client.events('guests.offer'), []);
+  h.bus.emit('guests.offer', { ...offer, to: 'pc' });
+  await settle();
+  assert.deepEqual(win!.events('guests.offer'), [{ event: 'guests.offer', data: offer }]);
+  assert.equal(mobile!.events('guests.offer').length, 1);
+  for (const client of others) assert.deepEqual(client.events('guests.offer'), []);
 });
