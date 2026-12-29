@@ -165,7 +165,7 @@ over 127.0.0.1. No PC and no server in between, and no sign-in is moved for it (
 - **One at a screen.** While one runtime's Moonwalk job works, steps that come from the other are refused; after a minute without a sign of
   life they are not.
 - **Warm.** Under proot a program's start costs more than a question. So `moonwalk.warm` starts the plan's program when the session opens, and again after each job
-  (`runtime/phone/moon-ahead.ts`); the job takes it over, and nobody's is closed after two minutes. A key needs no program.
+  (`runtime/moonwalk/warm.ts`); the job takes it over, and nobody's is closed after two minutes. A key needs no program; with an OpenAI key the connection to Luna Decisions is opened then too.
 - **Where the seconds go.** The runtime that does the job writes the times into its own `logs/runtime.log`, here under `~/.autark` in the
   phone's Linux: `moonwalk warm` once (`start` the program's start, `saved` the part of it that was over before the job) and
   `moonwalk step` for each step (`thinking`, `first`, `doing`, `rest`, in ms). Numbers only, nothing of the job or the screen.
