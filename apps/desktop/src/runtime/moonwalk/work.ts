@@ -85,10 +85,10 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     options.onUsage?.(entry);
   };
   const line = openMoonLine(services, { ...options, onUsage });
-  const quick = work.quick ?? (page.apps && !page.pc ? quickAsker(services, { onUsage, fetch: options.fetch, safe: (text) => moonSafe(services, text) }) : undefined);
+  const quick = work.quick ?? quickAsker(services, { onUsage, fetch: options.fetch, safe: (text) => moonSafe(services, text) });
   try {
     if (page.apps && rules) void line.warm('work', rules);
-    if (page.apps && !page.pc && !work.quick) warmQuick(services, options.fetch);
+    if (!work.quick) warmQuick(services, options.fetch);
     if (work.startApp) {
       await work.startApp();
       moonActive(signal);
@@ -99,7 +99,7 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     const result = await moonwalk({
       job, url, page, signal, log: stepTimes(services.log, page),
       ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(listen ? { listen, parts } : {}),
-      ...(quick ? { quick } : {}), onTrouble: () => void line.warm('help', rules ?? RULES),
+      quick, onTrouble: () => void line.warm('help', rules ?? RULES),
       ...(onAsk ? { onAsk: (text: string | null) => onAsk(text === null ? null : moonSafe(services, text)) } : {}),
       ...(onStep ? { onStep: (step: string) => onStep(moonSafe(services, step)) } : {}),
       ask: (question, bill) => line.ask({

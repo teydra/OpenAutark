@@ -1,0 +1,109 @@
+// Who presses in a Moonwalk job, by what the company has connected: GPT-6 Luna over /v1/decisions first where there is an OpenAI
+// key for it, the next model for everything she leaves. One small mail job, the same end in every case.
+// Owns: which press goes to whom, and that no failure of hers costs or doubles one. Never: a real provider, key or model.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { entered } from '../models/harness.ts';
+import type { FetchFn } from '../../../src/runtime/engines/http/common.ts';
+import { workJob } from '../../../src/runtime/moonwalk/work.ts';
+import type { Account } from '../../../src/shared/model/providers.ts';
+import { company, plan, program, refused, speaks } from './ask-company.ts';
+import { B, F, Site, StagePage, type Sheet } from './job-stage.ts';
+
+const JOB = 'Open the mail from Anna, answer that noon works, and send it.';
+const DONE = ['pressed "Anna Berg"', 'pressed "Reply"', 'typed Noon works. into "Message"', 'pressed "Send"'];
+
+function mail(): Site {
+  const page = (path: string, items: Sheet['items'], more: Partial<Sheet> = {}): Sheet => ({ url: `https://mail.example/${path}`, title: 'Mail', items, ...more });
+  const sent = page('sent', [B('Inbox')], { text: ['Your mail was sent.'] });
+  const write = page('write', [F('Message'), B('Send'), B('Discard')], { onPress: (site, _, item) => { if (item?.name === 'Send') site.to(sent); } });
+  const open = page('mail', [B('Reply'), B('Archive')], { text: ['Does noon work for you?'], onPress: (site, _, item) => { if (item?.name === 'Reply') site.to(write); } });
+  return new Site(page('inbox', [B('Anna Berg'), B('Tom Hill')], { onPress: (site, i) => { if (i === 0) site.to(open); } }));
+}
+
+/** The worker, whichever model it is: it goes by the newest screen it was given. */
+function worker(text: string): string {
+  const number = (name: string) => [...text.matchAll(new RegExp(`\\[(?:[a-z]+ )?(\\d+) ${name}\\b`, 'g'))].at(-1)?.[1];
+  if (text.includes('Your mail was sent.')) return '= "Anna has the answer." "Your mail was sent"';
+  if (number('Send')) return `t ${number('Message')} "Noon works."\n${number('Send')}`;
+  return number('Reply') ?? number('Anna Berg') ?? 'x "nothing here"';
+}
+
+interface Asked { questions: Array<{ choices?: Array<{ value: string; description: string }> }> }
+/** What Luna says to a request: Anna, Reply, then Send as a step that cannot be taken back. `less`: how sure at most. */
+function decides({ questions: [press] }: Asked, less = 1): Response {
+  const next = press.choices!.find((one) => /^(?:Anna Berg|Reply|Send)/.test(one.description)) ?? press.choices!.at(-2)!;
+  const yes = (probability: number) => ({ type: 'predicate', probability });
+  return Response.json({
+    answers: [
+      { type: 'choice', choice: next.value, confidence: Math.min(0.97, less), probabilities: [{ value: next.value, probability: 0.98 }, { value: 'nothing', probability: 0.01 }] },
+      yes(next.description.startsWith('Send') ? 0.95 : 0.02), yes(0.01), yes(0.98),
+    ],
+    usage: { input_tokens: 1000 },
+  });
+}
+
+const CLAUDE = plan('acc_claude', 'claude');
+const KEY = entered('acc_openai', 'openai');
+
+/** The mail job in a company with these accounts; `answer`: Luna's answer to her request number `at`, from 1. */
+async function played(accounts: Account[], answer: (asked: Asked, at: number) => Response | Promise<Response> = (asked) => decides(asked)) {
+  const h = await company(accounts);
+  const next = accounts.includes(CLAUDE) ? 'claude' : 'openai'; // whose model works on where Luna's press ends
+  const turns = program(h.engine(next), (turn) => speaks(turn, [worker(turn.input.map((item) => (item.type === 'text' ? item.text : '')).join(''))])).turns;
+  const asked: string[] = [];
+  const fetch: FetchFn = async (url, init) => {
+    if (url.endsWith('/models/gpt-6-luna')) return Response.json({});
+    assert.equal(url, 'https://api.openai.com/v1/decisions');
+    asked.push((init.headers as Record<string, string>).Authorization);
+    return answer(JSON.parse(String(init.body)), asked.length);
+  };
+  const site = mail();
+  const page = Object.assign(new StagePage(site), { open: async () => {} });
+  const { result, dollars } = await workJob(h.services, { job: JOB, page, signal: new AbortController().signal, payer: 'ag_x', ref: 'run_x', cut: { answer: '', plain: '' } }, { fetch });
+  assert.equal(result.end, 'answer', result.answer);
+  assert.deepEqual(site.done.map((one) => one.replace(' on mail.example', '')), DONE); // each press once, whoever made it
+  const quick = h.infos.filter((one) => one.message === 'moonwalk quick press').map((one) => one.data?.model);
+  return { h, asked, quick, dollars, turns: turns.length, model: turns[0].model };
+}
+
+test('an OpenAI key and Claude: Luna presses where she is sure, Claude writes and sends', async () => {
+  const t = await played([KEY, CLAUDE]);
+  assert.deepEqual(t.quick, ['gpt-6-luna', 'gpt-6-luna']);
+  assert.equal(t.turns, 2); // the answer with Send, and the end
+  assert.equal(t.asked[0], 'Bearer key-of-acc_openai');
+  assert.ok(t.dollars >= t.asked.length * 0.0001, `${t.dollars}`); // what she read is booked
+});
+
+test('an OpenAI key only: Luna presses where she is sure, and normal Luna writes and sends', async () => {
+  const t = await played([KEY]);
+  assert.deepEqual([t.quick, t.turns, t.model], [['gpt-6-luna', 'gpt-6-luna'], 2, 'gpt-6-luna']);
+});
+
+test('an OpenAI key only, and /v1/decisions refuses: normal Luna does the whole job over the same key', async () => {
+  const t = await played([KEY], () => refused(403));
+  assert.deepEqual([t.quick, t.asked.length, t.turns, t.model], [[], 1, 4, 'gpt-6-luna']);
+});
+test('Claude only: nobody asks OpenAI, a ChatGPT plan is no key', async () => {
+  const t = await played([CLAUDE, plan('acc_codex', 'codex')]);
+  assert.deepEqual([t.asked, t.quick, t.turns], [[], [], 4]);
+});
+
+test('Luna is not sure: every press is the next model\'s', async () => {
+  const t = await played([KEY, CLAUDE], (asked) => decides(asked, 0.5));
+  assert.deepEqual([t.quick, t.turns], [[], 4]);
+});
+
+for (const [name, broken] of [
+  ['a key that is refused', () => refused(401)],
+  ['a used-up budget', () => refused(429, '{"error":{"code":"insufficient_quota"}}')],
+  ['a lost connection', () => { throw new TypeError('fetch failed'); }],
+  ['an answer in another shape', () => Response.json({ answers: [] })],
+  ['an answer that comes too late', async (asked: Asked) => { await new Promise((done) => { setTimeout(done, 450); }); return decides(asked); }],
+] as Array<[string, (asked: Asked) => Response | Promise<Response>]>) {
+  test(`${name} in the middle of a job: the next model takes that press, and nothing is pressed twice`, async () => {
+    const t = await played([KEY, CLAUDE], (asked, at) => (at === 1 ? decides(asked) : broken(asked)));
+    assert.deepEqual([t.quick, t.turns], [['gpt-6-luna'], 3]);
+    assert.equal(t.h.accounts.get('acc_openai')?.state, 'ok'); // the key may be good for everything else
+  });
+}

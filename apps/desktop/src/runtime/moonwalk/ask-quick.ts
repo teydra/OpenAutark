@@ -78,7 +78,7 @@ export interface QuickOptions {
   waitMs?: number;
 }
 
-/** The quick presses of one job on a phone. */
+/** The quick presses of one job, on a phone, a PC or a web page. */
 export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): MoonQuick {
   const { fetch = open, waitMs = WAIT_MS } = options;
   const pressed = new Set<string>();
@@ -104,7 +104,7 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
   };
 
   return async ({ job, look, page, did, signal }) => {
-    if (!page.apps || page.pc || late >= LATE_MOST || signal.aborted) return null; // measured on phone screens only
+    if (late >= LATE_MOST || signal.aborted) return null;
     const account = quickAccount(s);
     const body = account && quickBody({ job, look, page, did }, options.safe);
     if (!account || !body) return null;

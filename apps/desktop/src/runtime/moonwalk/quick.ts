@@ -52,7 +52,7 @@ export function quickBody({ job, look, page, did }: Pick<MoonNow, 'job' | 'look'
   };
   return {
     model: QUICK_MODEL,
-    input: safe(`An assistant works an Android phone for a person, one press at a time.
+    input: safe(`An assistant works ${page.apps ? (page.pc ? 'a window on a Windows PC' : 'an Android phone') : 'a web page in a browser'} for a person, one press at a time.
 JOB: ${job}
 DONE SO FAR: ${did.length ? did.slice(-DID_MOST).join(', ') : 'nothing yet'}
 
