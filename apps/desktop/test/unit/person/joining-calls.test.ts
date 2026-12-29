@@ -1,11 +1,10 @@
 // Joining as the screens do it: through the calls of My ID alone (rpc/handlers/my-id.ts). Two PCs from "Is this your first
-// device?" to both of them in one list, by number and by code; what each call refuses; and a cancel that comes before the
-// request has even begun.
+// device?" to both of them in one list, by number through the server, with the two digits that the devices of before 29.12.2026
+// show; what each call refuses; and a cancel that comes before the request has even begun. Without it: joining-found.test.ts.
 
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { realTimers } from '../../../src/runtime/flow/timers.ts';
 import { PersonStore } from '../../../src/runtime/person/store.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { codeLink } from '../../../src/shared/company/index.ts';
@@ -15,8 +14,7 @@ import { listLocalUsers } from '../../../src/runtime/root/local-users.ts';
 import { bound } from '../../../src/runtime/root/person.ts';
 import { linkHome } from '../../../src/runtime/root/profiles.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import type { MyId, MyIdEntered, MyIdQr } from '../../../src/shared/model/my-id.ts';
-import { readScan } from '../../../src/shared/person/index.ts';
+import type { MyId, MyIdEntered } from '../../../src/shared/model/my-id.ts';
 import { ONE, open, root, TWO, WINDOW, type Company } from './app.ts';
 import { press, until } from './homes.ts';
 import { firstHome, LIMITS, newcomer, numberOf, quick } from './joining-homes.ts';
@@ -125,28 +123,8 @@ test('a PC link draft survives restart privately, rejects late approval after Ba
   assert.deepEqual(names(), ['Ada', 'Chris', 'Test']);
 });
 
-test('a joining PC without the meeting server finds the scanned PC on its own network, as the app is wired', async (t) => {
-  // The search has its real time: the quick clock would cut the connection itself short.
-  const net = { timers: realTimers, port: 47_930, may: () => Promise.resolve(true), targets: () => ['127.0.0.2', '127.0.0.3'] };
-  const server = await meetingServer(t, { limits: LIMITS });
-  const office = open(t, root(t), { seed: ONE, server, start: { timers: quick, near: { ...net, bind: '127.0.0.2' } } });
-  await number(office);
-  const url = await until('a code that says where it listens', async () => {
-    const shown = await office.call<MyIdQr>('myId.qr', { size: 'large' });
-    return readScan(shown.url)?.at.length ? shown.url : undefined;
-  });
-  const laptop = open(t, root(t), { seed: TWO, start: { timers: quick, near: { ...net, bind: '127.0.0.3' } } }); // no server for this one
-  await laptop.call('myId.connect', { url });
-  const digits = await shows(laptop);
-  assert.equal((await asked(office)).scanned, true);
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
-  await until('the new one is in', async () => { const { is, joining } = await mine(laptop); return is === 'in' && !joining; });
-  assert.deepEqual(await devices(laptop), await devices(office));
-  assert.equal((await devices(laptop)).length, 2);
-});
-
-test('the answering window can take back a wait; an old press does not follow a scan', async (t) => {
-  // Keep the first search window open for the test. The scan does not need its timer.
+test('the answering window can take back a wait; an old press does not follow the next request', async (t) => {
+  // Keep the first search window open for the test.
   const { office, laptop } = await two(t, { ...quick, set: (run, ms) => quick.set(run, ms === 15_000 ? 60_000 : ms) });
   await laptop.call('myId.connect', { number: await number(office) });
   const first = await shows(laptop);
@@ -163,30 +141,13 @@ test('the answering window can take back a wait; an old press does not follow a 
 
   await laptop.call('myId.cancel');
   await until('the first request ended', async () => !(await mine(office)).asking);
-  const { url } = await office.call<MyIdQr>('myId.qr', { size: 'large' });
-  await laptop.call('myId.connect', { url });
-  const digits = await shows(laptop);
-  const scan = (await asked(office)).entry?.group;
-  assert.ok(scan && scan !== group);
-  assert.equal((await office.call<MyId>('myId.cancel', { waiting })).asking?.scanned, true);
+  await laptop.call('myId.connect', { number: await number(office) });
+  await shows(laptop);
+  const next = (await asked(office)).entry?.group;
+  assert.ok(next && next !== group);
+  assert.equal((await office.call<MyId>('myId.cancel', { waiting })).asking?.entry?.group, next);
   assert.deepEqual(await office.call('myId.enter', { digits: first, group }), { no: 'none' });
-  assert.deepEqual(await office.call('myId.enter', { digits, group: scan }), { ok: true, device: 'Notebook' });
-  await both(office, laptop);
-});
-
-test('the same with the code instead of the number: the request is marked as scanned on both', async (t) => {
-  const { office, laptop } = await two(t);
-  const nine = await number(office);
-  const shown = await office.call<MyIdQr>('myId.qr', { size: 'large' });
-  assert.equal(shown.number, nine);
-  assert.equal(shown.qrDataUrl, `data:${shown.url}`);
-  assert.equal(readScan(shown.url)?.number, nine);
-  await laptop.call('myId.connect', { url: shown.url });
-  const digits = await shows(laptop);
-  assert.equal((await mine(laptop)).joining?.scanned, true);
-  assert.equal((await asked(office)).scanned, true);
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
-  await both(office, laptop);
+  assert.equal((await mine(office)).asking?.entry?.group, next, 'it stays');
 });
 
 test('a wrong entry lets nobody in, and "New numbers" shows new ones that do', async (t) => {
@@ -230,8 +191,7 @@ test('what is no My ID is refused before anything is asked, and the answer never
   const { office, laptop } = await two(t);
   const nine = await number(office);
   const wrong = nine.slice(0, 8) + String((Number(nine[8]) + 1) % 10); // the ninth is a check digit
-  const { url } = await office.call<MyIdQr>('myId.qr', { size: 'small' });
-  for (const params of [{ number: wrong }, { number: nine.slice(0, 8) }, { number: `${nine}1` }, { url: codeLink(nine) }, { url: `${url}x` }, { url: nine }, {}, { number: nine, url }]) {
+  for (const params of [{ number: wrong }, { number: nine.slice(0, 8) }, { number: `${nine}1` }, { url: codeLink(nine) }, { url: nine }, {}, { number: nine, url: codeLink(nine) }]) {
     await assert.rejects(async () => laptop.call('myId.connect', params), (error: unknown) => {
       assert.ok(code('bad_request')(error), String(error));
       return Object.values(params).every((value) => !(error as Error).message.includes(value));
@@ -250,66 +210,6 @@ test('only two digits are an entry; the refusal does not repeat them', async (t)
   }
   assert.equal((await mine(office)).asking?.count, 1, 'none of them counted as a try');
   assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
-});
-
-// ------------------------------------------------------------------ the code
-
-const OWNERS: Record<string, ClientScope> = {
-  'the launch token': { kind: 'owner' },
-  'the loopback address and the repair page': { kind: 'owner', person: true },
-  'a window nobody signed in to': { kind: 'owner', desktop: true },
-  'the main process': { kind: 'owner', main: true, person: true, desktop: true },
-  'an agent\'s command line': { kind: 'owner', desktop: true, person: true, agentId: 'ag_ida00001' },
-};
-
-/** A PC on which the five minutes a closed code still counts are over at once; those of a request are not. */
-function hasty() {
-  let closing = false;
-  const timers: typeof quick = { ...quick, set: (run, ms) => quick.set(run, closing && ms === 5 * 60_000 ? 20 : ms) };
-  return { timers, close: async (closes: () => Promise<void>) => { closing = true; await closes(); closing = false; await new Promise((resolve) => setTimeout(resolve, 150)); } };
-}
-
-test('the value in the code goes to this window alone, and nobody else can end it', async (t) => {
-  const { timers, close } = hasty();
-  const { office, laptop } = await two(t, timers);
-  const { url } = await office.call<MyIdQr>('myId.qr', { size: 'small' });
-  for (const [who, scope] of Object.entries(OWNERS)) {
-    assert.equal(await office.call('myId.qr', { size: 'small' }, scope), null, who);
-    await close(async () => { assert.deepEqual(await office.call('myId.qrClosed', {}, scope), { ok: true }); });
-  }
-  await laptop.call('myId.connect', { url }); // still the one that counts
-  await shows(laptop);
-  assert.equal((await asked(office)).scanned, true);
-});
-
-test('a code whose view this window closed is worth nothing five minutes later', async (t) => {
-  const { timers, close } = hasty();
-  const { office, laptop } = await two(t, timers);
-  const { url } = await office.call<MyIdQr>('myId.qr', { size: 'small' });
-  await close(async () => { assert.deepEqual(await office.call('myId.qrClosed'), { ok: true }); });
-  await laptop.call('myId.connect', { url });
-  await until('it is to be scanned again', async () => (await mine(laptop)).joining?.stop === 'scan');
-  assert.equal((await mine(office)).asking, undefined);
-});
-
-test('every opening makes a value of its own; the one before is worth nothing', async (t) => {
-  const { office, laptop } = await two(t);
-  const before = await office.call<MyIdQr>('myId.qr', { size: 'small' });
-  const now = await office.call<MyIdQr>('myId.qr', { size: 'large' });
-  assert.notEqual(before.url, now.url);
-  await laptop.call('myId.connect', { url: before.url });
-  await until('it is to be scanned again', async () => (await mine(laptop)).joining?.stop === 'scan');
-  assert.equal((await mine(office)).asking, undefined);
-});
-
-test('a code that is not given sends no event, and neither does the next one: a screen that asks at every event does not ask for ever', async (t) => {
-  const { office, laptop } = await two(t);
-  await new Promise((resolve) => setTimeout(resolve, 300)); // what the start still says
-  const [there, here] = [laptop.seen.events, office.seen.events];
-  assert.equal(await laptop.call('myId.qr', { size: 'small' }), null, 'no number yet');
-  assert.ok(await office.call('myId.qr', { size: 'small' }));
-  assert.ok(await office.call('myId.qr', { size: 'large' }));
-  assert.deepEqual([laptop.seen.events, office.seen.events], [there, here]);
 });
 
 // ------------------------------------------------------------------ a cancel that comes early

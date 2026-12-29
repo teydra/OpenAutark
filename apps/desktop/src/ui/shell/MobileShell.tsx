@@ -14,7 +14,7 @@
 // layer by layer (pwa/back.ts); a pull down on a tab root refreshes (pwa/pull-refresh.ts).
 // Moonwalk's sheet closes when another screen opens, only not for the chats: a finished job's notice leads there, and its
 // answer stands in the sheet.
-// A tap on "A new PC wants to join" leaves a pushed screen for the chats, where the profile menu is.
+// A tap on "A new device of yours" leaves a pushed screen for the chats, where the profile menu is.
 // Until a phone's person accepted the terms, their card is the whole frame (pwa/phone-terms.ts).
 // Owns: the phone frame, its top row, the tab bar and the global sheet. Never: view content or which view a route shows.
 
@@ -133,7 +133,7 @@ export function MobileShell() {
   // Tasks) and a settings section (Back to all settings)
   const terms = termsAsked.value; // the question alone, nothing of the company beside it; a call still rings over it (Shell.tsx Overlays)
   const deep = view.pushed || !!view.back || terms;
-  // a tap on "A new PC wants to join": the menu that answers it stands in the frame's row – a pushed screen has none, and the sheet lies over it
+  // a tap on "A new device of yours": the menu that answers it stands in the frame's row – a pushed screen has none, and the sheet lies over it
   const asked = requestWaits() && !terms;
   useEffect(() => {
     if (!asked) return;

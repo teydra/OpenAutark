@@ -87,7 +87,7 @@ public final class PairMeantTest {
             run.found(answer);
             run.pair(own.digits).ends();
             equal(PairTarget.SEVERAL, run.why, "digits of several companies");
-            check(run.why.contains("QR code") && !run.why.contains("join code"), "the way a phone has to name the company");
+            check(run.why.contains("QR code") && run.why.contains("join code"), "the two ways a phone has to name the company");
             check(run.paired == null && run.asked().isEmpty() && run.shown.isEmpty() && run.check == null, "nobody is asked");
             check(!run.finds().get(0).contains("company"), "digits name no key");
         }
@@ -429,7 +429,7 @@ public final class PairMeantTest {
         check(screens.contains("look.text(OpenedLink.LINE") && screens.contains("opened.held() ? View.VISIBLE : View.GONE") && screens.contains("if (!opened.held()) link.setVisibility(View.GONE);"), "an opened link is said, until its key is gone");
         check(screens.contains("opened.changed(field[0].getText().toString());") && screens.contains("go(opened.go(id));"), "and only the digits that stand there count");
         String paste = screens.substring(Math.max(0, screens.indexOf("private static void pasted("))), field = source(app + "pair/CodeField.java");
-        check(paste.contains("String address = ConnectionAddress.address(text), code = ConnectionAddress.fromLink(address);") && paste.contains("opened = new OpenedLink(code);") && screens.contains("text -> pasted(text, field[0], link)"), "a link pasted into the field counts as an opened one");
+        check(paste.contains("String address = ConnectionAddress.address(text), code = ConnectionAddress.scanned(address);") && paste.contains("opened = new OpenedLink(code);") && screens.contains("text -> pasted(text, field[0], link)"), "a link pasted into the field counts as an opened one");
         check(field.contains("if (text.length() < 2) return null;") && field.contains("String number = ConnectionAddress.number(text);") && field.contains("link.accept(text)") && field.contains("field.setFilters(all);"), "and the field hands it on whole");
         check(field.contains("if (ConnectionAddress.fits(text, into.toString(), from, to)) return null;") && field.contains("if (number != null && number.length() == 9) { field.setText(number);"), "nine pasted digits take the whole field, fewer go in when they fit");
         check(field.indexOf("setFilters(") < field.indexOf("static EditText four("), "the four digits take none");

@@ -83,7 +83,13 @@ export async function connectYes(client, code) {
  * the joining device shows on its own screen.
  */
 export async function acceptOn(holder, joining, id) {
-  return holder.call('remote.decide', { id, accept: true, code: await shownCode(joining) });
+  const rowOf = async () => (await holder.call('remote.state')).incoming.find((row) => row.id === id);
+  const typed = (await rowOf())?.typed;
+  // An older request, or one for a My ID: the code and the yes are one step.
+  if (!typed) return holder.call('remote.decide', { id, accept: true, code: await shownCode(joining) });
+  // With the Company ID the digits come first, and only then the row says who asks. A QR code was seen, so nothing is typed.
+  if (typed === 'digits') await holder.call('remote.decide', { id, accept: true, code: await shownCode(joining) });
+  return holder.call('remote.decide', { id, accept: true });
 }
 
 /** The code this device shows for its own request, once the exchange made it. */

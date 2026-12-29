@@ -18,49 +18,25 @@
 
 import { randomBytes } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { answerTalk, CounterCipher, hearAsk, openJson, SCAN_BYTES, type Box, type Proven } from '../../../shared/link/index.ts';
+import { answerTalk, CounterCipher, hearAsk, openJson, SCAN_BYTES, type Proven } from '../../../shared/link/index.ts';
 import type { MyDeviceKind, MyIdAsking } from '../../../shared/model/my-id.ts';
-import { isKey, isSig, MAX_LINKS, type Add, type ScanCode } from '../../../shared/person/index.ts';
-import type { Clock } from '../../contracts.ts';
+import { isKey, isSig, MAX_LINKS, type ScanCode } from '../../../shared/person/index.ts';
 import type { Timers } from '../../flow/timers.ts';
-import type { Talk } from '../../devices/rendezvous/talk.ts';
-import { cardOf, type Card } from '../notes.ts';
+import { cardOf } from '../notes.ts';
 import type { Speaker } from '../speaker.ts';
 import type { SaidLine } from '../said.ts';
-import type { PersonStore } from '../store.ts';
 import { Again, endLater } from './again.ts';
+import type { AgentEntered, DeskDeps, DeskState, Entered, Knocked } from './desk-types.ts';
 import type { Held, Place } from './held.ts';
 import { Rate } from './rate.ts';
-import { EntryWait, type Reach } from './reach.ts';
+import { EntryWait } from './reach.ts';
 import { Refused } from './refused.ts';
 import { isWord, SealedTalk, type Word } from './sealed.ts';
 import { goneOf } from './told.ts';
-import { MISSED, type Tries } from './tries.ts';
+import { MISSED } from './tries.ts';
 import { CODES, isKind, JOIN_MS, OPEN_MS, OTHERS_MS, VERSION } from './words.ts';
 
-export interface DeskState { count: number; kind: MyDeviceKind | 'both'; until: number; scanned?: true; full?: true; quiet?: true }
-export type Entered = { ok: true; key: string; name?: string; kind: MyDeviceKind } | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' };
-/** `unsaid`: the person said nothing about what asks here. `typed`: an agent's entry was wrong, so the next one is hers. */
-export type AgentEntered = Entered | { no: 'unsaid' | 'typed' };
-/** `address`: who sent it, on the own network; the server counts addresses itself and names none. */
-export interface Knocked { talk: Talk; e: string; c: string; address?: string }
-
-export interface DeskDeps {
-  speaker: Pick<Speaker, 'letIn' | 'give' | 'trusts' | 'meet'>;
-  store: Pick<PersonStore, 'look'>;
-  tries: Tries;
-  /** Whether new devices find this one at the server; the desk hears of changes. */
-  reach: Pick<Reach, 'is' | 'from' | 'changed'>;
-  clock: Clock;
-  timers: Timers;
-  /** The box this device signed for its session at the server; the own network uses the same one. */
-  box(): Promise<Box>;
-  card(): Card;
-  /** What the code says beside its value; undefined: there is no number yet. */
-  place(): Omit<ScanCode, 'value'> | undefined;
-  /** `met`: a device that was let in while this one was off stands in the list now. */
-  events: { changed(): void; ring(kind: MyDeviceKind): void; came(add: Add, card: Card | undefined, kind: MyDeviceKind): void; met(key: string): void };
-}
+export type { AgentEntered, DeskDeps, DeskState, Entered, Knocked } from './desk-types.ts';
 
 const PLACES: Record<Place, number> = { server: 2, near: 1, scan: 1 };
 /** How long the code's value counts after its view was closed. */
@@ -97,8 +73,8 @@ export class Desk {
   }
 
   state(): DeskState | undefined {
-    const scan = this.#held.filter(({ place }) => place === 'scan');
-    const shown = scan.length ? scan : this.#held;
+    const scan = this.#shown.filter(({ place }) => place === 'scan');
+    const shown = scan.length ? scan : this.#shown;
     const [first] = shown;
     if (!first) return undefined;
     return {
@@ -159,14 +135,17 @@ export class Desk {
 
   /** The person says no, to all of them. */
   async decline(): Promise<void> {
-    if (!this.#held.length) return;
+    if (!this.#shown.length) return;
     this.#deps.tries.miss();
-    for (const one of [...this.#held]) {
+    for (const one of this.#shown) {
       this.#missed.add(one.heard.key);
       one.talk.say({ t: 'declined' }); // the code of the end is not sealed, so it alone says nothing
       this.#drop(one, CODES.declined);
     }
   }
+
+  /** The person opened the code: wrong entries before that no longer count. */
+  loud(): void { this.#wrong = 0; }
 
   /** The code is on the screen: a new value each time. The person is there, so it rings again. */
   openCode(): ScanCode {
@@ -223,6 +202,23 @@ export class Desk {
     }
   }
 
+  /** Another word on which of two requests of one device is shown. One that comes back into view starts anew. */
+  twins(): void {
+    for (const one of [...this.#held]) {
+      const twin = one.both === undefined || one.tried ? undefined : this.#deps.twins.of(one.both);
+      if (twin === undefined || (twin === 'hidden') === !!one.hidden && twin !== 'over') continue;
+      if (twin === 'over') { one.hidden = true; this.#drop(one, CODES.unavailable); continue; }
+      if (twin === 'hidden') one.hidden = true;
+      else {
+        if (this.#shown.filter(({ place }) => place === one.place).length >= PLACES[one.place]) { this.#drop(one, CODES.full); continue; }
+        if (!this.#shown.length) this.#wait.reset();
+        delete one.hidden;
+        if (!this.quiet) this.#deps.events.ring(one.kind);
+      }
+      this.#deps.events.changed();
+    }
+  }
+
   async #hear({ talk, e, c, address }: Knocked): Promise<void> {
     if (this.#stopped || talk.over) { talk.end(CODES.unavailable); return; }
     const cipher = await answerTalk(await this.#deps.box(), e);
@@ -242,18 +238,22 @@ export class Desk {
     // A mark that does not hold ends it like any other request that cannot be used, whether a code is open or not.
     if (!heard || this.#stopped || talk.over || this.#seen.has(request) || this.#deps.speaker.trusts(heard.key)) { sealed.end(CODES.unavailable); return; }
     const place: Place = heard.scanned ? 'scan' : address === undefined ? 'server' : 'near';
-    const there = this.#held.filter((one) => one.place === place);
+    const both = typeof first.ask2 === 'string' && first.ask2.length <= 120 ? first.ask2 : undefined;
+    const twin = both === undefined ? 'shown' : this.#deps.twins.of(both);
+    if (twin === 'over') { sealed.end(CODES.unavailable); return; }
+    const hidden = twin === 'hidden';
+    const there = this.#held.filter((one) => one.place === place && !!one.hidden === hidden);
     if (there.length >= PLACES[place]) {
       sealed.end(CODES.full);
-      if (place !== 'scan') this.#refuse(place, address);
+      if (place !== 'scan' && !hidden) this.#refuse(place, address);
       return;
     }
     if (this.#seen.size >= SEEN) this.#seen.delete(this.#seen.values().next().value!);
     this.#seen.add(request);
     const came = this.#deps.clock.now();
-    const one: Held = { id, place, heard, talk: sealed, kind: first.kind, came, until: came + OPEN_MS, moved: () => {}, ...(address === undefined ? {} : { address }) };
+    const one: Held = { id, place, heard, talk: sealed, kind: first.kind, came, until: came + OPEN_MS, moved: () => {}, ...(both === undefined ? {} : { both }), ...(hidden ? { hidden } : {}), ...(address === undefined ? {} : { address }) };
     one.timer = this.#deps.timers.set(() => this.#miss(one, CODES.timeout), OPEN_MS);
-    const rings = !this.quiet;
+    const rings = !this.quiet && !hidden;
     this.#held.push(one);
     this.#listen(one);
     if (heard.scanned) {
@@ -308,7 +308,8 @@ export class Desk {
 
   // ---------------------------------------------------------------- the digits
 
-  #open(): Held[] { return this.#held.filter((one) => !one.tried); }
+  get #shown(): Held[] { return this.#held.filter((one) => !one.hidden); }
+  #open(): Held[] { return this.#shown.filter((one) => !one.tried); }
 
   async #enter(digits: string, open: Held[], line?: SaidLine): Promise<Entered> {
     if (!open.length) return { no: 'none' };
@@ -394,7 +395,7 @@ export class Desk {
   /** It came to nothing. One that digits were tried against was counted with those. */
   #miss(one: Held, code?: string): void {
     if (one.over) return;
-    if (!one.tried) { this.#deps.tries.miss(); this.#missed.add(one.heard.key); }
+    if (!one.tried && !one.hidden) { this.#deps.tries.miss(); this.#missed.add(one.heard.key); }
     this.#drop(one, code);
   }
 
@@ -412,7 +413,7 @@ export class Desk {
     this.#held = this.#held.filter((each) => each !== one);
     while (this.#missed.size > MAX_LINKS) this.#missed.delete(this.#missed.values().next().value!);
     one.moved();
-    if (!this.#held.length || one.place === 'scan') this.#wait.reset();
+    if (!this.#shown.length || one.place === 'scan') this.#wait.reset();
   }
 
   /** One was refused there. Not when it came from the address that is held: that is one device, asking twice. */

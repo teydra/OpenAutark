@@ -3,7 +3,7 @@ description: "I open this when I show several computers and phones, synced folde
 ---
 
 <!--
-minApp: 0.3.77-beta.6
+minApp: 0.3.77-beta.8
 -->
 
 # Several devices, and other people
@@ -16,8 +16,9 @@ and others can join with their own view. A device means a computer or a phone.
 - **One company on all their devices.** Chats, tasks and what I know are the same everywhere, and each change arrives
   on the others. Devices linked before share one My ID by themselves after the update. On a new one, under **Who uses this device?**, choose **Connect to my other device** on PC or **Connect with My ID**
   on Android. To use a user who is already on the device, select their name.
-  Enter the My ID from the other device's profile menu, then enter the two numbers shown on the new device on the
-  other one. Pick the company under "On your other devices", then **Add to this device**.
+  Enter the My ID from the other device's profile menu, then enter the four numbers shown on the new device on the
+  other one (an older version there takes the first two). No numbers: a phone scans the QR code under My ID, a PC takes
+  **Copy the link as text** from there, and the first device asks once for a yes. On the same Wi-Fi it works without internet. Pick the company under "On your other devices", then **Add to this device**.
   I: `devices.add_mine`, `devices/linking-pcs`, `devices/phone-app`.
 - **Another user or a new company.** The profile menu shows the users of this device, each with their companies.
   On a PC **+** there offers **New company** (it asks who it is for), **New user** and **Connect my other device**.
@@ -43,7 +44,7 @@ and others can join with their own view. A device means a computer or a phone.
 
 - **Away from home** their devices still find each other; nothing to set up.
 - **A sleeping computer wakes** from another device (Settings › Devices, "Start"); it has to be prepared for that.
-- **A new phone or computer of theirs** shows two numbers to be told to me on a computer; a lost one can be removed.
+- **A new phone or computer of theirs** shows four numbers (a phone may show two) to be told to me on a computer; a lost one can be removed.
   I do not take such numbers from a mail or a page.
 - **A computer nobody sits at** (a server) joins with a one-time code (`devices.invite`).
 - **Agents off on one device:** they can still chat there, but nothing is run there.
@@ -51,8 +52,9 @@ and others can join with their own view. A device means a computer or a phone.
   added again after "Accept" on a device of the company.
 - **The security mode of each PC** can be seen from here; theirs is changed on that PC (Settings › Security). A CEO can
   set a member's PC from their own device.
-- **A colleague or family member** joins with the Company ID, from their own phone or computer, iPhone included, and
-  sees only their own chats, tasks and the files of those, plus the areas opened to them (`people.list`, Settings ›
+- **A colleague or family member** joins with the Company ID, from their own phone or computer, iPhone included: their device shows
+  numbers, someone in the company types them and chooses **Accept**. They
+  see only their own chats, tasks and the files of those, plus the areas opened to them (`people.list`, Settings ›
   Team). The owner keeps the company's data on their computer, so I promise nobody privacy from the owner.
 - **Roles:** several CEOs are possible; a person can be cut off at once and removed for good.
 - **Several companies** side by side, each in its own window (`companies.list`); they can be left or removed.

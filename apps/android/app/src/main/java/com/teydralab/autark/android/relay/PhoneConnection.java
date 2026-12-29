@@ -120,6 +120,12 @@ public final class PhoneConnection {
         default void type(String code, String pcName, String joining) { code(code, pcName, joining); }
         /** Nine digits alone named the company and the device is an older one: the person types the four digits the other device shows into `check`, then code() follows. Returns at once. */
         default void check(CodeCheck check) throws IOException { throw new IOException("Nine digits alone need a person who compares the code. Use the QR code or its link."); }
+        /** The person types these four on any device of the company; what an older one asks for comes beside them (older, check). */
+        default void digits(String four) { type(four, null, null); }
+        /** Eight digits for an older device that took the request up; null: it is over there. */
+        default void older(String eight) {}
+        /** A device proved the digits, or with `scanned` the QR code: somebody there accepts now. */
+        default void right(boolean scanned) {}
     }
 
     /** A pairing in progress; cancel() ends it (the PC hears it). */
@@ -139,6 +145,12 @@ public final class PhoneConnection {
         /** Runs on the pairing's thread when the code is a Company ID: the person picks the account that joins, then choose(). Null: no account is named. */
         public Runnable whoJoins;
         private final java.util.concurrent.CompletableFuture<String> account = new java.util.concurrent.CompletableFuture<>();
+        private final java.util.concurrent.atomic.AtomicBoolean who = new java.util.concurrent.atomic.AtomicBoolean();
+        /** Both ways of asking, while they run (PairLanes). */
+        volatile PairLanes lanes;
+        volatile com.teydralab.autark.android.relay.find.Asker.Kept kept;
+        /** Whether the pairing was stored here: the device that let this phone in waits for that word and takes it out again without one. */
+        public void stored(boolean yes) { com.teydralab.autark.android.relay.find.Asker.Kept told = kept; kept = null; if (told != null) { if (yes) told.yes(null); else told.no(); } }
         volatile boolean fresh;
         volatile boolean cancelled;
         volatile RelayLink link;
@@ -147,7 +159,7 @@ public final class PhoneConnection {
         /** The account's name; created: a new one, so it must not be someone's the company already has. */
         public void choose(String name, boolean created) { fresh = created; account.complete(name); }
         /** Waits for choose(); null once cancelled. */
-        String account() { if (!account.isDone()) whoJoins.run(); return account.join(); }
+        String account() { if (!account.isDone() && who.compareAndSet(false, true)) whoJoins.run(); return account.join(); }
         /** The 3 s the cancel waits for its answer and a little more: then the link ends, also one that takes no byte. */
         private static final long END_MS = 3_500;
         /** Returns at once; the other device hears it on a thread of its own. */
@@ -156,6 +168,8 @@ public final class PhoneConnection {
             account.complete(null);
             CodeCheck open = check;
             if (open != null) open.end();
+            PairLanes both = lanes;
+            if (both != null) { both.stop(); return; }
             RelayLink.LATER.schedule(() -> { RelayLink current = link; if (current != null) current.kill(); }, END_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
             new Thread(this::end, "autark-pair-cancel").start();
         }

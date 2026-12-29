@@ -2,7 +2,7 @@
 // It asks again each time something changed; an answer that was on its way while a button was pressed is thrown away, so an
 // old state never comes back over a new one. A failed question keeps what stood there; before the first answer there is
 // nothing, and the menu looks as it does without My ID.
-// Owns: the last state, when the two digits came, the QR code while the menu shows it, a tap that waits for the menu, whether
+// Owns: the last state, when the digits came, the QR code while the menu shows it, a tap that waits for the menu, whether
 // the person has left a request that is still on its way. Never: a call past the door (door.ts).
 
 import { signal } from '@preact/signals';
@@ -22,7 +22,7 @@ export const myIdQr = signal<MyIdQr | null>(null);
 /** True since the code could not be had, until it is had or the menu closes: the QR view says so in its place, and a request
  *  offers no code. A view without the code asks for none, so there the last try counts. */
 export const qrFailed = signal(false);
-/** A tap on "A new PC wants to join" outside the menu, until the menu has opened with that request (menu.tsx). */
+/** A tap on "A new device of yours" outside the menu, until the menu has opened with that request (menu.tsx). */
 export const requestWanted = signal(false);
 
 /** Opens the profile menu with the request of a new device (a notification's tap). After a cold start the tap comes before
@@ -129,7 +129,8 @@ async function join(ask: () => Promise<MyId | null>): Promise<MyId | null> {
     });
   } finally { mine.done = true; }
 }
-export const connectTo = (number: string, instead: boolean) => join(() => askMyId('myId.connect', { number, ...(instead ? { instead } : {}) }));
+/** `target`: a typed number, or the link another own device copied as text. */
+export const connectTo = (target: string, instead: boolean) => join(() => askMyId('myId.connect', { ...(target.startsWith('https:') ? { url: target } : { number: target }), ...(instead ? { instead } : {}) }));
 export const scanTo = (instead: boolean) => join(() => scanMyId(instead));
 export const newNumbers = () => join(() => askMyId('myId.again'));
 

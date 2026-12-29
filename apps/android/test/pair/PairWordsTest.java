@@ -1,5 +1,7 @@
 package com.teydralab.autark.android.pair;
 
+import com.teydralab.autark.android.relay.CodeWords;
+
 /** What the pairing screens say while My ID is on, on a phone without a company and on one that has some. */
 public final class PairWordsTest {
     private static final String THEN = "Already in it? Under “Create new account”, type your name as it stands there and tap “I'm already in this company”. After that, My ID in the profile menu links your other devices.";
@@ -24,6 +26,17 @@ public final class PairWordsTest {
             same(PairWords.refusal(DAMAGED, first, OTHER), "This link is not complete. Scan the QR code again.");
             for (String text : new String[] { null, "", "hello", "81192641", "https://example.com" }) same(PairWords.refusal(text, first, OTHER), OTHER);
         }
+
+        // The wait's first line says what happens now, and none of the ways waits for a server alone.
+        String invite = "AJ1-482913076-" + "A".repeat(43);
+        check(com.teydralab.autark.android.relay.Invite.looksLikeOne(invite), "a join code to try");
+        same(PairWords.asking("482913076"), "Finding a device of the company…");
+        same(PairWords.asking(invite), "Joining the company…");
+        check(PairWords.offered(invite).startsWith("This join code adds this phone to a company at once. It works one time.") && PairWords.offered(invite).endsWith("Go on only if it came from your own company."), "a join code from outside says what it does before it does it");
+        check(PairWords.help(true).contains("or a join code you were sent") && PairWords.help(false).contains("a join code you were sent"), "both helps name the join code");
+        same(CodeWords.older("81274536"), "Older version? It asks for eight digits: 8127 4536");
+        same(CodeWords.nobody("482913076"), "Nothing shows up there? Check that Autark is open on that device and that its Company ID is 482 913 076. If somebody declined there, tap Cancel and ask again.");
+        same(CodeWords.nobody(""), "Nothing shows up there? Check that Autark is open on that device. If somebody declined there, tap Cancel and ask again.");
         System.out.println("PairWordsTest ok");
     }
 

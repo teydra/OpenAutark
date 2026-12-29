@@ -11,9 +11,10 @@ import { register } from '../../../src/runtime/rpc/handlers/remote.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { added, ANNA, belongs, BEN, folder, ONE, open, registers, root, shared, TWO, WINDOW, type Company, type Root } from './app.ts';
 import { until } from './homes.ts';
+import { Air } from './joining-air.ts';
 import { meetingServer } from './meeting-server.ts';
 
-const METHODS: Array<[string, object]> = [['myId.companies', {}], ['myId.loads', {}], ['myId.mine', { key: 'k', by: 'b' }], ['myId.get', {}], ['myId.first', {}], ['myId.newUser', { name: 'Ada' }], ['myId.connect', { number: '123456789' }], ['myId.again', {}], ['myId.cancel', {}], ['myId.enter', { digits: '12' }], ['myId.decline', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
+const METHODS: Array<[string, object]> = [['myId.companies', {}], ['myId.loads', {}], ['myId.mine', { key: 'k', by: 'b' }], ['myId.get', {}], ['myId.first', {}], ['myId.newUser', { name: 'Ada' }], ['myId.connect', { number: '123456789' }], ['myId.again', {}], ['myId.cancel', {}], ['myId.enter', { digits: '12' }], ['myId.decline', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.link', {}], ['myId.own', { id: '1', yes: true }], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
 const says = (code: string) => (error: unknown) => error instanceof WorkforceError && error.code === code;
 /** Long enough for everything that would begin by itself: the rests are 60 ms here. */
 const rest = () => new Promise((resolve) => { setTimeout(resolve, 400); });
@@ -73,10 +74,11 @@ test('alone: it takes its number by itself, keeps it over a restart, and a secon
   registers(at, BEN);
   writeFileSync(besideFile(folder(at, 'company-7', BEN)), '{"v":1,"others":3}');
   writeFileSync(besideFile(folder(at, 'company-2', ANNA)), '{"v":1,"others":0}');
-  const one = open(t, at, { server });
+  const air = new Air(t); // the code it shows carries the public relays it listens on
+  const one = open(t, at, { server, start: air.on('PC') });
   const { number } = await until('the number', async () => { const now = await one.get(); return now.number && now.is === 'in' ? now : undefined; }, 40_000);
   assert.match(number!, /^\d{9}$/);
-  assert.equal(server.records.size, 1);
+  await until('the server knows it too', async () => server.records.size === 1); // the number stands there without waiting for it
   assert.deepEqual(beside(one), { v: 1, others: 0 });
   assert.ok(one.seen.events > 0, 'the menu heard of it');
   assert.ok(![...one.seen.lines, ...server.lines].join().includes(number!), 'the number is in no log');

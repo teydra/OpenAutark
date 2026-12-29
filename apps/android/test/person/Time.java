@@ -80,6 +80,14 @@ final class Time implements Timers {
         }
     }
 
+    /** The next event alone, without what comes of it. False: there is none. */
+    boolean one() {
+        Runnable next = now.poll();
+        if (next == null) return false;
+        next.run();
+        return true;
+    }
+
     /** Everything until then, in order. */
     void until(long end) {
         for (int steps = 0; step(end); steps++) if (steps > 100_000) throw new AssertionError("it never comes to rest");

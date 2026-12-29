@@ -24,13 +24,15 @@ final class Device implements MyIdService.Host {
     private final CountDownLatch over = new CountDownLatch(1);
 
     /** `own` is its address, and `everybody` hears its questions. */
-    Device(Phone phone, String url, String own, int port, String... everybody) {
+    Device(Phone phone, String url, String own, int port, String... everybody) { this(phone, url, Joining.Doors.of(() -> null), own, port, everybody); }
+    /** `doors`: the way without the server as well. */
+    Device(Phone phone, String url, Joining.Doors doors, String own, int port, String... everybody) {
         this.phone = phone;
         parts = Parts.open(true, () -> phone.disk, () -> phone.seal, System::currentTimeMillis, Crypto::random);
         running = new Running(true, () -> {
             Loop loop = new Loop();
             return new Running.Made(loop, () -> new MyIdService(parts, System::currentTimeMillis, loop, Crypto::random, Math::random, this,
-                Meeting.over(url, loop, loop.io()), () -> new LanNet(loop, loop.io(), new Loopback(own, port, everybody), () -> {}, () -> {})), () -> { loop.stop(); over.countDown(); });
+                Meeting.over(url, loop, loop.io()), () -> new LanNet(loop, loop.io(), new Loopback(own, port, everybody), () -> {}, () -> {}), doors), () -> { loop.stop(); over.countDown(); });
         });
         running.hold("page");
     }

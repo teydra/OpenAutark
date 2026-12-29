@@ -17,6 +17,7 @@ package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.DigitProof;
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.find.Qr;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -67,14 +68,18 @@ final class JoinRequest {
     /** One of the two comes, once. By a `right` everybody but that one has been told that it is over. */
     interface Outcome { void right(Right right); void stopped(JoinStop stop); }
 
-    /** Whom this device joins: a typed number, or the device a scanned code names. */
+    /** Whom this device joins: a typed number, or the device a scanned code names. A code of the new kind (`qr`) names no number and is
+        asked the new way alone (JoinLanes). */
     static final class To {
         final String number;
         /** Null: the number was typed. */
         final ScanCode code;
-        private To(String number, ScanCode code) { this.number = number; this.code = code; }
-        static To number(String number) { return new To(number, null); }
-        static To code(ScanCode code) { return new To(code.number, code); }
+        final Qr qr;
+        private To(String number, ScanCode code, Qr qr) { this.number = number; this.code = code; this.qr = qr; }
+        boolean typed() { return code == null && qr == null; }
+        static To number(String number) { return new To(number, null, null); }
+        static To code(ScanCode code) { return new To(code.number, code, null); }
+        static To qr(Qr qr) { return new To(null, null, qr); }
     }
 
     private static final class One {
@@ -102,6 +107,8 @@ final class JoinRequest {
     private final Runnable changed;
     private final Outcome outcome;
     private final String digits;
+    /** The same request the new way; null: it is asked this way alone. */
+    private final String ask2;
 
     private final Set<One> ones = new LinkedHashSet<>();
     /** A lost session can be replaced, but its device still counts against the limit of this run. */
@@ -137,7 +144,7 @@ final class JoinRequest {
     private boolean over;
 
     /** `key`: the one this device joins with. `changed`: what the screen shows is another. `digits`: two, drawn for this request alone. */
-    JoinRequest(To to, String key, Tries tries, LongSupplier clock, Timers timers, Runnable changed, Outcome outcome, String digits) {
+    JoinRequest(To to, String key, Tries tries, LongSupplier clock, Timers timers, Runnable changed, Outcome outcome, String digits, String ask2) {
         this.to = to;
         this.key = key;
         this.tries = tries;
@@ -146,6 +153,7 @@ final class JoinRequest {
         this.changed = changed;
         this.outcome = outcome;
         this.digits = digits;
+        this.ask2 = ask2;
         for (By by : By.values()) ways.put(by, new HashSet<>());
         timer = timers.set(() -> end(JoinStop.of(JoinStop.Why.LATE), JoinWords.TIMEOUT), JoinWords.OPEN_MS);
     }
@@ -229,7 +237,9 @@ final class JoinRequest {
             if (mine == null) asked.put(device.pub, mine = new Session(request.to(device.pub)));
             mine.active++;
             keys = JoinSeal.open(device.box);
-            String c = SealedTalk.sealed(keys.cipher, Json.map("v", JoinWords.VERSION, "kind", JoinWords.KIND, "ask", mine.asked.ask));
+            Map<String, Object> word = Json.map("v", JoinWords.VERSION, "kind", JoinWords.KIND, "ask", mine.asked.ask);
+            if (ask2 != null) word.put("ask2", ask2);
+            String c = SealedTalk.sealed(keys.cipher, word);
             first = new First(keys.e, c, to.code != null);
         } catch (RuntimeException broken) { // nothing can be sealed to a box key that does not work: there is no reply to wait for
             refused(device, by, null, 0, false);

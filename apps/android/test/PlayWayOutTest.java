@@ -48,6 +48,9 @@ public final class PlayWayOutTest {
                     || line.contains("android:host=\"openautark.com\" android:pathPrefix=\"/pair\"");
             case "shortcuts.xml": return line.startsWith("<intent android:action=\"android.intent.action.VIEW\" android:targetPackage=");
             case "ScanCode.java": return line.equals("private static final String START = \"https://openautark.com/my-id/#id1.\";"); // local QR text, never opened
+            // The QR code and copied link of pairing without our server: read as text by the other device, never opened.
+            case "Qr.java": return line.equals("public static final String START = \"https://openautark.com/my-id/#id2.\";")
+                    || line.equals("public static final String COMPANY_START = \"https://openautark.com/pair/#id2.\";");
             case "ConnectionAddress.java": return line.equals("private static final String MY_ID_CODE = \"https://openautark.com/my-id/#id1.\";") // reject this QR at company join
                     || line.matches("static final String (META_|OLD_)?PAIR_LINK = \"https://(openautark\\.com|metajarvis\\.teydralab\\.com/autark)/pair/?#\";");
             case "PhoneSignIn.java": return line.contains("intent://openautark.com/pair#Intent;scheme=https;package=")

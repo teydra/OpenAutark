@@ -91,7 +91,7 @@ export class NewSide {
       card: () => NEW_CARD, speaker: async () => speaker,
       line: () => ({ ready: async () => this.#server !== 'offline', find: () => this.#find(), stop: () => {} }) as unknown as ReturnType<JoinRunDeps['line']>,
       near: async (_, found) => {
-        if (run.bound) { for (const [name, how] of this.#there) found(await this.#foundOf(name, how)); return; }
+        if (run.bound) { for (const [name, how] of this.#there) found?.(await this.#foundOf(name, how)); return; }
         if (this.#found || this.#searches) return; // a later search: a case says itself whom the own network brings
         this.#found = found;
         await new Promise<void>((resolve) => { this.#all = resolve; });

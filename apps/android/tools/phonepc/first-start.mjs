@@ -294,9 +294,9 @@ async function main() {
     await leaving(() => submitUser(NAME));
     await yes(async () => {
       const words = phone.words(await phone.onScreen());
-      return words.includes('Enter ID') && words.includes('A link filled this in.');
-    }, 'the pairing screen with the incoming link filled in', ASKS);
-    fact('9: a link waits for the name, Back stays Back, and Create user opens Enter ID with the link filled in');
+      return words.includes('Join this company?') && words.includes('Connect');
+    }, 'the question whether to join the company of the link', ASKS);
+    fact('9: a link waits for the name, Back stays Back, and Create user leads to "Join this company?" with "Connect"');
     for (let go = 0; go < 4 && !await phone.attach().then(screen, () => ''); go += 1) await back();
     await stands('home');
     fact('9: Back leads from there to the menu');
@@ -309,14 +309,14 @@ async function main() {
   const enter = async (digits) => { const keys = await pad(); for (const digit of digits) { await glass.touch(keys[digit]); await sleep(250); } };
   const get = () => harbour.window('myId.get');
   const digits = async () => (await page(`(document.querySelector('.my-id-digits')?.getAttribute('aria-label') ?? '').replace(/\\D/g, '')`));
-  /** From the open connection to the two digits on the phone. */
+  /** From the open connection to the digits on the phone: four, or two where only the older way is there. */
   const typed = async (number) => {
     await enter(number);
     // the key under the pad is Connect once the number is whole
     await sleep(1000);
     if (!await digits()) { const { action } = await glass.keys() ?? {}; if (action) await glass.touch(action); }
     let error = '';
-    try { await yes(async () => { error = await text('.my-id-error'); return /^\d\d$/.test(await digits()); }, 'the phone to show its two numbers', ASKS); } catch (failed) { throw new Error(`${failed.message}; the phone says "${masked(error)}"`); }
+    try { await yes(async () => { error = await text('.my-id-error'); return /^\d{2}(\d\d)?$/.test(await digits()); }, 'the phone to show its numbers', ASKS); } catch (failed) { throw new Error(`${failed.message}; the phone says "${masked(error)}"`); }
   };
   /** The same from the question on. */
   const asked = async (number) => {
@@ -348,7 +348,7 @@ async function main() {
     await yes(async () => (await get()).asking, 'the PC to say that a device wants to join', ASKS);
     await ended();
     await opened('connect');
-    fact('10: ended while its two numbers stood there, the app opens at the connection again');
+    fact('10: ended while its numbers stood there, the app opens at the connection again');
     await back();
     await stands('who');
     await yes(async () => !(await get()).asking, 'the PC to hear that the request has ended', 90_000);
@@ -381,21 +381,25 @@ async function main() {
     await yes(async () => (await get()).asking, 'the PC to say that a device wants to join', ASKS);
     await ended();
     await opened('connect');
-    // A request whose digits nobody typed ends with the app. The person types the number again, at once: what is left of the old request on the PC must not stand in the way.
+    // A request whose digits nobody typed ends with the app. The PC forgets it 30 s after its last word (ASK_GONE); until then digits typed there are for that one.
+    await yes(async () => !(await get()).asking, 'the PC to forget the request of the app that ended', 90_000);
     await typed(number);
-    const said = await harbour.window('myId.enter', { digits: await digits() });
-    if (!said.ok) throw new Error(`the PC does not take the two numbers: ${masked(JSON.stringify(said)).slice(0, 200)}`);
+    await yes(async () => (await get()).asking, 'the PC to say that a device wants to join', ASKS);
+    await sleep(3000); // both ways ask at once; the PC says how many it takes, the first two of the four where it heard through the server alone
+    const places = (await get()).asking?.digits ?? 2;
+    const said = await harbour.window('myId.enter', { digits: (await digits()).slice(0, places) });
+    if (!said.ok) throw new Error(`the PC does not take the numbers: ${masked(JSON.stringify(said)).slice(0, 200)}`);
     await yes(async () => (await get()).devices.some((one) => one.kind === 'phone'), 'the PC to show the phone', ASKS);
     await ended();
     await opened('company');
     await companyFor(LINKED);
     await back();
     await stands('home');
-    fact('10: ended while its two numbers stood there, the app takes the number again and the PC takes the new two numbers; the linked user 2 survives a restart; New company opens directly for the linked user');
+    fact('10: ended while its numbers stood there, the app takes the number again and the PC takes the new ones; the linked user 2 survives a restart; New company opens directly for the linked user');
     await yes(() => has(`button.company-tile[title="${INN}"]`), `${INN} to stand on the phone`, 90_000);
     await sleep(3000);
     await looks('menu-with-the-company-of-the-pc', 'home', () => select(LINKED, 2));
-    fact(`10: the number and two digits on the PC let the phone in; its menu shows: ${masked((await text('.home-menu')).replace(/\s*\n\s*/g, ' | '))}`);
+    fact(`10: the number and the digits on the PC let the phone in; its menu shows: ${masked((await text('.home-menu')).replace(/\s*\n\s*/g, ' | '))}`);
     await settings();
     await yes(async () => (await text('.home-settings')).includes(DESK), `the settings to list ${DESK}`, 30_000);
     await sleep(1000);

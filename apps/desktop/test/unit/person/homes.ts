@@ -22,6 +22,8 @@ export async function until<T>(what: string, done: () => T | undefined | false |
 export interface Home {
   pc: Pc;
   service: MyIdService;
+  /** The meeting server it was made with. */
+  at: Server | undefined;
   /** Every line it logged. */
   lines: string[];
   events: number;
@@ -53,7 +55,7 @@ export async function home(t: TestContext, name: string, at: Server | undefined,
     ...more, ...extra,
   });
   self = {
-    pc: one, service: made({}), lines, events: 0,
+    pc: one, service: made({}), at, lines, events: 0,
     get: () => self!.service.get(),
     restart: async (extra = {}) => { self!.service.stop(); self!.service = made(extra); await self!.service.start(); },
     beside: (extra = {}) => { const service = made(extra); others.push(service); return { ...self!, service, get: () => service.get(), stop: () => service.stop() }; },

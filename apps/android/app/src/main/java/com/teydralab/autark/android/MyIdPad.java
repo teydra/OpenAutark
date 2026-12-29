@@ -1,9 +1,11 @@
-// Owns: the numeric pad and its Scan, Connect and Try again keys over the place the app's page left for them.
-// - No editable text for anything else to fill in. Only the phone's glass produces a key; digit two submits at once.
+// Owns: the numeric pad and its Scan, Paste link, Connect and Try again keys over the place the app's page left for them.
+// - No editable text for anything else to fill in. Only the phone's glass produces a key; the last digit submits at once.
 // - A different view, even at the same place, starts empty. The page hears what to submit, not how to make a press.
 // Never: a system keyboard, a picture, or a request that does not go through PersonPage.
 package com.teydralab.autark.android;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.graphics.Rect;
 import android.view.MotionEvent;
 import android.view.View;
@@ -12,6 +14,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.teydralab.autark.android.pair.PairLook;
+import com.teydralab.autark.android.person.OwnInput;
 import com.teydralab.autark.android.relay.Json;
 import java.util.function.Consumer;
 import org.json.JSONObject;
@@ -22,8 +25,11 @@ final class MyIdPad {
     private final Consumer<String> send;
     private final PairLook look;
     private LinearLayout pad;
-    private TextView display, action;
+    private TextView display, action, paste;
     private String id, mode, group, digits = "";
+    /** Why a paste brought nothing, until the next key. */
+    private String said;
+    private int places;
     private boolean scan, instead, busy, waits;
 
     MyIdPad(MainActivity activity, MyIdScreen screen, WebView web, Consumer<String> send) {
@@ -38,8 +44,8 @@ final class MyIdPad {
     void close() {
         if (pad != null && pad.getParent() instanceof FrameLayout parent) parent.removeView(pad);
         pad = null;
-        display = action = null;
-        id = mode = group = null;
+        display = action = paste = null;
+        id = mode = group = said = null;
         digits = "";
     }
 
@@ -56,9 +62,10 @@ final class MyIdPad {
             id = key;
             mode = what;
             group = word.optString("group", null);
+            places = word.optInt("places") == 4 ? 4 : 2; // an older page names none
             scan = word.optBoolean("scan");
             instead = word.optBoolean("instead");
-            build(word.optBoolean("newNumbers"));
+            build(word.optBoolean("newNumbers"), word.optBoolean("paste"));
             host.addView(pad);
         }
         busy = word.optBoolean("busy");
@@ -84,7 +91,7 @@ final class MyIdPad {
      *  Keep the explanation on the group too, so it can be read again or found after TalkBack is turned on. */
     private void explain(LinearLayout keys) {
         String help = "My ID keys need direct taps. TalkBack double taps don't work here. "
-            + ("enter".equals(mode) ? "If this request also appears on your PC, enter the two numbers there. " : "")
+            + ("enter".equals(mode) ? "If this request also appears on your PC, enter the numbers there. " : "")
             + "If you can, turn off TalkBack briefly and tap with one finger, then turn it back on. Otherwise, go back.";
         keys.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         keys.setContentDescription(help);
@@ -93,7 +100,7 @@ final class MyIdPad {
         });
     }
 
-    private void build(boolean newNumbers) {
+    private void build(boolean newNumbers, boolean pastes) {
         pad = look.column(look.bg);
         pad.setPadding(0, 0, 0, 0);
         if (!"again".equals(mode)) {
@@ -113,6 +120,7 @@ final class MyIdPad {
             LinearLayout row = new LinearLayout(web.getContext());
             pad.addView(row, PairLook.fill());
             if (scan && "again".equals(mode)) row.addView(button("Scan", false), space());
+            if (pastes && "connect".equals(mode)) row.addView(paste = button("Paste link", false), space());
             String retry = newNumbers ? "New numbers" : "Try again";
             action = button("again".equals(mode) ? retry : "Connect", true);
             row.addView(action, space());
@@ -151,36 +159,54 @@ final class MyIdPad {
     private void draw() {
         if (display != null) {
             StringBuilder line = new StringBuilder();
-            int size = "enter".equals(mode) ? 2 : 9;
+            int size = "enter".equals(mode) ? places : 9;
             for (int i = 0; i < size; i++) {
-                if (i > 0 && (size == 2 || i % 3 == 0)) line.append("  ");
+                if (i > 0 && (size < 9 || i % 3 == 0)) line.append("  ");
                 line.append(i < digits.length() ? digits.charAt(i) : '–');
             }
-            display.setText(line);
+            display.setText(said != null ? said : line);
+            display.setTextSize(said != null ? 15 : "enter".equals(mode) ? 26 : 20);
         }
         if ("connect".equals(mode)) {
             boolean camera = digits.isEmpty() && scan;
             action.setText(camera ? "Scan" : "Connect");
             PairLook.enable(action, camera || digits.length() == 9);
+            if (paste != null) paste.setVisibility(digits.isEmpty() ? View.VISIBLE : View.GONE);
         }
         if ("again".equals(mode)) PairLook.enable(action, !waits); // Scan beside it stays usable
     }
 
     private void press(String label) {
-        String call;
+        String call, link = null;
+        said = null;
         if ("Scan".equals(label)) call = "scan";
         else if ("again".equals(mode)) call = "again";
         else if ("Connect".equals(label)) call = "connect";
+        else if ("Paste link".equals(label)) {
+            String text = OwnInput.pasted(copied());
+            if (text == null) said = "Copy the link on your other device first.";
+            else if (text.length() == 9) digits = text;
+            else link = text;
+            draw();
+            if (link == null) return;
+            call = "connect";
+        }
         else {
             if ("⌫".equals(label)) digits = digits.substring(0, Math.max(0, digits.length() - 1));
             else if (digits.length() < 9) digits += label;
             draw();
-            if (!"enter".equals(mode) || digits.length() != 2) return;
+            if (!"enter".equals(mode) || digits.length() != places) return;
             call = "enter";
         }
-        String value = "connect".equals(call) || "enter".equals(call) ? digits : null;
+        String value = link != null ? link : "connect".equals(call) || "enter".equals(call) ? digits : null;
         screen.key(call, value, group, instead);
         send.accept(Json.write(Json.map("t", "myId.pressed", "id", id, "call", call, "value", value)));
         if ("enter".equals(call)) forget();
+    }
+
+    private CharSequence copied() {
+        ClipboardManager board = web.getContext().getSystemService(ClipboardManager.class);
+        ClipData held = board == null ? null : board.getPrimaryClip();
+        return held == null || held.getItemCount() == 0 ? null : held.getItemAt(0).getText();
     }
 }

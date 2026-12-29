@@ -1,7 +1,8 @@
 // Owns: the person's own face, and the two forms behind the profile menu's "+" (ProfileMenu.tsx), each with the local
 // profile to use: a new company, or the code of an existing one (name and picture are edited in the profile menu).
 // CEO 18.12.2026: Connect asks for the other side's code first and looks for it (remote.find) before a company is made
-// here, so a wrong code, nobody online or Cancel leave nothing behind; the new window then asks with that code.
+// here, so a cut code or Cancel leaves nothing behind; the new window then asks with that code. A number may find nobody yet
+// and is asked for all the same (29.12.2026): only the four digits tell who answers, and that waits in the new window.
 // Stanislaus 28.12.2026: "New company" always shows whose it will be. This company's user, or the only named one, is picked
 // already (knownUser), so typing the name and pressing Create is enough; another user, a new one or a My ID is one press away.
 // The user stands above the company's name: "first you choose a user" (28.12.2026).

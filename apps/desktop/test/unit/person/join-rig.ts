@@ -57,7 +57,7 @@ export interface DeskRig {
 }
 
 /** The desk of `one`, which speaks and is in a My ID. */
-export async function deskOf(t: TestContext, one: Pc, time = fakeTimers(Date.UTC(2026, 11, 24)), kind: 'pc' | 'phone' = 'pc', reach: DeskDeps['reach'] = { is: 'there', from: 0, changed: () => {} }): Promise<DeskRig> {
+export async function deskOf(t: TestContext, one: Pc, time = fakeTimers(Date.UTC(2026, 11, 24)), kind: 'pc' | 'phone' = 'pc', reach: DeskDeps['reach'] = { is: 'there', from: 0, changed: () => {} }, twins: DeskDeps['twins'] = { of: () => 'shown' }): Promise<DeskRig> {
   one.now = time.now;
   const box = await newBox();
   const tries = new Tries(path.join(one.dir, 'tries'), clockOf(time));
@@ -66,7 +66,7 @@ export async function deskOf(t: TestContext, one: Pc, time = fakeTimers(Date.UTC
   const number = await personNumberOf(await longOf(root!));
   const fp = fingerprintOf(fromB64url(me!));
   const desk = new Desk({
-    speaker: one.speaker, store: one.store, tries, reach, clock: clockOf(time), timers: time.timers, box: async () => box,
+    speaker: one.speaker, store: one.store, tries, reach, twins, clock: clockOf(time), timers: time.timers, box: async () => box,
     card: () => ({ name: path.basename(one.dir), kind }), place: () => ({ number, device: fp, at: [] }),
     events: { changed: () => {}, ring: () => seen.push('ring'), came: () => seen.push('came'), met: () => seen.push('met') },
   });

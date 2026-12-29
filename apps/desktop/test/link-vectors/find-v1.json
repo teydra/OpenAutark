@@ -1447,7 +1447,14 @@
         "value": "748b2f954b6630967cd8c7c111d6f37f",
         "at": [],
         "bytes": "020334750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e748b2f954b6630967cd8c7c111d6f37f000000000000000000000000000000000000",
-        "text": "https://openautark.com/my-id/#id2.AgM0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAA.id"
+        "text": "https://openautark.com/pair/#id2.AgM0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAA.id"
+      }
+    ],
+    "also": [
+      {
+        "why": "a company under the address of My ID",
+        "text": "https://openautark.com/my-id/#id2.AgM0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAA.id",
+        "as": "https://openautark.com/pair/#id2.AgM0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAA.id"
       }
     ],
     "bad": [
@@ -1485,7 +1492,15 @@
       },
       {
         "why": "another spelling of the same bytes",
-        "text": "https://openautark.com/my-id/#id2.AgM0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAB.id"
+        "text": "https://openautark.com/pair/#id2.AgM0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAB.id"
+      },
+      {
+        "why": "a device under the address of a company",
+        "text": "https://openautark.com/pair/#id2.AgE0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW83_AqAEUw1AKAAAHw1CsEAADBAA.id"
+      },
+      {
+        "why": "a friend under the address of a company",
+        "text": "https://openautark.com/pair/#id2.AgI0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW83_AqAEU__8AAAAAAAAAAAAAAAA.id"
       }
     ]
   },

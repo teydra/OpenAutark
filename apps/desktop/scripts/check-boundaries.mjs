@@ -76,7 +76,6 @@ export const ENTRIES = [
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
 export const KNOWN_ORPHANS = {
-  'src/shared/link/find/links.ts': '29.12.2026: finding each other over public relays, bytes and vectors first (test/link-vectors/find-v1.json); the app uses it from the next pieces on',
   'src/shared/link/find/web.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
 };
 

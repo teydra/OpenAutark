@@ -8,8 +8,7 @@
    undo settings.css's nowrap and let a long error grow the row – so only the free hints get 'pretty' */
 #settings-devices .set-row-hint:not(.reserved), #settings-add-device .set-row-hint:not(.reserved), #join-panel-rows .set-row-hint:not(.reserved) { text-wrap: pretty; }
 
-/* the codes: digits in groups of three, Copy, QR – the QR opens in its box as the row's last cell */
-.remote-id-row > .set-row-control { flex-wrap: nowrap; }
+/* the codes: digits in groups of three, Copy, Copy link, QR – the QR opens in its box as the row's last cell */
 .remote-id { display: inline-block; min-width: 11ch; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .remote-qr {
   display: grid; place-items: center; box-sizing: border-box; width: 112px; height: 112px; flex: none;
@@ -27,6 +26,8 @@
 /* the code a new device shows, typed on the device that accepts it: "4536 8127", or its placeholder "Code it shows" */
 .remote-typed-input { width: 16ch; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
 .remote-typed-input::placeholder { letter-spacing: 0; }
+.remote-request[data-typed="digits"] .remote-typed-input { width: 8ch; letter-spacing: 3px; }
+.remote-older { margin: 0 0 8px; }
 .remote-error { color: var(--danger); }
 .remote-ok { color: var(--success); }
 

@@ -14,13 +14,13 @@ const sees = (one: Home, names: string[]) => until(`${one.pc.dir} sees ${names.j
   return JSON.stringify(devices.filter((device) => device.left === undefined).map(({ name }) => name).sort()) === JSON.stringify([...names].sort()) && devices;
 });
 
-test('a device that is alone takes its number, and it is shown only after the second yes', async (t) => {
+test('a device that is alone takes its number and shows it; the server hears of it as well', async (t) => {
   const at = await meetingServer(t);
   const office = await home(t, 'Office', at);
   await office.service.start();
   const mine = await number(office);
   assert.ok(isPersonNumber(mine));
-  assert.equal(at.records.get(mine)?.state, 'set up');
+  await until('the server has it', () => at.records.get(mine)?.state === 'set up');
   const { is, devices } = await office.get();
   assert.equal(is, 'in');
   assert.deepEqual(devices.map(({ name, here }) => [name, here]), [['Office', true]]);

@@ -49,11 +49,14 @@ final class NearAsk implements JoinFinds.Around {
         this.chance = chance;
     }
 
-    @Override public void look(JoinFinds.Each each, Runnable done) {
+    @Override public void look(JoinFinds.Each each, Runnable done) { look(each, null, done); }
+    @Override public void places(Consumer<String> place, Runnable done) { look(null, place, done); }
+
+    private void look(JoinFinds.Each each, Consumer<String> place, Runnable done) {
         if (stopped) return;
         Net net = nets.get();
         if (net == null) { done.run(); return; }
-        Look look = new Look(net, each, done);
+        Look look = new Look(net, each, place, done);
         looks.add(look);
         look.begin();
     }
@@ -66,6 +69,8 @@ final class NearAsk implements JoinFinds.Around {
 
     private final class Look implements Net.Hears {
         private final JoinFinds.Each each;
+        /** Not null: it opens no line and only says where they are. */
+        private final Consumer<String> place;
         private final Runnable done;
         private final Net net;
         private final String nonce = NearWords.newNonce(chance);
@@ -74,13 +79,13 @@ final class NearAsk implements JoinFinds.Around {
         private boolean listening = true;
         private Object end, again;
 
-        Look(Net net, JoinFinds.Each each, Runnable done) { this.net = net; this.each = each; this.done = done; }
+        Look(Net net, JoinFinds.Each each, Consumer<String> place, Runnable done) { this.net = net; this.each = each; this.place = place; this.done = done; }
 
         void begin() {
             end = timers.set(this::stop, LISTEN_MS);
             again = timers.set(this::ask, AGAIN_MS);
             net.search(this);
-            for (String place : at) {
+            if (place == null) for (String place : at) {
                 int colon = place.lastIndexOf(':');
                 if (colon > 0) to(place.substring(0, colon), portOf(place.substring(colon + 1)));
             }
@@ -108,6 +113,7 @@ final class NearAsk implements JoinFinds.Around {
 
         private void to(String address, int port) {
             if (!listening || !Net.here(address, port) || tried.size() >= MOST || !tried.add(address + ":" + port)) return;
+            if (place != null) { place.accept(address + ":" + port); return; }
             open++;
             Line line = new Line(each, () -> { open--; settled(); });
             pending.add(line);
