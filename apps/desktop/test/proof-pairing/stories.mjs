@@ -20,6 +20,32 @@ async function begin(side) {
   await side.shot('first-run');
 }
 
+/** A new PC that is to become the person's second one: "Connect to my other device" in the first question. */
+async function newOwnDevice(fresh) {
+  await begin(fresh);
+  await fresh.click('whoConnect');
+  await fresh.see('typeMyId');
+  await fresh.shot('connect-my-other-device');
+}
+
+/** After the first question: a new user with a made-up name, up to the menu without a company. */
+async function createUser(side) {
+  await side.click('whoCreate');
+  await side.see('userName');
+  await side.type('userName', 'Nora Example');
+  await side.shot('new-user');
+  await side.click('createUser');
+  await side.see('homeMenu');
+  await side.shot('home');
+}
+
+/** From that menu to the field a Company ID goes into. */
+async function openCompanyField(side) {
+  await side.click('homeConnectCompany');
+  await side.see('firstRunConnectCard');
+  await side.shot('connect-card');
+}
+
 /** A first start, and the first run skipped: the person has a company of their own. */
 async function openAndSetUp(side) {
   await begin(side);
@@ -49,7 +75,8 @@ async function showMyId(old) {
   return number;
 }
 
-/** The new device's field for My ID, a link or a QR code's text: from My ID's question, else from the Add menu. */
+/** On a PC that is already set up, the field for My ID, a link or a QR code's text: from My ID's question, else from the
+ *  Add menu. */
 async function openConnectField(fresh) {
   await openProfile(fresh);
   if (await fresh.has('connectToOther', 3_000)) await fresh.click('connectToOther');
@@ -96,26 +123,25 @@ async function today({ old, fresh }) {
     await old.shot('shows-my-id');
   });
   await old.shot('my-id-as-it-stands');
+  // Out of whatever view My ID left open, then the Add menu of a PC that is already set up.
+  await old.press('Escape');
+  await old.press('Escape');
+  await old.tried('the Add screen', () => openConnectField(old));
+  await old.shot('add-as-it-stands');
 
-  await joinerAtConnectCard(fresh);
+  await newOwnDevice(fresh);
   await fresh.click('back');
-  await fresh.setUp();
-  await fresh.see('app');
-  await fresh.shot('app');
-  await openProfile(fresh);
-  await fresh.shot('profile-menu');
-  await fresh.tried('the field for My ID', () => openConnectField(fresh));
-  await fresh.shot('connect-as-it-stands');
+  await createUser(fresh);
+  await openCompanyField(fresh);
 }
 
 // ---------------------------------------------------------------- an own device
 
 async function byNumber({ old, fresh }) {
   await openAndSetUp(old);
-  await openAndSetUp(fresh);
+  await newOwnDevice(fresh);
   const number = await showMyId(old);
   await old.press('Escape');
-  await openConnectField(fresh);
   await fresh.type('typeMyId', number);
   await fresh.shot('typed-number');
   await fresh.click('connectButton');
@@ -137,11 +163,10 @@ async function byNumber({ old, fresh }) {
 /** The QR code stands on the screen, so whoever has its text is let in without a tap. */
 async function byQrText({ old, fresh }) {
   await openAndSetUp(old);
-  await openAndSetUp(fresh);
+  await newOwnDevice(fresh);
   await showMyId(old);
   await old.see('myIdQr');
   const text = await old.qrText('myIdQr');
-  await openConnectField(fresh);
   await fresh.type('typeMyId', text);
   await fresh.shot('entered-qr-text');
   await fresh.click('connectButton');
@@ -152,13 +177,12 @@ async function byQrText({ old, fresh }) {
 /** A copied link travels through chats, so the device that made it asks for one tap. */
 async function byLink({ old, fresh }) {
   await openAndSetUp(old);
-  await openAndSetUp(fresh);
+  await newOwnDevice(fresh);
   await showMyId(old);
   await old.click('copyLink');
   await old.shot('copied-link');
   const link = await old.clipboard();
   if (!link.startsWith('https://')) throw new Error('what was copied is not a link');
-  await openConnectField(fresh);
   await fresh.clipboard(link);
   await fresh.paste('typeMyId');
   await fresh.shot('pasted-link');
@@ -172,12 +196,11 @@ async function byLink({ old, fresh }) {
 
 // ---------------------------------------------------------------- joining a company
 
+/** A new PC whose person is to join a company: their user first, then "Connect to an existing company". */
 async function joinerAtConnectCard(fresh) {
   await begin(fresh);
-  await fresh.click('firstRunConnect');
-  await acceptTerms(fresh, 2_000);
-  await fresh.see('firstRunConnectCard');
-  await fresh.shot('connect-card');
+  await createUser(fresh);
+  await openCompanyField(fresh);
 }
 
 async function accept(company, fresh) {

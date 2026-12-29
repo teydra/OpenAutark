@@ -13,7 +13,14 @@ export const screens = {
   /** The terms a person accepts once, and the card of the first run behind them. */
   termsAccept: 'role=button[name="Accept and continue"]',
   firstRunCard: '.first-run-card',
-  firstRunConnect: 'button.first-run-choice:has-text("Connect to an existing company")',
+  /** A new device's first question, "Who uses this device?", and its two answers. */
+  whoCreate: 'button.first-run-choice:has-text("Create a new user")',
+  whoConnect: 'button.first-run-choice:has-text("Connect to my other device")',
+  userName: 'role=textbox[name="Name"]',
+  createUser: 'role=button[name="Create user"]',
+  /** A user without a company: the menu in the middle of the window, and its row that leads to joining one. */
+  homeMenu: '.home-menu',
+  homeConnectCompany: '.home-menu .menu-item:has-text("Connect to an existing company")',
   firstRunConnectCard: '.first-run-card[data-card="first-run-connect"]',
   /** The field a company's ID, QR text or link goes into during the first run, and its button. */
   firstRunCode: 'role=textbox[name="Code"]',
