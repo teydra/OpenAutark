@@ -51,6 +51,25 @@ final class Places {
         return ip(six ? match.group(1) : match.group(2)) == (six ? 6 : 4) ? six ? 6 : 4 : 0;
     }
 
+    /** False where a `place` is this device itself, only its own cable, or many at once: nobody is dialed there. */
+    static boolean elsewhere(String place) {
+        String ip = place.substring(0, place.lastIndexOf(':')).replace("[", "").replace("]", "");
+        if (ip.indexOf(':') < 0) {
+            String[] parts = ip.split("\\.");
+            return elsewhere(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]));
+        }
+        int[] all = new int[8];
+        int gap = ip.indexOf("::");
+        String[] head = (gap < 0 ? ip : ip.substring(0, gap)).split(":"), tail = gap < 0 ? new String[0] : ip.substring(gap + 2).split(":");
+        for (int i = 0; i < head.length; i++) if (!head[i].isEmpty()) all[i] = Integer.parseInt(head[i], 16);
+        for (int i = 0; i < tail.length; i++) if (!tail[i].isEmpty()) all[8 - tail.length + i] = Integer.parseInt(tail[i], 16);
+        // `::`, `::1` and an IPv4 address written as IPv6
+        if ((all[0] | all[1] | all[2] | all[3] | all[4]) == 0 && (all[5] == 0 || all[5] == 0xffff)) return elsewhere(all[6] >> 8, all[6] & 255);
+        return all[0] < 0xff00 && (all[0] & 0xffc0) != 0xfe80;
+    }
+
+    private static boolean elsewhere(int a, int b) { return a != 0 && a != 127 && a < 224 && !(a == 169 && b == 254); }
+
     /** 4 or 6 when `text` is `turn:<place>?transport=udp` or `=tcp`, else 0. */
     static int turn(String text) {
         Matcher match = TURN.matcher(text);

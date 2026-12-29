@@ -33,12 +33,16 @@ public final class Lines {
     private static final long LOST_MS = 15_000, LOST_MOST_MS = 5 * 60_000;
     /** Minutes in a row above Relays.FLOOD before an inbox leaves that relay. */
     private static final int FLOODED = 3;
+    /** Characters a minute that nobody asked for before a relay is left alone. */
+    private static final long JUNK = 512 * 1024;
 
     /** One root as one of the two sides uses it. */
     static final class Way {
         final byte[] topic, seal;
         /** Whoever knows the device's public key has this root too (its door), so it is the first to go in a flood. */
         final boolean open;
+        /** Its other side is no longer one of ours: what still waits for its turn stays here. */
+        boolean closed;
         private long hour = Long.MIN_VALUE;
         private List<String> topics;
 
@@ -96,6 +100,7 @@ public final class Lines {
         this.clock = clock;
         this.hosts = hosts;
         this.url = url;
+        clock.moved = this::arrange;
         due.after(LOOK_MS, this::look);
     }
 
@@ -127,7 +132,7 @@ public final class Lines {
     }
 
     /** The phone woke, or the app came to the front: every line that was silent proves itself. */
-    void check() {
+    public void check() {
         long now = due.time.elapsed();
         if (now - checkedAt < PING_ANSWER_MS) return;
         checkedAt = now;
@@ -138,7 +143,7 @@ public final class Lines {
     }
 
     /** The phone's network changed: what stood on the old one is gone, whether the sockets know it or not. */
-    void moved() {
+    public void moved() {
         lost = 0;
         waitUntil = 0;
         for (Line line : new ArrayList<>(lines.values())) {
@@ -266,7 +271,8 @@ public final class Lines {
             String topic = Roots.topic(way.topic, Roots.hour(now));
             Map<String, Object> dated = new LinkedHashMap<>(message.apply(topic));
             dated.put("ts", now);
-            return Event.of(topic, Roots.seal(way.seal, Messages.write(dated), Crypto.random(Roots.IV)), now);
+            // What the relay reads as the time is up to 10 s early: a clock that is always 7 s off would else mark this phone on every topic.
+            return Event.of(topic, Roots.seal(way.seal, Messages.write(dated), Crypto.random(Roots.IV)), now - Math.floorMod(Crypto.random(1)[0], 11));
         }
 
         void took() {
@@ -303,6 +309,10 @@ public final class Lines {
         private boolean dialing, pumping;
         boolean stands;
         private String subscribed = "";
+        /** Said no to what was asked, on this connection; `complained`: said something else before it answered. */
+        private boolean refused, complained;
+        /** Characters of this minute that nobody here asked for. */
+        private long junk;
         private long openedAt, usedAt = due.time.elapsed(), heardAt;
         /** `leftUntil`: flooded, so an inbox stands elsewhere until then. */
         long coolUntil, refusesUntil, leftUntil;
@@ -356,6 +366,7 @@ public final class Lines {
             out = new Out(opened);
             openedAt = heardAt = due.time.elapsed();
             subscribed = "";
+            refused = complained = false;
             arrange();
         }
 
@@ -377,9 +388,10 @@ public final class Lines {
             String next = text.append("],\"limit\":0}]").toString();
             if (next.equals(subscribed)) return;
             subscribed = next;
+            complained = false;
             say(next);
             int mine = run;
-            if (!stands) due.after(STANDS_MS, () -> { if (mine == run && next.equals(subscribed)) standing(); });
+            if (!stands) due.after(STANDS_MS, () -> { if (mine != run || !next.equals(subscribed) || stands) return; if (complained) refused(); else standing(); });
         }
 
         private void standing() {
@@ -400,7 +412,7 @@ public final class Lines {
                 return;
             }
             Sending next = queue.poll();
-            if (next.told || next.until <= now) { pump(); return; }
+            if (next.told || next.way.closed || next.until <= now) { pump(); return; }
             Event event = next.event();
             sentAt.add(now);
             unanswered.put(event.id, next);
@@ -427,18 +439,16 @@ public final class Lines {
         void heard(String text) {
             heardAt = due.time.elapsed();
             List<Object> said;
-            try { said = Strict.list(Strict.read(text)); } catch (IllegalArgumentException none) { return; }
-            if (said == null || said.size() < 2) return;
+            try { said = Strict.list(Strict.read(text)); } catch (IllegalArgumentException none) { said = null; }
+            if (said == null || said.size() < 2) { junk(text.length()); return; }
             Object what = said.get(0);
-            if ("EVENT".equals(what) && said.size() > 2) event(Strict.object(said.get(2)));
+            if ("EVENT".equals(what) && said.size() > 2) { if (!event(Strict.object(said.get(2)))) junk(text.length()); }
             else if ("EOSE".equals(what)) standing();
             else if ("CLOSED".equals(what)) {
-                // Refused here: the inbox goes to the next one. The line itself stays for what is sent.
-                cool();
-                subscribed = "";
-                stands = false;
-                topics = new HashSet<>();
-                arrange();
+                refused();
+            } else if ("NOTICE".equals(what)) {
+                complained = !stands; // a greeting, or its no: what answers what was asked decides
+                junk(text.length());
             } else if ("OK".equals(what) && said.size() > 2) {
                 Sending sending = unanswered.remove(said.get(1));
                 if (sending == null) return;
@@ -452,32 +462,62 @@ public final class Lines {
             }
         }
 
-        private void event(Map<String, Object> event) {
-            if (event == null || !(event.get("content") instanceof String)) return;
+        /** Refused here: the inbox goes to the next one, and comes back later each time. The line itself stays for what is sent. */
+        private void refused() {
+            refused = true;
+            cool();
+            subscribed = "";
+            stands = false;
+            topics = new HashSet<>();
+            arrange();
+        }
+
+        /** A relay that keeps sending what nobody asked for costs a phone's data: it is left alone for as long as one can be. */
+        private void junk(int size) {
+            minute(due.time.elapsed());
+            junk += size;
+            if (junk < JUNK) return;
+            drop();
+            cooled = 10;
+            cool();
+            again();
+            arrange();
+        }
+
+        /** False: not for this phone. */
+        private boolean event(Map<String, Object> event) {
+            if (event == null || !(event.get("content") instanceof String)) return false;
             String topic = null;
             List<Object> tags = Strict.list(event.get("tags"));
             if (tags != null) for (Object value : tags) {
                 List<Object> tag = Strict.list(value);
                 if (tag != null && tag.size() > 1 && "p".equals(tag.get(0)) && heardBy.containsKey(tag.get(1))) { topic = (String) tag.get(1); break; }
             }
-            if (topic == null || flood(topic)) return;
+            if (topic == null) return false;
+            if (flood(topic)) return true;
             String content = (String) event.get("content");
-            if (content.length() > Roots.CHARS[Roots.CHARS.length - 1]) return;
+            if (content.length() > Roots.CHARS[Roots.CHARS.length - 1]) return true; // no junk: whoever knows a topic could end the line with it
             for (Object[] by : heardBy.get(topic)) {
                 byte[] json = Roots.open(((Way) by[1]).seal, content);
                 if (json != null) ((Inbox) by[0]).heard((Way) by[1], json);
             }
+            return true;
         }
 
-        private boolean flood(String topic) {
-            long now = due.time.elapsed();
+        private void minute(long now) {
             if (now - minute >= Relays.MINUTE_MS) {
+                junk = 0;
                 if (now - minute >= 2 * Relays.MINUTE_MS) floods.clear();
                 else floods.keySet().retainAll(flooding);
                 minute = now;
                 counts.clear();
                 flooding.clear();
             }
+        }
+
+        private boolean flood(String topic) {
+            long now = due.time.elapsed();
+            minute(now);
             int count = counts.merge(topic, 1, Integer::sum);
             Way way = (Way) heardBy.get(topic).get(0)[1];
             if (count == Relays.FLOOD + 1 && flooding.add(way) && floods.merge(way, 1, Integer::sum) >= FLOODED) {
@@ -493,7 +533,7 @@ public final class Lines {
         /** The connection `which` is over, or did not come about. */
         void ended(int which) {
             if (which != run || dialing) return;
-            boolean good = due.time.elapsed() - openedAt >= Relays.MINUTE_MS;
+            boolean good = !refused && due.time.elapsed() - openedAt >= Relays.MINUTE_MS;
             drop();
             if (good) { cooled = 0; keep(); } // at once again, once
             else { cool(); again(); }

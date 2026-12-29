@@ -46,7 +46,7 @@ public final class Due {
         return thread;
     }
 
-    void post(Runnable work) { after(0, work); }
+    public void post(Runnable work) { after(0, work); }
 
     synchronized Timer after(long ms, Runnable work) {
         Timer timer = new Timer(time.elapsed() + Math.max(0, ms), count++, work);
@@ -69,7 +69,7 @@ public final class Due {
         catch (RejectedExecutionException full) { return false; }
     }
 
-    synchronized void stop() {
+    public synchronized void stop() {
         stopped = true;
         queue.clear();
         waiting.shutdown();

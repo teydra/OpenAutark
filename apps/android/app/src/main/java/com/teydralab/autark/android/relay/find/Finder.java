@@ -8,10 +8,12 @@ import com.teydralab.autark.android.relay.Crypto;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -23,20 +25,23 @@ public final class Finder {
         /** Its Ed25519 device key, base64url. */
         final String key;
         final boolean phone, known, removed;
+        /** Its kind is not known: it is taken for a phone until one of its offers is missed (Pair). */
+        final boolean unsure;
         final List<Map<String, Object>> row;
         final Map<String, Object> gone;
 
-        private Other(String key, boolean phone, boolean known, boolean removed, List<Map<String, Object>> row, Map<String, Object> gone) {
+        private Other(String key, Boolean phone, boolean known, boolean removed, List<Map<String, Object>> row, Map<String, Object> gone) {
             this.key = key;
-            this.phone = phone;
+            this.phone = phone == null || phone;
+            unsure = phone == null;
             this.known = known;
             this.removed = removed;
             this.row = row;
             this.gone = gone;
         }
 
-        /** `known`: heard over the relays in an earlier run. `row`: what shows it that this device belongs to it, or null. */
-        public static Other listed(String key, boolean phone, boolean known, List<Map<String, Object>> row) { return new Other(key, phone, known, false, row, null); }
+        /** `phone`: null when nobody here knows it. `known`: heard over the relays in an earlier run. `row`: what shows it that this device belongs to it, or null. */
+        public static Other listed(String key, Boolean phone, boolean known, List<Map<String, Object>> row) { return new Other(key, phone, known, false, row, null); }
         /** Taken out: it hears `gone` (a word) when it knocks, and nothing else. */
         public static Other removed(String key, Map<String, Object> gone) { return new Other(key, true, true, true, null, gone); }
     }
@@ -129,11 +134,14 @@ public final class Finder {
     private final byte[] place;
     private final UnaryOperator<byte[]> root;
     private final Lines.Way door;
+    /** The numbers of this device's runs a moment ago: a relay may play their messages back, and they are nobody else's. */
+    private final Set<String> before = new HashSet<>();
     private final Map<String, Pair> pairs = new LinkedHashMap<>();
     private final Map<String, Stranger> strangers = new LinkedHashMap<>();
     private final List<Waking> wakings = new ArrayList<>();
     private final Map<Lines.Way, Map<String, Long>> seen = new HashMap<>();
     private boolean looking, closed;
+    private volatile boolean standing;
 
     private final Lines.Inbox inbox = new Lines.Inbox() {
         @Override public byte[] place() { return place; }
@@ -142,15 +150,21 @@ public final class Finder {
             for (Pair pair : pairs.values()) ways.add(pair.way);
             for (Stranger stranger : strangers.values()) ways.add(stranger.way);
             for (Waking waking : wakings) ways.add(waking.way);
-            ways.add(door);
+            if (door != null) ways.add(door);
             return ways;
         }
         @Override public void heard(Lines.Way way, byte[] json) { Finder.this.heard(way, json); }
-        @Override public void stands(boolean stands) { if (stands) for (Pair pair : new ArrayList<>(pairs.values())) pair.stands(); }
+        @Override public void stands(boolean stands) {
+            standing = stands;
+            if (stands) for (Pair pair : new ArrayList<>(pairs.values())) pair.stands();
+        }
     };
 
     /** `devicePub`: this device's Ed25519 key; `root`: the pair root with another's (DeviceKey.pairRoot), so the seed stays where it is. */
-    public Finder(Due due, Clock clock, Lines lines, byte[] devicePub, UnaryOperator<byte[]> root, App app) {
+    public Finder(Due due, Clock clock, Lines lines, byte[] devicePub, UnaryOperator<byte[]> root, App app) { this(due, clock, lines, devicePub, root, app, true); }
+
+    /** `open`: it listens at its own door too, where a device it does not know may show its rows. */
+    public Finder(Due due, Clock clock, Lines lines, byte[] devicePub, UnaryOperator<byte[]> root, App app, boolean open) {
         this.due = due;
         this.clock = clock;
         this.lines = lines;
@@ -158,11 +172,14 @@ public final class Finder {
         this.root = root;
         key = Strict.b64url(devicePub);
         place = Roots.place(devicePub);
-        door = new Lines.Way(Roots.door(devicePub), true);
+        door = open ? new Lines.Way(Roots.door(devicePub), true) : null;
         due.post(() -> { clock.check(); lines.stand(inbox); });
     }
 
     // ------------------------------------------------------------------ what the app says
+
+    /** `memory` keeps this run's number and gives those of the last minutes. Before anything else is said here. */
+    public void ran(Function<String, Collection<String>> memory) { due.post(() -> before.addAll(memory.apply(run))); }
 
     /** The whole list as it is now; who is new in it is knocked at. */
     public void others(Collection<Other> others) {
@@ -173,7 +190,7 @@ public final class Finder {
             for (Iterator<Pair> all = pairs.values().iterator(); all.hasNext(); ) {
                 Pair pair = all.next();
                 Other other = now.get(pair.other.key);
-                if (other != null && other.removed == pair.other.removed && other.phone == pair.other.phone) { pair.other = other; continue; }
+                if (other != null && other.removed == pair.other.removed) { pair.other = other; continue; }
                 pair.close();
                 seen.remove(pair.way);
                 all.remove();
@@ -250,6 +267,9 @@ public final class Finder {
 
     // ------------------------------------------------------------------ for the pairs
 
+    /** It listens at a relay now; may be asked from any thread. */
+    public boolean standing() { return standing; }
+
     boolean looking() { return looking; }
     boolean stands() { return lines.stands(inbox); }
 
@@ -272,7 +292,8 @@ public final class Finder {
             if ("version".equals(read.refused) && pair != null) pair.other();
             return;
         }
-        if (run.equals(read.message.get("f")) || again(way, (String) read.message.get("m"))) return;
+        String f = (String) read.message.get("f");
+        if (run.equals(f) || before.contains(f) || again(way, (String) read.message.get("m"))) return;
         String t = (String) read.message.get("t");
         if (pair != null) { pair.message(read.message); return; }
         if (way == door) {

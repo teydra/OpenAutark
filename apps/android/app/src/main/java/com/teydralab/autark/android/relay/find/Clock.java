@@ -1,6 +1,8 @@
 // Owns: the time finding goes by (29.12.2026). Topics change every hour and a message two minutes off is dropped, so a phone with a
 // wrong clock would find nobody. Three relays are asked for the Date of an HTTPS answer; where two agree and the phone is more than
-// 30 s off, their time counts here, going on by the time since the start, so that a clock set right later does no harm.
+// 30 s off, their time counts here, going on by the time since the start, so that a clock set right later does no harm. Once a look
+// has found a time, moving it takes the majority of five, and a time that is not the phone's own is looked at again every hour: a few
+// relays that lie can neither move it at will nor for long.
 // Never: changes the phone's clock.
 package com.teydralab.autark.android.relay.find;
 
@@ -10,8 +12,10 @@ import java.util.List;
 import java.util.function.Function;
 
 public final class Clock {
-    private static final long AGREE_MS = 60_000, OFF_MS = 30_000, AGAIN_MS = 10 * 60_000, RETRY_MS = 60_000;
-    private static final int ASKED = 3;
+    private static final long AGREE_MS = 60_000, OFF_MS = 30_000, AGAIN_MS = 10 * 60_000, RETRY_MS = 60_000, HOUR_MS = 60 * 60_000;
+    /** A look is over after this long, whoever has not answered. */
+    private static final long LOOK_MS = 15_000;
+    private static final int FIRST = 3, LATER = 5;
 
     private final Due due;
     private final List<String> hosts;
@@ -20,7 +24,50 @@ public final class Clock {
     private long wallAhead;
     private Long ahead;
     private long checkedAt = Long.MIN_VALUE / 2;
-    private boolean checking;
+    /** The look that runs, or null, and whether an earlier one found a time. */
+    private Look look;
+    private boolean known;
+    private Due.Timer again;
+    /** Told when the time counts differently from now on (Due's thread). */
+    Runnable moved = () -> {};
+
+    private final class Look {
+        final List<Long> said = new ArrayList<>();
+        final int asked, need;
+        int left;
+
+        Look(int asked) {
+            this.asked = left = asked;
+            need = known ? Math.max(2, asked / 2 + 1) : 2;
+        }
+
+        void heard(Long at) {
+            left--;
+            if (at != null) said.add(at);
+            if (look != this) return;
+            Long real = agreed();
+            if (real != null) found(real);
+            else if (left == 0) over();
+        }
+
+        /** The latest of `need` that agree: all of them are late by their way here, never early. */
+        private Long agreed() {
+            for (long from : said) {
+                int count = 0;
+                long latest = from;
+                for (long at : said) if (at >= from && at - from <= AGREE_MS) { count++; latest = Math.max(latest, at); }
+                if (count >= need) return latest;
+            }
+            return null;
+        }
+
+        /** Too few answers, or no two alike: no network yet, most likely. */
+        void over() {
+            if (look != this) return;
+            look = null;
+            checkedAt = due.time.elapsed() - AGAIN_MS + RETRY_MS;
+        }
+    }
 
     /** `date`: the Date of an HTTPS answer of this host in milliseconds since 1970, or null; it may block. */
     public Clock(Due due, List<String> hosts, Function<String, Long> date) {
@@ -43,37 +90,30 @@ public final class Clock {
     /** At the start, and when a date was refused; more often than every ten minutes it asks nobody. */
     void check() {
         long now = due.time.elapsed();
-        if (checking || now - checkedAt < AGAIN_MS) return;
-        checking = true;
+        if (look != null || hosts.isEmpty() || now - checkedAt < AGAIN_MS) return;
         checkedAt = now;
         List<String> some = new ArrayList<>(hosts);
         Collections.shuffle(some);
-        List<Long> said = new ArrayList<>();
-        int[] left = {Math.min(ASKED, some.size())};
-        if (left[0] == 0) checking = false;
-        for (String host : some.subList(0, left[0])) {
-            Runnable ask = () -> {
+        Look mine = look = new Look(Math.min(known ? LATER : FIRST, some.size()));
+        due.after(LOOK_MS, mine::over);
+        for (String host : some.subList(0, mine.asked)) {
+            boolean runs = due.io(() -> {
                 Long at = null;
                 try { at = date.apply(host); } catch (RuntimeException none) { /* the others say it */ }
                 Long found = at == null ? null : at - due.time.elapsed();
-                due.post(() -> {
-                    if (found != null) said.add(found);
-                    if (--left[0] == 0) said(said);
-                });
-            };
-            if (!due.io(ask)) due.post(() -> { if (--left[0] == 0) said(said); });
+                due.post(() -> mine.heard(found));
+            });
+            if (!runs) due.post(() -> mine.heard(null));
         }
     }
 
-    private void said(List<Long> said) {
-        checking = false;
-        for (int i = 0; i < said.size(); i++) for (int j = i + 1; j < said.size(); j++) {
-            if (Math.abs(said.get(i) - said.get(j)) > AGREE_MS) continue;
-            long real = Math.max(said.get(i), said.get(j)); // both are late by their way here, never early
-            ahead = Math.abs(real - (due.time.wall() - due.time.elapsed())) > OFF_MS ? real : null;
-            return;
-        }
-        // Too few answers: no network yet, most likely.
-        checkedAt = due.time.elapsed() - AGAIN_MS + RETRY_MS;
+    private void found(long real) {
+        look = null;
+        known = true;
+        long before = ahead == null ? wallAhead : ahead;
+        ahead = Math.abs(real - (due.time.wall() - due.time.elapsed())) > OFF_MS ? real : null;
+        due.off(again);
+        again = ahead == null ? null : due.after(HOUR_MS, this::check);
+        if (Math.abs((ahead == null ? wallAhead : ahead) - before) > OFF_MS) moved.run();
     }
 }

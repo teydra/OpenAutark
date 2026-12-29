@@ -5,6 +5,7 @@
 package com.teydralab.autark.android.relay.find;
 
 import com.teydralab.autark.android.relay.Crypto;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,8 @@ import java.util.concurrent.CompletableFuture;
 
 final class Pair {
     private static final long LOOKING_MS = 60_000, RESTING_MS = 29 * 60_000, TRY_MS = 10_000, GATHER_MS = 6_000, SERIES_MS = 10_000;
+    /** Tries of one device in a minute. */
+    private static final int TRIES = 12;
     private static final long HELLO_TTL = 20_000, WORD_TTL = 60_000, MINUTE_MS = 60_000;
 
     private final Finder finder;
@@ -33,8 +36,13 @@ final class Pair {
     /** Heard on the relays, now or in an earlier run. */
     private boolean known, told;
     private Try now;
+    /** When the last tries began: the other device may be in wrong hands, and each one costs both a while awake. */
+    private final ArrayDeque<Long> began = new ArrayDeque<>();
     /** The other side's number of the try that led to a link: its knocks still on their way over slow relays begin nothing. */
     private String done;
+
+    /** Of a device whose kind is not known: its offer was due and did not come, so it may be a PC, which waits for this phone's. */
+    private boolean missed;
 
     private static final class Try {
         /** The other side's run, and its number for this try. */
@@ -170,12 +178,13 @@ final class Pair {
         String f = (String) hello.get("f");
         List<Object> at = Strict.list(hello.get("a"));
         if (now != null && now.f.equals(f) || hello.get("n").equals(done)) return;
+        if (often()) return;
         end();
-        now = new Try(f, (String) hello.get("n"), !other.phone || finder.run.compareTo(f) < 0);
+        now = new Try(f, (String) hello.get("n"), !other.phone || other.unsure && missed || finder.run.compareTo(f) < 0);
         if (n == null) n = nonce();
         if (at != null) {
             List<String> places = new ArrayList<>();
-            for (Object place : at) places.add((String) place);
+            for (Object place : at) if (Places.elsewhere((String) place)) places.add((String) place);
             finder.app.addresses(other.key, places);
         }
         Try mine = now;
@@ -200,6 +209,7 @@ final class Pair {
         String f = (String) offer.get("f");
         if (!finder.run.equals(offer.get("to")) || n == null || !n.equals(offer.get("re")) || !other.phone || finder.run.compareTo(f) < 0) return;
         if (now == null || !now.f.equals(f)) { // it heard our knock and its own hello did not reach us
+            if (often()) return;
             String kept = n;
             end();
             n = kept;
@@ -222,12 +232,24 @@ final class Pair {
     private void answer(Map<String, Object> answer) {
         if (now == null || !now.offers || !now.f.equals(answer.get("f")) || !finder.run.equals(answer.get("to")) || !n.equals(answer.get("re"))) return;
         String sdp = SdpCheck.check(answer.get("sdp"), false, 1);
-        if (sdp != null) now.answer.complete(sdp);
+        if (sdp != null && now.answer.complete(sdp)) until(now, TRY_MS); // the connection itself gets its whole time from here
+    }
+
+    private boolean often() {
+        long at = finder.due.time.elapsed();
+        while (!began.isEmpty() && at - began.peekFirst() >= MINUTE_MS) began.pollFirst();
+        if (began.size() >= TRIES) return true;
+        began.add(at);
+        return false;
     }
 
     private void until(Try mine, long ms) {
         finder.due.off(mine.end);
-        mine.end = finder.due.after(ms, () -> { if (mine == now) end(); });
+        mine.end = finder.due.after(ms, () -> {
+            if (mine != now) return;
+            missed = !mine.offers && !mine.answered;
+            end();
+        });
     }
 
     /** Forgets the try. A link that comes about a moment later still counts: the app has it, not this. */
@@ -246,6 +268,7 @@ final class Pair {
     }
 
     void close() {
+        way.closed = door.closed = true;
         finder.due.off(next);
         end();
         words.close();
