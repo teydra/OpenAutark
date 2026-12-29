@@ -8,10 +8,15 @@ import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
 import type { Qr } from '../../../src/shared/link/find/links.ts';
 import { readQr } from '../../../src/shared/link/find/links.ts';
 import { Finder } from '../../../src/shared/link/find/finder.ts';
+import { LINGER } from '../../../src/shared/link/typed/rules.ts';
 import { Net, type FakeTime } from '../link/find-net.ts';
 import { until, type Home } from './homes.ts';
 
-const timers: MyIdDeps['timers'] = { set: (run, ms) => setTimeout(run, ms), clear: (timer) => clearTimeout(timer as NodeJS.Timeout) };
+/** As in the app, a line stands on after a pairing: LINGER on one side, five minutes on the other. Neither may keep a finished test file open. */
+const timers: MyIdDeps['timers'] = {
+  set: (run, ms) => { const timer = setTimeout(run, ms); return ms < LINGER ? timer : timer.unref(); },
+  clear: (timer) => clearTimeout(timer as NodeJS.Timeout),
+};
 
 export class Air {
   readonly net = new Net(6);

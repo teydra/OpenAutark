@@ -9,10 +9,12 @@ import { newDigits, Pairing, PAIR_PATH, type Root, type To } from '../../../src/
 import type { Word } from '../../../src/shared/link/find/messages.ts';
 import type { AskerEnd } from '../../../src/shared/link/typed/asker.ts';
 import { digitsSecret, type Done } from '../../../src/shared/link/typed/proof.ts';
+import { LINGER } from '../../../src/shared/link/typed/rules.ts';
 import { PAIRING_VECTORS } from '../../link-vectors/pairing.ts';
 import { key } from '../person/people.ts';
 
-const timers = { set: (run: () => void, ms: number) => setTimeout(run, ms), clear: (timer: unknown) => clearTimeout(timer as NodeJS.Timeout) } as never;
+// A line stands on after a pairing: LINGER on one side, five minutes on the other. Neither may keep this file open once its tests are done.
+const timers = { set: (run: () => void, ms: number) => { const timer = setTimeout(run, ms); return ms < LINGER ? timer : timer.unref(); }, clear: (timer: unknown) => clearTimeout(timer as NodeJS.Timeout) } as never;
 const file = JSON.parse(PAIRING_VECTORS.committed()) as { ceremonies: { want: string; asker: string; taker: string; began: { sought: { number: string; fingerprint: string } }; words: { from: string; word: Word }[] }[] };
 const company = file.ceremonies.find(({ want }) => want === 'company')!;
 const wordOf = (w: string, from: string): Word => company.words.find((line) => line.word.w === w && line.from === from)!.word;
