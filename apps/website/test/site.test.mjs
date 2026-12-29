@@ -347,12 +347,14 @@ test('the build keeps the site\'s hosting headers: no camera or microphone anywh
   assert.ok(!readFileSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'sitemap.xml'), 'utf8').includes('/app/'));
 });
 
-test('both guest pages are whole: every module, style and icon they name is there, and nothing comes from elsewhere', () => {
+test('all guest pages are whole: every module, style and icon they name is there, and nothing comes from elsewhere', () => {
   execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
   const old = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'meet');
-  // start.js sends a marked link to 2/ and opens the older hosts' page for every other
-  assert.match(readFileSync(join(old, 'start.js'), 'utf8'), /startsWith\('#2-'\)\) location\.replace\('\.\/2\/' \+ location\.hash\);\nelse void import\('\.\/ui\/meeting\/guest-page\.js'\);/);
-  for (const [meet, script] of [[old, './start.js'], [join(old, '2'), './ui/meeting/guest-page.js']]) {
+  // start.js sends a marked link to 2/ or 3/ and opens the older hosts' page for every other
+  const start = readFileSync(join(old, 'start.js'), 'utf8').replace('void import(', 'location.replace(');
+  const opened = (hash) => { let to; new Function('location', start)({ hash, replace: (url) => { to = url; } }); return to; };
+  assert.deepEqual(['#3-abc', '#2-abc', '#abc'].map(opened), ['./3/#3-abc', './2/#2-abc', './ui/meeting/guest-page.js']);
+  for (const [meet, script] of [[old, './start.js'], [join(old, '2'), './ui/meeting/guest-page.js'], [join(old, '3'), './ui/meeting/guest-page.js']]) {
     const html = readFileSync(join(meet, 'index.html'), 'utf8');
     const named = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
     assert.deepEqual(named, ['./app.css', script]);
@@ -361,7 +363,7 @@ test('both guest pages are whole: every module, style and icon they name is ther
       if (seen.has(file)) return;
       seen.add(file);
       const code = readFileSync(file, 'utf8');
-      for (const [, , spec] of code.matchAll(/(^import\s*|\bfrom\s*)['"]([^'"]+)['"]/gm)) {
+      for (const [, spec] of code.matchAll(/^(?!\s*(?:\*|\/\/))(?:import\s*|.*\bfrom\s*)['"]([^'"]+)['"]/gm)) {
         assert.match(spec, /^\.{1,2}\/.+\.js$/, file + ' loads ' + spec);
         walk(join(file, '..', spec));
       }
@@ -376,25 +378,36 @@ test('both guest pages are whole: every module, style and icon they name is ther
   }
 });
 
-test('the guest page at /meet/2/ says the app version of the sources it is built from in its hello to the meeting server', async () => {
+test('the guest page at /meet/3/ asks nothing but its own address and the public relays, and has their list and noble as the app has them', async () => {
   execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
-  const built = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'meet/2');
-  const { helloApp } = await import(pathToFileURL(join(built, 'shared/model/relay.js')).href);
-  const { version } = JSON.parse(readFileSync(join(root, '../desktop/package.json'), 'utf8'));
-  assert.deepEqual(helloApp(), { app: version });
-  assert.match(readFileSync(join(built, 'ui/meeting/guest-endpoint.js'), 'utf8'), /\.\.\.helloApp\(\)/);
+  const built = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'meet/3');
+  assert.match(readFileSync(join(built, 'index.html'), 'utf8'), /default-src 'none'; script-src 'self';[^"]* connect-src 'self' wss:; media-src blob:; base-uri 'none'; form-action 'none'"/);
+  const load = (file) => import(pathToFileURL(join(built, file)).href);
+  assert.deepEqual((await load('shared/link/find/relays-v1.js')).default, JSON.parse(readFileSync(join(root, '../desktop/src/shared/link/find/relays-v1.json'), 'utf8')));
+  const { ownNumber } = await load('shared/link/find/event.js'); // goes through the vendored noble
+  assert.match(ownNumber(new Uint8Array(32), 'aabbccdd'), /^aabbccdd[0-9a-f]{8}$/);
+  // the npm files as they are: a new version in the app brings its files here too
+  const npm = join(root, '../desktop/node_modules/@noble');
+  if (!existsSync(npm)) return;
+  const noble = join(root, 'src/vendor/noble');
+  const same = (file) => assert.equal(readFileSync(join(noble, file), 'utf8').replaceAll('\r\n', '\n'), readFileSync(join(npm, file), 'utf8').replaceAll('\r\n', '\n'), file);
+  for (const entry of readdirSync(noble, { recursive: true, withFileTypes: true })) if (entry.isFile()) same(join(entry.parentPath, entry.name).slice(noble.length + 1));
 });
 
-test('the page for hosts older than 0.3.77-beta.6 is byte for byte the one that was online with 0.3.77-beta.5', () => {
+test('the pages for older hosts are byte for byte the ones that were online: that of 0.3.77-beta.5 beside start.js, the last with our server in 2/', () => {
   const meet = join(root, 'public', 'meet');
-  const files = readdirSync(meet, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name).slice(meet.length + 1).replaceAll('\\', '/')).filter((file) => file !== 'start.js' && !file.startsWith('2/')).sort();
-  const sum = createHash('sha256');
-  for (const file of files) {
-    const text = readFileSync(join(meet, file), 'utf8').replaceAll('\r\n', '\n');
-    sum.update(file + '\n' + (file === 'index.html' ? text.replace('./start.js', './ui/meeting/guest-page.js') : text));
-  }
-  assert.deepEqual([files.length, sum.digest('hex')], [49, '49da7a895c5023cdea349da42c3667036328c0c13e4216bfc4f56537ddb91e84']);
+  const all = readdirSync(meet, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name).slice(meet.length + 1).replaceAll('\\', '/')).filter((file) => file !== 'start.js').sort();
+  const frozen = (files) => {
+    const sum = createHash('sha256');
+    for (const file of files) {
+      const text = readFileSync(join(meet, file), 'utf8').replaceAll('\r\n', '\n');
+      sum.update(file + '\n' + (file === 'index.html' ? text.replace('./start.js', './ui/meeting/guest-page.js') : text));
+    }
+    return [files.length, sum.digest('hex')];
+  };
+  assert.deepEqual(frozen(all.filter((file) => !/^[23]\//.test(file))), [49, '49da7a895c5023cdea349da42c3667036328c0c13e4216bfc4f56537ddb91e84']);
+  assert.deepEqual(frozen(all.filter((file) => file.startsWith('2/'))), [50, 'e534e557cb2de65632e9bbd9fcc0d02cb17e835567f337becbd1fa602c028916']);
 });
 
 // A version switch once left the version beside the home button and on /compare/ behind: every built text names the

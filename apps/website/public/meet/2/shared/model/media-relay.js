@@ -1,0 +1,48 @@
+// Only a PC linked to the company can provide media relay logins. A missing pcRelay marker means an older
+// answer that could include a hosted relay; do not use it even if the URLs and lifetime look valid.
+// The marker distinguishes protocol versions, not identities: the login must arrive over an authenticated link.
+// What runs through a relay stays encrypted between the two devices: it sees their addresses and how much, never what.
+// Owns: that shape, its checks and the method calls.pcRelay (augmenting Methods). Never: asks for a login or connects.
+
+/** One entry of RTCConfiguration.iceServers. */
+                                                                                    
+                                                                                                                    
+
+/** A window's login at a company PC, with separate logins for guests it let in. */
+                                                                                                                  
+
+/** The same, read: the logins at a PC of the company of the window that hosts guests and of each guest. */
+                                                                                                
+
+const TURN_URL = /^turns?:(?:\[[0-9a-f:]{2,45}\]|[a-z0-9][a-z0-9.-]{0,252})(?::\d{1,5})?(?:\?transport=(?:udp|tcp))?$/i;
+const MAX_SERVERS = 4;
+const MAX_URLS = 4;
+const MAX_WORD = 512;
+const MIN_TTL = 60;
+const MAX_TTL = 48 * 60 * 60;
+
+const word = (value         )                  => typeof value === 'string' && value.length > 0 && value.length <= MAX_WORD;
+
+/** The usable servers of a login from outside ([]: none). */
+export function mediaRelays(value         )               {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_SERVERS).flatMap((entry                                                   ) => {
+    const urls = Array.isArray(entry?.urls) ? entry.urls.filter((url)                => typeof url === 'string' && TURN_URL.test(url)).slice(0, MAX_URLS) : [];
+    return urls.length && word(entry?.username) && word(entry.credential) ? [{ urls, username: entry.username, credential: entry.credential }] : [];
+  });
+}
+
+/** The company PC's answer as a login (undefined: nothing usable in it). */
+export function mediaRelayLogin(answer                                                         )                              {
+  if (answer.pcRelay !== true) return undefined;
+  const servers = mediaRelays(answer.servers);
+  const ttl = Number(answer.ttl);
+  return servers.length && ttl >= MIN_TTL ? { servers, ttl: Math.min(ttl, MAX_TTL) } : undefined;
+}
+
+                                    
+                     
+                                                                                                                                                           
+                                                                                 
+   
+ 

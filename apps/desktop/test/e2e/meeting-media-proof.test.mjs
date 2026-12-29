@@ -13,9 +13,8 @@ import net from 'node:net';
 import os from 'node:os';
 import { chromium } from 'playwright-core';
 import { ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
-import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
-import { startRelay } from '../unit/rendezvous/rig.ts';
-import { bridge, channel, openGuest, until } from './lib/guest-rig.mjs';
+import { asWindow, channel, onlyRelays, openGuest, until } from './lib/guest-rig.mjs';
+import { localRelays } from './lib/local-relays.mjs';
 
 const HOST = 500; // the tone of each side's default microphone; its "Input 1" is +400, its "Input 2" +1000
 const GUEST = 700;
@@ -138,42 +137,23 @@ async function startTurn(ip) {
   };
 }
 
-/** The guest's way to the meeting server, which a test can take away. */
-async function signalling(relayUrl) {
-  const target = new URL(relayUrl);
-  const sockets = new Set();
-  let cut = false;
-  const server = net.createServer((from) => {
-    if (cut) { from.destroy(); return; }
-    const to = net.connect(Number(target.port), target.hostname);
-    for (const socket of [from, to]) { sockets.add(socket); socket.on('error', () => undefined); socket.on('close', () => { sockets.delete(socket); from.destroy(); to.destroy(); }); }
-    from.pipe(to);
-    to.pipe(from);
-  });
-  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
-  return {
-    url: `${target.protocol}//127.0.0.1:${server.address().port}${target.pathname}${target.search}`,
-    cut() { cut = true; for (const socket of sockets) socket.destroy(); },
-    restore() { cut = false; },
-    close() { this.cut(); return new Promise((resolve) => { server.close(resolve); }); },
-  };
-}
-
 const browserArgs = ['--disable-gpu', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'];
 
 /** A meeting of the host and one guest, both hearing each other. */
 async function meeting(turn) {
-  const relay = await startRelay();
-  const signal = await signalling(relay.url);
+  const relays = await localRelays();
+  const signal = relays.side(); // the guest's way to them, which a test can take away
   const runtime = await startRuntime();
   const browsers = [await chromium.launch({ channel, headless: true, args: browserArgs }), await chromium.launch({ channel, headless: true, args: browserArgs })];
-  const close = async () => { for (const browser of browsers) await browser.close().catch(() => undefined); await runtime.stop(); await signal.close(); await relay.close(); };
+  const close = async () => { for (const browser of browsers) await browser.close().catch(() => undefined); await runtime.stop(); await relays.close(); };
   try {
     await runtime.client.call('chats.create', { title: 'Company room', agentIds: [], room: true });
     const host = await browsers[0].newPage({ viewport: { width: 1280, height: 800 } });
     host.setDefaultTimeout(20_000);
     await host.addInitScript(instrument, { turn: turn.ice, base: HOST });
-    await host.routeWebSocket(DEFAULT_RELAY, bridge(relay));
+    const pc = relays.side();
+    await onlyRelays(host, pc);
+    await host.routeWebSocket(`ws://localhost:${runtime.port}/ws`, asWindow(pc));
     await host.goto(ownPageUrl(runtime));
     await host.locator('.app-frame').waitFor();
     await host.waitForFunction(() => !location.hash.includes('token='));

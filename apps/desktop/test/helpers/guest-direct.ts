@@ -1,12 +1,12 @@
-// Two browser-shaped peers connected only when the real introduction server has carried both
-// descriptions. No STUN traffic or media. The service never gets the paired channel.
+// Two browser-shaped peers connected only when both descriptions were carried from one to the other. No STUN traffic or media.
+// `blocked`: no way out for UDP at all; `shut`: descriptions pass, no channel opens; `replay`: a guest sends the proof before its own.
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 
 export function directPeers(t: TestContext) {
   const before = globalThis.RTCPeerConnection;
   const peers = new Map<number, Peer>();
-  const traffic = { blocked: false, mismatch: false, proofs: [] as string[], sealed: [] as Uint8Array[], replay: false };
+  const traffic = { blocked: false, shut: false, mismatch: false, words: [] as string[], proofs: [] as string[], sealed: [] as Uint8Array[], replay: false };
   let port = 5000;
   class Channel {
     other?: Channel;
@@ -16,9 +16,10 @@ export function directPeers(t: TestContext) {
     onclose?: () => void;
     onmessage?: (event: { data: unknown }) => void;
     send(data: string | Uint8Array) {
-      if (typeof data === 'string') traffic.proofs.push(data);
-      else traffic.sealed.push(data);
-      const payload = typeof data !== 'string' ? data.slice().buffer : traffic.replay ? traffic.proofs.at(-2) : data;
+      const word = typeof data === 'string' && data.includes('"boxSig"'); // the host's own, before anything is sealed
+      if (typeof data !== 'string') traffic.sealed.push(data);
+      else (word ? traffic.words : traffic.proofs).push(data);
+      const payload = typeof data !== 'string' ? data.slice().buffer : traffic.replay && !word ? traffic.proofs.at(-2) : data;
       queueMicrotask(() => this.other?.onmessage?.({ data: payload }));
     }
     close() {
@@ -66,7 +67,7 @@ export function directPeers(t: TestContext) {
       this.channel.other = other.channel;
       if (description.type === 'answer') {
         assert.equal(other.channel.other, this.channel);
-        queueMicrotask(() => this.channel.onopen?.());
+        if (!traffic.shut) for (const { channel } of [this, other]) queueMicrotask(() => channel.onopen?.());
       }
     }
     close() { peers.delete(this.port); }

@@ -28,6 +28,7 @@ import { guestRelays, keepMediaRelay, mediaRelayServers } from '../chat/call/med
 import { guestReadingSide } from '../chat/call/guest-reading.ts';
 import { onMemberLines, peopleCalls, peopleCircle, type MemberLine } from '../chat/call/people-call.ts';
 import { setGuests } from '../chat/chat-actions.ts';
+import { rpc } from '../lib/rpc.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
 import { session } from '../lib/session.ts';
 import { conversationMap, settings } from '../lib/store.ts';
@@ -192,7 +193,7 @@ export async function startGuests(conversationId: string): Promise<void> {
         for (const wire of wiresOf(conversationId, own.callId)) if (wire.told) wire.send(JSON.stringify({ line }));
       },
       ended: () => ended(rooms.peek().get(conversationId)?.link ? 'The guest link has ended' : 'Guest link unavailable, try again'),
-    });
+    }, rpc);
     if (owns.get(conversationId) !== own) return host.close();
     own.cancelOpening = undefined;
     own.host = host;

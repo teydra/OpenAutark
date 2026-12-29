@@ -2,7 +2,7 @@
 // Owns: what the browser supplies to the room and what it shows. Never: opens devices or draws controls.
 import type { MediaRelay } from '../../shared/model/media-relay.ts';
 import type { PeerLike } from '../chat/call/people-audio.ts';
-import type { GuestGone, GuestPerson } from './guest-link.ts';
+import type { GuestGone, GuestPerson, GuestTrouble } from './guest-link.ts';
 import type { LiveLine } from './stage.ts';
 
 /** What the browser gives: devices, sound and connections (a test has its own). */
@@ -32,6 +32,8 @@ export interface GuestState {
   phase: 'join' | 'joining' | 'waiting' | 'in' | 'over';
   /** While joining: the browser's question for the microphone is still open, and nothing goes on before its answer. */
   asksMic?: boolean;
+  /** While joining: what keeps the page from finding the host. It goes on looking. */
+  trouble?: GuestTrouble;
   gone?: GuestGone;
   /** The host's app knows only the chat (0.3.67 and older). */
   legacy: boolean;

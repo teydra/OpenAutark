@@ -216,6 +216,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
     },
     relay: { state: () => devices.meeting.state() }, // the meeting server
     door: devices.door,
+    guests: devices.guests,
     ui: new StaticFiles(options.staticDir), // the `wf` helper of ```app frames (blocks.sandboxDoc)
   };
 

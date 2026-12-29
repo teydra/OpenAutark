@@ -10,26 +10,26 @@
 // The browser sends nothing behind a # to any server: neither the website nor the meeting server learns the code.
 // Owns: writing and reading the code, and whether a key is the one it names. Never: network, who is let in.
 
-import { b64url, fromB64url, hex, random, utf8 } from '../../shared/bytes.ts';
-import { fingerprint, sha256 } from '../../shared/link/crypto.ts';
-import { codeOf, numberOfKey } from '../../shared/link/number.ts';
-import { boxSigned } from '../../shared/link/seal.ts';
-import { luhnDigit } from '../../shared/model/remote.ts';
+import { b64url, fromB64url, hex, random, utf8 } from '../../shared/bytes.js';
+import { fingerprint, sha256 } from '../../shared/link/crypto.js';
+import { codeOf, numberOfKey } from '../../shared/link/number.js';
+import { boxSigned } from '../../shared/link/seal.js';
+import { luhnDigit } from '../../shared/model/remote.js';
 
 const LETTERS = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const LENGTH = 23;
 const WHO_BITS = 60n;
 const MAY_BITS = 48n;
 
-export interface GuestCode { /** The host's 9 digits. */ number: string; /** The start of its key's hash, hex. */ who: string; /** What the host lets somebody in for. */ token: string }
+                                                                                                                                                                                         
 
-const whoOf = async (pub: Uint8Array): Promise<string> => hex(await sha256(utf8(`autark-meet-v3|${b64url(pub)}`))).slice(0, Number(WHO_BITS) / 4);
+const whoOf = async (pub            )                  => hex(await sha256(utf8(`autark-meet-v3|${b64url(pub)}`))).slice(0, Number(WHO_BITS) / 4);
 
 /** What one code opens; 6 random bytes. */
-export const newToken = (): string => b64url(random(Number(MAY_BITS) / 8));
+export const newToken = ()         => b64url(random(Number(MAY_BITS) / 8));
 
 /** The code for the host with this key (raw, public). */
-export async function guestCode(pub: Uint8Array, token: string): Promise<string> {
+export async function guestCode(pub            , token        )                  {
   const where = BigInt((await numberOfKey(pub)).slice(0, 8));
   let rest = (((where << WHO_BITS) | BigInt(`0x${await whoOf(pub)}`)) << MAY_BITS) | BigInt(`0x${hex(fromB64url(token))}`);
   let code = '';
@@ -38,7 +38,7 @@ export async function guestCode(pub: Uint8Array, token: string): Promise<string>
 }
 
 /** Undefined when it is none: too short, too long, a letter that is never used. */
-export function readGuestCode(code: string): GuestCode | undefined {
+export function readGuestCode(code        )                        {
   if (code.length !== LENGTH) return undefined;
   let value = 0n;
   for (const letter of code) {
@@ -46,24 +46,24 @@ export function readGuestCode(code: string): GuestCode | undefined {
     if (digit < 0) return undefined;
     value = value * 58n + BigInt(digit);
   }
-  const bits = (count: bigint) => { const part = value & ((1n << count) - 1n); value >>= count; return part.toString(16).padStart(Number(count) / 4, '0'); };
+  const bits = (count        ) => { const part = value & ((1n << count) - 1n); value >>= count; return part.toString(16).padStart(Number(count) / 4, '0'); };
   const may = bits(MAY_BITS);
   const who = bits(WHO_BITS);
   if (value >= 100_000_000n) return undefined;
   const where = String(value).padStart(8, '0');
-  return { number: where + luhnDigit(where), who, token: b64url(Uint8Array.from(may.match(/../g)!, (byte) => parseInt(byte, 16))) };
+  return { number: where + luhnDigit(where), who, token: b64url(Uint8Array.from(may.match(/../g) , (byte) => parseInt(byte, 16))) };
 }
 
 const DIRECT = '2-';
 
 /** The address a guest opens. The mark before the code tells openautark.com/meet that this host connects directly only; a link
  *  without it, from an older host, opens the older page there. */
-export const guestLink = (code: string): string => `https://openautark.com/meet/#${DIRECT}${code}`;
+export const guestLink = (code        )         => `https://openautark.com/meet/#${DIRECT}${code}`;
 
-type Invitation = GuestCode | { host: string; boxKey: string; token: string };
+                                                                              
 
 /** Older fragments pin both the full fingerprint and the box. Never shorten either pin. */
-export function guestInvitation(fragment: string): Invitation | undefined {
+export function guestInvitation(fragment        )                         {
   if (!fragment.includes('.')) return readGuestCode(fragment.startsWith(DIRECT) ? fragment.slice(DIRECT.length) : fragment);
   const match = /^([a-f0-9]{64})\.([\w-]{43})\.([\w-]{43})$/.exec(fragment);
   if (!match) return undefined;
@@ -73,13 +73,13 @@ export function guestInvitation(fragment: string): Invitation | undefined {
 }
 
 /** Same lookup as numberOfKey, but the long form already carries the fingerprint. */
-export async function guestNumber(code: Invitation): Promise<string> {
+export async function guestNumber(code            )                  {
   return 'number' in code ? code.number : codeOf('wf-remote-id-v1|' + code.host);
 }
 
 /** The host among what the meeting server found: check the whole invitation, then the box signature. */
-export async function hostOf(code: Invitation, entries: unknown): Promise<{ pub: Uint8Array; box: string } | undefined> {
-  for (const entry of Array.isArray(entries) ? entries as Array<{ pub?: unknown; box?: unknown; boxSig?: unknown } | null> : []) {
+export async function hostOf(code            , entries         )                                                        {
+  for (const entry of Array.isArray(entries) ? entries                                                                     : []) {
     if (typeof entry?.pub !== 'string' || typeof entry.box !== 'string') continue;
     try {
       const pub = fromB64url(entry.pub);
