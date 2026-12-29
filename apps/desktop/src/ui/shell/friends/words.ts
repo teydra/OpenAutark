@@ -7,7 +7,7 @@ import type { Friend, Friends, FriendStop } from '../../../shared/model/friends.
 export const PEOPLE = 'People';
 export const PEOPLE_LINE = 'Friends by My ID';
 export const NOBODY = 'No friends here yet';
-export const NOBODY_LINE = 'Add someone by their My ID. Then you can write to and call each other, straight from device to device.';
+export const NOBODY_LINE = 'Add someone by their My ID. Then you can write to and call each other, without a company.';
 export const ADD = 'Add by My ID';
 export const ADD_LINE = 'Type the 9 digits from their menu, or scan their code.';
 export const SAFE_LINE = 'A friend can write to you and call you, nothing else.';
