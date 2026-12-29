@@ -7,7 +7,7 @@
 // {t:'myId', id, error}; companies answers {rows, older, loads} for myId.companies and myId.loads at once; load {key} and loading {key}
 // answer {going: true} after 20 s while the company is on its way, and loading then waits on;
 // make {name} has one of the person's PCs make a company and loads it here: it ends as load does, or {going, name}; making tells at once
-// what became of it, {idle: true} without one; {t:'myId.updated'} when something changed; {t:'myId.show'} after a tap on "A new PC wants to join".
+// what became of it, {idle: true} without one; {t:'myId.updated'} when something changed; {t:'myId.show'} after a tap on "A new device of yours".
 // Owns: where a My ID call goes, and what is believed of the app's answers. Never: a call to a PC from a phone's page.
 
 import { signal } from '@preact/signals';

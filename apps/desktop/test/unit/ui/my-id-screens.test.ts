@@ -11,7 +11,7 @@ import type { JoinStop, MyDevice, MyId, MyIdAsking, MyIdEntered, MyIdIs } from '
 import { plainDigits } from '../../../src/ui/shell/my-id/digits.ts';
 import { readAnswer, readMyId } from '../../../src/ui/shell/my-id/phone-answers.ts';
 import {
-  askElsewhere, asksFirst, askTitle, behindLine, comesLine, companiesLine, deviceLine, enteredLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, quietLine, removeLabel, stopOf, tooMany,
+  askElsewhere, asksFirst, askTitle, behindLine, codeHelps, comesLine, companiesLine, deviceLine, enteredLine, enterLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, olderLine, ownLine, quietLine, removeLabel, stopOf, tooMany,
 } from '../../../src/ui/shell/my-id/words.ts';
 
 const mine = (is: MyIdIs, more: Partial<MyId> = {}): MyId => ({ is, devices: [], companies: 0, news: [], ...more });
@@ -60,39 +60,39 @@ test('every stop has its sentence and a way on; a PC is never told to scan, by i
   assert.equal(stopOf('busy', false).line, 'Could not connect. You can try again now.', 'its time is over');
   assert.deepEqual(stopOf('two-ids', true), { line: 'Two different My IDs answer to this number. Scan the QR code on your other device.', next: 'type' });
   assert.deepEqual(stopOf('two-ids', false), { line: 'Two different My IDs answer to this number. On your other device choose “Use another My ID”, then type the new number here.', next: 'type' });
-  for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine(no, 'pc', true), /scan/i, no);
+  for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine({ no }, 'pc', true), /scan/i, no);
   assert.doesNotMatch(tooMany('pc', true), /scan/i);
   assert.match(tooMany('phone', true), /scan it with the new device/);
   assert.deepEqual(stopOf('scan', true), { line: 'Scan the code again.', next: 'type' }, 'the Scan button stands beside the empty field');
-  assert.match(enteredLine('scan', 'phone', true), /^Open the QR code here and scan it/);
-  assert.doesNotMatch(enteredLine('scan', 'phone', true), /match/, 'nothing may have been tried');
+  assert.match(enteredLine({ no: 'scan' }, 'phone', true), /^Open the QR code here and scan it/);
+  assert.doesNotMatch(enteredLine({ no: 'scan' }, 'phone', true), /match/, 'nothing may have been tried');
 });
 
 test('only a phone can scan here, and only while this code is ready', () => {
   for (const no of ['full', 'scan'] as const) {
-    const plain = enteredLine(no, 'phone', false);
-    assert.equal(enteredLine(no, 'pc', true), plain);
-    assert.equal(enteredLine(no, 'both', false), plain);
-    assert.match(enteredLine(no, 'phone', true), /Open the QR code here/);
-    const mixed = enteredLine(no, 'both', true);
+    const plain = enteredLine({ no }, 'phone', false);
+    assert.equal(enteredLine({ no }, 'pc', true), plain);
+    assert.equal(enteredLine({ no }, 'both', false), plain);
+    assert.match(enteredLine({ no }, 'phone', true), /Open the QR code here/);
+    const mixed = enteredLine({ no }, 'both', true);
     assert.ok(mixed.startsWith(plain), 'the PC still has a way forward');
     assert.match(mixed, /For a new phone, .*QR code here/);
   }
-  assert.doesNotMatch(enteredLine('no-match', 'phone', true), /scan|QR/);
+  assert.doesNotMatch(enteredLine({ no: 'no-match' }, 'phone', true), /scan|QR/);
 });
 
 test('without a QR code no sentence speaks of one, and each still names a way that is there', () => {
   const KINDS = ['pc', 'phone', 'both'] as const;
   const plain = [
     ...(Object.keys(STOPS) as JoinStop[]).flatMap((stop) => [stopOf(stop, false).line, stopOf(stop, false, '14:30', true).line]),
-    ...(Object.keys(NO) as Array<keyof typeof NO>).flatMap((no) => KINDS.map((kind) => enteredLine(no, kind, false))),
+    ...(Object.keys(NO) as Array<keyof typeof NO>).flatMap((no) => KINDS.map((kind) => enteredLine({ no }, kind, false))),
     ...KINDS.map((kind) => tooMany(kind, false)), nothingArrives(false), quietLine(false), largeLine(false),
   ];
   for (const line of plain) assert.doesNotMatch(line, /scan|QR|camera|the code/i, line);
   for (const kind of KINDS) {
     assert.equal(tooMany(kind, false), 'Too many devices are asking. Put both devices on the same Wi-Fi, or try again in 5 minutes.');
-    assert.equal(enteredLine('full', kind, false), tooMany(kind, false));
-    assert.match(enteredLine('scan', kind, false), /Tap New numbers on the new device\. If it fails again, wait 5 minutes\.$/);
+    assert.equal(enteredLine({ no: 'full' }, kind, false), tooMany(kind, false));
+    assert.match(enteredLine({ no: 'scan' }, kind, false), /Tap New numbers on the new device\. If it fails again, wait 5 minutes\.$/);
   }
   assert.equal(nothingArrives(false), 'Nothing arrives? Open the profile menu on your other device.');
   assert.equal(quietLine(false), 'Requests no longer ring here. They still show in this menu.');
@@ -124,10 +124,26 @@ test('a request that ends after this device had left its old My ID says so, and 
 
 test('a request is a number of devices and a kind, whatever it carried', () => {
   const carried = { count: 1, kind: 'pc', until: 9, name: 'PC, code 48', text: 'code 48' } as MyIdAsking;
-  assert.equal(askTitle(carried), 'A new PC wants to join');
+  assert.equal(askTitle(carried), 'A new device of yours');
   assert.equal(askElsewhere(carried), 'A new PC asks to join');
   assert.equal(askTitle({ count: 2, kind: 'phone' }), '2 new phones want to join');
   assert.equal(askElsewhere({ count: 2, kind: 'both' }), '2 new devices ask to join');
+});
+
+test('four digits: how many tries are left, and after the third what helps; a new PC takes the link, a phone the code', () => {
+  assert.equal(enterLine({ count: 1, digits: 4 }), 'Enter its four numbers.');
+  assert.equal(enterLine({ count: 1 }), 'Enter its two numbers.', 'an older version');
+  assert.equal(enteredLine({ no: 'no-match', left: 2 }, 'pc', true, 4), 'That did not match. Look at the numbers on the new device again. 2 tries left.');
+  assert.equal(enteredLine({ no: 'no-match', left: 1 }, 'pc', true, 4), 'That did not match. Look at the numbers on the new device again. One try left.');
+  assert.equal(enteredLine({ no: 'scan' }, 'pc', true, 4), 'That did not match. Open the QR code here, copy its link and paste it on the new PC.');
+  assert.equal(enteredLine({ no: 'scan' }, 'phone', true, 4), 'That did not match. Open the QR code here and scan it with the new device.');
+  assert.match(enteredLine({ no: 'scan' }, 'pc', false, 4), /^That did not match\. Tap New numbers on the new device\./);
+  assert.equal(tooMany('pc', true, 4), 'Too many devices are asking. Open the QR code here, copy its link and paste it on the new PC.');
+  assert.deepEqual([codeHelps('pc'), codeHelps('pc', 4), codeHelps('phone')], [false, true, true], 'an older PC cannot take a link');
+  assert.equal(ownLine('pc'), 'Add this PC as your own?');
+  assert.equal(ownLine('phone'), 'Add this phone as your own?');
+  assert.equal(olderLine(false), 'Older version? Type the first two.');
+  assert.equal(olderLine(true), 'Your other device has an older version. Type the first two.');
 });
 
 test('the companies are named before a number is typed', () => {

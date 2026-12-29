@@ -1,7 +1,7 @@
 // Every sentence of the My ID screens that depends on something (workspace design, 1.4, 1.5, 1.7, 2 and 3). Pure, so that a
 // test reads them all. Two rules hold for all of them: of a device that has not proved itself they say "PC" or "phone" and
-// nothing it sent; and only a phone is told to scan, because a PC has no camera of ours. For a scan here, `qr` means this
-// device can show its code right now. Joining another device is different: we don't know whether its code is ready.
+// nothing it sent; and only a phone is told to scan, because a PC has no camera of ours: it takes the link as text. For a scan
+// here, `qr` means this device can show its code right now. Joining another device is different: we don't know whether its code is ready.
 // Owns: the words. Never: a state, a call, a date's format (lib/format.ts).
 
 import type { JoinStop, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, MyIdFalls, MyIdNews } from '../../../shared/model/my-id.ts';
@@ -22,6 +22,8 @@ export const goneLabel = (name: string): string => `${name} is gone for good`;
 export const twinLine = (name: string): string => `${name} is yours too and has another My ID.`;
 export const TWIN_BUTTON = 'Use one My ID for both';
 export const TYPE_THEM = 'Type them on your other device yourself. Don’t give them to other people.';
+/** Under four digits: an older version there asks for two. `holds`: one of them has the request, so it is no question any more. */
+export const olderLine = (holds: boolean): string => (holds ? 'Your other device has an older version. Type the first two.' : 'Older version? Type the first two.');
 export const nothingArrives = (qr: boolean): string => `Nothing arrives? Open ${qr ? 'the QR code' : 'the profile menu'} on your other device.`;
 /** Over My ID in its large view. */
 export const largeLine = (qr: boolean): string => `On the new device, ${qr ? 'scan this or type' : 'type'} My ID.`;
@@ -41,6 +43,12 @@ export const DEVICE_CODE = 'Device code';
 export const oldLine = (company?: string): string => `On an iPhone or in an older Autark app, scan or type this${company ? ` to open ${company} there` : ''}.`;
 export const NO_OLD_CODE = 'This code is not here right now. Go back and try again.';
 export const NO_CODE = 'The code is not here yet. Type My ID instead.';
+/** Under the code: what a new PC takes instead of a scan. Who comes with a copied link needs a yes here (own.tsx). */
+export const COPY_LINK = 'Copy the link as text';
+export const LINK_COPIED = 'Copied. Paste it on the new device, then say yes here.';
+export const NO_LINK = 'The link is not here yet. Try again.';
+export const OWN_FROM = 'It came with the link you copied here. Say yes only if you opened that link on your own device.';
+export const OWN_GONE = 'That device is not waiting any more. Copy the link again.';
 export const NOT_YOURS = 'Only if you are adding a device right now. Not yours? Tap Decline.';
 /** After requests nobody answered. Opening the code makes them ring again; without one they stand in the menu, still silent. */
 export const quietLine = (qr: boolean): string => `Requests no longer ring here. ${qr ? 'Open the QR code to see them.' : 'They still show in this menu.'}`;
@@ -117,35 +125,48 @@ export function stopOf(stop: JoinStop, scans: boolean, when?: string, left = fal
 
 // ------------------------------------------------------------ the device that is asked
 
-/** The title of a request: how many and which kind, and nothing the new device sent. */
+type Kind = MyIdAsking['kind'];
+const kindName = (kind: Kind): string => (kind === 'pc' ? 'PC' : kind === 'phone' ? 'phone' : 'device');
+
+/** The title of a request: how many, with several their kind, and nothing the new device sent. */
 export function askTitle(asking: Pick<MyIdAsking, 'count' | 'kind'>): string {
-  const kind = asking.kind === 'pc' ? 'PC' : asking.kind === 'phone' ? 'phone' : 'device';
-  return asking.count > 1 ? `${asking.count} new ${kind}s want to join` : `A new ${kind} wants to join`;
+  return asking.count > 1 ? `${asking.count} new ${kindName(asking.kind)}s want to join` : 'A new device of yours';
 }
 /** The same in a window that cannot answer it. */
-export const askElsewhere = (asking: Pick<MyIdAsking, 'count' | 'kind'>): string => askTitle(asking).replace('wants to', 'asks to').replace('want to', 'ask to');
-export const enterLine = (asking: Pick<MyIdAsking, 'count'>): string => (asking.count > 1 ? 'Enter the two numbers of your new device.' : 'Enter its two numbers.');
+export const askElsewhere = (asking: Pick<MyIdAsking, 'count' | 'kind'>): string => (asking.count > 1 ? askTitle(asking).replace('want to', 'ask to') : `A new ${kindName(asking.kind)} asks to join`);
+export function enterLine(asking: Pick<MyIdAsking, 'count' | 'digits'>): string {
+  const many = asking.digits === 4 ? 'four' : 'two';
+  return asking.count > 1 ? `Enter the ${many} numbers of your new device.` : `Enter its ${many} numbers.`;
+}
+/** Who came with a copied link: one yes or no, nothing to type. */
+export const ownLine = (kind: Kind): string => `Add this ${kindName(kind)} as your own?`;
+
+/** Whether the code here helps this new device: a PC that shows four digits takes its link as text, an older one can't. */
+export const codeHelps = (kind: Kind, digits?: 4): boolean => kind !== 'pc' || digits === 4;
 
 /** A mixed queue can include the person's new PC. Keep its way forward beside the one for a new phone. */
-function scanHere(kind: MyIdAsking['kind'], qr: boolean, otherwise: string): string {
-  if (!qr || kind === 'pc') return otherwise;
+function scanHere(kind: Kind, qr: boolean, otherwise: string, digits?: 4): string {
+  if (!qr || !codeHelps(kind, digits)) return otherwise;
+  if (kind === 'pc') return 'Open the QR code here, copy its link and paste it on the new PC.';
+  if (kind === 'both' && digits === 4) return 'Open the QR code here. Scan it with a new phone, or copy its link and paste it on a new PC.';
   if (kind === 'both') return `${otherwise} For a new phone, you can also open the QR code here and scan it with the phone.`;
   return 'Open the QR code here and scan it with the new device.';
 }
 
-/** What two typed digits came to when they let nobody in. A new PC is never told to scan. */
-export function enteredLine(no: Extract<MyIdEntered, { no: string }>['no'], kind: MyIdAsking['kind'], qr: boolean): string {
-  const wrong = 'That did not match. Tap New numbers on the new device.';
-  switch (no) {
-    case 'no-match': return wrong;
+/** What the typed digits came to when they let nobody in. A new PC is never told to scan. */
+export function enteredLine(came: Extract<MyIdEntered, { no: string }>, kind: Kind, qr: boolean, digits?: 4): string {
+  switch (came.no) {
+    case 'no-match': return came.left
+      ? `That did not match. Look at the numbers on the new device again. ${came.left === 1 ? 'One try' : `${came.left} tries`} left.`
+      : 'That did not match. Tap New numbers on the new device.';
     case 'two': return 'Tap New numbers on the new device.';
     case 'none': return 'Nothing was checked. Look at the numbers on the new device again.';
-    case 'full': return tooMany(kind, qr);
-    case 'scan': return scanHere(kind, qr, 'That did not work. Tap New numbers on the new device. If it fails again, wait 5 minutes.');
+    case 'full': return tooMany(kind, qr, digits);
+    case 'scan': return `${digits === 4 ? 'That did not match. ' : ''}${scanHere(kind, qr, `${digits === 4 ? '' : 'That did not work. '}Tap New numbers on the new device. If it fails again, wait 5 minutes.`, digits)}`;
   }
 }
-export const tooMany = (kind: MyIdAsking['kind'], qr: boolean): string =>
-  `Too many devices are asking. ${scanHere(kind, qr, 'Put both devices on the same Wi-Fi, or try again in 5 minutes.')}`;
+export const tooMany = (kind: Kind, qr: boolean, digits?: 4): string =>
+  `Too many devices are asking. ${scanHere(kind, qr, 'Put both devices on the same Wi-Fi, or try again in 5 minutes.', digits)}`;
 
 // ---------------------------------------------------------------------- my devices
 

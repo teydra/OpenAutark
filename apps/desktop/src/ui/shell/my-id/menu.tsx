@@ -23,10 +23,11 @@ import { freshNews, MyDevices, RemoveView } from './devices.tsx';
 import { qrOn } from './door.ts';
 import { ChoiceView, ConnectView } from './join.tsx';
 import { QrView } from './qr.tsx';
+import { OwnView } from './own.tsx';
 import { loadNews } from '../../settings/company-load.ts';
 import { LoadNotices } from './LoadNotices.tsx';
 import { deskRound, endQr, hasLeft, leaveRequest, loadMyId, myId, myIdQr, qrFailed, requestWaits, requestWanted, showQr, useMyId } from './state.ts';
-import { askTitle, DEVICE_CODE, NO_OLD_CODE, quietLine } from './words.ts';
+import { askTitle, codeHelps, DEVICE_CODE, NO_OLD_CODE, quietLine } from './words.ts';
 
 type View = 'account' | 'qr' | 'old' | 'ask' | 'added' | 'connect' | 'other' | 'again' | 'remove';
 const LABEL: Record<View, string> = { account: 'Your account', qr: 'My ID', old: DEVICE_CODE, ask: 'My ID', added: 'My ID', connect: 'My ID', other: 'My ID', again: 'My ID', remove: 'Remove a device' };
@@ -157,11 +158,11 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   const code = myIdQr.value;
   const qr = size && code && code.number === number ? code.qrDataUrl : undefined;
   const canShow = !!number && qrOn.value && !qrFailed.value;
-  const keepQr = !!asking?.full && asking.kind !== 'pc' && canShow;
+  const keepQr = !!asking?.full && codeHelps(asking.kind, asking.digits) && canShow;
   const request = asking ? requestOf(asking) : '';
   useEffect(() => {
     if (!asking) return;
-    setAsked({ count: asking.count, kind: asking.kind, group: asking.entry?.group });
+    setAsked({ count: asking.count, kind: asking.kind, group: asking.entry?.group, digits: asking.digits, tap: asking.tap });
     if (top === 'qr' && isNew(state) && !keepQr) add('ask');
     if (top === 'ask') seen = request;
   }, [request, top, keepQr]);
@@ -206,7 +207,12 @@ export function useMyIdMenu(props: MyIdMenuProps) {
       case 'old': return company?.code
         ? <>{joins}<LargeCode old code={company.code} company={props.company} note={company.note} onBack={back} /></>
         : <><BackRow onBack={back} /><p data-first tabIndex={-1} class="my-id-lead" role="status">{company ? '' : NO_OLD_CODE}</p></>;
-      case 'ask': return <AskView key={group} asking={asking} asked={asking ?? asked} onLeave={back} onQr={canShow ? () => to(['qr']) : undefined} onAdded={(device) => { setAdded(device); to(['added']); }} />;
+      case 'ask': {
+        const { tap, kind } = asking ?? asked;
+        const onAdded = (device: string) => { setAdded(device); to(['added']); };
+        if (tap) return <OwnView key={tap.id} id={tap.id} kind={kind} waits={!!asking} onLeave={back} onAdded={onAdded} />;
+        return <AskView key={group} asking={asking} asked={asking ?? asked} onLeave={back} onQr={canShow ? () => to(['qr']) : undefined} onAdded={onAdded} />;
+      }
       case 'added': return <><BackRow onBack={back} /><p data-first tabIndex={-1} class="my-id-added" role="status"><Icon name="check-circle" size={20} /><span>{added} was added.</span></p></>;
       case 'connect': return <ConnectView state={state} onBack={back} />;
       case 'other':

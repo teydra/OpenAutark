@@ -24,7 +24,7 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   If adding another user to an Android phone already in use, open the profile menu and tap **+** for that picker.
   Only to change the current user's My ID, use the gear › **Use another My ID** › **No, connect it to my other device**.
   Tap **Scan** inside Autark, or type the nine digits and tap **Connect**. The phone shows two numbers: type them
-  on the other device in **A new phone wants to join**. In Trust AI mode they can tell me the numbers and I let the
+  on the other device in **A new device of yours**. In Trust AI mode they can tell me the numbers and I let the
   phone in with `devices.add_mine`. On the phone, pick a company under "On your other devices", then **Add to this device**.
 - The same picker lists existing users and offers **Create a new user**. Adding or linking a user does not need a company.
   From the user's menu **Connect to an existing company** opens Company ID entry. On a supported phone running the

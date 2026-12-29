@@ -3,7 +3,7 @@
 // QR view, the devices and their removal, the first question, joining and being asked work with mouse, keyboard and a screen
 // reader's names; nothing a request sent stands on the screen; what the key signs is offered only in the window that speaks
 // for it; a phone's page never asks a PC for My ID; with My ID off nothing of that is there, and the open company's own code for
-// this person stands under the name (company-code.tsx), never the code of the person whose PC serves the page; a tap on "A new PC wants to join"
+// this person stands under the name (company-code.tsx), never the code of the person whose PC serves the page; a tap on "A new device of yours"
 // opens the request from every screen of the real phone frame (MobileShell.tsx). Made-up names and numbers.
 // SCREENSHOTS=<folder> keeps the pictures.
 import assert from 'node:assert/strict';
@@ -322,7 +322,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   await both('with My ID off nothing of it is there, and nobody is asked', async (phone) => {
     const { page, errors, button, popover, open, text, calls } = await start({ phone, on: false, mine: inOne({ asking: asks() }), rows: !phone });
     await open();
-    assert.doesNotMatch(await text(), /My ID|wants to join/);
+    assert.doesNotMatch(await text(), /My ID|wants to join|device of yours/);
     await button('Your account').click();
     await page.getByRole('dialog', { name: 'Your account' }).waitFor({ timeout: 5000 });
     assert.equal(await popover.locator('[class*="my-id"]').count(), 0, 'no part of it');
@@ -1434,7 +1434,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   await both('a new device asks: two digits, and nothing it sent', async (phone, at) => {
     const { page, errors, button, item, open, popover, see, text, put, fits, shoot, calls, waitCalls, answer } = await start({ phone, mine: inOne({ asking: asks() }) });
     await open();
-    const view = page.getByRole('dialog', { name: 'A new PC wants to join' });
+    const view = page.getByRole('dialog', { name: 'A new device of yours' });
     await view.waitFor({ timeout: 5000 });
     const clean = async () => assert.doesNotMatch(await page.evaluate(() => document.querySelector('.popover').outerHTML), /code 48/, 'nothing the request carried is there, not even hidden');
     await see('Enter its two numbers.');
@@ -1476,15 +1476,15 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await see('Too many devices are asking. Open the QR code here and scan it with the new device.');
     await shoot(`${at}-asks-full`);
     await put({ asking: asks({ kind: 'phone', until: AT + 330_000 }) });
-    await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+    await page.getByRole('dialog', { name: 'A new device of yours' }).waitFor({ timeout: 5000 });
 
     // Escape leaves it open; it stays as a line. Pasted digits go too, and a second press while they are on their way does nothing.
     await page.keyboard.press('Escape');
-    await item(/A new phone wants to join/).waitFor({ timeout: 5000 });
+    await item(/A new device of yours/).waitFor({ timeout: 5000 });
     assert.deepEqual(await calls('decline'), []);
     await clean();
     await shoot(`${at}-asks-line`);
-    await item(/A new phone wants to join/).click();
+    await item(/A new device of yours/).click();
     await page.evaluate(() => { window.holds['myId.enter'] = new Promise((done) => { window.release = done; }); });
     const before = (await calls('enter')).length;
     await hasFocus(field, 'and without a click into it');
@@ -1501,11 +1501,11 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
 
     // Decline, pressed twice.
     await put({ asking: asks({ until: AT + 340_000 }) });
-    await item(/A new PC wants to join/).click();
+    await item(/A new device of yours/).click();
     await page.evaluate(() => { const no = [...document.querySelectorAll('.popover button')].find((one) => one.textContent === 'Decline'); no.click(); no.click(); });
     await button(/^Add( a company)?$/).waitFor({ timeout: 5000 });
     assert.equal((await calls('decline')).length, 1);
-    assert.equal(await item(/wants to join/).count(), 0, 'gone');
+    assert.equal(await item(/device of yours/).count(), 0, 'gone');
     assert.deepEqual(errors, []);
   });
 
@@ -1529,7 +1529,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.equal(await field.inputValue(), '');
     await put({});
     await page.keyboard.press('Escape');
-    await page.getByRole('menuitem', { name: /wants to join/ }).click();
+    await page.getByRole('menuitem', { name: /device of yours/ }).click();
     await hasFocus(field, 'the closed confirmation is not repeated');
     assert.equal((await calls('enter')).length, 1);
     await page.keyboard.insertText(key.repeat(2));
@@ -1541,7 +1541,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   await t.test('the PC: a lost or replaced port discards the field, old reads and pending answers', async () => {
     const { page, open, item, put, answer, settled, calls, waitCalls, see, errors } = await start({ mine: inOne({ asking: asks() }) });
     const field = page.getByRole('textbox', { name: 'The two numbers' });
-    const row = item(/A new PC wants to join/);
+    const row = item(/A new device of yours/);
     await open();
     await field.fill(MINE[0]);
     const before = (await calls('get')).length;
@@ -1952,7 +1952,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await field.fill(MINE.slice(0, 1));
     const scan = asks({ scanned: true, kind: 'phone', entry: { group: 'scan' } });
     await put({ asking: scan });
-    await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+    await page.getByRole('dialog', { name: 'A new device of yours' }).waitFor({ timeout: 5000 });
     assert.equal(await field.inputValue(), '', 'no digit carried over');
     await field.fill(MINE.slice(0, 2));
     await waitCalls('enter', 2);
@@ -1993,7 +1993,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await waitCalls('enter', 1);
       const scan = asks({ scanned: true, kind: 'phone', entry: { group: 'scan' } });
       await put({ asking: { ...scan, entry: { ...scan.entry, checking: true } } });
-      await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+      await page.getByRole('dialog', { name: 'A new device of yours' }).waitFor({ timeout: 5000 });
       await see('Checking…');
       assert.equal(await button('Cancel').count(), 0);
       assert.equal(await field.isEditable(), false);
@@ -2046,7 +2046,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await button(SMALL).click();
     await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
     await put({ asking: asks({ kind: 'phone' }) });
-    await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+    await page.getByRole('dialog', { name: 'A new device of yours' }).waitFor({ timeout: 5000 });
     await put({ asking: undefined });
     await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
     await page.keyboard.press('Escape');
@@ -2057,11 +2057,11 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.waitForTimeout(200);
     assert.equal(await page.locator('.popover').count(), 0, 'no pop-up by itself');
     await page.evaluate(() => (window.phoneTest ? window.toPage({ t: 'myId.show' }) : window.app.showMyIdRequest()));
-    await page.getByRole('dialog', { name: 'A new PC wants to join' }).waitFor({ timeout: 5000 });
+    await page.getByRole('dialog', { name: 'A new device of yours' }).waitFor({ timeout: 5000 });
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await open();
-    await item(/A new PC wants to join/).waitFor({ timeout: 5000 }); // seen: a line, not the view again
+    await item(/A new device of yours/).waitFor({ timeout: 5000 }); // seen: a line, not the view again
     await page.keyboard.press('Escape');
     await page.evaluate(() => { window.hide(); window.show(); }); // the shell drew itself anew: an old tap opens nothing
     await page.waitForTimeout(200);
@@ -2071,10 +2071,10 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await put({ quiet: true, asking: asks({ until: AT + 360_000 }) });
     await open();
     await see('Requests no longer ring here. Open the QR code to see them.');
-    assert.equal(await item(/wants to join/).count(), 0);
+    assert.equal(await item(/device of yours/).count(), 0);
     await shoot(`${at}-quiet`);
     await item(/Requests no longer ring here/).click();
-    await page.getByRole('dialog', { name: 'A new PC wants to join' }).waitFor({ timeout: 5000 });
+    await page.getByRole('dialog', { name: 'A new device of yours' }).waitFor({ timeout: 5000 });
     assert.deepEqual(errors, []);
   });
 
@@ -2092,7 +2092,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await open();
       await replied('small', failure);
       await without('Requests no longer ring here. They still show in this menu.');
-      await item(/A new phone wants to join/).click();
+      await item(/A new device of yours/).click();
 
       await answer('enter', { result: { no: 'scan' } });
       await page.getByRole('textbox', { name: 'The two numbers' }).fill(MINE.slice(0, 2));
@@ -2105,7 +2105,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await replied('large', failure); // the small picture worked; this one did not
       await see('The code is not here yet. Type My ID instead.');
       await without('On the new device, type My ID.');
-      await item(/A new phone wants to join/).waitFor({ timeout: 5000 });
+      await item(/A new device of yours/).waitFor({ timeout: 5000 });
 
       await put({ asking: asks({ count: 21, kind: 'phone', full: true, until: AT + 370_000 + i }) });
       await page.locator('.my-id-ask').waitFor({ timeout: 5000 }); // the large code says the same sentence until the request opens
@@ -2140,7 +2140,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await see(grouped(OTHER));
     await see('Requests no longer ring here. They still show in this menu.');
     assert.equal(await page.locator('.my-id-small-code img').count(), 0);
-    await item(/A new phone wants to join/).click();
+    await item(/A new device of yours/).click();
 
     await answer('enter', { result: { no: 'scan' } });
     await page.getByRole('textbox', { name: 'The two numbers' }).fill(MINE.slice(0, 2));
@@ -2233,17 +2233,17 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.keyboard.press('Escape');
     await code.waitFor({ timeout: 5000 });
     await put({ asking: asks({ kind: 'phone', until: AT + 380_000 }) });
-    await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+    await page.getByRole('dialog', { name: 'A new device of yours' }).waitFor({ timeout: 5000 });
     await field.waitFor({ timeout: 5000 });
     assert.deepEqual(errors, []);
   });
 
-  await t.test('a tap on "A new PC wants to join" opens the request on every screen of the phone frame', async () => {
+  await t.test('a tap on "A new device of yours" opens the request on every screen of the phone frame', async () => {
     const chat = { view: 'chat', id: 'c-1' };
     const tasks = { view: 'tasks' };
     const mine = inOne({ asking: asks() });
     const seen = async ({ page, errors }, view) => {
-      await page.getByRole('dialog', { name: 'A new PC wants to join' }).waitFor({ timeout: 5000 });
+      await page.getByRole('dialog', { name: 'A new device of yours' }).waitFor({ timeout: 5000 });
       await hasFocus(page.getByRole('textbox', { name: 'The two numbers' }), 'typing works at once');
       assert.equal(await page.evaluate(() => window.app.route.value.view), view);
       assert.deepEqual(errors, []);
@@ -2350,7 +2350,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   await t.test('the phone: only the app answers for My ID, and without it there is nothing of it', async () => {
     const old = await start({ phone: true, can: false, mine: inOne({ asking: asks() }) });
     await old.open();
-    assert.doesNotMatch(await old.text(), /My ID|wants to join/);
+    assert.doesNotMatch(await old.text(), /My ID|wants to join|device of yours/);
     await old.button('Your account').click();
     assert.equal(await old.page.locator('.popover [class*="my-id"]').count(), 0);
     assert.deepEqual(await old.page.evaluate(() => [window.myIdCalls, window.shellMessages.filter(({ t: kind }) => kind === 'myId'), window.rpcCalls.filter(({ method }) => method.startsWith('myId.'))]), [[], [], []], 'neither the app nor a PC is asked');
@@ -2481,11 +2481,11 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const field = page.getByRole('textbox', { name: 'The two numbers' });
     await open();
     await see('Requests no longer ring here. They still show in this menu.');
-    await item(/A new phone wants to join/).waitFor({ timeout: 5000 });
+    await item(/A new device of yours/).waitFor({ timeout: 5000 });
     await noCodeAt(view, 'silent requests');
     await fits('silent requests');
     await shoot(`${at}-plain-quiet`);
-    await item(/A new phone wants to join/).click();
+    await item(/A new device of yours/).click();
     await field.waitFor({ timeout: 5000 });
     await answer('enter', { result: { no: 'scan' } });
     await field.fill('12');
