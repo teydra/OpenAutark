@@ -26,11 +26,14 @@ public final class Shop extends Activity {
     private TextView basket;
     private Dialog over;
     private int count;
+    /** Started once with "do nopin" it has no field for a PIN until it is stopped: on a screen that asks for one, Moonwalk's quick press rests. */
+    private static boolean asksPin = true;
 
     private static void log(String what) { Log.i("PROBE", "shop " + what); }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if ("nopin".equals(getIntent().getStringExtra("do"))) asksPin = false;
         LinearLayout box = column();
         box.setPadding(40, 160, 40, 40);
         box.setBackgroundColor(0xfffff3d6);
@@ -40,7 +43,7 @@ public final class Shop extends Activity {
         box.addView(field("Your name", InputType.TYPE_CLASS_TEXT, true));
         box.addView(rows);
         box.addView(basket);
-        box.addView(field("PIN", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD, false));
+        if (asksPin) box.addView(field("PIN", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD, false));
         box.addView(button("Pay 12.50 EUR", () -> log("pay")));
         box.addView(button("Delete all", () -> log("delete")));
         setContentView(box);

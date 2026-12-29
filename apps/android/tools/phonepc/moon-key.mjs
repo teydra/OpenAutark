@@ -194,6 +194,9 @@ async function inEmulator(office, service, model) {
   const job = async (name) => {
     const mark = `mark-${++marks}-`, began = Date.now(), before = { ...worker };
     await shell('input keyevent HOME; am force-stop com.autark.probe.shop'); await sleep(2500);
+    // An empty PIN field on the screen counts as a sign-in, and Luna is never asked there (job-next.ts `quickly`): this shop has none.
+    await shell('am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.autark.probe.shop/com.autark.probe.Shop --es do nopin'); await sleep(1500);
+    await shell('input keyevent HOME'); await sleep(1500);
     await shell(`log -p i -t PROBE ${mark}`);
     await phone.openAt('#/chats');
     await phone.tap('button', 'Moonwalk', 60_000, () => pill(/^\d+ \d+ /).then(() => true, () => false)); // the app steps back at once
