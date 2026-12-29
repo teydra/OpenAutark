@@ -99,7 +99,7 @@ export class DeviceMesh implements DeviceService {
       peerOf: (id, channel, via) => this.peerOf(id, channel, via), attach: (id, peer, dialer, via) => this.attach(id, peer, dialer, via),
     });
     this.dials = new MeshDial({
-      me: deps.identity.deviceId, log: deps.log, now: () => deps.clock.now(), signer: () => this.signer(), ways: (record) => this.ways(record), live: (id) => this.live(id),
+      me: deps.identity.deviceId, log: deps.log, signer: () => this.signer(), ways: (record) => this.ways(record), live: (id) => this.live(id),
       wanted: (id) => { const record = this.wanted(id); if (!record) throw notLinked(id); return record; }, blocked: (record) => this.relays?.blocked(record) ?? false,
       peerOf: (id, channel, via) => this.peerOf(id, channel, via), attach: (id, peer, dialer, via) => this.attach(id, peer, dialer, via), refused: async (said) => await this.company?.refused?.(said) ?? false,
     });

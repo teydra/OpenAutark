@@ -8,7 +8,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Signer } from '../../shared/link/index.ts';
 import type { Logger } from '../contracts.ts';
 import type { SecureChannel, SocketLike } from './channel.ts';
-import { openChannel, seenText, type Via, type Ways } from './reach.ts';
+import { openChannel, type Via, type Ways } from './reach.ts';
 import type { DeviceRecord } from './repo.ts';
 import type { RpcPeer } from './rpc-peer.ts';
 
@@ -17,7 +17,6 @@ export interface DialHost {
   /** This PC's device id. */
   me: string;
   log: Logger;
-  now(): number;
   signer(): Signer;
   /** The row of a PC the mesh links with; it throws for any other. */
   wanted(deviceId: string): DeviceRecord;
@@ -76,7 +75,7 @@ export class MeshDial {
     const { error, said, ...ended } = 'stale' in result ? { refused: false, error: new Error('the link that came up meanwhile closed again'), said: [] } : result;
     let { refused } = ended;
     for (const text of said) if (await host.refused(text)) { refused = true; break; } // each until one is believed: a wrong device may have said the first
-    const message = host.blocked(record) ? `Can't reach ${record.name}. It is on, but the two networks block each other.` : `${record.name} is off or offline (${seenText(record.lastSeenAt, host.now())}).`;
+    const message = host.blocked(record) ? `Can't reach ${record.name}. It is on, but the two networks block each other.` : `${record.name} is off or offline.`;
     throw new WorkforceError('unavailable', message, { cause: error, details: { deviceId, reachable: false, ...(refused ? { refused } : {}) } }); // connect logs it
   }
 }

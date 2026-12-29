@@ -279,7 +279,7 @@ test('registry: a call to a paired PC without a live link dials it; an unreachab
   await settle();
   const failed = await registry.call('screen.peek', {}, ctx, 'call_2');
   assert.equal(failed.isError, true);
-  assert.match((failed.content[0] as { text: string }).text, /^Laptop is off or offline \(last seen just now\)\.$/);
+  assert.match((failed.content[0] as { text: string }).text, /^Laptop is off or offline\.$/);
   assert.equal(failed.effect, undefined, 'nothing was sent: no unknown effect');
 });
 
