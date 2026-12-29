@@ -2,6 +2,7 @@
 // opens only by a tap. A line of ours shows a clock until a device of the friend has it.
 // Owns: those lines and the field. Never: data or code of a company's chat (only its look, styles/friends.css).
 
+import { Fragment } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Friend, FriendLine } from '../../../shared/model/friends.ts';
 import { FRIEND_TEXT_MAX } from '../../../shared/model/friends.ts';
@@ -83,7 +84,7 @@ export function ChatView({ friend, phone }: { friend: Friend; phone: boolean }) 
             const today = relativeDay(line.at);
             const fresh = today !== day;
             day = today;
-            return <>{fresh && <li key={`day ${line.id}`} class="friend-day">{today}</li>}<Line key={line.id} line={line} waits={!!line.mine && !line.got} /></>;
+            return <Fragment key={line.id}>{fresh && <li class="friend-day">{today}</li>}<Line line={line} waits={!!line.mine && !line.got} /></Fragment>;
           })}
           {open?.out.map((line) => <Line key={line.id} line={line} waits {...(line.failed ? { onAgain: () => void send(id, line.text, line) } : {})} />)}
         </ol>

@@ -1,5 +1,6 @@
 /* People: the friends by My ID, the chat with one of them and the small bar of a call (ui/shell/friends). Digits, code and
-   sentences are My ID's (my-id.css), the ring is the company call's (calls.css). */
+   sentences are My ID's (my-id.css), the ring is the company call's (calls.css).
+   Owns: the .friend… and .friends-… rules, the dot at the person's picture. Never: a second look for digits, code or ring. */
 
 /* something waits in People: a dot at the person's picture */
 .profile-button:has(> .profile-news) { position: relative; }
@@ -19,7 +20,7 @@ body:has(.friends-layer.phone) .mobile-shell > .status-host { position: fixed; z
 .friends-body { display: flex; flex: 1; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden auto; padding: 20px; }
 .friends-body > p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .friends-body > .my-id-lead { outline: none; font-size: calc(16px * var(--ui-text, 1)); font-weight: 600; text-wrap: balance; }
-.friends-body .my-id-small { color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
+.friends-body .my-id-small { text-align: start; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
 .friends-body .my-id-wait { outline: none; }
 .friends-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .friends-field { display: flex; flex-direction: column; gap: 6px; color: var(--secondary); }
@@ -29,6 +30,7 @@ body:has(.friends-layer.phone) .mobile-shell > .status-host { position: fixed; z
 .friends-layer.phone :is(.friends-buttons, .friends-foot) > .button { flex: 1 1 100%; min-height: 48px; }
 .friends-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
 .friends-own { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; color: var(--secondary); }
+.friends-body > .friends-own { flex: none; justify-content: center; }
 .friends-own > .my-id-number { color: var(--text); font-size: inherit; white-space: nowrap; }
 
 .friends-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
@@ -57,7 +59,8 @@ body:has(.friends-layer.phone) .mobile-shell > .status-host { position: fixed; z
 .friend-text > a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .friend-at { display: flex; align-items: center; gap: 4px; margin-top: 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
 .friend-again { min-height: 32px; padding: 0; border: 0; background: none; color: var(--danger); font: inherit; font-size: calc(13px * var(--ui-text, 1)); text-decoration: underline; cursor: pointer; }
-.friend-day { margin: 8px 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-align: center; }
+/* never what the browser holds on to: older lines come above, and the line being read stays where it is */
+.friend-day { overflow-anchor: none; margin: 8px 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-align: center; }
 .friend-write { display: flex; flex: none; align-items: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .friend-write > textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 140px; box-sizing: border-box; padding: 10px 14px; border-radius: 22px; font-size: max(16px, 1em); line-height: 1.4; resize: none; }
 .friend-send { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--text); color: var(--surface); }

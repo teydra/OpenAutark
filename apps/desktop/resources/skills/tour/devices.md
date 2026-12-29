@@ -20,6 +20,11 @@ and others can join with their own view. A device means a computer or a phone.
   other one (an older version there takes the first two). No numbers: a phone scans the QR code under My ID, a PC takes
   **Copy the link as text** from there, and the first device asks once for a yes. On the same Wi-Fi it works without internet. Pick the company under "On your other devices", then **Add to this device**.
   I: `devices.add_mine`, `devices/linking-pcs`, `devices/phone-app`.
+- **A friend outside the company.** Somebody with Autark on their own device, to write to and call, without letting
+  them into anything. Try: the menu with their name, **People**, **Add by My ID**, the friend's nine digits. The screen
+  shows four digits; the friend types them on their device. Without digits: the friend opens **Show my code**, a phone
+  scans it. Calls are sound only. A friend sees no company, no files, no other chat; the chat has **Remove friend**.
+  These chats are the person's own: I have no tool that reads or writes them. Needs: this version on both sides.
 - **Another user or a new company.** The profile menu shows the users of this device, each with their companies.
   On a PC **+** there offers **New company** (it asks who it is for), **New user** and **Connect my other device**.
   On an Android phone **+** asks for the user first: choose one, **Create a new user** or **Connect with My ID**.

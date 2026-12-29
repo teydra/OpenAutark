@@ -385,8 +385,15 @@ test('a friend by My ID, on a phone without a company and on a PC', { timeout: 3
     assert.equal(ben.who.lines[mia.who.id].filter((line) => line.mine).length, 1, 'one line, however often it is sent');
     for (let i = 0; i < 70; i++) ben.who.lines[mia.who.id].unshift({ id: `old-${i}`, at: Date.now() - 86_400_000 - i * 60_000, text: `An older line ${i}`, seen: true, ...(i % 3 ? {} : { mine: true, got: true }) });
     await engines.tell(ben.who, 'myId.friendLine', { id: mia.who.id });
+    await ben.shows(ben.button('Older messages'));
+    const oldest = await ben.layer.locator('.friend-lines .friend-text').first().innerText();
+    const reading = ben.layer.getByText(oldest, { exact: true });
+    await ben.button('Older messages').scrollIntoViewIfNeeded();
+    const stood = (await reading.boundingBox()).y;
     await ben.button('Older messages').click();
     await ben.shows(ben.layer.getByText('An older line 40', { exact: true }));
+    const stands = (await reading.boundingBox()).y;
+    assert.ok(Math.abs(stands - stood) < 60, `the line being read stays: ${stood} → ${stands}`);
     await sound('chat');
     await mia.page.setViewportSize({ width: 360, height: 400 }); // the keyboard is open
     await mine.fill('A long answer that needs more than one line of the field, because there is so much to tell today.');
