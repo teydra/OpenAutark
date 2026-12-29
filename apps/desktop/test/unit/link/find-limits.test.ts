@@ -98,10 +98,11 @@ test('a dial that never ends is given up after ten seconds', async () => {
   const order = await relayOrder(b.place, net.hosts);
   const first = net.relay(order[0]!);
   first.silent = true;
+  const mine = () => [...first.dialing].filter((one) => one.device === 'b').length; // the other side may dial the same relay
   await net.time.advance(5 * SECOND);
   assert.deepEqual(good(finder.state().listens[0]!), order.slice(1, 4));
-  assert.equal(first.dialing.size, 1);
+  assert.equal(mine(), 1);
   await net.time.advance(6 * SECOND);
-  assert.equal(first.dialing.size, 0);
+  assert.equal(mine(), 0);
   net.stop();
 });
