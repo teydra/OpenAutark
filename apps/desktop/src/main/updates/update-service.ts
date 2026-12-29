@@ -324,7 +324,7 @@ export class UpdateService {
   /** The install did not happen: the app takes its work back (nothing happened before the drain) and says why. */
   private refused(refusal: InstallRefused): void {
     this.options.cancelInstall?.();
-    this.options.log?.(`update not installed (${refusal.next})`);
+    this.options.log?.(`update not installed (${refusal.next}): ${refusal.message}`);
     if (refusal.next === 'redownload') { this.emit({ status: 'error', failure: 'download', message: refusal.message }); this.armCheck(againIn(1, PACE.send)); }
     else if (refusal.next === 'manual') this.emit({ status: 'available', automaticInstall: false, needsPassword: undefined, failure: undefined, message: refusal.message });
     else this.emit({ status: 'downloaded', message: refusal.message, ...(refusal.quiet ? { cancelled: true, failure: undefined } : { failure: 'restart' }) });
