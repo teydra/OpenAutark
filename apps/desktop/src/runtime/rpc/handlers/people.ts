@@ -83,7 +83,7 @@ export function register(table: HandlerTable): void {
     const all = peopleOf(ctx.services).list();
     if (!person) return all;
     const ceo = person.role === 'ceo'; // F13: everyone whole, as the owner's list; a member the directory without the revoked
-    return all.filter((entry) => ceo || entry.status !== 'revoked').map((entry) => viewPerson(person.id, entry, ceo));
+    return all.filter((entry) => !entry.nameOnly && (ceo || entry.status !== 'revoked')).map((entry) => viewPerson(person.id, entry, ceo));
   });
   table.add('people.save', { agent: 'setup', secure: true, person: 'ceo', params: {
     type: 'object',
