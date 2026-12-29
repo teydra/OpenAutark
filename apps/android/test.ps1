@@ -162,6 +162,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/HearingModel.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/HeldAudio.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/MoonEar.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/MoonLine.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/MoonTalk.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/LaterTake.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java') +

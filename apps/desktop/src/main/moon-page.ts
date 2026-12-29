@@ -58,7 +58,7 @@ const $ = id => document.getElementById(id);
 const field = $('field'), form = document.querySelector('form'), KEY = navigator.platform.startsWith('Mac') ? '⌘D' : 'Ctrl+D';
 const QUIET_MS = 90000, ESC = 'Press Esc again to stop.';
 let current, turns = [], order = '', starting = false, drawn = '', escaped = 0, tall = 0, trouble, back = 0;
-// live: heard and not yet in the order. sent: a finished part of it, on its way there.
+// sent: a finished part, on its way into the order. live: what was said since, still changing.
 let mic, wanted = false, live = '', sent = '', wordAt = 0;
 const running = () => !!current && !current.end;
 function error(text) { $('error').textContent = text || ''; $('error').hidden = !text; }
@@ -92,9 +92,9 @@ function line(cls, text) { const el = document.createElement('div'); el.classNam
 // What was said, and what is being done about it.
 function now() {
   const on = running(), question = on && current.ask?.text;
-  $('now').hidden = !on && !starting && !live;
+  $('now').hidden = !on && !starting && !live && !sent;
   $('now').classList.toggle('asks',!!question);
-  const words = [order,live].filter(Boolean).join(' ');
+  const words = [order,sent,live].filter(Boolean).join(' ');
   if ($('order').textContent !== words) { $('order').textContent = words; $('order').scrollTop = 1e6; }
   const step = question || (on ? current.step : starting ? 'Starting' : 'Listening');
   if ($('msg').textContent !== step) $('msg').textContent = step;
@@ -105,7 +105,7 @@ window.paint = state => {
   current = state.job; turns = state.turns; order = state.order; starting = state.starting;
   const on = running(), last = turns.at(-1);
   if (on) wordAt = Date.now();
-  if (sent && order.endsWith(sent)) live = sent = '';
+  if (sent && order.endsWith(sent)) sent = '';
   const key = JSON.stringify(turns);
   if (key !== drawn) {
     drawn = key;
@@ -134,15 +134,15 @@ const newEar = () => moonEar({
     for (let i=0;i<bytes.length;i+=8192) bin += String.fromCharCode(...bytes.subarray(i,i+8192));
     return (await post({act:'hear',wav:btoa(bin),before,live})).words;
   },
-  live(words) { wordAt = Date.now(); live = words; sent = ''; now(); },
+  live(words) { wordAt = Date.now(); live = words; now(); },
   part(words) {
     words = words.replace(/\\s+/g,' ').trim();
-    live = sent = words; now();
+    sent = [sent,words].filter(Boolean).join(' '); live = ''; now();
     if (!words) return;
     wordAt = Date.now();
-    ask('words',{text:words}).then(() => { if (sent === words) { live = sent = ''; now(); } });
+    ask('words',{text:words}).then(() => { if (sent.startsWith(words)) { sent = sent.slice(words.length).trim(); now(); } });
   },
-  unheard() { live = sent = ''; now(); error("I couldn't hear that. Please say it again."); },
+  unheard() { live = ''; now(); error("I couldn't hear that. Please say it again."); },
 });
 let ear = newEar();
 // Opens or closes the microphone. Closed by its button: what was said last still counts.

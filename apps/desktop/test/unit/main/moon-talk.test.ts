@@ -80,6 +80,7 @@ test('the ear reads a sentence while it is spoken, ends it at a pause, and cuts 
   await speak(13_000);
   assert.ok(parts.length >= 3, 'a minute without a breath still arrives');
   assert.ok(takes.every((length) => length <= 6100 * 16));
+  assert.ok(parts.slice(1).every((words) => words === 'words'), 'cut in the middle, a part is not what was read past its end');
 });
 
 test('on the live line words come one by one, count when the whole sentence gets no answer, and without the line it is read again', async (t) => {

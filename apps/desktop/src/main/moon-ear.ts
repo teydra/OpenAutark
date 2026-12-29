@@ -101,6 +101,11 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     if (!open && marks.length >= WORD && deps.line?.up()) { open = true; fell = clock; }
     if (open && framed > sent) { deps.line!.sound(held.slice(sent, framed)); sent = framed; }
   };
+  /** What is said and not finished yet: a part still being read stays in sight while the next one begins. */
+  const show = (now: string): void => {
+    const all = [...parts.map((part) => part.words.trim()), now.trim()].filter(Boolean).join(' ');
+    if (all) deps.live(all);
+  };
   const readTo = (at: number, to: number): string | undefined => seen?.take === at && seen.to >= to + HINT / 2 ? seen.words : undefined;
   /** The quietest moment of the last two seconds: there a long sentence is cut. */
   const quietest = (): number => {
@@ -117,7 +122,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     if (!marks.length || (marks.length < WORD && framed - last >= PAUSE)) {
       if (framed > LEAD) drop(framed - LEAD); // nothing said: only the breath before the next word stays
     } else if (framed - last >= (GOES_ON.test(readTo(take, last) ?? flow) ? OPEN : PAUSE) || (framed >= LONG && framed - last >= TAIL)) finish(last + TAIL, last);
-    else if (framed >= (open ? 2 * LONG : LONG)) { const at = quietest(); finish(at, at); }
+    else if (framed >= (open ? 2 * LONG : LONG)) finish(quietest(), Infinity); // what was read so far goes past the cut
   };
   /** The sentence so far is worth reading again: a second went by, or a pause begins that may be its end. */
   const wanted = (): boolean => {
@@ -133,7 +138,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     const one = { take: at, to, done: deps.hear(held.slice(0, to), before, true).then((said) => {
       const words = said.trim();
       if (!seen || seen.take < at || (seen.take === at && seen.to < to)) seen = { take: at, to, words };
-      if (!closed && at === take && words && !flows()) deps.live(words);
+      if (!closed && at === take && words && !flows()) show(words);
       return words;
     }).catch(() => undefined).finally(() => { reads.splice(reads.indexOf(one), 1); peek(); }) };
     reads.push(one);
@@ -161,7 +166,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
   const work = async (): Promise<void> => {
     if (busy) return;
     busy = true;
-    try { for (let part = parts[0]; part && !closed; part = parts[0]) { await read(part); parts.shift(); } } finally { busy = false; }
+    try { for (let part = parts[0]; part && !closed; part = parts[0]) { await read(part); parts.shift(); if (!closed) show(flow); } } finally { busy = false; }
   };
 
   return {
@@ -187,11 +192,9 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     },
     heard(n, words) {
       const told = parts.find((part) => part.piece === n);
-      if (told) told.words = words;
-      if (closed || !open || n !== piece || words === flow) return;
-      flow = words;
-      fell = clock;
-      if (words.trim()) deps.live(words.trim());
+      if (closed || (!told && (!open || n !== piece || words === flow))) return;
+      if (told) told.words = words; else { flow = words; fell = clock; }
+      show(flow);
     },
     lost() {
       for (const part of parts) part.piece = -1;
