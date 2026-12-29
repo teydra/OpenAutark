@@ -107,6 +107,9 @@ export function repeatsName(tail: string, name: string): boolean {
   return !said || (!!own && (said.startsWith(own.slice(0, 30)) || own.startsWith(said)));
 }
 
+/** The words, when nothing but quoted ones stand behind a number: 107 "Yes, noon works" is `t 107 "…"` without its letter, no talk. */
+export const quotedOnly = (tail: string): string | null => { const r = new RegExp(`^${Q}$`).exec(tail.trim()); return r && un(r[1]); };
+
 /** One line of the model as a command, null when it can't be read. */
 export function parse(line: string): MoonLine | null {
   const s = undressed(line);

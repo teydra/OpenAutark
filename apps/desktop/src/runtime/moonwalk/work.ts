@@ -11,6 +11,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { combineCosts, type AttemptCost } from '../models/pricing.ts';
 import { safeRedact } from '../tools/outputs.ts';
 import { openMoonLine, type MoonLineOptions } from './ask.ts';
+import { quickAsker, warmQuick } from './ask-quick.ts';
 import { pickSeat } from './ask-seats.ts';
 import { moonwalk } from './job.ts';
 import { MoonRefused } from './job-refused.ts';
@@ -42,7 +43,7 @@ export interface MoonWork {
   onAsk?: MoonJob['onAsk'];
   listen?: MoonJob['listen'];
   parts?: MoonJob['parts'];
-  /** Finds a press faster than the worker, where it is sure (types.ts). */
+  /** Finds a press faster than the worker, where it is sure (types.ts). Without it: the company's own (ask-quick.ts). */
   quick?: MoonJob['quick'];
   /** The page is open; from here on the job may act. */
   opened?(): void;
@@ -73,21 +74,21 @@ export function moonActive(signal: AbortSignal): void {
 }
 
 export async function workJob(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
-  const { job, url, page, signal, rules, limits, onStep, onAsk, listen, parts, quick } = work;
+  const { job, url, page, signal, rules, limits, onStep, onAsk, listen, parts } = work;
   moonActive(signal);
   moonWords(services, job);
   const prices: AttemptCost[] = [];
-  const line = openMoonLine(services, {
-    ...options,
-    onUsage(entry) {
-      const price = priceAttempt(services, entry, entry.usage, work.ref);
-      prices.push(price);
-      bookTurnCost(services, work.payer, work.ref, combineCosts([price]));
-      options.onUsage?.(entry);
-    },
-  });
+  const onUsage: NonNullable<MoonLineOptions['onUsage']> = (entry) => {
+    const price = priceAttempt(services, entry, entry.usage, work.ref);
+    prices.push(price);
+    bookTurnCost(services, work.payer, work.ref, combineCosts([price]));
+    options.onUsage?.(entry);
+  };
+  const line = openMoonLine(services, { ...options, onUsage });
+  const quick = work.quick ?? quickAsker(services, { onUsage, fetch: options.fetch, safe: (text) => moonSafe(services, text) });
   try {
     if (page.apps && rules) void line.warm('work', rules);
+    if (!work.quick) warmQuick(services, options.fetch);
     if (work.startApp) {
       await work.startApp();
       moonActive(signal);
@@ -98,7 +99,7 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     const result = await moonwalk({
       job, url, page, signal, log: stepTimes(services.log, page),
       ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(listen ? { listen, parts } : {}),
-      ...(quick ? { quick } : {}), onTrouble: () => void line.warm('help', rules ?? RULES),
+      quick, onTrouble: () => void line.warm('help', rules ?? RULES),
       ...(onAsk ? { onAsk: (text: string | null) => onAsk(text === null ? null : moonSafe(services, text)) } : {}),
       ...(onStep ? { onStep: (step: string) => onStep(moonSafe(services, step)) } : {}),
       ask: (question, bill) => line.ask({
