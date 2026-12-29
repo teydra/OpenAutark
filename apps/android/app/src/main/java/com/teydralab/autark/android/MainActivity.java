@@ -240,6 +240,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         for (int used : companies.ports()) live.add(Entrance.originOf(used));
         List<String> wipes = owed.due(live, forgettingOrigin);
         boolean paged = state != null && state.getBoolean(PAGE); // the company's page was open before Android made this screen anew
+        boolean anew = state != null;
         Runnable proceed = () -> {
             // Wiping page storage can take long enough for the app to change displays in either direction.
             companies.screen(AgentScreen.sign(this));
@@ -251,7 +252,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             started = true;
             PhoneConnection.Paired paired = companies.current();
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
-            else showStart(null);
+            else showStart(anew && companies.screen() == null ? HomePage.waiting() : null);
             boolean brought = arrivals.pass();
             if (!hostTap && !brought && !paged && !moving && !WebViewScreen.on(content)) followWaiting(); // never over a call, a notice's place, a share or the page a person was in: it waits on the disk for the next start
             forgetNote();
