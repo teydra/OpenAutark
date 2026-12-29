@@ -75,6 +75,8 @@ import { postPair } from './pair-post.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { CompanyWays } from './rendezvous/meet.ts';
+import { kvTexts } from './rendezvous/text-store.ts';
+import { Texts } from './rendezvous/texts.ts';
 import { wakeOverRelays } from './relay-wake.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { relayAddressFile } from './rendezvous/relay-dial.ts';
@@ -373,14 +375,16 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   mesh.setWaker(meet.relay); // 19.11.2026: a wake to an own PC's helper goes through this meeting-server connection (devices/wake.ts)
   // 29.12.2026: the devices of this company find each other over the public relays (rendezvous/meet.ts)
   const gone = new GoneWords({ company, removed: company.removed, db: s.db, numbers: () => s.numbers, clock: s.clock });
+  const texts = new Texts({ store: kvTexts(s.db, s.clock), seconds: () => finding.seconds(), log: s.log }); // what waits for a device no link reaches
   ways = new CompanyWays({
-    finding, identity, db: s.db, bus: s.bus, log: s.log, clock: s.clock, mesh, phones: bridge, stun, gone, over: () => finding.look(),
+    finding, identity, db: s.db, bus: s.bus, log: s.log, clock: s.clock, mesh, phones: bridge, stun, gone, texts, over: () => finding.look(),
     addresses: () => listener.state().addresses, dial: (address, to) => dialPeer(address, undefined, to), rows: () => company.state.rows(),
     knows: (key) => key === company.selfKey || Boolean(s.numbers?.deviceByKey(key)) || removalsOf(s.db).some((one) => one.key === key),
     admit: async (rows, key) => (s.numbers && !removedHere(s.db) ? admitRows({ db: s.db, numbers: s.numbers, log: s.log, clock: s.clock }, rows, key) : false),
   });
   ways.words = async (deviceId, word, answered) => {
     const key = devicesRepo.get(deviceId)?.publicKey;
+    if (key && word.w === 'text') return texts.take(key, word);
     if (word.w !== 'gone' || !key) throw new Error('nobody reads this word here');
     await gone.read(key, word, answered);
   };

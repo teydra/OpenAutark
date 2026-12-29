@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { MINUTE, Net, SECOND } from '../link/find-net.ts';
 import { silentLog } from './fakes.ts';
 import { linkedPair, type Node } from './mesh-nodes.ts';
+import { kvTexts } from '../../../src/runtime/devices/rendezvous/text-store.ts';
 import { Texts, type Msg } from '../../../src/runtime/devices/rendezvous/texts.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { Air, onRelays, type Found } from './ways-rig.ts';
@@ -16,9 +17,9 @@ const line = (n: number): Msg => ({ kind: 'test', id: `line-${n}`, body: `Text $
 
 interface App extends Found { texts: Texts; got: Msg[]; close(): void }
 /** The app on this PC starts: what waits for others is read from its database again. */
-function app(net: Net, air: Air, at: Node, read?: (msg: Msg) => 'stored' | 'refused'): App {
-  const texts = new Texts({ db: at.db, clock: at.clock, log: silentLog }), got: Msg[] = [];
-  texts.reads('test', (_from, msg) => { const said = read?.(msg) ?? 'stored'; if (said === 'stored') got.push(msg); return said; });
+function app(net: Net, air: Air, at: Node, read?: (msg: Msg) => 'kept' | 'refused'): App {
+  const texts = new Texts({ store: kvTexts(at.db, at.clock), seconds: () => Math.floor(at.clock.now() / 1000), log: silentLog }), got: Msg[] = [];
+  texts.reads('test', (_from, msg) => { const said = read?.(msg) ?? 'kept'; if (said === 'kept') got.push(msg); return said; });
   const found = onRelays(net, air, at, { texts });
   found.ways.words = async (deviceId, word) => { if (word.w === 'text') await texts.take(new DevicesRepo(at.db).get(deviceId)!.publicKey!, word); };
   return { ...found, texts, got, close: () => { found.ways.stop(); found.finding.stop(); } };
@@ -63,11 +64,11 @@ test('a text that is not stored now holds those behind it and comes again; a ref
   const mine = app(net, air, low), other = app(net, air, high, (msg) => {
     if (msg.id === 'line-1') return 'refused';
     if (msg.id === 'line-2' && full) throw new Error('its chat is not here yet');
-    return 'stored';
+    return 'kept';
   });
   for (let n = 1; n <= 3; n++) mine.texts.send(to, `line-${n}`, line(n));
   await net.time.advance(30 * SECOND);
-  assert.deepEqual(other.got, []);
+  assert.equal(other.got.length, 0);
   assert.deepEqual(mine.texts.waiting(to), ['line-2', 'line-3']);
   full = false;
   await net.time.advance(2 * MINUTE);
