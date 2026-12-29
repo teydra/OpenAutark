@@ -80,6 +80,7 @@ for (const [name, { there, open }] of Object.entries(BROWSERS)) {
 
     assert.ok(seen.asked.every((url) => url.startsWith('https://openautark.com/meet/') || url.endsWith('/favicon.ico')), seen.asked.join('\n'));
     assert.ok(seen.asked.every((url) => !url.includes(link.split('#')[1])), 'the link goes to no server');
-    assert.deepEqual(seen.errors.filter((line) => !/WebSocket|NS_ERROR/i.test(line)), []);
+    // WebKit calls a key of the viewport it does not know an error
+    assert.deepEqual(seen.errors.filter((line) => !/WebSocket|NS_ERROR|^Viewport argument key/i.test(line)), []);
   });
 }
