@@ -12,6 +12,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 - Android app before there is a company on the phone: when the phone switches between light and dark, a text you shared to Autark still waits for your chat, and the menu you were in stands again instead of asking who uses this device. A company link that waits for your name also comes back when Android closed the app meanwhile. Shared files come back only while the app keeps running; if they are gone, share them again. Not tried on a real phone yet. Nothing to repair.
 - Android app: after you remove the last company on the phone, the menu opens, no longer now and then the old screen “Connect to Autark”. Not tried on a real phone yet. Nothing to repair.
 - When you share a text or files to Autark on Android, the card “Pick a chat for …” no longer covers the first chat in the list. Not tried on a real phone yet. Nothing to repair.
+- A company with very many files starts sooner: Autark no longer compares all stored files with the sync's change list before it is ready, but afterwards, bit by bit. In a company with 230,000 files that step took 4 to 5 seconds. Nothing to repair.
 
 ## 0.3.77-beta.6
 
