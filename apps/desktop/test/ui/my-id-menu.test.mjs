@@ -213,6 +213,9 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   const { outputFiles: [style] } = await bundle({ entryPoints: [path.join(root, 'src/ui/styles/index.css')], outdir: 'out' });
   const browser = await chromium.launch({ executablePath: process.env.AUTARK_TEST_CHROMIUM });
   t.after(() => browser.close());
+  // Every page is closed with its subtest: with all of them open the browser stands still before the last ones.
+  const opened = [];
+  t.afterEach(() => Promise.all(opened.splice(0).map((context) => context.close())));
   if (shots) await mkdir(shots, { recursive: true });
 
   /** A window or phone page with the menu closed and `mine` as this device's My ID. `at`: the real phone frame on that route;
@@ -221,6 +224,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   const start = async ({ phone = false, mine, falls, on = true, code = true, can = true, pad = false, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false, clock = false, users = false }) => {
     const viewport = { width: width ?? (phone ? 360 : 760), height: height ?? (phone ? 740 : 720) };
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2 * zoom, ...(phone ? { hasTouch: true, userAgent: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' } : {}) });
+    opened.push(context);
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const page = await context.newPage();
     // Only the fixture and the app's own icons; no other traffic. (https: the clipboard needs a secure page.)
