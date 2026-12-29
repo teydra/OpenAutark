@@ -4,6 +4,9 @@
 # script prints the SHA-256 of the inputs and of the exe. B-080: the exe ships unpacked (package.json asarUnpack) and the
 # service runs it from here (install.ps1 beside it), so every app update brings the new broker along.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File resources\broker\build.ps1
+# 29.12.2026: -ProductVersion writes product name and version into both exes; SignPath signs only files that name them.
+# Without it the bytes stay as they were: a new hash would make Windows ask for administrator rights at the next update.
+param([string]$ProductVersion = '')
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -23,6 +26,19 @@ New-Item -ItemType Directory -Force $obj | Out-Null
 $helperCs = Join-Path $obj 'Helper.cs'
 [IO.File]::WriteAllText($helperCs, $body, (New-Object Text.UTF8Encoding($false)))
 
+$stamped = @{}
+if ($ProductVersion) {
+  if ($ProductVersion -notmatch '^(\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?$') { throw "Expected a version like 1.2.3 or 1.2.3-beta.4, got: $ProductVersion" }
+  $number = "$($Matches[1]).0"
+  foreach ($title in 'Autark Desktop Broker', 'Autark Wake Helper') {
+    $info = Join-Path $obj "$title.cs"
+    $lines = @('using System.Reflection;', "[assembly: AssemblyTitle(`"$title`")]", '[assembly: AssemblyProduct("Autark")]',
+      "[assembly: AssemblyFileVersion(`"$number`")]", "[assembly: AssemblyInformationalVersion(`"$ProductVersion`")]")
+    [IO.File]::WriteAllLines($info, [string[]]$lines, (New-Object Text.UTF8Encoding($false)))
+    $stamped[$title] = $info
+  }
+}
+
 $out = Join-Path $here 'AutarkDesktopBroker.exe'
 $wpf = Join-Path $framework 'WPF'
 $references = @(
@@ -31,19 +47,22 @@ $references = @(
   (Join-Path $wpf 'UIAutomationClient.dll'), (Join-Path $wpf 'UIAutomationTypes.dll'), (Join-Path $wpf 'WindowsBase.dll')
 ) | ForEach-Object { "/reference:$_" }
 $sources = @((Join-Path $here 'Broker.cs'), (Join-Path $here 'Worker.cs'), (Join-Path $here 'SignIn.cs'), (Join-Path $here 'Waker.cs'), (Join-Path $here 'ShellJob.cs'), $helperCs)
+if ($ProductVersion) { $sources += $stamped['Autark Desktop Broker'] }
 
 & $csc /nologo /target:exe /platform:anycpu /optimize+ /unsafe /warn:4 "/out:$out" $references $sources
 if ($LASTEXITCODE -ne 0) { throw "csc failed with exit code $LASTEXITCODE" }
-Remove-Item -Recurse -Force $obj
 
 # Keep the basename for older brokers, but never discover a legacy network helper left beside the broker.
 $wakeDir = Join-Path $here 'schedule'
 New-Item -ItemType Directory -Force $wakeDir | Out-Null
 $wakeOut = Join-Path $wakeDir 'AutarkWakeHelper.exe'
 $wakeSource = Join-Path $here 'WakeHelper.cs'
+$wakeSources = @($wakeSource)
+if ($ProductVersion) { $wakeSources += $stamped['Autark Wake Helper'] }
 $wakeReferences = @('System.dll', 'System.Core.dll') | ForEach-Object { '/reference:' + (Join-Path $framework $_) }
-& $csc /nologo /target:winexe /platform:anycpu /optimize+ /warn:4 "/out:$wakeOut" $wakeReferences $wakeSource
+& $csc /nologo /target:winexe /platform:anycpu /optimize+ /warn:4 "/out:$wakeOut" $wakeReferences $wakeSources
 if ($LASTEXITCODE -ne 0) { throw "csc failed for AutarkWakeHelper.exe with exit code $LASTEXITCODE" }
+Remove-Item -Recurse -Force $obj
 
 # 17.12.2026 (0.3.66): this csc (C# 5) has no /deterministic: every build wrote its own PE time stamp, module id (MVID) and
 # <PrivateImplementationDetails>{guid} name, so every app update shipped a broker with a new hash and Windows asked for

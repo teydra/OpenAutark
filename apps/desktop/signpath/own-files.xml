@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "own-files": Autark's own programs. Files of other projects are never submitted. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Autark.exe" product-name="Autark" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="uninstaller.exe" product-name="Autark" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="broker/AutarkDesktopBroker.exe" product-name="Autark" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="broker/schedule/AutarkWakeHelper.exe" product-name="Autark" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
