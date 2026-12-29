@@ -1,0 +1,50 @@
+// A word that has to reach another device, also one that is off for days (29.12.2026): said at once, about every 30 min, and as soon
+// as that device is heard, until it confirmed it.
+//   const telling = new UntilGot(way, words, () => [{ doc, word, told }]);  // asked again before each round: what is due now
+//   telling.fresh();      // something new may be due
+//   telling.heard();      // the other side said something, so it is on now
+// Owns: when a due word is said again. Never: what is due, for how long, or where it is kept that it was told.
+
+import type { Word } from '../../../shared/link/find/messages.ts';
+import type { Words } from '../../../shared/link/find/pieces.ts';
+import type { Way } from '../../../shared/link/find/way.ts';
+
+const MINUTE = 60_000;
+const AGAIN = 30 * MINUTE;
+
+/** `doc` stays the same for one word however often it is said, so it is not taken twice. `told`: the other side has it. */
+export interface Due { doc: string; word: Word; told(): void }
+
+export class UntilGot {
+  private readonly way: Way;
+  private readonly words: Pick<Words, 'say'>;
+  private readonly due: () => readonly Due[];
+  private readonly saidAt = new Map<string, number>();
+  private waits = false;
+
+  constructor(way: Way, words: Pick<Words, 'say'>, due: () => readonly Due[]) {
+    this.way = way;
+    this.words = words;
+    this.due = due;
+    way.onUp(() => this.heard());
+  }
+
+  /** Says what was not said here yet. */
+  fresh(): void { this.round(Infinity); }
+  /** Says all that is due; what was said in the last minute is still on its way. */
+  heard(): void { this.round(MINUTE); }
+
+  private round(least: number): void {
+    const due = this.due(), now = this.way.now();
+    for (const { doc, word, told } of due) {
+      const before = this.saidAt.get(doc);
+      if (before !== undefined && now - before < least) continue;
+      this.saidAt.set(doc, now);
+      void this.words.say(word, doc).then((got) => { if (got) told(); });
+    }
+    if (!due.length || this.waits) return;
+    this.waits = true;
+    // Not all devices of a company in the same second.
+    this.way.later(() => { this.waits = false; this.heard(); }, AGAIN * (0.9 + Math.random() * 0.2));
+  }
+}

@@ -10,6 +10,7 @@ import type { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import type { DeviceMesh } from '../../../src/runtime/devices/mesh.ts';
 import { CompanyWays, type CompanyWaysDeps } from '../../../src/runtime/devices/rendezvous/meet.ts';
 import type { PcRtc } from '../../../src/runtime/devices/rendezvous/pc-rtc.ts';
+import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import type { RtcSocket } from '../../../src/runtime/devices/rendezvous/rtc-socket.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import type { Net, Spec } from '../link/find-net.ts';
@@ -57,8 +58,9 @@ export interface Found { ways: CompanyWays; finding: AppFinder; on: { is: boolea
 /** This PC on the relays; `more` changes what the runtime would hand in. */
 export function onRelays(net: Net, air: Air, pc: Pc, more: Partial<CompanyWaysDeps> = {}, spec: Spec = {}): Found {
   const on = { is: true }, dials: string[] = [];
-  const finding = new AppFinder({ on: () => on.is, open: () => net.finder(pc.name, spec), log: silentLog });
-  const ways = new CompanyWays({
+  let ways: CompanyWays | undefined;
+  const finding = new AppFinder({ on: () => Boolean(ways?.holding()) || (on.is && !removedHere(pc.db)), open: () => net.finder(pc.name, spec), log: silentLog });
+  ways = new CompanyWays({
     finding, identity: pc.identity, db: pc.db, bus: pc.bus, log: silentLog, clock: pc.clock, mesh: pc.mesh,
     phones: { acceptDirect: async () => { throw new Error('no phones here'); } },
     stun: () => undefined, addresses: () => [], rows: () => [], knows: () => true, admit: async () => false,

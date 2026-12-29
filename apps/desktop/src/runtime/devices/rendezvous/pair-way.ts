@@ -5,6 +5,7 @@
 //   pair.up();                    // a link stands, whichever way it came
 //   await pair.reach();           // 'linked', or why not
 //   await pair.say(word, doc);    // a longer word; true: the other side kept it
+//   pair.fresh();                 // deps.due() may hold something new: it is said until the other side confirms it
 // Until the other side has been heard here once, it may not know this device: each knock then goes to its door too, with one of
 // the rows that say who let this device in (rendezvous/first-meeting.ts reads them there).
 // Owns: when this pair knocks, one WebRTC try per exchange, what is known of the other side. Never: who is in a list, the
@@ -21,6 +22,7 @@ import type { Finding } from '../finding.ts';
 import { b64url, fromB64url } from '../keys.ts';
 import type { PcRtc } from './pc-rtc.ts';
 import type { RtcSocket } from './rtc-socket.ts';
+import { UntilGot, type Due } from './until-got.ts';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -62,6 +64,8 @@ export interface PairDeps {
   found?(addresses: readonly string[]): void;
   /** Keeps a word. If it throws, the other side sends it again. */
   word?(word: Word): void | Promise<void>;
+  /** What the other side has to hear until it confirms it. */
+  due?(): readonly Due[];
   /** The rows that say who let this device in, each by itself. */
   rows?(): readonly Plain[];
   /** The other side was heard on the relays once, also in an earlier run. */
@@ -78,6 +82,7 @@ export class PairWay {
   private tries: Tries | undefined;
   private words: Words | undefined;
   private knock: Knock | undefined;
+  private telling: UntilGot | undefined;
   private closed = false;
   private seeking = false;
   private heardAt = -Infinity;
@@ -114,6 +119,8 @@ export class PairWay {
     });
     this.knock = new Knock(way, () => this.ring());
     if (this.seeking) this.knock.start();
+    this.telling = new UntilGot(way, this.words, () => this.deps.due?.() ?? []);
+    this.telling.fresh();
   }
 
   // ---------------------------------------------------------------- what its owner says
@@ -146,6 +153,17 @@ export class PairWay {
   async say(word: Word, doc?: string): Promise<boolean> {
     await this.ready;
     return this.closed || !this.words ? false : this.words.say(word, doc);
+  }
+
+  /** Something new may be due. */
+  fresh(): void { this.telling?.fresh(); }
+  /** Runs in `ms`, or as soon as this way ends. */
+  after(run: () => void, ms: number): void {
+    let ran = false;
+    const once = (): void => { if (!ran) { ran = true; run(); } };
+    if (!this.way || this.closed) { once(); return; }
+    this.way.later(once, ms);
+    this.way.onEnd(once);
   }
 
   /** Knocks and waits for what comes of it, at most 20 s. A device that was silent is not waited for again until it is heard or sought anew. */
@@ -185,6 +203,7 @@ export class PairWay {
     if (!this.deps.known()) { this.deps.heard(); this.door?.close(); this.door = undefined; }
     this.tries!.read(message);
     this.words!.read(message);
+    this.telling?.heard();
   }
   private ring(): void {
     if (this.deps.linked()) { this.up(); return; }
