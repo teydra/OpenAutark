@@ -10,6 +10,11 @@ import java.util.regex.Pattern;
 
 public final class CodeWords {
     private static final String OTHER = "your other device";
+    /** What the desktop says in the same moments (remote/join-text.ts). */
+    public static final String TYPE_THESE = "Type these digits on a device of the company";
+    public static final String WHERE = "There, open Settings › Devices: “Somebody wants to join”.";
+    public static final String RIGHT = "The digits are right", FITS = "The QR code fits";
+    public static final String ACCEPT = "Now press Accept on a device of the company: Settings › Devices.";
     /** Four digits or more with no letter between them, in any script: what a code looks like. */
     private static final Pattern LIKE_A_CODE = Pattern.compile("\\p{N}(?:[^\\p{L}\\p{N}]*+\\p{N}){3,}+");
 
@@ -48,6 +53,15 @@ public final class CodeWords {
 
     /** `company`: one deleted from this phone. A device there mostly lets it in again by itself. */
     public static String again(String company) { return "Adding " + company + " again. If one of your devices there asks, type this code."; }
+
+    /** Beside the four digits, once an older device took the request up. */
+    public static String older(String eight) { return "Older version? It asks for eight digits: " + spaced(eight); }
+
+    /** Under the digits, for somebody who sees no request there; `number`: the Company ID that was asked for, or "". */
+    public static String nobody(String number) {
+        return "Nothing shows up there? Check that Autark is open on that device" + (number.length() != 9 ? "."
+            : " and that its Company ID is " + number.substring(0, 3) + " " + number.substring(3, 6) + " " + number.substring(6) + ".");
+    }
 
     /** The company's page starts the request ("Add to this phone"); `company`: this phone's own name for it. */
     public static String offer(String company, String pcName) { return "To add " + (company == null ? "this company" : company) + ", type this code on " + (pcName == null ? OTHER : pcName) + "."; }

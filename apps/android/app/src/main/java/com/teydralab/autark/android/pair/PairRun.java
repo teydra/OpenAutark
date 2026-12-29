@@ -1,8 +1,10 @@
 // Owns: one pairing with the company a code names (identity-sync P5: a Company ID or My ID) on its own thread, its texts on
-// PairScreens' wait level ("Finding a device of the company…", then "Joining <company> as <person>'s device. Type this code
-// on <device>.", after nine typed digits or an opened link "Type this code on your other device." alone, with the code; an older device shows its own, which the person accepts there and, after nine typed digits or an opened link,
-// first types here: CodeCheck) and, when it fails, the reason back on the level the code came from. The finished pairing goes to
-// the caller on the main thread. run() is the pairing itself, also for a tap on "Add to this phone" (CompanyOffers).
+// PairScreens' wait level ("Finding a device of the company…", then the four digits for any device of the company and beside them what
+// an older one asks for: JoinDigits; a QR code needs only the Accept there, a join code nothing). With a company's key in the code (an
+// older link or QR code, a company deleted from this phone) an older device is asked alone first: "Joining <company> as <person>'s
+// device. Type this code on <device>.". When it fails, the reason stands on the level the code came from. The finished pairing goes to
+// the caller on the main thread, which says whether it stored it (Pairing.stored): the device there waits for that word.
+// run() is the pairing itself, also for a tap on "Add to this phone" (CompanyOffers).
 // Never: stores the pairing, retries by itself, or shows anything after cancel().
 package com.teydralab.autark.android.pair;
 
@@ -32,7 +34,8 @@ public final class PairRun {
             if (back != null && back.person != null) running.choose(back.person, false);
             else activity.runOnUiThread(() -> { if (!running.cancelled()) PairScreens.whoJoins(accounts, running::choose); });
         };
-        PairScreens.status("Finding a device of the company through Autark's meeting server…");
+        PairScreens.status(PairWords.asking(code));
+        String number = ConnectionAddress.digits(code);
         run(back == null ? ConnectionAddress.DEFAULT_RELAY : back.paired.relay, code, back == null ? null : back.name, running, new PhoneConnection.Codes() {
             private volatile boolean typed;
             @Override public void code(String digits, String pcName, String joining) {
@@ -44,10 +47,15 @@ public final class PairRun {
             }
             @Override public void check(CodeCheck check) {
                 typed = true;
-                activity.runOnUiThread(() -> { if (!running.cancelled()) PairScreens.check(check); });
+                shown(() -> PairScreens.check(check));
             }
+            @Override public void digits(String four) { shown(() -> PairScreens.joins(number, (page) -> page.digits(four))); }
+            @Override public void older(String eight) { shown(() -> PairScreens.older(eight)); }
+            @Override public void right(boolean scanned) { shown(() -> PairScreens.joins(number, (page) -> page.right(scanned))); }
+
+            private void shown(Runnable step) { activity.runOnUiThread(() -> { if (!running.cancelled()) step.run(); }); }
         }, (paired, why) -> activity.runOnUiThread(() -> {
-                    if (running.cancelled()) return;
+                    if (running.cancelled()) { running.stored(false); return; }
                     if (paired == null) PairScreens.failed(why);
                     done.accept(paired);
                 }));

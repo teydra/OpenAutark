@@ -145,6 +145,13 @@ public final class ShellWiringTest {
                 && linkKept.indexOf("arrivals.drop(this::letLie)") < linkKept.indexOf(".keep(code, "), "without a WebView a link on an agents' screen does not wait for the person either");
         String pairScreens = source("pair/PairScreens.java");
         check(pairScreens.contains("if (level == CODE && entered != null) try { return opened.link(ConnectionAddress.code(entered.getText().toString())); }") && pairScreens.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
+        // Join a company without our server: one page of digits for any device of the company, and every end tells the device there whether it is kept.
+        String joinRun = source("pair/PairRun.java"), joinPage = source("pair/JoinDigits.java"), pairing = between(source("MainActivity.java"), "running[0] = pairing = ", "String added = companies.add(paired, false, user);");
+        check(pairScreens.contains("if (joins != null) { joins(\"\", (page) -> page.own(of)); return; }") && pairScreens.contains("static void older(String eight) { if (joins != null)"), "what an older device asks for stands beside the digits and never in their place");
+        check(joinRun.contains("if (running.cancelled()) { running.stored(false); return; }") && pairing.split("running\\[0\\]\\.stored\\(false\\)", -1).length == 3 && source("MainActivity.java").contains("running[0].stored(true);")
+                && source("CompanyOffers.java").contains("running.stored(shown.store("), "whoever takes the pairing says whether it is stored");
+        check(pairScreens.contains("ConnectionAddress.whole(codeOrNull)) offered(codeOrNull);") && pairScreens.contains("ConnectionAddress.whole(code)) { offered(code); return; }"), "a join code or QR link from outside asks once before it goes on");
+        for (String old : new String[] { "meeting server", "Autark's server" }) check(!joinRun.contains(old) && !pairScreens.contains(old) && !joinPage.contains(old), "no pairing screen names a server that is not needed: " + old);
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(setup.contains("else if (doing != null) {\n            text(doing, 18);\n            if (ShellPairing.waiting()) steps();\n        } else if (ShellState.paired(this) == 0"), "who comes back without the code finds the steps");
