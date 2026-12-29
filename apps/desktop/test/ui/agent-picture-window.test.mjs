@@ -140,8 +140,9 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   await mkdir(shots, { recursive: true });
   const quiet = path.join(profile, 'silence.wav');
   await writeFile(quiet, silence(30));
+  // The host can answer a guest before its microphone is open. Give it numeric LAN candidates here (no STUN is reachable), not mDNS names.
   const app = await electron.launch({
-    executablePath: electronPath, args: [root, '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${quiet}`], cwd: root, timeout: 60_000,
+    executablePath: electronPath, args: [root, '--disable-features=WebRtcHideLocalIpsWithMdns', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${quiet}`], cwd: root, timeout: 60_000,
     env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
   });
   let rpc;
