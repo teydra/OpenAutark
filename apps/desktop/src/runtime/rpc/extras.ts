@@ -191,6 +191,9 @@ export interface DoorApi {
   open(key: string, nets: readonly string[]): Promise<{ addresses: string[]; forMs?: number }>;
 }
 
+/** The doors of the meetings' guest links (devices/guest-doors.ts). */
+export type GuestDoorApi = Pick<import('../devices/guest-doors.ts').GuestDoors, 'listen' | 'answer' | 'met' | 'close'>;
+
 /** What the composition root hands the handlers. */
 export interface RpcExtras {
   media: MediaApi;
@@ -211,4 +214,5 @@ export interface RpcExtras {
   elsewhere: Pick<import('../remote/remove-elsewhere.ts').RemoveElsewhere, 'of' | 'plan' | 'take' | 'holds' | 'removeHere'>;
   relay: RelayApi;
   door: DoorApi;
+  guests: GuestDoorApi;
 }

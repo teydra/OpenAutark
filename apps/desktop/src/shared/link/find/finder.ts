@@ -101,7 +101,7 @@ class Center implements Hub, LineOwner {
     for (const line of this.lines.values()) line.forget();
   }
   renew(): void {
-    if (!this.inboxes.size && !this.senders.size) return;
+    if (this.stopped || (!this.inboxes.size && !this.senders.size)) return;
     this.failed = this.rests = this.restsUntil = 0;
     for (const line of this.lines.values()) line.renew();
     for (const one of this.inboxes.values()) one.renew();

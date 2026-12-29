@@ -1,4 +1,4 @@
-// The guest's side of a meeting (ui/meeting/guest-room.ts) over a local relay, with the host's end of the link
+// The guest's side of a meeting (ui/meeting/guest-room.ts) over helpers/guest-net.ts, with the host's end of the link
 // (guest-link.ts) and fake devices and connections: nothing goes out before Let in, what a refused microphone leaves,
 // camera and screen together, an older host, whose voice is played, who wrote a line, that the microphone button tells the truth and
 // that leaving or failing releases everything, also what the browser was still asking for.
@@ -11,8 +11,7 @@ import { hostGuests, joinAsGuest, type HostEvents, type HostedGuest } from '../.
 import { browserMedia, GuestRoom, type GuestMedia } from '../../../src/ui/meeting/guest-room.ts';
 import { GuestReadingPlayer } from '../../../src/ui/meeting/guest-reading-player.ts';
 import { FakeChannel, FakePeer, SDP } from '../../helpers/fake-rtc.ts';
-import { directPeers } from '../../helpers/guest-direct.ts';
-import { startRelay } from '../rendezvous/rig.ts';
+import { guestNet } from '../../helpers/guest-net.ts';
 
 const FULL = `${SDP}\r\nx-slots:audio,audio,video,video`;
 const HOST = { id: 'zzzzzzzzzzzz', name: 'Kim', media: true as const };
@@ -40,17 +39,15 @@ class FakeStream {
   getVideoTracks() { return this.tracks.filter((track) => track.kind === 'video'); }
 }
 
-async function rig(t: TestContext, options: object = {}, large = true) {
+async function rig(t: TestContext, large = true) {
   const before = globalThis.MediaStream;
   globalThis.MediaStream = FakeStream as unknown as typeof MediaStream;
-  directPeers(t);
-  const relay = await startRelay(0, options);
-  const closers: Array<() => void> = [];
-  t.after(async () => { for (const close of closers) close(); globalThis.MediaStream = before; await relay.close(); });
+  const { closers, pc, page } = guestNet(t);
+  t.after(() => { globalThis.MediaStream = before; });
 
   const voice = new FakeStream([new FakeTrack('audio')]);
   // `prompt`: the browser still asks the person; `lost`: the microphone went away by itself
-  const seen = { peers: [] as FakePeer[], relays: [] as string[], mics: 0, closed: 0, refuse: false, prompt: undefined as Promise<void> | undefined, lost: undefined as (() => void) | undefined, pictures: [] as FakeTrack[], played: new Map<string, unknown>() };
+  const seen = { peers: [] as FakePeer[], relays: [] as string[], mics: 0, closed: 0, refuse: false, broken: false, prompt: undefined as Promise<void> | undefined, lost: undefined as (() => void) | undefined, pictures: [] as FakeTrack[], played: new Map<string, unknown>() };
   const picture = async () => { await seen.prompt; const track = new FakeTrack('video'); seen.pictures.push(track); return new FakeStream([track]) as unknown as MediaStream; };
   const media: GuestMedia = {
     voice: () => voice as unknown as MediaStream,
@@ -63,9 +60,9 @@ async function rig(t: TestContext, options: object = {}, large = true) {
     meter: () => null,
     close: () => { seen.closed++; },
   };
-  const room = new GuestRoom(media, () => undefined, relay.url);
+  const room = new GuestRoom(media, () => undefined, () => { if (seen.broken) throw new Error('no way to look'); return page(); });
   closers.push(() => room.leave());
-  return { relay, closers, seen, voice, room, media };
+  return { pc, page, closers, seen, voice, room, media };
 }
 
 async function hosted(net: Awaited<ReturnType<typeof rig>>, relays?: HostEvents['relays']) {
@@ -75,7 +72,7 @@ async function hosted(net: Awaited<ReturnType<typeof rig>>, relays?: HostEvents[
     ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: () => undefined, ended: () => undefined, relay: () => { seen.logins++; },
     signal: (from, _to, signal) => { seen.signals.push({ from, signal }); },
     ...(relays ? { relays } : {}),
-  }, net.relay.url);
+  }, net.pc().rpc);
   net.closers.push(() => host.close());
   const fragment = new URL(await link.promise).hash.slice(1);
   host.people([HOST]);
@@ -127,7 +124,7 @@ test('the camera goes out in 720p while the host is the only one, small again wh
 });
 
 test('a guest on a phone sends the small camera as before and never says it takes 720p', { timeout: 20_000 }, async (t) => {
-  const net = await rig(t, {}, false);
+  const net = await rig(t, false);
   const { seen, fragment, letIn } = await hosted(net);
   await net.room.toggle('camera');
   void net.room.join(fragment, 'Jo');
@@ -437,12 +434,12 @@ test('only the host\'s side brings the agents\' voice: what another guest sends 
   const { host, seen, fragment, letIn } = await hosted(net);
   // the other guest claims an agents' voice on its media channel
   const other = await joinAsGuest({
-    waiting: () => undefined, inside: () => undefined, people: () => undefined, recording: () => undefined, line: () => undefined, ended: () => undefined, relay: () => undefined,
+    waiting: () => undefined, inside: () => undefined, people: () => undefined, recording: () => undefined, line: () => undefined, ended: () => undefined, relay: () => undefined, trouble: () => undefined,
     signal: (from, signal) => {
       if (signal.op === 'hello') other.signal(from, { op: 'offer', sdp: FULL });
       if (signal.op === 'offer') other.signal(from, { op: 'answer', sdp: FULL });
     },
-  }, { fragment, name: 'Mia' }, net.relay.url);
+  }, { fragment, name: 'Mia' }, net.page());
   net.closers.push(() => other.close());
   const mia = await letIn('Mia');
   void net.room.join(fragment, 'Jo');
@@ -552,13 +549,11 @@ test('a link that is not complete: no device is asked for', { timeout: 20_000 },
 test('a join that fails after the microphone opened lets everything go, and can be tried again', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const { fragment } = await hosted(net);
-  const { WebSocket: real } = globalThis;
-  t.after(() => { globalThis.WebSocket = real; });
-  globalThis.WebSocket = class { constructor() { throw new Error('blocked'); } } as unknown as typeof WebSocket;
+  net.seen.broken = true;
   await net.room.toggle('camera');
   await net.room.join(fragment, 'Jo');
   assert.deepEqual([net.room.state.phase, net.room.state.gone, net.seen.mics, net.seen.closed, net.seen.pictures[0].stopped], ['over', 'refused', 1, 1, true]);
-  globalThis.WebSocket = real;
+  net.seen.broken = false;
   void net.room.join(fragment, 'Jo');
   await until('waiting', () => net.room.state.phase === 'waiting');
   assert.equal(net.seen.mics, 2);
@@ -633,7 +628,7 @@ for (const granted of [true, false]) {
     const net = await rig(t);
     const { fragment } = await hosted(net);
     const { seen, open } = browser(t);
-    const room = new GuestRoom(browserMedia(), () => undefined, net.relay.url);
+    const room = new GuestRoom(browserMedia(), () => undefined, net.page);
     net.closers.push(() => room.leave());
     const first = room.join(fragment, 'Jo');
     await until('the browser asks', () => seen.prompts.length === 1);

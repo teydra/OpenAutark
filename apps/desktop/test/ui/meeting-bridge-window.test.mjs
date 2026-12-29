@@ -19,10 +19,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, chromium } from 'playwright-core';
-import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
-import { bridge, channel, openGuest, watchPeers } from '../e2e/lib/guest-rig.mjs';
+import { channel, openGuest, watchPeers } from '../e2e/lib/guest-rig.mjs';
+import { localRelays } from '../e2e/lib/local-relays.mjs';
 import { connect } from '../e2e/lib/runtime-client.mjs';
-import { startRelay } from '../unit/rendezvous/rig.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 import { filmOutside, heardOutside, listen, meetings, pictureOutside, standIn } from './lib/meeting-stand-in.mjs';
 
@@ -75,9 +74,11 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   await mkdir(shots, { recursive: true });
   const microphone = path.join(profile, 'beeps.wav');
   await writeFile(microphone, beeps(INSIDE, 20));
+  const relays = await localRelays();
+  t.after(() => relays.close());
   const app = await electron.launch({
     executablePath: electronPath, args: [root, '--mute-audio', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`], cwd: root, timeout: 60_000,
-    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
+    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_FIND: relays.side().at('') }),
   });
   let rpc;
   t.after(async () => {
@@ -90,10 +91,7 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForSelector('.shell', { timeout: 60_000 });
-  const relay = await startRelay();
-  t.after(() => relay.close());
   await page.addInitScript(watchPeers);
-  await page.routeWebSocket(DEFAULT_RELAY, bridge(relay));
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' }, profile: { name: 'Stan Test' } });
@@ -161,7 +159,7 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
     const field = page.getByLabel('Guest link', { exact: true });
     const address = await until('the guest link', () => field.inputValue(), (value) => value.startsWith('https://'));
     await page.getByRole('button', { name: 'Close', exact: true }).first().click();
-    const guest = await openGuest(browser, relay, address, { viewport: { width: 1180, height: 800 } });
+    const guest = await openGuest(browser, relays.side(), address, { viewport: { width: 1180, height: 800 } });
     await guest.getByLabel('Your name').fill('Jo');
     await guest.getByRole('button', { name: 'Join', exact: true }).click();
     await page.getByRole('group', { name: 'Jo (guest) wants to join' }).getByRole('button', { name: 'Let in' }).click();

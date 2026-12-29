@@ -14,6 +14,7 @@ import { microphoneConstraints, openCapture } from '../../shared/voice/capture.t
 import { PeopleAudio, type PeerLike } from '../chat/call/people-audio.ts';
 import { handheld, type PeerMedia } from '../chat/call/people-media.ts';
 import { analyserMeter, METER_MS, Speaking } from '../chat/call/speaking.ts';
+import type { Finder } from '../../shared/link/find/finder.ts';
 import { cleanGuestName, guestInvitation, joinAsGuest, type GuestGone, type GuestPerson, type GuestSession } from './guest-link.ts';
 import { meetingScene, shareKey, trackShares, type MeetingScene, type Picture } from './meeting-model.ts';
 import type { GuestMedia, GuestState } from './guest-media.ts';
@@ -54,12 +55,12 @@ export class GuestRoom {
   private run = 0;
   private readonly media: GuestMedia;
   private readonly changed: () => void;
-  private readonly relay: string | undefined;
+  private readonly finder: () => Finder;
 
-  constructor(media: GuestMedia, changed: () => void, relay?: string) {
+  constructor(media: GuestMedia, changed: () => void, finder: () => Finder) {
     this.media = media;
     this.changed = changed;
-    this.relay = relay;
+    this.finder = finder;
   }
 
   private set(next: Partial<GuestState>): void {
@@ -119,7 +120,7 @@ export class GuestRoom {
     // nothing is opened for a link or a name that cannot work
     const problem = !guestInvitation(fragment) ? LINK_PROBLEM : !cleanGuestName(name) ? NAME_PROBLEM : undefined;
     if (problem) { this.set({ phase: 'join', problem }); return; }
-    this.set({ phase: 'joining', asksMic: false, gone: undefined, problem: undefined, people: [], lines: [], recording: undefined, legacy: false });
+    this.set({ phase: 'joining', asksMic: false, trouble: undefined, gone: undefined, problem: undefined, people: [], lines: [], recording: undefined, legacy: false });
     const run = ++this.run;
     const mine = () => run === this.run;
     try {
@@ -132,6 +133,7 @@ export class GuestRoom {
       if (!mine()) return;
       if (this.state.asksMic) this.set({ asksMic: false });
       const session = await joinAsGuest({
+        trouble: (trouble) => { if (mine()) this.set({ trouble }); },
         waiting: () => { if (mine()) this.set({ phase: 'waiting' }); },
         inside: ({ you, legacy }) => { if (mine()) this.inside(you, legacy); },
         people: (people) => { if (mine()) this.roster(people); },
@@ -140,7 +142,7 @@ export class GuestRoom {
         relay: (servers) => { if (mine()) this.relayed(servers); },
         line: (line) => { if (mine()) this.set({ lines: [...this.state.lines.slice(-199), { ...line, key: `${++this.said}`, own: !!this.you && line.from === this.you }] }); },
         ended: (why) => { if (mine()) this.over(why); },
-      }, { fragment, name }, this.relay);
+      }, { fragment, name }, this.finder());
       if (mine()) this.session = session; else session.close();
     } catch { if (mine()) this.over('refused'); }
   }

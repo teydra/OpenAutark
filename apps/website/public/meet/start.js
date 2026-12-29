@@ -1,7 +1,10 @@
-// Which guest page a meeting link opens. A link whose code begins with 2- comes from a host that speaks only the direct
-// connection (Autark 0.3.77-beta.6 and later): it goes to ./2/, built from the app's source. Every other link comes from an
-// older host and gets the page beside this file: the finished page of 0.3.77-beta.5, kept as it was and not edited here.
-// Once no older host is left, that page goes, and ./2/ takes this place.
+// Which guest page a meeting link opens; the mark behind the # says it.
+//   3-  to ./3/, built from the app's source: guest and host find each other over public relays, without a server of ours.
+//   2-  to ./2/, the finished page for hosts of 0.3.77-beta.6 and later that sign in at our server. Not edited here.
+//   any other link comes from an even older host and gets the page beside this file, the finished one of 0.3.77-beta.5.
+// PR 13 (our server's switch-off) deletes both older pages: ./2/ whole, ./index.html's own ui/, shared/, vendor/, icons and app.css,
+// and the two lines above; apps/desktop/test/e2e/meeting-guest-links.test.mjs and test/site.test.mjs name what goes with them.
 // The mark stands behind the # and not in the path: Autark from Google Play opens only /meet/ itself (PlayLinks.java).
-if (location.hash.startsWith('#2-')) location.replace('./2/' + location.hash);
+const mark = /^#([23])-/.exec(location.hash)?.[1];
+if (mark) location.replace('./' + mark + '/' + location.hash);
 else void import('./ui/meeting/guest-page.js');
