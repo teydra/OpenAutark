@@ -1343,7 +1343,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
 
     // Proved, then in: the menu shows the devices.
     await put({ joining: { proved: true } });
-    await see('Connected. Your devices are on their way.');
+    await see('Your other device said yes. Connecting…');
     await put({ ...inOne(), joining: undefined });
     await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
     await page.keyboard.press('Escape');

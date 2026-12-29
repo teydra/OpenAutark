@@ -193,6 +193,27 @@ export class Links {
     finally { this.#setup.delete(wire); }
   }
 
+  /** A line over what `open` gives, for a way that says itself when it is ready (found-others.ts). It runs beside a try of this
+   *  device's own; which of two lines stays is decided as ever. Fails when that device gets none or does not prove its key. */
+  async over(key: string, open: () => Promise<PersonWire>): Promise<void> {
+    const pin = this.#stopped ? undefined : this.#pin(key);
+    if (!pin || this.#patience.left(key, this.#out(key)) > 0) throw new Error('No line with this device now.');
+    const wire = await open();
+    try {
+      if (this.#stopped) throw new Error('The lines ended.');
+      this.#setup.add(wire);
+      const channel = await connectSecure(wire, this.#self(), pin.fp);
+      if (this.#stopped) channel.close(); else this.#keep(channel, wire, true);
+    } catch (error) { try { wire.close(); } catch { /* gone */ } throw error; }
+    finally { this.#setup.delete(wire); }
+  }
+
+  /** Whether that device still answers on its line. One that knows no such question says so, and that is an answer. */
+  async answers(key: string, ms: number): Promise<boolean> {
+    const { no } = await this.ask(key, 'there', {}, ms);
+    return no !== 'silent' && no !== 'away';
+  }
+
   /**
    * This device is out: it tells nothing more, and what it hears counts for nothing. The line on which it has just said its last
    * word is closed by the other side. Every other device that is in has to hear that word too, or it goes on looking for this one:

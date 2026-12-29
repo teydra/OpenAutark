@@ -175,7 +175,37 @@ export function deviceLine(device: MyDevice, time: (at: number) => string, day: 
   if (device.here) return 'This device';
   if (device.left) return `Left on ${day(device.left)}`;
   if (device.online) return 'Connected now';
-  return device.lastSeen ? `Last seen ${time(device.lastSeen)}` : 'Not seen yet';
+  if (device.link === 'network') return 'On, but the two networks block each other';
+  if (device.lastSeen) return `Last seen ${time(device.lastSeen)}`;
+  return device.link ? NEVER_YET[device.link] : 'Not seen yet';
+}
+
+/** A device that was added and had no line with this one so far. */
+const NEVER_YET: Record<Exclude<MyDevice['link'], 'network' | undefined>, string> = {
+  connecting: 'Added. Connecting…', silent: 'Added, but off or offline', relays: 'Added. Check the internet on this device',
+};
+
+/** "Office PC was added.", and how its connection stands, as far as this device knows. */
+export function addedLine(name: string, device?: MyDevice): string {
+  const then = device?.online ? 'It is connected.' : device?.link && ADDED_THEN[device.link];
+  return `${name} was added.${then ? ` ${then}` : ''}`;
+}
+const ADDED_THEN: Record<NonNullable<MyDevice['link']>, string> = {
+  connecting: 'Connecting…', network: 'It is on, but the two networks block each other.', silent: 'It is off or offline now.', relays: 'Check the internet on this device.',
+};
+
+/** On a new device whose name has not come yet: what it waits for. Its name and companies come from the other devices. */
+export function arrivingLine(state: MyId | null): string {
+  if (state?.is !== 'in' || !state.home || state.home.name) return '';
+  const others = state.devices.filter((device) => !device.here && !device.left);
+  if (!others.length) return '';
+  if (others.some(({ online }) => online)) return 'Connected. Your name and companies are on their way.';
+  const how = (link: MyDevice['link']) => others.find((device) => device.link === link);
+  const blocked = how('network'), silent = how('silent');
+  if (how('connecting') || how(undefined)) return `Added. Connecting to ${others.length === 1 ? deviceName(others[0]!) : 'your other devices'}…`;
+  if (blocked) return `Can’t reach ${deviceName(blocked)}. It is on, but the two networks block each other.`;
+  if (silent) return others.length === 1 ? `Added, but ${deviceName(silent)} is off or offline.` : 'Added, but your other devices are off or offline.';
+  return 'Added, but not connected yet. Check the internet on this device.';
 }
 
 /** "Office PC was added by Alex's PC, by the agent Sarah". `here`: this device's own name. */

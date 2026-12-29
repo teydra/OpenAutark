@@ -47,6 +47,8 @@ export interface Seen {
   /** The nine digits; undefined without a My ID. */
   number: string | undefined;
   online(key: string): boolean;
+  /** Why there is no line with it, as far as that is known. */
+  link?(key: string): MyDevice['link'];
 }
 
 const whatIs = ({ look: { is }, silent, opened, alone }: Seen): MyId['is'] | 'soon' => {
@@ -80,11 +82,16 @@ export function viewOf(seen: Seen): MyId {
     return [
       { key: me, ...card, here: true },
       ...[...there].filter((key) => key !== me).map((key): MyDevice => ({
-        key, ...name(key), ...(online(key) ? { online: true } : {}), ...(kept.heard[key] !== undefined ? { lastSeen: kept.heard[key] } : {}),
+        key, ...name(key), ...(online(key) ? { online: true } : lineOf(key)), ...(kept.heard[key] !== undefined ? { lastSeen: kept.heard[key] } : {}),
         ...(removals.some((keys) => !keys.includes(key)) ? { behind: true } : {}),
       })),
       ...gone.map(({ key, left }): MyDevice => ({ key, ...name(key), left })),
     ];
+  }
+
+  function lineOf(key: string): Pick<MyDevice, 'link'> {
+    const link = seen.link?.(key);
+    return link ? { link } : {};
   }
 
   function name(key: string): Partial<Card> {

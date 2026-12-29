@@ -11,7 +11,7 @@ import type { JoinStop, MyDevice, MyId, MyIdAsking, MyIdEntered, MyIdIs } from '
 import { plainDigits } from '../../../src/ui/shell/my-id/digits.ts';
 import { readAnswer, readMyId } from '../../../src/ui/shell/my-id/phone-answers.ts';
 import {
-  askElsewhere, asksFirst, askTitle, behindLine, codeHelps, comesLine, companiesLine, deviceLine, enteredLine, enterLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, olderLine, ownLine, quietLine, removeLabel, stopOf, tooMany,
+  addedLine, arrivingLine, askElsewhere, asksFirst, askTitle, behindLine, codeHelps, comesLine, companiesLine, deviceLine, enteredLine, enterLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, olderLine, ownLine, quietLine, removeLabel, stopOf, tooMany,
 } from '../../../src/ui/shell/my-id/words.ts';
 
 const mine = (is: MyIdIs, more: Partial<MyId> = {}): MyId => ({ is, devices: [], companies: 0, news: [], ...more });
@@ -154,6 +154,19 @@ test('the companies are named before a number is typed', () => {
   assert.equal(companiesLine(5), 'Every device of that My ID can then open the 5 companies on this device.');
 });
 
+test('a new device says "Connected" only once a line stands, and why none does', () => {
+  const says = (...others: Partial<MyDevice>[]) => arrivingLine({
+    is: 'in', home: {}, companies: 0, devices: [{ key: 'me', here: true }, ...others.map((more, at) => ({ key: `k${at}`, name: `PC ${at}`, ...more }))],
+  } as unknown as MyId);
+  assert.equal(says({ link: 'connecting' }), 'Added. Connecting to PC 0…');
+  assert.equal(says({ link: 'connecting' }, { online: true }), 'Connected. Your name and companies are on their way.');
+  assert.equal(says({ link: 'silent' }), 'Added, but PC 0 is off or offline.');
+  assert.equal(says({ link: 'silent' }, { link: 'network' }), 'Can’t reach PC 1. It is on, but the two networks block each other.');
+  assert.equal(says({ link: 'relays' }), 'Added, but not connected yet. Check the internet on this device.');
+  assert.equal(says(), '');
+  assert.equal(arrivingLine({ is: 'in', home: { name: 'Eva' }, devices: [] } as unknown as MyId), '');
+});
+
 test('the devices, what happened, and what a removed device had let in', () => {
   const line = (more: Partial<MyDevice>) => deviceLine({ key: 'k', ...more }, time, day);
   assert.equal(line({ here: true, online: true }), 'This device');
@@ -161,6 +174,13 @@ test('the devices, what happened, and what a removed device had let in', () => {
   assert.equal(line({ lastSeen: 5 }), 'Last seen time 5');
   assert.equal(line({ left: 3, lastSeen: 5 }), 'Left on day 3');
   assert.equal(line({}), 'Not seen yet');
+  assert.equal(line({ link: 'connecting' }), 'Added. Connecting…');
+  assert.equal(line({ link: 'silent' }), 'Added, but off or offline');
+  assert.equal(line({ link: 'silent', lastSeen: 5 }), 'Last seen time 5');
+  assert.equal(line({ link: 'network', lastSeen: 5 }), 'On, but the two networks block each other');
+  assert.equal(addedLine('Office PC', { key: 'k' }), 'Office PC was added.');
+  assert.equal(addedLine('Office PC', { key: 'k', link: 'connecting' }), 'Office PC was added. Connecting…');
+  assert.equal(addedLine('Office PC', { key: 'k', online: true }), 'Office PC was added. It is connected.');
   const news = { id: 'n', at: 3, device: 'Office PC' } as const;
   assert.equal(newsLine({ ...news, what: 'added', by: 'Alex’s PC', agent: 'Sarah' }, day), 'Office PC was added by Alex’s PC, by the agent Sarah');
   assert.equal(newsLine({ ...news, what: 'removed', by: 'Alex’s PC' }, day, 'Alex’s PC'), 'Office PC was removed on this device');

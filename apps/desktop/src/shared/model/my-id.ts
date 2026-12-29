@@ -50,6 +50,9 @@ export interface MyDevice {
   kind?: MyDeviceKind;
   here?: true;
   online?: true;
+  /** No line stands, though it is in: still trying, it says nothing, it answers but the two networks let no line through, or this
+   *  device reaches no relay. Absent where nobody can tell. */
+  link?: 'connecting' | 'silent' | 'network' | 'relays';
   /** When this device last heard from it (ms). */
   lastSeen?: number;
   /** It went by itself, on this day (ms) as seen here. It stays in the list, with Remove, for what it had let in. */

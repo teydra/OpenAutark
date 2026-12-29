@@ -63,8 +63,8 @@ export const screens = {
   oneTapAccept: '.my-id-own button:has-text("Yes")',
   /** Device with My ID: "<name> was added." */
   deviceAdded: '.my-id-added',
-  /** New device: its "Connected." sentence, or what follows it once everything arrived. */
-  newConnected: '.my-id-wait:has-text("Connected"), .home-menu',
+  /** New device: the sentence that the other one said yes, or what follows it once it is in. */
+  newConnected: '.my-id-wait:has-text("said yes"), .home-menu',
   // ---------------------------------------------------------------- a company
 
   /** Company side: the way to Settings › Team, Add a person, which shows the Company ID and its QR code. */

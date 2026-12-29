@@ -6,7 +6,7 @@
 // Owns: this view. Never: the code itself – the runtime or the phone app makes it, and it runs out once it leaves the screen.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { MyIdAsking } from '../../../shared/model/my-id.ts';
+import type { MyDevice, MyIdAsking } from '../../../shared/model/my-id.ts';
 import { shortcutHint } from '../../lib/hotkeys.ts';
 import { Icon } from '../../lib/icons.tsx';
 import { toastError } from '../../lib/toasts.ts';
@@ -15,7 +15,7 @@ import { useSubmit } from '../../settings/controls.tsx';
 import { BackRow, OldRow, whole } from './bar.tsx';
 import { askMyId, onPhone, qrOn } from './door.ts';
 import { myId, qrFailed } from './state.ts';
-import { COPY_LINK, deviceName, largeLine, LINK_COPIED, NO_CODE, NO_LINK, tooMany } from './words.ts';
+import { addedLine, COPY_LINK, deviceName, largeLine, LINK_COPIED, NO_CODE, NO_LINK, tooMany } from './words.ts';
 
 /** Every press makes a link of its own; the one on the screen is never the one that travels through chats. */
 function CopyLink() {
@@ -37,11 +37,10 @@ function CopyLink() {
 const COPIED_MS = 1600;
 
 /** The newest device that came in while this view stands. The list may bring its name a moment later. */
-function useCame(): string {
+function useCame(): MyDevice | undefined {
   const devices = (myId.value?.devices ?? []).filter((one) => !one.here && one.left === undefined);
   const before = useRef(new Set(devices.map(({ key }) => key)));
-  const came = devices.filter(({ key }) => !before.current.has(key)).at(-1);
-  return came ? deviceName(came) : '';
+  return devices.filter(({ key }) => !before.current.has(key)).at(-1);
 }
 
 /** `coming`: the code stands here or is on its way, so the sentence already speaks of it. `onOld`: to the code an older app asks for. */
@@ -70,7 +69,7 @@ export function QrView(props: { number: string; qr?: string; coming: boolean; fu
           <span class="sr-only" role="status">{copied ? 'Copied' : ''}</span>
         </div>
       </div>
-      <div role="status">{came && <p class="my-id-added"><Icon name="check-circle" size={20} /><span>{came} was added.</span></p>}</div>
+      <div role="status">{came && <p class="my-id-added"><Icon name="check-circle" size={20} /><span>{addedLine(deviceName(came), came)}</span></p>}</div>
       <div class="menu-section my-id-steps">
         {props.qr && !onPhone() && <CopyLink />}
         {props.onOld && <OldRow onPress={props.onOld} />}

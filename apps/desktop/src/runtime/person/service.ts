@@ -150,7 +150,7 @@ export class MyIdService {
     if (window && byItself && look.is === 'none' && !joins && !look.joining?.by && this.#timer === undefined) void this.start();
     const view = viewOf({
       look, kept, number, card: card(), companies: companies(), alone: byItself,
-      silent: this.#sealed, opened: this.#opened, elsewhere, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false,
+      silent: this.#sealed, opened: this.#opened, elsewhere, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false, link: (key) => now?.found?.state(key),
     });
     const profiles = window ? this.#profiles() : {};
     return { ...view, ...(view.is !== 'in' || profiles.incomplete ? profiles : {}), ...this.#deps.home?.(), ...this.#deps.linked?.(view.is), ...joinViewOf(this.#joining, window, elsewhere, kept, this.#deps.clock.now()) };
@@ -425,7 +425,7 @@ export class MyIdService {
     this.#handOver.stop();
     if (now) this.#joining.close();
     now?.near?.stop();
-    now?.links.stop();
+    now?.links.stop(); now?.found?.stop();
     now?.meeting.stop();
     if (keep || this.#replacing || !now) return;
     if (this.#joining.run.busy) this.#joiner = now.speaker; else this.#holder.release(now.speaker);

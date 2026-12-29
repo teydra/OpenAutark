@@ -173,4 +173,4 @@ const report = [
 await writeFile(path.resolve(out, 'results.md'), report);
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, report);
 console.log(`\n${report}`);
-process.exit(!reach.ok || failed.length || (waiting.length && process.env.PROOF_REQUIRE_ALL === '1') ? 1 : 0);
+process.exit(!reach.ok || failed.length || apart.length || (waiting.length && process.env.PROOF_REQUIRE_ALL === '1') ? 1 : 0);

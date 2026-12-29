@@ -116,7 +116,7 @@ export function ConnectView(props: { state: MyId; onBack: () => void }) {
       <div class="my-id-body">
         {types ? <NumberForm key={joining?.stop ?? ''} state={props.state} said={stop?.line} />
           : stop ? <Stopped joining={joining!} instead={givesUp(props.state)} left={left} />
-            : joining!.proved ? <p key="proved" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />{finishing ? 'Connected. Your name and devices are on their way. This can take a moment.' : 'Connected. Your devices are on their way.'}</p>
+            : joining!.proved ? <p key="proved" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />Your other device said yes. Connecting…{finishing ? ' This can take a moment.' : ''}</p>
               : joining!.digits ? <Digits digits={joining!.digits} older={!!joining!.older} />
                 : <p key="looks" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />{joining!.scanned ? 'Waiting for your other device' : 'Looking for your other device'}</p>}
       </div>

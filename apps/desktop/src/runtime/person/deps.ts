@@ -8,6 +8,7 @@ import type { Pairing } from '../devices/typed.ts';
 import type { Timers } from '../devices/mesh.ts';
 import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
 import type { Host } from '../host.ts';
+import type { FoundRtc } from './found-others.ts';
 import type { NearFind } from './joining.ts';
 import type { Near, NearHear } from './near.ts';
 import type { Card } from './notes.ts';
@@ -21,6 +22,8 @@ export interface MyIdDeps {
   log: Logger;
   /** Ways to other devices over the public relays (devices/finding.ts). Absent: none. */
   finding?: Finding;
+  /** What a line over them runs on (found-others.ts): the STUN servers of the settings; a test brings its own connections. */
+  relays?: { stun?(): readonly string[] | undefined; rtc?: FoundRtc };
   /** Pairing over them and in the home network (devices/typed.ts). Absent: only the old way. */
   pairing?: Pairing;
   /** This company's id, for the other windows; null: the first one of this PC. */

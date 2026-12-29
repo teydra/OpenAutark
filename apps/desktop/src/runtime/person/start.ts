@@ -17,6 +17,7 @@ import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { broadcastAddresses } from '../devices/discovery.ts';
 import type { Finding } from '../devices/finding.ts';
+import { rtcStun } from '../devices/rendezvous/rtc.ts';
 import type { Pairing } from '../devices/typed.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
@@ -166,7 +167,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         if (tried) changed();
         return tried;
       },
-      store, clock: s.clock, timers, log: s.log, ...(start.finding ? { finding: start.finding } : {}), ...(start.pairing ? { pairing: start.pairing } : {}), host: s.host, company, card, changed, kinds: own.kinds,
+      store, clock: s.clock, timers, log: s.log, ...(start.finding ? { finding: start.finding, relays: { stun: () => rtcStun(s.settings.get().devices) } } : {}), ...(start.pairing ? { pairing: start.pairing } : {}), host: s.host, company, card, changed, kinds: own.kinds,
       alone: () => begins(),
       linked: (is) => {
         if (is !== 'in' && is !== 'ask') return {};
