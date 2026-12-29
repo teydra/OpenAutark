@@ -13,7 +13,7 @@ import type { RtcSocket } from './rtc-socket.ts';
 import type { Talk } from './talk.ts';
 import { TakenKeys, boxSigned, boxText, helloText, newBox, type Box } from '../../../shared/link/index.ts';
 import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
-import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
+import { helloApp, RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
 import { RelayDial } from './relay-dial.ts';
 import { NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, isMate, mateIn, numberIn, portTold, socketError } from './relay-wire.ts';
@@ -234,7 +234,7 @@ export class RelayClient {
         }
         this.v2 = Number(frame.max) >= 2; // P5: a server from before speaks protocol 1 only
         this.announced = this.pins();
-        this.sendJson({ t: 'hello', directOnly: true, v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.visible(), ...portTold(this.ws, this.port, this.outside), ...this.companyFrame() });
+        this.sendJson({ t: 'hello', directOnly: true, v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.visible(), ...helloApp(), ...portTold(this.ws, this.port, this.outside), ...this.companyFrame() });
         return;
       }
       case 'ready':
