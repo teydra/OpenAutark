@@ -37,9 +37,9 @@ async function until(what: () => unknown, says: string): Promise<void> {
   for (let i = 0; i < 200; i++) { if (what()) return; await net.time.advance(SECOND / 4); await settle(4); }
   assert.fail(says);
 }
-async function done<T>(what: Promise<T>, says: string): Promise<T> {
+async function done<T>(what: T | Promise<T>, says: string): Promise<T> {
   let over = false;
-  void what.then(() => { over = true; }, () => { over = true; });
+  void Promise.resolve(what).then(() => { over = true; }, () => { over = true; });
   await until(() => over, says);
   return await what;
 }
