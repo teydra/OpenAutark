@@ -26,7 +26,7 @@ const FRESH_MS = 10_000;
 /** Every meeting's lease is renewed on this beat (relay-host.ts ends one after five minutes without it). */
 const BEAT_MS = 60_000;
 const OFFER_MS = 4_000;
-const HOLD_MS = 12_000;
+export const HOLD_MS = 12_000;
 /** A PC that offered and then did not relay is left out of this meeting for so long. */
 const NO_MS = 10 * 60_000;
 /** One that relayed and dropped out comes last for so long: it may be back in a moment, and then be the only one. */
@@ -69,14 +69,23 @@ interface Meeting {
 
 const pcOf = (leg: string): string => leg.slice(0, leg.indexOf('/'));
 const guestKey = (leg: string, guest: string): string => `${leg}\n${guest}`;
-const newWord = (): Word => ({ name: randomBytes(12).toString('base64url'), word: randomBytes(18).toString('base64url') });
+export const newWord = (): Word => ({ name: randomBytes(12).toString('base64url'), word: randomBytes(18).toString('base64url') });
 
 /** A linked PC's answer, read as one from outside. */
-function placeOf(answer: unknown): RelayPlace | undefined {
+export function placeOf(answer: unknown): RelayPlace | undefined {
   const place = answer as Partial<RelayPlace> | undefined;
   const urls = (list: unknown) => mediaRelays([{ urls: list, username: 'x', credential: 'x' }])[0]?.urls ?? [];
   const outside = urls(place?.outside);
   return outside.length ? { outside, inside: urls(place?.inside), proven: place?.proven === true } : undefined;
+}
+
+/** The PCs of these that would relay now, the best first: people outside reached it before, its router lets it be reached, the order given. */
+export async function bestPcs(pcs: readonly string[], ask: DeskDeps['ask']): Promise<string[]> {
+  const offers = await Promise.all(pcs.slice(0, MAX_ASKED).map(async (pc, order) => {
+    const offer = await ask(pc, 'offer', {}, OFFER_MS).catch(() => undefined) as RelayOffer | { no: RelayNo } | undefined;
+    return offer && !('no' in offer) ? { pc, rank: (offer.proven ? 200 : 0) + (offer.mapped ? 100 : 0) - order } : undefined;
+  }));
+  return offers.filter((offer) => offer !== undefined).sort((a, b) => b.rank - a.rank).slice(0, MAX_TRIED).map(({ pc }) => pc);
 }
 
 export class RelayDesk {
@@ -197,18 +206,12 @@ export class RelayDesk {
 
   /** The best of these PCs relays from now on. */
   private async take(meeting: Meeting, all: readonly string[], instead?: string): Promise<boolean> {
-    const pcs = all.slice(0, MAX_ASKED);
-    const offers = await Promise.all(pcs.map(async (pc, order) => {
-      const offer = await this.deps.ask(pc, 'offer', {}, OFFER_MS).catch(() => undefined) as RelayOffer | { no: RelayNo } | undefined;
-      return offer && !('no' in offer) ? { pc, rank: (offer.proven ? 200 : 0) + (offer.mapped ? 100 : 0) - order } : undefined;
-    }));
-    const best = offers.filter((offer) => offer !== undefined).sort((a, b) => b.rank - a.rank).slice(0, MAX_TRIED);
     const before = instead && { pc: instead };
-    for (const { pc } of best) {
+    for (const pc of await bestPcs(all, this.deps.ask)) {
       if (await this.hold(meeting, pc)) {
         if (before) await this.deps.ask(before.pc, 'end', { meeting: meeting.callId }, HOLD_MS).catch(() => undefined);
         meeting.since = this.deps.now();
-        this.deps.log().info('meeting relay: a PC of the company passes sound and pictures on', { asked: pcs.length, proven: meeting.place?.proven });
+        this.deps.log().info('meeting relay: a PC of the company passes sound and pictures on', { asked: Math.min(all.length, MAX_ASKED), proven: meeting.place?.proven });
         return true;
       }
       meeting.no.set(pc, this.deps.now() + NO_MS);

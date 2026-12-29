@@ -76,6 +76,7 @@ import { postPair } from './pair-post.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { CompanyWays } from './rendezvous/meet.ts';
+import { passThrough } from '../calls/relay/relay-wiring.ts';
 import { wakeOverRelays } from './relay-wake.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { relayAddressFile } from './rendezvous/relay-dial.ts';
@@ -380,6 +381,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   ways = new CompanyWays({
     finding, identity, db: s.db, bus: s.bus, log: s.log, clock: s.clock, mesh, phones: bridge, stun, gone, over: () => finding.look(),
     addresses: () => listener.state().addresses, dial: (address, to) => dialPeer(address, undefined, to), rows: () => company.state.rows(),
+    through: () => passThrough(s),
     knows: (key) => key === company.selfKey || Boolean(s.numbers?.deviceByKey(key)) || removalsOf(s.db).some((one) => one.key === key),
     admit: async (rows, key) => (s.numbers && !removedHere(s.db) ? admitRows({ db: s.db, numbers: s.numbers, log: s.log, clock: s.clock }, rows, key) : false),
   });

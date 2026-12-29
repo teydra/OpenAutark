@@ -1,16 +1,18 @@
-// This PC as the relay of its company's meetings: people whose networks do not let them reach each other directly meet at
-// this PC, which passes their encrypted sound and picture on (turn.ts, in a process of its own).
+// This PC as the relay of its company: people and devices whose networks do not let them reach each other directly meet at
+// this PC, which passes what they send each other on, encrypted (turn.ts, in a process of its own).
 //
-// Open only while a meeting needs it: the first login opens the port and asks the home router to let it through (UDP and
-// TCP, IPv4 and IPv6), the end of the last meeting closes it, takes the router's mapping back and ends the process. A
-// meeting nobody renews any more, because the PC that holds it went away, ends by itself (LEASE_MS). Without a router that
-// lets it through, this PC has nothing to give: it closes again and says so for a while instead of trying at every ask.
-// It opens nothing where Windows would ask the person about it (firewall.ts), nor on a PC whose person switched it off.
+// It has two kinds of rooms: a meeting, and a link of two devices (devices/pass.ts), each with its own caps. A room nobody
+// renews any more, because the PC that holds it went away, ends by itself (LEASE_MS, LINK_LEASE_MS).
+//
+// The port is open while this PC runs (keepOpen): the home router is asked to let it through (UDP and TCP, IPv4 and IPv6),
+// and the person's switch closes it and takes the router's mapping back. Without a login a stranger gets nothing there
+// (turn.ts). Without a router that lets it through, this PC has nothing to give: it closes again and says so for a while
+// instead of trying at every ask. It opens nothing where Windows would ask the person about it (firewall.ts).
 //
 // It decides nothing about people: who is in a meeting and gets a login, and which PC relays, says the PC that holds the
 // call (relay-desk.ts); whether that PC may ask at all is checked there too, before it gets here.
 // Owns: the relay's life on this PC, its limits per asker, its addresses. Never: a login of its own making, a log line with
-// an address or a login in it, a relay without a running meeting.
+// an address or a login in it.
 
 import os from 'node:os';
 import type { Logger } from '../../contracts.ts';
@@ -27,19 +29,28 @@ export const RELAY_PORT = 47_814;
 export const RELAY_LEASE_S = 600;
 /** A meeting nobody renews ends after this. */
 const LEASE_MS = 5 * 60_000;
+/** A link of two devices nobody renews, after this. */
+export const LINK_LEASE_MS = 10 * 60_000;
 const SWEEP_MS = 15_000;
 /** How long the first ask waits for the router; later ones get what came meanwhile. */
 const ROUTER_MS = 4_000;
 const UNREACHABLE_MS = 10 * 60_000;
+/** Where the port cannot stay open, that is tried again after this, or in another network; an ask tries it sooner. */
+const KEEP_AGAIN_MS = 60 * 60_000;
 /** A PC somebody reached from outside counts as proven for this long, while it is in the same network. */
 const PROVEN_MS = 30 * 24 * 60 * 60_000;
 const MAX_MEETINGS = 8;
 /** Of one asking PC. */
 const MAX_MEETINGS_PER_ASKER = 4;
+const MAX_LINKS = 64;
+/** Of one asking device. */
+const MAX_LINKS_PER_ASKER = 8;
 /** Everybody in the largest meeting with all their devices, and its guests. */
 export const MAX_WORDS = 48;
 const NAME = /^[A-Za-z0-9_-]{8,64}$/;
 const MEETING = /^[\w:.-]{1,128}$/;
+/** A link's room is 16 random bytes, and exactly two meet in it. */
+const LINK = /^[0-9a-f]{32}$/;
 
 /** Why this PC does not relay now. */
 export type RelayNo = 'off' | 'firewall' | 'unreachable' | 'full' | 'failed' | 'bad';
@@ -93,6 +104,10 @@ export class RelayHost {
   private readonly deps: HostDeps;
   private readonly now: () => number;
   private readonly meetings = new Map<string, Held>();
+  private readonly links = new Map<string, Held>();
+  /** The port stays open without a room too. */
+  private keeping = false;
+  private keepAgain = 0;
   private open?: Open;
   /** One step of opening, closing or holding after the other. */
   private last: Promise<unknown> = Promise.resolve();
@@ -107,18 +122,22 @@ export class RelayHost {
     return no ? { no } : { proven: this.proven(await this.addresses()), mapped: Boolean(this.open) || this.deps.mapped() };
   }
 
-  /** These are the logins of `by`'s meeting from now on (all of them); opens the relay when it is the first. Renews it too. */
-  hold(by: string, meeting: string, words: readonly Word[]): Promise<RelayPlace | { no: RelayNo }> { return this.inTurn(() => this.take(by, meeting, words)); }
+  /** The port opens now and stays open while this PC runs and its person lets it. */
+  keepOpen(): Promise<void> { this.keeping = true; this.watch(); return this.inTurn(() => this.keep()); }
 
-  /** That meeting needs it no longer. */
-  end(by: string, meeting: string): Promise<void> { return this.inTurn(() => this.drop([`${by}|${meeting}`])); }
+  /** These are the logins of `by`'s meeting from now on (all of them), or the two of a `link`; opens the relay when it is not open. Renews it too. */
+  hold(by: string, room: string, words: readonly Word[], link = false): Promise<RelayPlace | { no: RelayNo }> { return this.inTurn(() => this.take(by, room, words, link)); }
+
+  /** That room is needed no longer. */
+  end(by: string, room: string): Promise<void> { return this.inTurn(() => this.drop([`${by}|${room}`])); }
 
   /** Another address, another router: the ports are asked for again, on the address this PC has now. */
   networkChanged(): Promise<void> {
     this.unreachableUntil = 0;
+    this.keepAgain = 0;
     return this.inTurn(async () => {
       const open = this.open;
-      if (!open) return;
+      if (!open) return this.keep();
       const { local, all } = await this.addresses();
       if (local === open.local && all.every((address) => open.addresses.includes(address))) return;
       const now = await open.relay.open(all, open.port).catch(() => undefined);
@@ -127,13 +146,32 @@ export class RelayHost {
       open.addresses = now.addresses;
       for (const keeper of Object.values(open.keepers)) await keeper.stop();
       await this.reach(open);
+      if (this.idle && !this.outside(open).length) await this.close();
     });
   }
 
   /** Meetings it carries now. */
   get running(): number { return this.meetings.size; }
 
-  async stop(): Promise<void> { this.meetings.clear(); await this.inTurn(() => this.close()); }
+  /** Links of two devices it carries now. */
+  get linked(): number { return this.links.size; }
+
+  async stop(): Promise<void> { this.keeping = false; this.meetings.clear(); this.links.clear(); await this.inTurn(() => this.close()); }
+
+  private get idle(): boolean { return !this.meetings.size && !this.links.size; }
+
+  private watch(): void {
+    this.timer ??= setInterval(() => { void this.inTurn(() => this.sweep()); }, SWEEP_MS);
+    this.timer.unref?.();
+  }
+
+  private async keep(): Promise<void> {
+    if (!this.keeping || this.open || !this.deps.enabled() || this.now() < this.keepAgain) return;
+    this.keepAgain = this.now() + KEEP_AGAIN_MS;
+    if (await this.refusal()) return;
+    const open = await this.begin().catch(() => undefined);
+    if (open && !this.outside(open).length) await this.close();
+  }
 
   private inTurn<T>(step: () => Promise<T>): Promise<T> {
     const next = this.last.then(step);
@@ -152,17 +190,19 @@ export class RelayHost {
     return await this.deps.firewall() ? undefined : 'firewall';
   }
 
-  private async take(by: string, meeting: string, words: readonly Word[]): Promise<RelayPlace | { no: RelayNo }> {
-    const id = `${by}|${meeting}`;
-    if (!MEETING.test(meeting) || !words.length || words.length > MAX_WORDS || !words.every(({ name, word }) => NAME.test(name) && NAME.test(word))) return { no: 'bad' };
-    // A name of another meeting is a guess at somebody else's login
-    for (const [other, held] of this.meetings) if (other !== id && held.words.some(({ name }) => words.some((word) => word.name === name))) return { no: 'bad' };
-    if (!this.meetings.has(id)) {
+  private async take(by: string, room: string, words: readonly Word[], link: boolean): Promise<RelayPlace | { no: RelayNo }> {
+    const id = `${by}|${room}`;
+    const [rooms, others, max, each, lease] = link ? [this.links, this.meetings, MAX_LINKS, MAX_LINKS_PER_ASKER, LINK_LEASE_MS] : [this.meetings, this.links, MAX_MEETINGS, MAX_MEETINGS_PER_ASKER, LEASE_MS];
+    const fits = link ? LINK.test(room) && words.length === 2 : MEETING.test(room) && words.length > 0 && words.length <= MAX_WORDS;
+    if (!fits || others.has(id) || !words.every(({ name, word }) => NAME.test(name) && NAME.test(word))) return { no: 'bad' };
+    // A name of another room is a guess at somebody else's login
+    for (const [other, held] of [...this.meetings, ...this.links]) if (other !== id && held.words.some(({ name }) => words.some((word) => word.name === name))) return { no: 'bad' };
+    if (!rooms.has(id)) {
       const no = await this.refusal();
       if (no) return { no };
-      if (this.meetings.size >= MAX_MEETINGS || [...this.meetings.values()].filter((held) => held.by === by).length >= MAX_MEETINGS_PER_ASKER) return { no: 'full' };
+      if (rooms.size >= max || [...rooms.values()].filter((held) => held.by === by).length >= each) return { no: 'full' };
     } else if (!this.deps.enabled()) { await this.drop([id]); return { no: 'off' }; }
-    this.meetings.set(id, { by, words, until: this.now() + LEASE_MS });
+    rooms.set(id, { by, words, until: this.now() + lease });
     try {
       const open = this.open ?? await this.begin();
       await open.relay.hold(id, words);
@@ -171,11 +211,13 @@ export class RelayHost {
     } catch (error) {
       this.deps.log().warn('meeting relay did not open', { error: String((error as Error)?.message ?? error).slice(0, 160) });
       await this.drop([id]);
+      if (this.idle) await this.close();
       return { no: 'failed' };
     }
     this.unreachableUntil = this.now() + UNREACHABLE_MS;
     this.deps.log().info('meeting relay: nobody outside reaches this PC');
     await this.drop([id]);
+    if (this.idle) await this.close();
     return { no: 'unreachable' };
   }
 
@@ -205,8 +247,7 @@ export class RelayHost {
       open = { relay, port, addresses, ...(local ? { local } : {}), keepers: { udp4: keep(this.deps.portmap('UDP')), tcp4: keep(this.deps.portmap('TCP')), udp6: keep(this.deps.pinhole('UDP')), tcp6: keep(this.deps.pinhole('TCP')) } };
     } catch (error) { relay.stop(); throw error; }
     this.open = open;
-    this.timer ??= setInterval(() => { void this.inTurn(() => this.sweep()); }, SWEEP_MS);
-    this.timer.unref?.();
+    this.watch();
     await this.reach(open);
     this.deps.log().info('meeting relay open', { port: open.port, ways: this.outside(open).length });
     return open;
@@ -251,30 +292,32 @@ export class RelayHost {
     this.deps.log().info('meeting relay reached from outside');
   }
 
-  /** The process ended by itself: the meetings it carried get it back once, with the same logins. */
+  /** The process ended by itself: the rooms it carried get it back once, with the same logins. */
   private async again(): Promise<void> {
     this.deps.log().warn('meeting relay ended by itself');
     await this.close();
-    if (!this.meetings.size) return;
+    if (this.idle) { this.keepAgain = this.now() + KEEP_AGAIN_MS; return; }
     try {
       const open = await this.begin();
-      for (const [id, { words }] of this.meetings) await open.relay.hold(id, words);
-    } catch { this.meetings.clear(); await this.close(); }
+      for (const [id, { words }] of [...this.meetings, ...this.links]) await open.relay.hold(id, words);
+    } catch { this.meetings.clear(); this.links.clear(); await this.close(); }
   }
 
   private async sweep(): Promise<void> {
     const now = this.now();
-    await this.drop([...this.meetings].filter(([, held]) => held.until <= now || !this.deps.enabled()).map(([id]) => id));
+    const enabled = this.deps.enabled();
+    if (!enabled) this.keepAgain = 0; // switched on again: at the next beat
+    await this.drop([...this.meetings, ...this.links].filter(([, held]) => held.until <= now || !enabled).map(([id]) => id));
+    await this.keep();
   }
 
   private async drop(ids: readonly string[]): Promise<void> {
-    for (const id of ids) if (this.meetings.delete(id)) await this.open?.relay.hold(id, []).catch(() => undefined);
-    if (!this.meetings.size) await this.close();
+    for (const id of ids) if (this.meetings.delete(id) || this.links.delete(id)) await this.open?.relay.hold(id, []).catch(() => undefined);
+    if (this.idle && !(this.keeping && this.deps.enabled())) await this.close();
   }
 
   private async close(): Promise<void> {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = undefined;
+    if (this.timer && !this.keeping) { clearInterval(this.timer); this.timer = undefined; }
     const open = this.open;
     this.open = undefined;
     if (!open) return;
