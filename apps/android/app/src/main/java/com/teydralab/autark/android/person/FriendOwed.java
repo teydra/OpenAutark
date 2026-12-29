@@ -32,6 +32,8 @@ final class FriendOwed {
     private final Map<String, Set<String>> owed = new LinkedHashMap<>();
     private final Map<String, String> told = new HashMap<>();
     private Set<String> own = new HashSet<>();
+    /** Whether the file stands, also one that cannot be read now. */
+    private boolean there;
 
     FriendOwed(Disk disk, String me) {
         this.disk = disk;
@@ -49,7 +51,9 @@ final class FriendOwed {
 
     private Map<?, ?> read() {
         try {
+            there = true;
             byte[] bytes = disk.read(FILE);
+            there = bytes != null;
             return bytes == null ? null : Json.object(new String(bytes, StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException none) { return null; }
     }
@@ -87,13 +91,18 @@ final class FriendOwed {
     boolean knows(String own) { return this.own.contains(own); }
     void knowsOnly(Collection<String> own) { this.own = new HashSet<>(own); }
 
-    /** What cannot be written now goes with the next write; until then it is known in memory. */
+    /**
+     * What cannot be written now goes with the next write; until then it is known in memory. Before the first friend there is
+     * nothing to say to anybody: an update alone puts no file here.
+     */
     void keep() {
+        if (!there && told.isEmpty() && owed.isEmpty()) return;
         Map<String, Object> rows = new HashMap<>();
         for (Map.Entry<String, Set<String>> one : owed.entrySet()) rows.put(one.getKey(), new ArrayList<>(one.getValue()));
         try {
             disk.write(NEXT, Crypto.utf8(Json.write(Json.map("v", 1, "me", me, "told", told, "own", new ArrayList<>(own), "owed", rows))));
             disk.move(NEXT, FILE);
+            there = true;
         } catch (IOException full) { /* the next one */ }
     }
 }
