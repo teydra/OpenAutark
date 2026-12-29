@@ -57,3 +57,14 @@ test('a handshake with another key on the data channel ends that way', async () 
   await assert.rejects(connectSecure(socket, stranger, b.fingerprint));
   await assert.rejects(refused!);
 });
+
+test('among listed devices only the tries are limited: links that stand take no place', async () => {
+  const a = new PcRtc({ log: silentLog, stun: () => [], listed: 1 }), b = new PcRtc({ log: silentLog, stun: () => [], listed: 1 });
+  ends.push(a, b);
+  for (let n = 0; n < 3; n++) await new Promise<void>((open, no) => { a.dial(introduce(b, 'other', async () => open()).open).catch(no); });
+  await new Promise((resolve) => setTimeout(resolve, 100)); // open at both ends
+  const stop = new AbortController(), silent = a.dial(() => new Promise(() => {}), stop.signal);
+  await assert.rejects(a.dial(introduce(b, 'other').open), /unavailable|cancelled/);
+  stop.abort();
+  await assert.rejects(silent, /cancelled/);
+});

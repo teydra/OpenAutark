@@ -1,7 +1,8 @@
 // A device of the company that this PC never heard of (29.12.2026): it was let in elsewhere, and no sync has said so here yet.
 // It knocks at this PC's door on the relays with `meet` and its key; under the root of the two keys it then has 2 minutes to
 // show the row that lets it in. Only who holds that key can speak there, and only the row rule (company/trust.ts) decides.
-// Anybody can knock at a door, so what a knock costs is bounded: 8 at once, and one that says nothing gives way after 15 s.
+// Anybody can knock at a door, so what a knock costs is bounded: 8 at once, and when all places are taken the oldest gives
+// way after 15 s; a device that belongs here knocks again and gets in with its next row.
 // Owns: the door, the 2 minutes. Never: a word to a device that is known here or was removed, nor any word but `row`.
 
 import type { Message } from '../../../shared/link/find/messages.ts';
@@ -15,7 +16,7 @@ import type { PairDeps } from './pair-way.ts';
 
 const SECOND = 1000;
 const LISTENS_FOR = 120 * SECOND;
-const SAYS_NOTHING = 15 * SECOND;
+const GIVES_WAY = 15 * SECOND;
 export const MOST_GUESTS = 8;
 /** The last `got` goes out before the way closes. */
 const SAY_GOT = SECOND / 2;
@@ -32,7 +33,7 @@ export interface FirstMeetingDeps {
   free(): void;
 }
 
-interface Guest { at: number; spoke: boolean; way?: Way; over: boolean }
+interface Guest { at: number; way?: Way; over: boolean }
 
 export class FirstMeeting {
   private readonly deps: FirstMeetingDeps;
@@ -62,13 +63,13 @@ export class FirstMeeting {
   private async knocked(key: string): Promise<void> {
     const { door, deps } = this;
     if (!door || this.guests.has(key) || deps.knows(key) || !this.room(door.now())) return;
-    const guest: Guest = { at: door.now(), spoke: false, over: false };
+    const guest: Guest = { at: door.now(), over: false };
     this.guests.set(key, guest);
     const theirs = fromB64url(key);
     const [root, mine, place] = await Promise.all([deps.identity.pairRoot(theirs), inboxPlace(deps.identity.publicKey), inboxPlace(theirs)]);
     if (guest.over) return;
     let words: Words | undefined;
-    const read = (message: Message): void => { guest.spoke = true; words?.read(message); };
+    const read = (message: Message): void => { words?.read(message); };
     const way = deps.finding.way({ root: Uint8Array.from(root), mine, theirs: place, takes: ['say'], read });
     if (!way) { this.end(key); return; }
     guest.way = way;
@@ -84,9 +85,10 @@ export class FirstMeeting {
   }
   private room(now: number): boolean {
     if (this.guests.size < MOST_GUESTS) return true;
-    const quiet = [...this.guests].find(([, guest]) => !guest.spoke && now - guest.at >= SAYS_NOTHING);
-    if (quiet) this.end(quiet[0]);
-    return !!quiet;
+    const [key, oldest] = [...this.guests][0]!; // they stand in the order they came
+    if (now - oldest.at < GIVES_WAY) return false;
+    this.end(key);
+    return true;
   }
   private end(key: string): void {
     const guest = this.guests.get(key);

@@ -14,7 +14,7 @@ export interface PcRtcDeps {
   stun(): readonly string[] | undefined;
   now?: () => number;
   dialMs?: number;
-  /** Only devices of a list reach this one (meet.ts), each with one try at a time: so many at once, and their starts are not counted. */
+  /** Only devices of a list reach this one (meet.ts), each with one try at a time: so many tries at once, however many links stand; their starts are not counted. */
   listed?: number;
 }
 type Offer = (sdp: string, signal: AbortSignal) => Promise<string>;
@@ -27,6 +27,8 @@ interface Answer {
 export class PcRtc {
   private readonly deps: PcRtcDeps;
   private readonly live = new Set<RTCPeerConnection>();
+  /** Those of `live` that have not opened yet. */
+  private readonly tries = new Set<RTCPeerConnection>();
   private readonly starts = new RtcStarts();
   private readonly stopAll = new AbortController();
   private loading = 0;
@@ -48,19 +50,21 @@ export class PcRtc {
 
   private async connect(side: Offer | Answer, signal?: AbortSignal): Promise<RtcSocket> {
     const started = this.now();
-    const stun = this.deps.stun(), most = this.deps.listed ?? MAX_CONNECTIONS;
-    if (stun === undefined || this.loading + this.live.size >= most) throw new Error('no direct path (unavailable)');
+    const stun = this.deps.stun(), most = this.deps.listed ?? MAX_CONNECTIONS, counted = this.deps.listed ? this.tries : this.live;
+    if (stun === undefined || this.loading + counted.size >= most) throw new Error('no direct path (unavailable)');
     this.loading++;
     const { RTCPeerConnection } = await import('werift').finally(() => { this.loading--; });
     const stopped = this.stopAll.signal;
-    if (signal?.aborted || stopped.aborted || this.live.size >= most) throw new Error('no direct path (cancelled)');
+    if (signal?.aborted || stopped.aborted || counted.size >= most) throw new Error('no direct path (cancelled)');
     const pc = new RTCPeerConnection(peerConfig(stun));
     this.live.add(pc);
+    this.tries.add(pc);
     return new Promise<RtcSocket>((resolve, reject) => {
       const asking = new AbortController();
       let socket: RtcSocket | undefined;
       let ended = false;
       const clean = () => {
+        this.tries.delete(pc);
         clearTimeout(timer);
         signal?.removeEventListener('abort', abort);
         stopped.removeEventListener('abort', abort);
