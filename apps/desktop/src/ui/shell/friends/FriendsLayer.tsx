@@ -68,12 +68,13 @@ function Layer({ at, phone }: { at: PeopleView; phone: boolean }) {
   // Every view begins at its first field or sentence; one that has neither (a chat on a phone) at its heading.
   useEffect(() => { const root = box.current; (root?.querySelector<HTMLElement>('[data-first]:not(:disabled)') ?? root?.querySelector<HTMLElement>('h2'))?.focus({ preventScroll: true }); }, [place, !friends.value]);
   const talking = friendCall.value !== null && friendCall.value.is !== 'over';
+  const returns = phone || at.at !== 'list';
   const title = friend ? friend.name : at.at === 'chat' ? say.PEOPLE : TITLES[at.at];
   return (
     <section ref={box} class={`friends-layer${phone ? ' phone' : ''}`} role="dialog" aria-modal={phone || undefined} aria-label={title}
       onKeyDown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); back(); } }}>
-      <header class="friends-head">
-        {(phone || at.at !== 'list') && <IconButton icon="arrow-left" label="Back" onClick={back} />}
+      <header class={`friends-head${returns ? ' returns' : ''}`}>
+        {returns && <IconButton icon="arrow-left" label="Back" onClick={back} />}
         <h2 tabIndex={-1} dir="auto">{title}</h2>
         {friend && <>
           <IconButton icon="phone" label={`Call ${friend.name}`} disabled={talking} onClick={() => callFriend(friend)} />
