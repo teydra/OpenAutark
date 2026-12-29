@@ -13,4 +13,8 @@ public interface Disk {
     void move(String from, String to) throws IOException;
     /** Right too when there is none. */
     void delete(String name) throws IOException;
+    /** Adds to the end of the file `name`, which there may be none of yet. After a stop on the way a part of it may stand there. */
+    void append(String name, byte[] bytes) throws IOException;
+    /** The folder `name` in this one. */
+    Disk within(String name);
 }
