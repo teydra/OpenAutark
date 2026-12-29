@@ -126,6 +126,9 @@ final class Time implements Timers {
         @Override public void listen(Listener listener) { this.listener = listener; }
         @Override public boolean isClosed() { return closed; }
         @Override public boolean full() { return other.full; }
+        /** The line died without a word: a look at it finds that out. */
+        boolean dead;
+        @Override public void probe() { if (dead) close(); }
         @Override public void sendText(String text) { send(text.getBytes(java.nio.charset.StandardCharsets.UTF_8), true); }
         @Override public void sendBinary(byte[] data) { send(data, false); }
         @Override public void close() { ends(null); }

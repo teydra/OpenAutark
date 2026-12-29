@@ -22,6 +22,8 @@ one after it names what came since its last beta, for who skips the betas reads 
 - A folder with a built Electron app in it (`app.asar`) can be deleted, moved or replaced while Autark runs. Before, Windows said “used by another process” until Autark was restarted. In folders that sync without a size limit such a file now travels to your other PCs too. Check: old builds that could not be deleted. Fix: delete them now, if nobody needs them.
 - An agent no longer tells you a wrong My ID: `devices.list` gave it a code of one company under that name. Your My ID stands in the profile menu. Check: a note of mine that holds a My ID from that list. Fix: remove it.
 - When an agent lets the small helper model pick between options that hold a quote or a line break, such as task titles, the pick now gets an answer. OpenAI refused it before. Nothing to repair.
+- “Add to this device” on a phone keeps trying by itself after one tap: when the line to the PC had dropped without a word, for example while the phone slept, it connects again and asks again, and a second company waits for the first. A company on the PC that is still starting, or whose file is busy for a moment, now counts as busy and is asked again, instead of as gone. Before, one such moment ended in “could not be added now”. The PC's part also helps the phone app of before; the phone's part needs the new Android app. Not tried on a real phone yet. Nothing to repair.
+- The profile menu no longer says which of your devices loaded a company, and has no Remove button for it. It now stands as plain text at your devices, behind the gear in that menu, where you also remove a device. A question whether a device is yours still stands in the menu. Nothing to repair.
 
 ## 0.3.77-beta.7
 

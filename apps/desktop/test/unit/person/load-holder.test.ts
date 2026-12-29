@@ -80,7 +80,7 @@ async function pc(t: TestContext) {
       const speaks = () => line.speaker === name && hears === mine;
       const book = new Book(companies);
       const loadHolder = holder = new LoadHolder({
-        app, person: ANNA, store, timers, now: Date.now, changed() {}, name: () => line.called,
+        app, person: ANNA, store, timers, now: Date.now, changed() {}, name: () => line.called, log: { info() {}, warn() {} },
         own: {
           on: (kind: string, hear: Handler) => { mine.set(kind, hear); return () => mine.delete(kind); },
           trusts: (key: string) => standingOf(line.list).in.has(key),
@@ -199,7 +199,7 @@ test('another company speaks before the ticket is taken: no place, until the ask
   await two.start();
   speak(one);
   hooks.set('Two profiles.handOver', () => speak(two));
-  await assert.rejects(one.hear('load', tap(pcLoad, two.company)), forbidden);
+  await one.hear('load', tap(pcLoad, two.company));
   assert.deepEqual([one.kinds(), two.places(), onDisk()], [['wait'], [], []], 'surely no place, so no notice either');
   await two.hear('load', tap(pcLoad, two.company));
   assert.deepEqual([two.kinds(), two.places().length], [['wait', 'loaded'], 1]);
@@ -284,9 +284,40 @@ for (const [fails, wrote] of [['it was never reached, so nothing is said', false
     if (method === 'profiles.handOver' && fails.startsWith('it was never')) two.stop();
     return method === 'profiles.takeLoad' ? Promise.reject(new Error('not now')) : callCompany(dir, method, ...rest);
   };
-  await assert.rejects(one.hear('load', tap(pcLoad, two.company)));
-  assert.deepEqual([one.kinds(), two.places().length], [['wait'], wrote ? 1 : 0], 'never a clear no: it can be in');
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual([one.kinds(), two.places().length], [wrote ? ['wait'] : ['wait', 'no'], wrote ? 1 : 0], 'never a clear no while it can be in');
+  if (!wrote) assert.equal(one.sent[1]!.body.reason, 'busy', 'surely not in: the asker tries again');
   assert.deepEqual([one.notices().map(({ company, unconfirmed }) => [company, unconfirmed]), onDisk().length], wrote ? [[['Two', true]], 1] : [[], 0]);
+});
+
+for (const what of ['does not start at once', 'cannot be read while it is looked for', 'cannot be read once it runs', 'has no key ready yet']) test('a company that is still starting is not gone, the asker tries again and has it: it ' + what, async (t) => {
+  const { add, speak, tap, hooks } = await pc(t);
+  const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
+  await one.start();
+  const file = path.join(two.dir, DB_FILE);
+  const unreadable = () => { renameSync(file, file + '.away'); writeFileSync(file, 'not a database yet'); };
+  const readable = () => { unlinkSync(file); renameSync(file + '.away', file); };
+  let after = () => {};
+  if (what === 'does not start at once') hooks.set('opened', () => { throw new Error('not now'); });
+  if (what === 'cannot be read while it is looked for') { await two.start(); unreadable(); after = readable; }
+  if (what === 'cannot be read once it runs') { hooks.set('opened', unreadable); after = readable; }
+  if (what === 'has no key ready yet') { await two.start(); t.mock.method(two.dev.remote, 'keyReady', async () => false, { times: 1 }); }
+  speak(one);
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual([one.kinds(), one.sent[1]?.body.reason, two.places()], [['wait', 'no'], 'busy', []]);
+  after();
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual([one.kinds().at(-1), two.places().length], ['loaded', 1]);
+});
+
+test('a company that is not on this PC is gone, not busy', async (t) => {
+  const { add, speak, tap } = await pc(t);
+  const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
+  await one.start();
+  speak(one);
+  unlinkSync(path.join(two.dir, DB_FILE));
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual([one.kinds(), one.sent[1]!.body.reason], [['wait', 'no'], 'gone']);
 });
 
 test('the history cannot be written: the company is not even asked, and the asker may go on', async (t) => {
@@ -398,7 +429,7 @@ test('a restart of the speaking company ends its tickets; one of the company its
   await two.start();
   speak(one);
   hooks.set('Two profiles.handOver', async () => { await one.start(); speak(one); });
-  await assert.rejects(one.hear('load', tap(pcLoad, two.company)), forbidden);
+  await one.hear('load', tap(pcLoad, two.company));
   assert.deepEqual([one.kinds(), two.places(), onDisk()], [['wait'], [], []]);
   await one.hear('load', tap(pcLoad, two.company));
   const places = two.places();

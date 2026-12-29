@@ -10,6 +10,7 @@ import { dayMonth, seenTime } from '../../lib/format.ts';
 import { Icon } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { Button, Spinner } from '../../lib/ui.tsx';
+import { loadedText, loadNews, missedText } from '../../settings/company-load.ts';
 import { pcUsers } from '../../settings/settings-lists.ts';
 import { errorText } from '../../lib/rpc-error.ts';
 import { Row, useSubmit } from '../../settings/controls.tsx';
@@ -36,13 +37,15 @@ function News(props: { state: MyId }) {
   const news = newestFirst(props.state).filter((line) => line.what !== 'left' || !says(line.device)).slice(0, NEWS_SHOWN);
   const removal = news.findIndex((line) => line.what === 'removed');
   const behind = behindLine(props.state.devices, removal >= 0);
-  if (!news.length && !behind) return null;
+  const loads = loadNews.value.loads.filter((one) => !props.state.devices.some((device) => device.here && device.key === one.person)).slice(0, NEWS_SHOWN);
+  if (!news.length && !behind && !loads.length) return null;
   return (
     <ul class="my-id-news" aria-label="What happened">
       {news.map((line, index) => (
         <li key={line.id}>{newsLine(line, dayMonth, ownName(props.state))}{line.what !== 'left' && <span> · {seenTime(line.at)}</span>}{index === removal && behind && <small>{behind}</small>}</li>
       ))}
       {removal < 0 && behind && <li>{behind}</li>}
+      {loads.map((one) => <li key={one.holder + one.id}>{loadedText(one)}<span> · {seenTime(one.at)}</span>{missedText(one).map((text) => <small>{text}</small>)}</li>)}
     </ul>
   );
 }

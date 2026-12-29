@@ -63,7 +63,8 @@ public final class Links {
         final long at;
         /** The other device left by itself, and its line stands no longer than this timer. */
         Object ends;
-        Open(Line line, Whom.Pin pin, boolean mine, long at) { this.line = line; this.pin = pin; this.mine = mine; this.at = at; }
+        final Runnable probe;
+        Open(Line line, Whom.Pin pin, boolean mine, long at, Runnable probe) { this.line = line; this.pin = pin; this.mine = mine; this.at = at; this.probe = probe; }
     }
 
     /** `out`: whether the device was out when the rest began. A removal ends the rest, because the device has to hear it. */
@@ -144,6 +145,9 @@ public final class Links {
         for (Map.Entry<String, Open> open : new ArrayList<>(lines.entrySet())) tell(open.getKey(), open.getValue().line);
         reach();
     }
+
+    /** The phone slept or its network changed: a line may be dead without a word. One that is ends now and is dialled anew, not at the next tap. */
+    void probe() { for (Open open : new ArrayList<>(lines.values())) open.probe.run(); }
 
     /** Something may have changed on the way to a device: nobody waits out a rest. */
     public void wake() {
@@ -427,7 +431,7 @@ public final class Links {
             @Override public void send(Map<String, Object> message) { channel.send(message); }
             @Override public void close() { channel.close(); }
         }, deps, purse, work -> turns.add(key, work), this::removalHeard);
-        Open open = new Open(line, pin, mine, now);
+        Open open = new Open(line, pin, mine, now, channel::probe);
         pipe.weigh = length -> { if (length >= HEAVY && !purse.spend(new Patience.Cost(length / HEAVY, 0, null))) line.close(); };
         lines.put(key, open);
         waited.remove(key);
