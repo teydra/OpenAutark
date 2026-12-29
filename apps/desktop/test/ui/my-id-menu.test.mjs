@@ -1512,8 +1512,10 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.deepEqual(errors, []);
   });
 
-  await both('four numbers on the new device: an older version gets the first two', async (phone, at) => {
-    const { page, errors, button, open, see, text, put, fits, shoot, answer } = await start({ phone, mine: none('ask') });
+  // Only the PC: a phone's own app still shows two (phone-answers.ts).
+  await t.test('the PC: four numbers on the new device, and an older version gets the first two', async () => {
+    const at = 'pc';
+    const { page, errors, button, open, see, text, put, fits, shoot, answer } = await start({ mine: none('ask') });
     await open();
     await button('No, connect it to my other device').click();
     await answer('connect', { result: none('ask', { joining: { digits: '4071', until: AT + 300_000 } }), state: { joining: { digits: '4071', until: AT + 300_000 } } });
@@ -1534,9 +1536,10 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.deepEqual(errors, []);
   });
 
-  await both('a new device asks with four numbers: three tries, then the code and its link', async (phone, at) => {
+  await t.test('the PC: a new device asks with four numbers: three tries, then the code and its link', async () => {
+    const at = 'pc';
     const four = (more = {}) => asks({ digits: 4, ...more });
-    const { page, errors, button, open, see, fits, shoot, calls, waitCalls, answer, put } = await start({ phone, mine: inOne({ asking: four() }) });
+    const { page, errors, button, open, see, fits, shoot, calls, waitCalls, answer, put } = await start({ mine: inOne({ asking: four() }) });
     await open();
     await page.getByRole('dialog', { name: 'A new device of yours' }).waitFor({ timeout: 5000 });
     await see('Enter its four numbers.');
@@ -1638,7 +1641,6 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.keyboard.press('Escape');
 
     await put(tapped('three', { kind: 'phone', until: AT + 320_000 }));
-    if (!await button('Yes').isVisible()) await page.locator('.my-id-asks').click();
     await see('Add this phone as your own?');
     await answer('own', { result: { ok: true, device: 'New Phone' }, state: { asking: undefined } });
     await button('Yes').click();
@@ -2696,14 +2698,16 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await ask.open();
       await ask.see('Enter its two numbers.');
       await look(ask, 'asks');
-      const four = await start({ ...size, mine: inOne({ asking: asks({ digits: 4 }) }) });
-      await four.open();
-      await four.see('Enter its four numbers.');
-      await look(four, 'asks-four');
-      const shown = await start({ ...size, mine: none('ask', { joining: { digits: '4071', until: AT + 300_000 } }) });
-      await shown.open();
-      await shown.see('Older version? Type the first two.');
-      await look(shown, 'four');
+      if (!phone) {
+        const four = await start({ ...size, mine: inOne({ asking: asks({ digits: 4 }) }) });
+        await four.open();
+        await four.see('Enter its four numbers.');
+        await look(four, 'asks-four');
+        const shown = await start({ ...size, mine: none('ask', { joining: { digits: '4071', until: AT + 300_000 } }) });
+        await shown.open();
+        await shown.see('Older version? Type the first two.');
+        await look(shown, 'four');
+      }
       await ask.button('Decline').scrollIntoViewIfNeeded();
       await ask.button('Decline').click({ timeout: 5000 });
       const company = await start({ ...size, on: false });

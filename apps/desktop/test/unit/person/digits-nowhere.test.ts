@@ -171,7 +171,7 @@ test('without the server: neither the four digits nor what a code or a copied li
   const inside = (one: Heard) => until('it is in', async () => { const { is, joining } = await mine(one); return is === 'in' && !joining; });
   /** A code or a link of the office, as its own window gets it. */
   const carried = async (method: string, params: unknown = {}): Promise<string> => {
-    const { url } = await until(method, () => office.app.call<{ url: string } | null>(method, params));
+    const { url } = (await until(method, () => office.app.call<{ url: string } | null>(method, params)))!;
     secrets.push(url.slice(url.indexOf('#') + 1).split('.')[1]!);
     return url;
   };

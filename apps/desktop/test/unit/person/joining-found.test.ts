@@ -19,8 +19,8 @@ const shows = (app: Company) => until('its digits', async () => (await mine(app)
 const asked = (app: Company) => until('somebody asks', async () => (await mine(app)).asking);
 const number = (app: Company) => until('its number', async () => (await mine(app)).number);
 const devices = async (app: Company) => (await mine(app)).devices.map(({ key }) => key).sort();
-const code = async (app: Company) => (await until('its code', () => app.call<MyIdQr | null>('myId.qr', { size: 'small' }))).url;
-const link = async (app: Company) => (await until('its link', () => app.call<{ url: string } | null>('myId.link', {}))).url;
+const code = async (app: Company) => (await until('its code', () => app.call<MyIdQr | null>('myId.qr', { size: 'small' })))!.url;
+const link = async (app: Company) => (await until('its link', () => app.call<{ url: string } | null>('myId.link', {})))!.url;
 const enter = (app: Company, digits: string) => app.call<MyIdEntered>('myId.enter', { digits });
 /** Four digits that are wrong, also in their first two. */
 const other = (digits: string) => [...digits].map((one) => (Number(one) + 1) % 10).join('');
