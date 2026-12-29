@@ -47,7 +47,7 @@ public final class OfferAsksTest {
         check(offers.replaceAll("\\s+", " ").contains("changed(); int slot = MainActivity.selectedUser(); if (!showing(slot)) return; ASKING.again(slot, this::asking);"), "a page that asks for the list hears of them, after the rows they belong to");
         check(offers.contains("private static final OfferAsks ASKING"), "they outlive the screen");
         check(offers.contains("if (!ASKING.waits(key, slot)) return;"), "a code after the end shows nowhere");
-        check(offers.replaceAll("\\s+", " ").contains("(paired, why) -> MainActivity.offers(app, (shown) -> { ASKING.end(key); OfferCode.ended(key); shown.store("), "every end of the request, good or not, ends them first");
+        check(offers.replaceAll("\\s+", " ").contains("(paired, why) -> MainActivity.offers(app, (shown) -> { ASKING.end(key); OfferCode.ended(key); running.stored(shown.store("), "every end of the request, good or not, ends them first");
         check(offers.contains("shown.store(key, Collections.emptyList(), paired, null, slot)") && offers.contains("shown.link.get() == source && shown.showing(slot)"), "a posted grant uses the original link's slot; only the same link may still ask");
         System.out.println(assertions + " offer asks assertions passed.");
     }

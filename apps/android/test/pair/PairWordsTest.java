@@ -35,8 +35,8 @@ public final class PairWordsTest {
         check(PairWords.offered(invite).startsWith("This join code adds this phone to a company at once. It works one time.") && PairWords.offered(invite).endsWith("Go on only if it came from your own company."), "a join code from outside says what it does before it does it");
         check(PairWords.help(true).contains("or a join code you were sent") && PairWords.help(false).contains("a join code you were sent"), "both helps name the join code");
         same(CodeWords.older("81274536"), "Older version? It asks for eight digits: 8127 4536");
-        same(CodeWords.nobody("482913076"), "Nothing shows up there? Check that Autark is open on that device and that its Company ID is 482 913 076.");
-        same(CodeWords.nobody(""), "Nothing shows up there? Check that Autark is open on that device.");
+        same(CodeWords.nobody("482913076"), "Nothing shows up there? Check that Autark is open on that device and that its Company ID is 482 913 076. If somebody declined there, tap Cancel and ask again.");
+        same(CodeWords.nobody(""), "Nothing shows up there? Check that Autark is open on that device. If somebody declined there, tap Cancel and ask again.");
         System.out.println("PairWordsTest ok");
     }
 

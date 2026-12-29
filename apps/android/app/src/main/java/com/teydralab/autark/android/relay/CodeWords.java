@@ -57,10 +57,10 @@ public final class CodeWords {
     /** Beside the four digits, once an older device took the request up. */
     public static String older(String eight) { return "Older version? It asks for eight digits: " + spaced(eight); }
 
-    /** Under the digits, for somebody who sees no request there; `number`: the Company ID that was asked for, or "". */
+    /** Under the digits, for somebody who sees no request there. A no before the digits were typed is not sent to this phone, so the words name it; `number`: the Company ID that was asked for, or "". */
     public static String nobody(String number) {
         return "Nothing shows up there? Check that Autark is open on that device" + (number.length() != 9 ? "."
-            : " and that its Company ID is " + number.substring(0, 3) + " " + number.substring(3, 6) + " " + number.substring(6) + ".");
+            : " and that its Company ID is " + number.substring(0, 3) + " " + number.substring(3, 6) + " " + number.substring(6) + ".") + " If somebody declined there, tap Cancel and ask again.";
     }
 
     /** The company's page starts the request ("Add to this phone"); `company`: this phone's own name for it. */
