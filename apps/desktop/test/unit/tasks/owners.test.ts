@@ -10,6 +10,7 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { successorFor } from '../../../src/runtime/tasks/owners.ts';
 import { findDirect, findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import { RESOURCES } from '../store/helpers.ts';
+import { ORIGINS } from '../../../src/shared/model/origin.ts';
 import type { OrgService } from '../../../src/runtime/contracts.ts';
 
 const isMember = (h: ReturnType<typeof harness>, conversationId: string, id: string) =>
@@ -108,6 +109,21 @@ test('a task started in the archived agent\u2019s 1:1 with the owner goes to the
   assert.deepEqual([h.tasks.get(task.id)!.assigneeId, h.tasks.get(task.id)!.conversationId], [boss.id, undefined]);
   assert.equal(h.tasks.get(task.id)!.origin?.source, `chat:${direct}`, 'where it came from stays its origin');
   assert.equal(isMember(h, direct, boss.id), false, 'the 1:1 stays two');
+});
+
+test('an archived agent\u2019s task for its own face and voice ends with it: neither its manager nor the person gets it', () => {
+  for (const managed of [true, false]) {
+    const h = withOrg();
+    const boss = managed ? h.realOrg.create({ name: 'Mia', mode: 'manager', createdBy: 'human' }) : undefined;
+    const ava = h.realOrg.create({ name: 'Ava', ...(boss ? { managerId: boss.id } : {}), createdBy: 'human' });
+    h.realOrg.create({ name: 'Bob', createdBy: 'human' });
+    const face = h.tasks.create({ title: 'Give yourself a face and a voice', assigneeId: ava.id, createdBy: ava.id, origin: ORIGINS.faceAndVoice });
+    h.realOrg.archive(ava.id);
+    const view = h.tasks.get(face.id)!;
+    assert.deepEqual([view.status, view.assigneeId], ['dropped', ava.id]);
+    assert.equal(h.notified.filter((entry) => entry.taskId === face.id).length, 0, 'nobody hears of it');
+    if (boss) assert.equal(h.wakeRows().filter((row) => row.agent_id === boss.id).length, 0, 'its manager is not woken');
+  }
 });
 
 test('no manager left: open work waits on the person, who hears it once', () => {
