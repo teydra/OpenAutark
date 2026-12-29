@@ -66,12 +66,16 @@ export class FakeRelay {
   /** Ends every request a moment after it stood. */
   closes = false;
   /** Every request it got: when, from whom, for which topics. */
-  readonly asked: { at: number; device: string; topics: string[] }[] = [];
+  readonly asked: { at: number; device: string; topics: string[]; name: string }[] = [];
   /** Seconds its web server's date is off. */
   lies = 0;
   /** Reads nothing any more, but the line does not close. */
   dead = false;
+  /** Takes a dial and never opens the line. */
+  silent = false;
   readonly conns = new Set<Conn>();
+  /** Dials that neither opened nor were given up. */
+  readonly dialing = new Set<Conn>();
   readonly sent: { at: number; topic: string; device: string; date: number }[] = [];
   private readonly time: FakeTime;
 
@@ -83,7 +87,7 @@ export class FakeRelay {
     const say = (...said: unknown[]): void => { this.time.timers.set(() => { if (this.conns.has(conn)) conn.on.text(JSON.stringify(said)); }, this.delay); };
     if (what === 'REQ') {
       const topics = rest.flatMap((one) => one['#p']);
-      this.asked.push({ at: this.time.at, device: conn.device, topics });
+      this.asked.push({ at: this.time.at, device: conn.device, topics, name: id });
       conn.subs.set(id, new Set(topics));
       say('EOSE', id);
       if (this.closes) { conn.subs.delete(id); say('CLOSED', id, 'error: not now'); }
@@ -132,15 +136,17 @@ export class Net {
       dial: (host, on) => {
         const relay = this.relay(host);
         const conn: Conn = { on, device, subs: new Map(), open: true };
+        relay.dialing.add(conn);
         time.timers.set(() => {
-          if (!conn.open) return;
+          if (!conn.open || relay.silent) return;
+          relay.dialing.delete(conn);
           if (relay.down || cut.has(host)) { on.close(); return; }
           relay.conns.add(conn);
           on.open();
         }, 30);
         return {
           send: (text) => { if (relay.conns.has(conn)) relay.take(conn, text); },
-          close: () => { conn.open = false; relay.conns.delete(conn); },
+          close: () => { conn.open = false; relay.dialing.delete(conn); relay.conns.delete(conn); },
           ping: () => { if (!relay.dead) time.timers.set(() => on.pong(), 20); },
         };
       },
