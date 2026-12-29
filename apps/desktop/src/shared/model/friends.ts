@@ -130,3 +130,36 @@ export type FriendBody =
 
 /** One message, delivered at least once and in order per device. `id` is the line's id for 'line' and 'copy'. */
 export interface FriendSaid { kind: 'friend'; id: string; at: number; body: FriendBody }
+
+declare module '../api/methods.ts' {
+  /** The person's friends: only the app's own window on this PC, never a linked device, a guest or an agent (rpc/handlers/friends.ts). */
+  interface Methods {
+    'myId.friends': { params: void; result: Friends };
+    /** Asks the person with this My ID, or the one whose code or copied link this is. */
+    'myId.friendAdd': { params: { number?: string; url?: string }; result: Friends };
+    /** Ends this device's own question. With nothing running it takes away `added` and an `adding` that carries a `stop`. */
+    'myId.friendStop': { params: void; result: Friends };
+    'myId.friendEnter': { params: { digits: string }; result: FriendEntered };
+    'myId.friendNo': { params: void; result: Friends };
+    'myId.friendTap': { params: { id: string; yes: boolean }; result: Friends };
+    'myId.friendCode': { params: void; result: FriendCode };
+    'myId.friendCodeOff': { params: void; result: Record<string, never> };
+    'myId.friendChat': { params: { id: string; before?: string }; result: FriendChat };
+    'myId.friendSend': { params: { id: string; line: string; text: string }; result: FriendLine };
+    'myId.friendRead': { params: { id: string }; result: Record<string, never> };
+    'myId.friendRemove': { params: { id: string }; result: Friends };
+    'myId.friendCall': { params: { id: string; call: string; do: FriendCallStep; sdp?: string; why?: FriendCallEnd; to?: string }; result: Record<string, never> };
+  }
+}
+
+declare module '../api/events.ts' {
+  /** Each reaches the app's own window on this PC only (topic: system, person). */
+  interface EventMap {
+    'myId.friends': Friends;
+    'myId.friendLine': { id: string };
+    /** A ring that is still good comes once more after each answer to myId.friends: the page drops repeats by `call`. */
+    'myId.friendCall': FriendCalled;
+    /** The person clicked a notice: that friend's chat, or without `id` the one who asks. */
+    'myId.friendShow': { id?: string };
+  }
+}
