@@ -12,6 +12,7 @@ import type { Desk, DeskSpec } from '../../shared/link/typed/desk.ts';
 import { CODE_FOR, REQUEST_FOR } from '../../shared/link/typed/rules.ts';
 import { fromB64url } from '../devices/keys.ts';
 import type { Listening, Pairing, Root } from '../devices/typed.ts';
+import { loopbackOnly } from '../root/test-network.ts';
 import type { OpenCode } from './invites.ts';
 import type { TargetDeps, Timers } from './request-types.ts';
 
@@ -153,7 +154,7 @@ export class Doors {
   }
 }
 
-/** The own network's places as a QR code carries them. */
+/** The own network's places as a QR code carries them. This PC itself is one only for an isolated test profile. */
 function placesOf(addresses: readonly string[]): string[] {
-  return addresses.flatMap((address) => { const at = REACHED.exec(address); return at && Number(at[2]) >= 1024 && !at[1].startsWith('127.') ? [`${at[1]}:${at[2]}`] : []; }).slice(0, 3);
+  return addresses.flatMap((address) => { const at = REACHED.exec(address); return at && Number(at[2]) >= 1024 && (loopbackOnly() || !at[1].startsWith('127.')) ? [`${at[1]}:${at[2]}`] : []; }).slice(0, 3);
 }

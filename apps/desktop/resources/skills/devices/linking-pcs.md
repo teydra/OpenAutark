@@ -12,7 +12,7 @@ once all are updated: the first PC takes the number, the others get it over the 
 A person's **own** new PC joins with their one My ID: on the new PC they choose **Connect to my other device** on
 **Who uses this device?**, type the nine digits of My ID and choose **Connect**. It shows four numbers. They type them
 on a device they already have, where the profile menu opens with
-**A new device of yours** (an older version there takes the first two) – or, in Trust AI mode, tell me the numbers they see, and I let it in with
+"A new device of yours" (an older version there takes the first two) – or, in Trust AI mode, tell me the numbers they see, and I let it in with
 `devices.add_mine`. Without numbers: on the device they have, My ID in the profile menu › **Copy the link as text**, pasted on
 the new PC in place of the number; then **Yes** on the first one. That one joining links the person's devices; their companies then stand in the company list under
 "On your other devices" in the profile menu. Pick one and choose **Add to this device**. A PC that has no other

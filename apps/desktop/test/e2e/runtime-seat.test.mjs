@@ -12,7 +12,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { acceptOn, startRuntime } from './lib/runtime-client.mjs';
+import { acceptOn, shownCode, startRuntime } from './lib/runtime-client.mjs';
 
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3,127.0.0.4' };
 const E_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2,127.0.0.4' };
@@ -58,7 +58,7 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   assert.equal(out.kind === undefined || out.kind === 'company', true);
   const [ask] = await until(() => incoming(a), (list) => list.length === 1, 'the seat\'s request on A');
   assert.equal(ask.kind, 'company', 'the company ID makes a new member');
-  assert.equal(ask.proposedName, 'Momo');
+  assert.deepEqual([ask.typed, ask.proposedName], ['digits', undefined], 'who asks is known only after the digits');
   await acceptOn(a.client, e.client, ask.id);
   await until(() => deviceOf(a, eId).then((device) => device?.status), (status) => status === 'online', 'A to list the seat online');
   const momo = (await a.client.call('people.list')).find((person) => person.name === 'Momo');
@@ -95,6 +95,8 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   const [join] = await until(() => incoming(e), (list) => list.length === 1, 'N\'s request on Momo\'s seat');
   assert.equal(join.kind, 'company');
   const [seat, laptop, member] = [ask, mine, join].map((request) => `task:${request.id}`);
+  // The company and the laptop hear of it once Momo typed the digits: only then is it known who asks.
+  assert.equal((await e.client.call('remote.decide', { id: join.id, accept: true, code: await shownCode(n.client) })).next, 'accept');
   await until(() => [a, l].map((runtime) => notes(runtime, false).includes(member)), (rang) => rang.every(Boolean), 'the request to ring at the company and on the laptop too');
   await acceptOn(e.client, n.client, join.id);
   const lena = await until(() => a.client.call('people.list').then((list) => list.find((person) => person.name === 'Lena')), Boolean, 'Lena on A');

@@ -80,7 +80,8 @@ test('an employee\'s PC gets her chat in her ids and her reply goes back to the 
   const asked = await e.client.call('remote.connect', { code: (await a.client.call('remote.qr')).companyId.url, name: 'Lena' });
   const incoming = await until(() => a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request on A');
   assert.equal(asked.check, undefined);
-  assert.match(asked.code, /^\d{4}$/, 'the link names the company: four digits to type on A');
+  assert.equal(asked.code, '', 'the code was seen on A: nothing to type');
+  assert.deepEqual([incoming[0].typed, incoming[0].proposedName], ['accept', 'Lena'], 'A sees at once who asks');
   assert.equal('code' in incoming[0], false, 'A shows no code to copy');
   await acceptOn(a.client, e.client, incoming[0].id);
   await until(() => a.client.call('devices.list').then((list) => list.find((device) => device.id === eId)?.status), (status) => status === 'online', 'A to list her PC online');
