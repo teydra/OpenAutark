@@ -59,6 +59,7 @@ import { takeHere, takeUpload } from './take-chat.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
 import { takeStore } from './take-store.ts';
+import { readLocalModels } from '../settings/speech-models.ts';
 import { markedOf, stamped } from './take-text.ts';
 import { pushToast } from './toasts.ts';
 
@@ -431,7 +432,7 @@ export const dictation = new Dictation({
   upload: async (blob, name, author, chatRef) => uploadRef(blob, name, undefined, undefined, takeUpload(author, chatRef)),
   transcribe: async (params, author, chatRef) => {
     takeUpload(author, chatRef);
-    return rpc.call('voice.transcribe', params);
+    return rpc.call('voice.transcribe', params).catch((error: unknown) => { void readLocalModels(); throw error; }); // perhaps nothing hears any more: the next tap asks (settings/hear-choice.ts)
   },
   now: () => Date.now(),
   lost: (error) => unanswered(error, rpc.status.peek() === 'open'),

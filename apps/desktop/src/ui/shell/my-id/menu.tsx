@@ -23,8 +23,7 @@ import { freshNews, MyDevices, RemoveView } from './devices.tsx';
 import { qrOn } from './door.ts';
 import { ChoiceView, ConnectView } from './join.tsx';
 import { QrView } from './qr.tsx';
-import { loadNews } from '../../settings/company-load.ts';
-import { LoadNotices } from './LoadNotices.tsx';
+import { loadLines, LoadNotices } from './LoadNotices.tsx';
 import { deskRound, endQr, hasLeft, leaveRequest, loadMyId, myId, myIdQr, qrFailed, requestWaits, requestWanted, showQr, useMyId } from './state.ts';
 import { askTitle, DEVICE_CODE, NO_OLD_CODE, quietLine } from './words.ts';
 
@@ -217,7 +216,8 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   };
   const shown = view();
   const sections: MenuSection[] = [];
-  if (state?.is === 'in' && (loadNews.value.loads.length || loadNews.value.waiting.length)) {
+  const lines = state?.is === 'in' ? loadLines(state) : undefined;
+  if (state?.is === 'in' && (lines?.loads.length || lines?.waiting.length)) {
     sections.push({ items: [], above: <LoadNotices state={state} show={speaker?.show} remove={(device) => { setRemoving(device); add('remove'); }} /> });
   }
   if (news || state?.quiet) {

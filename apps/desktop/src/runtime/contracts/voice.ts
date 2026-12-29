@@ -12,6 +12,8 @@ export type SpeechToTextState = 'ready' | 'off' | 'missing';
 export interface SpeechToText {
   /** Whether a transcription could run now: Settings and connected accounts here, or another PC of the person that is online (no request). */
   state(): SpeechToTextState;
+  /** The same for this PC's own ways alone: what it tells the person's other PCs (voice/linked-hearing.ts). */
+  ownState?(): SpeechToTextState;
   /**
    * Dictation: one transcription of a stored recording, nothing cached; text '' when no words were
    * heard (the service's blank text). An answer without a text string rejects like any failure.

@@ -189,7 +189,9 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     assert.match(await notice.textContent(), /Claude Code hooks.*PreToolUse.*Stop.*do not run for Autark agents/);
     assert.equal(await group.locator('.tile-claude').getAttribute('aria-describedby'), 'claude-hooks-notice');
   };
-  await checkHooksNotice(ai);
+  // In the first run nobody has hooks to ask about: the line stands in Settings only.
+  assert.equal(await ai.locator('#claude-hooks-notice').count(), 0);
+  assert.equal(await ai.locator('.tile-claude').getAttribute('aria-describedby'), null);
   for (const label of ['Claude plan', 'ChatGPT plan', 'Google plan', 'API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label }).count(), 1, label);
   assert.equal(await ai.locator('.cli-row').count(), 0, 'no program rows besides the tiles');
   assert.equal(await ai.locator('.model-setup-flow .first-run-link.inert').count(), 1, 'the link cell is reserved before any sign-in');

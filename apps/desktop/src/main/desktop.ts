@@ -332,7 +332,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (prefs.betaVersions !== (previous?.preferences.betaVersions ?? false)) desktopUpdates.channelChanged();
     const wakeHelper = next.devices?.wakeHelper !== false, wakeChanged = !previous || wakeHelper !== (previous.devices?.wakeHelper !== false); // 0.3.19: "Wake while closed"
     if (registers && (changed.includes('openAtLogin') || wakeChanged || next.preferences.wakeForWork !== previous?.preferences.wakeForWork)) { void task.write(() => applyLauncher(inHome ? 'off' : launchMode(prefs.openAtLogin, wakeHelper), launcher)); task.arm(); } // B-044 "Keep agents running"; wake
-    if (registers && wakeChanged) void applyWaker(!inHome && wakeHelper, waker); if (previous?.onboarding.step !== 'done') offerRights(); if (next.voice?.hey !== previous?.voice?.hey) bubble.wake(); // the broker's waker registration (sleeper.ts); right after the first run's Start; "Hey Autark" switched
+    if (registers && wakeChanged) void applyWaker(!inHome && wakeHelper, waker); if (previous?.onboarding.step !== 'done') offerRights(); if (next.voice?.hey !== previous?.voice?.hey) bubble.wake(); broker.heard(next); // the broker's waker registration (sleeper.ts); right after the first run's Start; "Hey Autark" switched
   });
 
   // ---------------------------------------------------------------- window
@@ -444,6 +444,5 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   desktopUpdates.start();
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers
   if (!options.background) mainWindow.show();
-  void broker.start(); // after the window: its dialog stands on it (a background start asks nothing)
   return { show: () => mainWindow.show(), requestStop: () => stop.requestStop(), startAgain: window => stop.startAgain(window), runtimeUp };
 }

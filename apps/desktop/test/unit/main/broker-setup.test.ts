@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { BrokerSetupControl, DECLINED_EXIT, ELEVATED_LINE, PROMPT_LIMIT_MS, powershellEnv, setupResult, spawnOptions, type BrokerAnswer, type BrokerConsent, type BrokerSetup, type BrokerSetupDeps } from '../../../src/main/broker-setup.ts';
 import type { BrokerStatus } from '../../../src/shared/api/desktop.ts';
+import type { Settings } from '../../../src/shared/model/system.ts';
 
 const ROOT = 'C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\Autark\\resources\\app.asar';
 const SCRIPT = 'C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\Autark\\resources\\app.asar.unpacked\\resources\\broker\\install.ps1';
@@ -395,4 +396,37 @@ test('on Windows, a real script waiting at its prompt is ended at the limit, and
   try {
     assert.deepEqual(answered.reports, [{ state: 'installed', script: path.join(answered.broker, 'install.ps1') }], answered.lines.join(' | '));
   } finally { answered.remove(); }
+});
+
+test('the question waits for the first company: nothing before the first run is done, then one check and one question', async () => {
+  const r = rig({ answers: [LATER] });
+  r.control.heard({ onboarding: { completed: false, step: 'ai' } });
+  await idle();
+  assert.deepEqual([r.asked.times, r.starts.length], [0, 0], 'the terms are open, or no company is here yet');
+  r.control.heard({ onboarding: { completed: true, step: 'done' } });
+  await idle();
+  assert.deepEqual([r.asked.times, r.starts.length], [1, 1]);
+  r.control.heard({ onboarding: { completed: true, step: 'done' } });
+  await idle();
+  assert.deepEqual([r.asked.times, r.starts.length], [1, 1], 'later settings start nothing');
+  const main = readFileSync(new URL('../../../src/main/desktop.ts', import.meta.url), 'utf8');
+  assert.match(main, /broker\.heard\(next\)/);
+  assert.doesNotMatch(main, /broker\.start\(/);
+});
+
+test('Secure mode has no use for the broker: a start does not ask for it, Settings still does, and an older one is updated', async () => {
+  const secure = { onboarding: { completed: true, step: 'done' }, security: { mode: 'secure' } } as Settings;
+  const r = rig({ checks: [2, 2, 0] });
+  r.control.heard(secure);
+  await idle();
+  assert.equal(r.asked.times, 0);
+  assert.equal(r.control.status().state, 'missing');
+  await r.control.setUp();
+  await idle();
+  assert.equal(r.asked.times, 1);
+  assert.equal(r.runs().length, 1);
+  const older = rig({ checks: [3], answers: [LATER] });
+  older.control.heard(secure);
+  await idle();
+  assert.equal(older.asked.times, 1, 'a broker that is there is kept up to date');
 });

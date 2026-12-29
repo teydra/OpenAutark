@@ -865,7 +865,9 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
 
     await page.evaluate(() => { window.fixture.hold = false; window.fixture.release(); });
     await strip.getByText('Added to this device', { exact: true }).waitFor({ timeout: 5000 });
-    await page.getByRole('menuitemcheckbox', { name: /North Star/ }).waitFor({ timeout: 5000 });
+    await page.waitForFunction(() => window.app.companyList.items.value.some(({ id }) => id === 'c-added'), undefined, { timeout: 5000 });
+    const listed = page.getByRole('menuitemcheckbox', { name: /North Star/ });
+    assert.equal(await listed.count(), 0, 'while its tile offers Open it is not in the list above too');
     assert.equal(await all.count(), 2, 'its tile stays until the menu closes');
     await shoot('pc-tiles-added');
     await strip.getByRole('menuitem', { name: 'Open', exact: true }).click();
@@ -874,6 +876,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await open();
     await page.waitForFunction(() => document.querySelectorAll('.company-tile').length === 1, undefined, { timeout: 5000 });
     assert.deepEqual(await all.allInnerTexts(), ['Side Shop'], 'then it is a company of this device only');
+    await listed.waitFor({ timeout: 5000 });
 
     // By keyboard: the arrows reach the tiles and the strip's button, and a key needs no wait.
     await page.evaluate(() => { window.fixture.offers = [{ key: 'mill', name: 'Old Mill', again: true }]; });
