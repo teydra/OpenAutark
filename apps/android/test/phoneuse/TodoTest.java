@@ -717,10 +717,10 @@ public final class TodoTest {
         check(button.contains("if (window == null || !window.hasWindowFocus()) { pastePicture(); return; }"));
         String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
         check(button.contains("kept.commitPick(currentText()") && button.contains("outbox.pick(one.file)")
-                && button.contains("shared.picks(outbox, company(), openRow, locked())")
+                && button.contains("home.picks(outbox, company(), openRow, locked())")
                 && button.contains("!item.fits(to, locked(), lockSession)"));
         check(button.contains("if (!visiblePick(item)) continue;") && button.contains("busy || !visiblePick(item)")
-                && button.contains("shared.park(item);") && button.contains("target.resume()")
+                && button.contains("home.park(item);") && button.contains("target.resume()")
                 && button.contains("enter(row, place);") && button.contains("rowChoice != choice"));
         check(pasted.contains("pick(BubblePick::clipboard)") && pasted.contains("picked(got, problem, target)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes
@@ -742,7 +742,7 @@ public final class TodoTest {
         String upload = outbox.substring(outbox.indexOf("static String store(Wire wire, InputStream in,"), outbox.indexOf("static String store(Wire wire, byte[] bytes,"));
         check(upload.contains("\"files.uploadChunk\"") && upload.contains("TodoPost.chunk(uploadId, index, piece, length, index == count - 1, name, mime)") && !upload.contains("voice.transcribe"));
         // the files go with the words into the same task's entry (and with a call's shots, through the same uploader), and go from the phone once sent
-        check(button.contains("parts.add(new Outbox.Part(item.name, item.mime, item.here() ? new File(item.path) : null, pc != null && shares ? DraftMerge.id(pc) : null));")
+        check(button.contains("parts.add(new Outbox.Part(item.name, item.mime, item.here() ? new File(item.path) : null, pc != null && shares ? item.onPc() : null));")
                 );
         String sent = button.substring(button.indexOf("private void draftSent()"), button.indexOf("private void call()"));
         check(sent.contains("new File(item.path).delete()") && sent.indexOf("new File(item.path).delete()") < sent.indexOf("post.clear()"));
@@ -756,7 +756,7 @@ public final class TodoTest {
         check(part(button, "private void listenForCall(", "\n    }").contains("stopAudio(true)"));
         String call = part(button, "private void startCall(", "\n    }");
         check(audio.contains("recordingTarget = new PickTarget()") && call.contains("!behind || look != Look.PANEL || link != UseLink.linked()")
-                && call.contains("!recordingTarget.current() || !shared.maySubmit(link.origin()))) stopAudio(true);")
+                && call.contains("!recordingTarget.current() || !home.maySubmit(link.origin()))) stopAudio(true);")
                 && call.indexOf("stopAudio(true);") == call.lastIndexOf("stopAudio(true);"));
         check(call.contains("else callInApp();") && part(button, "private void callInApp()", "\n    }").contains("collapse();"));
         // the hold stays the quick task (Felix' fix, task_sxq1nz2b): it records with Dictation and takes the page on release

@@ -1,6 +1,6 @@
-// Actions on the Tasks field and the drafts beneath it. The shared line becomes a separate entry as soon as the person
+// Actions on the Tasks field and the drafts beneath it. The line of before becomes a separate entry as soon as the person
 // starts a new one; giving a task keeps the bytes and the outgoing task before clearing the field.
-// Owns: moving the line into the queue, editing, removing and handing off entries. Never: the PC rounds (line-engine.ts).
+// Owns: moving the line into the queue, editing, removing and handing off entries. Never: the rounds with the PC (line-engine.ts).
 
 import { batch, signal } from '@preact/signals';
 import type { Attachment } from '../../shared/model/chat.ts';
@@ -8,15 +8,13 @@ import { choiceAfterEdit, NO_CHOICE } from '../../shared/model/task-line.ts';
 import { withPickedLock } from '../lib/local-file-store.ts';
 import { saveLocalFile } from '../lib/local-files.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { agreedId, blank, sameState, underneath, type Agreed } from './line-base.ts';
+import { agreedId, blank, given, idOfLine } from './line-base.ts';
 import { source, type PendingLine } from './line-delivery.ts';
 import { dropLineTakes } from './line-takes.ts';
-import { LineOnDevice } from './line-device.ts';
 import { editEntry, leaveEntry, removeEntry, sendEntry } from './line-entries.ts';
+import { LineShared } from './line-shared.ts';
 
-export abstract class LineInput extends LineOnDevice {
-  protected abstract round(): Promise<void>;
-  abstract rest(): void;
+export abstract class LineInput extends LineShared {
   protected checkQueue = true;
   /** Entries the person is writing in: they wait until he is done. */
   protected readonly writingIn = new Set<string>();
@@ -34,27 +32,24 @@ export abstract class LineInput extends LineOnDevice {
     this.splitting = (async () => {
       await this.writing;
       try { await this.asideToEntry(); } catch {
-        const row = this.d.line.aside.peek(); // this device keeps no entry: the last resort, as in join
-        if (this.stopped || !row) return;
-        const field = this.field();
-        this.d.line.aside.value = undefined;
-        this.show(underneath({ text: row.text, attachments: row.attachments, apart: field }));
+        const row = this.d.line.aside.peek(); // this device keeps no entry
+        if (!this.stopped && row) this.underOne({ text: row.text, attachments: row.attachments });
       }
     })().finally(() => {
       this.splitting = undefined;
       this.moving.value = false;
       if (this.stopped) return;
-      this.tell();
       this.checkQueue = true;
       void this.keep();
       void this.round();
     });
   }
 
-  /** He opens the page: what he left in the field stands under it now, and the field is empty. */
+  /** He opens the page: what he left in the field stands under it now, and the field is empty. What another tab did with it holds. */
   opened(): void {
     if (this.stopped || !this.ready || this.handingOff || this.d.line.giving.peek()) return;
     this.putAside();
+    void this.follow();
   }
 
   /** The person's steps on the row that still is the line. Without words and files it goes once he leaves it (doneAside). */
@@ -70,9 +65,7 @@ export abstract class LineInput extends LineOnDevice {
   }
   removeAside(): void {
     if (this.moving.peek() || this.stopped) return;
-    if (!this.d.line.aside.peek()) return;
     this.d.line.aside.value = undefined;
-    this.rest();
   }
   dropAsideFile(fileId: string): void {
     if (this.moving.peek() || this.stopped) return;
@@ -92,7 +85,6 @@ export abstract class LineInput extends LineOnDevice {
       await this.asideToEntry({ sound });
       sent = !this.d.line.aside.peek();
       await this.keep();
-      this.tell();
     };
     try {
       const sending = commit();
@@ -109,12 +101,15 @@ export abstract class LineInput extends LineOnDevice {
   }
 
   /** The person's steps on one entry (line-entries.ts). `edit` answers the id the words have now. */
-  edit(id: string, text: string): Promise<string> { return editEntry(this.d, id, text); }
+  async edit(id: string, text: string): Promise<string> {
+    await this.take(id); // gone there meanwhile: what he wrote is an entry of its own
+    return editEntry(this.d, id, text);
+  }
 
   /** False: the entry is not here any more. */
   async send(id: string): Promise<boolean> {
     this.writingIn.delete(id);
-    const there = await sendEntry(this.d, id);
+    const there = await this.take(id) && await sendEntry(this.d, id);
     this.checkQueue = true;
     void this.round();
     return there;
@@ -122,6 +117,7 @@ export abstract class LineInput extends LineOnDevice {
 
   /** A draft already under the field keeps the rest of its files and words. */
   async removeFile(id: string, fileId: string): Promise<void> {
+    if (!await this.take(id)) return;
     await withPickedLock(async () => {
       const row = await this.d.queue.get(id);
       if (!row?.refused || row.tried || this.stopped) return;
@@ -138,7 +134,11 @@ export abstract class LineInput extends LineOnDevice {
     });
   }
 
-  async remove(id: string): Promise<void> { await this.dropFiles(await removeEntry(this.d, id)); }
+  async remove(id: string): Promise<void> {
+    const line = this.d.line.onPc.peek();
+    if (line && idOfLine(line) === id && !await this.emptyLine(line)) return; // changed there: the next reading shows what it is now
+    await this.dropFiles(await removeEntry(this.d, id));
+  }
 
   /** The bubble has the same task, sent by itself: it is that one now, if `may` still says so when it goes. */
   async leave(id: string, may: () => boolean): Promise<void> {
@@ -175,12 +175,12 @@ export abstract class LineInput extends LineOnDevice {
           return false;
         }
         const rest = { text: now.text === text ? '' : now.text, attachments: now.attachments.filter((file) => !files.includes(file)) };
-        const agreed = agreedId(this.base, { text, attachments: files });
+        const agreed = agreedId(this.old, { text, attachments: files });
         const entry: PendingLine = { at: Date.now(), id: id ?? agreed ?? this.d.id(), text, attachments: files, picked, dropped: [...dropped], sound };
-        const base: Agreed = entry.id === agreed ? { ...this.base, given: 'new' } : this.base;
-        await this.d.queue.give(entry, this.d.box, this.kept(rest, now.text === text ? NO_CHOICE : line.choice.peek(), base));
+        const old = entry.id === agreed ? given(this.old!) : this.old;
+        await this.d.queue.give(entry, this.d.box, this.kept(rest, now.text === text ? NO_CHOICE : line.choice.peek(), old));
         if (this.stopped) return false;
-        if (sameState(this.base, base)) this.base = base; // an answer to an earlier save may have moved it on meanwhile
+        this.old = old;
         batch(() => {
           if (line.text.peek() === text) {
             dropLineTakes(text); // the queue owns them now; a later delivery may find the same words in a new draft
@@ -193,7 +193,6 @@ export abstract class LineInput extends LineOnDevice {
       });
       if (!committed || this.stopped) return true;
       await this.keep();
-      this.tell();
       if (!this.d.open()) pushToast({ title: 'Waiting for a connection' });
     } catch (error) {
       if (this.stopped) return true;
@@ -207,15 +206,12 @@ export abstract class LineInput extends LineOnDevice {
     return true;
   }
 
-  /** Before the page goes (an update): the line is on this device, or else on the PC – rejects when it is on neither. */
+  /** Before the page goes (an update): the line is on this device – rejects when it is not. */
   async settle(): Promise<void> {
     if (!this.ready) return;
     if (this.splitting) await this.splitting;
     await Promise.all([...this.localIds()].map(saveLocalFile));
-    // Even an undo back to the PC's words must replace the older local copy before restarting.
     await this.keep();
-    if (this.storage.stored) return;
-    await this.round();
-    if (this.dirty() || (!this.storage.stored && this.d.box.hasCopy)) throw new Error('The unsent task line is not saved.');
+    if (!this.storage.stored && (!blank(this.current()) || this.d.box.hasCopy)) throw new Error('The unsent task line is not saved.');
   }
 }

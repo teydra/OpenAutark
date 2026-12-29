@@ -17,6 +17,13 @@ test('a press the job asks for goes at once: one answer of one model, nothing as
   assert.deepEqual(questions.map((q) => q.role), ['work']);
 });
 
+test('closing what lay in front proves nothing: "done" in the same breath waits for the page behind it', async () => {
+  const site = A([B('Add tea')], { onKey: (now) => now.same({ text: ['Basket: 0'] }) });
+  const r = await play(site, ['k esc\n= "Tea is in the basket." "Add tea"', 'x "The basket is empty."'], { job: 'Put tea in the basket.', url: null });
+  assert.equal(r.end, 'stopped');
+  assert.match(r.messages[2]?.content ?? '', /read first what lies behind it/);
+});
+
 test('Enter after typing is a step of its own, told to the app\'s gate as sending the field off', async () => {
   const page = new StagePage(A([F('City'), B('Go')]));
   const done: MoonCommand[] = [];

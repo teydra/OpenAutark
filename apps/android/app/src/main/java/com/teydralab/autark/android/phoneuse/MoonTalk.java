@@ -18,6 +18,8 @@ final class MoonTalk {
         void start(String job, List<String> earlier, Reply reply);
         void say(String id, String words, Reply reply);
         void stop(String id);
+        /** For the job's log: how the words it took were heard, their speech over `ago` ms ago. */
+        default void heard(String id, MoonEar.How how, long ago) {}
     }
 
     /** What the session needs of its bubble. */
@@ -44,6 +46,9 @@ final class MoonTalk {
     private final List<String> earlier = new ArrayList<>();
     /** Heard and not yet on its way to the PC. */
     private final List<String> waiting = new ArrayList<>();
+    /** How the newest of these words were heard, and those of the call that is out; for the job's log. */
+    private MoonEar.How how, told;
+    private long howAt, toldAt;
     private String turn = "", live = "", step = "", ask, answer, problem;
     /** The running job, and the ones that were. */
     private String job;
@@ -86,8 +91,10 @@ final class MoonTalk {
         bubble.changed();
     }
 
+    void words(String text) { words(text, null); }
+
     /** A finished part, spoken or typed. */
-    void words(String text) {
+    void words(String text, MoonEar.How how) {
         if (!open) return;
         live = "";
         String words = line(text);
@@ -104,6 +111,8 @@ final class MoonTalk {
         turn = SpokenAudio.join(turn, words);
         problem = null;
         waiting.add(words);
+        this.how = how;
+        howAt = bubble.now() - (how == null ? 0 : Math.max(0, how.firm));
         pump();
         bubble.changed();
     }
@@ -142,6 +151,9 @@ final class MoonTalk {
         if (!open || asking || waiting.isEmpty()) return;
         List<String> sent = new ArrayList<>(waiting);
         waiting.clear();
+        told = how;
+        toldAt = howAt;
+        how = null;
         String joined = String.join(" ", sent);
         String words = joined.length() > WORDS_MAX ? joined.substring(0, WORDS_MAX) : joined;
         asking = true;
@@ -167,7 +179,7 @@ final class MoonTalk {
 
     private void said(List<String> sent, Object state, String wrong, String code) {
         asking = false;
-        if (wrong == null) { tries = 0; take(state, false); }
+        if (wrong == null) { tries = 0; tell(); take(state, false); }
         else if (again(sent, code)) return;
         else fail(wrong);
         next();
@@ -183,6 +195,7 @@ final class MoonTalk {
     private boolean again(List<String> sent, String code) {
         if (!open || !"conflict".equals(code) || ++tries > TRIES) return false;
         waiting.addAll(0, sent);
+        if (how == null) { how = told; howAt = toldAt; }
         if (job == null) turn = String.join(" ", waiting);
         asking = true;
         bubble.later(() -> {
@@ -220,7 +233,7 @@ final class MoonTalk {
                 if (now.get("end") == null) { begun = id; break; }
                 if (began && begun == null) begun = id;
             }
-            if (begun != null) { job = begun; starting = false; }
+            if (begun != null) { job = begun; starting = false; tell(); }
         }
         for (Object one : (List<?>) jobs) {
             if (!(one instanceof Map)) continue;
@@ -238,6 +251,12 @@ final class MoonTalk {
         }
         if (!there) ended(java.util.Collections.singletonMap("text", GONE)); // Autark started anew on the PC meanwhile
         if (stopping && job != null) { stopping = false; calls.stop(job); }
+    }
+
+    /** The job took the words: its log hears how they came. */
+    private void tell() {
+        if (job != null && told != null) calls.heard(job, told, Math.max(0, bubble.now() - toldAt));
+        told = null;
     }
 
     private void ended(Map<?, ?> end) {

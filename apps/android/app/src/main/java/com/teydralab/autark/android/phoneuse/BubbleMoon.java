@@ -11,6 +11,8 @@ final class BubbleMoon implements MoonTalk.Calls {
     static final String UPDATE = "Update Autark on your PC to use Moonwalk.";
     private static final MoonTalk.Reply NOBODY = (state, problem, code) -> {}; // the job's own state says what came of it
 
+    private static final long HEARD_MAX = 600_000; // the PC takes no more (rpc/handlers/moonwalk.ts)
+
     private final UseLink link;
     private final Handler main;
 
@@ -27,6 +29,14 @@ final class BubbleMoon implements MoonTalk.Calls {
     @Override public void say(String id, String words, MoonTalk.Reply reply) { call("moonwalk.say", Json.map("id", id, "text", words), reply); }
 
     @Override public void stop(String id) { call("moonwalk.stop", Json.map("id", id), NOBODY); }
+
+    /** Only for the log: an older PC does not know it, and nobody is told. */
+    @Override public void heard(String id, MoonEar.How how, long ago) {
+        Map<String, Object> told = Json.map("id", id, "way", how.way, "ago", Math.min(ago, HEARD_MAX));
+        if (how.read != null) told.put("read", how.read);
+        if (how.firm >= 0) told.put("firm", Math.min(how.firm, HEARD_MAX));
+        call("moonwalk.heard", told, NOBODY);
+    }
 
     /** What all jobs do now, for a session that heard nothing for a while (the link was away). */
     void look(MoonTalk.Reply reply) { call("moonwalk.state", Json.map(), reply); }

@@ -108,6 +108,8 @@ export class MoonPhone {
   private now: Now | null = null;
   /** The newest reading of the app. After a step it is not looked at yet. */
   private last: { screen: MoonScreen; changed: boolean; looked: boolean } | null = null;
+  /** The window without fields that took the words of the step just before. */
+  private typed: number | undefined;
   constructor(side: MoonPhoneSide) { this.side = side; }
 
   /** The one function the page class asks. */
@@ -199,7 +201,9 @@ export class MoonPhone {
     if (n !== undefined && !this.looks.thing(n)) return `${n} is not on this page`;
     const ask = free ? this.keys(step, screen, now) : this.touch(step, now);
     if (typeof ask === 'string') return ask;
+    this.typed = undefined;
     const reply = await this.send({ ...ask, seen: screen.id });
+    if (reply.done && ask.act === 'text' && ask.row === undefined) this.typed = screen.window;
     if (!reply.done) return this.whyNot(reply, n);
     return ask.act === 'scroll' && reply.screen && !reply.changed ? NO_MORE : null;
   }
@@ -221,15 +225,18 @@ export class MoonPhone {
   private keys(step: MoonStep, screen: MoonScreen, now: Now): MoonPhoneStep | string {
     const row = screen.nodes.findIndex((node) => node.focused && node.edit);
     if (step.do === 'write') {
-      if (row < 0) return 'no field is chosen: write with t and its number';
       const text = step.text ?? '';
+      // A calculator has no field at all: its window itself takes what is typed. Where fields stand, the words belong into one.
+      if (row < 0 && this.side.pc && !BREAKS.test(text) && !screen.nodes.some((node) => node.edit)) return { act: 'text', mode: 'add', text };
+      if (row < 0) return 'no field is chosen: write with t and its number';
       if ((screen === now.screen ? now.read : readScreen(screen)).secrets.has(row)) return `the cursor stands in ${SECRET}`;
       return BREAKS.test(text) && !screen.nodes[row]?.lines ? `the field with the cursor ${ONE_LINE}` : { act: 'text', row, mode: 'add', text };
     }
     const { last: key, held } = readKey(step.keys ?? '');
     if (key === 'enter') {
       // It goes where the cursor is: an app can move it by itself, so a field named for it has to hold it.
-      if (row < 0) return 'no field is chosen: press the thing itself';
+      // Without a field it would press whatever button is chosen, so it only ends what was just typed into the window itself.
+      if (row < 0) return this.typed !== undefined && this.typed === screen.window ? { act: 'key', keys: 'enter' } : 'no field is chosen: press the thing itself';
       if (step.n !== undefined && screen === now.screen && this.row(step.n) !== row) return CHANGED;
     }
     if (this.side.pc && (held || !/^(?:enter|pageup|pagedown)$/.test(key))) {

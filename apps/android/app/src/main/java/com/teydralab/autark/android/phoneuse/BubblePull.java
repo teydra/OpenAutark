@@ -6,12 +6,20 @@
 // agreed before, straight there with a toast that says what to switch; never a silent jump); a
 // build without phone use offers its phone-use build (PhoneUseUpgrade). The page hears the state – whether this build
 // has phone use at all, whether the bubble is out – through the one listener (NativePort: 'bubble.state').
-// Never: turns phone use on by itself, or keeps any state but whether the current gesture brought the bubble out.
+// Also the header's moon (29.12.2026, moon): Moonwalk's live session starts from the app as from the dot's panel, whether the dot is out or
+// not, and the app steps back once it listens. Something still off: the one screen that turns it on (UseDisclosure, MOON), and then
+// the session starts by itself (moonGoes) – for MOON_WAITS_MS, then nobody expects it any more.
+// Never: turns phone use on by itself, or keeps any state but whether the current gesture brought the bubble out and that a moon waits.
 package com.teydralab.autark.android.phoneuse;
 
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import com.teydralab.autark.android.AgentsHere;
+import com.teydralab.autark.android.MainActivity;
 import com.teydralab.autark.android.PhoneUseUpgrade;
 
 public final class BubblePull {
@@ -51,6 +59,46 @@ public final class BubblePull {
         if (service == null || !UseConsent.agreed(activity)) { enable(activity); return; }
         TodoButton todo = service.todo();
         if (todo != null) todo.openGear();
+    }
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final long MOON_WAITS_MS = 10 * 60_000L;
+    /** After the switch in Android's settings, or the tap on its screen: that window goes first. */
+    private static final long MOON_AFTER_MS = 600;
+    /** Until when a moon tapped while something was off still starts by itself; 0: none waits. */
+    private static long moonUntil;
+
+    /** The moon in the app's header: the bubble listens, and the app steps back; one that runs already is shown. Main thread. */
+    public static void moon(Activity activity) {
+        if (!UseConsent.available(activity)) { PhoneUseUpgrade.prompt(activity); return; }
+        UseService service = UseService.current();
+        TodoButton todo = service == null ? null : service.todo();
+        if (todo == null || !UseConsent.agreed(activity)) { askMoon(activity); return; }
+        todo.moonwalk(MainActivity::stepBehind);
+    }
+
+    /** Opens the one screen that turns on what Moonwalk needs; the moon waits for it. */
+    static void askMoon(Context context) {
+        moonUntil = SystemClock.elapsedRealtime() + MOON_WAITS_MS;
+        Intent screen = new Intent(context, UseDisclosure.class).putExtra(UseDisclosure.MOON, true);
+        if (!(context instanceof Activity)) screen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { context.startActivity(screen); } catch (RuntimeException error) { moonUntil = 0; EnablePrompt.show(context); }
+    }
+
+    /** "Not now", or its screen closed. */
+    static void moonStays() { moonUntil = 0; }
+
+    /** Something was turned on (UseService): a waiting moon starts now, unless something is still off. */
+    static void moonGoes() {
+        if (moonUntil == 0) return;
+        MAIN.postDelayed(() -> {
+            UseService service = UseService.current();
+            TodoButton todo = service == null ? null : service.todo();
+            if (moonUntil == 0 || todo == null || !AgentsHere.screen(service)) return;
+            boolean late = SystemClock.elapsedRealtime() > moonUntil;
+            moonUntil = 0;
+            if (!late) todo.moonOn(MainActivity::stepBehind);
+        }, MOON_AFTER_MS);
     }
 
     /** The page's pull at (x, y) screen px (x < 0: no place, e.g. a keyboard press – the bubble's last place). Main thread. */

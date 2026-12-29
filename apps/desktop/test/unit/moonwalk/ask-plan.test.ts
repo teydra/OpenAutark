@@ -44,7 +44,7 @@ test('the work goes on in one conversation: a step says only its new message', a
   await t.ask({ messages: second });
   assert.deepEqual([t.heard(1), t.heard(2)], ['Page one.', 'Page two.']);
   assert.deepEqual([t.turns[0].keep, t.turns[0].session, t.turns[1].session], [true, undefined, kept.session]);
-  assert.equal(t.turns[0].model, 'claude-sonnet-5-6');
+  assert.equal(t.turns[0].model, 'claude-haiku-5-5');
   assert.equal(t.turns[0].effort, 'low');
   assert.deepEqual(t.turns[0].tools, []);
   assert.deepEqual(t.ended, []);
@@ -121,6 +121,42 @@ test('the kept CLI result wins over discarded assistant text, but a truncated re
   assert.deepEqual(cut.lines, []);
 });
 
+/** What the CLI streams: an answer begins, says these pieces, and its text block is complete (`cut`: it breaks off before). */
+const begins = { type: 'stream_event', event: { type: 'message_start', message: { model: 'claude-haiku-5-5' } } };
+const writes = (...pieces: string[]) => pieces.map((text) => ({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } }));
+const complete = { type: 'stream_event', event: { type: 'content_block_stop', index: 0 } };
+const again = { type: 'system', subtype: 'api_retry', attempt: 1 };
+
+test('a try the CLI throws away and repeats presses nothing twice, and its half number never', async () => {
+  // It said "123", began "12" of "124", broke, and said it all again.
+  const same = await cliLine([begins, ...writes('123\n', '12'), again, begins, ...writes('12', '3\n124'), complete], '123\n124');
+  assert.equal(await same.ask({ tries: 1 }), '123\n124');
+  assert.deepEqual(same.lines, ['123', '124']);
+  same.moon.close();
+  // The second try wants something else: what the first one pressed is all that counts, and the program is told so next time.
+  const other = await cliLine([begins, ...writes('123\n'), again, begins, ...writes('150\n160'), complete], '150\n160');
+  assert.equal(await other.ask({ tries: 3, messages: first }), '123');
+  assert.deepEqual(other.lines, ['123']);
+  assert.deepEqual([other.turns.length, other.ended.length], [1, 1]);
+});
+
+test('a press goes out when its line is complete, not when the program has ended', async () => {
+  const seen: string[][] = [];
+  const t = await line((turn) => {
+    const say = (event: Parameters<typeof turn.onEvent>[0]) => { turn.onEvent(event); seen.push([...t.lines]); };
+    say({ type: 'answer', at: 'start' });
+    say({ type: 'text', delta: '12' });
+    say({ type: 'text', delta: '3\n12' });
+    say({ type: 'text', delta: '4' });
+    say({ type: 'answer', at: 'end' });
+    return { text: '123\n124', stop: 'done', ...kept };
+  });
+  assert.equal(await t.ask(), '123\n124');
+  assert.deepEqual(seen, [[], [], ['123'], ['123'], ['123', '124']]);
+  assert.deepEqual(t.lines, ['123', '124']);
+  t.moon.close();
+});
+
 test('a discarded engine retry cannot send a command twice', async () => {
   const t = await line((turn) => speaks(turn, ['click 1\n', 'click 1\n'], { text: 'click 1', ...kept }));
   assert.equal(await t.ask(), 'click 1');
@@ -177,7 +213,7 @@ test('a plan has tokens on the bill and no dollars, and its use is reported once
   const t = await line((turn) => speaks(turn, ['done'], { usage: { inputTokens: 1000, cacheReadTokens: 800, cacheWriteTokens: 150, outputTokens: 7, costUsd: 3 } }));
   await t.ask();
   const { first: _first, ms: _ms, ...rest } = t.bill[0];
-  assert.deepEqual(rest, { model: 'claude-sonnet-5-6', in: 50, write: 150, read: 800, out: 7 });
+  assert.deepEqual(rest, { model: 'claude-haiku-5-5', in: 50, write: 150, read: 800, out: 7 });
   assert.equal(t.bill.length, 1);
   assert.deepEqual(t.used, ['acc_claude']);
 });

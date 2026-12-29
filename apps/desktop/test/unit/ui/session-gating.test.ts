@@ -17,6 +17,7 @@ import { platform } from '../../../src/ui/lib/platform.ts';
 import { HTTPS_NOTE, blockedNote, can, isOwner, loadSession, secure, session } from '../../../src/ui/lib/session.ts';
 import { accounts, loadAll, loaded, loadError, usage } from '../../../src/ui/lib/store.ts';
 import { chatRouteAllowed, hireAllowed, paletteActions } from '../../../src/ui/shell/gates.ts';
+import { desktopBubble } from '../../../src/ui/lib/bubble-handle.ts';
 
 const table = createHandlerTable();
 
@@ -143,6 +144,8 @@ test('shell gates: the owner and phones keep the chat view but not manual chat c
   session.value = null;
   assert.equal(chatRouteAllowed(), true, 'before the session answers, a chat route renders as before');
   as(OWNER);
+  assert.equal(paletteActions().has('a:moonwalk'), false, 'no Moonwalk panel here, no entry');
+  desktopBubble.value = { available: true, out: false, moonKeys: true };
   assert.deepEqual([...paletteActions('ch_main')].sort(), ['a:moonwalk', 'a:new-task', 'a:sidebar', 'a:tasks', 'a:work-resume', 'a:work-stop']);
   assert.equal(paletteActions().has('a:new-task'), false, 'New task in this chat needs an open chat');
   as(FULL);

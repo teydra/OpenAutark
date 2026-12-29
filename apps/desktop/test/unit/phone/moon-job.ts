@@ -22,6 +22,7 @@ export async function work(rows: Row[], lines: Line[], more: Partial<MoonScreen>
   const missed: string[] = [];
   let at = 0;
   const mock = provider((sent: Sent) => {
+    if (/sonnet/.test(String(sent.body.model))) return answered('x "stop"'); // the stronger model, asked before the worker's x ends the job
     const text = JSON.stringify(sent.body.messages);
     seen.push(text);
     const line = [...lines, 'x "stop"'][Math.min(at, lines.length)]!;

@@ -11,14 +11,16 @@ import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { PHONE_READING } from '../moonwalk/job-steps.ts';
+import { errorSpot, mayStart, shortId } from '../moonwalk/job-story.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
 import { withLateWords } from '../moonwalk/person-late.ts';
+import { takeWarm } from '../moonwalk/warm.ts';
 import { moonWords } from '../moonwalk/work.ts';
 import type { AppPhones } from './app-driver.ts';
 import { MOONWALK } from './bubble-input.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
-import { takeWarm } from './moon-ahead.ts';
 import { OWN_APP } from './old-app.ts';
+import { PHONE_RULES } from './moon-rules.ts';
 import { screenOf as readScreen } from './moon-run.ts';
 import { workPhoneMoon, type MoonDriver } from './moon-work.ts';
 
@@ -37,18 +39,22 @@ export interface PhoneSession { earlier: readonly string[] }
 /** Starts the job on the phone `device` and comes back at once; the promise ends with it (nobody but a test has to wait for it). */
 export function startPhoneMoon(services: RuntimeServices, words: string, device: { id: string; name: string }, options: MoonLineOptions = {}, session?: PhoneSession): Promise<void> {
   const list = moonLiveOf(services);
-  if (list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
   const order = session ? sessionOrder(session.earlier, words) : words.trim();
-  moonWords(services, order);
-  const screen = screenOf(services, device.id);
-  personSeats(services);
+  const screen = mayStart(services, 'phone', () => {
+    if (list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
+    moonWords(services, order);
+    const there = screenOf(services, device.id);
+    personSeats(services);
+    return there;
+  });
   const job = words.trim();
   const live = list.begin({ job, phone: device.name, device: device.id, step: PHONE_READING });
   live.listen(); // the phone still opens: what they say meanwhile is kept for the job
   const hand: Hand = { paused: false, ended: false };
   const late = (): string => (hand.ended ? '' : live.late()); // ✕ on the phone is a stop too
   return withLateWords({ late, order: live.order, signal: live.signal }, order, (next) => work(services, screen, { job: next, id: device.id }, live, hand, options).catch((error: unknown) => {
-    services.log.warn('moonwalk: the person\'s job on the phone ended early', { error: error instanceof Error ? error.message : String(error) });
+    services.log.warn('moonwalk: the person\'s job on the phone ended early', { job: shortId(live.id), ...errorSpot(error) });
+    live.story.broke(error);
     return failedEnd(services, error, { stopped: live.signal.aborted || hand.ended, yours: hand.paused ? YOURS : undefined });
   }), session?.earlier).then((end) => {
     live.end(live.signal.aborted && end.kind !== 'stopped' ? { kind: 'stopped', text: 'You stopped it.', did: end.did, ms: end.ms } : end);
@@ -84,10 +90,10 @@ async function onPhone(services: RuntimeServices, screen: Screen, job: string, i
   if (OWN_APP.test(readScreen(first?.screen)?.pkg ?? '')) await phone.key(id, 'home', step);
   const yours = (): string | undefined => (hand.paused && !signal.aborted ? YOURS : undefined);
   const worked = await workPhoneMoon(services, {
-    job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, step, signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
+    job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
     onAsk: live.ask, listen: live.listen, parts: true,
-  }, { plan: takeWarm(services), ...options });
+  }, { plan: takeWarm(services, PHONE_RULES), ...options });
   return endOf(services, worked, yours());
 }
 
