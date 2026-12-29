@@ -64,7 +64,7 @@ const PAIR_LINK = /\/pair\/?(?:#|%23)(.*)$/is;
 export const CUT_LINK = 'This link is not complete. Scan the QR code again.';
 
 /** The text of the QR code a company shows: it names one device and a value of its own, neither the number nor the company's key. */
-export const isCompanyQr = (text: unknown): text is string => readQr(text)?.want === 'company';
+export const isCompanyQr = (text: unknown): boolean => readQr(text)?.want === 'company';
 
 /** Whether a text is what pairText writes: nine digits, or the whole link that names the company's key with them. The QR code's text stands as it is. */
 export function isPairText(text: unknown): text is string {
