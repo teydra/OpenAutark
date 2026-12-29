@@ -12,7 +12,7 @@
 // probe/build.sh's apps in the folder "probe" beside the APK
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -66,7 +66,7 @@ async function openAi() {
       else if (what === 'GET /models') say(200, { object: 'list', data: ['gpt-live-1.2', LUNA].map(model) });
       else if (what === `GET /models/${LUNA}`) say(200, model(LUNA));
       else if (what === 'POST /decisions') {
-        try { one.choice = choose(JSON.parse(Buffer.concat(chunks).toString('utf8'))); say(200, answered(one.choice)); } catch (error) { one.choice = `not understood: ${error.message}`; say(400, { error: { message: 'not understood' } }); }
+        try { const body = JSON.parse(Buffer.concat(chunks).toString('utf8')); one.choice = choose(body); say(200, answered(one.choice)); log(`Luna sees: ${clip(body.input.slice(body.input.indexOf('DONE SO FAR')).replace(/\s*\n\s*/g, ' / '), 1500)}`); } catch (error) { one.choice = `not understood: ${error.message}`; say(400, { error: { message: 'not understood' } }); }
       } else say(404, { error: { message: 'no such path here' } });
       log(`OpenAI's stand-in: ${what}, the key is ${one.right ? 'right' : 'WRONG'}${one.choice ? `, it says ${one.choice}` : ''}`);
     });
@@ -214,14 +214,15 @@ async function inEmulator(office, service, model) {
     need(adds.join(', ') === 'shop add Tea', `the shop wrote down: ${adds.join(', ') || 'no additions'}`);
     return { began, asked: worker.asked - before.asked, pressed: worker.pressed - before.pressed, luna: service.of(PRESS, began) };
   };
-  const shows = async (name, work) => { try { await work(); } catch (error) { await phone.failed(name).catch(() => undefined); throw error; } finally { await phone.keepLog(); } };
+  const itsLog = () => look(`cat ${PRIVATE}/home/.autark/logs/runtime.log 2>/dev/null`).catch(() => '');
+  const shows = async (name, work) => { try { await work(); } catch (error) { await phone.failed(name).catch(() => undefined); throw error; } finally { await phone.keepLog(); writeFileSync(path.join(out, 'phone-runtime.log'), await itsLog()); } };
 
   await step('the PC off, a job in the bubble: Luna presses, with the company’s key', () => shows('luna presses', async () => {
     const did = await job('luna'), presses = did.luna.filter((one) => /^\d+$/.test(one.choice));
     fact(`the shop wrote down "add Tea" once; Luna’s stand-in was asked ${did.luna.length} times (${did.luna.map((one) => one.choice).join(', ')}), the worker ${did.asked} times and pressed Tea ${did.pressed} times`);
     need(did.luna.length && did.luna.every((one) => one.right), 'Luna was not asked with the right key');
     need(presses.length === 1 && did.pressed === 0, 'the press on Tea was not Luna’s');
-    const wrote = (await look(`cat ${PRIVATE}/logs/runtime.log 2>/dev/null`).catch(() => '')).split('\n').filter((line) => line.includes('moonwalk quick'));
+    const wrote = (await itsLog()).split('\n').filter((line) => line.includes('moonwalk quick'));
     fact(`the PC off, the key is right in every request; the phone’s own log: ${clip(wrote.join(' | ') || 'read it in runtime.log', 900)}`);
   }));
   await step('counter-check, the account off on the phone: the worker presses instead, the job ends right', () => shows('worker presses', async () => {
