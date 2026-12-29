@@ -6,6 +6,10 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.8
+
+- Adding a device of your own and joining a company no longer need our meeting server: two devices with this version find each other through public message relays that belong to others, which see only encrypted messages, or straight on the same Wi-Fi, also without internet. The new device now shows four numbers instead of two or eight; type them on the device you already have, or on one of the company, where “Accept” follows as before. After three wrong tries the new device makes new numbers. Without typing: scan the QR code on the screen with a phone, or choose “Copy the link as text” under it, paste it on the new PC and say yes on the first device. Join codes for a computer nobody sits at take the same way. A device with an older version still works for now, through the meeting server: it shows two numbers, or asks for the first two of the four. Check: a note or skill of mine that speaks of two or eight numbers. Fix: correct it.
+
 ## 0.3.77-beta.7
 
 - An app update no longer waits for hours because of a message field: an empty one never holds the restart back, and a started message that this device has kept does not either; it stands in the field again after the restart. Before, Autark showed “The window did not confirm that its drafts are saved”, tried again and again, and each try could interrupt the agents of the other companies on that PC. Now the window that updates is asked first, so a no there interrupts nobody, and logs/main.log names the reason behind “update not installed”. This works from the update after this one; if the update to this version is held back that way, open a page without a message field, such as Calendar, and leave the PC alone for a few minutes.
