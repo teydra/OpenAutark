@@ -22,10 +22,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, chromium } from 'playwright-core';
-import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
-import { bridge, channel, openGuest, watchPeers } from '../e2e/lib/guest-rig.mjs';
+import { channel, openGuest, watchPeers } from '../e2e/lib/guest-rig.mjs';
+import { localRelays } from '../e2e/lib/local-relays.mjs';
 import { connect } from '../e2e/lib/runtime-client.mjs';
-import { startRelay } from '../unit/rendezvous/rig.ts';
 import { COLOURS, openBoards } from './lib/boards.mjs';
 import { listen } from './lib/meeting-stand-in.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
@@ -140,9 +139,11 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   await mkdir(shots, { recursive: true });
   const quiet = path.join(profile, 'silence.wav');
   await writeFile(quiet, silence(30));
+  const relays = await localRelays();
+  t.after(() => relays.close());
   const app = await electron.launch({
     executablePath: electronPath, args: [root, '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${quiet}`], cwd: root, timeout: 60_000,
-    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
+    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_FIND: relays.side().at('') }),
   });
   let rpc;
   t.after(async () => {
@@ -155,10 +156,7 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForSelector('.shell', { timeout: 60_000 });
   const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => { const main = BrowserWindow.getAllWindows().find((one) => one.isVisible()); main.setMinimumSize(320, 480); main.setBounds({ x: 0, y: 0, width: w, height: h }); }, [width, height]);
-  const relay = await startRelay();
-  t.after(() => relay.close());
   await page.addInitScript(watchPeers);
-  await page.routeWebSocket(DEFAULT_RELAY, bridge(relay));
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' }, profile: { name: 'Stan Test' } });
@@ -277,7 +275,7 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
     const field = page.getByLabel('Guest link', { exact: true });
     const address = await until('the guest link', () => field.inputValue(), (value) => value.startsWith('https://'));
     await page.getByRole('button', { name: 'Close', exact: true }).first().click();
-    guest = await openGuest(browser, relay, address, { viewport: { width: 1180, height: 800 } });
+    guest = await openGuest(browser, relays.side(), address, { viewport: { width: 1180, height: 800 } });
     await guest.getByLabel('Your name').fill('Jo');
     await guest.getByRole('button', { name: 'Join', exact: true }).click();
     await page.getByRole('group', { name: 'Jo (guest) wants to join' }).getByRole('button', { name: 'Let in' }).click();

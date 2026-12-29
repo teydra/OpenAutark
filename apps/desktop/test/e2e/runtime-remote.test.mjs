@@ -23,6 +23,18 @@ const B_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' };
 const group = (id) => `${id.slice(0, 3)} ${id.slice(3, 6)} ${id.slice(6)}`;
 const RELAY_MAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'services', 'remote-relay', 'src', 'main.ts');
 
+/** Which device answered. Four digits stand there at once, for a company's PC in reach; a device that takes a My ID shows itself after. */
+const answeredBy = (client, id) => until(() => client.call('remote.state').then((state) => state.outgoing), (one) => one?.deviceId === id, 'the device with that code to answer');
+
+/** A request nobody answers: for as long as an answer takes many times over, no device shows itself and no one there hears of it. */
+async function unanswered(asker, others) {
+  await new Promise((resolve) => setTimeout(resolve, 8_000));
+  const { outgoing } = await asker.call('remote.state');
+  assert.deepEqual([outgoing.status, outgoing.deviceId], ['waiting', ''], 'the request goes on looking');
+  for (const other of others) assert.deepEqual((await other.call('remote.state')).incoming, []);
+  await asker.call('remote.cancel');
+}
+
 async function until(read, ok, what, timeoutMs = 30_000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -75,7 +87,7 @@ test('two runtimes connect with a My ID; the target\'s person accepts with the s
   const started = Date.now();
   const out = await connectYes(b.client, group(aState.self.myId));
   assert.equal(out.status, 'waiting', JSON.stringify(out));
-  assert.equal(out.deviceId, aId);
+  await answeredBy(b.client, aId);
   const code = await shownCode(b.client);
   assert.match(code, /^\d{8}$/, 'after typed digits B shows eight');
   assert.equal(out.check, undefined, 'and has nothing to type');
@@ -99,15 +111,17 @@ test('two runtimes connect with a My ID; the target\'s person accepts with the s
   // 2. Again by the My ID after an unlink (connecting by name went – Umbau Einfachheit), declined this time.
   await a.client.call('devices.revoke', { id: bId });
   await b.client.call('devices.revoke', { id: aId }).catch(() => undefined); // A's unlink may have reached B already
-  const byName = await connectYes(b.client, aState.self.myId);
-  assert.equal(byName.deviceId, aId, JSON.stringify(byName));
+  await connectYes(b.client, aState.self.myId);
+  await answeredBy(b.client, aId);
   const second = await until(() => a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the second request on A');
   await a.client.call('remote.decide', { id: second[0].id, accept: false });
   await until(() => b.client.call('remote.state').then((state) => state.outgoing?.status), (status) => status === 'declined', 'B to hear the decline');
 
-  // 3. Requests off on A: nobody answers the code; no meeting server is set, so the text names it.
+  // 3. Requests off on A: it hears nothing of the request, and no device answers it.
   await a.client.call('settings.update', { devices: { findable: false } });
-  await assert.rejects(b.client.call('remote.connect', { code: aState.self.myId }), /Meeting server off \(devices\.relay\) – no device with this code on this network\. Open Autark on a device of that company/);
+  await b.client.call('remote.cancel');
+  await connectYes(b.client, aState.self.myId);
+  await unanswered(b.client, [a.client]);
 });
 
 test('through a local meeting server with LAN discovery off: found by its code, accepted, linked', { timeout: 240_000 }, async (t) => {
@@ -129,7 +143,7 @@ test('through a local meeting server with LAN discovery off: found by its code, 
   const started = Date.now();
   const out = await connectYes(b.client, group(aState.self.myId));
   assert.equal(out.status, 'waiting', JSON.stringify(out));
-  assert.equal(out.deviceId, aId);
+  await answeredBy(b.client, aId);
   const incoming = await until(() => a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request on A');
   assert.match(String(incoming[0].address ?? ''), /^relay:[0-9a-f]{16}$/, 'it came through the meeting server');
   await acceptOn(a.client, b.client, incoming[0].id);
@@ -140,8 +154,7 @@ test('through a local meeting server with LAN discovery off: found by its code, 
   t.diagnostic(`meeting server: My ID → accepted → both online in ${Date.now() - started} ms (${relayed.length ? 'through the tunnel' : 'direct'})`);
   await b.client.call('remote.cancel');
 
-  // Requests off on A: the server no longer finds it; the text says no device with this code is online. A few tries a
-  // second apart (the server hears A's change on A's own connection; it allows 10 lookups a minute per address). B is in
+  // Requests off on A: the server no longer finds it, and the request stays without an answer. B is in
   // A's company now (identity-sync P5: a device in a company joins another only as a new company folder), so a third,
   // fresh device asks – and B, a device of the person whose My ID it is, would answer for it too: requests go off there as well.
   const c = await startRuntime({ env: { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.9' } });
@@ -149,10 +162,6 @@ test('through a local meeting server with LAN discovery off: found by its code, 
   await c.client.call('settings.update', { devices: { relay: meeting.url } });
   await until(() => c.client.call('remote.relay').then((state) => state.status), (status) => status === 'connected', 'C at the meeting server');
   for (const runtime of [a, b]) await runtime.client.call('settings.update', { devices: { findable: false } });
-  let text = '';
-  for (let attempt = 0; attempt < 3 && !/^No device with this code is online\./.test(text); attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    text = await c.client.call('remote.connect', { code: aState.self.myId }).then((result) => `a request went out: ${JSON.stringify(result)}`, (cause) => cause.message);
-  }
-  assert.match(text, /^No device with this code is online\. Open Autark on a device of that company and check the code there\.$/);
+  await connectYes(c.client, aState.self.myId);
+  await unanswered(c.client, [a.client, b.client]);
 });

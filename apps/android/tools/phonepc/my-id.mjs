@@ -2,13 +2,14 @@
 // company, the app in an emulator, and PCs that want to join, each the desktop's own My ID service (test/unit/person/joining-homes.ts).
 // 1 the phone waits for the My ID of its company's PC, which has none; the person says not to wait for it and begins on the phone,
 // and the profile menu shows the phone's number and its QR code; 2 a PC asks with the typed number: Android says so behind the home screen,
-// the page says so in front, and only the right two digits under the person's own finger let it in; 3 the same by the code on the phone's
-// screen; 4 the person removes the first PC, and it is out on both sides; 5 a PC gets in by the scanned code over the phone's own
-// network while neither of them has a meeting server (a typed number needs one); 6 the phone's own camera reads the code of another PC,
+// the page says so in front, and only the right two digits under the person's own finger let it in; 3 another PC reads the code on the
+// phone's screen and is in without digits; 4 the person removes the first PC, and it is out on both sides; 5 a PC gets in by the scanned code over the phone's own
+// network, with no meeting server and no public relay; 6 the phone's own camera reads the code of another PC,
 // and the phone goes over into the My ID of that PC with its company; 7 another company of the phone's PC comes onto the phone with one
 // tap, opens with its chat and is deleted from the phone again, while the PC keeps it; 8 the same with a company of a PC that knows the
 // phone by My ID only. While the source has the QR code off (MY_ID_QR_ON), 1 wants none on the screen, the second PC types the number
 // too, and 5 and 6 are left out: only the code names the phone's places.
+// In 3 and 6 the two meet over the public relays, as the app does it (runtime/devices/lines.ts): this machine needs the internet.
 // Every step only the person may do is a finger on the glass (emulator-glass.mjs). The app has to be built with My ID on and with a
 // meeting server on this machine as its own; an app that knows another one is not installed. 6 needs an emulator started with
 // `-camera-back virtualscene` and its picture on the wall straight before the lens (docs/PHONE_RUNTIME.md).
@@ -16,6 +17,7 @@
 // a digit or a code, or keeps a picture while a request is open.
 // Run: node my-id.mjs --runtime <folder with app/> --out <empty folder> --apk <apk>   (after npm ci in apps/desktop)
 
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -37,7 +39,9 @@ const { others } = await desktop('test/unit/person/join-rig.ts');
 const { nearFor } = await desktop('src/runtime/person/join/near-ask.ts');
 const { NEAR_PORT } = await desktop('src/runtime/person/near.ts');
 const { meetingServer } = await desktop('test/unit/person/meeting-server.ts');
-const { readScan, scanText } = await desktop('src/shared/person/index.ts');
+const { readQr } = await desktop('src/shared/link/find/links.ts');
+const { openFinder } = await desktop('src/runtime/devices/lines.ts');
+const { Pairing } = await desktop('src/runtime/devices/typed.ts');
 const { MY_ID_QR_ON: CODE } = await desktop('src/shared/model/my-id.ts');
 const library = createRequire(new URL('../../../desktop/package.json', import.meta.url)), jsQR = library('jsqr'), QR = library('qrcode');
 
@@ -137,6 +141,14 @@ async function main() {
   // ---- the PCs ----------------------------------------------------------------------------------------------------------
   const timers = { set: setTimeout, clear: clearTimeout };
   const newPc = (name, at = server, more = {}) => newcomer(t, name, at ?? undefined, { card: () => ({ name, kind: 'pc' }), timers, ...more });
+  /** What a PC needs to pair without the meeting server; `far: false`: over its own network alone. */
+  const pairs = ({ far = true } = {}) => {
+    const finder = far ? openFinder({ warn: (line) => log(line) }, new Uint8Array(randomBytes(32))) : undefined;
+    const finding = finder && { way: (spec) => finder.way(spec), seconds: () => finder.seconds() ?? Math.floor(Date.now() / 1000), onChange: () => () => {} };
+    const pairing = new Pairing({ ...(finding ? { finding } : {}), timers, now: Date.now });
+    cleanup.push(() => { pairing.stop(); finder?.stop(); });
+    return { pairing };
+  };
   /** The two digits a PC shows, for the hand on the phone only. */
   const digitsOn = async (pc, name) => {
     let stop;
@@ -163,7 +175,7 @@ async function main() {
     await phone.picture(picture);
   };
 
-  const first = await newPc(ONE), second = await newPc(TWO);
+  const first = await newPc(ONE), second = await newPc(TWO, server, CODE ? pairs() : {});
   let number, inside = {};
 
   await step('1: My ID stands in the profile menu, with its number and, once it is on, its QR code', async () => {
@@ -231,7 +243,7 @@ async function main() {
     await yes(() => text(`${ASK} .my-id-error`), 'the phone to say that it did not match', 30_000);
     if ((await first.get()).is === 'in') throw new Error('wrong digits let the PC in');
     // The request has ended: nothing may stand there that answers it no more.
-    const rest = async () => [/Checking…|Enter (its|the) two numbers/.test(await text(ASK)) && 'the line that asks', await has(`${ASK} button`) && (await page(`[...document.querySelectorAll(${JSON.stringify(`${ASK} button`)})].some((el) => el.textContent.trim() === 'Decline')`)) && '"Decline"', await glass.keys() && 'the number keys'].filter(Boolean);
+    const rest = async () => [/Checking…|Enter (its|the) (two|four) numbers/.test(await text(ASK)) && 'the line that asks', await has(`${ASK} button`) && (await page(`[...document.querySelectorAll(${JSON.stringify(`${ASK} button`)})].some((el) => el.textContent.trim() === 'Decline')`)) && '"Decline"', await glass.keys() && 'the number keys'].filter(Boolean);
     let left;
     try { await yes(async () => !(left = await rest()).length, 'the ended request to leave', 20_000); } catch (error) { await phone.picture('the-wrong-digits'); throw new Error(`${error.message}: ${left.join(', ')} still there`); }
     await phone.picture('the-wrong-digits'); // the PC has none any more: nothing is open
@@ -261,21 +273,23 @@ async function main() {
     let code;
     await yes(async () => {
       const shot = await adbRun(['exec-out', 'screencap'], 30_000), [width, height] = [shot.readUInt32LE(0), shot.readUInt32LE(4)];
-      code = readScan(jsQR(new Uint8ClampedArray(shot.subarray(shot.length - width * height * 4)), width, height)?.data);
+      code = readQr(jsQR(new Uint8ClampedArray(shot.subarray(shot.length - width * height * 4)), width, height)?.data);
       return code;
     }, 'the QR code to be read from the screen', 30_000);
-    if (code.number !== number) throw new Error('the code holds another number than the phone shows');
+    if (code.want !== 'device') throw new Error('the code is not one for the person’s own devices');
     return code;
   };
 
-  await step(`3: a second PC ${CODE ? 'reads the code on the phone’s screen' : 'types the number'}, and the right digits let it in`, async () => {
+  await step(`3: a second PC ${CODE ? 'reads the code on the phone’s screen and is in without digits' : 'types the number, and the right digits let it in'}`, async () => {
     const code = CODE && await scanned('the-qr-code');
-    if (CODE) fact('3: the QR code is read from the screen and holds the phone’s number');
+    if (CODE) fact('3: the QR code is read from the screen');
     if (!inside[ONE]) throw new Error('not tried further: step 2 let nobody in');
-    await second.service.join(CODE ? { code } : { number }, {}, press());
-    const right = await digitsOn(second, TWO);
-    await asked();
-    await enter(right);
+    await second.service.join(CODE ? { qr: code } : { number }, {}, press());
+    if (!CODE) {
+      const right = await digitsOn(second, TWO);
+      await asked();
+      await enter(right);
+    }
     await isIn(second, TWO);
     await yes(() => has('.my-id-added'), 'the phone to say that the PC was added', 30_000);
     inside = { [ONE]: first, [TWO]: second };
@@ -306,7 +320,7 @@ async function main() {
   // The emulator's network lets nobody in by itself: its console hands two ports of this machine on to the phone, the one for questions
   // and the one the phone's code names. So the PC dials the port of that place on this machine. That a question to all goes through a
   // real Wi-Fi, and that a PC reaches the address in the code, is what no emulator shows.
-  await byCode('5: without the meeting server a PC gets in by the scanned code, over the phone’s own network', async () => {
+  await byCode('5: without the meeting server and the public relays a PC gets in by the scanned code, over the phone’s own network', async () => {
     if (!inside[TWO]) throw new Error('not tried: no PC was let in by its code');
     phone.cable.cut(true);
     try {
@@ -320,11 +334,8 @@ async function main() {
       await handOn('udp', QUESTIONS, NEAR_PORT);
       const here = { timers, may: async () => true, bind: '127.0.0.1', targets: () => ['127.0.0.1'], port: QUESTIONS };
 
-      const third = await newPc(THREE, { url: `ws://127.0.0.1:${phone.cablePort}` }, { nearFind: (to, found) => nearFor({ ...to, at: [`127.0.0.1:${door}`] }, { ...here, may: async () => false }, found) });
-      await third.service.join({ code }, {}, press());
-      const right = await digitsOn(third, THREE);
-      await asked();
-      await enter(right);
+      const third = await newPc(THREE, { url: `ws://127.0.0.1:${phone.cablePort}` }, pairs({ far: false }));
+      await third.service.join({ qr: { ...code, at: [`127.0.0.1:${door}`] } }, {}, press());
       await isIn(third, THREE);
       await yes(() => has('.my-id-added'), 'the phone to say that the PC was added', 30_000);
       inside = { ...inside, [THREE]: third };
@@ -349,7 +360,7 @@ async function main() {
   });
 
   await byCode('6: the phone’s camera reads the code a PC shows, and the phone is in the My ID of that PC', async () => {
-    const kitchen = await firstHome(t, FOUR, server, { card: () => ({ name: FOUR, kind: 'pc' }), timers });
+    const kitchen = await firstHome(t, FOUR, server, { card: () => ({ name: FOUR, kind: 'pc' }), timers, ...pairs() });
     await numberOf(kitchen);
     await beforeTheLens('https://example.com/not-a-my-id'); // the camera has something to read from its first picture on
     await devices();
@@ -376,20 +387,16 @@ async function main() {
     fact(`6: Android asks for the camera once, the scanner opens, and to a code that is no My ID it says "${OTHER_CODE}" and stays open`);
 
     try {
-      await beforeTheLens(scanText(kitchen.service.openCode()));
+      let shown;
+      await yes(async () => shown = await kitchen.service.codes.code(), `${FOUR} to have a QR code`, 30_000);
+      await beforeTheLens(shown);
       await yes(async () => glass.shows('MyIdCamera').then((is) => is === false), 'the scanner to take the code of the PC and close', 60_000);
     } finally { await beforeTheLens('https://example.com/not-a-my-id'); } // no picture of the run holds a code that lets in
-    const shown = () => page('[...document.querySelectorAll(".my-id-digits .my-id-digit")].map((el) => el.textContent.trim()).join("")');
-    let digits;
-    try { await yes(async () => /^\d\d$/.test(digits = await shown()), 'the phone to show its two numbers', ASKS); } catch (error) {
-      await phone.picture('no-two-numbers');
+    try { await yes(async () => (await kitchen.get()).devices.length === 2 && !await has('.my-id-digits, .my-id-wait'), `the phone to be in by the code of ${FOUR}`, ASKS); } catch (error) {
+      await phone.picture('not-in-by-the-code');
       throw new Error(`${error.message}; it says "${(await text('.profile-menu')).replace(/\d/g, '·').replace(/\s+/g, ' ').slice(0, 300)}"`);
     }
-    fact('6: the camera has read the code of the PC; the phone shows two numbers to enter there');
-    await yes(async () => (await kitchen.get()).asking?.count === 1, `${FOUR} to say that a phone wants to join`, ASKS);
-    const entered = await kitchen.service.enter(digits, press());
-    if (!('ok' in entered)) throw new Error('the numbers of the phone were not taken on the PC');
-    await yes(async () => !await has('.my-id-digits, .my-id-wait'), 'the phone to be done waiting', ASKS);
+    fact('6: the camera has read the code of the PC, and that lets the phone in: no digits, no tap on the PC');
     await phone.picture('the-phone-is-in');
     inside = { [FOUR]: kitchen };
     await bothShow(inside, 'in-the-my-id-of-the-pc');
@@ -497,10 +504,12 @@ async function main() {
     await harbour.window('myId.connect', { number: (await text('.my-id-number')).replace(/\D/g, '') });
     const get = () => harbour.window('myId.get');
     let mine;
-    await yes(async () => { mine = (await get()).joining; return mine?.stop || /^\d\d$/.test(mine?.digits ?? ''); }, `${NAME} to show its two digits`, ASKS);
+    await yes(async () => { mine = (await get()).joining; return mine?.stop || /^\d{2}(\d\d)?$/.test(mine?.digits ?? ''); }, `${NAME} to show its digits`, ASKS);
     if (mine.stop) throw new Error(`${NAME} stopped before it had digits: ${mine.stop}`);
     await asked();
-    await enter(mine.digits);
+    await sleep(3000); // both ways ask at once; the page says how many it takes
+    // A phone that heard the request through the server alone takes the first two of the four.
+    await enter(/four numbers/.test(await text(ASK)) ? mine.digits : mine.digits.slice(0, 2));
     await yes(async () => { const { is, joining } = await get(); return is === 'in' && !joining; }, `${NAME} to be in`, ASKS);
     await yes(() => has('.my-id-added'), 'the phone to say that the PC was added', 30_000);
     await yes(async () => (await get()).devices.some((one) => one.kind === 'phone'), `${NAME} to show the phone`, ASKS);

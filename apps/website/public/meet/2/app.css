@@ -1,0 +1,919 @@
+/* Design tokens (Codex/ChatGPT-desktop-like). Source: decisions-vision.md §5.3–5.5.
+   Owns: every color, radius, size and font value; light, dark and system themes; provider
+   colors; the avatar palette; and the --wf-* aliases used by generative-UI blocks.
+   Never: component layout (see base.css and the per-area files). */
+
+:root {
+  color-scheme: light;
+  --font: "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --mono: Consolas, "SF Mono", ui-monospace, monospace;
+
+  --chrome: #f3f3f3;
+  --sidebar: #f5f5f5;
+  --surface: #fff;
+  /* menus and popovers lie over the content: one step lighter than it in dark (Codex), the surface in light */
+  --elevated: #fff; --elevated-hover: #e9eaec; --elevated-selected: #dfe2e5;
+  --elevated-line: #dadcde; /* a menu's or popover's edge: in dark one step lighter than --line, so it parts from the page */
+  --text: #1a1c1f;
+  --secondary: #55595e;
+  --muted: #72767c;
+  --line: #dadcde;
+  --hover: #e9eaec;
+  --selected: #dfe2e5;
+  /* a hovered tab on the content surface beside a chosen one (workspace strip): under half-way from the
+     surface to --selected in both themes (resolved per theme here on the root), so a hover never reads
+     as a second chosen tab – light --hover sits too near --selected on white */
+  --tab-hover: color-mix(in srgb, var(--selected) 45%, var(--surface));
+  --field: #d1d3d6;
+  --switch-knob: #fff; /* an off switch's knob: light on the grey track in both themes (an on switch's knob is the surface) */
+  /* a disabled control: how far it fades, and the edge and knob of a disabled off switch (settings.css) – quieter in
+     dark, where a faded control read as enabled (visual pass settings-2, round 3) */
+  --disabled-opacity: .55; --field-disabled: #d1d3d6;
+  --update: #009fe3;
+  --update-hover: #008ecb;
+  --signal: #ff4f00; /* the logo's orange dot (the loader, loader.css) – the website's and the films' one orange */
+  --danger: #bc5252;
+  /* a filled destructive button (Delete in a confirm): white text needs a deep red in both themes (≥ 4.5:1) */
+  --danger-fill: #bc5252; --danger-fill-fg: #fff;
+  /* status text (Limit reached, Sign-in needed, Connected …) reads at ≥ 4.5:1 on the surface and the light chrome (round 3: 4.29 and 4.15) */
+  --warn: #b5530f;
+  --success: #367d55;
+  --finished-bg: radial-gradient(circle at 34% 26%, #63dc92, #23a95d 58%, #158548); --finished-fg: #fff; /* our own "finished" sign (FinishedSign.tsx): a picture like an emoji, the same in every theme */
+  --connecting: #3f7fc0; /* a linked PC being dialed (Settings › Devices status dot) */
+  --remote: #1570d6; /* B-076: a website running on another PC – its glow and mark (workspace-chrome.css .remote-web-*) */
+  --focus: #868686;
+  --tooltip-bg: #1a1c1f;
+  --tooltip-fg: #fff;
+  --backdrop: #0005;
+  /* The floating bubble stays dark with a white mark in every theme. */
+  --bubble-handle-bg: rgba(32, 36, 34, 0.68); /* = shared/brand/autark-mark.ts BUBBLE_BG */
+  --bubble-handle-fg: #fff;
+  --media-mark-bg: #0009; --media-mark-fg: #fff; /* R41: a mark lying on a picture (the Media list's play mark) – the same in every theme */ --media-backdrop: #000; /* a video's backdrop behind its picture and controls, as on a phone player – the same in every theme */
+
+  /* provider colors, one per provider – every plan of it takes the same (B-078: the rail shows a plan's provider by colour only – Claude, Codex, and a small fixed palette
+     for any other provider; since 20.12.2026 also its bars in Settings › Models. Which plan takes which: ui/lib/plan-ink.ts;
+     other-4, teal, so Gemini CLI, Antigravity, Copilot CLI, Kimi Code and Grok Build each have one of their own) */
+  --provider-claude: #a4472c;
+  --provider-claude-bar: #b5593d;
+  --provider-codex: #2b62b8;
+  --provider-codex-bar: #3a74cc;
+  --provider-other-0: #6b4fb0; --provider-other-1: #2f7d57; --provider-other-2: #946510; --provider-other-3: #b0406e;
+  --provider-other-4: #0e6a74;
+
+  /* agent avatar palette: 0 = default violet, 1..5 */
+  --av-0-bg: #ded8ef; --av-0-fg: #5b448c;
+  --av-1-bg: #d7e9df; --av-1-fg: #315d49;
+  --av-2-bg: #f1dfd2; --av-2-fg: #855334;
+  --av-3-bg: #d4e2f2; --av-3-fg: #3c5d86;
+  --av-4-bg: #ead9e3; --av-4-fg: #7b4967;
+  --av-5-bg: #e3e5d0; --av-5-fg: #5f6335;
+
+  /* shadows */
+  --shadow-composer: 0 2px 10px #00000005;
+  --shadow-popover: 0 5px 24px #00000018;
+  --shadow-panel: -6px 0 20px #00000012; /* a drawer lying over content (Work's detail, side panels): visible, still soft */
+  --shadow-raised: 0 1px 2px #00000014; /* selected segment, switch knob */
+  --shadow-sheet: 0 -6px 28px #0000001f; /* phone bottom sheets */
+
+  /* counters (rail/tab badge, unread) and fixed light surfaces */
+  --badge-bg: #009fe3;
+  --badge-fg: #fff;
+  --qr-bg: #fff; /* QR codes need a light quiet zone in both themes */
+  --paper: #fff; /* 08.12.2026: an HTML file's page brings its own colours – shown on white in both themes, as a browser shows it */
+  /* 24.12.2026: what lies on such a sheet (a PDF's page, a slide) while its own content is missing – the same in every theme, as the sheet is.
+     The middle greys read on a slide of any colour. */
+  --paper-ink: #000; --paper-quiet: #555; --paper-shadow: 0 1px 3px #0000002e;
+  --paper-shade: #8080801f; --paper-faint: #6e6e6eb3; --paper-line: #80808059; --paper-outline: #00000059;
+  --paper-mark: #0064ff4d; /* marked words: Android's web view knows no AccentColor and would show no mark at all */
+  /* the caret of native selects (base.css select.select): --text at the Select caret's 55 % */
+  --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%231a1c1f' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
+
+  /* the × of a search field's clear button (base.css): a mask, only its shape counts, so one value for both themes */
+  --clear-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z'/%3E%3C/svg%3E");
+
+  /* a scroller's edges (chat.css .message-scroller): a line scrolled up to the very top edge fades out over
+     6 px only (owner 31.10.2026: no darker band a centimetre below the top), one scrolled down to the composer
+     over 16 px; at rest the scroller's insets keep the first and last line clear of both */
+  --mask-fade-top-foot: linear-gradient(to bottom, transparent, #000 6px,
+    #000 calc(100% - 16px), rgba(0, 0, 0, .2) calc(100% - 8px), transparent calc(100% - 2px));
+  /* a height-limited list's foot (team.css .new-agent .template-list): its content fades out over 20 px above
+     a 6 px foot (the divider under it is drawn outside the mask, by the list's frame) */
+  --mask-fade-foot: linear-gradient(to bottom, #000 calc(100% - 26px), transparent calc(100% - 6px));
+  /* the rail's plan stack (shell.css .usage-stack): an 18 px soft edge where badges are scrolled out of view */
+  --mask-fade-stack-below: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
+  --mask-fade-stack-above: linear-gradient(to top, #000 calc(100% - 18px), transparent);
+  --mask-fade-stack-both: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  /* the same edge for a stretch that goes sideways: the dashboards in the phone's tab bar (mobile.css) */
+  --mask-fade-row-after: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+  --mask-fade-row-before: linear-gradient(to left, #000 calc(100% - 18px), transparent);
+  --mask-fade-row-both: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  /* a folded silent message (chat.css .silent-fold): its last 46 px (FADE in SilentFold.tsx) fade out, the blur over them grows in */
+  --mask-fade-fold: linear-gradient(to top, transparent, #000 46px);
+  --mask-blur-fold: linear-gradient(to bottom, transparent, #000 70%);
+  /* drawn edges (resolved per theme on the root, where --line and --surface are set): a 1 px divider as a
+     background image the area sizes and places (a scroll list's fixed top or bottom edge, as wide as its
+     column), and covered content fading into the page beside a drawer (tasks.css .tasks-detail::after) */
+  --line-fill: linear-gradient(var(--line), var(--line));
+  --fade-to-surface: linear-gradient(to right, transparent, var(--surface));
+  --fade-to-elevated: linear-gradient(to right, transparent, var(--elevated)); /* over the end of the phone's row of plans (plan-rings.css) */
+
+  /* the chat's work view (work-view.css): a bar and a column fill towards their full green, a stream of dots fades at both ends,
+     and a line's words fade under the buttons at its end */
+  --work-fill-row: linear-gradient(90deg, color-mix(in srgb, var(--success) 45%, transparent), var(--success));
+  --work-fill-column: linear-gradient(0deg, color-mix(in srgb, var(--success) 45%, transparent), var(--success));
+  --mask-work-flow: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  --fade-work-end: linear-gradient(90deg, transparent, var(--surface) 24px);
+
+  --fade-above: linear-gradient(transparent, var(--surface)); /* over a pinned foot bar's edge: content scrolling under it fades out (first-run.css) */
+
+  /* sizes */
+  --rail-w: 56px;
+  --sidebar-default: 288px;
+  --header-h: 48px;
+  --panel-w: 344px;
+  --message-max: 760px;
+  --row-h: 56px;
+  --msg-gap: 24px;
+  --set-row-h: 56px;
+  /* Native controls occupy the edges of the existing header; browser/PWA pages reserve neither. */
+  --caption-left: 0px;
+  --caption-reserve: 0px;
+
+  /* radii */
+  --r-xs: 5px; --r-sm: 7px; --r-md: 10px; --r-lg: 12px; --r-xl: 14px; --r-shell: 18px; --r-composer: 20px;
+  --r-sheet: var(--r-lg); /* the content sheet's top-left corner below the header row (shell.css) */
+
+  /* --wf-* aliases for blocks and sandboxed apps (web-genui.md §6) */
+  --wf-bg: var(--surface);
+  --wf-surface: var(--sidebar);
+  --wf-fg: var(--text);
+  --wf-muted: var(--muted);
+  --wf-border: var(--line);
+  --wf-accent: var(--text);
+  --wf-accent-fg: var(--surface);
+  --wf-success: var(--success);
+  --wf-warning: var(--warn);
+  --wf-danger: var(--danger);
+  --wf-radius: var(--r-md);
+  --wf-font: var(--font);
+  --wf-mono: var(--mono);
+  --wf-space: 8px;
+  --wf-c1: #3c5d86; --wf-c2: #b5593d; --wf-c3: #315d49; --wf-c4: #7b4967; --wf-c5: #5f6335; --wf-c6: #5b448c;
+  --wf-c7: #2f6f7a; --wf-c8: #8a5a12; /* c7, c8: the Tasks page's quests only (charts and mini-apps cycle c1–c6) */
+  /* Calls follow the theme (07.12.2026: a call screen is light in the light theme – it was a fixed dark palette in both): ink on a
+     filled call button, an API voice's and a knock's amber, a muted microphone, the cut-off words of a voice line, the share strip's
+     Stop, Accept; the dark values are in the two dark blocks below */
+  --call-bg: var(--elevated); --call-fg: var(--text); --call-muted: var(--secondary); --call-agent: var(--success); --call-person: var(--remote); --call-quiet: #0000001f;
+  --call-control: var(--hover); --call-control-hover: var(--selected); --call-danger: #cf3f37; --call-danger-hover: #b9342d;
+  --call-edge: var(--line); --call-shadow: 0 10px 34px #00000026;
+  --call-on-fill: #fff; --call-warn: var(--warn); --call-warn-edge: color-mix(in srgb, var(--warn) 40%, transparent); --call-warn-bg: color-mix(in srgb, var(--warn) 10%, transparent); --call-held: var(--danger);
+  --call-unheard: color-mix(in srgb, var(--text) 25%, transparent); --call-stop-bg: #cf3f371f; --call-stop-bg-hover: #cf3f3733; --call-stop-fg: var(--danger); --call-stop-ink: #7a1d18; --call-accept: #1f8a4c; --call-main-ink: #fff;
+}
+
+/* Light (chosen in Settings, 17.12.2026: "Light looks no different from the default"): a warm paper palette – sand
+   chrome, cream page, warm ink – so it reads clearly apart from System's neutral white without glaring. Text, status
+   and provider colors hold ≥ 4.5:1 (WCAG AA) on the page, sidebar and chrome. main/title-bar.ts keeps --chrome and the
+   caption glyphs in step (unit test). */
+:root[data-theme=light] {
+  --chrome: #e8dfcf; --sidebar: #efe7da; --surface: #faf6ef;
+  --elevated: #fffcf7; --elevated-hover: #f1e9dc; --elevated-selected: #e7ddcd; --elevated-line: #d8ccb8;
+  --text: #2a241e; --secondary: #574c41; --muted: #6a5e52;
+  --line: #ddd2c0; --hover: #ece3d4; --selected: #e2d7c5; --field: #cfc2ad; --field-disabled: #d8cdbb;
+  --switch-knob: #fffcf7; --focus: #8a7c6c;
+  --danger: #a3403c; --danger-fill: #a3403c; --warn: #9a470b; --success: #2c6a45; --connecting: #2f6290; --remote: #155fb5;
+  --provider-codex: #265aab; --provider-other-1: #23643f; --provider-other-2: #74500a; --provider-other-3: #98325c;
+  --tooltip-bg: #2a241e; --tooltip-fg: #faf6ef; --backdrop: #2a1d1055;
+  --shadow-composer: 0 2px 10px #5a3c1408; --shadow-popover: 0 6px 24px #5a3c1424; --shadow-panel: -6px 0 20px #5a3c141a;
+  --shadow-raised: 0 1px 2px #5a3c141f; --shadow-sheet: 0 -6px 28px #5a3c1429;
+  --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%232a241e' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
+}
+
+/* dark values, shared by explicit dark and system-dark */
+/* Window Controls Overlay exposes the usable rectangle, regardless of which edge holds buttons.
+   Only the unavailable-geometry defaults differ by host. Fullscreen's full-width rect reserves zero. */
+:root[data-platform=desktop] {
+  --caption-left: env(titlebar-area-x, var(--caption-left-fallback, 0px));
+  --caption-reserve: max(0px, calc(100vw - var(--caption-left) - env(titlebar-area-width, calc(100vw - var(--caption-left) - var(--caption-right-fallback, 150px)))));
+}
+:root[data-platform=desktop][data-os=mac] { --caption-left-fallback: 80px; --caption-right-fallback: 0px; }
+
+:root[data-theme=dark], .meeting-stage {
+  color-scheme: dark;
+  --chrome: #202020; --sidebar: #232323; --surface: #2b2b2b; --text: #ececec; --secondary: #c9c9c9; --muted: #aaa;
+  --line: #454545; --hover: #343434; --selected: #424242; --field: #535353; --switch-knob: #cfcfcf; --disabled-opacity: .4; --field-disabled: #474747;
+  --elevated: #3a3a3a; --elevated-hover: #464646; --elevated-selected: #505050; --elevated-line: #626262;
+  --danger: #e07a7a; --warn: #f0954f; --success: #6cc08f; --focus: #9a9a9a; --connecting: #7fb0e6; --remote: #5aa9ff;
+  --danger-fill: #b03f3f; --danger-fill-fg: #fff;
+  --tooltip-bg: #0b0b0b; --backdrop: #0009;
+  --provider-claude: #e6a186; --provider-claude-bar: #c8714f; --provider-codex: #8fb6f2; --provider-codex-bar: #6d9ce6;
+  --provider-other-0: #b9a6ec; --provider-other-1: #8fd0ab; --provider-other-2: #e0bd73; --provider-other-3: #e59ab9;
+  --provider-other-4: #7fd0d8;
+  --av-0-bg: #3b3352; --av-0-fg: #cfc2f2;
+  --av-1-bg: #2c4136; --av-1-fg: #b5dcc6;
+  --av-2-bg: #4a372a; --av-2-fg: #ecc9ad;
+  --av-3-bg: #2d3b4d; --av-3-fg: #b8cdea;
+  --av-4-bg: #45313d; --av-4-fg: #e4bfd4;
+  --av-5-bg: #3c3e2a; --av-5-fg: #d6daa8;
+  --shadow-composer: 0 2px 10px #00000030;
+  --shadow-popover: 0 10px 32px #0000008c, 0 2px 6px #00000059; --shadow-panel: -6px 0 22px #00000059;
+  --shadow-raised: 0 1px 2px #00000066; --shadow-sheet: 0 -6px 28px #00000080;
+  --badge-bg: #009fe3; --badge-fg: #fff; --qr-bg: #fff;
+  --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%23ececec' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
+  --wf-c1: #8fb3e6; --wf-c2: #e6a186; --wf-c3: #8fd0ab; --wf-c4: #d9a5c4; --wf-c5: #c8cc8c; --wf-c6: #b9a6ec;
+  --wf-c7: #7fc9d4; --wf-c8: #e0bd73;
+  --call-bg: #16191e; --call-fg: #f2f4f7; --call-muted: #a9b0b9; --call-agent: #5fc48c; --call-person: #8db3ff; --call-quiet: #ffffff26;
+  --call-control: #ffffff1a; --call-control-hover: #ffffff2e; --call-danger: #d9473f; --call-danger-hover: #e8584f;
+  --call-edge: #ffffff1f; --call-shadow: 0 10px 34px #00000080;
+  --call-on-fill: #fff; --call-warn: #f3c37a; --call-warn-edge: #f3c37a66; --call-warn-bg: #f3c37a1a; --call-held: #f3a39e;
+  --call-unheard: #ffffff40; --call-stop-bg: #d9473f33; --call-stop-bg-hover: #d9473f55; --call-stop-fg: #ff8e87; --call-stop-ink: #7a1d18; --call-accept: #2f9e5e; --call-main-ink: #0b2315;
+}
+
+/* A meeting's stage (3.1.184, meeting.css) is dark in both themes, like Meet and Discord – video and faces read best on
+   dark. It takes the dark theme's values (the block above names it), so the knock chip, the floor's queue
+   and the voice switch drawn there stay readable in the light theme too; here only what is the stage's own. */
+.meeting-stage {
+  --meeting-stage: #101215; --meeting-tile: #1f2329; --meeting-pill: #000000a8; --meeting-speaking: #5fc48c; --meeting-pill-fg: #fff;
+  --meeting-on: #e8eaed; --meeting-on-fg: #16191e; --meeting-off: #fbdcd9; --meeting-off-fg: #b3261e; --meeting-join: #1f8a4c; --meeting-join-fg: #fff;
+  --meeting-menu: #3a3f47; --meeting-dot: #3fbcf0;
+  --surface: #1f2329; --text: #f2f4f7; --secondary: #c9ced6; --muted: #9aa1ab; --line: #ffffff1f; --hover: #ffffff1a; --selected: #ffffff2e; --elevated: #2b3037;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme=system] {
+    color-scheme: dark;
+    --chrome: #202020; --sidebar: #232323; --surface: #2b2b2b; --text: #ececec; --secondary: #c9c9c9; --muted: #aaa;
+    --line: #454545; --hover: #343434; --selected: #424242; --field: #535353; --switch-knob: #cfcfcf; --disabled-opacity: .4; --field-disabled: #474747;
+    --elevated: #3a3a3a; --elevated-hover: #464646; --elevated-selected: #505050; --elevated-line: #626262;
+    --danger: #e07a7a; --warn: #f0954f; --success: #6cc08f; --focus: #9a9a9a; --connecting: #7fb0e6; --remote: #5aa9ff;
+    --danger-fill: #b03f3f; --danger-fill-fg: #fff;
+    --tooltip-bg: #0b0b0b; --backdrop: #0009;
+    --provider-claude: #e6a186; --provider-claude-bar: #c8714f; --provider-codex: #8fb6f2; --provider-codex-bar: #6d9ce6;
+    --provider-other-0: #b9a6ec; --provider-other-1: #8fd0ab; --provider-other-2: #e0bd73; --provider-other-3: #e59ab9;
+    --provider-other-4: #7fd0d8;
+    --av-0-bg: #3b3352; --av-0-fg: #cfc2f2;
+    --av-1-bg: #2c4136; --av-1-fg: #b5dcc6;
+    --av-2-bg: #4a372a; --av-2-fg: #ecc9ad;
+    --av-3-bg: #2d3b4d; --av-3-fg: #b8cdea;
+    --av-4-bg: #45313d; --av-4-fg: #e4bfd4;
+    --av-5-bg: #3c3e2a; --av-5-fg: #d6daa8;
+    --shadow-composer: 0 2px 10px #00000030;
+    --shadow-popover: 0 10px 32px #0000008c, 0 2px 6px #00000059; --shadow-panel: -6px 0 22px #00000059;
+    --shadow-raised: 0 1px 2px #00000066; --shadow-sheet: 0 -6px 28px #00000080;
+    --badge-bg: #009fe3; --badge-fg: #fff; --qr-bg: #fff;
+    --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%23ececec' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
+    --wf-c1: #8fb3e6; --wf-c2: #e6a186; --wf-c3: #8fd0ab; --wf-c4: #d9a5c4; --wf-c5: #c8cc8c; --wf-c6: #b9a6ec;
+    --wf-c7: #7fc9d4; --wf-c8: #e0bd73;
+    --call-bg: #16191e; --call-fg: #f2f4f7; --call-muted: #a9b0b9; --call-agent: #5fc48c; --call-person: #8db3ff; --call-quiet: #ffffff26;
+    --call-control: #ffffff1a; --call-control-hover: #ffffff2e; --call-danger: #d9473f; --call-danger-hover: #e8584f;
+    --call-edge: #ffffff1f; --call-shadow: 0 10px 34px #00000080;
+    --call-on-fill: #fff; --call-warn: #f3c37a; --call-warn-edge: #f3c37a66; --call-warn-bg: #f3c37a1a; --call-held: #f3a39e;
+    --call-unheard: #ffffff40; --call-stop-bg: #d9473f33; --call-stop-bg-hover: #d9473f55; --call-stop-fg: #ff8e87; --call-stop-ink: #7a1d18; --call-accept: #2f9e5e; --call-main-ink: #0b2315;
+  }
+}
+
+
+/* Base styles and shared primitives (buttons incl. their busy state, icons, chips, popovers,
+   menus, dialogs, avatars, rings, the inline toast look). Owns: element defaults + lib/ui primitives.
+   Never: area layout (shell.css, chat.css …). */
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; overflow: hidden; background: var(--chrome); color: var(--text);
+  font: calc(14px * var(--ui-text, 1))/1.5 var(--font); -webkit-font-smoothing: antialiased;
+}
+#app { height: 100%; }
+/* 21.11.2026 (lib/text-size.ts): content – prompts, skills, notes, rendered text and code – takes the Text size as its
+   letters' scale; every other font size follows the Labels size (--ui-text on the root) */
+textarea, .md, .code-block { --ui-text: var(--text-size, 1); }
+button, input, select, textarea { font: inherit; color: inherit; }
+/* B-044 (nothing moves): no text field is resized by hand – a dragged grip pushed every field below it; a field has
+   its fixed rows and scrolls inside (the composer grows by itself, chat.css/composer.css) */
+textarea { resize: none !important; }
+input[type=checkbox], input[type=radio] { accent-color: var(--text); } /* no system blue beside the neutral controls */
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+button:disabled { cursor: default; opacity: var(--disabled-opacity); } /* tokens.css: quieter in dark */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+/* a header's controls sit 4 px apart and over a two-line title: their ring lies inside the control's own
+   rounded box, so it never crosses the title, the sub line or a neighbouring cell (chat.css: the sub line's text buttons) */
+.frame-header :focus-visible { outline-offset: -2px; }
+:focus:not(:focus-visible) { outline: none; }
+/* no keyboard ring for focus the window's native focus traversal hands over (lib/theme.ts data-focus-quiet) */
+:root[data-focus-quiet] :focus-visible { outline: none; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4, p { margin: 0; }
+h2 { font-size: calc(17px * var(--ui-text, 1)); font-weight: 600; }
+h3 { font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; }
+a { color: inherit; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tabular { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.danger { color: var(--danger); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 35%, transparent); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; } /* where a vertical and a horizontal bar meet: never the white default square (dark) */
+
+/* icon via mask so it follows currentColor */
+.icon {
+  display: inline-block; flex-shrink: 0; background-color: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat;
+}
+
+/* inputs – one class, so an area's own `.x.input` rule wins again (B-044: `input[type=text].input`
+   outranked e.g. the sidebar search's compact rule, which stuck out of the column and let a focus
+   scroll the sidebar sideways) */
+.input {
+  display: block; width: 100%; border: 1px solid var(--field); border-radius: var(--r-md);
+  background: var(--surface); color: var(--text); padding: 9px 12px; font-size: calc(14px * var(--ui-text, 1));
+}
+.input::placeholder { color: var(--muted); }
+/* a search field's clear button: the app's own quiet × (no system-blue one) */
+input[type=search]::-webkit-search-cancel-button {
+  -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin: 0 0 0 6px; cursor: pointer;
+  background-color: var(--muted); -webkit-mask: var(--clear-mask) center / contain no-repeat; mask: var(--clear-mask) center / contain no-repeat;
+}
+input[type=search]::-webkit-search-cancel-button:hover { background-color: var(--text); }
+.input:focus { outline: none; border-color: var(--focus); }
+.field-label { display: block; font-size: calc(13px * var(--ui-text, 1)); color: var(--secondary); margin: 0 0 6px; }
+/* native <select> (where a caller needs the browser's own list): the look of the Select button
+   (lib/select.tsx below) – 32 px, 13 px text in --text, its caret; only the opened list stays native */
+select.select, select.input {
+  appearance: none; padding-right: 30px; text-overflow: ellipsis;
+  background: var(--surface) var(--select-caret) no-repeat right 10px center / 12px 12px;
+}
+select.select {
+  min-height: 32px; max-width: 100%; padding: 6px 30px 6px 10px; border: 1px solid var(--field); border-radius: 8px;
+  color: var(--text); font-size: calc(13px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1)));
+}
+/* a touch screen keeps :hover on the last tapped element (feedback FCMWNRKJ, 20.11.) – the hover box only where a pointer hovers */
+@media (hover: hover) { select.select:hover:not(:disabled) { background-color: var(--hover); } }
+:is(select.select, select.input):focus { outline: none; border-color: var(--focus); }
+select.select:disabled { opacity: var(--disabled-opacity); }
+:is(select.select, select.input) option { background: var(--surface); color: var(--text); }
+@media (pointer: coarse) { select.select { min-height: 40px; } }
+
+/* buttons */
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px;
+  border: 1px solid var(--field); border-radius: var(--r-md); padding: 7px 14px; font-size: calc(13px * var(--ui-text, 1)); font-weight: 500; white-space: nowrap;
+}
+.button.primary { background: var(--text); border-color: var(--text); color: var(--surface); }
+.button.primary:hover:not(:disabled) { opacity: .86; }
+/* disabled: still the one filled button of its dialog (visual pass settings-2, round 2), filled with the quiet field
+   grey and muted text – never the outlined look of a secondary, and never a faded pill that read as enabled in dark */
+.button.primary:disabled { opacity: 1; background: var(--field); border-color: var(--field); color: var(--muted); }
+.button.secondary { background: var(--surface); color: var(--secondary); }
+@media (hover: hover) { .button.secondary:hover:not(:disabled) { background: var(--hover); color: var(--text); } }
+.button.ghost { border-color: transparent; color: var(--secondary); }
+@media (hover: hover) { .button.ghost:hover:not(:disabled) { background: var(--hover); color: var(--text); } }
+.button.danger { background: var(--surface); color: var(--danger); }
+.button.danger-fill { background: var(--danger-fill); border-color: var(--danger-fill); color: var(--danger-fill-fg); }
+/* busy (lib/ui.tsx Button): the box stays – icon and label turn transparent under a centred spinner */
+.button[aria-busy=true] { position: relative; color: transparent; }
+.button-spin { position: absolute; inset: 0; display: grid; place-items: center; color: var(--secondary); pointer-events: none; }
+.button.primary > .button-spin { color: var(--surface); }
+.button.danger > .button-spin { color: var(--danger); }
+.button.danger-fill > .button-spin { color: var(--badge-fg); }
+.text-button { color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); padding: 6px 0; }
+.text-button:hover { color: var(--text); }
+
+.icon-button { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-md); color: var(--text); flex-shrink: 0; }
+.icon-button .icon { opacity: .7; }
+@media (hover: hover) { .icon-button:hover:not(:disabled) { background: var(--hover); } }
+.icon-button:hover .icon, .icon-button.selected .icon { opacity: 1; }
+.icon-button.selected { background: var(--selected); }
+.icon-button.small { width: 28px; height: 28px; border-radius: 6px; }
+
+/* chips */
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 30px; max-width: 240px; min-width: 0; padding: 4px 9px;
+  border-radius: 8px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); white-space: nowrap;
+}
+@media (hover: hover) { .chip:hover:not(:disabled) { background: var(--hover); color: var(--text); } }
+.chip.static, .chip.static:hover { background: none; color: var(--secondary); cursor: default; }
+.chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chip-caret { opacity: .55; }
+.chip.tone-warn { color: var(--warn); }
+.chip.tone-accent { color: var(--text); font-weight: 500; }
+
+.ring { position: relative; display: inline-grid; place-items: center; }
+.ring svg { position: absolute; inset: 0; }
+.ring-track { stroke: color-mix(in srgb, currentColor 20%, transparent); }
+.ring-value { stroke: currentColor; stroke-linecap: round; transition: stroke-dashoffset .3s; }
+.ring-content { position: relative; font-size: calc(10px * var(--ui-text, 1)); font-weight: 600; }
+
+/* popover + menu */
+.popover {
+  position: fixed; z-index: 50; min-width: 200px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto;
+  padding: 6px; border: 1px solid var(--elevated-line); border-radius: var(--r-lg); background: var(--elevated); color: var(--text);
+  box-shadow: var(--shadow-popover); font-size: calc(13px * var(--ui-text, 1));
+  --hover: var(--elevated-hover); --selected: var(--elevated-selected); /* rows keep their contrast on the lifted surface */
+}
+.menu-section + .menu-section { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+.menu-section:empty { display: none; } /* one whose notices have nothing to say: no second line */
+.menu-title { padding: 6px 10px 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.menu-title + .menu-title { padding-top: 0; } /* a second line of one heading */
+/* a user of this PC over their companies (ProfileMenu.tsx) */
+.menu-user { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.menu-user > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; text-align: left; color: var(--text); }
+.menu-item .icon { opacity: .64; }
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); outline: none; }
+.menu-item.danger { color: var(--danger); }
+.menu-label { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.menu-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-label small { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.35; white-space: normal; }
+.menu-hint { margin-left: auto; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); white-space: nowrap; }
+.menu-check { opacity: .8; }
+
+/* select (lib/select.tsx): value button + caret, popover listbox with a check at the chosen option */
+.select-button {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 32px; padding: 6px 10px;
+  border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--text); font-size: calc(13px * var(--ui-text, 1)); text-align: start;
+}
+@media (hover: hover) { .select-button:hover:not(:disabled) { background: var(--hover); } }
+.select-button[aria-expanded=true] { border-color: var(--focus); }
+.select-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-value.is-empty { color: var(--muted); }
+.select-caret { opacity: .55; }
+.select-list {
+  position: fixed; left: 0; top: 0; z-index: 55; min-width: 160px; max-width: calc(100vw - 16px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 4px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-popover); font-size: calc(13px * var(--ui-text, 1)); animation: wf-fade-in .1s ease-out;
+}
+.select-option { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 6px 10px; border-radius: 8px; cursor: default; user-select: none; }
+.select-option.active { background: var(--hover); }
+.select-option[aria-disabled="true"] .select-option-label { color: var(--muted); }
+.select-option[aria-disabled="true"].active { background: transparent; }
+.select-option-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.select-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-option-text small { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.35; }
+.select-check { margin-left: auto; opacity: .8; }
+@media (pointer: coarse) {
+  .select-button { min-height: 40px; }
+  .select-option { min-height: 44px; }
+}
+
+/* dialog: a form's parts in the panel (lib/panel.tsx, panel.css) */
+.dialog-body {
+  --dialog-pad-top: 20px; --dialog-pad-x: 22px; --dialog-pad-bottom: 22px;
+  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: var(--dialog-pad-top) var(--dialog-pad-x) var(--dialog-pad-bottom);
+}
+.dialog-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.dialog-content { flex: 1 1 auto; min-height: 0; } /* fills a dialog of fixed height, so its footer stays at the foot */
+.dialog-footer { flex: none; }
+.dialog-footer:empty { display: none; } /* a dialog without DialogActions */
+.dialog-text { color: var(--secondary); line-height: 1.55; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+/* lib/panel.tsx PanelActions: the reserved slot for an error, a test result or a note – one line here; in a
+   dialog's footer two lines beside the buttons (overlays.css) – so the buttons never move when a message comes or goes */
+.dialog-message { height: 18px; margin: 14px 0 0; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
+.dialog-message.error { color: var(--danger); }
+.dialog-message.ok { color: var(--success); }
+.dialog-message + .dialog-actions { margin-top: 12px; }
+
+/* avatars */
+.avatar {
+  position: relative; display: inline-grid; place-items: center; flex-shrink: 0; border-radius: 50%;
+  background: var(--av-0-bg); color: var(--av-0-fg); font-weight: 600; line-height: 1; user-select: none; overflow: visible;
+}
+.avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.avatar-emoji { font-size: 1.25em; font-weight: 400; }
+.avatar[data-color="1"] { background: var(--av-1-bg); color: var(--av-1-fg); }
+.avatar[data-color="2"] { background: var(--av-2-bg); color: var(--av-2-fg); }
+.avatar[data-color="3"] { background: var(--av-3-bg); color: var(--av-3-fg); }
+.avatar[data-color="4"] { background: var(--av-4-bg); color: var(--av-4-fg); }
+.avatar[data-color="5"] { background: var(--av-5-bg); color: var(--av-5-fg); }
+/* Stanislaus 21.12.2026: a picture still loading (or a self not known yet) keeps its place empty – never a coloured stand-in */
+.avatar.pending { background: var(--hover); color: transparent; }
+/* B-041: people round, AI agents a rounded square – images and emoji included (lib/avatar.tsx AGENT_RADIUS) */
+.avatar.agent, .avatar.agent img { border-radius: 30%; }
+/* a plugin: its icon on a quiet square – a program, neither a person's circle nor an agent's colour */
+.avatar.plugin { border-radius: 20%; background: var(--hover); color: var(--secondary); }
+.avatar.plugin img { width: 62%; height: 62%; border-radius: 4px; object-fit: contain; }
+button.avatar:hover { box-shadow: 0 0 0 2px var(--field); }
+/* working (visual pass, round 3): one calm ring inside the avatar's own box and in its shape (round for
+   people and chats, the rounded square of an agent – border-radius: inherit), breathing in the avatar's
+   own colour; never a moving arc (round a square it read as a stray bracket) and never past the box, so
+   an avatar at a column's edge stays inside the column. Reduced motion: the ring stands still. */
+.avatar.working::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 2px currentColor; opacity: .7;
+  animation: avatar-working 1.6s ease-in-out infinite alternate;
+}
+@keyframes avatar-working { from { opacity: .2; } to { opacity: .8; } }
+
+/* search hits (lib/mark.tsx): colour only, so a marked text keeps its width */
+mark.search-mark { border-radius: 2px; background: color-mix(in srgb, var(--update) 22%, transparent); color: inherit; }
+
+.empty-state { color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); padding: 12px 0; }
+
+/* the toast look of an inline line (tasks/CaptureToast.tsx). Toasts themselves are lines of the status line
+   (shell/StatusLine.tsx, header.css) */
+.toast { display: flex; gap: 10px; align-items: flex-start; padding: 12px 12px 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-popover); font-size: calc(13px * var(--ui-text, 1)); }
+.toast.error { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
+.toast-text { flex: 1; min-width: 0; cursor: default; text-align: left; }
+.toast-text strong { display: block; font-weight: 600; }
+.toast-text span { display: block; color: var(--secondary); overflow-wrap: anywhere; }
+
+/* reduced motion: the OS setting (B-044: no app setting of its own) */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+}
+
+/* The one sign for "this is loading" (lib/ui.tsx Spinner, shapes and markup in shared/brand/loader.ts): the Autark A,
+   drawn by its own dot, the same at every size (owner 24.12.2026; the turning ring of small places is gone). One round is
+   2.8 s: the dot draws the A in one stroke – up the left leg, over the apex without stopping, down the right one
+   (0.10–1.22 s) – crouches, hops into its place (1.28–1.68 s) and lands with one soft squash; the A fades (2.15–2.45 s)
+   while the dot hops back to the left foot (2.20–2.60 s). The film's times 0.2 s earlier (demo-video/src/logo/Trace.tsx,
+   strokeUp and strokeDown in logo/motion.ts are the two pen curves).
+   Only transform and opacity move, on boxes as large as the loader: the browser shifts finished pictures and never paints
+   again, so a loader may run for hours on a phone. A leg stands still behind a window that slides over it (the window
+   moves, the leg moves back by as much), cut at the height of the dot's middle, where the dot covers the cut.
+   100 % is the loader's box: 46 units of the logo's 64 grid, from 9, 8. The dot's way is told from its resting place
+   (32, 41.7): the left foot (15.75, 50) is -35.326 %, 18.043 %; the apex (32, 15.6) is 0, -56.739 %.
+   No animation, reduced motion (base.css): everything stands at home, the whole logo.
+   Owns: the loader's look and movement; no other file has a loading sign (test/unit/ui/one-loader.test.ts).
+   Never: who shows it, a progress bar with a real share (.b-bar, .ring), a state such as "recording" or "online". */
+
+.spinner { position: relative; display: inline-block; flex: none; line-height: 0; }
+.spinner.in-line { margin-block: -4px; vertical-align: 2px; } /* in a line of text: beside the letters, the line keeps its height */
+.spur, .spur i, .spur svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.spur svg { overflow: visible; }
+.spur-l, .spur-r { overflow: hidden; }
+.spur path { fill: currentColor; }
+.spur-dot { fill: var(--signal); transform-origin: 50% 82.6%; } /* the dot's bottom */
+/* on a coloured ground the orange dot would drown: it takes the A's colour */
+.button.danger-fill .spur-dot, .update-button .spur-dot { fill: currentColor; }
+
+.spur-a, .spur-l, .spur-l-in, .spur-r, .spur-r-in, .spur-x, .spur-y, .spur-dot { animation: 2.8s linear infinite; }
+.spur-a { animation-name: spur-a; }
+.spur-l { animation-name: spur-l; }
+.spur-l-in { animation-name: spur-l-in; }
+.spur-r { animation-name: spur-r; }
+.spur-r-in { animation-name: spur-r-in; }
+.spur-x { animation-name: spur-x; }
+.spur-y { animation-name: spur-y; }
+.spur-dot { animation-name: spur-dot; }
+.spur.small .spur-dot { animation: none; } /* a squash of a quarter pixel nobody sees */
+
+@keyframes spur-a { 0%, 76.786% { opacity: 1; } 87.5%, 100% { opacity: 0; } }
+/* the left leg shows from its foot up to the dot, the right one from the apex down to it */
+@keyframes spur-l {
+  0%, 3.571% { transform: translateY(91.304%); animation-timing-function: cubic-bezier(.5, 0, .7, .75); }
+  23.571% { transform: translateY(16.522%); }
+  24.2%, 100% { transform: none; }
+}
+@keyframes spur-l-in {
+  0%, 3.571% { transform: translateY(-91.304%); animation-timing-function: cubic-bezier(.5, 0, .7, .75); }
+  23.571% { transform: translateY(-16.522%); }
+  24.2%, 100% { transform: none; }
+}
+@keyframes spur-r {
+  0%, 23.57% { transform: translateY(-100%); }
+  23.571% { transform: translateY(-83.478%); animation-timing-function: cubic-bezier(.3, .25, .5, 1); }
+  43.571% { transform: translateY(-8.696%); }
+  44.2%, 100% { transform: none; }
+}
+@keyframes spur-r-in {
+  0%, 23.57% { transform: translateY(100%); }
+  23.571% { transform: translateY(83.478%); animation-timing-function: cubic-bezier(.3, .25, .5, 1); }
+  43.571% { transform: translateY(8.696%); }
+  44.2%, 100% { transform: none; }
+}
+/* the dot: x and y on two boxes, so a hop is a true arc (x even, y out to the top and back in) */
+@keyframes spur-x {
+  0%, 3.571% { transform: translateX(-35.326%); animation-timing-function: cubic-bezier(.5, 0, .7, .75); }
+  23.571% { transform: none; animation-timing-function: cubic-bezier(.3, .25, .5, 1); }
+  43.571%, 45.714% { transform: translateX(35.326%); }
+  60%, 78.571% { transform: none; }
+  92.857%, 100% { transform: translateX(-35.326%); }
+}
+@keyframes spur-y {
+  0%, 3.571% { transform: translateY(18.043%); animation-timing-function: cubic-bezier(.5, 0, .7, .75); }
+  23.571% { transform: translateY(-56.739%); animation-timing-function: cubic-bezier(.3, .25, .5, 1); }
+  43.571%, 45.714% { transform: translateY(18.043%); animation-timing-function: cubic-bezier(.33, .67, .67, 1); }
+  54.504% { transform: translateY(-11.583%); animation-timing-function: cubic-bezier(.33, 0, .67, .33); }
+  60%, 78.571% { transform: none; animation-timing-function: cubic-bezier(.33, .67, .67, 1); }
+  84.067% { transform: translateY(-11.583%); animation-timing-function: cubic-bezier(.33, 0, .67, .33); }
+  92.857%, 100% { transform: translateY(18.043%); }
+}
+/* squash and stretch, from the dot's bottom: a soft crouch, taller in the air, one squash on landing that fades
+   without a wobble */
+@keyframes spur-dot {
+  0%, 41.071% { transform: none; animation-timing-function: cubic-bezier(.37, 0, .63, 1); }
+  45.714% { transform: scale(1.14, .877); }
+  47.857% { transform: scale(.964, 1.037); }
+  52.857% { transform: scale(.92, 1.087); }
+  58.571% { transform: scale(.975, 1.025); }
+  60% { transform: none; }
+  61.786% { transform: scale(1.16, .862); }
+  63.571% { transform: scale(1.118, .895); }
+  65.357% { transform: scale(1.065, .939); }
+  68.929% { transform: scale(1.015, .985); }
+  72.5%, 75% { transform: none; animation-timing-function: cubic-bezier(.37, 0, .63, 1); }
+  78.571% { transform: scale(1.1, .909); }
+  80.714% { transform: scale(.97, 1.031); }
+  85.714% { transform: scale(.93, 1.075); }
+  91.429% { transform: scale(.975, 1.025); }
+  92.857% { transform: none; }
+  94.643% { transform: scale(1.12, .893); }
+  97.143% { transform: scale(1.04, .962); }
+  100% { transform: none; }
+}
+
+/* 3.1.184 (owner 10.12.2026: a meeting is its own space like Google Meet or Discord): a room's meeting screen
+   (ui/meeting/MeetingView.tsx) – the dark stage with its tiles, a shared screen with the strip beside it, captions and the
+   round controls, the chat beside it –, the "In meeting" bar of a room's chat (MeetingBar.tsx) and the meeting cards and
+   compact call rows of the Meetings page (calls/CallsPage.tsx; the other rows' look is calls.css).
+   Owns: those rules. Never: colour values (tokens.css .meeting-stage). */
+
+.meeting-view { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
+.meeting-body { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
+.meeting-stage {
+  display: flex; flex-direction: column; flex: 1 1 0; gap: 8px; min-width: 0; min-height: 0; padding: 8px 12px 12px;
+  background: var(--meeting-stage); color: var(--call-fg);
+}
+.meeting-top { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: none; min-height: 32px; }
+.meeting-notice { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+/* Keep consent readable on a phone and the stop button outside the scrolling explanation. */
+.meeting-notice.room-speech { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 12px; white-space: normal; color: inherit; }
+.room-speech > span:first-child { flex: 1 1 28em; max-height: 7em; overflow: auto; }
+.room-speech > button { min-height: 40px; padding: 0 12px; color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); }
+.room-speech > button[aria-pressed=true] { background: var(--call-danger); }
+.room-speech > span:empty { display: none; }
+.meeting-notice.watching { flex: none; white-space: normal; overflow-wrap: anywhere; max-height: 4em; overflow: auto; }
+.meeting-notice.outside { flex: none; color: inherit; white-space: normal; }
+.meeting-notice.recording { display: flex; align-items: center; gap: 8px; flex: none; color: inherit; white-space: normal; }
+.meeting-notice.recording::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--call-danger); }
+
+/* ---------------------------------------------------------------- the grid and its tiles */
+.meeting-grid-box { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
+/* rows of equal tiles, a last row that is not full centred under them (as Google Meet) */
+.meeting-grid { --tile-width: 100px; --tile-height: 100px; display: flex; flex-wrap: wrap; justify-content: center; flex: none; margin: auto; padding: 0; list-style: none; }
+.meeting-grid > .meeting-tile { width: var(--tile-width); height: var(--tile-height); }
+.meeting-view.phone .meeting-grid-box { overflow-y: auto; }
+
+.meeting-tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  min-width: 0; min-height: 0; overflow: hidden; border-radius: 12px; background: var(--meeting-tile);
+}
+.meeting-tile.busy { padding-bottom: 22px; } /* the face and its line stay clear of the name */
+.meeting-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.meeting-tile video.mirrored { transform: scaleX(-1); }
+.meeting-tile:is(.screen, .agent) video { object-fit: contain; }
+.meeting-agent-screen { position: relative; display: flex; }
+.meeting-agent-screen > .meeting-tile { flex: 1 1 0; min-width: 0; }
+.meeting-agent-screen > .stop-picture { position: absolute; top: 8px; right: 8px; }
+.meeting-tile.listening > :is(.meeting-face, .meeting-name, .meeting-doing) { opacity: .6; } /* present, not speaking */
+.meeting-face { display: grid; place-items: center; flex: none; }
+/* the one speaking signal, for people and agents alike: the tile's border */
+.meeting-tile.speaking::after { content: ''; position: absolute; inset: 0; border: 3px solid var(--meeting-speaking); border-radius: inherit; pointer-events: none; }
+.meeting-doing { max-width: calc(100% - 24px); overflow: hidden; color: var(--call-muted); font-size: calc(12.5px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+/* over the last picture of somebody whose connection broke off */
+.meeting-tile.live .meeting-link { position: absolute; top: 8px; left: 8px; max-width: calc(100% - 48px); padding: 3px 8px; border-radius: 8px; background: var(--meeting-pill); color: var(--meeting-pill-fg); }
+.meeting-name {
+  position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 16px); padding: 3px 8px;
+  border-radius: 8px; background: var(--meeting-pill); color: var(--meeting-pill-fg); font-size: calc(13px * var(--ui-text, 1)); line-height: 18px; white-space: nowrap;
+}
+.meeting-name-text { overflow: hidden; text-overflow: ellipsis; }
+.meeting-ai { flex: none; padding: 0 4px; border: 1px solid var(--call-edge); border-radius: 4px; font-size: calc(10px * var(--ui-text, 1)); font-weight: 700; line-height: 14px; }
+.meeting-word { flex: none; color: var(--call-muted); font-size: calc(11.5px * var(--ui-text, 1)); }
+.meeting-muted { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--meeting-pill); color: var(--call-held); }
+
+/* ---------------------------------------------------------------- a shared screen: large, the others in a strip */
+.meeting-shared { display: flex; flex: 1 1 0; gap: 8px; min-width: 0; min-height: 0; }
+.meeting-screen { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
+.meeting-screen > * { flex: 1 1 0; min-width: 0; }
+.meeting-strip { display: flex; flex-direction: column; flex: none; gap: 8px; width: 208px; max-height: calc(5 * 117px + 4 * 8px); margin: auto 0; padding: 0; overflow-y: auto; list-style: none; }
+.meeting-strip > .meeting-tile { flex: none; height: 117px; }
+.meeting-strip .meeting-doing { font-size: calc(11px * var(--ui-text, 1)); }
+.meeting-view.phone .meeting-shared { flex-direction: column; }
+.meeting-view.phone .meeting-strip { flex-direction: row; justify-content: safe center; width: 100%; max-height: none; margin: 0; overflow: auto hidden; }
+.meeting-view.phone .meeting-strip > .meeting-tile { flex: 1 1 0; min-width: 80px; max-width: 128px; height: 112px; }
+/* a narrow tile keeps the name whole: the dimmed face already says "listening", a cut-off activity line says nothing */
+.meeting-view.phone .meeting-strip :is(.meeting-word, .meeting-doing) { display: none; }
+.meeting-view.phone .meeting-strip .meeting-link { display: block; text-align: center; white-space: normal; }
+.meeting-view.phone .meeting-strip > .meeting-tile.busy { padding-bottom: 22px; }
+.meeting-own-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 0; overflow: auto; padding: 16px; border-radius: 12px; background: var(--meeting-tile); }
+.meeting-own-screen > p { margin: 0; font-weight: 600; }
+.meeting-own-screen > .in-call-share { width: min(440px, 100%); }
+.meeting-own-screen > video { width: min(440px, 100%); }
+
+/* ---------------------------------------------------------------- not joined, asks, captions */
+.meeting-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1 1 0; gap: 8px; min-height: 0; text-align: center; }
+.meeting-empty > h3 { margin: 8px 0 0; font-size: calc(18px * var(--ui-text, 1)); font-weight: 600; }
+.meeting-empty > p { margin: 0 0 12px; color: var(--call-muted); }
+.meeting-not-in { flex: none; margin: 0; color: var(--call-muted); font-size: calc(13px * var(--ui-text, 1)); text-align: center; overflow-wrap: anywhere; }
+.meeting-invited { flex: none; max-width: min(100%, 520px); margin: 0 auto; padding: 0 12px; color: var(--call-muted); font-size: calc(13px * var(--ui-text, 1)); text-align: center; overflow-wrap: anywhere; }
+.meeting-join-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; flex: none; gap: 12px; max-width: 100%; padding: 4px 0; } /* on a phone the outside link stands under Join */
+.meeting-join {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 160px; height: 48px; padding: 0 28px; border: 0; border-radius: 24px;
+  background: var(--meeting-join); color: var(--meeting-join-fg); font: inherit; font-size: calc(16px * var(--ui-text, 1)); font-weight: 600; cursor: pointer;
+}
+.meeting-join:hover:not(:disabled) { filter: brightness(1.08); }
+.meeting-join:disabled { cursor: default; opacity: .7; }
+.meeting-asks { display: flex; flex-direction: column; align-items: center; flex: none; gap: 6px; max-height: 30%; overflow-y: auto; }
+.meeting-asks:empty { display: none; }
+.meeting-asks > * { box-sizing: border-box; width: min(520px, 100%); }
+.meeting-captions { display: flex; flex-direction: column; align-self: center; flex: none; gap: 2px; max-width: min(720px, 100%); padding: 6px 14px; border-radius: 10px; background: var(--meeting-pill); color: var(--meeting-pill-fg); }
+.meeting-caption { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: calc(14px * var(--ui-text, 1)); line-height: 1.45; text-align: center; }
+.meeting-caption > strong { color: var(--call-agent); font-weight: 600; }
+.meeting-caption.partial, .meeting-caption .unheard { color: var(--call-muted); }
+.meeting-caption .unheard { text-decoration: line-through; text-decoration-color: var(--call-unheard); }
+
+/* ---------------------------------------------------------------- the controls */
+.meeting-controls { display: flex; align-items: flex-start; justify-content: center; flex: none; gap: 12px; }
+.meeting-control { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.meeting-control > small { color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; }
+.meeting-stage :focus-visible { outline-color: var(--call-fg); }
+.meeting-button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 24px;
+  background: var(--call-control); color: var(--call-fg); font: inherit; font-weight: 600; cursor: pointer;
+}
+.meeting-button:disabled { cursor: default; opacity: .55; }
+.meeting-button:hover:not(:disabled) { background: var(--call-control-hover); }
+.meeting-button.on { background: var(--meeting-on); color: var(--meeting-on-fg); }
+.meeting-button.off { background: var(--meeting-off); color: var(--meeting-off-fg); }
+.meeting-button.leave { width: auto; padding: 0 20px; background: var(--call-danger); color: var(--call-on-fill); }
+.meeting-button.leave:hover { background: var(--call-danger-hover); }
+.meeting-dot { position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--meeting-dot); }
+/* the microphone's choice and the camera's picture: a small caret on the Mute and Camera buttons, not buttons of their own */
+.meeting-mute { position: relative; display: flex; align-items: flex-start; }
+.meeting-mute > .call-audio-line {
+  position: absolute; top: 30px; left: 32px; justify-content: center; width: 20px; height: 20px; min-height: 0; padding: 0; border-radius: 50%;
+  background: var(--meeting-menu); color: var(--call-fg);
+}
+.meeting-mute > .call-audio-line:hover { background: var(--meeting-menu); filter: brightness(1.2); }
+.meeting-mute > .call-audio-line > .icon:first-child { display: none; } /* the speaker: the caret alone */
+.meeting-view.phone .meeting-stage { padding: 8px 8px calc(10px + env(safe-area-inset-bottom)); }
+/* up to seven share the width equally, so none is cut at 360 px; a longer word runs over its share, centred */
+.meeting-view.phone .meeting-controls { gap: 0; }
+.meeting-view.phone .meeting-control { flex: 1 1 0; min-width: 0; max-width: 64px; }
+.meeting-view.phone .meeting-control > small { font-size: calc(11px * var(--ui-text, 1)); }
+.meeting-view.phone .meeting-button { width: 44px; height: 44px; border-radius: 22px; }
+.meeting-view.phone .meeting-button.leave { padding: 0; }
+.meeting-view.phone .meeting-leave-word { display: none; }
+.meeting-view.phone .meeting-mute > .call-audio-line { top: 27px; left: 29px; }
+
+/* ---------------------------------------------------------------- the chat beside it (PC) */
+.meeting-chat { display: flex; flex-direction: column; flex: none; width: min(380px, 45%); min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
+.meeting-chat-head { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--line); }
+.meeting-chat-head > h3 { margin: 0; font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; }
+.meeting-chat > .chat-view { flex: 1 1 0; height: auto; min-height: 0; }
+.meeting-chat > .chat-missing { flex: 1; }
+
+/* ---------------------------------------------------------------- the room's chat while in its meeting */
+.meeting-bar {
+  display: inline-flex; align-items: center; align-self: center; flex: none; gap: 6px; height: 28px; margin: 6px 0; padding: 0 12px; border: 0; border-radius: 14px;
+  background: var(--success); color: var(--call-on-fill); font: inherit; font-size: calc(13px * var(--ui-text, 1)); box-shadow: var(--shadow-raised); cursor: pointer;
+}
+.meeting-bar > strong { margin-left: 6px; font-weight: 700; }
+
+/* a phone or app call's own buttons in its meeting (meeting/AppCallBar.tsx) */
+.app-call-bar { display: flex; flex-wrap: wrap; justify-content: center; flex: none; gap: 10px; padding: 8px 12px; }
+.app-call-wait { flex-basis: 100%; text-align: center; font-size: calc(13px * var(--ui-text, 1)); color: var(--muted); }
+.app-call-bar > button { min-width: 112px; min-height: 40px; border: 0; border-radius: 20px; background: var(--danger); color: var(--call-on-fill); font: inherit; font-weight: 600; cursor: pointer; }
+.app-call-bar > .app-call-answer { background: var(--success); color: var(--call-main-ink); }
+.app-call-bar > .app-call-talk, .app-call-bar > .app-call-myself { background: var(--text); color: var(--surface); }
+.app-call-bar > button:disabled { opacity: 0.6; cursor: default; }
+/* the call's own lines say where the sound goes: all their words, also on a phone */
+.chat-column:has(> .app-call-bar) .status-line:not(.toggle) > span { overflow: visible; white-space: normal; }
+
+/* ---------------------------------------------------------------- the Meetings page */
+.meeting-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 10px 4px; }
+.meeting-actions > .button { display: flex; flex: 1 1 auto; min-height: 44px; white-space: nowrap; cursor: pointer; }
+.meeting-actions > .button:hover { background: var(--hover); }
+.meeting-group + .meeting-group { margin-top: 8px; }
+.meeting-group > .calls-head { align-items: center; }
+.meeting-group .calls-day { margin-block: 8px; }
+.meeting-add { display: inline-flex; align-items: center; gap: 4px; }
+/* on a phone New is a finger high itself, so the groups need no gap of their own */
+.mobile-shell .meeting-group + .meeting-group { margin-top: 0; }
+.mobile-shell .meeting-add { min-height: 44px; }
+.mobile-shell .meeting-add::before { content: none; }
+/* an empty group's first meeting: as wide and high as a card, dashed because it is not there yet */
+.meeting-first { display: flex; align-items: center; gap: 10px; width: calc(100% - 20px); min-height: 60px; margin: 4px 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 14px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.meeting-first:hover { background: var(--hover); }
+.meeting-first-disc { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--hover); }
+.new-meeting-form > * + .field-label { margin-top: 14px; }
+.new-meeting-form .dialog-choices { margin: 0; }
+.new-meeting-people { display: grid; gap: 6px; margin-top: 8px; }
+.new-meeting-list { max-height: min(240px, 32vh); margin: 0; padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; list-style: none; }
+.new-meeting-list .menu-item { min-height: 44px; cursor: pointer; }
+.new-meeting-list .menu-label { flex: 1; min-width: 0; }
+.new-meeting-list input { flex: none; width: 18px; height: 18px; margin: 0; }
+.new-meeting-invited { margin: 0; font-size: calc(13px * var(--ui-text, 1)); line-height: 1.4; }
+.new-meeting-problem { margin: 6px 0 0; color: var(--danger); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.4; }
+.meeting-invite, .meeting-outside { flex: none; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.meeting-invite:hover, .meeting-outside:hover { background: var(--hover); }
+.meeting-join-row > .meeting-outside { max-width: 100%; min-height: 48px; color: inherit; overflow-wrap: anywhere; } /* on the dark stage, as high as Join */
+.meeting-join-row > .meeting-outside:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.meeting-outside-row { display: flex; flex: none; flex-wrap: wrap; gap: 8px; }
+.meeting-outside-row > .meeting-outside { min-height: 44px; padding: 0 14px; color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); overflow-wrap: anywhere; }
+/* in a narrow list (a computer's, a phone) Invite and Join go together under the name, which would be cut to two letters beside them */
+.meeting-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 8px; min-height: 68px; margin: 4px 10px; padding-right: 10px; border-radius: 14px; background: var(--hover); }
+.meeting-card.live { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--success) 55%, transparent); }
+.meeting-card-open { display: flex; align-items: center; align-self: stretch; flex: 1 1 190px; gap: 10px; min-width: 0; padding: 8px 0 8px 10px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.meeting-card-line { overflow: hidden; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.meeting-card.live .meeting-card-line { color: var(--success); font-weight: 600; }
+.meeting-faces { display: flex; padding: 3px 2px 2px; }
+.meeting-faces > * { box-shadow: 0 0 0 2px var(--surface); }
+.meeting-faces > * + * { margin-left: -6px; }
+
+/* a computer's main zone while no meeting is open there: one line and the one action */
+
+/* Join and "In meeting": the green's own ink, so the word stays readable on the light green of the dark theme */
+.meeting-card-actions > .calls-pill, .meeting-bar { color: var(--call-main-ink); }
+.meeting-card > :is(.meeting-card-actions, .meeting-card-settings) { margin-block: 8px; }
+.meeting-card-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: 0 1 auto; gap: 8px; }
+.meeting-card-actions > .meeting-outside { max-width: 120px; margin-right: -8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* two words side by side: their own padding is the gap, so all three fit the narrow list */
+.meeting-card-settings { flex: none; color: var(--secondary); }
+/* the meeting's link, a row of its own at the card's end */
+.meeting-link { display: flex; flex: 1 0 100%; align-items: center; gap: 8px; min-width: 0; padding: 0 0 8px 10px; }
+.meeting-link-words { display: flex; flex: 1; flex-direction: column; min-width: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
+.meeting-link-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
+.meeting-settings .set-group { margin-bottom: 8px; }
+.meeting-time-form { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 0; }
+.meeting-time-form > .input { flex: 1 1 130px; width: auto; min-width: 0; }
+/* The native calendar button covers the minutes if Start shares a row with Length. */
+.meeting-time-form > input.input { flex: 1 1 100%; padding-inline: 8px; }
+@container (max-width: 240px) { .meeting-time-form { margin-inline: -10px; } }
+.meeting-time-problem { padding-bottom: 8px; }
+
+/* the calls below the meetings: one line per row where it fits */
+.calls-section.compact .calls-entry { min-height: 48px; }
+.calls-section.compact .calls-entry.bar { min-height: 52px; margin-block: 2px; }
+.calls-section.compact .calls-open { padding-block: 4px; }
+.calls-section.compact .calls-face { width: 36px; height: 36px; }
+.calls-section.compact .calls-words { flex: 1; flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; }
+.calls-section.compact .calls-name { max-width: 100%; }
+.calls-section.compact .calls-face.pair > * { zoom: .92; }
+
+/* ---------------------------------------------------------------- guests from a browser */
+.meeting-remove { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--meeting-pill); color: var(--meeting-pill-fg); opacity: 0; cursor: pointer; }
+.meeting-tile:hover > .meeting-remove, .meeting-remove:focus-visible { opacity: 1; }
+@media (hover: none) { .meeting-remove { opacity: 1; } }
+.guest-sheet { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.guest-sheet > .call-sheet-note { padding: 0; }
+.guest-sheet-link { display: flex; gap: 8px; }
+.record-wish { display: flex; flex-direction: column; gap: 6px; font-size: calc(13px * var(--ui-text, 1)); }
+.record-wish > textarea { min-height: 72px; resize: vertical; }
+.guest-sheet-link > input { flex: 1; min-width: 0; }
+.live-chat { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.live-chat-log { display: flex; flex-direction: column; flex: 1 1 0; gap: 4px; min-height: 0; padding: 12px 16px; overflow-y: auto; font-size: calc(14px * var(--ui-text, 1)); }
+.live-chat-log > p { align-self: flex-start; max-width: 88%; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.live-chat-log > p > b { display: block; margin: 8px 0 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
+.live-chat-log > p > span { display: inline-block; padding: 7px 11px; border-radius: 14px; background: var(--hover); color: var(--text); }
+.live-chat-log > .own { align-self: flex-end; text-align: left; }
+.live-chat-log > .own > span { background: var(--selected); }
+.live-chat-log > .live-chat-empty { align-self: center; margin: auto; color: var(--secondary); text-align: center; text-wrap: balance; }
+.live-chat-form { display: flex; align-items: center; flex: none; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.live-chat-form > input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 19px; background: var(--surface); color: var(--text); font: inherit; font-size: max(16px, calc(14px * var(--ui-text, 1))); }
+/* on a phone the chat with guests lies over the stage */
+.meeting-view.phone .meeting-body { position: relative; }
+.meeting-view.phone .meeting-chat { position: absolute; inset: 0; z-index: 2; width: auto; border-left: 0; }
+
+/* The guest page's own screens around the app's meeting screen (apps/desktop/src/ui/meeting/guest-page.ts): the join page,
+   the wait and the info button. Everything in the meeting itself is the app's meeting.css, joined in front of this file.
+   Owns: those rules. Never: colour values (the app's tokens.css). */
+
+#app { display: flex; height: 100dvh; }
+.guest-brand { flex: 1; font-weight: 600; }
+.guest-about { position: relative; flex: none; }
+.guest-about > p { position: absolute; top: 40px; right: 0; z-index: 3; width: min(320px, calc(100vw - 24px)); padding: 12px 14px; border-radius: 12px; background: var(--elevated); color: var(--text); box-shadow: var(--shadow-popover); }
+
+.guest-entry { display: flex; align-items: center; justify-content: center; flex: 1 1 0; gap: 56px; min-height: 0; padding: 16px; overflow-y: auto; }
+.guest-preview { display: flex; flex-direction: column; flex: 0 1 600px; gap: 16px; min-width: 0; }
+.guest-preview > .meeting-tile { aspect-ratio: 16 / 9; }
+.guest-card { display: flex; flex-direction: column; flex: 0 0 300px; gap: 16px; min-width: 0; }
+.guest-card > h1, .meeting-empty > h1 { margin: 0; font-size: calc(24px * var(--ui-text, 1)); font-weight: 600; line-height: 1.25; }
+.guest-card > p { color: var(--secondary); }
+.guest-card > label { display: flex; flex-direction: column; gap: 6px; }
+.guest-card > label > span { color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
+.guest-card .input { height: 48px; border-radius: 12px; font-size: 16px; } /* under 16 px an iPhone zooms the page in */
+.guest-card > .button { align-self: flex-start; min-height: 44px; border-radius: 22px; padding: 0 20px; }
+.guest-card > .guest-problem { color: var(--call-held); }
+
+.guest-volume {
+  display: flex; flex: none; align-self: center; align-items: center; gap: 10px; width: min(100%, 288px);
+  color: var(--call-muted); font-size: calc(13px * var(--ui-text, 1));
+}
+.guest-volume input { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: var(--call-fg); cursor: pointer; }
+.guest-volume > span { min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Six buttons still fit beside an open chat on a narrow desktop. */
+@media (max-width: 860px) {
+  .meeting-body:has(.meeting-chat) .meeting-controls { gap: 0; }
+  .meeting-body:has(.meeting-chat) .meeting-control { flex: 1 1 0; min-width: 0; max-width: 64px; }
+  .meeting-body:has(.meeting-chat) .meeting-button.leave { width: 48px; padding: 0; }
+  .meeting-body:has(.meeting-chat) .meeting-leave-word { display: none; }
+}
+
+/* what a guest must read is never cut off */
+.meeting-notice { white-space: normal; }
+
+.meeting-view.phone .guest-entry { flex-direction: column; justify-content: safe center; gap: 24px; padding: 8px; }
+.meeting-view.phone .guest-preview { flex: none; width: 100%; max-width: 420px; }
+.meeting-view.phone .guest-card { flex: none; width: 100%; max-width: 420px; }

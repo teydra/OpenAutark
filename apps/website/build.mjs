@@ -41,22 +41,24 @@ await mkdir(dist, { recursive: true });
 for (const e of await readdir(dist)) if (e !== '.vercel') await rm(join(dist, e), { recursive: true, force: true });
 if (existsSync(join(root, 'public'))) await cp(join(root, 'public'), siteDir, { recursive: true });
 
-// The guest page at /meet/2/ uses exactly the desktop link core and WebRTC implementation. No remote scripts.
-// /meet/ itself is the page for hosts older than 0.3.77-beta.6, finished in public/meet; its start.js chooses between the two.
+// The guest page at /meet/3/ uses exactly the desktop link core and WebRTC implementation. No remote scripts.
+// /meet/ itself and /meet/2/ are the pages for links of older hosts, finished in public/meet; start.js chooses between the three.
 // Copy only the browser-safe modules it imports, not a desktop bundle or company RPC client.
-// Its hello to the meeting server says the desktop version these sources are.
 const { version } = JSON.parse(await readFile(join(root, '../desktop/package.json'), 'utf8'));
 for (const module of [
-  'shared/brand/loader', 'shared/bytes', 'shared/home-address', 'shared/ids', 'shared/flow/again', 'shared/model/call', 'shared/model/media-relay', 'shared/model/outside-meeting', 'shared/model/picture-leg', 'shared/model/relay', 'shared/model/remote', 'shared/text/avatar-looks', 'shared/voice/capture',
-  'shared/link/crypto', 'shared/link/number', 'shared/link/seal', 'ui/meeting/guest-direct', 'ui/lib/pcm', 'ui/calls/digest-line',
+  'shared/brand/loader', 'shared/bytes', 'shared/home-address', 'shared/ids', 'shared/flow/again', 'shared/model/call', 'shared/model/guest-door', 'shared/model/media-relay', 'shared/model/outside-meeting', 'shared/model/picture-leg', 'shared/model/relay', 'shared/text/avatar-looks', 'shared/voice/capture',
+  'shared/link/crypto', 'shared/link/seal', 'shared/link/sdp-check', 'shared/person/keys', 'shared/person/main-group',
+  'shared/link/find/address', 'shared/link/find/clock', 'shared/link/find/event', 'shared/link/find/finder', 'shared/link/find/knock', 'shared/link/find/line', 'shared/link/find/links', 'shared/link/find/messages',
+  'shared/link/find/roots', 'shared/link/find/tries', 'shared/link/find/walk', 'shared/link/find/way', 'shared/link/find/web',
+  'ui/meeting/guest-direct', 'ui/lib/pcm', 'ui/calls/digest-line',
   'ui/chat/call/people-audio', 'ui/chat/call/people-channel', 'ui/chat/call/people-large', 'ui/chat/call/people-media', 'ui/chat/call/people-sdp', 'ui/chat/call/speaking', 'ui/chat/call/levels',
-  'ui/meeting/guest-code', 'ui/meeting/guest-endpoint', 'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-reading-player', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
+  'ui/meeting/guest-endpoint', 'ui/meeting/guest-finder', 'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-reading-player', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
 ]) {
   const source = await readFile(join(root, '../desktop/src', module + '.ts'), 'utf8');
-  await out('meet/2/' + module + '.js', guestModule(source, module, version));
+  await out('meet/3/' + module + '.js', guestModule(source, module, version));
 }
-// Its look is the app's own: the same tokens, base styles, meeting screen and icons, and the same Preact (src/vendor).
-for (const [file, text] of Object.entries(await guestAssets(root))) await out('meet/2/' + file, text);
+// Its look is the app's own: the same tokens, base styles, meeting screen and icons, and the same Preact and noble (src/vendor).
+for (const [file, text] of Object.entries(await guestAssets(root))) await out('meet/3/' + file, text);
 
 const fontsCss = (await readFile(join(root, 'src/assets/fonts.css'), 'utf8')).replaceAll('url(./fonts/', 'url(../fonts/');
 // The stylesheet is split by area; joined in this order (the cascade) it is still one request.

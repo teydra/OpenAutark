@@ -54,6 +54,32 @@ test('build.ps1 builds the helper beside the broker, from WakeHelper.cs alone, u
   assert.ok(manifest.build.asarUnpack.includes('resources/broker/schedule/AutarkWakeHelper.exe'), 'every exe in resources/broker ships unpacked (and is signed by the content-based PE pass)');
 });
 
+test('build.ps1 writes product name and version only when asked; the normal build stays byte for byte the same', { skip: !windows }, (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'autark-broker-build-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const file of ['broker/build.ps1', 'broker/Broker.cs', 'broker/Worker.cs', 'broker/SignIn.cs', 'broker/Waker.cs', 'broker/ShellJob.cs', 'broker/WakeHelper.cs', 'computer/windows-helper.ps1']) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    copyFileSync(path.join('resources', file), path.join(root, file));
+  }
+  const exes = ['AutarkDesktopBroker.exe', path.join('schedule', 'AutarkWakeHelper.exe')].map((name) => path.join(root, 'broker', name));
+  // Without an inherited PSModulePath: the one of PowerShell 7 hides Get-FileHash from 5.1 (broker-setup.ts).
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'psmodulepath'));
+  const powershell = (...args: string[]) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], { encoding: 'utf8', windowsHide: true, env });
+  const build = (...args: string[]) => {
+    const run = powershell('-File', path.join(root, 'broker', 'build.ps1'), ...args);
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+    const names = exes.map((exe) => powershell('-Command', `$v = (Get-Item -LiteralPath '${exe}').VersionInfo; "$($v.ProductName)|$($v.ProductVersion)|$($v.FileVersion)"`).stdout.trim());
+    return { names, bytes: exes.map((exe) => readFileSync(exe)) };
+  };
+  const normal = build();
+  assert.ok(normal.names.every((name) => !name.startsWith('Autark')), normal.names.join());
+  const named = build('-ProductVersion', '1.2.3-beta.4');
+  assert.deepEqual(named.names, ['Autark|1.2.3-beta.4|1.2.3.0', 'Autark|1.2.3-beta.4|1.2.3.0']);
+  assert.ok(build('-ProductVersion', '1.2.3-beta.4').bytes.every((bytes, i) => bytes.equals(named.bytes[i]!)), 'the same version gives the same bytes');
+  assert.ok(build().bytes.every((bytes, i) => bytes.equals(normal.bytes[i]!)), 'a new hash would make Windows ask for administrator rights at the next update');
+  assert.notEqual(powershell('-File', path.join(root, 'broker', 'build.ps1'), '-ProductVersion', '1.2').status, 0);
+});
+
 test('the helper\'s logic (C#, WakeHelper.cs): file and life rules', { skip: !windows }, () => {
   // Compiled in memory and run inside PowerShell (wake-helper-cs/run.ps1): a fresh unsigned test exe may be held by Smart App Control.
   const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join('test', 'unit', 'computer', 'wake-helper-cs', 'run.ps1')], { encoding: 'utf8', windowsHide: true });
