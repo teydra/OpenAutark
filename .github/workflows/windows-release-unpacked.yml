@@ -63,7 +63,10 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           # NSIS target writes app-update.yml and elevate.exe; retain only the unpacked folder.
-          npx --no-install electron-builder --win nsis --x64 --publish never
+          # The names an installed app accepts as the signer of its next update (electron-updater checks none when they are
+          # missing). They must be written here: the folder is signed later, on another PC, and packed as it is.
+          # The second one is for the planned change to SignPath's certificate.
+          npx --no-install electron-builder --win nsis --x64 --publish never "--config.win.signtoolOptions.publisherName=Open Source Developer Meral Anna Hees" "--config.win.signtoolOptions.publisherName=SignPath Foundation"
       - name: Seal the app folder and bind it to this exact tag and run
         shell: pwsh
         run: |
@@ -73,6 +76,10 @@ jobs:
             if (!(Test-Path -LiteralPath (Join-Path $dir $name) -PathType Leaf)) { throw "Missing payload: $name" }
           }
           if ((Get-AuthenticodeSignature -LiteralPath "$dir/Autark.exe").Status -ne 'NotSigned') { throw 'Unexpected signature' }
+          $update = Get-Content -LiteralPath "$dir/resources/app-update.yml"
+          foreach ($name in 'Open Source Developer Meral Anna Hees','SignPath Foundation') {
+            if ($update -cnotcontains "  - $name") { throw "app-update.yml does not name the signer: $name" }
+          }
           $null = New-Item -ItemType Directory -Path evidence
           [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path -LiteralPath $dir).Path, (Join-Path (Resolve-Path evidence).Path 'win-unpacked.zip'))
           [ordered]@{

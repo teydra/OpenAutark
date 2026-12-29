@@ -140,10 +140,20 @@ export async function pullToHear(id: string): Promise<void> {
   hearPull.value = { busy: false, ...(error ? { error } : {}) };
 }
 
-/** Keeps `hears` fresh: at the start and when a login or the choice of what hears changes. Once per app start (shell/StatusLine.tsx). */
+/** Keeps `hears` fresh: at the start, when a login or the choice of what hears changes, and when another PC, which may hear instead, comes, goes
+ *  or says something else about its hearing. Once per app start (shell/StatusLine.tsx). */
 export function registerHearing(): () => void {
   watchSpeechPulls();
   const depends = computed(() => (loaded.value && can('voice.localModels')
     ? JSON.stringify([settings.value?.routing?.stt, settings.value?.voice?.localStt, accounts.value.map((account) => [account.id, account.state, account.enabled])]) : ''));
-  return effect(() => { if (depends.value) untracked(() => { void readLocalModels(); }); });
+  const off = effect(() => { if (depends.value) untracked(() => { void readLocalModels(); }); });
+  const others = new Map<string, string>();
+  const offOthers = rpc.on('device.upserted', (device) => {
+    if (device.self || device.kind !== 'pc') return;
+    const now = `${device.status === 'online'} ${device.caps.hears}`;
+    if (others.get(device.id) === now) return;
+    others.set(device.id, now);
+    if (depends.peek()) void readLocalModels();
+  });
+  return () => { off(); offOthers(); };
 }

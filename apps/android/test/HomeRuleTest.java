@@ -58,6 +58,24 @@ public final class HomeRuleTest {
         check(!HomeRule.again(true, 5 + HomeRule.REST_MS - 1, 5), "not twice within a minute");
         check(HomeRule.again(true, 5 + HomeRule.REST_MS, 5), "later it does");
 
+        // the last company goes: its link's report was queued before, and is handled once the home stands
+        String[] link = { "c1" };
+        int[] told = { 0 };
+        java.util.ArrayDeque<Runnable> queue = new java.util.ArrayDeque<>();
+        Runnable report = () -> { if (HomeRule.counts("c1", link[0])) told[0]++; };
+        queue.add(report);
+        queue.remove().run();
+        check(told[0] == 1, "the company on screen is heard");
+        queue.add(report);
+        link[0] = null;
+        queue.remove().run();
+        check(told[0] == 1, "a removed company's last report does not reach the home's page");
+        check(!HomeRule.counts("c1", "c2"), "nor one from before a switch the next company's");
+
+        check(HomeRule.stays(2, 2, true), "a screen made anew: the menu stands again");
+        check(!HomeRule.stays(HomeRule.NOBODY, 0, true), "a fresh start asks who");
+        check(!HomeRule.stays(2, 1, true) && !HomeRule.stays(2, 2, false), "another user since, or one who is gone: it asks too");
+
         Path java = Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android");
         String main = new String(Files.readAllBytes(java.resolve("MainActivity.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         String port = new String(Files.readAllBytes(java.resolve("NativePort.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
@@ -68,7 +86,19 @@ public final class HomeRuleTest {
             "PhoneWeb.admit(origin, gate)", "loadPage(HomeRule.PATH)", "port.home()", "home.loading()");
         for (String head : new String[] { "private void open(PhoneConnection.Paired paired)", "private void teardown()", "private void leaveWeb()" })
             check(method(main, head).contains("leaveHome();"), "the home's entrance goes: " + head);
-        inOrder(method(page, "String open(String code, String gate)"), "one entrance", "close();", "new Entrance(HomeRule.PORT", "new Entrance(0");
+        check(main.contains("public void status(String company, String text, boolean connected) {\n            on(shown -> { if (HomeRule.counts(company, link == null ? null : link.company)) {"), "asked when the report is handled, not when it is queued");
+        inOrder(method(page, "private void late()"), "a late page is tried once more", "if (retried) { giveUp(); return; }", "retried = true;", "host.homeAgain();");
+        inOrder(method(page, "void heard(JSONObject in"), "one that stood may be late again", "case \"ready\":", "retried = false;");
+
+        String saved = method(main, "protected void onSaveInstanceState(Bundle out)"), start = method(main, "private void start(Bundle state)");
+        inOrder(saved, "what waits goes with the screen, before any early end", "out.putInt(STOOD, home.menu());", "if (pendingShare != null) {", "out.putInt(SHARED_FILES, pendingShare.files);", "return;");
+        inOrder(start, "and is there before the page opens", "home.back(state.getInt(STOOD, HomeRule.NOBODY));", "Objects.equals(state.getString(SHARED_IN), companies.currentId())",
+            "pendingShare = ShareIn.again(", "Runnable proceed", "else showStart(anew", "followWaiting();", "home.back(HomeRule.NOBODY);");
+        check(method(page, "int enter(boolean adding, String link)").contains("adding || !HomeRule.stays(stood, slot, known(slot))"), "only a screen made anew skips the question");
+        check(page.contains("private static String code;") && page.contains("static String waiting() { return code; }"), "a waiting link outlives the screen that heard it");
+        inOrder(method(main, "private void start(Bundle state)"), "a screen made anew goes on with it, an agents' screen never", "boolean anew = state != null;",
+            "showStart(anew && companies.screen() == null ? HomePage.waiting() : null);");
+        check(start.contains("if (held != null && !held.equals(HomePage.waiting()) && state.getInt(HELD_IN) == companies.size())"), "the saved one is for an app whose process ended meanwhile, never the same link twice");        inOrder(method(page, "String open(String code, String gate)"), "one entrance", "close();", "new Entrance(HomeRule.PORT", "new Entrance(0");
         inOrder(method(page, "void heard(JSONObject in"), "who may ask", "if (!stands(origin))", "HomeRule.NOT_HERE", "return;", "switch (");
         inOrder(method(port, "private void receive(String data)"), "what a home may say", "!atHome() &&", "atHome() && !HomeRule.takes(", "return;", "switch (", "HomePage.refuse(");
         check(method(port, "void pageLoaded(").contains("hello(loaded, url, 0);"), "loading the page starts the port handshake");

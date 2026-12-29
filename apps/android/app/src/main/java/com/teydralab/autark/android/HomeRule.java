@@ -44,5 +44,15 @@ final class HomeRule {
     /** Whether a page whose process ended opens again: only one that had stood, and not twice within REST_MS. */
     static boolean again(boolean stood, long now, long before) { return stood && (before == NEVER || now - before >= REST_MS); }
 
+    /** Whether a link's report still counts: only from the company whose link stands now. One that waited while its link went
+     *  (a removal, a switch) would tell the home's page that a company is there. */
+    static boolean counts(String from, String linked) { return linked != null && linked.equals(from); }
+
+    static final int NOBODY = -1;
+
+    /** Android made the screen anew: whether the menu opens at once, without asking who. Only for the user who `stood` there, is
+     *  still the selected one and still known on this phone. */
+    static boolean stays(int stood, int selected, boolean known) { return stood != NOBODY && stood == selected && known; }
+
     static boolean takes(String kind) { return TAKEN.contains(kind); }
 }

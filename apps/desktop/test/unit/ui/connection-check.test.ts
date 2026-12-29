@@ -85,6 +85,12 @@ test("the first run's card lists these connections, with both ways out on a fail
   assert.match(row, /label="Remove"/);
 });
 
+test('the line about Claude Code hooks is for Settings: a first run does not begin with it', () => {
+  const setup = source('settings/ModelSetup.tsx');
+  assert.match(setup, /\{!props\.connections && <div id="claude-hooks-notice"><Note>\{CLAUDE_HOOKS_NOTICE\}<\/Note><\/div>\}/);
+  assert.match(setup, /aria-describedby=\{tile === 'claude' && !props\.connections \? 'claude-hooks-notice' : undefined\}/);
+});
+
 test('why Continue is grey stands on the card, not in a tooltip', () => {
   const card = source('onboarding/AiCard.tsx');
   assert.match(card, /<StatusLine text=\{silent \? CONTINUE_WAITS : unsigned \? CONTINUE_UNSIGNED : undefined\} \/>/);

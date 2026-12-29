@@ -550,7 +550,7 @@ public final class MyIdService {
 
     /** The list is another one: everybody hears it. What cannot be read now is told in a moment. */
     private void spread(Open open) {
-        try { open.links.tell(); open.meeting.refresh(); joining.listed(); } catch (RuntimeException notNow) { soon(open, SEALED_MS, () -> spread(open)); }
+        try { open.links.tell(); open.meeting.refresh(); open.follow(); joining.listed(); } catch (RuntimeException notNow) { soon(open, SEALED_MS, () -> spread(open)); }
         told(open, false);
     }
 
@@ -645,6 +645,8 @@ public final class MyIdService {
         final Links links;
         final Meeting meeting;
         Near near;
+        /** The public relays; null: this process has none, or nobody is in a My ID. */
+        FoundOthers found;
         private final List<Links.Way> ways = new ArrayList<>();
         /** The next look of a phone that left (`told`); null: it did not leave. */
         Object looks;
@@ -658,27 +660,40 @@ public final class MyIdService {
         void open() {
             Look look = look();
             if (look.is == Look.Is.IN) joining.open(speaker, meeting, look.root, look.me, () -> near == null ? Collections.emptyList() : near.places());
+            if (look.me != null && look.root != null) {
+                FoundOthers relays = new FoundOthers(parts, speaker, links, timers, look.me, look.is == Look.Is.IN, () -> { if (now == this) changed(); });
+                if (relays.there()) found = relays;
+            }
+            if (found != null) ways.add(found::made);
             Net net = look.me == null || look.root == null ? null : nets.get();
             if (net != null) ways.add(near = new Near(net, timers, clock, chance, PersonProof.longOf(look.root), Whom.fingerprintOf(look.me), this));
+            if (found != null) ways.add(found::waits);
             ways.add(meeting);
             meeting.start();
+            follow();
             links.reach();
         }
 
         void stop() {
             if (looks != null) timers.clear(looks);
             looks = null;
-            try { if (near != null) near.stop(); } finally { try { links.stop(); } finally { meeting.stop(); } }
+            try { if (near != null) near.stop(); } finally { try { links.stop(); } finally { try { if (found != null) found.close(); } finally { meeting.stop(); } } }
         }
 
-        private void others() { meeting.refresh(); }
+        private void others() { meeting.refresh(); follow(); }
+
+        /** The relays hear whom Links has now, and to whom a line stands. */
+        private void follow() {
+            if (found == null) return;
+            try { found.follow(); } catch (RuntimeException notNow) { soon(this, SEALED_MS, this::follow); }
+        }
 
         @Override public void further(Line line, Map<?, ?> said) { if (now == this) theirs.hears(line.peer, line, said); }
 
         @Override public Notes.Card card() { return host.card(); }
         @Override public void noted() {
             if (looks != null) told(this, false);
-            if (now == this) theirs();
+            if (now == this) { follow(); theirs(); }
             host.changed();
         }
         /** The list is another one. */

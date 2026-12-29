@@ -7,7 +7,7 @@ package com.teydralab.autark.android.phonepc;
  * Owns: the words. Never: decides anything.
  */
 final class OwnWords {
-    static final String START = "Start without a PC", OPEN = "Open your company on this phone";
+    static final String START = "New company", OPEN = "Open your company on this phone";
     static final String FIRST = "Getting this phone ready…", OPENING = "Opening your company…";
     static final String OFF = "Autark is switched off on this phone. Leave the app and open it again to start it.";
     static final String STOPPED = "Stopped. Start again and it goes on where it was.";

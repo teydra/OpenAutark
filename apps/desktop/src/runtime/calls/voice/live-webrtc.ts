@@ -5,8 +5,7 @@
 // instruction events. Decision (NOTES-P4.md §1, tested 07.12.2026 with the login): the sideband works for the ChatGPT
 // login too, so the runtime holds it in both routes; what a device says about its own connection (calls.voiceEvents) goes through the same parser.
 // Two dialects of one protocol – 'codex' (chatgpt.com codex/realtime/calls: session.context.append, turn.*, delegation.created) and 'public' (api.openai.com/v1/live/sessions: session.thinking/commentary/instructions.append, session.*_transcript.delta, session.delegation.created) – the parser takes both names.
-// Owns: call creation, what goes over the sideband and the event mapping (its socket and redial: sideband-link.ts). Never: reads a token itself (the route gets it from
-// login-token.ts or the account's key), logs one, or sends one anywhere but OpenAI.
+// Owns: call creation, what goes over the sideband and the event mapping (its socket and redial: sideband-link.ts). Never: reads a token itself (the route gets it from login-token.ts or the account's key), logs one, or sends one anywhere but OpenAI.
 
 import { randomUUID } from 'node:crypto';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId } from '../../../shared/model/call-live.ts';
@@ -21,7 +20,7 @@ import { chunks, contentText, deltaText, errorText, parseJson, turnOf } from './
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
 import { SidebandLink, type Redialed } from './sideband-link.ts';
-import { withoutVideo } from './video-line.ts';
+import { otherPicture, withoutVideo } from './video-line.ts';
 
 export type LiveDialect = 'codex' | 'public';
 
@@ -363,11 +362,12 @@ export class LiveSideband implements LiveVoiceSession {
   }
 
   inform(text: string, key?: string): void {
-    const clean = text.trim();
-    if (!clean) return;
+    const clean = text.trim(); if (!clean) return;
     if (key) { if (this.informed.get(key) === clean) return; this.informed.set(key, clean); }
     this.context(key ? `Update (${key}, replaces the earlier one): ${clean}` : clean);
   }
+
+  otherPicture(): void { if (!this.codex && !this.last.on) for (const event of otherPicture(this.heardText)) this.send(event); } // ChatGPT's route takes no instructions during a session
 
   tell(text: string): void {
     const clean = text.trim();

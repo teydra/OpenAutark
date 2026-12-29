@@ -359,7 +359,7 @@ body:has(.mobile-shell) .popover .company-strip > .button { min-height: 40px; }
 
 /* ---------------------------------------------------------------- sidebar rows */
 .create-form .field-label:not(:first-child) { margin-top: 14px; }
-.chat-list { padding: 12px 0 18px; }
+.chat-list { margin-top: var(--share-room, 0px); padding: 12px 0 18px; } /* --share-room: the card of a share stands over the list's top (pwa/share.ts) */
 .sidebar :is(.chat-list, .team-nav, .settings-nav) { padding-top: 8px; } /* under the side header row */
 .nav-count { margin-left: auto; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-variant-numeric: tabular-nums; }
 

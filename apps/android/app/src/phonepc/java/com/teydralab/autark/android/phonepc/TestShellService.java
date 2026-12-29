@@ -75,7 +75,7 @@ public final class TestShellService extends Service {
         exit.delete();
         String code;
         try {
-            home.prepare((step, done, total) -> { });
+            prepare();
             code = String.valueOf(home.run(Arrays.asList("/bin/sh", "-c", command), log));
         } catch (IOException | InterruptedException | RuntimeException e) {
             StringWriter text = new StringWriter();
@@ -84,6 +84,14 @@ public final class TestShellService extends Service {
             code = "failed";
         }
         append(exit, code + "\n");
+    }
+
+    /** As PcRun does it: no connection is a pause, no failure. An app started a moment ago was told there is no network while the Wi-Fi was up (Android 16, 29.12.2026). */
+    private void prepare() throws IOException, InterruptedException {
+        for (long until = System.nanoTime() + 60_000_000_000L;; Thread.sleep(2_000)) {
+            try { home.prepare((step, done, total) -> { }); return; }
+            catch (LinuxFailure e) { if (e.reason != LinuxFailure.Reason.OFFLINE || System.nanoTime() > until) throw e; }
+        }
     }
 
     private static void append(File file, String text) {
