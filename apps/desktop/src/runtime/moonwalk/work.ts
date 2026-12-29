@@ -17,6 +17,7 @@ import { moonwalk } from './job.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonResult } from './job-result.ts';
 import type { MoonJob } from './job-state.ts';
+import type { MoonStory } from './job-story.ts';
 import { stepTimes } from './job-times.ts';
 import { RULES } from './rules.ts';
 import type { MoonPage } from './types.ts';
@@ -47,6 +48,8 @@ export interface MoonWork {
   quick?: MoonJob['quick'];
   /** The page is open; from here on the job may act. */
   opened?(): void;
+  /** The job's story in the log, begun with its place in the list (browser/moon-live.ts). */
+  story?: MoonStory;
   /** What a stop leaves open: for the agent, and for the person who ordered the job. */
   cut: { answer: string; plain: string };
 }
@@ -74,9 +77,10 @@ export function moonActive(signal: AbortSignal): void {
 }
 
 export async function workJob(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
-  const { job, url, page, signal, rules, limits, onStep, onAsk, listen, parts } = work;
+  const { job, url, page, signal, rules, limits, onStep, onAsk, listen, parts, story } = work;
   moonActive(signal);
   moonWords(services, job);
+  const log = story?.log ?? services.log;
   const prices: AttemptCost[] = [];
   const onUsage: NonNullable<MoonLineOptions['onUsage']> = (entry) => {
     const price = priceAttempt(services, entry, entry.usage, work.ref);
@@ -85,7 +89,7 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     options.onUsage?.(entry);
   };
   const line = openMoonLine(services, { ...options, onUsage });
-  const quick = work.quick ?? quickAsker(services, { onUsage, fetch: options.fetch, safe: (text) => moonSafe(services, text) });
+  const quick = work.quick ?? quickAsker(services, { onUsage, fetch: options.fetch, log, safe: (text) => moonSafe(services, text) });
   try {
     if (page.apps && rules) void line.warm('work', rules);
     if (!work.quick) warmQuick(services, options.fetch);
@@ -96,8 +100,9 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     await page.open();
     moonActive(signal);
     work.opened?.();
+    const times = stepTimes(log, page, story?.steps);
     const result = await moonwalk({
-      job, url, page, signal, log: stepTimes(services.log, page),
+      job, url, page, signal, log: (note) => { times(note); story?.note(note); },
       ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(listen ? { listen, parts } : {}),
       quick, onTrouble: () => void line.warm('help', rules ?? RULES),
       ...(onAsk ? { onAsk: (text: string | null) => onAsk(text === null ? null : moonSafe(services, text)) } : {}),
@@ -111,13 +116,16 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
       const { reason } = signal;
       const theirs = reason instanceof WorkforceError && reason.message.startsWith(MOON_STOPPED) ? reason.message : 'The job was stopped.';
       result.end = 'stopped';
+      result.code = 'from_outside';
       result.answer = `${theirs} ${work.cut.answer}`;
       result.plain = `You stopped it. ${work.cut.plain}`;
       result.claim = undefined;
     }
     const { costUsd: dollars = 0, basis } = combineCosts(prices);
+    story?.worked(result, dollars);
     return { result, dollars, basis };
   } catch (error) {
+    story?.broke(error);
     moonActive(signal); // a stop during begin or the first look, before the loop can report it
     // A question can arrive between starting the job and its first look, before the loop can report the stop.
     if (error instanceof MoonRefused) throw new WorkforceError('conflict', error.message);

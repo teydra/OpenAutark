@@ -30,9 +30,21 @@ final class MoonEar {
         /** What is said and not finished yet. It still grows and changes: nothing is pressed on it. */
         void live(String words);
         /** A finished part; its live words are over. "" when the sound held none. */
-        void part(String words);
+        void part(String words, How how);
         /** Nobody could hear a part, tried again already. */
         void unheard();
+    }
+
+    /** How a finished part came to its words, for the job's log on the machine that runs it (moonwalk.heard). Never the words. */
+    static final class How {
+        static final How TYPED = new How("typed", null, -1);
+        /** "line": the live line was up. "pieces": without it. */
+        final String way;
+        /** Whose words counted: "whole", the recording's, or "line", the line's own. */
+        final String read;
+        /** ms from the end of the speech until the words stood; -1: there was none. */
+        final int firm;
+        private How(String way, String read, int firm) { this.way = way; this.read = read; this.firm = firm; }
     }
 
     /** The live line as the ear sees it (MoonLine). Its words come back through heard() and lost(). None of these blocks. */
@@ -72,6 +84,10 @@ final class MoonEar {
         /** On the line; -1 without it. */
         int piece;
         String words, read;
+        /** The line's words count for it. */
+        boolean own;
+        /** When the speech in it ended (System.nanoTime). */
+        long spoken;
         Part(int take, int to, short[] sound, int piece, String words) { this.take = take; this.to = to; this.sound = sound; this.piece = piece; this.words = words; }
     }
 
@@ -212,6 +228,7 @@ final class MoonEar {
     private void finish(int end, int to) {
         Part part = new Part(take, to, Arrays.copyOf(sound, end), pours ? piece++ : -1, flow);
         if (seen != null && seen.covers(take, to)) part.read = seen.words;
+        part.spoken = System.nanoTime() - (length - Math.min(voiceTo, end)) / SpokenAudio.samples(1) * 1_000_000L;
         parts.add(part);
         if (pours) line.end();
         pours = false;
@@ -320,16 +337,21 @@ final class MoonEar {
                     String told = part.words.trim();
                     if (part.piece >= 0) mute = told.isEmpty() && read != null && !read.isEmpty() ? mute + 1 : 0;
                     if (mute > 1) { mute = 0; silent = true; }
-                    if (read == null && !told.isEmpty()) read = told;
+                    if (read == null && !told.isEmpty()) { read = told; part.own = true; }
                     parts.remove();
                     if (read != null) before = SpokenAudio.join(before, read);
                     if (before.length() > BEFORE_CHARS) before = before.substring(before.length() - BEFORE_CHARS);
-                    if (read == null) words.unheard(); else words.part(read);
+                    if (read == null) words.unheard(); else words.part(read, how(part));
                     show(""); // what was said since
                 }
                 if (silent) line.dead();
             }
         } catch (InterruptedException | RejectedExecutionException closed) { /* the session is over */ }
+    }
+
+    private static How how(Part part) {
+        int firm = (int) Math.max(0, (System.nanoTime() - part.spoken) / 1_000_000);
+        return new How(part.piece >= 0 ? "line" : "pieces", part.own ? "line" : "whole", firm);
     }
 
     /** The whole part as it was read; the line's words when that takes too long. */
@@ -345,6 +367,7 @@ final class MoonEar {
                 synchronized (lock) { told = part.words.trim(); }
                 if (told.isEmpty()) return whole.get();
                 whole.cancel(true);
+                part.own = true;
                 return told;
             }
         } catch (ExecutionException failed) { return null; }

@@ -54,7 +54,7 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
         const signal = AbortSignal.any([ctx.signal, live.signal]);
         const { result, dollars, basis } = await workMoon(ctx.services, {
           job: args.job, url, human: args.human, signal,
-          run, gate: moonGate({ ...ctx, signal }), payer: ctx.agent.id, ref: ctx.runId,
+          run, gate: moonGate({ ...ctx, signal }), story: live.story, payer: ctx.agent.id, ref: ctx.runId,
           onStep: (step) => { ctx.status(step); live.step(step); if (step !== said) { said = step; ctx.doing?.(step); } },
           opened: () => places.use(ctx, { where: place }),
         }, options);

@@ -1,7 +1,8 @@
 // One Moonwalk session on the PC: the first words start the job, what the person adds goes into it while it runs, and after its
 // answer the next words are the next job, which knows what they asked before. The phone's bubble does the same (MoonTalk.java).
 // Owns: which words go where, and the session's answers. Never: hears (moon-ear.ts), draws (moon-page.ts).
-import { orderOf, sessionOrder, type MoonwalkEndKind, type MoonwalkJob, type MoonwalkState } from '../shared/model/moonwalk.ts';
+import { orderOf, sessionOrder, type MoonwalkEndKind, type MoonwalkHeard, type MoonwalkJob, type MoonwalkState } from '../shared/model/moonwalk.ts';
+import type { MoonHow } from './moon-ear.ts';
 
 export interface MoonTurn { id: string; order: string; text: string; kind: MoonwalkEndKind }
 
@@ -9,6 +10,8 @@ export interface MoonTalkDeps {
   start(job: string): Promise<MoonwalkState>;
   say(id: string, words: string): Promise<MoonwalkState>;
   stop(id: string): Promise<MoonwalkState>;
+  /** For the job's log: how the words it took were heard. */
+  heard?(told: MoonwalkHeard): void;
   changed(): void;
   /** A job came to its end; `mine`: it began in this session. */
   ended(turn: MoonTurn, mine: boolean): void;
@@ -43,6 +46,7 @@ export function moonTalk(deps: MoonTalkDeps) {
   let turn = '', problem: string | undefined, back: MoonTalkView['back'];
   let turns: MoonTurn[] = [];
   let waiting: string[] = []; // heard and not yet on their way
+  let how: { told: MoonHow; at: number } | undefined; // the newest of them: when their speech was over
   let asking = false, starting = false, stopping = false;
   const mine = new Set<string>();
   const running = (): boolean => !!job && !job.end;
@@ -84,14 +88,18 @@ export function moonTalk(deps: MoonTalkDeps) {
   function pump(): void {
     if (asking || !waiting.length) return;
     const sent = waiting, words = sent.join(' ').slice(0, WORDS_MAX);
+    const came = how;
     waiting = [];
+    how = undefined;
     asking = true;
-    const into = running();
+    const into = running(), id = job?.id;
     if (!into) { starting = true; fresh(); }
     (into ? deps.say(job!.id, words) : deps.start(sessionOrder(turns.map((one) => one.order), words))).then((next) => {
       asking = false;
       tries = 0;
       state(next);
+      const took = into ? id : job?.id;
+      if (came && took) deps.heard?.({ id: took, ...came.told, ago: Math.round(Math.max(0, deps.now() - came.at)) });
       starting = stopping = false;
       pump();
     }, (error) => {
@@ -100,6 +108,7 @@ export function moonTalk(deps: MoonTalkDeps) {
       // A job is still beginning or just ending: the words wait a moment and go then, into it or as the next one.
       else if ((error as { code?: unknown }).code === 'conflict' && ++tries <= TRIES) {
         waiting = [...sent, ...waiting];
+        how ??= came;
         if (!running()) turn = waiting.join(' ');
         asking = true;
         deps.later(() => { asking = false; pump(); }, AGAIN_MS);
@@ -125,7 +134,7 @@ export function moonTalk(deps: MoonTalkDeps) {
     state, stop,
     running: () => running() || starting,
     /** A finished part, spoken or typed. */
-    words(said: string): void {
+    words(said: string, told?: MoonHow): void {
       const words = said.replace(/[\s\p{Cc}]+/gu, ' ').trim();
       if (!words) return;
       if (STOP.test(words)) {
@@ -137,6 +146,7 @@ export function moonTalk(deps: MoonTalkDeps) {
       turn = `${turn} ${words}`.trim();
       problem = back = undefined;
       waiting.push(words);
+      how = told && { told, at: deps.now() - (told.firm ?? 0) };
       deps.changed();
       pump();
     },

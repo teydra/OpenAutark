@@ -11,6 +11,7 @@ import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
+import { errorSpot, shortId } from '../moonwalk/job-story.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
 import { withLateWords } from '../moonwalk/person-late.ts';
 import { takeWarm } from '../moonwalk/warm.ts';
@@ -37,7 +38,8 @@ export function startPcMoon(services: RuntimeServices, words: string, options: M
   live.listen(); // opening the program takes seconds: what they say meanwhile is kept for the job
   const at: At = {};
   return withLateWords(live, job, (order) => work(services, computer, order, at, live, line).catch((error: unknown) => {
-    services.log.warn('moonwalk: the person\'s job on the PC ended early', { error: error instanceof Error ? error.message : String(error) });
+    services.log.warn('moonwalk: the person\'s job on the PC ended early', { job: shortId(live.id), ...errorSpot(error) });
+    live.story.broke(error);
     return failedEnd(services, error, { stopped: live.signal.aborted });
   })).then(live.end);
 }
@@ -57,7 +59,7 @@ async function work(services: RuntimeServices, computer: PcMoonComputer, job: st
   const worked = await workPcMoon(services, {
     computer, caller: callerOf({ agent: { id: HUMAN_ID, name: 'Moonwalk' } }), asked: true, live, window: at.window, app: beginsIn(job), // not first a look at what happens to be in front of them
     motion: MOTION[moonwalkSpeed(own)], pointer: own?.pointer,
-    job: withInstructions(job, own), signal: live.signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: moonwalkLimits(own),
+    job: withInstructions(job, own), signal: live.signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: moonwalkLimits(own),
     onStep: live.step, onAsk: live.ask, listen: live.listen, parts: true,
   }, { plan: takeWarm(services, PC_RULES), ...line });
   at.window = worked.window;

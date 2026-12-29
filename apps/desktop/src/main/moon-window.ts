@@ -65,6 +65,7 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
     start: job => deps.rpc.call('moonwalk.start', { job, pc: true }), // a person's job works on the whole device
     say: (id, text) => deps.rpc.call('moonwalk.say', { id, text }),
     stop: id => deps.rpc.call('moonwalk.stop', { id }),
+    heard: told => { void deps.rpc.call('moonwalk.heard', told).catch(() => {}); }, // only for the log
     changed: draw,
     // closed meanwhile, but the answer was asked for
     ended: (turn, mine) => { if (mine && !win && turn.kind !== 'stopped') open({ focus: false, listen: false }); },
@@ -87,7 +88,7 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
       else if (action.act === 'fresh') talk.fresh();
       else if (action.act === 'stop') talk.stop();
       else if (action.act === 'listen') heard(action.on === true && !!win);
-      else if (action.act === 'words' && typeof action.text === 'string') talk.words(action.text);
+      else if (action.act === 'words' && typeof action.text === 'string') talk.words(action.text, action.how ?? { way: 'typed' });
       else if (action.act === 'show' && job?.tab && action.id === job.id) { deps.show(job.tab); win?.destroy(); }
       else if (action.act === 'hear' && typeof action.wav === 'string') {
         return Response.json({ words: await deps.hear(action.wav, { before: String(action.before ?? ''), live: action.live === true }) });

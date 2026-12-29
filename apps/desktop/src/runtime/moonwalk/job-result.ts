@@ -12,6 +12,8 @@ export type MoonEndKind = 'answer' | 'stopped' | 'limit' | 'broke';
 
 export interface MoonEnd {
   end: MoonEndKind;
+  /** Why, as a short code for the log (job-story.ts). Nobody else reads it. */
+  code?: string;
   /** The program's words; for `answer` the worker's. */
   answer: string;
   /** What the worker said beside them. The agent reads it as a quote and never as something the program saw. */

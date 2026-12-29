@@ -135,6 +135,13 @@ export function goOnOrder(job: MoonwalkJob): string {
 /** `earlier`, with `phone`: the bubble's open session starts it and shows the answer itself. What the person ordered there before, [] for the first job. */
 export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true; pc?: boolean; earlier?: string[] }
 
+/**
+ * How the person's words for the job `id` were heard, for its log: never the words. `way`: over the live line, in pieces sent one
+ * by one (the older way, where the line is not up), or typed. `read`: whose words counted, the whole recording's or the line's own.
+ * `firm`: ms from the end of their speech until the words stood; `ago`: until this call.
+ */
+export interface MoonwalkHeard { id: string; way: 'line' | 'pieces' | 'typed'; read?: 'whole' | 'line'; firm?: number; ago?: number }
+
 declare module '../api/methods.ts' {
   interface Methods {
     'moonwalk.state': { params: void; result: MoonwalkState };
@@ -146,6 +153,8 @@ declare module '../api/methods.ts' {
     'moonwalk.stop': { params: { id?: string }; result: MoonwalkState };
     /** Words the person adds to a running job that `hears`. */
     'moonwalk.say': { params: { id: string; text: string }; result: MoonwalkState };
+    /** Told by the phone or window that heard them, after 'start' or 'say' took the words. */
+    'moonwalk.heard': { params: MoonwalkHeard; result: void };
     /** The person has read how their job ended. */
     'moonwalk.clear': { params: void; result: MoonwalkState };
   }

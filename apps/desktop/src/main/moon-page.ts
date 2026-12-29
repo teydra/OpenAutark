@@ -135,12 +135,12 @@ const newEar = () => moonEar({
     return (await post({act:'hear',wav:btoa(bin),before,live})).words;
   },
   live(words) { wordAt = Date.now(); live = words; now(); },
-  part(words) {
+  part(words, how) {
     words = words.replace(/\\s+/g,' ').trim();
     sent = [sent,words].filter(Boolean).join(' '); live = ''; now();
     if (!words) return;
     wordAt = Date.now();
-    ask('words',{text:words}).then(() => { if (sent.startsWith(words)) { sent = sent.slice(words.length).trim(); now(); } });
+    ask('words',{text:words,how}).then(() => { if (sent.startsWith(words)) { sent = sent.slice(words.length).trim(); now(); } });
   },
   unheard() { live = ''; now(); error("I couldn't hear that. Please say it again."); },
 });
