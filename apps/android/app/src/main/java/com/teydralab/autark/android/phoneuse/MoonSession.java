@@ -26,6 +26,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
     private final Handler main;
     private final Owner owner;
     private final HeldAudio.Hearer hearer;
+    private final String language;
     private final BubbleMoon calls;
     private final MoonTalk talk;
     private final AudioManager audio;
@@ -44,6 +45,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         this.bubble = bubble;
         this.main = main;
         this.owner = owner;
+        this.language = language;
         hearer = Dictation.hearer(link, language, () -> {});
         calls = new BubbleMoon(link, main);
         talk = new MoonTalk(calls, this, link.deviceId());
@@ -70,7 +72,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
                 if (net == null) net = new VoiceEar(Hotword.net(context, R.raw.silero_vad));
                 return net.heard(block, count);
             }
-        }, hearer, this);
+        }, hearer, this, new MoonLine(listener -> link.hearing().line(language, listener)));
         long[] asked = { 0 };
         boolean opened = next.start((block, count) -> {
             long at = SystemClock.elapsedRealtime();

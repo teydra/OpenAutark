@@ -154,10 +154,55 @@ public final class MoonTalkTest {
         ear.close();
     }
 
+    /** The live line, by hand: the words come one by one, the whole sentence counts, and one that is never read is the line's. */
+    private static void line() throws Exception {
+        List<String> live = Collections.synchronizedList(new ArrayList<>()), parts = Collections.synchronizedList(new ArrayList<>());
+        List<String> sent = Collections.synchronizedList(new ArrayList<>());
+        boolean[] stuck = { false };
+        MoonEar.Line line = new MoonEar.Line() {
+            @Override public void open(MoonEar ear) { sent.add("open"); }
+            @Override public boolean up() { return true; }
+            @Override public void sound(short[] samples) { sent.add("sound"); }
+            @Override public void end() { sent.add("end"); }
+            @Override public void dead() { sent.add("dead"); }
+            @Override public void close() { sent.add("close"); }
+        };
+        MoonEar ear = new MoonEar((block, count) -> block[0] != 0, (wav, before) -> {
+            if (stuck[0]) Thread.sleep(60_000);
+            return "Send it tomorrow.";
+        }, new MoonEar.Words() {
+            @Override public void live(String words) { live.add(words); }
+            @Override public void part(String words) { parts.add(words); }
+            @Override public void unheard() { parts.add("?"); }
+        }, line);
+        ear.start();
+        short[] voice = new short[SpokenAudio.samples(100)], quiet = new short[voice.length];
+        Arrays.fill(voice, (short) 5000);
+        for (int i = 0; i < 5; i++) ear.sound(voice, voice.length);
+        ear.heard(0, "Send");
+        for (int i = 0; i < 5; i++) ear.sound(voice, voice.length);
+        ear.heard(0, "Send it");
+        check(live.equals(Arrays.asList("Send", "Send it")) && parts.isEmpty(), "the words grow, and nothing counts yet: " + live);
+        for (int i = 0; i < 6; i++) ear.sound(quiet, quiet.length);
+        check(until(() -> parts.equals(Collections.singletonList("Send it tomorrow."))), "the whole sentence counts: " + parts);
+        check(Collections.frequency(sent, "end") == 1, "one piece");
+
+        stuck[0] = true;
+        for (int i = 0; i < 10; i++) ear.sound(voice, voice.length);
+        ear.heard(1, "No, the other one,");
+        for (int i = 0; i < 8; i++) ear.sound(quiet, quiet.length);
+        check(Collections.frequency(sent, "end") == 1, "after a comma the person goes on");
+        for (int i = 0; i < 2; i++) ear.sound(quiet, quiet.length);
+        check(until(() -> parts.size() == 2) && "No, the other one,".equals(parts.get(1)), "an answer that never comes holds nothing up: " + parts);
+        ear.close();
+        check(sent.contains("close"), "the line goes with the ear");
+    }
+
     public static void main(String[] args) throws Exception {
         session();
         refused();
         ear();
+        line();
         System.out.println("MoonTalkTest: " + checks + " checks passed");
     }
 }
