@@ -7,7 +7,7 @@
 
 import https from 'node:https';
 import type { Account, RouteDecision } from '../../shared/model/providers.ts';
-import { servesAuto } from '../../shared/model/provider-entries.ts';
+import { entryModels, servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { assertChargeAllowed, paidAllowed, workCause } from '../accounts/paid-lock.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -39,6 +39,11 @@ const resting = new WeakMap<RuntimeServices, Map<string, Rest>>();
 const warming = new WeakSet<RuntimeServices>();
 const answeredAt = new WeakMap<RuntimeServices, number>();
 
+/** Whether a key is open for the quick press. Kept to other uses in settings.json, it is once its entry names this model. Named without
+ *  uses the model does this and nothing else by itself: with `decision` every small helper call could go to the key too. */
+const opens = (account: Account, entries: ProviderEntries | undefined): boolean => servesAuto(account, entries, 'decision', QUICK_MODEL)
+  || servesAuto(account, entries, 'work', QUICK_MODEL) || entryModels(entries?.[account.id]).some(({ id, uses }) => id === QUICK_MODEL && !uses?.length);
+
 /** The key a press may go to now, asked again for every one: a setting can change while a job runs. */
 function quickAccount(s: RuntimeServices): Account | undefined {
   try {
@@ -46,7 +51,7 @@ function quickAccount(s: RuntimeServices): Account | undefined {
     const now = s.clock.now();
     const { providers } = s.settings.get();
     return s.accounts.candidates('openai', QUICK_MODEL).find((account) => new URL(endpointFor(account)).hostname === 'api.openai.com'
-      && (servesAuto(account, providers, 'decision', QUICK_MODEL) || servesAuto(account, providers, 'work', QUICK_MODEL))
+      && opens(account, providers)
       && (paidAllowed(s.settings) || !workCause(account, now, QUICK_MODEL))
       && (resting.get(s)?.get(account.id)?.until ?? 0) <= now);
   } catch { return undefined; }
