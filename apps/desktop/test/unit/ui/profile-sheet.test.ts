@@ -48,6 +48,7 @@ const STUBS: Record<string, string> = {
   'lib/devices.ts': 'export const deviceList = { use() {} };',
   'settings/company-offers.ts': `import { signal } from '@preact/signals'; export const offerRows = signal(undefined); export const offerSteps = signal(new Map());
     export const offersHere = () => false; export const useOffers = () => {}; export const besideTiles = (list) => list;`,
+  'shell/friends/call-here.ts': 'export const callsStill = () => false; export const friendHeard = () => {};', // a call with a friend: friend-call.test.ts
   'shell/CompanyTiles.tsx': 'export const CompanyTiles = () => null;', // the tiles: test/ui/profile-menu.test.mjs
   'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';
     export const deleteQuestion = () => ({ title: '', message: '', options: [] }); export const phoneDeleteQuestion = () => ({ title: '', message: '', options: [] });

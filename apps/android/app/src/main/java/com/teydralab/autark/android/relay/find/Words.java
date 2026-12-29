@@ -28,6 +28,7 @@ final class Words {
         final Runnable got;
         int step;
         long sentAt;
+        /** The next time it goes out by itself; null: not before the other side is heard. */
         Due.Timer next;
         Out(List<Map<String, Object>> pieces, Runnable got) { this.pieces = pieces; this.got = got; }
     }
@@ -71,22 +72,27 @@ final class Words {
         if (one != null) due.off(one.next);
     }
 
-    /** The other side was heard, so it listens now. */
+    /** The other side was heard, so it listens now. What went out a moment ago may have met a closed app: that goes once more when its time is over. */
     void heard() {
         long now = due.time.elapsed();
         for (Out one : new ArrayList<>(out.values())) {
-            if (now - one.sentAt < HEARD_MS) continue;
-            due.off(one.next);
-            one.step = 0;
-            send(one);
+            long left = one.sentAt + HEARD_MS - now;
+            if (left <= 0) anew(one);
+            else if (one.next == null) one.next = due.after(left, () -> anew(one));
         }
+    }
+
+    private void anew(Out one) {
+        due.off(one.next);
+        one.step = 0;
+        send(one);
     }
 
     private void send(Out one) {
         one.sentAt = due.time.elapsed();
         for (Map<String, Object> piece : one.pieces) send.accept(piece);
         // A relay takes one a second, so a long word is on its way for as many seconds.
-        if (one.step < AGAIN_MS.length) one.next = due.after(AGAIN_MS[one.step++] + (one.pieces.size() - 1) * (long) Relays.EVERY_MS, () -> send(one));
+        one.next = one.step == AGAIN_MS.length ? null : due.after(AGAIN_MS[one.step++] + (one.pieces.size() - 1) * (long) Relays.EVERY_MS, () -> send(one));
     }
 
     void got(String doc) {

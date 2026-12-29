@@ -14,7 +14,8 @@ import { MY_ID_ON } from '../../shared/model/my-id.ts';
 /** How long a call made while not connected waits for the connection (a socket gets OPEN_LIMIT_MS to open, and the next attempt goes out at once). */
 export const QUEUE_LIMIT_MS = 8_000;
 
-const CHOICES: ReadonlySet<MethodName> = new Set<MethodName>(['myId.first', 'myId.connect', 'myId.again', 'myId.enter', 'myId.own', 'myId.remove', 'myId.decline', 'myId.cancel']);
+const CHOICES: ReadonlySet<MethodName> = new Set<MethodName>(['myId.first', 'myId.connect', 'myId.again', 'myId.enter', 'myId.own', 'myId.remove', 'myId.decline', 'myId.cancel',
+  'myId.friendAdd', 'myId.friendEnter', 'myId.friendNo', 'myId.friendTap', 'myId.friendRemove', 'myId.friendCall']);
 /** A press that counts only on the connection it was made on. Taking a company in and stopping its load join them with My ID. */
 export const liveChoice = (method: MethodName, myId: boolean = MY_ID_ON): boolean => CHOICES.has(method) || (myId && (method === 'profiles.join' || method === 'myId.stopLoad'));
 

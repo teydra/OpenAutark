@@ -254,6 +254,8 @@ public final class PersonCompaniesTest {
         @Override public void write(String name, byte[] bytes) { files.put(name, bytes); }
         @Override public void move(String from, String to) { files.put(to, files.remove(from)); }
         @Override public void delete(String name) { files.remove(name); }
+        @Override public void append(String name, byte[] bytes) { throw new UnsupportedOperationException(name); }
+        @Override public Disk within(String name) { throw new UnsupportedOperationException(name); }
     }
 
     private static Map<String, Object> grant(byte[] companySeed, String phone) {

@@ -10,6 +10,8 @@
 // Owns: the shapes shared by runtime and screens for My ID, the myId.* methods and the myId.updated event (augmenting
 // Methods / EventMap). Never: keys, signatures, the value inside the QR code, or the old My ID of one company (remote.ts).
 
+import type { FriendCallName } from './friends.ts';
+
 /**
  * On in the same release as the Android app's Parts.ON. Where it is off nothing of it is there: no key and no record is made, no
  * connection opened, and myId.* answers 'unavailable'. Tests name what they turn on or off through their own deps.
@@ -225,14 +227,17 @@ export type LineWish =
   | { what: 'send'; key: string; kind: string; body?: unknown }
   | { what: 'ask'; key: string; kind: string; body?: unknown; ms: number }
   | { what: 'fresh'; but?: string }
-  | { what: 'letIn'; root: string; key: string; join: string; sig: string; card?: { name: string; kind: MyDeviceKind } };
+  | { what: 'letIn'; root: string; key: string; join: string; sig: string; card?: { name: string; kind: MyDeviceKind } }
+  | { what: 'friend'; call: FriendCallName; input?: unknown };
 /** What came of it. `not`: that company does not hold the lines, and did nothing. `no`: why there is no answer. */
 export type LineGiven =
   | { not: true }
   | { sent: boolean }
   | { answer: { body?: unknown; no?: string } }
   | { news: { heard: string[]; silent: string[] } }
-  | { letIn: { list: unknown; card?: { name: string; kind: MyDeviceKind } } | null };
+  | { letIn: { list: unknown; card?: { name: string; kind: MyDeviceKind } } | null }
+  | { friend: unknown }
+  | { friendNo: { code: string; message: string } };
 
 declare module '../api/methods.ts' {
   interface Methods {
