@@ -35,7 +35,7 @@ import java.util.Map;
 final class CompanyLink {
     /** What the link reports (any thread). */
     interface Events {
-        void status(String text, boolean connected);
+        void status(String company, String text, boolean connected);
         /** The page has a PC again (another one, or its own after a drop): the page hears 'resume' and refreshes its data. */
         void linked();
         /** The company's PCs changed (phoneUse.attach): the caller stores them for `company`. */
@@ -128,7 +128,7 @@ final class CompanyLink {
     static CompanyLink open(Context context, String company, PhoneConnection.Paired paired, int port, String gate, Events events, int slot) throws IOException {
         Context app = context.getApplicationContext();
         PhoneConnection.Status status = new PhoneConnection.Status() {
-            @Override public void changed(String text, boolean connected) { events.status(text, connected); }
+            @Override public void changed(String text, boolean connected) { events.status(company, text, connected); }
             @Override public void log(String line) { android.util.Log.i("AutarkRelay", line); } // F25 p14: why and when a link or channel ended
         };
         PhoneConnection connection = new PhoneConnection(paired, status); // a stored or seen address directly, else the tunnel

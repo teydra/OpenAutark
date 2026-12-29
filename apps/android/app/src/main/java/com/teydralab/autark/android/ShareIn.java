@@ -69,6 +69,12 @@ public final class ShareIn {
         return Arrays.copyOf(all, max);
     }
 
+    /** A share that waited while Android made the screen anew. Its files outlive the screen, not the app's process: only those still here count; null when nothing is left. */
+    static Shared again(String text, int files) {
+        int here = hasPending() ? files : 0;
+        return text == null && here == 0 ? null : new Shared(text, here);
+    }
+
     /** The page dropped the share (or the phone was forgotten). */
     public static synchronized void clear() { pending = null; }
 
