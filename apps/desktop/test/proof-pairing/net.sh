@@ -7,6 +7,7 @@
 #   net.sh block NAME...      each NAME answers with loopback inside both namespaces (their own /etc/hosts)
 #   net.sh apart | together   the two sides cannot / can reach each other directly (the internet stays)
 #   net.sh check apart|together [NAME...]   shows that the blocked meeting server does not answer and the link is as said
+#   net.sh exit               do both sides leave by one public address? (yes, no, not known)
 #   net.sh down
 set -euo pipefail
 
@@ -59,6 +60,14 @@ link() {
 
 status() { curl -s -o /dev/null -w '%{http_code}' --max-time "$1" "$2" || true; }
 
+# Prints yes, no or not known. Never the address itself.
+same_exit() {
+  local a b
+  a=$(sudo ip netns exec ppa curl -s --max-time 15 https://api.ipify.org || true)
+  b=$(sudo ip netns exec ppb curl -s --max-time 15 https://api.ipify.org || true)
+  if [[ -z $a || -z $b ]]; then echo "not known"; elif [[ $a == "$b" ]]; then echo yes; else echo no; fi
+}
+
 fail() { echo "NOT AS SAID: $*" >&2; exit 1; }
 
 check() {
@@ -104,6 +113,7 @@ case "${1:-}" in
   apart) link on ;;
   together) link off ;;
   check) shift; : "${1:?apart or together}"; check "$@" ;;
+  exit) same_exit ;;
   down) down ;;
-  *) echo "usage: net.sh up|block NAME...|apart|together|check apart|together|down" >&2; exit 2 ;;
+  *) echo "usage: net.sh up|block NAME...|apart|together|check apart|together|exit|down" >&2; exit 2 ;;
 esac

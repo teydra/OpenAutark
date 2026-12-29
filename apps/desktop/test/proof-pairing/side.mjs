@@ -4,7 +4,7 @@
 // Owns: its app and headless processes. Never: knows a story or a selector; prints what it typed or read.
 
 import { spawn } from 'node:child_process';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,7 @@ import jsQR from 'jsqr';
 import { _electron as electron } from 'playwright';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from '../ui/lib/runtime-info.mjs';
+import { scrub } from './sides.mjs';
 
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shots = process.env.PROOF_SHOTS;
@@ -19,6 +20,22 @@ const executablePath = process.env.PROOF_APP;
 let app, page, profile, rpc, headless;
 
 const at = (selector) => page.locator(selector).first();
+
+// Of a log line only these messages and fields are taken, and no address, id or number in them: the run's log is public.
+const WAY_LINES = /^(peer direct try|direct rtc|peer dialed|peer connected|peer link (closed|moved)|server-used|no way over the public relays|heard on the public relays|no relay to be found)/;
+const WAY_FIELDS = ['result', 'outcome', 'way', 'tried', 'reason', 'code', 'retry', 'cause', 'from', 'to', 'local', 'remote', 'error'];
+const clean = (value) => scrub((typeof value === 'string' ? value : JSON.stringify(value))
+  .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, 'an-address')
+  .replace(/(?:[0-9a-f]{0,4}:){3,}[0-9a-f]{0,4}/gi, 'an-address')
+  .replace(/[\w-]+\.local\b/g, 'a-local-name')).slice(0, 300);
+
+async function runtimeLogs(dir, found = []) {
+  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    if (entry.isDirectory()) await runtimeLogs(path.join(dir, entry.name), found);
+    else if (/^runtime(\.\d+)?\.log$/.test(entry.name)) found.push(path.join(dir, entry.name));
+  }
+  return found;
+}
 
 async function client() {
   if (!rpc) {
@@ -112,6 +129,28 @@ const ops = {
   async built({ file, words }) {
     const text = await readFile(path.join(desktop, file), 'utf8');
     return words.filter((word) => text.includes(word)).length;
+  },
+
+  /** The lines of the app's own runtime logs on this side that say which way a link went, or why there was none. */
+  async ways() {
+    const files = await runtimeLogs(path.dirname(process.env.HOME));
+    const lines = [];
+    for (const file of files) {
+      for (const text of (await readFile(file, 'utf8')).split('\n')) {
+        try { lines.push(JSON.parse(text)); } catch { /* an empty or cut line */ }
+      }
+    }
+    lines.sort((a, b) => String(a.t).localeCompare(String(b.t)));
+    const seen = new Map();
+    for (const { t, msg, data } of lines) {
+      if (!WAY_LINES.test(msg)) continue;
+      const fields = WAY_FIELDS.filter((key) => data?.[key] !== undefined && !(key === 'remote' && msg === 'peer connected'));
+      const what = [msg, ...fields.map((key) => `${key}=${clean(data[key])}`)].join(' ');
+      const entry = seen.get(what);
+      if (entry) entry.times += 1;
+      else seen.set(what, { at: String(t).slice(11, 19), ms: data?.ms, times: 1 });
+    }
+    return { files: files.length, lines: [...seen].slice(0, 40).map(([what, { at, ms, times }]) => `${at} ${what}${ms === undefined ? '' : ` ms=${Number(ms)}`}${times > 1 ? ` (${times}×)` : ''}`) };
   },
 
   async quit() {
