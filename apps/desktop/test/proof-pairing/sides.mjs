@@ -99,7 +99,7 @@ export class Side {
   }
 
   /** Skips the first run as the person who already has a company. */
-  async setUp() { await this.rpc('settings.update', { onboarding: { completed: true, step: 'done' } }); }
+  async setUp() { await this.rpc('settings.update', { profile: { name: 'Nora Example' }, onboarding: { completed: true, step: 'done' } }); }
 
   async shot(what) {
     if (!this.up) return;
