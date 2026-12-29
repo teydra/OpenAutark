@@ -9,6 +9,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 ## 0.3.77-beta.7
 
 - An app update no longer waits for hours because of a message field: an empty one never holds the restart back, and a started message that this device has kept does not either; it stands in the field again after the restart. Before, Autark showed “The window did not confirm that its drafts are saved”, tried again and again, and each try could interrupt the agents of the other companies on that PC. Now the window that updates is asked first, so a no there interrupts nobody, and logs/main.log names the reason behind “update not installed”. This works from the update after this one; if the update to this version is held back that way, open a page without a message field, such as Calendar, and leave the PC alone for a few minutes.
+- A company with very many files starts sooner: Autark no longer compares all stored files with the sync's change list before it is ready, but afterwards, bit by bit. In a company with 230,000 files that step took 4 to 5 seconds. Nothing to repair.
 
 ## 0.3.77-beta.6
 
