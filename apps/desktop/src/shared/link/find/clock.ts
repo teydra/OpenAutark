@@ -24,7 +24,7 @@ const AFTER_A_MOVE = 5 * MINUTE;
 export class Clock {
   private readonly world: World;
   private readonly relays: readonly string[];
-  private readonly moved: () => void;
+  private readonly moved: (away: boolean) => void;
   private away = 0;
   /** The difference of the last look, also a small one. */
   private exact = 0;
@@ -36,8 +36,8 @@ export class Clock {
   /** Relays agreed at least once. */
   known = false;
 
-  /** `moved`: the difference changed, or it settled. */
-  constructor(world: World, relays: readonly string[], moved: () => void) { this.world = world; this.relays = relays; this.moved = moved; }
+  /** `moved`: the difference changed (`away`), or it only settled. */
+  constructor(world: World, relays: readonly string[], moved: (away: boolean) => void) { this.world = world; this.relays = relays; this.moved = moved; }
 
   /** Seconds since 1970, corrected. */
   seconds(): number { return this.here() + this.away; }
@@ -73,10 +73,11 @@ export class Clock {
     this.settle(away);
   }
   private settle(away: number): void {
-    const news = away !== this.away || !this.settled;
+    const other = away !== this.away;
+    const news = other || !this.settled;
     this.away = away;
     this.settled = true;
-    if (news) this.moved();
+    if (news) this.moved(other);
   }
   /** The difference that `need` relays agree on, and more than half of those that answered. Takes who it asks out of `left`. */
   private async ask(left: string[], atOnce: number, need: number): Promise<number | undefined> {

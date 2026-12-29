@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { relayOrder, sealKey, sealMessage, topic, hourOf } from '../../../src/shared/link/find/roots.ts';
 import { writeMessage, type Message } from '../../../src/shared/link/find/messages.ts';
 import { writeEvent } from '../../../src/shared/link/find/event.ts';
+import { Finder } from '../../../src/shared/link/find/finder.ts';
+import { Knock } from '../../../src/shared/link/find/knock.ts';
 import { ALL, bytes, hello, MINUTE, Net, number, pair, SECOND } from './find-net.ts';
 
 const good = (list: { host: string; state: string }[]): string[] => list.filter((one) => one.state === 'good').map((one) => one.host);
@@ -171,6 +173,22 @@ test('a clock one hour wrong is noticed and corrected, on either side', async ()
   }
 });
 
+test('a time that becomes known only after the first knocks makes the device knock again at once', async () => {
+  const net = new Net();
+  const from = net.time.at;
+  const world = net.world('a', { behind: 60 * MINUTE });
+  const late = new Finder({ ...world, date: async (host) => (net.time.at - from < 45 * SECOND ? undefined : world.date!(host)) }, net.hosts);
+  net.finders.push(late);
+  const { a, b } = pair(late, net.finder('b'));
+  const knock = new Knock(a.way, () => void a.way.send(hello()));
+  knock.start();
+  await net.time.advance(45 * SECOND);
+  assert.equal(b.heard.length, 0);
+  await net.time.advance(20 * SECOND);
+  assert.ok(b.heard.length > 0);
+  knock.stop();
+  net.stop();
+});
 test('topics go with the hours, and the device is still heard after a night of sleep', async () => {
   const net = new Net(6);
   const { a, b } = pair(net.finder('a'), net.finder('b'));

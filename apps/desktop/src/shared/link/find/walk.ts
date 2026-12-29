@@ -86,6 +86,7 @@ export class Inbox extends Walk {
   private gathering = false;
   private run = 0;
   private stood = false;
+  private anew = false;
   /** Not every device of the world asks anew at the full hour. */
   private readonly minute = 2 + Math.floor(Math.random() * 19);
 
@@ -104,13 +105,16 @@ export class Inbox extends Walk {
     this.gathering = true;
     this.hub.later(() => { this.gathering = false; void this.refresh(); }, GATHER);
   }
-  /** The topics of this hour, the last and the next. */
-  async refresh(): Promise<void> {
+  /** The topics of this hour, the last and the next. `anew`: the time was moved, so nobody could hear what was said until now, and
+   * who listens is told again that it stands. */
+  async refresh(anew = false): Promise<void> {
+    if (anew) this.anew = true;
     const run = ++this.run;
     const seconds = this.hub.clock.seconds();
     const all = [...this.listeners];
     const lists = await Promise.all(all.map((one) => topics(one.root, seconds)));
     if (run !== this.run) return;
+    if (this.anew) this.anew = this.stood = false;
     this.hour = hourOf(seconds);
     this.byTopic = new Map();
     lists.forEach((list, at) => { for (const topic of list) this.byTopic.set(topic, (this.byTopic.get(topic) ?? new Set()).add(all[at]!)); });

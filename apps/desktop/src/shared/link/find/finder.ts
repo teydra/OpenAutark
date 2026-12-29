@@ -40,7 +40,7 @@ class Center implements Hub, LineOwner {
   constructor(world: World, relays: readonly string[]) {
     this.world = world;
     this.relays = relays;
-    this.clock = new Clock(world, relays, () => { for (const one of this.inboxes.values()) void one.refresh(); this.changed(); });
+    this.clock = new Clock(world, relays, (away) => { for (const one of this.inboxes.values()) void one.refresh(away); this.changed(); });
   }
   now(): number { return this.world.now(); }
   report(error: unknown): void { this.world.report?.(error); }
