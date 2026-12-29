@@ -1,7 +1,8 @@
 // Owns: where two devices meet on public relays (29.12.2026), byte for byte as the PC's shared/link/find/roots.ts: the root of two
 // paired devices and of a device's door, and from a root the topic of the hour, the key that seals and the order of the relays. A
 // relay sees random text on a random topic.
-//   place   the bytes the relay order is worked out from: for a pair and a door the listener's fingerprint, one inbox for all of them
+//   place   the bytes the relay order is worked out from: for a pair and a door the listener's fingerprint, one inbox for all of them;
+//           where a pairing begins (a number, a QR code, a join code) the root itself, and its talk stays with the one it began on
 // The find key is the X25519 form of the Ed25519 device key that every signed list already holds. Its secret stays with the keeper of
 // the device key (DeviceKey.pairRoot), which hands out the pair's root alone.
 // A sealed message: base64 of iv (12) | AES-256-GCM of (length, 4 bytes big-endian | JSON | zeros up to one of SIZES) and its tag.
@@ -72,6 +73,38 @@ public final class Roots {
 
     /** The door of a device, for one it does not know yet. */
     static byte[] door(byte[] listenerPublic) { return Crypto.sha256(Strict.utf8("wf-root-door-v1|" + Strict.hex(place(listenerPublic)))); }
+
+    /** Where a pairing goes on: the root, and the bytes its relays are ordered by. */
+    static final class Meeting {
+        final byte[] root, place;
+        Meeting(byte[] root, byte[] place) { this.root = root; this.place = place; }
+    }
+
+    private static Meeting meeting(byte[] root) { return new Meeting(root, root); }
+
+    /** Where whoever has these nine digits asks a person's devices, or a company's main PC. */
+    static Meeting number(String number, boolean company) {
+        if (!number.matches("[0-9]{9}")) throw new IllegalArgumentException("a number has nine digits");
+        return meeting(Crypto.sha256(Strict.utf8("wf-root-" + (company ? "company" : "person") + "-v1|" + number)));
+    }
+
+    /** From the 16 random bytes in a QR code. */
+    static Meeting qr(byte[] value) {
+        need(value, 16);
+        return meeting(Crypto.sha256(Crypto.concat(Strict.utf8("wf-root-qr-v1|"), value)));
+    }
+
+    /** From the last 43 characters of a join code. */
+    static Meeting code(String last43) {
+        if (!last43.matches("[A-Za-z0-9_-]{43}")) throw new IllegalArgumentException("43 characters are needed");
+        return meeting(Crypto.sha256(Strict.utf8("wf-root-code-v1|" + last43)));
+    }
+
+    /** What an `ask` and its `take` share from here on. Throws for a key that gives nothing secret. */
+    static Meeting talk(byte[] mine, byte[] theirs, byte[] q, Meeting began) {
+        need(q, 16);
+        return new Meeting(Crypto.hkdf(Crypto.x25519(mine, theirs), q, "wf-root-talk-v1", 32), began.place);
+    }
 
     // ------------------------------------------------------------------ topic, order, keys
 
