@@ -30,7 +30,7 @@ function guest(t: TestContext, volume: 'works' | 'ignored' | 'throws' = 'works')
   const before = Object.getOwnPropertyDescriptor(globalThis, 'Audio');
   Object.defineProperty(globalThis, 'Audio', { value: Player, configurable: true });
   const media = browserMedia();
-  const room = new GuestRoom(media, () => undefined);
+  const room = new GuestRoom(media, () => undefined, () => assert.fail('nobody joins here'));
   t.after(() => {
     if (before) Object.defineProperty(globalThis, 'Audio', before); else Reflect.deleteProperty(globalThis, 'Audio');
     room.leave();

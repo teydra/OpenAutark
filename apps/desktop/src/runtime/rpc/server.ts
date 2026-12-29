@@ -43,7 +43,7 @@ import { callLogOf } from '../calls/wiring.ts';
 import { liveForDevice, ringForDevice } from './ring-device.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { settingsReply } from './settings-reply.ts';
-import { callSignalFor } from './call-signal.ts';
+import { targeted } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
 import { splitForReader } from './handlers/splits.ts';
 import type { SplitGroupView } from '../../shared/model/splits.ts';
@@ -340,8 +340,8 @@ export class RpcServer {
     if (isPages(client)) { if (pageHears(event, data)) this.send(client, { event, data: seenBy(client.scope, event, event === 'agent.activity' ? work() : data) }); return; } // security/page-calls.ts
     if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
     if (client.scope.kind === 'person') { this.forwardPerson(client, topic, event, data); return; }
-    if (event === 'calls.signal') {
-      const visible = callSignalFor(this.deps.services(), client.scope, data);
+    if (event === 'calls.signal' || event === 'guests.offer') {
+      const visible = targeted(this.deps.services(), client.scope, event, data);
       if (visible) this.send(client, { event, data: visible });
       return;
     }
@@ -371,7 +371,7 @@ export class RpcServer {
   /** F-52: an event for a person's device – only what they may see, from their perspective. */
   private forwardPerson(client: Client, topic: Topic, event: EventName, data: unknown): void {
     // A non-owner person's scope cannot attach a call leg on this runtime.
-    if (client.scope.kind !== 'person' || event === 'calls.signal') return;
+    if (client.scope.kind !== 'person' || event === 'calls.signal' || event === 'guests.offer') return;
     const services = this.deps.services();
     if (!personMayReceive(services, client.scope, topic, event, data)) {
       const removal = personRemoval(services, client.scope, topic, event, data); // a chat they left: the row goes

@@ -17,10 +17,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, chromium } from 'playwright-core';
-import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
-import { bridge, channel, openGuest, watchPeers } from '../e2e/lib/guest-rig.mjs';
+import { channel, openGuest, watchPeers } from '../e2e/lib/guest-rig.mjs';
+import { localRelays } from '../e2e/lib/local-relays.mjs';
 import { connect } from '../e2e/lib/runtime-client.mjs';
-import { startRelay } from '../unit/rendezvous/rig.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -102,9 +101,11 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   await mkdir(shots, { recursive: true });
   const microphone = path.join(profile, 'inside.wav');
   await writeFile(microphone, beeps(INSIDE, 20));
+  const relays = await localRelays();
+  t.after(() => relays.close());
   const app = await electron.launch({
     executablePath: electronPath, args: [root, '--mute-audio', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`], cwd: root, timeout: 60_000,
-    env: testNetworkEnv(profile, { WORKFORCE_PERSON_TOKEN: PERSON_TOKEN, WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
+    env: testNetworkEnv(profile, { WORKFORCE_PERSON_TOKEN: PERSON_TOKEN, WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0', WORKFORCE_TEST_FIND: relays.side().at('') }),
   });
   let rpc;
   t.after(async () => {
@@ -116,10 +117,7 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForSelector('.shell', { timeout: 60_000 });
-  const relay = await startRelay();
-  t.after(() => relay.close());
   await page.addInitScript(watchPeers);
-  await page.routeWebSocket(DEFAULT_RELAY, bridge(relay));
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' }, profile: { name: 'Stan Test' } });
@@ -143,7 +141,7 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   let address;
   const guests = { asked: [], errors: [] };
   const letIn = async (name, options) => {
-    const guest = await openGuest(browser, relay, address, options, guests);
+    const guest = await openGuest(browser, relays.side(), address, options, guests);
     await guest.getByLabel('Your name').fill(name);
     await guest.getByRole('button', { name: 'Join', exact: true }).click();
     await page.getByRole('group', { name: `${name} (guest) wants to join` }).getByRole('button', { name: 'Let in' }).click();

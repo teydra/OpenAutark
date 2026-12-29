@@ -1,0 +1,130 @@
+// Owns: One invitation, one reliable ordered data channel. Only the ICE/DTLS description goes to the
+// introduction service. The first message proves the invitation; every subsequent message is sealed too.
+import { fromUtf8, utf8 } from '../../shared/bytes.js';
+                                                               
+import { DEFAULT_STUN } from '../../shared/model/relay.js';
+                                                
+
+const MAX_SEALED = 16 * 1024;
+const MAX_PENDING = 512_000;
+
+// Project browser SDP onto the server's single data-section profile. Never send local hostnames,
+// TCP or relay candidates. With only mDNS addresses and no public candidate there is no route.
+function localSdp(sdp        )         {
+  const lines = sdp.split(/\r?\n/);
+  const candidates = lines.filter((line) => /^a=candidate:[\da-f]+ 1 udp \d+ [\da-f:.]+ \d+ typ (?:host|srflx)(?: |$)/i.test(line));
+  if (!candidates.length || !lines.includes('a=mid:0')) throw new Error('No direct guest route');
+  return [
+    'v=0', 'o=- 1 1 IN IP4 0.0.0.0', 's=-', 't=0 0', 'a=group:BUNDLE 0',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0',
+    ...lines.filter((line) => /^a=(?:mid|ice-ufrag|ice-pwd|fingerprint|setup|sctp-port|max-message-size):/.test(line)),
+    ...candidates.slice(0, 32), 'a=end-of-candidates', '',
+  ].join('\r\n');
+}
+
+const dtls = (sdp                    ) => {
+  const hash = /^a=fingerprint:sha-256 ([\da-f:]{95})$/im.exec(sdp ?? '')?.[1];
+  if (!hash) throw new Error('Missing guest fingerprint');
+  return hash.toLowerCase();
+};
+
+export class GuestWire {
+                   pc = new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }] });
+                   dc = this.pc.createDataChannel('autark-guest', { negotiated: true, id: 0, ordered: true });
+                   deadline = setTimeout(() => this.close(), 18_000);
+                   ended            ;
+          sending = Promise.resolve();
+          receiving = Promise.resolve();
+          queued = 0;
+          cipher                ;
+  closed = false;
+
+  constructor(ended            ) {
+    this.ended = ended;
+    this.dc.binaryType = 'arraybuffer';
+    this.dc.onclose = this.dc.onerror = () => this.close();
+    this.pc.onconnectionstatechange = () => {
+      if (['failed', 'closed'].includes(this.pc.connectionState)) this.close();
+    };
+  }
+
+  async describe(type                    )                  {
+    await this.pc.setLocalDescription(type === 'offer' ? await this.pc.createOffer() : await this.pc.createAnswer());
+    if (this.pc.iceGatheringState !== 'complete') await new Promise      ((resolve) => {
+      const finish = () => { clearTimeout(timer); this.pc.onicegatheringstatechange = null; resolve(); };
+      const timer = setTimeout(finish, 4_000);
+      this.pc.onicegatheringstatechange = () => { if (this.pc.iceGatheringState === 'complete') finish(); };
+    });
+    if (this.closed) throw new Error('Guest left');
+    return localSdp(this.pc.localDescription .sdp);
+  }
+
+  async remote(type                    , sdp         )                {
+    if (typeof sdp !== 'string' || sdp.length > 14 * 1024 || !/^m=application /m.test(sdp) ||
+        /^m=(?!application )| typ relay\b/m.test(sdp)) throw new Error('Not a guest introduction');
+    await this.pc.setRemoteDescription({ type, sdp });
+  }
+
+  // Bind the invitation proof to this pair of DTLS endpoints, in offer/answer order.
+  context()         {
+    const local = this.pc.localDescription ;
+    const remote = this.pc.remoteDescription ;
+    const [guest, host] = local.type === 'offer' ? [local, remote] : [remote, local];
+    return 'autark-guest-direct-v1|' + dtls(guest.sdp) + '|' + dtls(host.sdp);
+  }
+
+  knock(make                       )       {
+    this.dc.onopen = () => {
+      void make().then((proof) => { if (!this.closed) this.dc.send(JSON.stringify(proof)); }).catch(() => this.close());
+    };
+  }
+
+  listen(check                                )       {
+    this.dc.onmessage = ({ data }) => {
+      this.dc.onmessage = () => this.close();
+      if (typeof data !== 'string' || data.length > 2048) return this.close();
+      void Promise.resolve().then(() => check(JSON.parse(data)        )).catch(() => this.close());
+    };
+  }
+
+  onMessage(cipher               , got                       )       {
+    clearTimeout(this.deadline);
+    this.cipher = cipher;
+    this.dc.onmessage = ({ data }) => {
+      if (!(data instanceof ArrayBuffer) || data.byteLength > MAX_SEALED || (this.queued += data.byteLength + 128) > MAX_PENDING) return this.close();
+      this.receiving = this.receiving.then(async () => {
+        if (this.closed) return;
+        const bytes = await cipher.open(new Uint8Array(data));
+        this.queued -= data.byteLength + 128;
+        if (!bytes) return this.close();
+        if (this.closed) return;
+        let frame         ;
+        try { frame = JSON.parse(fromUtf8(bytes)); } catch { return; }
+        if (frame && typeof frame === 'object') got(frame        );
+      }).catch(() => this.close());
+    };
+  }
+
+  send(data        )       {
+    if (this.closed || !this.cipher) return;
+    const bytes = utf8(data);
+    if (bytes.length + 16 > MAX_SEALED || (this.queued += bytes.length + 128) > MAX_PENDING) return this.close();
+    this.sending = this.sending.then(async () => {
+      if (this.closed) return;
+      const frame = await this.cipher .seal(bytes);
+      this.queued -= bytes.length + 128;
+      if (this.closed) return;
+      if (this.dc.bufferedAmount > MAX_PENDING) return this.close();
+      this.dc.send(frame);
+    }).catch(() => this.close());
+  }
+
+  close()       {
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.deadline);
+    this.dc.close();
+    this.pc.close();
+    this.ended();
+  }
+}

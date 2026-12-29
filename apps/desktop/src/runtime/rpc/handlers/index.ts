@@ -31,6 +31,7 @@ import { register as callsLive } from './calls-live.ts'; // Calls rebuilt (P2): 
 import { register as screen } from './screen.ts'; // a screen's own settings for an agent: screen.take / answer
 import { register as callsLook } from './calls-look.ts'; // screen share: calls.share / lookFrame
 import { register as callsRing } from './calls-ring.ts'; // Calls rebuilt (P3): calls.role / invite / recent
+import { register as guests } from './guests.ts'; // the door of a meeting's guest link
 import { register as callsVoice } from './calls-voice.ts'; // Calls rebuilt (P4): calls.engines / voiceOffer / voiceEvents / audioPort
 import { register as repair } from './repair.ts'; // repair.state: the start notice when a start could not open the company (also served by repair/server.ts)
 import { register as myId } from './my-id.ts'; // 23.12.2026: the person's own My ID, for the menu
@@ -71,7 +72,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts registers system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, moonwalk, pane, work, remote, myId, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, appCalls, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, plugins, pluginStore, pluginSettings, pluginDevices, companies, sideTabs, phoneUse, direct, securityMode, fullAutark, terms, securityApprovals, voicePlan, voiceClaude, receipts, texts, github, githubGit, rpcMethods, screen, session];
+const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, moonwalk, pane, work, remote, myId, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, guests, appCalls, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, plugins, pluginStore, pluginSettings, pluginDevices, companies, sideTabs, phoneUse, direct, securityMode, fullAutark, terms, securityApprovals, voicePlan, voiceClaude, receipts, texts, github, githubGit, rpcMethods, screen, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

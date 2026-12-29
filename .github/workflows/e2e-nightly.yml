@@ -56,6 +56,9 @@ jobs:
       - run: npm ci --no-fund --no-audit
         working-directory: services/remote-relay
       - run: node scripts/build.mjs
+      # A meeting's guest opens the link in any browser (meeting-guest-browsers.test.mjs); Chrome is on the runner already.
+      - if: matrix.job == 'browser'
+        run: npx --no-install playwright-core install --with-deps firefox webkit
       # The agent browser is a real window (runtime/browser/launch.ts, never headless), and the runner has no screen:
       # the browser files get a virtual one (xvfb comes with the image).
       - name: The files, one after another

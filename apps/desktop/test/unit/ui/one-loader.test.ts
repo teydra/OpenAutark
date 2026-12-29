@@ -87,15 +87,15 @@ function loadingSigns(files: ReadonlyMap<string, string>): string[] {
 // #endregion
 
 /**
- * Every page source of the app and the website by its path under apps/. Without the guests' page of 0.3.77-beta.5: it stays
- * byte for byte as it was published, for the links already sent; the page for new links (meet/2) is read.
+ * Every page source of the app and the website by its path under apps/. Without the finished guest pages in public/meet:
+ * they stay as they were published, for the links of older hosts; today's page is built from desktop/src.
  */
 function pages(): Map<string, string> {
   const files = new Map<string, string>();
   const walk = (dir: string) => {
     for (const entry of readdirSync(path.join(APPS, dir), { withFileTypes: true })) {
       const file = `${dir}/${entry.name}`;
-      if (dir === 'website/public/meet' && entry.name !== '2') continue;
+      if (file === 'website/public/meet') continue;
       if (entry.isDirectory()) { if (entry.name !== 'vendor') walk(file); }
       else if (/\.(tsx?|css|html|m?js)$/.test(entry.name)) files.set(file, readFileSync(path.join(APPS, file), 'utf8'));
     }

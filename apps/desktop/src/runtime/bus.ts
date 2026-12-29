@@ -3,9 +3,10 @@
 // Owns: synchronous fan-out with error isolation. Never: persistence or cross-process delivery.
 
 import type { EventMap, EventName } from '../shared/api/events.ts';
+import type {} from '../shared/model/guest-door.ts';
 
 // The target is private routing metadata, not part of the RPC event.
-export type BusEventMap = EventMap & { 'calls.signal': { to: string } };
+export type BusEventMap = EventMap & { 'calls.signal': { to: string }; 'guests.offer': { to: string } };
 type Listener<E extends EventName> = (data: BusEventMap[E]) => void;
 type AnyListener = (event: EventName, data: unknown) => void;
 
