@@ -62,7 +62,7 @@ declare module '../contracts.ts' {
 }
 
 /** Tests turn it on here, never by changing the constant. */
-export interface MyIdStart { mesh?: Pick<DeviceMesh, 'call' | 'online' | 'register'>; identity?: DeviceIdentity; finding?: Finding; pairing?: Pairing; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
+export interface MyIdStart { mesh?: Pick<DeviceMesh, 'call' | 'online' | 'register'>; identity?: DeviceIdentity; finding?: Finding; pairing?: Pairing; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; relays?: MyIdDeps['relays']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
 
 /** An address on this PC where nobody answers: a test profile must not knock at our server. */
 const NOWHERE = 'ws://127.0.0.1:9';
@@ -179,7 +179,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         if (tried) changed();
         return tried;
       },
-      store, clock: s.clock, timers, log: s.log, ...(start.finding ? { finding: start.finding, relays: { stun: () => rtcStun(s.settings.get().devices) } } : {}), ...(start.pairing ? { pairing: start.pairing } : {}), host: s.host, company, card, changed, kinds: own.kinds,
+      store, clock: s.clock, timers, log: s.log, ...(start.finding ? { finding: start.finding, relays: start.relays ?? { stun: () => rtcStun(s.settings.get().devices) } } : {}), ...(start.pairing ? { pairing: start.pairing } : {}), host: s.host, company, card, changed, kinds: own.kinds,
       alone: () => begins(),
       linked: (is) => {
         if (is !== 'in' && is !== 'ask') return {};

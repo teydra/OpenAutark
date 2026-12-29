@@ -39,7 +39,7 @@ export function speakingOf(deps: MyIdDeps, { speaker, notes, joining, gone, note
   let found: FoundOthers | undefined;
   const noted = () => { found?.look(); told(); };
   const listed = () => {
-    if (!gone()) { links.tell(); meeting.refresh(); joining.listed(); deps.friends?.look(); }
+    if (!gone()) { links.tell(); meeting.refresh(); joining.listed(); }
     noted();
   };
   const links = new Links({

@@ -157,7 +157,8 @@ export class Joining {
 
   /** The server took this device for its number, or the connection to it is gone. */
   reached = (at: boolean): void => { this.#reach?.reached(at); };
-  listed(): void { this.#desk?.listed(); this.#introduce?.look(); }
+  /** The list is another now, by a word of another device or by what the person did here. */
+  listed(): void { this.#desk?.listed(); this.#introduce?.look(); this.#deps.friends?.look(); }
   wake(): void { this.#introduce?.wake(); }
 
   // ---------------------------------------------------------------- the older device
