@@ -20,6 +20,9 @@ public final class UseLinkThreadTest {
         steps();
         queuedCompletion();
         wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java"));
+        String company = source("app/src/main/java/com/teydralab/autark/android/CompanyLink.java");
+        int asks = company.indexOf("connection.onUnlisted(use::listAgain);");
+        check(asks > 0 && asks < company.indexOf("connection.start(port")); // heard from the first round on
         restricted();
         System.out.println(assertions + " phone-use thread, wiring and off-text assertions passed.");
     }

@@ -28,7 +28,7 @@ import { again, homeOf } from '../host/user-home.ts';
 import { personId } from '../shared/home-user.ts';
 import { staysHome, userHomes } from '../shared/model/my-id.ts';
 import { loadingOf } from '../host/company-loading.ts';
-import { companyOwnership, startupOwnership } from '../host/company-ownership.ts';
+import { apart, companyOwnership, startupOwnership } from '../host/company-ownership.ts';
 import { CREATING_FILE, holdsCompany, holdsCompanyAt } from '../host/company-folder.ts';
 import { spawnDesktopApp } from '../host/child-process.ts';
 import { appStart } from '../host/linux-screen.ts';
@@ -244,7 +244,7 @@ export function launchCompany(flag: string | null, companies: Places, flags: { r
     for (let left = 20; ; left -= 1) { // others hold the lock only for moments
       try { settleAlone(companies); break; } catch (error) {
         if (left <= 1) { unsure = error; break; }
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, apart(100));
       }
     }
   }
