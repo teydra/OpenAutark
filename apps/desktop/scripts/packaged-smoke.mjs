@@ -48,6 +48,7 @@ try {
   if (missing.length) throw new Error(`The packaged app does not load: ${missing.join(', ')}`);
   await mkdir('test-results', { recursive: true });
   await writeFile('test-results/windows-packaged-smoke.json', JSON.stringify({ ...state, sha256: createHash('sha256').update(await readFile(executablePath)).digest('hex'), fakeEngine: true, productionAccounts: false }, null, 2));
+  console.log(`Started ${state.exe}; it loaded from its own folder: ${NAMES.join(', ')}`);
 } finally {
   // Playwright closes only its own Electron application, not other desktop sessions.
   if (desktop) await desktop.close();
