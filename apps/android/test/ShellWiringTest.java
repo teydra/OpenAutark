@@ -460,10 +460,10 @@ public final class ShellWiringTest {
         String keys = source("MyIdPad.java");
         check(keys.contains("if (from < to && pad.getContentDescription() == null) explain(pad)")
                 && keys.contains("keys.setContentDescription(help)") && keys.contains("pad == keys && keys.isShown() && screen.reader()")
-                && keys.contains("keys.announceForAccessibility(help)") && keys.contains("TalkBack double taps") && keys.contains("enter the two numbers there")
+                && keys.contains("keys.announceForAccessibility(help)") && keys.contains("TalkBack double taps") && keys.contains("enter the numbers there")
                 && keys.contains("tap with one finger"), "the pad explains direct taps and the other way to answer before any key works");
         check(keys.contains("MyIdScreen.glass(event)") && !keys.contains("setOnClickListener"), "the explanation is not another way to press a key");
-        check(keys.contains("build(word.optBoolean(\"newNumbers\"))") && keys.contains("newNumbers ? \"New numbers\" : \"Try again\"")
+        check(keys.contains("build(word.optBoolean(\"newNumbers\"), word.optBoolean(\"paste\"))") && keys.contains("newNumbers ? \"New numbers\" : \"Try again\"")
                 && keys.contains("else if (\"again\".equals(mode)) call = \"again\";"), "the retry key takes the page's label, not a different action");
         check(keys.contains("waits = word.optBoolean(\"waits\")") && keys.contains("if (\"again\".equals(mode)) PairLook.enable(action, !waits);")
                 && keys.contains("view.isEnabled()"), "a retry that has to wait holds its own key, not Scan");

@@ -1,6 +1,7 @@
 // This device joins a My ID (design 1.4 and 1.7): first the number, with what every device of that My ID can then open here,
-// then the four digits to type on the other device (two where an older version is on either side), or the link another device copied. A request that stands still says why and what helps; where this device can't
-// scan (door.ts canScan) nothing here offers or names it. Back ends the request, closing the menu does not.
+// then the four digits to type on the other device (two where an older version is on either side), or the link another device
+// copied. A request that stands still says why and what helps; where this device can't scan (door.ts canScan) nothing here
+// offers or names it. Back ends the request, closing the menu does not.
 // Owns: the view of the new device and the one behind "Use another My ID" and "Set up again". Never: joining by itself.
 
 import { useState } from 'preact/hooks';

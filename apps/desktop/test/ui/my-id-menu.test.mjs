@@ -1288,7 +1288,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     // It stands still: why, and what helps.
     for (const [stop, line, next] of [
       ['no-match', /That did not match\. If you had not typed yet, somebody else answered\./, 'New numbers'],
-      ['late', 'Nobody typed the numbers in time.', 'New numbers'],
+      ['late', 'Nobody typed the numbers in time, or the connection broke off.', 'New numbers'],
       ['declined', 'Your other device declined.', 'New numbers'],
       ['nobody', 'No device answers under this number. Open Autark on your other device.', 'Try again'],
       ['offline', /^Connect to the internet first/, 'Try again'],
@@ -2676,7 +2676,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await shoot(`${at}-plain-digits-late`);
     for (const [stop, line, next] of [
       ['no-match', 'That did not match. If you had not typed yet, somebody else answered.', 'New numbers'],
-      ['late', 'Nobody typed the numbers in time.', 'New numbers'],
+      ['late', 'Nobody typed the numbers in time, or the connection broke off.', 'New numbers'],
       ['declined', 'Your other device declined.', 'New numbers'],
       ['nobody', 'No device answers under this number. Open Autark on your other device.', 'Try again'],
       ['offline', 'Connect to the internet first.', 'Try again'],

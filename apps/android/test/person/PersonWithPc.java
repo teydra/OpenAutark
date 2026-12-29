@@ -6,6 +6,7 @@ import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.RtcEngine;
 import com.teydralab.autark.android.relay.RtcMeet;
 import com.teydralab.autark.android.relay.RtcPipe;
+import com.teydralab.autark.android.relay.find.JoinAir;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -28,6 +29,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class PersonWithPc {
     private static final Phone PHONE = new Phone();
     private static Device device;
+    /** The public relays, for a phone that pairs without the server too; the PC dials the same ones. */
+    private static JoinAir air;
     /** What a phone that stopped waits for (`enterAndStop`). */
     private static CountDownLatch on = new CountDownLatch(0);
 
@@ -113,8 +116,9 @@ public class PersonWithPc {
     private static Object does(Map<String, Object> ask) throws Exception {
         switch (Json.str(ask, "do")) {
             case "start": // the app comes to the front
-                device = new Device(PHONE, Json.str(ask, "url"), Json.str(ask, "own"), (int) Json.num(ask, "port", 0), texts(ask.get("everybody")).toArray(new String[0]));
+                device = new Device(PHONE, Json.str(ask, "url"), Joining.Doors.of(() -> air == null ? null : air.pairing), Json.str(ask, "own"), (int) Json.num(ask, "port", 0), texts(ask.get("everybody")).toArray(new String[0]));
                 return Json.map("ok", true);
+            case "air": air = new JoinAir(); return Json.map("hosts", air.hosts());
             case "end": // and goes
                 device.end();
                 device = null;
@@ -145,6 +149,8 @@ public class PersonWithPc {
             }
             // What the person does to let a new device in.
             case "code": return device.asks((service, answer) -> answer.is(Json.map("text", service.openCode())));
+            case "link": return device.asks((service, answer) -> answer.is(Json.map("text", service.link())));
+            case "own": return device.asks((service, answer) -> service.own(Json.str(ask, "id"), Boolean.TRUE.equals(ask.get("yes")), true, answer));
             case "enter": return device.asks((service, answer) -> service.enter(Json.str(ask, "digits"), null, true, answer));
             case "decline": device.running.with(MyIdService::decline); return Json.map("ok", true);
             case "enterAndStop": stops(Json.str(ask, "digits")); return Json.map("ok", true);
