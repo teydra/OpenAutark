@@ -173,3 +173,20 @@ test('chat.send: a leading "ch_" on a real chat id still finds the chat (the too
   assert.equal((await h.send({ to: `ch_${job.id}`, text: 'Uploaded.' })).data.ok, true, 'a task id with the prefix reaches its thread');
   assert.equal(logged.length, 1, `logged once per agent, not per line: ${JSON.stringify(logged)}`);
 });
+
+test('29.12.2026: a question that went out silently in a task\'s room is named to the agent; progress, a link, an @mention and an ask are not', async () => {
+  const h = setup();
+  const job = h.tasks.create({ title: 'Pick the glasses', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: HUMAN_ID });
+  const unheard = async (text: string, more: Record<string, unknown> = {}) => {
+    const out = await h.send({ to: job.id, text, ...more });
+    assert.equal(out.failed, false, out.text);
+    return out.text.includes('tasks.save with ask');
+  };
+  assert.equal(await unheard('I would take the lighter pair. Shall I order it?'), true);
+  assert.equal(await unheard('Shall I order it?', { quiet: true }), true);
+  assert.equal(await unheard('Three pairs compared.'), false, 'progress');
+  assert.equal(await unheard('Source: https://example.com/glasses?size=m and `a ? b : c`'), false, 'a link and code ask nothing');
+  assert.equal(await unheard('@Ben, which one is lighter?'), false, 'it names whom it asks');
+  assert.equal(await unheard('Shall I order it?', { push: true }), false, 'the person hears it');
+  assert.equal(await unheard('Compared.\n\n```ui\n{"type":"choice","id":"go","question":"Shall I order it?","options":["Yes","No"],"todo":true}\n```'), false, 'it is in their list');
+});

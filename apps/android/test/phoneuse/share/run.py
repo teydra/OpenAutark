@@ -382,6 +382,7 @@ stubs = {
             asked.onActivityResult(ASK, yes ? Activity.RESULT_OK : Activity.RESULT_CANCELED, yes ? new Intent() : null);
         }
 """ + answer,
+    package + ".FindSetup": "static final class Beat { Beat(Object service) {} void close() {} }",
     package + ".NativePort": """
         interface Listener { void voiceLive(boolean on, String kind, boolean connected, boolean starting); default boolean inFront() { return true; } }
         static final class Quiet { void stop() {} void cancel() {} }

@@ -75,6 +75,12 @@ export const phoneOffers = (): boolean => phoneStatus.value !== null && nativeCa
 /** Whether this window may see and add them: the one condition for the tiles. A colleague's browser session has none. */
 export const offersHere = (): boolean => (platform === 'desktop' ? can('companies.offers') : phoneOffers());
 
+/** Without the companies whose tile still offers "Open": in the list above the tiles they would stand a second time. */
+export function besideTiles<T extends { id: string | null; current: boolean }>(list: T[]): T[] {
+  const open = new Set((offerRows.value ?? []).map(({ key }) => { const now = offerSteps.value.get(key); return now?.at === 'in' ? now.id : undefined; }));
+  return list.filter(({ id, current }) => current || id === null || !open.has(id));
+}
+
 /** The rows hold still: what is shown keeps its place, and one just added stays with its "Open". */
 export function keepRows<T extends OfferRow>(shown: T[], offers: T[], steps: Steps): T[] {
   const now = new Map(offers.map((offer) => [offer.key, offer]));

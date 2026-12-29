@@ -135,7 +135,7 @@ public final class ShellWiringTest {
         String made = main.substring(main.indexOf("@Override public void onCreate(Bundle state) {"), main.indexOf("private void reportCrash("));
         check(made.contains("if (state != null && state.getBoolean(MOVING)) awaitMove();") && made.indexOf("awaitMove();") < made.indexOf("arrivals.came(first, "), "the next one does not take it before it knows its screen");
         check(saved.contains("String code = port == null ? null : companies.screen() == null ? ownCode() : late.back(SystemClock.elapsedRealtime());") && saved.indexOf("out.putString(HELD, code);") < saved.indexOf("Intent waits = arrivals.last();")
-                && main.contains("if (held != null && state.getInt(HELD_IN) == companies.size()) CompanyLink.waitingLink(this).keep(held, state.getLong(HELD_AT));")
+                && main.contains("if (held != null && !held.equals(HomePage.waiting()) && state.getInt(HELD_IN) == companies.size()) CompanyLink.waitingLink(this).keep(held, state.getLong(HELD_AT));")
                 && main.indexOf(".keep(held, ") < main.indexOf("Runnable proceed = () -> {"), "the code on the person's pairing screen goes with it");
         check(main.indexOf(".keep(held, ") > main.indexOf("leaveUnseen(getApplicationContext()") && main.indexOf(".keep(held, ") > main.indexOf("forgetNative(this,"), "the company count is checked after both pending removals");
         check(main.contains("ownPlace = state == null ? null : PhoneRoutes.place(state.getString(\"route\"));")

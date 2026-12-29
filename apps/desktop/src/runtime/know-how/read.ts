@@ -94,7 +94,7 @@ export async function readFound(href: string, ask: AskPage): Promise<FoundPage |
   if (!answer.ok) return shut(`HTTP ${answer.status}`);
   if (/html/i.test(answer.type) || (!answer.type && /^\s*</.test(answer.raw))) {
     const text = mainText(answer.raw);
-    return text.length >= MIN_TEXT ? { ...pageFacts(answer.raw), text } : shut('the page holds hardly any text without its scripts');
+    return text.length >= MIN_TEXT ? { ...pageFacts(answer.raw, href), text } : shut('the page holds hardly any text without its scripts');
   }
   if (!/^\s*(text\/|application\/(json|xml))/i.test(answer.type)) return shut(`it is a file of the kind ${answer.type.split(';')[0] || 'unknown'}`);
   return answer.raw.trim().length >= MIN_TEXT ? markdownPage(answer.raw, url.pathname.split('/').at(-1) || url.hostname) : shut('the page is nearly empty');

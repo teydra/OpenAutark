@@ -39,10 +39,10 @@ android {
         // 21.11.: 0.3.18 – the phone hears dictation itself at the person's ChatGPT plan (page and bubble; the PC's way
         // when that gives nothing).
         // 24.11.: 0.3.19 – the Tasks page's day line, month and Tasks/Calendar switch (page), sign-in work to an agent.
-        versionCode = 97
-        versionName = '0.3.77-beta.6'
+        versionCode = 98
+        versionName = '0.3.77-beta.7'
     }
-    sourceSets { main { assets.srcDir('build/generated/ui'); assets.srcDir('build/generated/usage') } } // the interface (build.ps1); the usage counter's address
+    sourceSets { main { assets.srcDir('build/generated/ui'); assets.srcDir('build/generated/usage'); assets.srcDir('build/generated/find') } } // the interface (build.ps1); the usage counter's address; the public relays
     flavorDimensions = ['store']
     productFlavors {
         site { dimension = 'store' }
@@ -101,7 +101,12 @@ def copyUsageReceiver = tasks.register('copyUsageReceiver', Copy) {
     from(rootProject.file('../desktop/resources/feedback/receiver.json'))
     into(layout.buildDirectory.dir('generated/usage/usage'))
 }
-tasks.named('preBuild') { dependsOn(copyUsageReceiver) }
+// The public relays by which devices find each other: the desktop's own file, so that both sides stand at the same ones.
+def copyFindRelays = tasks.register('copyFindRelays', Copy) {
+    from(rootProject.file('../desktop/src/shared/link/find/relays-v1.json'))
+    into(layout.buildDirectory.dir('generated/find/find'))
+}
+tasks.named('preBuild') { dependsOn(copyUsageReceiver, copyFindRelays) }
 dependencies {
     // Direct-only phone links, libwebrtc data channels (assets/licenses/webrtc.txt).
     implementation('ch.threema:webrtc-android') { version { strictly '149.0.0' } }

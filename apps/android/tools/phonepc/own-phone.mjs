@@ -15,7 +15,7 @@ export const seconds = (since) => Math.round((Date.now() - since) / 1000);
 export const wrote = (tag) => `written-by-an-agent-${tag}`;
 
 /** What the app itself says before there is a page, and before it deletes (OwnWords.java, OwnStart.java). */
-export const WORDS = { start: 'Start without a PC', size: /text="([^"]*\d+ MB to download now[^"]*)"/, yes: 'Start', only: /text="([^"]*exists only on this phone[^"]*)"/ };
+export const WORDS = { start: 'New company', size: /text="([^"]*\d+ MB to download now[^"]*)"/, yes: 'Start', only: /text="([^"]*exists only on this phone[^"]*)"/ };
 const FIRST = 'Casey West', FOUNDER = 'Test Person', COMPANY = 'Phone Company';
 const MEETING = 'telecoding-relay.onrender.com'; // ConnectionAddress.DEFAULT_RELAY
 

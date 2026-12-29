@@ -174,6 +174,20 @@ public final class Links {
         reach();
     }
 
+    /** A pipe to that device is ready, made from here: this phone opens the line, whoever's turn it is. */
+    void made(String fp) {
+        if (stopped) return;
+        try {
+            for (Whom.Pin pin : whom().pins) {
+                if (!pin.fp.equals(fp) || lines.containsKey(pin.pub) || trying.contains(pin.pub) || patience.left(pin.pub, out(pin.pub)) > 0) continue;
+                Rest rest = rests.remove(pin.pub);
+                if (rest != null) timers.clear(rest.timer);
+                open(pin);
+                return;
+            }
+        } catch (RuntimeException notNow) { reach(); } // the record cannot be read at the moment
+    }
+
     /** Whether a new device at this address may ask to join now: it counts as one more line from there. */
     boolean takeAsk(String address) { return !stopped && knocks.take(address); }
 
@@ -330,6 +344,7 @@ public final class Links {
         return new DeviceKey() {
             @Override public byte[] pub() { return pub; }
             @Override public byte[] sign(byte[] data) { return Crypto.fromB64url(speaker.sign(data, as)); }
+            @Override public byte[] pairRoot(byte[] theirs) { return speaker.pairRoot(theirs, as); }
         };
     }
 
@@ -340,7 +355,7 @@ public final class Links {
 
     /** One way after the other; `tried`: at least one of them was there. */
     private void next(Whom.Pin pin, int at, boolean tried) {
-        if (stopped) { trying.remove(pin.pub); return; }
+        if (stopped || lines.containsKey(pin.pub)) { trying.remove(pin.pub); return; } // it came by itself meanwhile
         if (at == ways.size()) {
             trying.remove(pin.pub);
             if (tried && !lines.containsKey(pin.pub)) rest(pin.pub); // no way at all: the way itself says when there is one

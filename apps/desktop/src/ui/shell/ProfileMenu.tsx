@@ -50,7 +50,7 @@ import { choose, confirm } from '../lib/dialog.tsx';
 import { phonePcMayGo, phonePcOwns, usePhonePc } from '../lib/phone-pc.ts';
 import { act } from '../settings/controls.tsx';
 import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, plural, removeHereQuestion } from '../settings/company-actions.ts';
-import { offerRows, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
+import { besideTiles, offerRows, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
 import { companyList, pcUsers } from '../settings/settings-lists.ts';
 import type { CompanyAction, CompanyRow } from '../settings/company-actions.ts';
 import { CompanyPanel, useCompanyEditor, type Editor } from '../settings/CompanyFields.tsx';
@@ -252,7 +252,8 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const listed = platform === 'desktop' && (companies.value.length > 0 || !companyList.loaded.value);
   const editor = useCompanyEditor(open || !!acting || !!phoneActing || !!editing);
   const mine = userGroups(companies.value, pcUsers.value).find((user) => user.current);
-  const here = phone ? phoneItems(phoneCompanies.value, current?.person || name, setPhoneActing, !!editor) : companyItems(mine?.companies ?? [], name, setActing);
+  const once = <T extends { id: string | null; current: boolean }>(list: T[]) => offered ? besideTiles(list) : list;
+  const here = phone ? phoneItems(once(phoneCompanies.value), current?.person || name, setPhoneActing, !!editor) : companyItems(once(mine?.companies ?? []), name, setActing);
   const elsewhere = offered ? <CompanyTiles rows={offerRows.value} close={close} /> : undefined;
   const add = phone ? () => { close(); addCompany(); } : listed ? () => { close(); setAdding(true); } : undefined;
   return (

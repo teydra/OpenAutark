@@ -111,6 +111,16 @@ final class FakeMeeting implements AutoCloseable {
         for (Phone phone : phones.values()) phone.say(Json.map("t", "presence", "fp", pc.fp, "online", false));
     }
 
+    /** An offer that reached this PC another way than through this server (the public relays): its answer. */
+    String takes(Pc pc, String offer) {
+        FakeRtc rtc = FakeRtc.find(offer);
+        if (rtc == null) throw new AssertionError("Not the phone's own offer");
+        Pipe pipe = rtc.connect(closed::incrementAndGet);
+        channels.put(pipe, pc);
+        pipe.listen(new Channel(pc, pipe));
+        return offer.replace("actpass", "active");
+    }
+
     /** Its direct channels end, and it stays online. */
     void cut(Pc pc) { channels.forEach((pipe, device) -> { if (device == pc) pipe.close(); }); }
 

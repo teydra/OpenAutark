@@ -887,8 +887,8 @@
    ]
   },
   "skills/skills/places.md": {
-   "v": 2,
-   "sha256": "e49121cc34eb5567efe3d909c649ca42295d0fb4e4d7555d9eeba7d88a960df3",
+   "v": 3,
+   "sha256": "258ad34af05e07de9ec7ff483c0c5a49f3f88861e9d125572fdb790e7d78d882",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.find"

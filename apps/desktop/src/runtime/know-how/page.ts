@@ -8,7 +8,7 @@ import { htmlToText } from '../tools/builtin/web.ts';
 import { decodeEntities, stripTags } from '../tools/builtin/web-search.ts';
 
 /** What a page says about itself. */
-export interface PageFacts { title: string; description: string; heads: string[] }
+export interface PageFacts { title: string; description: string; heads: string[]; sells?: true }
 
 /** Parts of a page that are never its text. */
 const CHROME = /<(script|style|noscript|svg|template|iframe|nav|footer|aside|form|button|select|head)\b[\s\S]*?<\/\1>/gi;
@@ -35,6 +35,21 @@ function longest(html: string, name: string): string {
   return best;
 }
 
+/** A part of an address where a site takes money for what it offers. Not "sign up" or "get started": forums and manuals have those too. */
+const PRICES = /\/(?:pricing|prices?|preise|tarife?s?|precios|prezzi|checkout|contact-sales|book-a-demo|request-a?-?demo|free-trial)(?:[/?#.]|$)/i;
+
+/** Whether a page links to prices on its own site: its host, or one above or below it (blog.x.com and x.com). Menus and footers count, that is where the link stands. */
+function sellsHere(html: string, url: string): boolean {
+  const host = (address: string): string => new URL(address).hostname.replace(/^www\./, '');
+  const own = host(url);
+  return [...html.matchAll(/<a\b[^>]*>/gi)].some(([tag]) => {
+    const href = decodeEntities(attr(tag, 'href'));
+    if (!PRICES.test(href) || !URL.canParse(href, url)) return false;
+    const to = new URL(href, url), there = host(to.href);
+    return PRICES.test(to.pathname) && (there === own || there.endsWith(`.${own}`) || own.endsWith(`.${there}`));
+  });
+}
+
 /** The page without chrome; within it its main element, within that its longest article – each where it holds the text. */
 function mainHtml(html: string): string {
   const body = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(CHROME, ' ');
@@ -52,8 +67,8 @@ export function mainText(html: string): string {
   return htmlToText(words).split('\n').filter((line) => line.trim() !== '-' && !/^#{1,6}\s*$/.test(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** Title, meta description and the headings (h2, h3) of the main part, each heading once, in page order. */
-export function pageFacts(html: string): PageFacts {
+/** Title, meta description and the headings (h2, h3) of the main part, each heading once, in page order; with its address also whether its site sells something. */
+export function pageFacts(html: string, url?: string): PageFacts {
   const described = new Map<string, string>();
   for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
     const name = (attr(tag, 'name') || attr(tag, 'property')).toLowerCase();
@@ -65,5 +80,6 @@ export function pageFacts(html: string): PageFacts {
     title: plain(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '') || described.get('og:title') || '',
     description: described.get('description') ?? described.get('og:description') ?? '',
     heads: [...new Set(heads)],
+    ...(url && sellsHere(html, url) ? { sells: true as const } : {}),
   };
 }

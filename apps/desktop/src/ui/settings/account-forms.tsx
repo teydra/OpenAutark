@@ -93,7 +93,7 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
     whenItAnswers(added.id, accounts, () => pushToast({ title: `${label} added` }));
   });
   const id = `add-${props.kind}`;
-  const hint = props.kind === 'api' ? 'Test sends one tiny message, billed to the key. The key is stored encrypted on this PC' : 'A model server on this PC or in your network';
+  const hint = props.kind === 'api' ? 'Test sends one tiny message, billed to the key. The key is stored encrypted where Autark runs' : 'A model server where Autark runs or in your network';
   const wrong = Boolean(fixed && serviceOfKey(key) && serviceOfKey(key)!.id !== fixed); // never retargeted, never sent
   return (
     <div class="add-account inline-form">
