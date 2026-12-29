@@ -3,7 +3,7 @@ description: "I open this when I link another PC to the company (devices.connect
 ---
 
 <!--
-minApp: 0.3.77-beta.6
+minApp: 0.3.77-beta.8
 -->
 
 # PCs in different networks: the meeting server
