@@ -57,7 +57,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
   let levels: number[] = [];
   let x1 = 0, y1 = 0, x2 = 0, y2 = 0; // two high-passes at 100 Hz: hum and table knocks are no voice
   let take = 0, asked = 0, resting = 0, before = '', busy = false, closed = false;
-  type Part = { take: number; to: number; sound: Float32Array; piece: number; words: string; spoken: number }; // piece, words: on the line; -1 without it
+  type Part = { take: number; to: number; sound: Float32Array; piece: number; up: boolean; words: string; spoken: number }; // piece, words: on the line; -1 without it. up: the line was there, also for a part cut in the middle
   let seen: { take: number; to: number; words: string } | undefined; // the last reading of a sentence so far
   const parts: Part[] = [], reads: Array<{ take: number; to: number; done: Promise<string | undefined> }> = [];
   let piece = 0, open = false, sent = 0, flow = '', clock = 0, fell = 0, mute = 0; // flow: the line's words now; fell: when the last one came
@@ -93,7 +93,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
   const finish = (end: number, voice: number): void => {
     const past = voice === Infinity; // cut in the middle: the line has heard past the cut, so only the reading counts and the line gets the rest again
     const spoken = Date.now() - (framed - Math.min(voice, end)) / MS; // when the speech in it ended
-    parts.push({ take, to: voice, sound: held.slice(0, end), piece: open && !past ? piece : -1, words: flow, spoken });
+    parts.push({ take, to: voice, sound: held.slice(0, end), piece: open && !past ? piece : -1, up: open, words: flow, spoken });
     if (open) { piece++; deps.line!.end(); }
     open = false;
     flow = '';
@@ -169,7 +169,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     if (mute > 1) { mute = 0; deps.line?.dead(); }
     if (words === undefined) { deps.unheard(); return; }
     if (words) before = `${before} ${words}`.trim().slice(-BEFORE);
-    deps.part(words, { way: part.piece >= 0 ? 'line' : 'pieces', read: own ? 'line' : 'whole', firm: Math.max(0, Math.round(Date.now() - part.spoken)) });
+    deps.part(words, { way: part.up ? 'line' : 'pieces', read: own ? 'line' : 'whole', firm: Math.max(0, Math.round(Date.now() - part.spoken)) });
   };
   const work = async (): Promise<void> => {
     if (busy) return;
@@ -205,7 +205,7 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
       show(flow);
     },
     lost() {
-      for (const part of parts) part.piece = -1;
+      for (const part of parts) { part.piece = -1; part.up = false; }
       piece = sent = 0;
       open = false;
       flow = '';

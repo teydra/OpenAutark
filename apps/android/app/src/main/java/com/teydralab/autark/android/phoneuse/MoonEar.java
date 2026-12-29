@@ -83,6 +83,8 @@ final class MoonEar {
         final short[] sound;
         /** On the line; -1 without it. */
         int piece;
+        /** The line was there, also for a part cut in the middle. */
+        boolean up;
         String words, read;
         /** The line's words count for it. */
         boolean own;
@@ -194,7 +196,7 @@ final class MoonEar {
     /** The line is gone; the next one counts from 0. */
     void lost() {
         synchronized (lock) {
-            for (Part part : parts) part.piece = -1;
+            for (Part part : parts) { part.piece = -1; part.up = false; }
             piece = sentTo = 0;
             pours = false;
             flow = "";
@@ -230,6 +232,7 @@ final class MoonEar {
         Part part = new Part(take, to, Arrays.copyOf(sound, end), pours && !past ? piece : -1, flow);
         if (seen != null && seen.covers(take, to)) part.read = seen.words;
         part.spoken = System.nanoTime() - (length - Math.min(voiceTo, end)) / SpokenAudio.samples(1) * 1_000_000L;
+        part.up = pours;
         parts.add(part);
         if (pours) {
             piece++;
@@ -355,7 +358,7 @@ final class MoonEar {
 
     private static How how(Part part) {
         int firm = (int) Math.max(0, (System.nanoTime() - part.spoken) / 1_000_000);
-        return new How(part.piece >= 0 ? "line" : "pieces", part.own ? "line" : "whole", firm);
+        return new How(part.up ? "line" : "pieces", part.own ? "line" : "whole", firm);
     }
 
     /** The whole part as it was read; the line's words when that takes too long. */
