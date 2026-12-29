@@ -11,6 +11,7 @@ import { Boundary } from '../blocks/Boundary.tsx';
 import { backLayerOpen, closeBackLayer } from '../lib/back-layers.ts';
 import { ContextMenuHost } from '../lib/context-menu.tsx';
 import { ConfirmHost } from '../lib/dialog.tsx';
+import { PanelHost } from '../lib/panel.tsx';
 import { ANSWER_MS } from '../lib/in-time.ts';
 import { setPhoneUsage, usePhoneUsage } from '../lib/phone-usage.ts';
 import { dismissToast, toastError, toasts } from '../lib/toasts.ts';
@@ -23,6 +24,7 @@ import { CreateCard, DeviceCard } from './HomeCards.tsx';
 import { homeNow, useHome } from './home.ts';
 import { Card, Choice } from './parts.tsx';
 import { askCompany, askLook, callHome, followHome, homeLook, phoneLink, phoneStage } from './phone-home.ts';
+import { FriendsLayer } from '../shell/friends/FriendsLayer.tsx';
 import { PhoneHomeMenu } from './PhoneHomeMenu.tsx';
 import { TermsWords } from './TermsCard.tsx';
 
@@ -106,6 +108,8 @@ function PhoneHome() {
           </div>
         </div>
       </main>
+      <FriendsLayer phone />
+      <PanelHost />
       <ConfirmHost />
       <ContextMenuHost />
     </div>

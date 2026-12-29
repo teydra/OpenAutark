@@ -53,6 +53,9 @@ export function speakingOf(deps: MyIdDeps, { speaker, notes, joining, gone, note
     pins: () => links.pins(), presence: () => links.wake(), other,
   });
   const { me, root, is } = store.look();
+  // Before the listener on the own number: from its first moment it hears people too.
+  const friends = me && root && is === 'in' ? deps.friends?.open({ speaker, me, root, places: () => own?.places() ?? [] }) : undefined;
+  if (friends) ways.push(Object.assign(() => undefined, { stopOpening: friends.close }));
   if (me && root && is === 'in') joining.open({ speaker, meeting, root, me });
   const own = me && root ? near?.({
     asks: { ...joining.asks, take: links.takeAsk }, long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.known(),
@@ -65,7 +68,7 @@ export function speakingOf(deps: MyIdDeps, { speaker, notes, joining, gone, note
   // Beside the others, not in their turn: it dials by itself and gives Links the line that is ready.
   if (finding && me && root) {
     const rtc = relays?.rtc ?? new PcRtc({ log, stun: () => relays?.stun?.(), listed: RTC_TRIES });
-    found = new FoundOthers({ finding, rtc, store, speaker, notes, links, clock, timers, log, me, listed, noted: told });
+    found = new FoundOthers({ finding, rtc, store, speaker, notes, links, clock, timers, log, me, listed, noted: told, ...(friends?.box ? { texts: friends.box } : {}) });
     ways.push(Object.assign(() => undefined, { needed: () => found?.look(), stopOpening: () => found?.close() }));
   }
   return { speaker, links, meeting, ...(own ? { near: own } : {}), ...(found ? { found } : {}) };

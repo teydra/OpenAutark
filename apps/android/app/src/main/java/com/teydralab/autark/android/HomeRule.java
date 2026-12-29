@@ -18,9 +18,9 @@ final class HomeRule {
     /** What a call gets that may only come from the home itself. */
     static final String NOT_HERE = "not here";
 
-    /** What the app takes from the home's page: nothing that needs a company, a call or a microphone. `switch` opens one just loaded here. */
+    /** What the app takes from the home's page: nothing that needs a company, and of calls only that one with a friend has its sound. `switch` opens one just loaded here. */
     private static final Set<String> TAKEN = new HashSet<>(Arrays.asList(
-        "home", "myId", "myId.pad", "offers", "offerAdd", "switch", "usage", "beta", "colors", "haptic"));
+        "home", "myId", "myId.pad", "myId.friendTalk", "offers", "offerAdd", "switch", "usage", "beta", "colors", "haptic"));
 
     private HomeRule() {}
 

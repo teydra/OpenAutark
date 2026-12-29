@@ -36,5 +36,9 @@ test('Android: the incoming call notice and the "Call running" notice carry the 
   const note = read(`${ANDROID}CallVoiceNote.java`);
   assert.ok(note.includes(`public static final String TEXT = "${AI_VOICE_NOTICE}";`), 'the same words as the page');
   assert.match(read(`${ANDROID}CallNotice.java`), /String voice = with == null \? CallVoiceNote\.TEXT : CallVoiceNote\.TEXT \+ " · " \+ with;[\s\S]*\.setSubText\(label \+ " · " \+ voice\)/, 'the ring notice: its header line ("AI call" first, then the notice, "who rings along" after it)');
-  assert.match(read(`${ANDROID}KeepAlive.java`), /if \(call\) builder\.setContentText\(CallVoiceNote\.TEXT\)/, 'the call notice: its line while the call runs');
+  const alive = read(`${ANDROID}KeepAlive.java`);
+  assert.match(alive, /if \(call && !people\) builder\.setContentText\(CallVoiceNote\.TEXT\)/, 'the call notice: its line while the call runs');
+  // 29.12.2026: a call with a friend by My ID has no AI in it. Any other voice of the page, or a call of the phone's own, brings the line back.
+  assert.match(alive, /boolean friendsAlone\(\) \{ return friendTalk && !ownVoice && !nativeCall; \}/, 'only between people it is left out');
+  assert.match(alive, /people = friendsAlone\(\);/);
 });

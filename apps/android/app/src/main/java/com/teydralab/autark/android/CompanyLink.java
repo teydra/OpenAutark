@@ -26,8 +26,10 @@ import com.teydralab.autark.android.relay.Entrance;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.NetworkWake;
 import com.teydralab.autark.android.relay.PageLink;
+import com.teydralab.autark.android.relay.PageTexts;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.relay.UiFiles;
+import java.io.File;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -124,6 +126,9 @@ final class CompanyLink {
         };
     }
 
+    /** What waits of a company's lines without a link (relay/PageTexts); it goes with the company (MainActivity.forgetNative). */
+    static File textsOf(Context context, String company) { return new File(new File(context.getFilesDir(), "texts"), Crypto.hex(Crypto.sha256(Crypto.utf8(company))).substring(0, 32)); }
+
     /** Starts the company's connection on its own port (an IOException when that stays taken) and its phone-use socket. */
     static CompanyLink open(Context context, String company, PhoneConnection.Paired paired, int port, String gate, Events events, int slot) throws IOException {
         Context app = context.getApplicationContext();
@@ -133,7 +138,12 @@ final class CompanyLink {
         };
         PhoneConnection connection = new PhoneConnection(paired, status); // a stored or seen address directly, else the tunnel
         String mark = DeviceMark.of(app);
+        PageTexts texts = new PageTexts(textsOf(app, company));
+        texts.onNote(data -> AppNotices.event(app, data));
+        connection.texts(texts);
         connection.onLinked(() -> {
+            String used = connection.usedPc();
+            for (PhoneConnection.Pc pc : connection.pcs()) if (pc.fingerprint.equals(used)) texts.rode(pc.publicKey);
             if (mark != null) connection.pageLink().tell(Json.map("t", "mark", "mark", mark)); // the PC knows this device again after a reinstall; an older one does not listen
             events.linked();
             LeaveLook.look(app, events);

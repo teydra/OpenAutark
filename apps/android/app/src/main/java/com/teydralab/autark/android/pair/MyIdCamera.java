@@ -18,7 +18,7 @@ public final class MyIdCamera extends FrameLayout {
         this.scan = scan;
         setClickable(true);
         PairLook look = new PairLook(activity);
-        TextView hint = look.text("Scan the QR code of My ID on your other device.", 16, 0xFFFFFFFF, true);
+        TextView hint = look.text(scan.forFriend() ? "Scan the code your friend shows under People." : "Scan the QR code of My ID on your other device.", 16, 0xFFFFFFFF, true);
         hint.setBackgroundColor(0xAA000000);
         hint.setPadding(look.dp(16), look.dp(12), look.dp(16), look.dp(12));
         camera = new ScanView(activity, look, code -> {
@@ -26,7 +26,7 @@ public final class MyIdCamera extends FrameLayout {
             boolean taken = scan.read(code, hint::setText);
             if (taken) back.run();
             return taken;
-        }, () -> hint.setText("The camera is not available. Close it in other apps, or type My ID."));
+        }, () -> hint.setText(scan.forFriend() ? "The camera is not available. Close it in other apps, or type your friend's My ID." : "The camera is not available. Close it in other apps, or type My ID."));
         addView(camera, new LayoutParams(-1, -1));
         addView(hint, new LayoutParams(-1, -2, Gravity.BOTTOM));
         View close = look.quiet("Close", 0xFFFFFFFF, back);

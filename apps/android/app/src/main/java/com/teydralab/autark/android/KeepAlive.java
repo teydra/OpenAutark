@@ -41,6 +41,9 @@
 // just now (hears, 22.12.2026). The wake lock for the locked phone's listener (Hotword.locked) is TodoButton's, which knows when it
 // is dark. holdsMicrophone stays the page's voice alone.
 // 29.12.2026: it holds the half-hourly alarm of finding other devices without our server (FindSetup.Beat).
+// 29.12.2026: a phone without a company runs it too as soon as its person has a friend by My ID (FriendNotice.keeps): their lines and rings
+// come in over My ID, which lives as long as this service. A call with such a friend (friendTalk) holds what the page's call holds; no
+// AI speaks in it, so its notice does not say so.
 // Never: connects, reads or sends anything, records itself, makes a projection, or posts its plain notice again while nothing changed.
 package com.teydralab.autark.android;
 
@@ -87,6 +90,8 @@ public final class KeepAlive extends Service {
     private static boolean pageConnected;
     /** The page's call is only on its way, no voice of it is there yet: the service holds it, its sound is not taken (sound). */
     private static boolean pageStarting;
+    /** The page's call with a friend by My ID has its sound, and whether the page's own voice (NativePort 'voice.live') is live beside it. */
+    private static boolean friendTalk, ownVoice;
     /** A take with the phone's sound or a shared screen runs (its End), or null. */
     private static Runnable phoneEnd;
     /** The End of the latest shared screen (shares): while it is phoneEnd, the notice says that the screen is shared. */
@@ -110,6 +115,8 @@ public final class KeepAlive extends Service {
     private boolean projection;
     private boolean projecting;
     private boolean sharing;
+    /** The notice is that of a call between people alone. */
+    private boolean people;
     /** The phoneCall type is wanted (an accepted ring's call), and whether the running foreground has it. */
     private boolean phoneCallWanted;
     private boolean phoneCall;
@@ -188,6 +195,8 @@ public final class KeepAlive extends Service {
     /** The page's voice went live, got `connected` or ended (main thread); kind 'call' takes the audio focus, any other is a recording.
      *  `starting`: that call has no voice yet; the page says so again without the word once it has. */
     static void voice(Context context, boolean on, String kind, boolean connected, boolean starting) {
+        ownVoice = on;
+        if (!on && friendTalk) { on = connected = true; kind = "call"; } // a recording beside the friend's call ended: the call goes on
         pageVoice = on;
         pageKind = on ? kind : null;
         pageConnected = on && connected;
@@ -195,6 +204,15 @@ public final class KeepAlive extends Service {
         follow(context);
         if (pageConnected) CallSound.connected(); // a call that already runs; one that begins with it says so in sound()
     }
+
+    /** A call with a friend by My ID has its sound in the page, or ended (main thread). */
+    static void friendTalk(Context context, boolean on) {
+        friendTalk = on;
+        if (!ownVoice) voice(context, false, null, false, false); // held by the line above it, or let go
+    }
+
+    /** Only people speak now. */
+    private static boolean friendsAlone() { return friendTalk && !ownVoice && !nativeCall; }
 
     /** A take with the phone's sound starts (`end`: what the notice's End does; PhoneAudioAsk, in front, right after the
      *  person's yes) or ended (null). Main thread. True when the service now runs with the mediaProjection type (or the
@@ -256,7 +274,7 @@ public final class KeepAlive extends Service {
             Runnable phone = phoneEnd;
             if (phone != null) phone.run(); // a take with the phone's sound ends (its PhoneAudio.stop says so through phoneAudio)
             MainActivity shown = MainActivity.shown();
-            if (pageVoice && (shown == null || !shown.voiceStop())) { pageVoice = false; pageKind = null; pageConnected = false; pageStarting = false; } // no page to ask: the notice goes by itself
+            if (pageVoice && (shown == null || !shown.voiceStop())) { pageVoice = friendTalk = ownVoice = false; pageKind = null; pageConnected = false; pageStarting = false; } // no page to ask: the notice goes by itself
             if (nativeCall) { if (shown != null && !pageVoice) shown.voiceStop(); CallSession.end(this); } // an accepted ring's call ends with the page's voice and Telecom's connection
             apply();
             if (!running) stopSelf();
@@ -308,7 +326,7 @@ public final class KeepAlive extends Service {
         boolean project = phoneEnd != null;
         boolean phone = nativeCall;
         boolean listen = hotword && !on;
-        boolean voiceSame = on == live && Objects.equals(what, kind) && phone == phoneCallWanted;
+        boolean voiceSame = on == live && Objects.equals(what, kind) && phone == phoneCallWanted && people == friendsAlone();
         if (voiceSame && heard != sounding) sound(heard); // the started call's voice opened, or a call gave way to the start of another: the notice stays
         // a microphone type Android refused (from the background) is asked for again: without it the listener hears only silence
         if (voiceSame && project == projection && share == sharing && (on || hotword) == mic && listen == listening && micHeld == mic) return;
@@ -320,6 +338,7 @@ public final class KeepAlive extends Service {
         projection = project;
         sharing = share;
         phoneCallWanted = phone;
+        people = friendsAlone();
         if (!voiceSame) hold(on, heard); // the switch or a projection alone changes neither the wake lock nor a call's audio
         foreground();
     }
@@ -444,7 +463,7 @@ public final class KeepAlive extends Service {
                 .setOnlyAlertOnce(true).addAction(new Notification.Action.Builder(null, "Off", end).build()).build();
         String title = sharing ? "Sharing your screen" : call ? ("Call running") : ("Recording");
         Notification.Builder builder = AppNotices.branded(new Notification.Builder(this, VOICE_CHANNEL)).setContentTitle(title);
-        if (call) builder.setContentText(CallVoiceNote.TEXT); // Konrad 27.11.2026: the call's voice is machine-generated, said for as long as the call runs
+        if (call && !people) builder.setContentText(CallVoiceNote.TEXT); // Konrad 27.11.2026: the call's voice is machine-generated, said for as long as the call runs
         if (sharing) builder.addAction(new Notification.Action.Builder(null, "Stop sharing", PendingIntent.getService(this, ID + 3,
                 new Intent(this, KeepAlive.class).setAction(SCREEN_STOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
         return builder.setContentIntent(open).setOngoing(true).setShowWhen(true).setWhen(since).setUsesChronometer(true)
