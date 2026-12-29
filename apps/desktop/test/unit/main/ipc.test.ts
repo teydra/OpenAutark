@@ -51,6 +51,7 @@ function setup(overrides: Partial<IpcDeps> = {}) {
       setRendererReady: ready => { calls.push(`ready:${ready}`); },
     },
     restartAck: (id, ok) => { calls.push(`ack:${id}:${ok}`); },
+    restartStep: (id, step) => { calls.push(`step:${id}:${step}`); },
     armMedia: kinds => { calls.push(`arm:${kinds.join('+')}`); },
     capture: { window: async () => 'data:image/png;base64,AA==', screen: async () => { throw new WorkforceError('unavailable', 'The screen could not be captured.'); } },
     files: {
@@ -161,13 +162,16 @@ test('argument validation: bad input never reaches the action', async () => {
   await bad(IPC.openExternal, 'file:///C:/Windows/System32/cmd.exe');
   // fire-and-forget channels drop invalid input silently
   ipc.send(e.app, IPC.prepareRestartAck, -1, true);
+  for (const step of ['Call Anna at nine', '', null, 3]) ipc.send(e.app, IPC.prepareRestartStep, 4, step); // only known names reach the log
+  ipc.send(e.subFrame, IPC.prepareRestartStep, 4, 'heard');
   assert.deepEqual(calls, []);
   // valid input passes
+  ipc.send(e.app, IPC.prepareRestartStep, 4, 'open chat');
   ipc.send(e.app, IPC.prepareRestartAck, 4, true);
   ipc.send(e.app, IPC.updateReady, true);
   assert.deepEqual(await ipc.invoke(e.app, IPC.filesOpen, 'a'.repeat(64), true), { ok: true, value: null });
   assert.deepEqual(await ipc.invoke(e.app, IPC.openExternal, 'https://example.com'), { ok: true, value: null });
-  assert.deepEqual(calls, ['ack:4:true', 'ready:true', 'open:true', 'external:https://example.com/']);
+  assert.deepEqual(calls, ['step:4:open chat', 'ack:4:true', 'ready:true', 'open:true', 'external:https://example.com/']);
 });
 
 test('runtime connect posts a port to the asking renderer (none when the runtime is stopped)', async () => {

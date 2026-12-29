@@ -9,7 +9,7 @@
 // is RPC), never adds bridge members beyond WorkforceDesktopApi.
 
 import { computed, effect } from '@preact/signals';
-import type { BubbleCall, NavigateRequest } from '../../shared/api/desktop.ts';
+import type { BubbleCall, NavigateRequest, RestartStep } from '../../shared/api/desktop.ts';
 import { switchToTab } from '../workspace/pages.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
 import { dictationLive } from '../lib/dictation.ts';
@@ -86,12 +86,15 @@ export async function openTarget(request: NavigateRequest): Promise<void> {
  * or kept on this device). Rejects when its words are safe in neither place: the preload then
  * acks `ok: false` and main keeps the window instead of restarting over unsaved input.
  */
-export async function saveDraftsNow(): Promise<void> {
+export async function saveDraftsNow(step: (name: RestartStep) => void = () => {}): Promise<void> {
+  step('all drafts');
   flushAllDrafts();
+  step('task line');
   await saveLineNow();
   const id = shownConversationId.value;
   if (!id) return;
   // Use the composer's captured chat, author and picked files, also while restarting.
+  step('open chat');
   if (!await draftOutlivesRestart(id)) throw new Error('The draft is not saved.');
 }
 

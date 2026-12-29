@@ -334,6 +334,23 @@ test('words the PC did not take hold back a restart only when this device cannot
   assert.equal(await one.draftOutlivesRestart('cv_unknown'), false);
 });
 
+test('a PC that is slow to answer does not hold back a restart: the words are kept on this device', async () => {
+  const chat = await fresh();
+  const one = await openWindow();
+  const release = holdAnswer();
+  one.updateDraft(chat, { text: 'Call Anna' });
+  let outlives: boolean | undefined;
+  const asked = one.draftOutlivesRestart(chat).then((kept) => { outlives = kept; });
+  await idb.idle();
+  assert.equal(outlives, true, 'answered while the PC still thinks');
+  assert.equal(rowOf(chat)?.text, 'Call Anna');
+  assert.deepEqual(sent(chat), ['Call Anna'], 'and they are on their way to the PC');
+  release();
+  await asked;
+  await idb.idle();
+  assert.equal(rowOf(chat), undefined, 'the PC has them: nothing is sent again after the start');
+});
+
 // ------------------------------------------------------------------ draftsSeeded
 
 test('saved drafts count as loaded only for the person and the connection that asked for them', async () => {

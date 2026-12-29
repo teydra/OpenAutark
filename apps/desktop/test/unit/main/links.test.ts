@@ -25,9 +25,9 @@ function timers() {
 }
 
 function contents(id = 5) {
-  const sent: Array<[string, ...unknown[]]> = [];
+  const sent: Array<[string, ...unknown[]]> = [], throttled: boolean[] = [];
   let destroyed = false;
-  return { id, sent, isDestroyed: () => destroyed, destroy: () => { destroyed = true; }, send: (channel: string, ...args: unknown[]) => { sent.push([channel, ...args]); } };
+  return { id, sent, throttled, setBackgroundThrottling: (allowed: boolean) => { throttled.push(allowed); }, isDestroyed: () => destroyed, destroy: () => { destroyed = true; }, send: (channel: string, ...args: unknown[]) => { sent.push([channel, ...args]); } };
 }
 
 test('renderer link: pushes only to a live page, queues navigate until the page loaded', () => {
@@ -80,6 +80,86 @@ test('renderer link: restart readiness and the prepare-restart ack', async () =>
   link.detach();
   assert.equal(await closing, true, 'window gone: nothing left to flush');
   assert.ok(changes >= 3);
+});
+
+test('renderer link: the page runs at full speed while its drafts are awaited, and as before afterwards', async () => {
+  const t = timers();
+  const link = new RendererLink({ setTimer: t.setTimer, clearTimer: t.clearTimer });
+  const page = contents();
+  const speedAtRequest: Array<boolean | undefined> = [];
+  const send = page.send;
+  page.send = (channel, ...args) => { if (channel === IPC.prepareRestart) speedAtRequest.push(page.throttled.at(-1)); send(channel, ...args); };
+  const id = () => (page.sent.at(-1) as [string, number])[1];
+  link.attach(page);
+  link.finishedLoading();
+
+  const confirmed = link.prepareRestart(1000);
+  assert.deepEqual(speedAtRequest, [false], 'lifted before the page is asked');
+  link.ack(id(), true);
+  await confirmed;
+  assert.deepEqual(page.throttled, [false, true]);
+
+  const silent = link.prepareRestart(1000);
+  t.fireAll();
+  await silent;
+  assert.deepEqual(page.throttled, [false, true, false, true], 'a timeout puts it back too');
+
+  page.throttled.length = 0;
+  link.setVoiceLive(true);
+  const inCall = link.prepareRestart(1000);
+  link.ack(id(), true);
+  await inCall;
+  assert.deepEqual(page.throttled, [false], 'a call keeps its full speed after the answer');
+  const ending = link.prepareRestart(1000);
+  link.setVoiceLive(false);
+  assert.deepEqual(page.throttled, [false], 'the call ended, the answer is still awaited');
+  link.ack(id(), true);
+  await ending;
+  assert.deepEqual(page.throttled, [false, true]);
+});
+
+test('renderer link: the log tells a refusal from a missing answer, and names the steps the page began', async () => {
+  const t = timers();
+  const lines: string[] = [];
+  let clock = 0;
+  const link = new RendererLink({ setTimer: t.setTimer, clearTimer: t.clearTimer, now: () => clock, log: line => lines.push(line) });
+  const page = contents();
+  const id = () => (page.sent.at(-1) as [string, number])[1];
+  link.attach(page);
+  link.finishedLoading();
+
+  const fine = link.prepareRestart(8000);
+  link.step(id(), 'heard');
+  link.ack(id(), true);
+  await fine;
+  assert.deepEqual(lines, [], 'a confirmation in time is not worth a line');
+
+  const refused = link.prepareRestart(8000);
+  clock = 40;
+  link.step(id(), 'open chat');
+  clock = 90;
+  link.ack(id(), false);
+  await refused;
+  assert.deepEqual(lines.splice(0), ['drafts before a restart: the window refused (90 ms); steps begun: open chat at 40 ms']);
+
+  clock = 0;
+  const silent = link.prepareRestart(8000);
+  const late = id();
+  clock = 12;
+  link.step(late, 'heard');
+  link.step(late, 'task line');
+  clock = 8000;
+  t.fireAll();
+  assert.equal(await silent, false);
+  clock = 9500;
+  link.step(late, 'open chat');
+  clock = 9600;
+  link.ack(late, true);
+  link.ack(late, true);
+  assert.deepEqual(lines, [
+    'drafts before a restart: the window gave no answer (8000 ms); steps begun: heard at 12 ms, task line at 12 ms',
+    'drafts before a restart: the window confirmed too late (9600 ms); steps begun: heard at 12 ms, task line at 12 ms, open chat at 9500 ms',
+  ]);
 });
 
 class FakeHost implements RuntimeHostLike<PortLike> {
