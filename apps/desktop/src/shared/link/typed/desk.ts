@@ -13,7 +13,8 @@ import { ASK_GONE, REQUEST_FOR, TRIES, type Carrier, type Lane, type Tools } fro
 import { Taker, type TakerEnd, type TakerSpec } from './taker.ts';
 
 /** One request as a screen may show it. Before a right proof only pc or phone is known of it. */
-export interface Asked { q: string; want: Want; kind: DeviceKind; lane: Lane; left: number; checking: boolean; proven: boolean }
+/** `q` and `rk` together are one request: `q` alone can be taken by anybody who heard it. */
+export interface Asked { q: string; rk: string; want: Want; kind: DeviceKind; lane: Lane; left: number; checking: boolean; proven: boolean }
 /** `wrong`: they did not match, and it can be tried again. `over`: that was the last try. `crowded`: others were refused, nothing was tried. */
 export type Entered = 'right' | 'wrong' | 'over' | 'crowded' | 'gone';
 
@@ -161,4 +162,4 @@ export class Desk {
   }
 }
 
-const asked = ({ ask, lane, taker, checking }: Held): Asked => ({ q: ask.q, want: ask.want, kind: ask.kind, lane, left: taker.left, checking, proven: !!taker.key });
+const asked = ({ ask, lane, taker, checking }: Held): Asked => ({ q: ask.q, rk: ask.rk, want: ask.want, kind: ask.kind, lane, left: taker.left, checking, proven: !!taker.key });

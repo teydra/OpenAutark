@@ -27,6 +27,8 @@ export interface AskerSpec {
   keep(done: Done, on: { taker: Taker; session: Session; q: Bytes }): Promise<Done | void>;
   /** A right proof came: from now on only this one counts. */
   found?(taker: Taker): void;
+  /** Signs the joining where that takes more than `me`'s key, such as a new key made for it. A throw ends the request. */
+  join?(taker: Taker, join: Session['join']): Promise<string>;
   /** Another wrong proof; so many are left. */
   wrong?(left: number): void;
 }
@@ -44,7 +46,8 @@ export class Asker {
   private readonly carrier: Carrier;
   private readonly spec: AskerSpec;
   private reply: Ephemeral | undefined;
-  private rk = '';
+  /** This request's public key, there once it is `ready`. */
+  rk = '';
   /** Every answer by its key, also those that are over: the same key again is the same answer. */
   private readonly takes = new Map<string, One>();
   private won: { one: One; taker: Taker; session: Session } | undefined;
@@ -134,7 +137,7 @@ export class Asker {
     const { want, me, about } = this.spec;
     try {
       const sig = await me.sign(signedText('mine', this.q, this.rk, one.ak, b64url(one.y!)));
-      const joinSig = want === 'device' ? await me.sign(joinText(taker.id, taker.key, me.key, session.join)) : undefined;
+      const joinSig = want === 'device' ? await (this.spec.join?.(taker, session.join) ?? me.sign(joinText(taker.id, taker.key, me.key, session.join))) : undefined;
       const mine: Mine = { w: 'mine', proof: b64url(session.askerProof), key: me.key, sig, ...(joinSig ? { joinSig } : {}), ...about };
       // Said again until `done`: the taker gives the same answer to the same key, also when its first one got lost.
       const again = (): void => { if (!this.over && !this.keeping) void one.line!.say(mine).then(() => { if (!this.over) this.later(again, 2 * PIECE_WITHIN); }); };

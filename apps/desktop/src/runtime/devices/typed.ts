@@ -52,7 +52,7 @@ export interface PairingDeps {
   fresh?: Fresh;
 }
 export interface Listening { readonly desk: Desk; close(): void }
-export interface Asking { readonly q: string; readonly end: Promise<AskerEnd>; at(place: string): void; stop(): void }
+export interface Asking { readonly q: string; readonly rk: string; readonly end: Promise<AskerEnd>; at(place: string): void; stop(): void }
 
 /** Digits nobody can foresee, for one request. */
 export const newDigits = (): string => String(randomInt(10 ** DIGITS)).padStart(DIGITS, '0');
@@ -113,7 +113,7 @@ export class Pairing {
     void asker.end.then(() => { dialer.stop(); this.#shut(paths); });
     for (const place of places) dialer.at(place);
     await asker.ready;
-    return { q: asker.q, end: asker.end, at: (place) => dialer.at(place), stop: () => asker.stop() };
+    return { q: asker.q, rk: asker.rk, end: asker.end, at: (place) => dialer.at(place), stop: () => asker.stop() };
   }
 
   /** Takes a socket that asks for /pair, or closes it. True: it is this one's now, and `ended` runs when it is gone. */
