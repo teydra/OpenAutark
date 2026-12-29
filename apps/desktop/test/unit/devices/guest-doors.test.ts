@@ -119,6 +119,33 @@ test('through a PC: the window gets the login this PC asked for, never one a gue
   assert.equal(offers[2]!.offer.pass, undefined);
 });
 
+test('a word under the number of a guest who is in ends nothing of that guest, only its own try', async (t) => {
+  const login = (user: string) => ({ urls: ['turn:93.184.216.34:47814?transport=udp'], user, word: 'word', until: 2_000_000_000 });
+  const ended: number[] = [];
+  let made = 0;
+  const { net, doors, offers, guest } = setup(t, async () => { const nth = ++made; return { logins: [login(`host${nth}`), login(`guest${nth}`)], end: () => { ended.push(nth); } }; });
+  const one = await link();
+  doors.listen('pc', { door: 'a', ...one });
+  await net.time.advance(3 * SECOND);
+  const { tries, way } = guest('g1', one, 5001);
+  await net.time.advance(3 * SECOND);
+  tries.ring();
+  for (let s = 0; s < 25 && offers.length < 2; s++) await net.time.advance(SECOND);
+  doors.met('pc', 'a', offers[1]!.offer.id);
+  assert.equal(offers[1]!.offer.pass?.user, 'host1');
+
+  // The guest's own way says it here, so it carries that guest's number; nobody comes to the try it begins.
+  tries.read = () => {};
+  void way.send({ t: 'hello', n: '1f'.repeat(16), relays: 1 }); // goes out as the relays' time runs on
+  await net.time.advance(MINUTE);
+  assert.deepEqual([made, ended], [2, [2]], 'the second passage came and went, the first one stands');
+  void way.send({ t: 'hello', n: '2f'.repeat(16), relays: 1, pass: login('evil') });
+  await net.time.advance(MINUTE);
+  assert.deepEqual(ended, [2]);
+  doors.left('pc', 'a', offers[1]!.offer.id);
+  assert.deepEqual(ended, [2, 1]);
+});
+
 test('a door closes when its window is gone, and comes back with the Finder', async (t) => {
   const { net, doors, offers, guest, turn } = setup(t);
   const one = await link();
