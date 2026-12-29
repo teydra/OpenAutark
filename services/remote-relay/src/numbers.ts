@@ -15,6 +15,7 @@
 // itself (number-store.ts), logging a number, a key or an address.
 
 import { codeOf } from './company.ts';
+import type { CountStore } from './counts.ts';
 import { Recent, type Limits } from './limits.ts';
 import { b64url, fingerprintOf, key32, luhnDigit, opaque, signed } from './protocol.ts';
 
@@ -116,6 +117,8 @@ export interface NumberStore {
   /** Creates the record as "taken" only when there is none, in one step (two servers at once: one yes). False: there was one. */
   create(number: string, long: string): Promise<boolean>;
   setUp(number: string): Promise<void>;
+  /** Where the server's counts of its own use go, if the database keeps them too (counts.ts). */
+  add?: CountStore['add'];
 }
 
 /** `wait`: after how many seconds it is worth asking again. */
