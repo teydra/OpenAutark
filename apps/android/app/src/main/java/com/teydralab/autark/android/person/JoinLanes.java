@@ -187,7 +187,7 @@ final class JoinLanes {
     }
 
     private void word(Rules.Met taker, Consumer<String> sig) {
-        if (over || claimed != Claim.NEW || by != taker) { asked.stop(); return; } // it hears that this has ended
+        if (over || claimed != Claim.NEW || by != taker) { if (asked != null) asked.stop(); return; } // it hears that this has ended
         runner.word(taker, at, (given, no) -> {
             if (over) return;
             if (given == null) { end(() -> runner.stopped(JoinStop.of(no == null ? JoinStop.Why.LATE : no))); return; }

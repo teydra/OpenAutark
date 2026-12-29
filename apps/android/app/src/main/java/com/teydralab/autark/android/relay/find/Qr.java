@@ -29,15 +29,21 @@ public final class Qr {
     /** Throws for anything read() would not give back. */
     public Qr(String want, byte[] fingerprint, byte[] value, List<String> at) {
         if (!PURPOSES.contains(want) || fingerprint.length != 32 || value.length != 16 || at.size() > MOST_PLACES) throw new IllegalArgumentException("not a code");
-        for (String place : at) {
-            int port = place.indexOf(':');
-            if (Places.place(place) != 4 || !Places.port(place.substring(port + 1), LEAST_PORT)) throw new IllegalArgumentException("not a place");
-        }
+        for (String place : at) if (!fits(place)) throw new IllegalArgumentException("not a place");
         this.want = want;
         this.fingerprint = fingerprint.clone();
         this.value = value.clone();
         this.at = Collections.unmodifiableList(new ArrayList<>(at));
     }
+
+    /** Those of them a code has room for. */
+    public static List<String> places(List<String> of) {
+        List<String> some = new ArrayList<>();
+        for (String place : of) if (some.size() < MOST_PLACES && fits(place)) some.add(place);
+        return some;
+    }
+
+    private static boolean fits(String place) { return Places.place(place) == 4 && Places.port(place.substring(place.indexOf(':') + 1), LEAST_PORT); }
 
     public String text() {
         byte[] out = new byte[BYTES];

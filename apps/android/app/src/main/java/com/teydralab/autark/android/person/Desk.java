@@ -8,6 +8,7 @@
 // - This phone came to the server a moment ago: digits wait until every new device had time to find it, and are tried once (EntryWait).
 // - One entry is one try for each request it was tried against, and closes them all. Two right proofs: nobody comes in.
 // - Three requests that came to nothing, and it no longer rings until somebody came in or the person opens the code.
+// - A device that also asks without the server is shown once: its request here stays hidden beside the other one (Twins).
 // Here only the person types digits, on this screen; no agent does. Before the proof only pc or phone is shown of a request.
 // Owns: places, entries, the code's value. Never: the list (Speaker), a device that asks for it again (Again), who carries the words, a
 // screen, a notification. All of it runs on My ID's one thread.
@@ -59,9 +60,19 @@ final class Desk {
         final String kind;
         final long until;
         final boolean scanned, full, quiet;
-        State(int count, String kind, long until, boolean scanned, boolean full, boolean quiet) {
+        /** How many digits the new device shows: two through the server, four without it, none with a copied link. */
+        final int digits;
+        /** Tries that are left for the four. */
+        final int left;
+        /** Who came with the copied link and waits for a yes: its request, and its name if it told one. */
+        final String tap, name;
+        State(int count, String kind, long until, boolean scanned, boolean full, boolean quiet) { this(count, kind, until, scanned, full, quiet, 2, 0, null, null); }
+        private State(int count, String kind, long until, boolean scanned, boolean full, boolean quiet, int digits, int left, String tap, String name) {
             this.count = count; this.kind = kind; this.until = until; this.scanned = scanned; this.full = full; this.quiet = quiet;
+            this.digits = digits; this.left = left; this.tap = tap; this.name = name;
         }
+        static State four(String kind, long until, int left, boolean full, boolean quiet) { return new State(1, kind, until, false, full, quiet, 4, left, null, null); }
+        static State tap(String tap, String kind, String name, long until) { return new State(1, kind, until, false, false, false, 0, 0, tap, name); }
     }
 
     enum No {
@@ -75,8 +86,12 @@ final class Desk {
         /** Null: it is in. */
         final No no;
         final String key, kind, name;
-        private Entered(No no, String key, String kind, String name) { this.no = no; this.key = key; this.kind = kind; this.name = name; }
-        static Entered no(No no) { return new Entered(no, null, null, null); }
+        /** So many of the four digits' tries are left; null: they were not those. */
+        final Integer left;
+        private Entered(No no, String key, String kind, String name, Integer left) { this.no = no; this.key = key; this.kind = kind; this.name = name; this.left = left; }
+        static Entered no(No no) { return new Entered(no, null, null, null, null); }
+        static Entered wrong(int left) { return new Entered(No.NO_MATCH, null, null, null, left); }
+        static Entered in(String key, String kind, String name) { return new Entered(null, key, kind, name, null); }
     }
 
     /** Hears one of the two, once. */
@@ -105,6 +120,8 @@ final class Desk {
     private final LongSupplier clock;
     private final Timers timers;
     private final Host host;
+    /** Null: nobody asks without the server here. */
+    private final Twins twins;
     private List<Held> held = new ArrayList<>();
     private final Refused refused;
     private int wrong;
@@ -124,13 +141,15 @@ final class Desk {
     private final EntryWait wait;
     private boolean stopped;
 
-    Desk(Parts parts, Speaker speaker, Reach reach, LongSupplier clock, Timers timers, Host host) {
+    Desk(Parts parts, Speaker speaker, Reach reach, LongSupplier clock, Timers timers, Host host) { this(parts, speaker, reach, clock, timers, host, null); }
+    Desk(Parts parts, Speaker speaker, Reach reach, LongSupplier clock, Timers timers, Host host, Twins twins) {
         this.parts = parts;
         this.speaker = speaker;
         this.reach = reach;
         this.clock = clock;
         this.timers = timers;
         this.host = host;
+        this.twins = twins;
         rate = new Rate(clock);
         again = new Again(speaker, parts.store::look, host::card, timers, rate, host::met);
         refused = new Refused(timers, host::changed);
@@ -139,7 +158,7 @@ final class Desk {
 
     /** Null: nobody asks. */
     State state() {
-        List<Held> scans = at(held, Held.Place.SCAN), shown = scans.isEmpty() ? held : scans;
+        List<Held> scans = at(held, Held.Place.SCAN), shown = scans.isEmpty() ? shown() : scans;
         if (shown.isEmpty()) return null;
         long until = 0;
         for (Held one : shown) until = Math.max(until, one.until);
@@ -147,7 +166,7 @@ final class Desk {
     }
 
     /** The notice can outlast a scan, so it covers the typed requests behind it as well. */
-    String noticeKind() { return kindOf(held); }
+    String noticeKind() { return kindOf(shown()); }
 
     private static String kindOf(List<Held> requests) {
         if (requests.isEmpty()) return null;
@@ -191,9 +210,10 @@ final class Desk {
 
     /** The person says no, to all of them. */
     void decline() {
-        if (held.isEmpty()) return;
+        List<Held> shown = shown();
+        if (shown.isEmpty()) return;
         parts.tries.miss(false);
-        for (Held one : new ArrayList<>(held)) {
+        for (Held one : shown) {
             missed.add(one.heard.key);
             one.talk.say(Json.map("t", "declined")); // the code of the end is not sealed, so it alone says nothing
             drop(one, JoinWords.DECLINED);
@@ -257,6 +277,27 @@ final class Desk {
         }
     }
 
+    /** The other request of a device here came, went, or did not come in time. */
+    void twins() {
+        if (stopped) return;
+        for (Held one : new ArrayList<>(held)) {
+            if (one.both == null || one.tried || one.over) continue;
+            Twins.Is is = twins.of(one.both);
+            if (is == Twins.Is.SHOWN) { if (one.hidden) show(one); continue; }
+            one.hidden = true;
+            if (is == Twins.Is.OVER) drop(one, JoinWords.UNAVAILABLE);
+        }
+        host.changed();
+    }
+
+    /** The other way brought nothing: it stands here like any that never had one. */
+    private void show(Held one) {
+        if (full(one.place, false)) { drop(one, JoinWords.FULL); refuse(one.place, one.address); return; }
+        if (shown().isEmpty()) wait.reset();
+        one.hidden = false;
+        if (!quiet()) host.ring(one.kind);
+    }
+
     private void heard(Knocked knock) {
         JoinTalk talk = knock.talk;
         if (stopped || talk.over()) { talk.end(JoinWords.UNAVAILABLE); return; }
@@ -277,14 +318,28 @@ final class Desk {
         // A mark that does not hold ends it like any other request that cannot be used, whether a code is open or not.
         if (heard == null || seen.contains(request) || speaker.trusts(heard.key)) { sealed.end(JoinWords.UNAVAILABLE); return; }
         Held.Place place = heard.scanned ? Held.Place.SCAN : knock.address == null ? Held.Place.SERVER : Held.Place.NEAR;
-        if (at(held, place).size() >= (place == Held.Place.SERVER ? 2 : 1)) {
+        String both = twins != null && place != Held.Place.SCAN ? bothOf(first.get("ask2")) : null;
+        Twins.Is is = both == null ? Twins.Is.SHOWN : twins.of(both);
+        if (is == Twins.Is.OVER) { sealed.end(JoinWords.UNAVAILABLE); return; }
+        boolean hidden = is == Twins.Is.HIDDEN;
+        if (full(place, hidden)) {
             sealed.end(JoinWords.FULL);
-            if (place != Held.Place.SCAN) refuse(place, knock.address);
+            if (place != Held.Place.SCAN && !hidden) refuse(place, knock.address);
             return;
         }
         if (seen.size() >= SEEN) seen.remove(seen.iterator().next());
         seen.add(request);
-        hold(new Held(id, place, heard, sealed, (String) kind, clock.getAsLong() + JoinWords.OPEN_MS, knock.address));
+        Held one = new Held(id, place, heard, sealed, (String) kind, clock.getAsLong() + JoinWords.OPEN_MS, knock.address);
+        one.both = both;
+        one.hidden = hidden;
+        hold(one);
+    }
+
+    private static String bothOf(Object said) { return said instanceof String && ((String) said).length() <= 120 ? (String) said : null; }
+
+    /** Hidden ones have places of their own, so whoever only claims to ask twice takes none from the others. */
+    private boolean full(Held.Place place, boolean hidden) {
+        return only(at(held, place), (one) -> one.hidden == hidden).size() >= (place == Held.Place.SERVER ? 2 : 1);
     }
 
     @SuppressWarnings("unchecked") // names are the only keys the parser makes
@@ -292,7 +347,7 @@ final class Desk {
 
     private void hold(Held one) {
         one.timer = timers.set(() -> miss(one, JoinWords.TIMEOUT), JoinWords.OPEN_MS);
-        boolean rings = !quiet();
+        boolean rings = !quiet() && !one.hidden;
         held.add(one);
         listen(one);
         if (one.heard.scanned) {
@@ -308,7 +363,7 @@ final class Desk {
     /** The same request by the other way: on the own network it can still be tried when the server's places are taken. */
     private void other(Held one, SealedTalk sealed, String address) {
         if (one.place != Held.Place.SERVER || one.tried || address == null) { sealed.end(JoinWords.TAKEN); return; }
-        if (!at(held, Held.Place.NEAR).isEmpty()) { refuse(Held.Place.NEAR, address); sealed.end(JoinWords.TAKEN); return; } // refused there like any other
+        if (full(Held.Place.NEAR, one.hidden)) { if (!one.hidden) refuse(Held.Place.NEAR, address); sealed.end(JoinWords.TAKEN); return; } // refused there like any other
         SealedTalk before = one.talk;
         one.place = Held.Place.NEAR;
         one.address = address;
@@ -355,7 +410,10 @@ final class Desk {
 
     private static List<Held> at(List<Held> of, Held.Place place) { return only(of, (one) -> one.place == place); }
 
-    private List<Held> open() { return only(held, (one) -> !one.tried); }
+    /** What the person sees. */
+    private List<Held> shown() { return only(held, (one) -> !one.hidden); }
+
+    private List<Held> open() { return only(shown(), (one) -> !one.tried); }
 
     private void enter(String digits, List<Held> open, Then then) {
         if (open.isEmpty()) { no(then, No.NONE); return; }
@@ -430,7 +488,7 @@ final class Desk {
         forgetScan();
         host.came(in.entry, card, one.kind);
         host.changed();
-        told(() -> then.entered(new Entered(null, peer, card == null ? one.kind : card.kind, card == null ? null : card.name)));
+        told(() -> then.entered(Entered.in(peer, card == null ? one.kind : card.kind, card == null ? null : card.name)));
     }
 
     /** Nobody comes in, and all of them are closed. The person has to start again on the new device. */
@@ -445,7 +503,7 @@ final class Desk {
     /** It came to nothing. One that digits were tried against was counted with those. */
     private void miss(Held one, String why) {
         if (one.over) return;
-        if (!one.tried) { parts.tries.miss(false); missed.add(one.heard.key); }
+        if (!one.tried && !one.hidden) { parts.tries.miss(false); missed.add(one.heard.key); }
         drop(one, why);
     }
 
@@ -463,7 +521,7 @@ final class Desk {
         held = only(held, (each) -> each != one);
         while (missed.size() > PersonProof.MAX_LINKS) missed.remove(missed.iterator().next());
         one.moved.run();
-        if (held.isEmpty() || one.place == Held.Place.SCAN) wait.reset();
+        if (!one.hidden && shown().isEmpty() || one.place == Held.Place.SCAN) wait.reset();
     }
 
     /** One was refused there. Not when it came from the address that is held: that is one device, asking twice. */

@@ -30,6 +30,8 @@ import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.Pipe;
+import com.teydralab.autark.android.relay.ProofV2;
+import com.teydralab.autark.android.relay.find.Qr;
 
 public final class MyIdService {
     static final long BUSY_MS = 30_000;
@@ -125,6 +127,11 @@ public final class MyIdService {
 
     /** `nets`: a new own network for every start of the connections; null in it: there is none. */
     MyIdService(Parts parts, LongSupplier clock, Timers timers, Chance chance, DoubleSupplier random, Host host, Meeting.Server server, Supplier<Net> nets) {
+        this(parts, clock, timers, chance, random, host, server, nets, Joining.Doors.NONE);
+    }
+
+    /** `doors`: how devices find each other without the server. */
+    MyIdService(Parts parts, LongSupplier clock, Timers timers, Chance chance, DoubleSupplier random, Host host, Meeting.Server server, Supplier<Net> nets, Joining.Doors doors) {
         this.parts = parts;
         this.clock = clock;
         this.timers = timers;
@@ -133,7 +140,7 @@ public final class MyIdService {
         this.host = host;
         this.server = server;
         this.nets = nets;
-        this.joining = new Joining(parts, clock, new Joining.Ways(server, nets, timers, chance, random), new Joins());
+        this.joining = new Joining(parts, clock, new Joining.Ways(server, nets, timers, chance, random, doors), new Joins());
         this.theirs = new TheirCompanies(parts.companies, new Mine(), timers, clock);
         this.linked = new Linked(new Beside(), timers);
         parts.notes.hold(timers, new Missed.Healing() {
@@ -218,11 +225,13 @@ public final class MyIdService {
     /** This phone asks to join the My ID that was typed (`number`) or scanned (`url`), one of the two: {ok: true} at once. The digits and the
      *  rest show in `get`. */
     public void join(String number, String url, boolean instead, Answer answer) {
-        ScanCode code = url == null ? null : ScanCode.read(url);
+        Qr qr = url == null ? null : Qr.read(url.trim());
+        ScanCode code = url == null || qr != null ? null : ScanCode.read(url.trim());
         String typed = number == null ? "" : number.replaceAll("[\\s-]", "");
-        if (url != null && code == null) { answer.no(new PersonError("bad_request", "This is not the QR code of a My ID.")); return; }
+        if (url != null && code == null && (qr == null || !qr.want.equals(ProofV2.DEVICE))) { answer.no(new PersonError("bad_request", "This is not the code of a My ID. On your other device, open My ID and use the code there.")); return; }
+        if (qr != null && !joining.asks()) { answer.no(new PersonError("unavailable", "This phone cannot use the code right now. Type the My ID of your other device.")); return; }
         if (url == null && !PersonProof.isNumber(typed)) { answer.no(new PersonError("bad_request", "This is no My ID. Look at the nine digits on your other device again.")); return; }
-        JoinRequest.To to = code == null ? JoinRequest.To.number(typed) : JoinRequest.To.code(code);
+        JoinRequest.To to = qr != null ? JoinRequest.To.qr(qr) : code == null ? JoinRequest.To.number(typed) : JoinRequest.To.code(code);
         pressed(answer, () -> {
             // The old key may open again at this press. Speak with it even when the person did not agree to leave.
             if (sealed != null && !joining.run.busy()) begin();
@@ -250,12 +259,13 @@ public final class MyIdService {
         joining.run.cancel();
     }
 
-    /** Lets the new device in that shows these two digits: {ok: true, device}, or {no: "no-match" | "two" | "full" | "none" | "scan"}.
+    /** Lets the new device in that shows these four digits, or two in an older version: {ok: true, device}, or {no: "no-match" | "two" |
+     *  "full" | "none" | "scan", left?: how many tries are left}.
      *  `here`: a finger typed them on this screen; what cannot say so brings no digits. `group`: the entry the page was at; null: the present one. */
     public void enter(String digits, String group, boolean here, Answer answer) {
         String typed = digits == null ? "" : digits.trim();
         if (!here) { answer.no(new PersonError("forbidden", "Only you can do this, in Autark on this phone.")); return; }
-        if (!typed.matches("[0-9]{2}")) { answer.no(new PersonError("bad_request", "Type the two digits.")); return; }
+        if (!typed.matches("[0-9]{4}|[0-9]{2}")) { answer.no(new PersonError("bad_request", "Type the digits your new device shows.")); return; }
         String at = group == null ? joining.group() : group;
         next(turn -> {
             if (now == null && look().is == Look.Is.IN) speak(lock(false));
@@ -270,9 +280,17 @@ public final class MyIdService {
         Entering(Answer answer) { this.answer = answer; }
         @Override public void entered(Desk.Entered now) {
             String device = now.name != null ? now.name : Notes.Card.PC.equals(now.kind) ? "PC" : "Phone";
-            answer.is(now.no == null ? Json.map("ok", true, "device", device) : Json.map("no", now.no.word));
+            Map<String, Object> said = now.no == null ? Json.map("ok", true, "device", device) : Json.map("no", now.no.word);
+            if (now.left != null) said.put("left", now.left);
+            answer.is(said);
         }
         @Override public void refused(PersonError why) { answer.no(why); }
+    }
+
+    /** Whether the device that came with the copied link (`asking.tap`) is the person's own. The answer is that of `enter`. */
+    public void own(String id, boolean yes, boolean here, Answer answer) {
+        if (!here) { answer.no(new PersonError("forbidden", "Only you can do this, in Autark on this phone.")); return; }
+        next(turn -> { ended(turn); joining.answer(id, yes, new Entering(answer)); }, answer::no);
     }
 
     /** Takes back digits that still wait (`entry.waiting`). */
@@ -281,8 +299,10 @@ public final class MyIdService {
     /** "Not yours?": ends every request that waits here. */
     public void decline() { joining.decline(); }
 
-    /** What the QR code says, another value each time; null: there is no number yet. */
+    /** What the QR code says; null: there is no number yet. */
     public String openCode() { return joining.openCode(); }
+    /** The link to copy as text; null: there is none. Who comes with it needs a yes here (`own`). */
+    public String link() { return joining.link(); }
     public void codeClosed() { joining.codeClosed(); }
 
     /** What was pressed after it takes its place, also while it waits for its turn. */
@@ -298,7 +318,7 @@ public final class MyIdService {
     /** Why this phone stays in its My ID; null: it is in none, or leaves it for `to`. */
     private PersonError stays(Look look, JoinRequest.To to, boolean instead) {
         if (look.is != Look.Is.IN) return null;
-        if (sealed == null) return Joining.staysIn(look.root, to, instead);
+        if (sealed == null) return Joining.staysIn(look, to, instead);
         if (instead) return null; // the person saw that there is one
         return sealed == PersonStore.Silent.SEALED ? PersonError.shut() : PersonError.refuse("This phone already has a My ID.");
     }
@@ -579,6 +599,7 @@ public final class MyIdService {
         is.asking = joining.asking();
         is.quiet = joining.quiet();
         is.group = joining.group();
+        is.number = joining.number();
         is.waiting = joining.waits();
         is.checking = joining.checking();
         is.joining = joining.run.state();

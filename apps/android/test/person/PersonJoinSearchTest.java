@@ -78,12 +78,12 @@ public final class PersonJoinSearchTest {
             request = new JoinRequest(to, People.pub("a new device"), tries, this::now, time, () -> changes++, new JoinRequest.Outcome() {
                 @Override public void right(JoinRequest.Right with) { right = true; search().stop(); }
                 @Override public void stopped(JoinStop why) { if (stopped == null) stopped = why; search().stop(); }
-            }, DigitProof.newDigits());
+            }, DigitProof.newDigits(), null);
             search = new JoinSearch(to, this, request, near, this::now, time, why -> {
                 stopped = why;
                 search().stop();
                 request().cancel(JoinWords.CANCELLED);
-            });
+            }, JoinSearch.MISSES);
             search.run();
             time.settle();
         }
@@ -383,7 +383,7 @@ public final class PersonJoinSearchTest {
         JoinRequest request = new JoinRequest(JoinRequest.To.number(between.number()), People.pub("a new device"), new Tries(new Phone().disk, () -> time.at), () -> time.at, time, NOTHING, new JoinRequest.Outcome() {
             @Override public void right(JoinRequest.Right with) { throw new AssertionError("nobody here can prove the digits"); }
             @Override public void stopped(JoinStop why) { stopped[0] = why; }
-        }, DigitProof.newDigits());
+        }, DigitProof.newDigits(), null);
         request.add(found(between), JoinRequest.By.SERVER, (fp, first, then) -> {
             JoinSeal.Cipher here = JoinSeal.answer(between.box, first.e);
             JoinSeal.Opened on = JoinSeal.open((String) good.entry().get("box"));
