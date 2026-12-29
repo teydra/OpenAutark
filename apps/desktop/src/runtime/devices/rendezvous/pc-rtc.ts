@@ -4,7 +4,7 @@
 import type { RTCPeerConnection, RTCDataChannel } from 'werift';
 import type { Logger } from '../../contracts.ts';
 import { RtcSocket } from './rtc-socket.ts';
-import { allowedCandidate, guardSctp, MAX_CANDIDATES, MAX_CONNECTIONS, MAX_TRIES, onlyFromPairs, peerConfig, splitCandidates, TRIES_WINDOW_MS } from './rtc.ts';
+import { allowedCandidate, guardSctp, MAX_CANDIDATES, MAX_CONNECTIONS, MAX_TRIES, onlyFromPairs, patientChecks, peerConfig, splitCandidates, TRIES_WINDOW_MS } from './rtc.ts';
 
 export const MAX_PC_SDP = 14 * 1024;
 export const DIAL_MS = 15_000;
@@ -14,6 +14,8 @@ export interface PcRtcDeps {
   stun(): readonly string[] | undefined;
   now?: () => number;
   dialMs?: number;
+  /** Only devices of a list reach this one (meet.ts), each with one try at a time: so many tries at once, however many links stand; their starts are not counted. */
+  listed?: number;
 }
 type Offer = (sdp: string, signal: AbortSignal) => Promise<string>;
 interface Answer {
@@ -25,6 +27,8 @@ interface Answer {
 export class PcRtc {
   private readonly deps: PcRtcDeps;
   private readonly live = new Set<RTCPeerConnection>();
+  /** Those of `live` that have not opened yet. */
+  private readonly tries = new Set<RTCPeerConnection>();
   private readonly starts = new RtcStarts();
   private readonly stopAll = new AbortController();
   private loading = 0;
@@ -37,7 +41,7 @@ export class PcRtc {
   }
 
   answer(fp: string, answer: Answer): void {
-    const connected = this.starts.take(fp, this.now());
+    const connected = this.deps.listed ? () => undefined : this.starts.take(fp, this.now());
     if (!connected) { answer.reply(); return; }
     let replied = false;
     void this.connect({ ...answer, reply: (sdp) => { replied = true; return answer.reply(sdp); } })
@@ -46,19 +50,21 @@ export class PcRtc {
 
   private async connect(side: Offer | Answer, signal?: AbortSignal): Promise<RtcSocket> {
     const started = this.now();
-    const stun = this.deps.stun();
-    if (stun === undefined || this.loading + this.live.size >= MAX_CONNECTIONS) throw new Error('no direct path (unavailable)');
+    const stun = this.deps.stun(), most = this.deps.listed ?? MAX_CONNECTIONS, counted = this.deps.listed ? this.tries : this.live;
+    if (stun === undefined || this.loading + counted.size >= most) throw new Error('no direct path (unavailable)');
     this.loading++;
     const { RTCPeerConnection } = await import('werift').finally(() => { this.loading--; });
     const stopped = this.stopAll.signal;
-    if (signal?.aborted || stopped.aborted || this.live.size >= MAX_CONNECTIONS) throw new Error('no direct path (cancelled)');
+    if (signal?.aborted || stopped.aborted || counted.size >= most) throw new Error('no direct path (cancelled)');
     const pc = new RTCPeerConnection(peerConfig(stun));
     this.live.add(pc);
+    this.tries.add(pc);
     return new Promise<RtcSocket>((resolve, reject) => {
       const asking = new AbortController();
       let socket: RtcSocket | undefined;
       let ended = false;
       const clean = () => {
+        this.tries.delete(pc);
         clearTimeout(timer);
         signal?.removeEventListener('abort', abort);
         stopped.removeEventListener('abort', abort);
@@ -108,6 +114,7 @@ export class PcRtc {
         if (ended) return;
         const local = typeof side === 'function' ? await pc.createOffer() : await pc.createAnswer();
         if (ended) return;
+        patientChecks(pc);
         await pc.setLocalDescription(local);
         if (ended) return;
         if (!onlyFromPairs(pc) || !guardSctp(pc, () => fail('failed'))) {

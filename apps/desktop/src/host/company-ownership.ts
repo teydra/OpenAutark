@@ -76,6 +76,13 @@ export function startupOwnership(dataDir: string) {
   }
 }
 
+/**
+ * How long to wait before the next try for a lock: half of `ms` to one and a half times it. Two that ask for the exclusive
+ * lock at the same moment refuse each other, and with equal pauses they meet again at every try (measured 29.12.2026: 20
+ * of 20 tries on a free machine, until both gave up).
+ */
+export const apart = (ms: number): number => Math.round(ms * (0.5 + Math.random()));
+
 export function companyOwnership(dataDir: string, mode: 'shared' | 'exclusive') {
   let lock: DatabaseSync | undefined;
   try {

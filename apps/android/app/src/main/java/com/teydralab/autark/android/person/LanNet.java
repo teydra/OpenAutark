@@ -2,13 +2,15 @@
 // of its own for asking.
 // Owns: who gets as far as a handshake – only an address of the own network, no web page, at most MAX_OPEN lines at once that have not
 // proved a known key, at most EACH_OPEN of them from one address and at most MAX_NEW of them that ask to join –, how long a request may
-// take, how many messages wait. Nothing here is done on My ID's thread but the counting.
-// Never: what a message means (Near), who is let in (Links), a company's listener (Entrance).
+// take, how many messages wait; a socket that asks for /pair goes to the one door for pairing. Nothing here is done on My ID's thread but the counting.
+// Never: what a message means (Near), who is let in (Links), how a pairing goes (relay/find/Pairing), a company's listener (Entrance).
 package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.DirectPipe;
+import com.teydralab.autark.android.relay.Finding;
 import com.teydralab.autark.android.relay.Pipe;
 import com.teydralab.autark.android.relay.Upgrade;
+import com.teydralab.autark.android.relay.find.Pairing;
 import java.io.Closeable;
 import java.io.IOException;
 import java.net.DatagramPacket;
@@ -314,6 +316,12 @@ final class LanNet implements Net {
             Upgrade request = Upgrade.read(socket);
             if (request.fromPage) return;
             if (!request.asks()) { request.refuse(); return; }
+            if (Pairing.PATH.equals(request.target)) {
+                Pairing door = Finding.pairing();
+                line = door != null && door.upgrade(request, guest.address, () -> { guest.known(); connections.decrementAndGet(); });
+                if (line) { timers.clear(late); open.remove(socket); } // from here on the pairing closes it
+                return;
+            }
             line = timers.set(() -> comes(guest, request, late, hears), 0) != null;
         } catch (IOException | RuntimeException nothing) { /* closed below */
         } finally { if (!line) { timers.clear(late); ended(guest); } }

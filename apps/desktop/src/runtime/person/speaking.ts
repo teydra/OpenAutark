@@ -5,14 +5,19 @@
 
 import { longOf } from '../../shared/person/index.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
+import { PcRtc } from '../devices/rendezvous/pc-rtc.ts';
 import type { MyIdDeps } from './deps.ts';
+import { FoundOthers } from './found-others.ts';
 import type { Joining } from './joining.ts';
 import { Links, type Way } from './links.ts';
 import { PersonMeeting } from './meeting.ts';
 import type { Notes } from './notes.ts';
 import type { Speaker } from './speaker.ts';
 
-export interface Speaking { speaker: Speaker; links: Links; meeting: PersonMeeting; near?: ReturnType<NonNullable<MyIdDeps['near']>> }
+export interface Speaking { speaker: Speaker; links: Links; meeting: PersonMeeting; near?: ReturnType<NonNullable<MyIdDeps['near']>>; found?: FoundOthers }
+
+/** Connections that may open at the same moment, as for a company (rendezvous/meet.ts). */
+const RTC_TRIES = 40;
 
 /** What of it goes back to the service. */
 export interface SpeakingOf {
@@ -28,15 +33,18 @@ export interface SpeakingOf {
 }
 
 /** Nothing goes out yet: the caller starts the meeting and reaches for the lines. */
-export function speakingOf(deps: MyIdDeps, { speaker, notes, joining, gone, noted, other }: SpeakingOf): Speaking {
-  const { store, clock, timers, log, card, kinds, relay = {}, near } = deps;
+export function speakingOf(deps: MyIdDeps, { speaker, notes, joining, gone, noted: told, other }: SpeakingOf): Speaking {
+  const { store, clock, timers, log, card, kinds, relay = {}, near, finding, relays } = deps;
   const ways: Way[] = [];
+  let found: FoundOthers | undefined;
+  const noted = () => { found?.look(); told(); };
+  const listed = () => {
+    if (!gone()) { links.tell(); meeting.refresh(); joining.listed(); }
+    noted();
+  };
   const links = new Links({
     store, speaker, notes, clock, timers, card, ways, noted, ...(deps.warn ? { warn: deps.warn } : {}), ...(kinds ? { kinds } : {}), sign: (data) => fromB64url(speaker.sign(data)),
-    changed: () => {
-      if (!gone()) { links.tell(); meeting.refresh(); joining.listed(); }
-      noted();
-    },
+    changed: listed,
     others: () => meeting.refresh(),
   });
   const meeting = new PersonMeeting({
@@ -49,9 +57,16 @@ export function speakingOf(deps: MyIdDeps, { speaker, notes, joining, gone, note
   const own = me && root ? near?.({
     asks: { ...joining.asks, take: links.takeAsk }, long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.known(),
     incoming: (wire, address) => links.answer(wire, 'near', address), found: (fp) => links.found(fp),
+    ...(deps.pairing ? { pairs: deps.pairing } : {}),
   }) : undefined;
   joining.near(own);
   if (own) ways.push(own.way);
   ways.push(meeting.way);
-  return { speaker, links, meeting, ...(own ? { near: own } : {}) };
+  // Beside the others, not in their turn: it dials by itself and gives Links the line that is ready.
+  if (finding && me && root) {
+    const rtc = relays?.rtc ?? new PcRtc({ log, stun: () => relays?.stun?.(), listed: RTC_TRIES });
+    found = new FoundOthers({ finding, rtc, store, speaker, notes, links, clock, timers, log, me, listed, noted: told });
+    ways.push(Object.assign(() => undefined, { needed: () => found?.look(), stopOpening: () => found?.close() }));
+  }
+  return { speaker, links, meeting, ...(own ? { near: own } : {}), ...(found ? { found } : {}) };
 }

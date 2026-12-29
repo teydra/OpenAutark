@@ -13,6 +13,7 @@ import { proxied } from '../http/env-proxy.ts';
 
 const HANDSHAKE_MS = 10_000;
 const DATE_MS = 5000;
+const CLOSE_MS = 2000;
 /** A stranger's event under one of our topics may be large: it is dropped by its length, and must not close the line. */
 const MAX_PAYLOAD = 4 * 1024 * 1024;
 
@@ -27,14 +28,16 @@ export function nodeWorld(log: Pick<Logger, 'warn'>, now: () => number = Date.no
       const url = `wss://${host}`;
       const ws = new WebSocket(url, { maxPayload: MAX_PAYLOAD, handshakeTimeout: HANDSHAKE_MS, perMessageDeflate: false, followRedirects: false, ...by(url) });
       ws.on('open', on.open);
-      ws.on('message', (data, binary) => { if (!binary) on.text(String(data)); });
+      ws.on('message', (data: Buffer, binary) => { if (binary) on.other?.(data.length); else on.text(String(data)); });
+      ws.on('ping', (data) => on.other?.(data.length));
       ws.on('pong', on.pong);
       ws.on('close', on.close);
       ws.on('error', () => { /* its close follows */ });
       return {
         send: (text) => { if (ws.readyState === WebSocket.OPEN) ws.send(text); },
         ping: () => { if (ws.readyState === WebSocket.OPEN) ws.ping(); },
-        close: () => { if (ws.readyState === WebSocket.OPEN) ws.close(); else ws.terminate(); },
+        // Half open, a relay that goes on sending would have ws's own thirty seconds for it.
+        close: () => { if (ws.readyState === WebSocket.OPEN) { ws.close(); setTimeout(() => ws.terminate(), CLOSE_MS).unref(); } else ws.terminate(); },
       };
     },
     date: (host) => new Promise((resolve) => {

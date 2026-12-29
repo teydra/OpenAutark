@@ -224,7 +224,7 @@ test('the own company is named as its user\'s menu names it: told apart from the
 
 test('the code of a company running on this PC: the own one is named, also under another profile id, another user\'s is not, and its folder only to the person at this PC', async (t) => {
   const valid = Array.from({ length: 10 }, (_, i) => String(300_000_000 + i)).filter(validRemoteId)[0]!;
-  const server = createServer((_req, res) => { res.end(JSON.stringify({ id: 1, result: { companyId: { code: valid } } })); });
+  const server = createServer((_req, res) => { res.end(JSON.stringify({ id: 1, result: { sameCompany: true } })); /* asked with the code (remote.qr), it says so itself */ });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   t.after(() => server.close());
   const { port } = server.address() as AddressInfo;

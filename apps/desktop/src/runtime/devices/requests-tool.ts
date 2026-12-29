@@ -120,11 +120,15 @@ export function devicesDecide(link: DeviceLink): ToolDef {
         await link.remote.decide(row.id, false);
         return json({ declined: row.name, next: `${row.name} hears that it was declined.` });
       }
-      if (!codeDigits(args.code ?? '')) return failure(codeNeededText(row.name));
+      if (row.typed !== 'accept' && !codeDigits(args.code ?? '')) return failure(codeNeededText(row.name));
       const ends = replaced(row) > 0 && (args.replace ?? (row.left === undefined));
       try {
         // byAgent: the holder – this PC or the one the row waits on – takes it only in Trust AI mode
-        await link.remote.decide(row.id, true, { ...(row.as !== undefined ? { as: row.as } : {}), ...(ends ? { replace: true } : {}), code: args.code, byAgent: true });
+        const next = await link.remote.decide(row.id, true, { ...(row.as !== undefined ? { as: row.as } : {}), ...(ends ? { replace: true } : {}), ...(row.typed !== 'accept' ? { code: args.code } : {}), byAgent: true });
+        if (next === 'accept') {
+          const known = link.remote.state().incoming.find((entry) => entry.id === row.id);
+          return json({ codeRight: true, ...(known ? { asks: rowOf(known) } : {}), next: 'Nobody is in yet: only the right code says who asks. If that is the device and the person I expect, I call devices.decide with this id once more, without a code; otherwise I decline it.' });
+        }
       } catch (error) {
         if (!(error instanceof WorkforceError)) throw error;
         if (REFUSED.has(error.code)) return failure(error.message); // nothing accepted

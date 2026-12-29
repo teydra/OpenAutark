@@ -135,7 +135,7 @@ public final class ShellWiringTest {
         String made = main.substring(main.indexOf("@Override public void onCreate(Bundle state) {"), main.indexOf("private void reportCrash("));
         check(made.contains("if (state != null && state.getBoolean(MOVING)) awaitMove();") && made.indexOf("awaitMove();") < made.indexOf("arrivals.came(first, "), "the next one does not take it before it knows its screen");
         check(saved.contains("String code = port == null ? null : companies.screen() == null ? ownCode() : late.back(SystemClock.elapsedRealtime());") && saved.indexOf("out.putString(HELD, code);") < saved.indexOf("Intent waits = arrivals.last();")
-                && main.contains("if (held != null && state.getInt(HELD_IN) == companies.size()) CompanyLink.waitingLink(this).keep(held, state.getLong(HELD_AT));")
+                && main.contains("if (held != null && !held.equals(HomePage.waiting()) && state.getInt(HELD_IN) == companies.size()) CompanyLink.waitingLink(this).keep(held, state.getLong(HELD_AT));")
                 && main.indexOf(".keep(held, ") < main.indexOf("Runnable proceed = () -> {"), "the code on the person's pairing screen goes with it");
         check(main.indexOf(".keep(held, ") > main.indexOf("leaveUnseen(getApplicationContext()") && main.indexOf(".keep(held, ") > main.indexOf("forgetNative(this,"), "the company count is checked after both pending removals");
         check(main.contains("ownPlace = state == null ? null : PhoneRoutes.place(state.getString(\"route\"));")
@@ -145,6 +145,13 @@ public final class ShellWiringTest {
                 && linkKept.indexOf("arrivals.drop(this::letLie)") < linkKept.indexOf(".keep(code, "), "without a WebView a link on an agents' screen does not wait for the person either");
         String pairScreens = source("pair/PairScreens.java");
         check(pairScreens.contains("if (level == CODE && entered != null) try { return opened.link(ConnectionAddress.code(entered.getText().toString())); }") && pairScreens.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
+        // Join a company without our server: one page of digits for any device of the company, and every end tells the device there whether it is kept.
+        String joinRun = source("pair/PairRun.java"), joinPage = source("pair/JoinDigits.java"), pairing = between(source("MainActivity.java"), "running[0] = pairing = ", "String added = companies.add(paired, false, user);");
+        check(pairScreens.contains("if (joins != null) { joins(\"\", (page) -> page.own(of)); return; }") && pairScreens.contains("static void older(String eight) { if (joins != null)"), "what an older device asks for stands beside the digits and never in their place");
+        check(joinRun.contains("if (running.cancelled()) { running.stored(false); return; }") && pairing.split("running\\[0\\]\\.stored\\(false\\)", -1).length == 3 && source("MainActivity.java").contains("running[0].stored(true);")
+                && source("CompanyOffers.java").contains("running.stored(shown.store("), "whoever takes the pairing says whether it is stored");
+        check(pairScreens.contains("ConnectionAddress.whole(codeOrNull)) offered(codeOrNull);") && pairScreens.contains("ConnectionAddress.whole(code)) { offered(code); return; }"), "a join code or QR link from outside asks once before it goes on");
+        for (String old : new String[] { "meeting server", "Autark's server" }) check(!joinRun.contains(old) && !pairScreens.contains(old) && !joinPage.contains(old), "no pairing screen names a server that is not needed: " + old);
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(setup.contains("else if (doing != null) {\n            text(doing, 18);\n            if (ShellPairing.waiting()) steps();\n        } else if (ShellState.paired(this) == 0"), "who comes back without the code finds the steps");
@@ -453,10 +460,10 @@ public final class ShellWiringTest {
         String keys = source("MyIdPad.java");
         check(keys.contains("if (from < to && pad.getContentDescription() == null) explain(pad)")
                 && keys.contains("keys.setContentDescription(help)") && keys.contains("pad == keys && keys.isShown() && screen.reader()")
-                && keys.contains("keys.announceForAccessibility(help)") && keys.contains("TalkBack double taps") && keys.contains("enter the two numbers there")
+                && keys.contains("keys.announceForAccessibility(help)") && keys.contains("TalkBack double taps") && keys.contains("enter the numbers there")
                 && keys.contains("tap with one finger"), "the pad explains direct taps and the other way to answer before any key works");
         check(keys.contains("MyIdScreen.glass(event)") && !keys.contains("setOnClickListener"), "the explanation is not another way to press a key");
-        check(keys.contains("build(word.optBoolean(\"newNumbers\"))") && keys.contains("newNumbers ? \"New numbers\" : \"Try again\"")
+        check(keys.contains("build(word.optBoolean(\"newNumbers\"), word.optBoolean(\"paste\"))") && keys.contains("newNumbers ? \"New numbers\" : \"Try again\"")
                 && keys.contains("else if (\"again\".equals(mode)) call = \"again\";"), "the retry key takes the page's label, not a different action");
         check(keys.contains("waits = word.optBoolean(\"waits\")") && keys.contains("if (\"again\".equals(mode)) PairLook.enable(action, !waits);")
                 && keys.contains("view.isEnabled()"), "a retry that has to wait holds its own key, not Scan");

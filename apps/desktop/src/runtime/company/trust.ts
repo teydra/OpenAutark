@@ -12,8 +12,9 @@ import type { Db } from '../db/database.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { rowOk } from '../../shared/company/index.ts';
+import { readCompanyRows, type CompanyList } from '../../shared/link/find/row.ts';
 import { DevicesRepo } from '../devices/repo.ts';
-import { addedInTime, noteBrought } from './heard.ts';
+import { addedInTime, noteBrought, removalsOf } from './heard.ts';
 import { deviceEntryOf, settleRows, userEntryOf } from './rows.ts';
 import { isCeo, liveDevice, placeable } from './rules.ts';
 import { MAX_ROWS, takenOut } from './state.ts';
@@ -46,4 +47,25 @@ export async function admitByRow(deps: { db: Db; numbers: Numbers; log: Logger; 
     return taken;
   }
   return false;
+}
+
+/**
+ * 29.12.2026: the device with key `key` came to the door on the public relays (rendezvous/first-meeting.ts) and shows who let
+ * it in: a chain of rows, the first of them signed by a device of my list, the last one its own. Every device of a chain that
+ * holds is taken as `admitByRow` takes it, in its order; true: the one at the door is in my list now.
+ */
+export async function admitRows(deps: { db: Db; numbers: Numbers; log: Logger; clock?: Clock }, rows: readonly unknown[], key: string): Promise<boolean> {
+  const { db, numbers } = deps, me = numbers.self()?.user;
+  if (me === undefined || (rows.at(-1) as { device?: { key?: unknown } } | null | undefined)?.device?.key !== key) return false; // before any signature is checked
+  const list: CompanyList = {
+    me,
+    users: numbers.users().map(({ n, ref, kind, role, status }) => ({ n, ref, kind, role, status })),
+    // Removed or held: it stands in the list, but nothing it signed counts
+    devices: numbers.devices({ withRemoved: true }).flatMap((one) => (one.key ? [{ user: one.user, key: one.key, ref: one.ref ?? '', ...(liveDevice(numbers, one.key) ? {} : { removed: true as const }) }] : [])),
+    out: removalsOf(db).map((one) => one.key).filter((out) => !liveDevice(numbers, out)),
+  };
+  const read = await readCompanyRows(rows, key, list);
+  if ('no' in read) return false;
+  for (const row of read.rows) if (row.device.kind === 'web' || !await admitByRow(deps, [row], row.device.key, row.device.ref, row.device.kind)) return false;
+  return true;
 }

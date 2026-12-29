@@ -104,19 +104,7 @@ export class Company {
     this.last = this.listNow();
     this.offs.push(this.deps.bus.on('numbers.changed', ({ list }) => { if (list === 'devices') this.listChanged(); }), this.roles.listen());
     await this.keys.load();
-    this.deps.mesh.register(STATE_METHOD, async (params, from) => {
-      const key = this.keyOf(from) ?? '';
-      const changed = await this.state.receive(params, key);
-      if (changed.key || changed.rows || changed.removed) this.changed();
-      // a key that won here goes on to my other links; so does a removal: the PC it came from may have no link to them, and an older app waits for a CEO's signature
-      if (changed.key || changed.removed) this.broadcast();
-      this.questions.show();
-      const { left, told, gone, roles } = (params ?? {}) as { left?: unknown; told?: unknown; gone?: unknown; roles?: unknown }; // after the rows: a leave's signer may have come with them
-      await this.roles.takeAll(roles, key);
-      await this.takeGone(gone, key);
-      for (const [index, value] of (Array.isArray(left) ? left : []).slice(0, 64).entries()) await this.takeLeave(value, key, Array.isArray(told) ? told[index] : undefined);
-      return { ok: true };
-    }, EVERY_LINK);
+    this.deps.mesh.register(STATE_METHOD, async (params, from) => { await this.hear(params, this.keyOf(from) ?? ''); return { ok: true }; }, EVERY_LINK);
     // 21.12.2026: a leave from a PC that goes now; the answer says whether this one has it (an older PC does not know this method)
     this.deps.mesh.register(LEAVE_METHOD, async (params, from) => {
       const { left, told } = (params ?? {}) as { left?: unknown; told?: unknown };
@@ -229,6 +217,18 @@ export class Company {
     }
     if (ended) { this.changed(); this.broadcast(); }
     return off;
+  }
+
+  /** What the listed device with key `from` says over its link, or as the word `gone` on the public relays (gone-words.ts). */
+  async hear(params: unknown, from: string): Promise<void> {
+    const changed = await this.state.receive(params, from);
+    if (changed.key || changed.rows || changed.removed) this.changed();
+    // a key that won here goes on to my other links; so does a removal: the PC it came from may have no link to them, and an older app waits for a CEO's signature
+    if (changed.key || changed.removed) this.broadcast();
+    this.questions.show();
+    const { left, told, gone, roles } = (params ?? {}) as { left?: unknown; told?: unknown; gone?: unknown; roles?: unknown }; // after the rows: a leave's signer may have come with them
+    await this.roles.takeAll(roles, from); await this.takeGone(gone, from);
+    for (const [index, value] of (Array.isArray(left) ? left : []).slice(0, 64).entries()) await this.takeLeave(value, from, Array.isArray(told) ? told[index] : undefined);
   }
 
   private endHere(key: string, at: number): void {

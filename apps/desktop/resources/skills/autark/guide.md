@@ -102,7 +102,7 @@ would; a guess at how they would answer carries its sources.
   updated: their first PC takes the number, the others get it from there. By hand only a new device, or one in a company
   with other people:
 - A person's own device joins with their one My ID (profile menu, under the name): its nine digits are typed in the profile
-  menu of the new device, which shows two numbers for a device they already have; in Trust AI mode I let it in with
+  menu of the new device, which shows four numbers for a device they already have (two on a phone or an older version); in Trust AI mode I let it in with
   `devices.add_mine`. At first start use **Connect to my other device** on PC or **Connect with My ID** on Android.
   The **+** in the profile menu on PC and Android opens the picker for another user; the picker can add the user
   alone or start **New company** for them. An iPhone or older app takes the open company's code behind

@@ -31,6 +31,10 @@ public class PersonScreenTest {
         tests.put("what an agent did takes every press before it away", PersonScreenTest::agent);
         tests.put("typed: the new phone shows two digits, they are typed on the old one, and it is in", PersonScreenTest::typed);
         tests.put("scanned: the camera reads the code, two digits, and it is in", PersonScreenTest::scanned);
+        tests.put("four digits, and the first two where a page is older, on either side", PersonScreenTest::fourPlaces);
+        tests.put("this version's code: the camera alone brings the phone in", PersonScreenTest::newCode);
+        tests.put("the copied link: the phone that gave it says yes", PersonScreenTest::byLink);
+        tests.put("what a pasted text brings", PersonScreenTest::pasted);
         tests.put("without the person's press nothing is asked, let in, sent away or removed", PersonScreenTest::noPress);
         tests.put("an agent that uses the phone gets nothing done, not even right after the person's press", PersonScreenTest::agentWorks);
         tests.put("with a screen reader the page says why", PersonScreenTest::reader);
@@ -214,6 +218,8 @@ public class PersonScreenTest {
         String noCamera;
         PersonPage.Scan scan;
         int off, calls;
+        /** The page of this version: it can show four digits. */
+        boolean four;
 
         Screen(Home home) {
             this.home = home;
@@ -264,6 +270,7 @@ public class PersonScreenTest {
             String id = "page:" + ++calls;
             Map<String, Object> word = Json.map("t", "myId", "id", id, "call", call);
             if (params.length > 0) word.put("params", Json.map(params));
+            else if (four && call.equals("get")) word.put("params", Json.map("four", true));
             page.heard(Json.write(word));
             settle();
             return id;
@@ -332,6 +339,95 @@ public class PersonScreenTest {
         both[1].gets("connect", "number", both[0].number());
         both[1].world.later(5 * SECOND);
         return both;
+    }
+
+    /** Both know the way without the server as well. */
+    private static Screen[] bothWays(boolean four) {
+        World world = new World();
+        world.air = new PlayedAir(world.time);
+        Home[] homes = { world.home("Office", PersonServiceTest.together(1)[0]), world.home("Phone", new Phone()) };
+        for (Home one : homes) one.start();
+        world.later(MINUTE);
+        Screen[] both = { new Screen(homes[0]), new Screen(homes[1]) };
+        for (Screen one : both) { one.four = four; one.gets("get"); }
+        return both;
+    }
+
+    /** Two pages of this version: four digits. An older page on either side: two, and the phone still comes in. */
+    private static void fourPlaces() {
+        for (boolean asks : new boolean[] { true, false }) for (boolean takes : new boolean[] { true, false }) {
+            Screen[] both = bothWays(asks);
+            Screen office = both[0], phone = both[1];
+            office.four = takes;
+            phone.tap();
+            phone.gets("connect", "number", office.number());
+            phone.world.later(5 * SECOND);
+            String digits = phone.shownDigits(), when = "asks " + asks + ", takes " + takes;
+            equal(asks ? 4 : 2, digits.length(), "digits on the new phone, " + when);
+            equal(asks ? 4.0 : null, office.asking().get("digits"), "places, " + when);
+            equal(Json.map("ok", true, "device", "Phone"), office.types(takes ? digits : digits.substring(0, 2)), "the answer, " + when);
+            phone.world.later(MINUTE);
+            together(office, phone);
+        }
+    }
+
+    /** The code of this version, by the camera: nothing to type, nothing to answer, whatever the page knows. */
+    private static void newCode() {
+        for (boolean four : new boolean[] { true, false }) {
+            Screen[] both = bothWays(four);
+            Screen office = both[0], phone = both[1];
+            Map<String, Object> code = office.gets("qr", "size", "large");
+            equal(office.number(), code.get("number"), "the number beside it");
+            phone.tap();
+            String id = phone.asks("scan");
+            check(phone.scan.read((String) code.get("url"), said -> check(false, said)), "the camera closes");
+            phone.settle();
+            check(cast(phone.result(id)).get("joining") != null, "the page hears that it asks");
+            phone.world.later(MINUTE);
+            together(office, phone);
+        }
+    }
+
+    /** The copied link: the phone that gave it says yes, with a finger of its own. */
+    private static void byLink() {
+        Screen[] both = bothWays(true);
+        Screen office = both[0], phone = both[1];
+        equal(PersonPage.NOT_YOU, office.refused("link"), "a link nobody pressed for");
+        office.tap();
+        String url = (String) office.gets("link").get("url");
+        equal(url, OwnInput.pasted("Open this: " + url + "\nBye"), "what the new phone finds in the text it pastes");
+        phone.tap();
+        phone.gets("connect", "url", url);
+        phone.world.later(5 * SECOND);
+        equal(null, phone.joining().get("digits"), "nothing to type");
+        equal(true, phone.joining().get("scanned"), "it waits");
+        String id = (String) cast(office.asking().get("tap")).get("id");
+        equal(PersonPage.NOT_YOU, office.refused("own", "id", id, "yes", true), "a yes nobody pressed");
+        office.tap();
+        String yes = office.asks("own", "id", id, "yes", true);
+        phone.world.later(2 * SECOND);
+        equal(Json.map("ok", true, "device", "Phone"), office.result(yes), "the answer");
+        phone.world.later(MINUTE);
+        together(office, phone);
+    }
+
+    private static void pasted() {
+        char[] value = new char[91];
+        Arrays.fill(value, 'a');
+        String link = "https://openautark.com/my-id/#id2." + new String(value) + ".id";
+        equal(link, OwnInput.pasted(link), "the link alone");
+        equal(link, OwnInput.pasted("  " + link + ".\n"), "with a full stop behind it");
+        equal("123456789", OwnInput.pasted(" 123 456-789 "), "the digits");
+        for (String no : new String[] { null, "", "12345678", "1234567890", "call 123456789", link.replace("id2", "id1"), link + "x", link.replace("https", "http"),
+                link.replace("openautark.com", "openautark.com.example.org"), link.replace("aaaa.id", ".id"), link + new String(new char[4000]).replace('\0', ' ') })
+            equal(null, OwnInput.pasted(no), "nothing of a My ID: " + no);
+        OwnInput pad = new OwnInput();
+        pad.pressed("connect", link, null, false);
+        check(!pad.takes("connect", Json.map("url", link + "x")), "another link");
+        pad.pressed("connect", link, null, false);
+        check(!pad.takes("connect", Json.map("number", "123456789")), "a number instead of the link");
+        pad.pressed("connect", link, null, false);
+        check(pad.takes("connect", Json.map("url", link)), "the pasted link");
     }
 
     private static void together(Screen office, Screen phone) {
@@ -571,7 +667,7 @@ public class PersonScreenTest {
         phone.tap();
         Object[][] wrong = {
             { "rename" }, { "" }, { "myId.get" }, { "open" }, { "get", "digits", true }, { "first", "instead", "yes" }, { "first", "instead", null },
-            { "connect" }, { "connect", "url", code }, { "connect", "number", number, "url", code }, { "connect", "number", 123456789 },
+            { "connect" }, { "connect", "url", "" }, { "get", "four", "yes" }, { "own" }, { "own", "id", "e1" }, { "own", "id", "e1", "yes", "yes" }, { "link", "size", "small" }, { "connect", "number", number, "url", code }, { "connect", "number", 123456789 },
             { "connect", "number", number + number + number + number + number }, { "connect", "number", number, "press", true },
             { "again", "number", number }, { "cancel", "waiting", longKey }, { "cancel", "waiting", "" }, { "qr" }, { "qr", "size", "huge" },
             { "falls" }, { "falls", "key", "" }, { "falls", "key", longKey }, { "remove", "key", me }, { "remove", "key", me, "asked", none },
@@ -593,6 +689,8 @@ public class PersonScreenTest {
         equal("error", phone.answer(phoneAsksList(phone)).containsKey("error") ? "error" : "result", "params that are a list");
         phone.tap();
         check(phone.refused("connect", "number", "12").startsWith("This is no My ID."), "what My ID itself says");
+        phone.tap();
+        equal(PersonPage.OTHER_LINK, phone.refused("connect", "url", code), "a code that names a number is for the camera");
     }
 
     private static String phoneAsksList(Screen phone) {

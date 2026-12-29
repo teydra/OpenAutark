@@ -4,7 +4,7 @@ package com.teydralab.autark.android.relay;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -18,6 +18,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 public final class RtcMeet {
     private static volatile RtcEngine engine;
@@ -29,7 +30,31 @@ public final class RtcMeet {
     });
 
     public static void use(RtcEngine nativeEngine) { engine = nativeEngine; }
-    private static final java.util.List<String> STUN = Collections.singletonList("stun:stun.cloudflare.com:3478");
+    private static final java.util.List<String> STUN = Arrays.asList("stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302");
+
+    /** A connection whose offer and answer go over the public relays (Finding), with no meeting server: `exchange` hands the
+        other device's answer to an offer. `then` gets the pipe, or null when none came about. */
+    static void offer(Function<String, CompletableFuture<String>> exchange, Consumer<Pipe> then) {
+        make(rtc -> RtcIntro.offer(rtc, STUN, sdp -> waitFor(exchange.apply(sdp), 15_000)), then);
+    }
+
+    /** The other end of it. */
+    static void answer(String offer, Consumer<String> send, Consumer<Pipe> then) {
+        make(rtc -> RtcIntro.answer(rtc, STUN, offer, send::accept), then);
+    }
+
+    private interface Making { Pipe with(RtcEngine rtc) throws IOException; }
+
+    private static void make(Making making, Consumer<Pipe> then) {
+        RtcEngine rtc = engine;
+        if (rtc == null || !SLOTS.tryAcquire()) { then.accept(null); return; }
+        WORK.execute(() -> {
+            Pipe pipe = null;
+            try { pipe = making.with(rtc); } catch (IOException | RuntimeException none) { /* null says it */ }
+            finally { SLOTS.release(); }
+            then.accept(pipe);
+        });
+    }
 
     interface Signalling {
         CompletableFuture<Map<String,Object>> send(Map<String,Object> frame);

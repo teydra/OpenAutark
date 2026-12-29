@@ -39,6 +39,8 @@ public final class View {
         Desk.State asking;
         /** Too many requests came to nothing: new ones do not ring. */
         boolean quiet;
+        /** Its nine digits; null: they do not count yet. */
+        String number;
         /** The entry that digits typed now belong to, and the one that still waits; null: none. */
         String group, waiting;
         /** Digits are being tried. */
@@ -71,6 +73,15 @@ public final class View {
             if (now.checking) entry.put("checking", true);
             answer.put("entry", entry);
         }
+        if (state.digits == 4) {
+            answer.put("digits", 4);
+            answer.put("left", state.left);
+        }
+        if (state.tap != null && now.digits) { // a yes counts from the person's own screen alone
+            Map<String, Object> tap = Json.map("id", state.tap);
+            if (state.name != null) tap.put("name", state.name);
+            answer.put("tap", tap);
+        }
         if (state.scanned) answer.put("scanned", true);
         if (state.full) answer.put("full", true);
         return answer;
@@ -88,6 +99,7 @@ public final class View {
         else if (state.digits != null) {
             if (digits) answer.put("digits", state.digits);
             answer.put("until", state.until);
+            if (state.older) answer.put("older", true);
         }
         return answer;
     }
@@ -107,7 +119,8 @@ public final class View {
         answer.put("devices", in ? devices(now.online) : Collections.emptyList());
         answer.put("news", known ? news() : Collections.emptyList());
         if (in) {
-            if (look.root.equals(kept.number)) answer.put("number", PersonProof.numberOf(PersonProof.longOf(look.root))); // only once the server has said yes to it, twice
+            if (now.number != null) answer.put("number", now.number);
+            else if (look.root.equals(kept.number)) answer.put("number", PersonProof.numberOf(PersonProof.longOf(look.root))); // the server said yes to it, twice
             else answer.put("waits", now.waits == null ? SOON : now.waits);
             if (now.twin != null) answer.put("twin", now.twin);
         }

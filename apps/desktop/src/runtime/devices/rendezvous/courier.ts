@@ -4,6 +4,7 @@
 // key and certificate: a PC of the parcel that comes online there gets the leave over a direct secure channel (carry.ts); a phone finds
 // this caller as a device of its company when no PC it knows is online, and after the usual handshake hears
 // {t:'left', left} and answers {t:'leftHeard'}. Each one that answered is told no more, and with the last the connection ends.
+// 29.12.2026: the PCs of a parcel hear it over the public relays too (courier-way.ts); whichever way comes first ends the other.
 // Several companies of this PC may run at once: a lock file held open (SQLite, gone with its process) lets one of them carry.
 // Owns: these connections, the lock and the pauses between tries. Never: links a device, answers a pairing request, serves
 // a phone, or decides what a leave does.
@@ -19,7 +20,9 @@ import { acceptSecure, connectSecure, type SocketLike } from '../channel.ts';
 import { b64url, fingerprintOf, fromB64url, importPrivate, signEd25519 } from '../keys.ts';
 import { meetingAddress } from '../meeting-address.ts';
 import type { Timers } from '../mesh.ts';
+import type { Finding } from '../finding.ts';
 import { LEFT_HEARD, carryFrame } from './carry.ts';
+import { CourierWays } from './courier-way.ts';
 import { RelayClient, type RelayClientDeps } from './relay-client.ts';
 
 /** How often this PC looks for new parcels and tries a device again that is online and did not answer. */
@@ -34,6 +37,8 @@ export interface CourierDeps {
   /** Where the parcels lie (parcelsDir); undefined: none on this host. */
   dir: string | undefined;
   companies?: AppInfo['companies'];
+  /** The public relays (devices/finding.ts); none: only the meeting server carries. */
+  finding?: Finding;
   log: Logger;
   now(): number;
   timers?: Timers;
@@ -46,6 +51,8 @@ export class Courier {
   private readonly deps: CourierDeps;
   private readonly timers: Timers;
   private readonly trips = new Map<string, Trip>();
+  private readonly ways?: CourierWays;
+  private off?: () => void;
   private lock?: DatabaseSync;
   private timer?: unknown;
   private stopped = false;
@@ -53,12 +60,18 @@ export class Courier {
   constructor(deps: CourierDeps) {
     this.deps = deps;
     this.timers = deps.timers ?? realTimers;
+    const { dir, finding, companies, log } = deps;
+    if (dir && finding) this.ways = new CourierWays({ dir, finding, log, now: () => deps.now(), heard: () => this.look(), ...(companies ? { companies } : {}) });
   }
 
-  start(): void { this.look(); }
+  start(): void {
+    this.off = this.deps.finding?.onChange(() => { this.ways?.close(); this.look(); });
+    this.look();
+  }
 
   stop(): void {
     this.stopped = true;
+    this.off?.();
     if (this.timer !== undefined) this.timers.clear(this.timer);
     this.end();
   }
@@ -91,9 +104,11 @@ export class Courier {
         this.deps.log.warn('a leave cannot be carried', { error: errorText(error) });
       }
     }
+    this.ways?.look(parcels);
   }
 
   private end(): void {
+    this.ways?.close();
     for (const trip of this.trips.values()) trip.stop();
     this.trips.clear();
     try { this.lock?.close(); } catch { /* closed already */ }

@@ -49,6 +49,7 @@ export function renewable(held: Held, told: (text: string) => void, sent: (what:
     ...(raw.typed ? { typed: (text: string) => now().typed?.(text) } : {}),
     interrupt: (playedMs) => now().interrupt(playedMs),
     hush: () => now().hush?.(),
+    otherPicture: () => now().otherPicture?.(),
     inform: (text, key) => {
       if (key) {
         held.informs.delete(key);

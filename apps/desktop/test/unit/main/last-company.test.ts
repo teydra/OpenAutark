@@ -278,6 +278,33 @@ test('while another decision runs it waits a little, then says so and has change
   assert.deepEqual(p.who(p.start()), person);
 });
 
+test('another one that asks for the lock every 100 ms from the same moment on does not keep a removal or a start out', async (t) => {
+  const p = pc(t), user = p.registered();
+  p.gone(1, user);
+  p.company(2, user);
+  let held: ReturnType<typeof companyOwnership> | undefined, clock = 0;
+  const other = () => { if (clock % 100 === 0) held ??= companyOwnership(p.dir, 'exclusive'); else { held?.close(); held = undefined; } };
+  t.after(() => held?.close());
+  other();
+  await remove(p, 'company-2', 'company-2', { setTimer: (fn, ms) => { clock += ms ?? 0; other(); fn(); } }).run();
+  assert.ok(existsSync(path.join(p.at('company-2'), REMOVED_FILE)));
+
+  const q = pc(t), ours = q.registered();
+  q.gone(1, ours);
+  const last = q.company(2, ours);
+  stopping(q, 2, true).decide(); // the next start has to look after its person
+  clock = 0;
+  held?.close();
+  held = companyOwnership(q.dir, 'exclusive');
+  t.mock.method(Atomics, 'wait', (_: unknown, __: number, ___: number, ms: number) => {
+    clock += ms;
+    if (clock % 100 !== 0) { held?.close(); held = undefined; }
+    return 'timed-out';
+  });
+  assert.deepEqual(q.who(q.start()), last);
+  assert.ok(clock > 0, 'the start had to wait');
+});
+
 test('it decides on what is there once it is its turn: two last companies at once, and the same one twice', async (t) => {
   const p = pc(t), user = p.registered();
   p.gone(1, user);

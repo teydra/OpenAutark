@@ -312,8 +312,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 20,
-   "sha256": "dbc7601d1bc0bad38c14a785ba9f784adfa326c255a5968ff5f9984785b3aa81",
+   "v": 21,
+   "sha256": "8b9623b4127f81e554704b3a4379f09406aa98e7944280b6031ab97a652093bc",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "agents.archive",
@@ -595,8 +595,8 @@
    ]
   },
   "skills/devices/linking-pcs.md": {
-   "v": 10,
-   "sha256": "d97ad077a2a80246e57788c4797c09f08c6c0032b96644e84aa3c068233cb443",
+   "v": 11,
+   "sha256": "21127a62ea81b95aa36447254e79d863b79abf8023fe7a7a4ace744b50cf5f23",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "devices.add_mine",
@@ -608,8 +608,8 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 17,
-   "sha256": "193842619ddfa4c478509c191ea2dd370647b137cedeadc2a630f0ae6697ce82",
+   "v": 19,
+   "sha256": "b6f26154ed0edc7f1125a724e1ed08d0c69318b5c843c0d6199441f338d1bab2",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "devices.add_mine",
@@ -887,8 +887,8 @@
    ]
   },
   "skills/skills/places.md": {
-   "v": 2,
-   "sha256": "e49121cc34eb5567efe3d909c649ca42295d0fb4e4d7555d9eeba7d88a960df3",
+   "v": 3,
+   "sha256": "258ad34af05e07de9ec7ff483c0c5a49f3f88861e9d125572fdb790e7d78d882",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.find"
@@ -1153,9 +1153,9 @@
    ]
   },
   "skills/tour/devices.md": {
-   "v": 13,
-   "sha256": "660cb5e16112b115a1a8e3029387f4b103d9cb6ec15bbe47e5f672de216e3367",
-   "minApp": "0.3.77-beta.6",
+   "v": 14,
+   "sha256": "f8a060ccf55c987abd104fe62bd1a4ad4af8c3704361677c45a9c88eabf4f794",
+   "minApp": "0.3.77-beta.8",
    "uses": [
     "cloud.job",
     "cloud.run",

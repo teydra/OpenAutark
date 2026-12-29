@@ -2,10 +2,14 @@
 // "Use", kept fresh on both sides, never another person's, gone with Remove. Every login here is invented.
 
 import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
-import { readNote, sharedLogins } from '../../../src/runtime/accounts/cli-homes.ts';
+import { readNote, sharedLogins, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
+import { claimHome } from '../../../src/runtime/accounts/home-access.ts';
 import { AGAIN_MS } from '../../../src/runtime/remote/own-plans.ts';
 import { herPc, Line, pair, type T } from './own-plans-rig.ts';
+import { row } from './harness.ts';
 import { calm, claudeLogin, EMAIL, HOUR, soon, T1 } from './plans-rig.ts';
 
 const fileLogin = { skip: process.platform === 'darwin' };
@@ -30,6 +34,23 @@ test('a company that starts has the plans of its user\'s other device, signed in
   assert.equal(laptop.came().text, office.login('plan-1'));
   await laptop.others();
   assert.equal(laptop.accounts.repo.list().length, 1);
+});
+
+test('a Grok plan comes along like the others', async (t) => {
+  const line = new Line();
+  const office = herPc(t, line, 'office', 'Office PC', { logins: true });
+  const home = claimHome(office.app, office.logins, 'grok-cli', 'grok-1', false);
+  const login = JSON.stringify({ 'https://auth.x.ai::fixture': { refresh_token: 'fixture-grok', create_time: new Date(T1).toISOString(), principal_id: 'fixture-team', user_id: 'fixture-lena', email: EMAIL } });
+  mkdirSync(home, { recursive: true });
+  writeFileSync(path.join(home, 'auth.json'), login);
+  writeNote(home, { email: EMAIL, signer: 'own' });
+  office.accounts.repo.save(row('grok-1', { provider: 'grok-cli', auth: 'cli', home, email: EMAIL, thisPcOnly: true }));
+  const laptop = herPc(t, line, 'laptop', 'Laptop', { settings: true, logins: true });
+  laptop.store!.update({ onboarding: { step: 'ai' } } as never);
+  assert.deepEqual(await laptop.others(), [], 'nothing is left to click');
+  assert.deepEqual(laptop.accounts.repo.list().map(({ provider, email, enabled }) => [provider, email, enabled]), [['grok-cli', EMAIL, true]]);
+  const [came, ...more] = sharedLogins(laptop.logins);
+  assert.deepEqual([came?.provider, came && readFileSync(path.join(came.home, 'auth.json'), 'utf8'), more], ['grok-cli', login, []]);
 });
 
 test('a company that is set up only gets the offer, and Use needs no sign-in', fileLogin, async (t) => {

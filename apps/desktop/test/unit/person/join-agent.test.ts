@@ -11,6 +11,7 @@ import { useOutsideFolder } from '../../../src/runtime/computer/outside.ts';
 import { ASK } from '../../../src/runtime/person/join-tool.ts';
 import { asked, says, talking, text, wrong } from './agent-rig.ts';
 import { press, until, type Home } from './homes.ts';
+import { Air } from './joining-air.ts';
 import { digitsOf, firstHome, isIn, joiningOf, LIMITS, names, newcomer, numberOf, rings, stopOf } from './joining-homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
@@ -19,7 +20,7 @@ before((t) => { (t as TestContext).after(() => rmSync(outside, { recursive: true
 let round = 0;
 beforeEach(() => { useOutsideFolder(path.join(outside, String(++round))); resetDriven(); });
 
-const TYPES = /types the two numbers on this PC/;
+const TYPES = /types the numbers on this PC/;
 /** "New numbers" on the new device. */
 async function anew(phone: Home, office: Home): Promise<string> {
   await stopOf(phone);
@@ -47,24 +48,24 @@ test('what the person said before the device asked is no word about that device'
 });
 
 test('one line is good for one try: the second device needs a line of its own', async (t) => {
-  const at = await meetingServer(t, { limits: LIMITS });
-  const [office, phone, tablet] = [await firstHome(t, 'Office', at), await newcomer(t, 'Phone', at), await newcomer(t, 'Tablet', at)];
+  const [at, air] = [await meetingServer(t, { limits: LIMITS }), new Air(t)]; // the phone asks without that server, the tablet is an older version
+  const [office, phone, tablet] = [await firstHome(t, 'Office', at, air.on('Office')), await newcomer(t, 'Phone', undefined, air.on('Phone')), await newcomer(t, 'Tablet', at)];
   const { add, says: person } = await talking(t, office);
   await phone.service.join({ number: await numberOf(office) }, {}, press());
-  const second = await digitsOf(phone);
+  const digits = await digitsOf(phone);
   await rings(office);
-  await tablet.service.join({ code: office.service.openCode()! }, {}, press());
-  const digits = await digitsOf(tablet);
-  await until('the scan is there', async () => (await office.get()).asking?.scanned);
+  await tablet.service.join({ number: await numberOf(office) }, {}, press());
+  const second = await digitsOf(tablet);
+  assert.match(`${digits} ${second}`, /^[0-9]{4} [0-9]{2}$/);
   await person(`One shows ${digits}, the other ${second}`);
-  assert.equal(says(await add({ digits })).device, 'Tablet');
+  assert.equal(says(await add({ digits })).device, 'Phone');
   await rings(office);
   assert.ok(text(await add({ digits: second })).includes(ASK));
-  assert.equal(await names(office), 'Office,Tablet');
-  assert.equal((await joiningOf(phone))?.digits, second, 'and nothing was tried');
+  assert.equal(await names(office), 'Office,Phone');
+  assert.equal((await joiningOf(tablet))?.digits, second, 'and nothing was tried');
   await person(second);
   assert.equal(says(await add({ digits: second })).ok, true);
-  await isIn(phone);
+  await isIn(tablet);
 });
 
 test('after a wrong entry no agent of this PC enters, also after a restart, until the person has typed two digits herself', async (t) => {

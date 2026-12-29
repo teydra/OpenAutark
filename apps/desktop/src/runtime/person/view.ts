@@ -24,6 +24,8 @@ export function joinViewOf(local: Joining, window: boolean, elsewhere: boolean, 
     ...(asking ? { asking: {
       count: asking.count, kind: asking.kind, until: asking.until, ...(entry ? { entry } : {}),
       ...(asking.scanned ? { scanned: true } : {}), ...(asking.full ? { full: true } : {}),
+      ...(asking.digits ? { digits: asking.digits } : {}), ...(asking.left !== undefined ? { left: asking.left } : {}),
+      ...(asking.tap && window && !elsewhere ? { tap: asking.tap } : {}),
     } } : {}),
     ...(local.quiet ? { quiet: true } : {}),
     ...(state ? { joining: { ...joining, ...(digits && window ? { digits } : {}) } } : {}),
@@ -42,9 +44,11 @@ export interface Seen {
   /** Another process of this PC speaks. */
   elsewhere: boolean;
   waits: 'offline' | 'soon' | undefined;
-  /** The nine digits; undefined until the server has said yes twice. */
+  /** The nine digits; undefined without a My ID. */
   number: string | undefined;
   online(key: string): boolean;
+  /** Why there is no line with it, as far as that is known. */
+  link?(key: string): MyDevice['link'];
 }
 
 const whatIs = ({ look: { is }, silent, opened, alone }: Seen): MyId['is'] | 'soon' => {
@@ -78,11 +82,16 @@ export function viewOf(seen: Seen): MyId {
     return [
       { key: me, ...card, here: true },
       ...[...there].filter((key) => key !== me).map((key): MyDevice => ({
-        key, ...name(key), ...(online(key) ? { online: true } : {}), ...(kept.heard[key] !== undefined ? { lastSeen: kept.heard[key] } : {}),
+        key, ...name(key), ...(online(key) ? { online: true } : lineOf(key)), ...(kept.heard[key] !== undefined ? { lastSeen: kept.heard[key] } : {}),
         ...(removals.some((keys) => !keys.includes(key)) ? { behind: true } : {}),
       })),
       ...gone.map(({ key, left }): MyDevice => ({ key, ...name(key), left })),
     ];
+  }
+
+  function lineOf(key: string): Pick<MyDevice, 'link'> {
+    const link = seen.link?.(key);
+    return link ? { link } : {};
   }
 
   function name(key: string): Partial<Card> {

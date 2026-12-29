@@ -122,7 +122,7 @@ test('discovery without a direct route does not use a supplied legacy tunnel, an
       return mine;
     },
   });
-  await assert.rejects(low.mesh.connect(idOf(high)), /not reachable/);
+  await assert.rejects(low.mesh.connect(idOf(high)), /off or offline/);
   assert.equal(tunnelTries, 0);
   assert.equal(statusOf(low, high), 'offline');
   assert.equal(high.mesh.online(idOf(low)), false);

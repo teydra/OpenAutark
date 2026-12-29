@@ -4,6 +4,8 @@
 // Owns: these interface shapes and the per-request facts handed to route modules.
 // Never: implementations or business logic.
 
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import type { SocketLike } from '../devices/channel.ts';
@@ -33,6 +35,8 @@ export interface McpHttp {
 export interface PairingHttp {
   wellKnown(): unknown;
   handle(body: unknown, remote: { address?: string }): Promise<unknown>;
+  /** 29.12.2026: a socket on /pair, from a device of the own network that wants in (devices/typed.ts). It takes or closes it. */
+  pair?(req: IncomingMessage, socket: Duplex, head: Buffer): void;
 }
 
 /** Server side of the encrypted peer channel (`GET /peer` upgrade); undefined: the link was not kept (B-087: a race's other link stays). */

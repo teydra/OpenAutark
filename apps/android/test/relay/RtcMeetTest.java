@@ -85,7 +85,7 @@ final class RtcMeetTest implements Pipe, RelayLink.Person, RtcEngine, RtcEngine.
     @Override public void down(String why) {}
 
     @Override public Peer start(String offer, List<String> stun, RtcEngine.Events events) {
-        check(offer == null && stun.size() == 1 && stun.get(0).startsWith("stun:"));
+        check(offer == null && !stun.isEmpty() && stun.stream().allMatch(one -> one.startsWith("stun:")));
         channel = events;
         return this;
     }

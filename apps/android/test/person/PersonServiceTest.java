@@ -70,6 +70,10 @@ public class PersonServiceTest {
         final PlayedPlaces places = new PlayedPlaces();
         /** The meeting server between the phones that run here, in a world without played devices. */
         final PlayedMeeting meeting = new PlayedMeeting(time);
+        /** The new way between them; null: this world has none. */
+        PlayedAir air;
+        /** Who has a version that knows the server's way alone, by name. */
+        final java.util.Set<String> older = new TreeSet<>();
         void later(long ms) { time.until(time.at + ms); }
 
         Home home(String name, Phone phone) {
@@ -136,7 +140,8 @@ public class PersonServiceTest {
             this.phone = phone;
             this.address = address;
             parts = Parts.open(true, () -> phone.disk, () -> phone.seal, this::now, Crypto::random);
-            service = new MyIdService(parts, this::now, world.time, Crypto::random, () -> 0.5, this, this::dial, () -> new Room(this));
+            service = new MyIdService(parts, this::now, world.time, Crypto::random, () -> 0.5, this, this::dial, () -> new Room(this),
+                    world.air == null || world.older.contains(name) ? Joining.Doors.NONE : world.air.doors());
         }
 
         private long now() { return world.time.at + wrong; }

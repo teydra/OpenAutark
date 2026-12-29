@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { SealedTalk } from '../../../src/runtime/person/join/sealed.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
 import { others } from './join-rig.ts';
+import { Air, codeOf } from './joining-air.ts';
 import { digitsOf, entries, firstHome, isIn, joiningOf, knows, LIMITS, names, newcomer, numberOf, online, quick, rings, stopOf, typed } from './joining-homes.ts';
 import { press, until, type Home } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
@@ -44,18 +45,18 @@ test('an existing My ID still works when another profile cannot be checked, but 
 
 test('neither number, digits nor the value of a code stand in any log, on no device and not at the server', async (t) => {
   const server = await meetingServer(t, { limits: LIMITS });
-  const office = await firstHome(t, 'Office', server);
-  const phone = await newcomer(t, 'Pocket', server);
+  const air = new Air(t);
+  const office = await firstHome(t, 'Office', server, air.on('Office'));
+  const phone = await newcomer(t, 'Pocket', server, air.on('Pocket'));
   const number = await numberOf(office);
   await phone.service.join({ number }, {}, press());
   const digits = await digitsOf(phone);
   await rings(office);
-  await office.service.enter(others(digits), press());
-  await stopOf(phone);
-  const code = office.service.openCode()!;
-  await phone.service.join({ code }, {}, press());
-  await digitsOf(phone);
+  assert.deepEqual(await office.service.enter(digits === '4711' ? '4712' : '4711', press()), { no: 'no-match', left: 2 });
   phone.service.joinCancel(press());
+  const code = await codeOf(office);
+  await phone.service.join({ qr: code }, {}, press());
+  await isIn(phone);
   const lines = [...office.lines, ...phone.lines, ...server.lines].join('\n');
   assert.ok(server.lines.length);
   for (const secret of [number, Buffer.from(code.value).toString('base64url'), Buffer.from(code.value).toString('hex')]) assert.equal(lines.includes(secret), false);
@@ -187,16 +188,15 @@ test('five wrong in a row: typing rests for an hour, also after a restart, and a
     assert.equal(await stopOf(phone), i < 4 ? 'no-match' : 'rest');
   }
   assert.equal((await office.get()).quiet, true);
-  await phone.restart();
+  const air = new Air(t);
+  await office.restart(air.on('Office'));
+  await phone.restart(air.on('Pocket'));
   await phone.service.join({ number }, {}, press());
   assert.equal(await stopOf(phone), 'rest');
   const again = (await phone.get()).joining!.again!;
   assert.ok(again > Date.now() + 50 * 60_000 && again <= Date.now() + 60 * 60_000);
   assert.equal((await office.get()).asking, undefined);
-  await phone.service.join({ code: office.service.openCode()! }, {}, press());
-  const digits = await digitsOf(phone);
-  await until('it is there', async () => (await office.get()).asking?.scanned);
-  assert.ok('ok' in await office.service.enter(digits, press()));
+  await phone.service.join({ qr: await codeOf(office) }, {}, press());
   await isIn(phone);
 });
 
@@ -399,7 +399,7 @@ test('an agent joins for the person like a press, and what everybody but the win
   assert.equal(existsSync(phone.pc.store.notes) && readFileSync(phone.pc.store.notes, 'utf8').includes('digits'), false);
 });
 
-test('no joining word without a press, and nothing but two digits of 0 to 9', async (t) => {
+test('no joining word without a press, and nothing but digits of 0 to 9, two or four', async (t) => {
   const office = await firstHome(t, 'Office', undefined);
   const no = { by: 'window' } as never;
   await assert.rejects(office.service.join({ number: NOBODYS }, { instead: true }, no));
@@ -407,5 +407,5 @@ test('no joining word without a press, and nothing but two digits of 0 to 9', as
   assert.throws(() => office.service.joinCancel(no));
   await assert.rejects(office.service.enter('47', no));
   await assert.rejects(office.service.decline(no));
-  for (const digits of ['4', '474', '४७', '4a', '']) await assert.rejects(office.service.enter(digits, press()), /two digits/);
+  for (const digits of ['4', '474', '४७', '4a', '']) await assert.rejects(office.service.enter(digits, press()), /four digits/);
 });

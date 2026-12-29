@@ -3,9 +3,10 @@
 // gallery" (ChooseImage); a small "Feedback" at the top right opens the feedback form); after a Company ID "Who joins?": the accounts on this phone or "Create new account"; 2 the full-height scanner
 // (ScanView) with "Choose from gallery" pinned below and a status overlay that never moves anything; 2b
 // "Enter ID": the 9 digits grouped 3-3-3 with "Connect" enabled at 9 digits; – a link another app opened, or one pasted here,
-// fills them in, and a line says so (OpenedLink) –; 3 the wait while a person accepts on a
-// device of the company (the loader, "Joining … Type this code on …", the code large in a place of its own – eight digits after nine typed ones or an opened link –, Cancel); 7,
-// after nine typed digits and with an older device: "Which code does your other device show?", where the person types its four
+// fills them in, and a line says so (OpenedLink); a join code is pasted here; one from outside, or a QR code's link, says all by itself
+// and only asks "Join this company?" –; 3 the wait: the loader and a line, then the digits for any device of the company (JoinDigits),
+// or, where an older device is asked alone, "Joining … Type this code on …" with the code large in a place of its own; 7,
+// with such a device after nine digits: "Which code does your other device show?", where the person types its four
 // digits (CodeCheck) and only then sees level 3's code. Light/dark from
 // uiMode. Back walks the levels. Every way to a code (scan, picture, typing) ends in one callback; the pairing itself, its texts and what follows belong to
 // MainActivity. Parked (feedback by the volume keys, 18.12.2026) the levels live on out of sight: the camera rests and the bar
@@ -13,6 +14,8 @@
 package com.teydralab.autark.android.pair;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -71,6 +74,9 @@ public final class PairScreens {
     private static ChooseImage gallery;
     private static TextView message, digits;
     private static EditText entered; // the field of the code level
+    private static JoinDigits joins; // the digits of the pairing that runs
+    /** A QR code's link or a join code from outside, while "Join this company?" asks or its wait is up. */
+    private static String whole;
 
     private PairScreens() {}
 
@@ -84,7 +90,7 @@ public final class PairScreens {
         activity = a; host = into; look = new PairLook(a); cancelable = canCancel; onCode = onId; onCancel = cancel;
         opened = new OpenedLink(codeOrNull);
         typed = codeOrNull == null ? "" : ConnectionAddress.digits(codeOrNull);
-        if (codeOrNull != null) code(); else start();
+        if (codeOrNull != null && ConnectionAddress.whole(codeOrNull)) offered(codeOrNull); else if (codeOrNull != null) code(); else start();
     }
 
     /** Optional: paints the system bar strips (CSS colours top, bottom) for each level, e.g. SystemBars::apply. */
@@ -139,6 +145,7 @@ public final class PairScreens {
     /** The link that stands in the field, as it came (OpenedLink.link), or the 9 digits typed there, while the code level or its wait is up; else null. */
     public static String held(Activity owner) {
         if (owner != activity || !(level == CODE || level >= WAIT && from == CODE)) return null;
+        if (whole != null) return whole;
         if (level == CODE && entered != null) try { return opened.link(ConnectionAddress.code(entered.getText().toString())); } catch (IllegalArgumentException half) { /* no whole code: what came with the link stays */ }
         return typed.isEmpty() ? null : opened.link(typed);
     }
@@ -166,7 +173,7 @@ public final class PairScreens {
     public static void stop() {
         leaveCamera();
         accounts = null; onAccount = null;
-        activity = null; host = null; look = null; onCode = null; onCancel = null; message = null; digits = null; entered = null; level = 0; parked = false;
+        activity = null; host = null; look = null; onCode = null; onCancel = null; message = null; joins = null; whole = null; digits = null; entered = null; level = 0; parked = false;
     }
 
     /** Request 44 (camera); true when it was that. */
@@ -208,8 +215,9 @@ public final class PairScreens {
         if (shown == null) return;
         shown.runOnUiThread(() -> {
             if (activity == null) return;
+            joins = null;
             // Back on the code level with a reason: no keyboard, it would cover the reason (S9 density 640, rc2 29.11.2026).
-            if (from == SCAN) scan(); else if (from == CODE) code(false); else start();
+            if (from == SCAN) scan(); else if (whole != null) offered(whole); else if (from == CODE) code(false); else start();
             status(reason);
         });
     }
@@ -219,6 +227,7 @@ public final class PairScreens {
     private static void start() {
         leaveCamera();
         level = START;
+        joins = null; whole = null;
         LinearLayout page = look.column(look.bg);
         page.addView(look.topRow(cancelable ? look.back(look.ink, PairScreens::back) : null, feedback == null ? null : look.quiet("Feedback", look.muted, feedback)), PairLook.row(look.dp(48)));
         page.addView(new View(activity), PairLook.fill());
@@ -263,6 +272,7 @@ public final class PairScreens {
     private static void scan() {
         leaveCamera();
         level = SCAN;
+        whole = null;
         LinearLayout page = look.column(PairLook.CAMERA);
         page.setPadding(0, 0, 0, 0);
         FrameLayout camera = new FrameLayout(activity);
@@ -296,10 +306,11 @@ public final class PairScreens {
     private static void code(boolean keyboardUp) {
         leaveCamera();
         level = CODE;
+        whole = null;
         LinearLayout page = look.column(look.bg);
         page.addView(look.topRow(look.back(look.ink, PairScreens::back), null), PairLook.row(look.dp(48)));
         page.addView(look.text("Enter ID", 26, look.ink, true), look.spaced(24, 0));
-        page.addView(look.text(Parts.ON ? "Enter the 9 digits. " + PairWords.help(!cancelable) : "My ID from the profile menu or the Company ID under Team, +, on a device of the company. Older versions: Settings › Devices.", 15, look.muted, false), look.spaced(8, 0));
+        page.addView(look.text(Parts.ON ? "Enter the 9 digits. " + PairWords.help(!cancelable) : "My ID from the profile menu or the Company ID under Team, +, on a device of the company. Older versions: Settings › Devices. Or a join code you were sent.", 15, look.muted, false), look.spaced(8, 0));
         TextView link = look.text(OpenedLink.LINE, 15, look.ink, true); // above the field: under it the keyboard would cover it
         link.setVisibility(opened.held() ? View.VISIBLE : View.GONE);
         page.addView(link, look.spaced(16, 0));
@@ -318,6 +329,7 @@ public final class PairScreens {
         page.addView(status, PairLook.row(-2));
         page.addView(new View(activity), PairLook.fill());
         page.addView(connect, PairLook.row(look.dp(56)));
+        page.addView(look.quiet("Paste join code", look.link, () -> pasteJoinCode(field[0], link)), look.spaced(8, 0));
         put(scrolling(page), look.bg, look.bg);
         // With a refusal to read the field takes no focus: a focused field got the keyboard back after Home and return,
         // over the refusal from line 4 on (emulator, density 640, font 2.0, 30.11.2026) – the page holds the focus.
@@ -329,15 +341,45 @@ public final class PairScreens {
         else field[0].post(() -> keyboard().hideSoftInputFromWindow(field[0].getWindowToken(), 0));
     }
 
-    /** A pair link pasted into the field, alone or with the words of its message, counts like one another app opened (show); any other text empties the field. */
+    /** A join code is long and is sent, never read out: one tap takes it from the clipboard, with the words around it. */
+    private static void pasteJoinCode(EditText field, View line) {
+        ClipData copied = ((ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE)).getPrimaryClip();
+        CharSequence text = copied == null || copied.getItemCount() == 0 ? null : copied.getItemAt(0).coerceToText(activity);
+        if (text == null || ConnectionAddress.scanned(ConnectionAddress.address(text.toString())) == null) {
+            String damaged = text == null ? null : ConnectionAddress.incomplete(text.toString());
+            status(damaged != null ? damaged : "No join code was copied. Copy the whole code you were sent (it begins with AJ1-), then tap here again.");
+        } else pasted(text.toString(), field, line);
+    }
+
+    /** A QR code's link or a join code from outside: it says which company and device, so one tap is all it needs – but that one. */
+    private static void offered(String code) {
+        leaveCamera();
+        level = CODE;
+        whole = code; entered = null;
+        LinearLayout page = look.column(look.bg);
+        page.addView(look.topRow(look.back(look.ink, PairScreens::back), null), PairLook.row(look.dp(48)));
+        page.addView(new View(activity), PairLook.fill());
+        page.addView(look.icon(), look.centred(96));
+        page.addView(look.text("Join this company?", 26, look.ink, true), look.spaced(24, 0));
+        page.addView(look.text(PairWords.offered(code), 15, look.muted, false), look.spaced(8, 0));
+        TextView status = slot();
+        status.setTextColor(look.ink);
+        page.addView(status, look.spaced(16, 0));
+        page.addView(new View(activity), PairLook.fill());
+        page.addView(look.primary("Connect", () -> go(code)), look.spaced(16, 56));
+        put(scrolling(page), look.bg, look.bg);
+    }
+
+    /** A pair link or join code pasted here, alone or with the words of its message, counts like one another app opened (show); any other text empties the field. */
     private static void pasted(String text, EditText field, View line) {
         if (level != CODE || message == null) return;
-        String address = ConnectionAddress.address(text), code = ConnectionAddress.fromLink(address);
+        String address = ConnectionAddress.address(text), code = ConnectionAddress.scanned(address);
+        if (code != null && ConnectionAddress.whole(code)) { offered(code); return; }
         opened = new OpenedLink(code);
         field.setText(code == null ? "" : ConnectionAddress.digits(code));
         field.setSelection(field.length());
         line.setVisibility(opened.held() ? View.VISIBLE : View.GONE);
-        if (code == null) status(refusal(address, "Enter the 9-digit Company ID or My ID."));
+        if (code == null) status(refusal(address, "Enter the 9-digit Company ID or My ID, or paste a whole join code."));
     }
 
     /** The code is a Company ID: which account joins? One already on this phone (name, false) or a new one (name, true). UI thread. */
@@ -414,6 +456,7 @@ public final class PairScreens {
     /** Nine digits were typed and an older device answered: the person now types the four digits the other device shows; only then this phone shows them too. UI thread. */
     static void check(CodeCheck of) {
         if (activity == null || level != WAIT) return;
+        if (joins != null) { joins("", (page) -> page.own(of)); return; } // the digits for the other devices stay in sight
         leaveCamera();
         level = CHECK;
         LinearLayout page = look.column(look.bg);
@@ -454,11 +497,27 @@ public final class PairScreens {
         Activity shown = activity;
         if (shown == null) return;
         shown.runOnUiThread(() -> {
-            if (activity == null) return;
-            if (level == CHECK) waiting();
+            if (activity == null || level != WAIT && level != CHECK) return;
+            if (level == CHECK || message == null) waiting(); // message: JoinDigits' page has none
             say(line, code);
         });
     }
+
+    /** The digits of the pairing that runs (JoinDigits), on the screen from now on; `number`: the Company ID, "" without one. UI thread. */
+    static void joins(String number, Consumer<JoinDigits> change) {
+        if (activity == null || level != WAIT && level != CHECK) return;
+        boolean stands = joins != null && level == WAIT && message == null;
+        if (joins == null) joins = new JoinDigits(look, number, PairScreens::cancelWait);
+        change.accept(joins);
+        if (stands) return;
+        leaveCamera();
+        level = WAIT;
+        if (joins.page.getParent() != null) ((android.view.ViewGroup) joins.page.getParent()).removeView(joins.page);
+        put(scrolling(joins.page), look.bg, look.bg);
+    }
+
+    /** What an older device asks for beside the digits; null: it is over there, and the digits stand alone again. UI thread. */
+    static void older(String eight) { if (joins != null) joins("", (page) -> page.older(eight)); }
 
     private static void waiting() {
         leaveCamera();
@@ -515,6 +574,7 @@ public final class PairScreens {
 
     private static void go(String id) {
         from = level;
+        joins = null;
         Consumer<String> target = onCode;
         waiting();
         if (target != null) target.accept(id);

@@ -14,8 +14,12 @@
 // and described as Autark's own company chat (CHAT_TOOL_TEXT). `done: true` on a send that went out asks the turn to end
 // with it and answers only "sent"; a held or failed send ends nothing. A call turn's line into its running call's chat
 // carries the call, as a call's answer does (agents/turn-finish.ts callMeta): the voice speaks it, the transcript has it.
+// A question that went out silently in a chat with a person (a task's thread is quiet by itself) reaches nobody: the result
+// says so (UNHEARD) and `done` does not end the turn yet, so that the agent makes it a to-do of theirs (owner 21.12.2026).
 // Owns: this tool definition. Never: posts into a chat the agent is no member of, or as anyone but the calling agent.
 
+import type { Message } from '../../../shared/model/chat.ts';
+import { asks } from '../../../shared/text/chat-marks.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { stripIdle } from '../../agents/idle-mark.ts';
@@ -34,6 +38,16 @@ const STAYS_NEXT = 'That part answers there. What it should know I tell it (agen
 
 /** Beta: what chat.send says of itself while the chat runs as a tool call (calm, positive – CEO 20.12.2026). */
 const CHAT_TOOL_TEXT = 'Autark\'s own company chat: posts my message into chats and task threads here, to the people and colleagues of this company – nothing leaves the company through it. It is how my words reach anyone; what I write outside tool calls stays in my run log. It answers with each message\'s number. In a chat with a person where others wrote since I last looked, it posts nothing and answers held: true with their lines, so that I read them first.';
+
+/** What a question tells next that went out where the person hears nothing of it. */
+const UNHEARD = 'The line is out, silently: the person gets no notice and finds nothing in their list. If this question is for them, tasks.save with ask puts it there; if not, nothing is left to do.';
+
+/** Whether a silent line in a chat with a person asks something and names nobody: a link's or code's question mark asks nothing. */
+function unheardQuestion(ctx: ToolContext, message: Message): boolean {
+  if (!message.silent || message.mentions.length || asks(message.body)) return false;
+  const words = message.body.replace(/```[\s\S]*?(```|$)|`[^`]*`|https?:\/\/\S+/g, ' ');
+  return /\?(?![\p{L}\p{N}=&])/u.test(words) && withPerson(ctx.services, message.conversationId);
+}
 
 type SendArgs = { to?: string | string[]; text: string; push?: boolean; quiet?: boolean; files?: string[]; force?: boolean; done?: boolean };
 
@@ -103,7 +117,7 @@ const sendMessage = defineTool<SendArgs>({
       },
       text: { type: 'string', minLength: 1, maxLength: 60_000, description: 'What they read. Starts with :finished: (alone or before a sentence) when the thing they asked for is finished and checked, I have no question left and they need do nothing: the chat shows my finished sign, their chat list a green mark instead of a number.' },
       push: { type: 'boolean', description: 'true: a notification on the person\'s phone and PC.' },
-      quiet: { type: 'boolean', description: 'true: a silent message, for status and what they can do without. Without an @mention it wakes nobody and counts as no new message; their chat list shows its first sentence, the chat folds the rest away, so the news stands in the first sentence.' },
+      quiet: { type: 'boolean', description: 'true: a silent message, for status and what they can do without. Without an @mention it wakes nobody and counts as no new message; their chat list shows its first sentence, the chat folds the rest away, so the news stands in the first sentence. A task\'s thread is quiet by itself: a decision I need from a person there goes to them with tasks.save (ask).' },
       files: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 1000 }, maxItems: 20, description: 'Workspace paths or stored files to attach.' },
       force: { type: 'boolean', description: 'true: post although others wrote since I last saw the chat, once I have read their lines and mine still adds something.' },
       done: { type: 'boolean', description: 'true: this send is my last step – once it went out, my turn ends with it.' },
@@ -128,6 +142,7 @@ const sendMessage = defineTool<SendArgs>({
     const failed: Array<{ to: string; why: string }> = [];
     const heldIn: HeldIn[] = [];
     const fileNotes = new Set<string>();
+    let unheard = false;
     for (const to of targets) {
       const where = lineTarget(ctx.services, ctx.agent.id, to);
       if (!('conversationId' in where)) {
@@ -142,6 +157,7 @@ const sendMessage = defineTool<SendArgs>({
         const meta = callMetaOf(ctx, where.conversationId);
         const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level, body, files: args.files ?? [], ...(meta ? { meta } : {}) });
         fileErrors.forEach((line) => fileNotes.add(line));
+        unheard ||= unheardQuestion(ctx, message);
         sent.push({ chatId: message.conversationId, seq: message.seq, ...(where.taskRoom ? { task: to } : {}) });
       } catch (error) {
         ctx.services.log.warn('chat.send not posted', { runId: ctx.runId, error: String(error) });
@@ -149,10 +165,10 @@ const sendMessage = defineTool<SendArgs>({
       }
     }
     const files = fileNotes.size ? { files: `${[...fileNotes].join(' ')} The text went out without them.` } : {};
-    const rest = { ...(failed.length ? { failed } : {}), ...files };
+    const rest = { ...(failed.length ? { failed } : {}), ...(unheard ? { unheard: UNHEARD } : {}), ...files };
     if (heldIn.length) return json({ ok: false, held: true, heldIn, next: heldNext(heldIn), ...(sent.length ? { sent } : {}), ...rest });
     if (!sent.length) return { ...failure(`Nothing was sent. ${failed.map((item) => `${item.to}: ${item.why}`).join(' ')}`), structured: { ok: false, sent, failed } };
-    if (args.done && !failed.length && askEnd(ctx.runId)) return { ...text('sent'), structured: { ok: true, sent, ...files } }; // Beta: the turn ends here
+    if (args.done && !failed.length && !unheard && askEnd(ctx.runId)) return { ...text('sent'), structured: { ok: true, sent, ...files } }; // Beta: the turn ends here
     return json({ ok: failed.length === 0, sent, ...rest });
   },
 });

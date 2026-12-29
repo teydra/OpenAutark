@@ -1,4 +1,4 @@
-// A PC that was removed from the company hears it (Stanislaus 23.12.2026). Two ways, both carry the signed removal the
+// A PC that was removed from the company hears it (Stanislaus 23.12.2026; on the public relays: gone-words.ts). Two ways, both carry the signed removal the
 // company keeps anyway (state.ts): over its link right before that ends here (lastWord), and – it was off or this PC was –
 // as the refusal of its next dial, in the welcome's place (shared/link/refusal.ts). It may not know the PC that removed it,
 // so each PC that may remove signs what it passes on itself (company/index.ts passedOn), and each of them keeps the removed
@@ -22,6 +22,7 @@ import { endedLate, inQuestion } from './heard.ts';
 import type { Company } from './index.ts';
 import { listedDevice, mayRemove } from './rules.ts';
 import { STATE_METHOD, type PassedOn } from './state.ts';
+import type { RemovalWord } from './telling.ts';
 
 /** The first app that reads a refusal's text. */
 export const READS_REFUSAL = '0.3.76-beta.8';
@@ -59,8 +60,20 @@ export class Removed {
 
   /** What goes to a PC over its link right before that ends here, with whose word it is (state.ts RemovalWord): it may know that one to be out. */
   lastWord(key: string): { method: string; params: unknown } | undefined {
-    const [removal, said] = [this.keptOf(key), this.about(key)];
-    return removal && said && { method: STATE_METHOD, params: { removed: [said.removed], ...(said.vouched ? { vouched: [said.vouched] } : {}), words: [this.deps.company.state.wordFor(removal)] } };
+    const removal = this.keptOf(key);
+    return removal && { method: STATE_METHOD, params: this.wordOf(removal) };
+  }
+  wordOf(removal: Removal): { removed: [Removal]; vouched?: [Removal]; words: [RemovalWord] } {
+    const { removed, vouched } = this.deps.company.passedOn(removal);
+    return { removed: [removed], ...(vouched ? { vouched: [vouched] } : {}), words: [this.deps.company.state.wordFor(removal)] };
+  }
+
+  /** The removals of the last KEEP_MS, of PCs and phones, for the public relays (gone-words.ts). */
+  lately(): Removal[] {
+    const { s: { numbers, db, clock }, company, mergedAway } = this.deps;
+    if (!numbers || removedHere(db)) return [];
+    const now = clock.now();
+    return company.state.said().filter((entry) => !mergedAway?.(entry.key) && !listedDevice(numbers, entry.key) && Math.abs(now - company.state.heardAt(entry)) < KEEP_MS);
   }
 
   /** What a refused dial of the device that claims `key` is told; undefined: nothing (`app`: the version its hello names). */

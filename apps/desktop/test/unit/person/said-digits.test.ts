@@ -29,6 +29,13 @@ test('the digits stand alone: a time, a price, a date, a longer number or a word
   not('10', 'someone', 'often', 'zehnmal so gut');
 });
 
+test('four digits, together, as two pairs or one by one', () => {
+  has('4711', '4711', 'It shows 4711.', '47 11', '47, 11', '47 and 11', '4 7 1 1', '4-7-1-1', '4, 7, 1 and 1', 'four seven one one', 'forty-seven eleven', 'siebenundvierzig elf', 'vier sieben eins eins', '"4711"');
+  has('0719', '0719', '07 19', 'null sieben neunzehn', 'oh seven one nine');
+  not('4711', '47', '47-11', '47:11', '4,711', '4711,50', '$4711', '4711 €', '47110', '14711', '4 7 1 1 3', '4 7 1', '47 12', '#4711', 'v4711', '1147', '');
+  not('0719', '719', '7 19');
+});
+
 test('a line with several numbers gives each that stands alone', () => {
   has('47', 'The PC of 14:20 shows 47', '47 or 48?', 'not 12, it is 47');
   not('42', 'The PC of 14:20 shows 47');

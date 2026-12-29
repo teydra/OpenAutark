@@ -5,6 +5,7 @@
 // {op:'wake', at, nonce, sig} – the signature by this phone's device key over "wf-wake-v1|<helper fp>|<helper box>|<at>|<nonce>",
 // byte for byte the desktop's shared/model/wake.ts wakeText (vector in test/relay/WakeTest.java and the desktop's
 // test/unit/hosted/phone-wake.test.ts). The helper takes it because the PC pinned my phones in its wake file.
+// 29.12.2026: over the public relays the same body goes, its topic in the place of the box (FoundPcs.wake).
 // Never: keeps a key, wakes a helper other than the one asked for, or needs a PC online.
 package com.teydralab.autark.android.relay;
 
@@ -36,6 +37,10 @@ public final class Wake {
         RelayLink.Found helper = link.findKey(key);
         if (helper == null) throw new IOException(name + " is not waiting at the meeting server – the PC is off or asleep, has no internet, or its app was not closed from the app.");
         Map<String, Object> reply = link.request(helper, body(seed, wakeFp, helper.box, now, Crypto.b64url(Crypto.random(18))), REPLY_MS);
-        if (!Boolean.TRUE.equals(reply.get("ok"))) throw new IOException(name + " did not take the wake from this phone – its app was closed before it knew this phone. Wake it from another PC, or start it there once.");
+        if (!Boolean.TRUE.equals(reply.get("ok"))) throw refused(name);
+    }
+
+    static IOException refused(String name) {
+        return new IOException(name + " did not take the wake from this phone – its app was closed before it knew this phone. Wake it from another PC, or start it there once.");
     }
 }

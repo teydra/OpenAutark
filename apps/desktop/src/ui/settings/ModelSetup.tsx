@@ -243,7 +243,8 @@ export function ModelSetup(props: { connections?: boolean }) {
       <div class="model-setup-found">
         {!place.away && found.filter((entry) => !entry.declined).map(foundRow)}
       </div>
-      <div id="claude-hooks-notice"><Note>{CLAUDE_HOOKS_NOTICE}</Note></div>
+      {/* only for somebody who has hooks: not the first thing a new person reads (the first run is `connections`) */}
+      {!props.connections && <div id="claude-hooks-notice"><Note>{CLAUDE_HOOKS_NOTICE}</Note></div>}
       <div class="model-setup-tiles" role="group" aria-label="Connect a provider">
         {tiles.map((tile) => {
           const isForm = tile === 'api' || tile === 'local';
@@ -253,7 +254,7 @@ export function ModelSetup(props: { connections?: boolean }) {
           const connected = !isForm && !place.away && planTileConnected(tile, all);
           return (
             <button key={tile} type="button" class={`model-setup-tile tile-${tile}`} aria-busy={working} aria-pressed={isForm ? pressed : undefined}
-              aria-describedby={tile === 'claude' ? 'claude-hooks-notice' : undefined} disabled={working || place.away} onClick={() => add(tile)}>
+              aria-describedby={tile === 'claude' && !props.connections ? 'claude-hooks-notice' : undefined} disabled={working || place.away} onClick={() => add(tile)}>
               {isForm ? <Icon name={tile === 'api' ? 'key' : 'plugs'} size={20} /> : <EngineIcon provider={tile} size={20} />}
               <span class="model-setup-tile-name">{name}</span>
               {/* always there, its line reserved: a tile that starts working or connects does not grow (nothing below moves) */}

@@ -101,14 +101,16 @@ export interface NearAskDeps {
   bind?: string;
 }
 
-/** Everybody here who has `number`; `at` are places a scanned code names, which are asked without a question to all. */
-export async function nearFor({ number, at = [] }: { number: string; at?: string[] }, deps: NearAskDeps, found: (found: Found) => void): Promise<void> {
+/** Everybody here who has `number`; `at` are places a scanned code names, which are asked without a question to all. Without `found`
+ *  nobody is dialled: `place` hears where they are. */
+export async function nearFor({ number, at = [] }: { number: string; at?: string[] }, deps: NearAskDeps, found?: (found: Found) => void, place?: (at: string) => void): Promise<void> {
   const dialled = new Map<string, Promise<void>>();
-  const to = (place: string): void => {
-    if (dialled.has(place) || dialled.size >= MOST) return;
-    dialled.set(place, dial(place, number, deps.timers).then((one) => { if (one) found(one); }));
+  const to = (one: string): void => {
+    if (dialled.has(one) || dialled.size >= MOST) return;
+    dialled.set(one, found ? dial(one, number, deps.timers).then((person) => { if (person) found(person); }) : Promise.resolve());
+    place?.(one);
   };
-  for (const place of at) if (lanSource({ address: place.split(':')[0]!, port: Number(place.split(':')[1]) })) to(place);
+  for (const one of at) if (lanSource({ address: one.split(':')[0]!, port: Number(one.split(':')[1]) })) to(one);
   if (await deps.may()) await listen(number, deps, to);
   await Promise.all(dialled.values());
 }

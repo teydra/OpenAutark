@@ -24,7 +24,7 @@ import { laps } from './system/laps.ts';
 import { FileLogger } from './system/log.ts';
 import { systemClock } from './system/clock.ts';
 import { createCore, type Core } from './compose/services.ts';
-import { createNetwork, type Network } from './compose/network.ts';
+import { createNetwork, type Network, type NetworkOptions } from './compose/network.ts';
 import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts';
 import { keepPrivateChats } from './chat/agent-space.ts';
 import { firstDirect, keepArchivedDirects } from './chat/direct.ts';
@@ -95,6 +95,8 @@ export interface RuntimeOptions {
   peer?: 'lan' | 'tailscale' | 'self' | 'off';
   /** 2.1.87: the meeting server for this process (CLI `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
   relay?: string;
+  /** Tests: public relays of their own (devices/connect.ts). */
+  find?: NetworkOptions['find'];
 }
 
 export interface Runtime {
@@ -151,7 +153,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     if (current.name !== name || initial.company) s.settings.update({ profile: { name, ...initial } });
   }, () => log.warn('Could not read the local profile'));
   const offOwnPicture = startOwnPicture({ app: options.host.app, files: s.files, settings: s.settings, bus: s.bus, log }); // 21.12.2026: one picture in all the person's companies
-  const network = await createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer, relay: options.relay });
+  const network = await createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer, relay: options.relay, find: options.find });
   links.lap('network');
 
   // Linked PCs share chats, tasks, agents, settings, files and secrets (devices/sync) – idle while no PC is linked. Its
@@ -167,7 +169,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offMoves = startMoves(s, { mesh: core.mesh, sync: sync.core }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
   startContextAnswers(s, core.mesh); // 23.12.2026: … and what an agent's model was last sent here (context/context-ask.ts)
   startRouteAnswers(s, core.mesh); // 2.1.172: the other PCs ask here what an agent of this PC runs on next (agents/route-ask.ts)
-  startHearingAnswers(s, core.mesh); // 7.1.15: … and have a recording heard here that they cannot hear themselves (voice/linked-hearing.ts)
+  const offHearing = startHearingAnswers(s, core.mesh); // 7.1.15: … and have a recording heard here that they cannot hear themselves (voice/linked-hearing.ts)
 
   // ---- reconciliation after a crash, update or power loss (before anything runs)
   links.lap('agents');
@@ -255,7 +257,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
   core.mesh.start(); // dials every linked PC; a newly connected PC is stored and dialled by the mesh itself
-  const myId = startMyId(s, { identity: core.identity, mesh: core.mesh, demo: options.fakeEngine, ...options.myId });
+  const myId = startMyId(s, { identity: core.identity, finding: network.finding, pairing: network.pairing, mesh: core.mesh, demo: options.fakeEngine, ...options.myId });
   // The peer listener (re)opened: linked PCs may reach this PC again – dial them now.
   const offPeerOpened = network.peer.onOpened(() => core.mesh.reconnect());
   prepare('models', () => { core.catalog.start(); });
@@ -315,6 +317,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       sync.stop();
       offBackWake();
       offMoves();
+      offHearing();
       offOldData();
       offFirstAnswer();
       offGitHub?.();

@@ -18,7 +18,7 @@ import { RTCPeerConnection } from 'werift';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { acceptSecure, connectSecure, type SecureChannel, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { PcRtc } from '../../../src/runtime/devices/rendezvous/pc-rtc.ts';
-import { allowedAddress, allowedCandidate, guardSctp, onlyFromPairs, peerConfig, rtcStun } from '../../../src/runtime/devices/rendezvous/rtc.ts';
+import { allowedAddress, allowedCandidate, guardSctp, onlyFromPairs, patientChecks, peerConfig, rtcStun } from '../../../src/runtime/devices/rendezvous/rtc.ts';
 import { createPhoneNets, usePhoneNets } from '../../../src/runtime/devices/phone-nets.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
@@ -30,6 +30,19 @@ import { fakeHost, memoryDb, silentLog } from '../../unit/devices/fakes.ts';
 const identity = (name: string) => DeviceIdentity.load({ db: memoryDb(), host: fakeHost(), clock: systemClock, name });
 const ownAddresses = Object.values(os.networkInterfaces()).flat().map((each) => each!.address.replace(/%.*$/, ''));
 const textOf = (value: unknown) => JSON.stringify(value);
+
+test('a check goes on for as long as a try lasts, at the moment the way asks for it: after the offer is made, before it is set', async () => {
+  const pc = new RTCPeerConnection(peerConfig([]));
+  pc.createDataChannel('x');
+  await pc.createOffer();
+  const ice = pc.iceTransports[0]!.connection as unknown as { checkRequestOptions(pair: unknown): { retransmissions: number; onRequestSent?: unknown } };
+  const pair = { protocol: { type: 'stun' }, localCandidate: { transport: 'udp' }, remoteCandidate: { transport: 'udp' }, retransmissionsSent: 0 };
+  assert.equal(ice.checkRequestOptions(pair).retransmissions, 4, 'werift: 1.5 s');
+  patientChecks(pc);
+  assert.equal(ice.checkRequestOptions(pair).retransmissions, 8);
+  assert.equal(typeof ice.checkRequestOptions(pair).onRequestSent, 'function', 'the rest stays');
+  await pc.close();
+});
 
 /** Two PCs with a standing direct way: their channels over the data channel and the dialer's offer. */
 async function standingWay() {
@@ -87,7 +100,11 @@ test('werift is pinned exactly and runs with exactly the settings\' STUN list â€
   assert.deepEqual(await servers({ iceServers: [] }), [['stun.l.google.com', 19302]], 'even behind an empty list');
 
   const settings = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
-  assert.deepEqual(rtcStun(settings.devices), ['stun:stun.cloudflare.com:3478'], 'Konrad 16.11.2026: Cloudflare by default');
+  assert.deepEqual(rtcStun(settings.devices), ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'], 'two firms, so that one that is down takes nothing away');
+  const written = structuredClone(settings);
+  written.devices.stun = ['stun:stun.cloudflare.com:3478'];
+  validateSettings(written);
+  assert.equal(written.devices.stun.length, 2, 'the default of an older version, written out in the file, becomes today\'s');
   assert.deepEqual(rtcStun({ ...settings.devices, stun: [] }), [], 'empty stays empty');
   assert.equal(rtcStun({ ...settings.devices, rtc: false }), undefined, 'off');
   for (const stun of [['stun:[2606:4700:4700::1111]:3478'], [], ['stun:stun.example.org']]) validateSettings({ ...settings, devices: { ...settings.devices, stun } });

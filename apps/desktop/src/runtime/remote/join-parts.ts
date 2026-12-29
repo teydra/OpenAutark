@@ -67,6 +67,19 @@ export interface Outgoing {
   naming?: Promise<void>;
   /** A join code's secret, until it went (remoteInvite). */
   invite?: InviteCode;
+  beside?: Beside;
+}
+
+/** The way without the server that runs beside a request (join-lanes.ts). */
+export interface Beside {
+  /** The last four of the eight digits, the same ones that stand on the screen for the other way. */
+  digits: string;
+  /** Names the other way's request to a device that hears both (devices/typed-twins.ts); '' when there is none. */
+  ask2: string;
+  /** Asked right before this way brings the device in (or gives a join code's secret away). False: the other one did. */
+  claim(): boolean;
+  /** How it ended, unless it was cancelled here. `final`: declined or answered wrong, which ends the other way too. */
+  ended(view: RemoteOutgoing, final: boolean): void;
 }
 
 /** What the text given names: the digits to look for, what narrows the search, a join code whole. Throws bad_request. */

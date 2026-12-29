@@ -16,8 +16,9 @@ import {
   meet, openText, proofOf, removalOf, removeText, standingOf, take,
   type Add, type Entries, type Entry, type Leave, type Notice, type NoRoom, type PersonProof, type Remove, type Verify,
 } from '../../shared/person/index.ts';
+import { findKey, pairRoot } from '../../shared/link/find/roots.ts';
 import type { Clock } from '../contracts.ts';
-import { b64url, generateEd25519, rawPublic, signEd25519 } from '../devices/keys.ts';
+import { b64url, fromB64url, generateEd25519, rawPublic, signEd25519 } from '../devices/keys.ts';
 import type { Lock } from './lock.ts';
 import { lookOf } from './look.ts';
 import { madeKey, signed, verify, type Own } from './own.ts';
@@ -288,6 +289,13 @@ export class Speaker {
     const { list, me } = this.#mine(this.#read());
     const { in: there, finished } = standingOf(list);
     return !finished && there.has(me.key) ? proofOf(list, me.key) : undefined;
+  }
+
+  /** The secret this device shares with an own one, for finding each other over the public relays (shared/link/find). */
+  async pairRoot(theirs: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+    const { me } = this.#mine(this.#read());
+    const seed = Buffer.from(String(me.private.export({ format: 'jwk' }).d), 'base64url');
+    try { return await pairRoot((await findKey(seed)).privateKey, fromB64url(me.key), theirs); } finally { seed.fill(0); }
   }
 
   /** Signs what a connection needs, with the key this device is in with or the one it joins with. Never an entry of a list. */

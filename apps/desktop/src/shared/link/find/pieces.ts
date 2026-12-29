@@ -19,10 +19,13 @@ const REMEMBERED = 10 * MINUTE;
 /** All pieces of a word that is sent again would each ask for a `got`. */
 const GOT_EVERY = 10 * SECOND;
 
+/** What carries the pieces: a way over the relays, or one in the home network (typed/home.ts). */
+export type Path = Pick<Way, 'sends' | 'send' | 'later' | 'onEnd' | 'now' | 'close'>;
+
 interface Coming { pieces: Map<number, Say>; of: number; forget(): void }
 
 export class Words {
-  private readonly way: Way;
+  private readonly way: Path;
   private readonly take: (word: Word) => void | Promise<void>;
   private readonly saying = new Map<string, { result: Promise<boolean>; end(got: boolean): void }>();
   private readonly coming = new Map<string, Coming>();
@@ -30,7 +33,7 @@ export class Words {
   private readonly kept = new Map<string, number>();
 
   /** `take` keeps a word; its `got` goes out once it is done. If it throws, the other side sends the word again. */
-  constructor(way: Way, take: (word: Word) => void | Promise<void>) {
+  constructor(way: Path, take: (word: Word) => void | Promise<void>) {
     this.way = way;
     this.take = take;
     way.onEnd(() => {

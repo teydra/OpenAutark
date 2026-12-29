@@ -3,7 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CUT_LINK, codeLink, isPairText, pairText, readCode, readPairCode } from '../../../src/shared/company/index.ts';
+import { CUT_LINK, codeLink, isCompanyQr, isPairText, pairText, readCode, readPairCode } from '../../../src/shared/company/index.ts';
+import { qrText } from '../../../src/shared/link/find/links.ts';
 import { KEYS, NUMBER } from './same-number.ts';
 
 const KEY = KEYS[0]!;
@@ -34,6 +35,14 @@ test('a link without the company and typed digits give the digits alone', () => 
 test('only what is written for handing on counts as such: nine digits, or the whole link with the key', () => {
   for (const text of [NUMBER, LINK]) assert.equal(isPairText(text), true, text);
   for (const text of [codeLink(NUMBER), ` ${LINK}`, LINK.replaceAll('#', '%23'), LINK.replace(KEY, KEY.slice(1)), '811 926 419', '811926418', '', undefined, 9]) assert.equal(isPairText(text), false, String(text));
+});
+
+test('the QR code of a company may be handed on as it is; the one of a device or a friend, or a cut one, may not', () => {
+  const qr = (want: 'device' | 'person' | 'company') => qrText({ want, fingerprint: new Uint8Array(32).fill(7), value: new Uint8Array(16).fill(9), at: [] });
+  assert.equal(isCompanyQr(qr('company')), true);
+  assert.equal(isPairText(qr('company')), true);
+  for (const text of [qr('device'), qr('person'), qr('company').slice(0, -4), LINK, NUMBER, '']) assert.equal(isCompanyQr(text), false, text);
+  for (const text of [qr('device'), qr('person'), qr('company').slice(0, -4)]) assert.equal(isPairText(text), false, text);
 });
 
 test('a link that is cut or changed is refused, never read as its digits', () => {

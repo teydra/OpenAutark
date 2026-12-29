@@ -13,6 +13,7 @@ import android.util.Log;
 import com.teydralab.autark.android.pair.DeviceMark;
 import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
+import com.teydralab.autark.android.relay.CodeCheck;
 import com.teydralab.autark.android.relay.CodeWords;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
@@ -146,28 +147,39 @@ final class CompanyOffers {
             @Override public void code(String digits, String pcName, String joining) { stands(CodeWords.same(joining), digits); }
             @Override public void type(String digits, String pcName, String joining) { stands(deleted != null ? CodeWords.again(name) : CodeWords.offer(name, pcName), digits); }
 
-            private void stands(String text, String digits) {
+            // No device was reached by the company's key, so any device of it is asked, as after a typed ID.
+            private volatile String four;
+            @Override public void digits(String digits) { four = digits; stands(CodeWords.TYPE_THESE + ". " + CodeWords.WHERE, digits, 0); }
+            @Override public void older(String eight) { if (four != null) stands(CodeWords.TYPE_THESE + ". " + (eight == null ? CodeWords.WHERE : CodeWords.older(eight)), four, 0); }
+            @Override public void right(boolean scanned) { four = null; stands(CodeWords.RIGHT + ". " + CodeWords.ACCEPT, "", 0); }
+            @Override public void check(CodeCheck check) { /* one of the oldest devices shows a code, and this dialog has no field for it: the digits serve the others */ }
+
+            private void stands(String text, String digits) { stands(text, digits, deleted != null ? QUIET_MS : 0); }
+
+            private void stands(String text, String digits, long quietMs) {
                 MainActivity.offers(app, (shown) -> {
                     if (!ASKING.waits(key, slot)) return; // it ended meanwhile
                     if (shown.showing(slot)) shown.asking(key);
-                    OfferCode.show(key, slot, text, digits, deleted != null ? QUIET_MS : 0, running::cancel);
+                    OfferCode.show(key, slot, text, digits, quietMs, running::cancel);
                 });
             }
         }, (paired, why) -> MainActivity.offers(app, (shown) -> {
             ASKING.end(key);
             OfferCode.ended(key);
-            shown.store(key, running.companies, paired, running.cancelled() ? "Cancelled." : why, slot);
+            running.stored(shown.store(key, running.companies, paired, running.cancelled() ? "Cancelled." : why, slot));
         }));
     }
 
     private void asking(String key) { say(key, "asking", true); }
 
-    private void store(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, String why, int slot) {
+    /** Whether it is kept here now. */
+    private boolean store(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, String why, int slot) {
         String id = paired == null ? null : keep(key, extras, paired, slot);
-        if (!showing(slot)) return;
-        if (id == null) { say(key, "error", why == null ? NOT_ADDED : why); return; }
+        if (!showing(slot)) return id != null;
+        if (id == null) { say(key, "error", why == null ? NOT_ADDED : why); return false; }
         say(key, "ok", true, "id", id);
         listed.run();
+        return true;
     }
 
     private String keep(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, int slot) {

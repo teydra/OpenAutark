@@ -14,6 +14,7 @@ import '../contracts/people.ts'; // RuntimeServices.people
 import { endWork } from '../agents/work-stop.ts';
 import { endCallsHere } from '../calls/end-here.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
+import { b64url, fromB64url } from '../devices/keys.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { removedHere } from '../devices/removed-here.ts';
 import { DevicesRepo } from '../devices/repo.ts';
@@ -146,6 +147,8 @@ export async function removeThisCompany(s: Pick<RuntimeServices, 'host'>): Promi
 export interface LeavingInput {
   s: RuntimeServices;
   company: Company;
+  /** What this PC shares with each device goes into the parcel; its private key never does. */
+  identity: Pick<DeviceIdentity, 'pairRoot'>;
   mesh: Pick<DeviceMesh, 'online' | 'bye'>;
   /** Takes the lists of a linked PC now (devices/sync/lists.ts takeLists). */
   lists(deviceId: string): Promise<boolean>;
@@ -167,8 +170,12 @@ function parcelFor(input: LeavingInput, leave: Parting, to: ParcelTarget[]): Par
   }
   const signer = isGone(leave) ? undefined : company.rowFor(leave.by);
   const rows = isGone(leave) ? [] : leave.by === company.selfKey ? company.state.rows() : signer ? [signer] : [];
-  return [{ leave, rows, relay, to, told: isGone(leave) ? [] : company.leaves.told(leave), made: s.clock.now() }, (key) => company.certFor(self.device, user.n, key)];
+  return [{ leave, rows, relay, from: company.selfKey, to, told: isGone(leave) ? [] : company.leaves.told(leave), made: s.clock.now() }, (key) => company.certFor(self.device, user.n, key)];
 }
+
+/** A key that is none has no root: that device is told the other ways only. */
+const withRoots = (identity: LeavingInput['identity'], to: ParcelTarget[]): Promise<ParcelTarget[]> =>
+  Promise.all(to.map(async (target) => { try { return { ...target, root: b64url(await identity.pairRoot(fromB64url(target.key))) }; } catch { return target; } }));
 
 /** Writes down whom this PC still has to tell. */
 function sendLater(input: LeavingInput, dir: string | undefined, leave: Parting, to: ParcelTarget[]): void {
@@ -212,6 +219,7 @@ export function createLeaving(input: LeavingInput): Leaving {
   const leaving = new Leaving({
     company, numbers: () => s.numbers, mesh, log: s.log, now: () => s.clock.now(),
     parcels: {
+      ways: (to) => withRoots(input.identity, to),
       write: (leave, to) => sendLater(input, dir, leave, to), withdraw: (leave) => { if (dir) dropParcel(dir, leave); },
       decide: (stop, gone, to) => decideHere(input, stop, gone, to), heard: (stop) => goodbyeHeard(s.host.app.dataDir, stop),
     },

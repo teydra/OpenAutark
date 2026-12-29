@@ -29,13 +29,12 @@ import { stopLoad } from '../../remote/load-rows.ts';
 import { loadingOf } from '../../remote/loading.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
-import { pairText } from '../../../shared/company/index.ts';
 import { isCompanyId, isCompanyStart, type CompanyEntry } from '../../../shared/model/companies.ts';
 import { companiesOfPerson } from '../../person/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
 import { allFolders, callCompany, callResting, companyFolder, listCompanies, notThere, onceUp, START_MS, withOtherFacts, withPictures } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
-import { bad, input, optBool, optObj, optText, pairCode, text } from '../params.ts';
+import { bad, input, optBool, optObj, optText, pairLine, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { crossCompany } from '../../security/rpc-needs.ts';
 import { atThisPc, isPersonScope, trustsCaller } from '../../security/rpc-guard.ts';
@@ -136,7 +135,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const { host } = ctx.services;
     if (!atThisPc(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
-    const wanted = params.code === undefined ? params : { ...params, code: pairText(pairCode(input(params), 'code')) };
+    const wanted = params.code === undefined ? params : { ...params, code: pairLine(input(params), 'code') };
     const id = createForProfile(host.app, profileEntries(host.app, seen(ctx, true)), wanted, byPerson(ctx));
     // CEO 17.12.2026 (#281): "New company" goes straight into setting it up (--start=new); joining stays its own path
     return host.openCompany({ id, create: true, start: params.start === 'join' ? 'join' : 'new' });
