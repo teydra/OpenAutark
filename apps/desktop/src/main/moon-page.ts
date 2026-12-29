@@ -88,7 +88,7 @@ function size() {
 // Without answers nothing in the column stretches: what is left over below the lowest row is not needed.
 function spare() { return $('result').hidden ? bottom(form) : 0; }
 const bottom = el => el.getBoundingClientRect().bottom + 13 - document.body.offsetHeight;
-function line(cls, text) { const el = document.createElement('div'); el.className = cls; el.textContent = text; return el; }
+function row(cls, text) { const el = document.createElement('div'); el.className = cls; el.textContent = text; return el; }
 // What was said, and what is being done about it.
 function now() {
   const on = running(), question = on && current.ask?.text;
@@ -109,7 +109,7 @@ window.paint = state => {
   const key = JSON.stringify(turns);
   if (key !== drawn) {
     drawn = key;
-    $('list').replaceChildren(...turns.flatMap(t => [line('order',t.order),line('say '+t.kind,t.text)]));
+    $('list').replaceChildren(...turns.flatMap(t => [row('order',t.order),row('say '+t.kind,t.text)]));
     $('result').hidden = !turns.length;
     const answer = $('list').lastElementChild;
     if (answer) answer.previousElementSibling.scrollIntoView({block:'start'});
