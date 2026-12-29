@@ -179,6 +179,7 @@ public final class MyIdService {
         }
         now.meeting.wake();
         if (now.near != null) now.near.refresh();
+        now.links.probe();
         now.links.wake();
         joining.wake();
     }

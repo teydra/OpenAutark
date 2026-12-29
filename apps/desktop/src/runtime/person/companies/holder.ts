@@ -6,7 +6,9 @@ import type { WorkforceError } from '../../../shared/errors.ts';
 import { UNNAMED_COMPANY } from '../../../shared/model/companies.ts';
 import type { MyLoads } from '../../../shared/model/my-id.ts';
 import { standingOf } from '../../../shared/person/index.ts';
+import type { Logger } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
+import { heldKey } from '../../remote/company-keys.ts';
 import { startCompany } from '../../remote/follow-lock.ts';
 import type { Request } from '../../remote/give-load.ts';
 import type { No } from '../../remote/load-check.ts';
@@ -32,7 +34,7 @@ declare module '../../contracts.ts' {
 interface Home {
   app: App; person: string; own: OwnDevices; store: PersonStore; myId: MyIdService;
   companies: PersonCompanies; claims: Claims; loads: Loads; timers: Timers;
-  now(): number; changed(): void; name(): string;
+  now(): number; changed(): void; name(): string; log: Logger;
   open(id: string | null): Promise<unknown>;
   call?: typeof callCompany;
 }
@@ -57,7 +59,7 @@ export class LoadHolder {
     this.#home = home;
     const { timers, store, companies, own, claims, myId } = home;
     this.#hand = new Hand({
-      timers, me: () => store.look().me, hold: () => myId.holdLoad(),
+      timers, log: home.log, me: () => store.look().me, hold: () => myId.holdLoad(),
       nonce: (peer) => companies.nonce(peer), trusts: (peer) => own.trusts(peer), claim: (peer) => claims.blocks(peer),
       fresh: async (peer) => {
         const links = myId.links;
@@ -90,17 +92,18 @@ export class LoadHolder {
     const here = entries.find((entry) => entry.current);
     const target = entries.map((entry) => ({ ...entry, dir: companyFolder(app, entry.id)! }))
       .find(({ dir }) => currentHere({ ...app, dataDir: dir }, person) === company);
-    return { here, target };
+    // A company that is just starting can hold its file for a moment: then nobody knows yet that it is not here.
+    return { here, target, unread: !target && entries.some(({ id }) => heldKey(companyFolder(app, id)!) === null) };
   }
 
   async #give(ask: Load, current: () => boolean, full: boolean, place: Place): Promise<No | Handed> {
     const { app, person, open, call = callCompany } = this.#home;
-    const { here, target } = this.#find(ask.company);
-    if (!here || !target || !belongs(app, person)) return { reason: 'gone' };
+    const { here, target, unread } = this.#find(ask.company);
+    if (!here || !target || !belongs(app, person)) return { reason: unread ? 'busy' : 'gone' };
     const { dir, folder, id, label } = target;
     await startCompany(dir, { runs: companyAnswers, open: () => open(id), stopping: () => !current() });
     const wanted = () => current() && belongs(app, person) && currentHere({ ...app, dataDir: dir }, person) === ask.company;
-    if (!wanted()) return { reason: 'late' };
+    if (!wanted()) return { reason: 'busy' }; // on this same line only the company itself is not ready yet
     if (!full && !await place.begin(label)) return { reason: 'busy' }; // nothing is written yet: another device may give it
     const { ticket, taken } = this.#tickets.offer(folder, { ask, n: ask.n, peer: ask.person, ...(full ? { full } : {}) }, wanted);
     try {
@@ -122,7 +125,7 @@ export class LoadHolder {
     const { app, person, store, claims, companies, timers, call = callCompany } = this.#home;
     if (this.#closed || !remote.handOver || !belongs(app, person)) return denied();
     if (loadingHere(app.dataDir)) return { reason: 'loading' };
-    if (!await remote.keyReady()) return { reason: 'gone' };
+    if (!await remote.keyReady()) return { reason: 'busy' };
     const entries = companiesOfUser(app);
     const here = entries.find((entry) => entry.current);
     const issuer = entries.find((entry) => entry.folder === folder);

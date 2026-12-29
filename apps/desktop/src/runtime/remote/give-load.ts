@@ -37,7 +37,8 @@ export async function giveLoad(deps: RemoteDeps, home: AtHome, holder: JoinerInf
     const numbers = deps.numbers();
     const flags = deps.forLoad?.();
     const here = home.read();
-    if (!here || !numbers || !flags || numbers.self()?.user !== user || company.keys.pub() !== here.company) return { reason: 'gone' };
+    if (!here) return { reason: 'busy' }; // it cannot be read now
+    if (!numbers || !flags || numbers.self()?.user !== user || company.keys.pub() !== here.company) return { reason: 'gone' };
     const rows = numbers.devices({ withRemoved: true });
     const alone = !numbers.users().some((u) => u.n !== user && u.kind === 'human' && u.status !== 'removed');
     const result = mayLoad({

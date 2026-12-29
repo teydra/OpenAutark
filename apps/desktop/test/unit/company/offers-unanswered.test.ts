@@ -238,6 +238,27 @@ test('a tap on a company that gives no answer lets nobody in, here and through t
   assert.deepEqual(listed(b1, 'phone'), ['Fold', 'Pixel']);
 });
 
+for (const tries of [1, 2, 3]) test(`one tap brings the company also when it gives no answer yet, as one that is still starting: ${tries} time(s)`, async () => {
+  const { one, a1, b1, a1Dir, b } = await twoPcs('not-yet-' + tries);
+  const phone = new Phone('Pixel');
+  await phone.accepted(a1);
+  let asked = 0;
+  loopback.before = (method) => { if (method === 'profiles.standing' && asked++ < tries) silence(); };
+  const added = await phone.tap(one, a1Dir, b);
+  if (tries < 3) assert.ok('grant' in added, JSON.stringify(added));
+  else assert.deepEqual(added, NOT_NOW, 'it has an end');
+  assert.deepEqual([asked, listed(b1, 'phone')], [3, tries < 3 ? ['Pixel'] : []].map((v, i) => i === 0 ? Math.min(tries + 1, 3) : v));
+});
+
+test('one tap brings a company whose file could not be read for a moment', async () => {
+  const { one, a1, b1Dir, a1Dir, b } = await twoPcs('unread');
+  const phone = new Phone('Pixel');
+  await phone.accepted(a1);
+  one.busy = b1Dir;
+  starts(one, a1Dir, { time: { now: () => Date.now(), wait: async () => { one.busy = undefined; } } });
+  assert.ok('grant' in await phone.tap(one, a1Dir, b));
+});
+
 test('the company here gives no answer and another PC that is on has it: the tap comes in there', async () => {
   const { one, b, b1Dir, b2, a1Dir, phone } = await shopOnBoth('through-other');
   loopback.standing = { dir: b1Dir, code: 'timeout' };

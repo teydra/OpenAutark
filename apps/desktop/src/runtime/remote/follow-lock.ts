@@ -22,6 +22,16 @@ const LOOK_MS = 250;
 export interface Time { now(): number; wait(ms: number): Promise<unknown> }
 export const realTime: Time = { now: () => Date.now(), wait: (ms) => delay(ms) };
 
+/** A company that just started, or whose file is busy, gives no answer yet and may a moment later: `ask` runs again, twice at most. */
+export async function askAgain<T>(ask: () => Promise<T | undefined>, wanted: () => boolean, { wait }: Time = realTime): Promise<T | undefined> {
+  for (let tries = 2; tries-- && wanted();) {
+    await wait(3000);
+    const got = wanted() ? await ask() : undefined;
+    if (got) return got;
+  }
+  return undefined;
+}
+
 export const lockOf = (root: string, key: string): string => path.join(root, `.follow-${createHash('sha256').update(key).digest('hex').slice(0, 16)}.lock`);
 
 function alive(pid: number): boolean {

@@ -208,7 +208,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     }
     s.personCompanies = new PersonCompanies({ own, timers, store, loads, myId, app, person: person!, ...(start.identity ? { identity: start.identity } : {}) });
     s.loadHolder = new LoadHolder({
-      app, person: person!, own, store, myId, companies: s.personCompanies, claims, loads, timers, changed,
+      app, person: person!, own, store, myId, companies: s.personCompanies, claims, loads, timers, changed, log: s.log,
       name: () => card().name, now: () => s.clock.now(), ...(start.call ? { call: start.call } : {}),
       open: async (id) => s.host.openCompany!({ id, background: true }),
     });

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sign } from 'node:crypto';
 import { addText } from '../../../src/shared/company/index.ts';
 import { folderOf, REMOVED_FILE, RUNTIME_FILE } from '../../../src/shared/model/companies.ts';
@@ -164,6 +165,7 @@ export class Pc {
     if (this.old) return dev;
     const offers = new AccountOffers({
       ...this.checks, bus: dev.bus, log: silentLog, mesh: dev.mesh, now: () => dev.clock.now(), startMs: 0,
+      time: { now: () => Date.now(), wait: (ms) => delay(ms === 3000 ? 0 : ms) }, // before a company that gave no answer is asked again
       here: () => ({ app: this.app(dir), db: dev.db, numbers: dev.numbers }), name: () => this.name, records: () => dev.repo.list(),
       mark: (key) => this.said.get(dir)?.get(key ?? dev.company.selfKey), isDevice: isKept, ownKey: () => held(dev),
       open: async (input) => { this.opened.push(input); await this.run(this.dir(input.id), input.create ? { setUp: false } : {}); },
