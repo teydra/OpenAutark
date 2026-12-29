@@ -1,10 +1,10 @@
 // Which agent works in the browser with Moonwalk, as the person sees it (2.1.343), in the real app: the demo engine plays the
 // agent, one server on this PC is the website and the model behind Moonwalk (lib/moon-world.mjs).
 //   * an agent's job in the person's pane: the strip under that tab names the agent, its step and the seconds, and the chat
-//     header says the same step; no field stands beside it, and a blank tab still offers the person theirs;
+//     header says the same step; a tab nobody works in has nothing of Moonwalk;
 //   * Stop ends that job, and the agent hears that the person stopped it;
 //   * a job that runs through brings its answer back to the agent, and the strip is gone.
-// Owns: these checks and their pictures. Never: a real model, account or site, or the person's own jobs (moonwalk-people-window).
+// Owns: these checks and their pictures. Never: a real model, account or site, or the person's own jobs (moonwalk-quick-window).
 // Run: npm run build && node --test test/ui/moonwalk-agent-window.test.mjs   SCREENSHOTS=<dir> keeps the pictures.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -94,24 +94,22 @@ test('the person sees which agent works in the browser with Moonwalk, at what st
   // ---- 1. at work: who, what, how long ----
   const moon = pane.getByRole('region', { name: 'Moonwalk' });
   const line = moon.locator('.moon-line');
-  const field = moon.getByRole('textbox', { name: 'Job for Moonwalk' });
   world.hold();
   const stopped = await giveJob();
   await line.waitFor({ timeout: 45_000 });
   assert.equal(await line.locator('.moon-who').textContent(), 'Lena', 'the strip names the agent');
   await until('a step in words', async () => /\S/.test(await line.locator('.moon-step').textContent()));
   await until('seconds that count', async () => /^[1-9]\d*s$/.test(await line.locator('.moon-time').textContent()));
-  assert.equal(await field.count(), 0, "no field of the person's on a tab an agent works in");
   const step = await line.locator('.moon-step').textContent();
   const job = win.locator('.work-view .work-tap').first();
   await until('the step in the title of her line above the composer', async () => (await job.getAttribute('title').catch(() => ''))?.toLowerCase().includes(step.toLowerCase()));
   await shot('30-agent-running');
 
-  // the person can still give a job of their own, on another tab
+  // her line belongs to her tab
   await pane.locator('.browser-strip').getByRole('button', { name: 'New tab', exact: true }).click();
-  await field.waitFor();
-  assert.equal(await line.count(), 0, "Lena's line stays with her tab");
-  await shot('31-own-tab-beside-an-agent');
+  await until('no line on the new tab', async () => await line.count() === 0);
+  assert.equal(await moon.count(), 0, 'Moonwalk adds nothing under a tab nobody works in');
+  await shot('31-beside-an-agent');
   await shopTab.getByRole('tab').click();
   await line.waitFor();
 
@@ -120,7 +118,7 @@ test('the person sees which agent works in the browser with Moonwalk, at what st
   assert.match(await stopped.answer(), /The person stopped this job/, 'the agent hears who stopped it');
   await until('a strip without her line', async () => await line.count() === 0);
   world.go();
-  await until('the address of her tab, not the empty field of the new one', async () => /\/shop/.test(await pane.getByRole('button', { name: 'Website address' }).textContent({ timeout: 2_000 }).catch(() => '')));
+  await until('the address of her tab, not the empty one of the new tab', async () => /\/shop/.test(await pane.getByRole('button', { name: 'Website address' }).textContent({ timeout: 2_000 }).catch(() => '')));
   await shot('32-agent-stopped');
 
   // ---- 3. run through ----

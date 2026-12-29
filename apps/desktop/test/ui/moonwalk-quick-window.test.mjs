@@ -96,7 +96,7 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   await speaking;
   await quiet();
   await page.getByText('Reading orders').waitFor();
-  assert.deepEqual(calls.at(-1), ['moonwalk.start', { job: 'Find my open orders' }]);
+  assert.deepEqual(calls.at(-1), ['moonwalk.start', { job: 'Find my open orders', pc: true }]);
   assert.ok(heard.some(take => take.live) && moon.hearing(), 'heard in pieces, and it listens on while it works');
   await picture('running');
   words = 'only from this month';

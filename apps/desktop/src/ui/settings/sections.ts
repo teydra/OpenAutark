@@ -92,7 +92,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'money', 'spending', 'spent', 'purchases', 'bought', 'subscriptions', 'budget', 'limit per task', 'spending limit',
   ] },
   { id: 'moonwalk', icon: 'moon', requires: ['moonwalk.start'], keywords: [
-    'moonwalk', 'hey autark', 'longest job', 'time limit per job', 'keyboard shortcut', 'slow enough to follow', 'quick start', 'web page', 'browser job', 'pointer speed',
+    'moonwalk', 'hey autark', 'longest job', 'time limit per job', 'keyboard shortcut', 'slow enough to follow', 'floating bubble', 'just talk', 'pointer speed',
   ] },
   { id: 'skills', icon: 'folder', requires: ['skills.list'], keywords: [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'public library', 'share', 'open folder', 'modes', 'mode',
