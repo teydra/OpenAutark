@@ -32,6 +32,9 @@ export const ASK_GONE = 30 * SECOND;
 /** The talk stays open this long after its last word, so that word can be sent again and get its `got`. */
 export const LINGER = 45 * SECOND;
 
+/** How a message came: over the relays, or in the own network. */
+export type Lane = 'internet' | 'home';
+
 export const isDigits = (text: string): boolean => text.length === DIGITS && /^[0-9]+$/.test(text);
 
 /** The words of one talk. `say`: true once the other side has the word. */

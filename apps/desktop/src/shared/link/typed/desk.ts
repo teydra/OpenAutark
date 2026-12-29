@@ -9,11 +9,9 @@
 
 import type { Ask, DeviceKind, Want } from '../find/messages.ts';
 import type { Bytes } from '../../bytes.ts';
-import { ASK_GONE, REQUEST_FOR, TRIES, type Carrier, type Tools } from './rules.ts';
+import { ASK_GONE, REQUEST_FOR, TRIES, type Carrier, type Lane, type Tools } from './rules.ts';
 import { Taker, type TakerEnd, type TakerSpec } from './taker.ts';
 
-/** How a request came: over the relays, or in the own network. */
-export type Lane = 'internet' | 'home';
 /** One request as a screen may show it. Before a right proof only pc or phone is known of it. */
 export interface Asked { q: string; want: Want; kind: DeviceKind; lane: Lane; left: number; checking: boolean; proven: boolean }
 /** `wrong`: they did not match, and it can be tried again. `over`: that was the last try. `crowded`: others were refused, nothing was tried. */
