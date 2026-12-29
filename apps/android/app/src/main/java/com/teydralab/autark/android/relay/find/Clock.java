@@ -28,6 +28,8 @@ public final class Clock {
     private Look look;
     private boolean known;
     private Due.Timer again;
+    /** Until the first time is found: after 1, 2, 4, 8 and then every 10 minutes. */
+    private long retry = RETRY_MS;
     /** Told when the time counts differently from now on (Due's thread). */
     Runnable moved = () -> {};
 
@@ -66,6 +68,10 @@ public final class Clock {
             if (look != this) return;
             look = null;
             checkedAt = due.time.elapsed() - AGAIN_MS + RETRY_MS;
+            if (known && ahead == null) return;
+            due.off(again);
+            again = due.after(known ? AGAIN_MS : retry, Clock.this::check);
+            retry = Math.min(2 * retry, AGAIN_MS);
         }
     }
 

@@ -23,7 +23,7 @@ final class FakeRtc implements RtcEngine.Peer, RtcPipe.Wire {
 
     static void install() {
         RtcMeet.use((offer, stun, events) -> {
-            if (offer != null || stun.size() != 1 || !stun.get(0).startsWith("stun:")) throw new AssertionError();
+            if (offer != null || stun.isEmpty() || !stun.stream().allMatch(each -> each.startsWith("stun:"))) throw new AssertionError();
             FakeRtc rtc = new FakeRtc(events);
             pending.put(rtc.offer, rtc);
             return rtc;
@@ -33,8 +33,10 @@ final class FakeRtc implements RtcEngine.Peer, RtcPipe.Wire {
     static FakeRtc find(Map<String, Object> frame) {
         if (!"intro".equals(frame.get("t")) || !"offer".equals(frame.get("op")) || frame.size() != 5)
             throw new AssertionError("Expected only an introduction");
-        return pending.remove(Json.str(frame, "sdp"));
+        return find(Json.str(frame, "sdp"));
     }
+
+    static FakeRtc find(String offer) { return pending.remove(offer); }
 
     synchronized Pipe connect(Runnable onClose) {
         ended = onClose;

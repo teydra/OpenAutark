@@ -97,13 +97,14 @@ public final class FindTest {
 
     /** A PC as the design has it, by its own small code: answers a hello with a hello, takes the offer meant for it, answers. */
     static final class Pc implements Lines.Inbox, AutoCloseable {
-        final byte[] seed = Crypto.random(32), pub = Crypto.ed25519Public(seed);
-        final String key = Strict.b64url(pub), run = Words.doc();
+        final byte[] seed, pub;
+        final String key, run = Words.doc();
+        java.util.function.Function<String, String> answers = sdp -> answer;
         final Due due;
         final Clock clock;
         final Lines lines;
         final byte[] phone;
-        final Lines.Way way, door = new Lines.Way(Roots.door(pub), true);
+        final Lines.Way way, door;
         final Set<String> seen = new HashSet<>();
         final List<String> got = new CopyOnWriteArrayList<>();
         final List<Map<String, Object>> all = new CopyOnWriteArrayList<>();
@@ -111,12 +112,17 @@ public final class FindTest {
         volatile boolean deaf, onlyDoor;
         volatile long version = 1;
 
-        Pc(Due.Time time, List<String> hosts, java.util.function.Function<String, String> url, byte[] phone) {
+        Pc(Due.Time time, List<String> hosts, java.util.function.Function<String, String> url, byte[] phone) { this(time, hosts, url, phone, Crypto.random(32)); }
+        Pc(Due.Time time, List<String> hosts, java.util.function.Function<String, String> url, byte[] phone, byte[] seed) {
+            this.seed = seed;
+            pub = Crypto.ed25519Public(seed);
+            key = Strict.b64url(pub);
             due = new Due(time);
             clock = new Clock(due, hosts, host -> time.wall());
             lines = new Lines(due, clock, hosts, url);
             this.phone = phone;
             way = new Lines.Way(Roots.pair(seed, phone), false);
+            door = new Lines.Way(Roots.door(pub), true);
             due.post(() -> lines.stand(this));
         }
         Pc(SmallRelays relays, Due.Time time, byte[] phone) { this(time, relays.hosts(), relays::url, phone); }
@@ -132,7 +138,7 @@ public final class FindTest {
             got.add(t);
             all.add(message);
             if (t.equals("hello")) say(Strict.map("t", "hello", "n", n = Strict.hex(Crypto.random(16)), "relays", 1L, "a", Collections.singletonList(address)));
-            if (t.equals("offer") && message.get("re").equals(n) && message.get("to").equals(run)) say(Strict.map("t", "answer", "to", message.get("f"), "re", message.get("n"), "sdp", answer));
+            if (t.equals("offer") && message.get("re").equals(n) && message.get("to").equals(run)) say(Strict.map("t", "answer", "to", message.get("f"), "re", message.get("n"), "sdp", answers.apply((String) message.get("sdp"))));
             if (t.equals("say") && (Long) message.get("k") == (Long) message.get("of") - 1) say(Strict.map("t", "got", "doc", message.get("doc")));
         }
         void say(Map<String, Object> body) {
@@ -426,10 +432,10 @@ public final class FindTest {
         Fast time = new Fast(SPEED), wrong = new Fast(SPEED);
         wrong.wrong = 3 * 3_600_000L + 400_000;
         try (SmallRelays relays = new SmallRelays(12, time);
-             Phone phone = new Phone(wrong, relays.hosts(), relays::url, host -> host.contains("1") ? null : time.wall()); Pc pc = new Pc(relays, time, phone.pub)) {
+             Phone phone = new Phone(wrong, relays.hosts(), relays::url, host -> time.elapsed() < 20_000 || host.equals("relay1.example") ? null : time.wall()); Pc pc = new Pc(relays, time, phone.pub)) {
             phone.finder.looking(true);
             phone.knows(pc.listed());
-            within(time, 150_000, () -> phone.links.contains(pc.key), "a phone three hours ahead finds its PC");
+            within(time, 150_000, () -> phone.links.contains(pc.key), "a phone three hours ahead finds its PC, also when the first look brought no time");
             that(Math.abs(phone.clock.seconds() - time.wall() / 1000) < 30, "by the relays' time");
             wrong.wrong = 0; // set right by the network
             that(Math.abs(phone.clock.seconds() - time.wall() / 1000) < 30, "and is not off when its own clock is set right");

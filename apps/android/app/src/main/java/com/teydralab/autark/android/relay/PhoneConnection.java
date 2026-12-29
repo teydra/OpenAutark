@@ -1071,7 +1071,9 @@ public final class PhoneConnection {
         byte[] pcPub = keyOf(fp);
         if (pcPub == null) throw new IOException("That PC is not one of yours.");
         RelayLink relay = link;
-        Route.Opener tunnel = directOnly ? null : () -> relay.open(fp);
+        Pipe[] byServer = { null };
+        boolean[] server = { false }; // the meeting server made this channel: a tunnel, or only the introduction to a direct one
+        Route.Opener tunnel = directOnly ? null : () -> byServer[0] = relay.open(fp);
         PeerChannel[] holder = new PeerChannel[1];
         LeaveHeard answer = new LeaveHeard();
         // 2.1.121: the PC may call the moment the handshake stands, before this thread has the channel. Such a call was dropped
@@ -1115,7 +1117,10 @@ public final class PhoneConnection {
         PeerChannel next;
         try {
             next = Route.open(direct, windowMs, tunnel,
-                    (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, row, welcomeMs.getAsLong()));
+                    (pipe) -> {
+                        server[0] = pipe == byServer[0];
+                        return PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, row, welcomeMs.getAsLong());
+                    });
             openedAt[0] = System.currentTimeMillis();
             // First on every supported channel, before even an answer to a PC that spoke during the handshake.
             if (next.peerProtocol() >= PeerChannel.PROTOCOL) {
@@ -1130,7 +1135,7 @@ public final class PhoneConnection {
         if (next.small() && links.used() == null && asks(fp) && door.keep(fp, next)) return; // the page would use it up: the question goes first (keptBack)
         take(fp, next);
         Found way = found;
-        String without = next.direct() || errand || way == null ? null : way.without(fp);
+        String without = !server[0] || errand || way == null ? null : way.without(fp);
         if (without != null) status.log("server-used, " + without);
     }
 

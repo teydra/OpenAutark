@@ -152,6 +152,7 @@ public final class Lines {
             line.drop();
             line.keep();
         }
+        clock.check();
         arrange();
     }
 
