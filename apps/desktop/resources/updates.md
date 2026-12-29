@@ -6,6 +6,10 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.9
+
+- Windows: Autark loads its own packages again. In 0.3.77-beta.8 it could not check for updates, open the agents' browser, use its PDF part or run speech recognition on this PC, because it refused files of its own app folder. Linux and Android did not have this fault. Check: logs/main.log says “updater not available: Cannot find package”, or a browser, PDF or speech step failed with “Cannot find package” while this PC ran beta.8. Fix: this version repairs it; do again what failed. A Windows PC that still runs beta.8 cannot fetch this version by itself: install it there once with autark-windows-x64.exe from the release page, over the old one; its data stays.
+
 ## 0.3.77-beta.8
 
 - A share of a plan's week can be kept for yourself: Settings > Models > the plan's Details > “Keep in reserve”, in percent. When no more than that is left, agents use your other plans until the week starts again, and the row says “At its reserve until …”. Live calls draw on the same week and stop at that share too; on a Codex plan agents already stop 10 points above it, so that their work leaves room for your voice. Dictation goes on. Paid extra usage does not go past it. A turn or call that runs is not cut, so a plan can end a little below the share. Without a number everything stays as it was. An agent can set it with `accounts.update` (`reservePercent`). Nothing to repair.
