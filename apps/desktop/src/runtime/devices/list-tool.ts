@@ -2,8 +2,9 @@
 // on – each by its number (`n`, as the legend and the tools' `device` take it; an ADB phone by its serial), name, online
 // state, capabilities, connection quality (`link`, link-quality.ts), load (load.ts), security mode, the person it belongs
 // to, `agentsOff` when agents may not work there, and its agents (`agents` run there now, `homeFor` are at home there).
-// Plus the agent's home device, the company's ID, my own ID, the meeting server's state and the join codes made here
-// (devices.invite: id, status, expiry – never the code).
+// Plus the agent's home device, the company's ID, the meeting server's state and the join codes made here
+// (devices.invite: id, status, expiry – never the code). 29.12.2026: no My ID. remote.ids().myId is a code of this one
+// company, another in each, and the person's real number is said by no tool (person/join-tool.ts): they read it in the menu.
 // Before it answers, every linked PC gets one ping at once (dialed first when it has no live link; the ping waits at most
 // PROBE_MS), so `online` means it answered just now. A PC below the version floor is not pinged and says `outdated`.
 // One that is on hold here (company/held-view.ts) is not pinged either and says `onHold`: only a person lets it go.
@@ -76,7 +77,7 @@ function invitesOf(link: DeviceLink): { invites?: Array<Record<string, unknown>>
 
 const DESCRIPTION ='Lists this PC, the linked PCs and the linked phones, each with its number and state. Each line also says what the device can do, its load, security mode, link and the agents running there. A tool that takes device works on the device with that number; without it, on the PC I work on.';
 /** Said only where devices.connect is registered. */
-const LINK_HINT = ' The Company ID, my ID and the meeting server stand there too.';
+const LINK_HINT = ' The Company ID and the meeting server stand there too. A person reads their My ID in the profile menu; no tool says it.';
 
 /** 2.1.173: every other number a message or a receipt can name – browsers, removed devices, a device no longer linked – apart, because no tool works there. */
 function otherNumbers(services: ToolContext['services'], shown: ReadonlySet<number>): Record<string, unknown> {
@@ -103,6 +104,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
         pingLink(service, device.id, { signal: ctx.signal, timeoutMs: PROBE_MS }).then((answer) => { answered.set(device.id, loadIn(answer)); }, () => undefined)));
       const rules = (() => { try { return ctx.services.security?.current(); } catch { return undefined; } })();
       const own = (() => { try { return deviceLoad(ctx.services.dispatcher.activity().length, rules); } catch { return undefined; } })();
+      const companyId = link?.remote.ids().companyId;
       const pcs = linked(); // after the pings: status and last-seen as they are now
       // B-080: the home my calls really go to without device (tools/placement.ts) – none when they run here
       const home = ctx.agent.deviceId && ctx.agent.deviceId !== self.id ? forwardedHome(ctx.services, ctx.agent.deviceId) : undefined;
@@ -125,7 +127,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
       const machines = (cloud?.jobs.line.views(cloud.jobs.open()) ?? []).map((machine) => ({ name: machine.name, state: machine.state, ...(machine.why ? { why: whyText(machine) } : machine.off === undefined ? {} : { why: planOffText() }), ...(machine.jobs.length ? { jobs: machine.jobs.map((job) => job.name) } : {}) }));
       return json({
         youAreOn: self.name, ...(self.n !== undefined ? { thisDevice: self.n } : {}),
-        ...(link ? { ...link.remote.ids(), ...meetingOf(link), ...invitesOf(link) } : {}),
+        ...(link ? { ...(companyId ? { companyId } : {}), ...meetingOf(link), ...invitesOf(link) } : {}),
         ...(home ? { homeDevice: home.name, note: `Without device, my device tools run on ${home.name}.` } : {}),
         devices: pcs.map((device) => {
           const thisPc = device.self || device.id === self.id;
