@@ -185,11 +185,8 @@ const NEVER_YET: Record<Exclude<MyDevice['link'], 'network' | undefined>, string
   connecting: 'Added. Connecting…', silent: 'Added, but off or offline', relays: 'Added. Check the internet on this device',
 };
 
-/** "Office PC was added.", and how its connection stands, as far as this device knows. */
-export function addedLine(name: string, device?: MyDevice): string {
-  const then = device?.online ? 'It is connected.' : device?.link && ADDED_THEN[device.link];
-  return `${name} was added.${then ? ` ${then}` : ''}`;
-}
+/** After "Office PC was added.": how its connection stands, as far as this device knows. */
+export const addedThen = (device?: MyDevice): string => device?.online ? 'It is connected.' : device?.link ? ADDED_THEN[device.link] : '';
 const ADDED_THEN: Record<NonNullable<MyDevice['link']>, string> = {
   connecting: 'Connecting…', network: 'It is on, but the two networks block each other.', silent: 'It is off or offline now.', relays: 'Check the internet on this device.',
 };

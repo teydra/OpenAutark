@@ -1591,8 +1591,11 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.equal(await popover.getByText(/was added/).count(), 0, 'the devices that were in before are no news');
     await put({ devices: [...inOne().devices, { key: 'k-new', kind: 'pc' }] });
     await see('PC was added.');
-    await put({ devices: [...inOne().devices, { key: 'k-new', name: 'New Laptop', kind: 'pc', online: true }] });
+    await put({ devices: [...inOne().devices, { key: 'k-new', name: 'New Laptop', kind: 'pc', link: 'connecting' }] });
     await see('New Laptop was added.');
+    await see('Connecting…');
+    await put({ devices: [...inOne().devices, { key: 'k-new', name: 'New Laptop', kind: 'pc', online: true }] });
+    await see('It is connected.');
     assert.equal(await code.count(), 1);
     await fits('a device came in with the code');
     await shoot('pc-code-added');

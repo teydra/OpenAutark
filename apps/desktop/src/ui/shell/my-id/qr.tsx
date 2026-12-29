@@ -15,7 +15,13 @@ import { useSubmit } from '../../settings/controls.tsx';
 import { BackRow, OldRow, whole } from './bar.tsx';
 import { askMyId, onPhone, qrOn } from './door.ts';
 import { myId, qrFailed } from './state.ts';
-import { addedLine, COPY_LINK, deviceName, largeLine, LINK_COPIED, NO_CODE, NO_LINK, tooMany } from './words.ts';
+import { addedThen, COPY_LINK, deviceName, largeLine, LINK_COPIED, NO_CODE, NO_LINK, tooMany } from './words.ts';
+
+/** "Office PC was added.", and beside it whether it is connected yet. */
+export function Added({ name, device }: { name: string; device?: MyDevice }) {
+  const then = addedThen(device);
+  return <><Icon name="check-circle" size={20} /><span><span>{name} was added.</span>{then && <> <span>{then}</span></>}</span></>;
+}
 
 /** Every press makes a link of its own; the one on the screen is never the one that travels through chats. */
 function CopyLink() {
@@ -69,7 +75,7 @@ export function QrView(props: { number: string; qr?: string; coming: boolean; fu
           <span class="sr-only" role="status">{copied ? 'Copied' : ''}</span>
         </div>
       </div>
-      <div role="status">{came && <p class="my-id-added"><Icon name="check-circle" size={20} /><span>{addedLine(deviceName(came), came)}</span></p>}</div>
+      <div role="status">{came && <p class="my-id-added"><Added name={deviceName(came)} device={came} /></p>}</div>
       <div class="menu-section my-id-steps">
         {props.qr && !onPhone() && <CopyLink />}
         {props.onOld && <OldRow onPress={props.onOld} />}

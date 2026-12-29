@@ -12,7 +12,6 @@
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { MyDevice, MyId, MyIdAsking } from '../../../shared/model/my-id.ts';
-import { Icon } from '../../lib/icons.tsx';
 import type { MenuSection } from '../../lib/popover.tsx';
 import { AskRow, AskView } from './ask.tsx';
 import type { Asked } from './ask.tsx';
@@ -22,11 +21,11 @@ import { AsksToJoin, LargeCode, mine, SmallCode, useCompanyCode } from './compan
 import { freshNews, MyDevices, RemoveView } from './devices.tsx';
 import { qrOn } from './door.ts';
 import { ChoiceView, ConnectView } from './join.tsx';
-import { QrView } from './qr.tsx';
+import { Added, QrView } from './qr.tsx';
 import { OwnView } from './own.tsx';
 import { loadLines, LoadNotices } from './LoadNotices.tsx';
 import { deskRound, endQr, hasLeft, leaveRequest, loadMyId, myId, myIdQr, qrFailed, requestWaits, requestWanted, showQr, useMyId } from './state.ts';
-import { addedLine, askTitle, codeHelps, DEVICE_CODE, deviceName, NO_OLD_CODE, quietLine } from './words.ts';
+import { askTitle, codeHelps, DEVICE_CODE, deviceName, NO_OLD_CODE, quietLine } from './words.ts';
 
 type View = 'account' | 'qr' | 'old' | 'ask' | 'added' | 'connect' | 'other' | 'again' | 'remove';
 const LABEL: Record<View, string> = { account: 'Your account', qr: 'My ID', old: DEVICE_CODE, ask: 'My ID', added: 'My ID', connect: 'My ID', other: 'My ID', again: 'My ID', remove: 'Remove a device' };
@@ -212,7 +211,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
         if (tap) return <OwnView key={tap.id} id={tap.id} kind={kind} waits={!!asking} onLeave={back} onAdded={onAdded} />;
         return <AskView key={group} asking={asking} asked={asking ?? asked} onLeave={back} onQr={canShow ? () => to(['qr']) : undefined} onAdded={onAdded} />;
       }
-      case 'added': return <><BackRow onBack={back} /><p data-first tabIndex={-1} class="my-id-added" role="status"><Icon name="check-circle" size={20} /><span>{addedLine(added, state.devices.findLast((device) => !device.here && !device.left && deviceName(device) === added))}</span></p></>;
+      case 'added': return <><BackRow onBack={back} /><p data-first tabIndex={-1} class="my-id-added" role="status"><Added name={added} device={state.devices.findLast((device) => !device.here && !device.left && deviceName(device) === added)} /></p></>;
       case 'connect': return <ConnectView state={state} onBack={back} />;
       case 'other':
       case 'again': return <ChoiceView state={state} again={top === 'again'} onBack={back} onFirst={() => to([])} onConnect={() => add('connect')} />;

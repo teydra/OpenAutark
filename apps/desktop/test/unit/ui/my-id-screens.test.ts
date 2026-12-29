@@ -11,7 +11,7 @@ import type { JoinStop, MyDevice, MyId, MyIdAsking, MyIdEntered, MyIdIs } from '
 import { plainDigits } from '../../../src/ui/shell/my-id/digits.ts';
 import { readAnswer, readMyId } from '../../../src/ui/shell/my-id/phone-answers.ts';
 import {
-  addedLine, arrivingLine, askElsewhere, asksFirst, askTitle, behindLine, codeHelps, comesLine, companiesLine, deviceLine, enteredLine, enterLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, olderLine, ownLine, quietLine, removeLabel, stopOf, tooMany,
+  addedThen, arrivingLine, askElsewhere, asksFirst, askTitle, behindLine, codeHelps, comesLine, companiesLine, deviceLine, enteredLine, enterLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, olderLine, ownLine, quietLine, removeLabel, stopOf, tooMany,
 } from '../../../src/ui/shell/my-id/words.ts';
 
 const mine = (is: MyIdIs, more: Partial<MyId> = {}): MyId => ({ is, devices: [], companies: 0, news: [], ...more });
@@ -178,9 +178,9 @@ test('the devices, what happened, and what a removed device had let in', () => {
   assert.equal(line({ link: 'silent' }), 'Added, but off or offline');
   assert.equal(line({ link: 'silent', lastSeen: 5 }), 'Last seen time 5');
   assert.equal(line({ link: 'network', lastSeen: 5 }), 'On, but the two networks block each other');
-  assert.equal(addedLine('Office PC', { key: 'k' }), 'Office PC was added.');
-  assert.equal(addedLine('Office PC', { key: 'k', link: 'connecting' }), 'Office PC was added. Connecting…');
-  assert.equal(addedLine('Office PC', { key: 'k', online: true }), 'Office PC was added. It is connected.');
+  assert.equal(addedThen({ key: 'k' }), '');
+  assert.equal(addedThen({ key: 'k', link: 'connecting' }), 'Connecting…');
+  assert.equal(addedThen({ key: 'k', online: true }), 'It is connected.');
   const news = { id: 'n', at: 3, device: 'Office PC' } as const;
   assert.equal(newsLine({ ...news, what: 'added', by: 'Alex’s PC', agent: 'Sarah' }, day), 'Office PC was added by Alex’s PC, by the agent Sarah');
   assert.equal(newsLine({ ...news, what: 'removed', by: 'Alex’s PC' }, day, 'Alex’s PC'), 'Office PC was removed on this device');

@@ -65,7 +65,7 @@ async function relayReach() {
 async function others(side, holds) {
   if (holds === 'own') {
     const mine = await side.rpc('myId.get');
-    return mine.devices.filter((device) => !device.here).map((device) => ({ connected: !!device.online, state: `My ID ${mine.is}` }));
+    return mine.devices.filter((device) => !device.here).map((device) => ({ connected: !!device.online, state: `My ID ${mine.is}, ${device.link ?? 'no reason named'}` }));
   }
   const devices = await side.rpc('devices.list');
   return devices.filter((device) => !device.self && device.status !== 'revoked').map((device) => ({ connected: device.status === 'online', state: device.status }));
@@ -87,7 +87,7 @@ async function held(side, holds) {
 /** What a person connects a second device for: their name there, and their companies to open. */
 async function arrived(old, fresh) {
   const name = (await old.rpc('settings.get')).profile.name;
-  const company = (await old.rpc('companies.list')).find((entry) => entry.current)?.label;
+  const company = (await old.rpc('companies.list')).companies.find((entry) => entry.current)?.label;
   const there = async () => ({ name: (await fresh.rpc('settings.get')).profile.name === name, company: (await fresh.rpc('myId.companies')).some((row) => row.name === company) });
   if (!name || !company) throw new Error('the old side has no name or no company to pass on');
   await fresh.until('name and company', async () => { const now = await there(); return now.name && now.company; }, 60_000).catch(() => undefined);
@@ -118,6 +118,7 @@ async function play(story) {
         else if (!state.connected && result.status === 'passed') result.status = 'added, NOT connected';
       }
     }
+    if (result.status === 'added, NOT connected') for (const side of [old, fresh]) await side.shot('what-it-says-then'); // the reason, for the person
     if (story.holds === 'own' && result.status === 'passed') {
       const state = await arrived(old, fresh);
       result.lines.push(state.line);
@@ -151,12 +152,15 @@ const chosen = only ? STORIES.filter((story) => only.split(',').includes(story.i
 const results = [];
 let reach;
 let sameExit = 'not looked at';
+let passes = 'not looked at';
 try {
   net('up');
   // Whether the two sides have one public address decides what a failed direct connection between them can mean.
   sameExit = spawnSync('bash', [path.join(here, 'net.sh'), 'exit'], { encoding: 'utf8' }).stdout?.trim() || 'not known';
   console.log(`Both sides leave by the same public address: ${sameExit}`);
   network({});
+  passes = spawnSync('bash', [path.join(here, 'net.sh'), 'passes'], { encoding: 'utf8' }).stdout?.trim() || 'not known';
+  console.log(`One side reaches the other by that address: ${passes}`);
   reach = await relayReach();
   console.log(`Relays from the packaged app: ${JSON.stringify(reach)}`);
   for (const story of chosen) results.push(await play(story));
@@ -181,9 +185,9 @@ const report = [
   '',
   waiting.length ? `**PROOF NOT COMPLETE: ${waiting.length} stories wait for selectors in test/proof-pairing/screens.mjs.**` : failed.length || apart.length ? '' : '**Every chosen story passed.**',
   apart.length ? `
-**Added but not connected: ${apart.map((story) => story.id).join(', ')}. The screens named no reason.**` : '',
+**Added but not connected: ${apart.map((story) => story.id).join(', ')}. The pictures "what-it-says-then" show what the two screens say.${passes === 'no' ? ' This machine\'s network passes nothing from one side to the other, so no app could connect them directly: run it again, on another machine.' : ''}**` : '',
   '',
-  `Both sides leave by the same public address: ${sameExit}.`,
+  `Both sides leave by the same public address: ${sameExit}. One side reaches the other by it: ${passes}.`,
   '',
   '### What the two logs say about the way',
   '',

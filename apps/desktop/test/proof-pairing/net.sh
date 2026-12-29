@@ -8,6 +8,7 @@
 #   net.sh apart | together   the two sides cannot / can reach each other directly (the internet stays)
 #   net.sh check apart|together [NAME...]   shows that the blocked meeting server does not answer and the link is as said
 #   net.sh exit               do both sides leave by one public address? (yes, no, not known)
+#   net.sh passes             does one side reach the other by that address? (yes, no, not known)
 #   net.sh down
 set -euo pipefail
 
@@ -68,6 +69,16 @@ same_exit() {
   if [[ -z $a || -z $b ]]; then echo "not known"; elif [[ $a == "$b" ]]; then echo yes; else echo no; fi
 }
 
+# Without it a direct connection between the two is impossible here, for any app.
+passes() {
+  local folder here
+  folder=$(mktemp -d)
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  sudo ip netns exec ppb python3 -I "$here/passes.py" "$folder" ppb ppa > /dev/null &
+  sudo ip netns exec ppa python3 -I "$here/passes.py" "$folder" ppa ppb || echo "not known"
+  wait
+}
+
 fail() { echo "NOT AS SAID: $*" >&2; exit 1; }
 
 check() {
@@ -114,6 +125,7 @@ case "${1:-}" in
   together) link off ;;
   check) shift; : "${1:?apart or together}"; check "$@" ;;
   exit) same_exit ;;
+  passes) passes ;;
   down) down ;;
-  *) echo "usage: net.sh up|block NAME...|apart|together|check apart|together|exit|down" >&2; exit 2 ;;
+  *) echo "usage: net.sh up|block NAME...|apart|together|check apart|together|exit|passes|down" >&2; exit 2 ;;
 esac
