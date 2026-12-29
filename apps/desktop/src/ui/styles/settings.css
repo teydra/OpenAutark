@@ -145,9 +145,10 @@
 .spend-amount { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 21.11.2026 the px fields of Labels/Text size (controls.tsx PxField): − [ 13 ] px +, one fixed width, no native spinner */
 .set-px { display: inline-flex; align-items: center; gap: 6px; }
-.set-px-step { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--text); font-size: calc(16px * var(--ui-text, 1)); }
+.set-px-step { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--text); font-size: calc(16px * var(--ui-text, 1)); }
 @media (hover: hover) { .set-px-step:hover:not(:disabled) { background: var(--hover); } }
-.set-px-input { width: 56px; text-align: center; -moz-appearance: textfield; }
+.set-px > .set-px-input { flex: none; width: 56px; } /* also on a narrow screen, where every other field is as wide as its row */
+.set-px-input { text-align: center; -moz-appearance: textfield; }
 .set-px-input::-webkit-inner-spin-button, .set-px-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .set-px-unit { color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }
 /* C3: one control height for every settings field and select – a row's, a filter's, a form dialog's (Add reference, the
@@ -162,6 +163,7 @@ select.set-input {
 select.set-input:focus { outline: none; border-color: var(--focus); }
 @media (pointer: coarse) {
   input.set-input, .set-select, .add-account input.input, select.set-input { height: 40px; }
+  .set-px-step { width: 40px; height: 40px; }
 }
 /* a field with a mistake in it (Connect a PC): its edge says so, the message stays in the row's slot */
 .set-input[aria-invalid=true] { border-color: var(--danger); }
