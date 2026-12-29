@@ -58,6 +58,32 @@ test('a start checks synced files in batches, notes those without a line and lea
   assert.deepEqual(lines().slice(FILES).map((line) => line.id), [`${GARDEN}/${MIRA}/new.md`]);
 });
 
+test('a start looks for stored files without a line only once the app is up, and at the very first start at once', async (t) => {
+  const pc = device(t);
+  const { db } = pc.h;
+  const lines = () => pc.sync.core.feed.of('files');
+  const id = (n: number) => n.toString(16).padStart(64, '0');
+  for (let n = 0; n < FILES; n++) db.run('INSERT INTO files (id, name, mime, size, created_at) VALUES (?, ?, ?, ?, ?)', [id(n), 'notes.txt', 'text/plain', 10, T + n]);
+  await pc.sync.core.ready;
+  db.run("DELETE FROM feed WHERE kind = 'files' AND id IN (?, ?, ?)", [id(3), id(300), id(301)]);
+  const kept = lines();
+
+  pc.restart();
+  assert.deepEqual(lines(), kept, 'the comparison does not hold up the start');
+  db.run('UPDATE files SET name = ? WHERE id = ?', ['plan.txt', id(300)]);
+  const edit = pc.sync.core.feed.get('files', id(300));
+  assert.ok(edit && edit.by !== '', 'a change before the comparison is noted at once');
+  await pc.sync.core.ready;
+  assert.deepEqual(pc.sync.core.feed.get('files', id(300)), edit, 'and stays as it is');
+  assert.deepEqual([3, 301].map((n) => pc.sync.core.feed.get('files', id(n))).map((line) => line && [line.at, line.l, line.by]), [[T + 3, T + 3, ''], [T + 301, T + 301, '']], 'the others count from when the file was made');
+  assert.equal(lines().length, FILES);
+  assert.deepEqual(lines().filter((line) => ![3, 300, 301].some((n) => line.id === id(n))), kept, 'the lines from before are as they were');
+
+  db.run("DELETE FROM feed WHERE kind = 'files'");
+  pc.restart();
+  assert.equal(lines().length, FILES, 'without any line yet they come at once, before the messages that show them');
+});
+
 test('which of many things have no line: the change list says it in one go, and one that was removed has its line', (t) => {
   const { feed } = device(t).sync.core;
   feed.put('secrets', 'one', { l: 1, at: T, by: 'pc_a', h: 'x' });
