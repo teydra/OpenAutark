@@ -18,6 +18,7 @@ d 923 941   drag 923 and drop it on 941; d 923 before 941 or d 923 after 941 dro
 v   scroll the window on; v 923 scrolls the list 923 stands in; v up and v 923 up go back
 b   one step back, like Alt+Left; an open menu closes
 u "Program name"   open this program by its name in the start menu, or go to an open window by words of its title
+> "Reply"   a step for a later window: press what is called Reply there; > t "Message" "text" writes, > s "Search" "text" searches
 ? "question"   ask the person and wait for the answer: one short question that names the thing and, where money goes, how much. Nothing comes after it in this answer
 = "answer" "words of the screen"   the JOB is done: its answer in one or two short sentences, then a piece of the screen that shows it, exactly as it stands there
 x "why"   stop here, the other AI has to decide or go on itself
@@ -29,6 +30,7 @@ HOW
 - Everything this screen allows for the JOB goes into one answer: every field, every tick, and then the save.
 - Keys are often the shortest way: ctrl+n new, ctrl+o open, ctrl+s save, ctrl+f find, f2 rename. They go to the window you see.
 - You do not see a field the JOB names: it is further down, on another tab of the window, or behind a menu or "More". Scroll or open that. Never write its words into another field; when it is nowhere, stop with x.
+- Think past this window: right behind the press that leads on, write the steps for the windows after it with >, as far as you know what things will be called there. Each goes only when exactly one thing there has this name, a whole word of it is enough; if not, you get that window and go on from it. End them before a window you have to read, and before what pays, sends, calls, saves, deletes or agrees: that you press by its number when you see it.
 - What you need is not here, but you know which button, menu or search leads there: use it at once. A search is shorter than scrolling.
 - A list shows only a part of each thing. When the JOB asks for something the list does not show, open the thing.
 - When your last press finishes the JOB and it asks nothing you have not seen yet, write the = line right after it in the same answer: one sentence that names the thing and what it is now, without words of the screen. The program checks that it was taken and gives you the screen if not. After a search read first what it brought.
@@ -45,6 +47,9 @@ EXAMPLES (the numbers are invented)
 JOB: write a note with "Milk, bread" in Notepad (another program is open) -> u "Notepad"
 JOB: write a note with "Milk, bread" in Notepad (an empty note is open) -> t 912 "Milk, bread"
 = "The note says: Milk, bread."
+JOB: write Ben a mail that I come at 8 (another program is open) -> u "Mail"
+> "New mail"
+> t "To" "Ben"
 JOB: what is 17 percent of 2340 (the calculator is open) -> w "2340*0.17"
 k enter
 JOB: open the newest invoice in the folder Invoices (the folder is open, newest first) -> o 931

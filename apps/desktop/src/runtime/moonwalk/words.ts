@@ -77,6 +77,8 @@ export function address(a: string | null | undefined, here: string | null | unde
  */
 export interface MoonLine extends Omit<MoonCommand, 'do'> {
   do: MoonCommand['do'] | 'ask' | 'lines' | 'more' | 'done' | 'stop';
+  /** A step prepared for a page not seen yet: the name of its thing, which has no number so far (ahead.ts). */
+  ahead?: string;
   /** press: words after the number that belong to no command. */
   tail?: string;
   /** The model marked the step itself as one that can't be taken back, and what it said about it. */
@@ -98,6 +100,8 @@ export function parse(line: string): MoonLine | null {
   let r: RegExpExecArray | null;
   if ((r = m('(\\d{3,4})(?: (.*))?'))) return { do: 'press', n: +r[1], ...(r[2] ? { tail: r[2] } : {}) };
   if ((r = m(`! ?(\\d{3,4})(?: ${Q})?`))) return { do: 'press', n: +r[1], final: un(r[2]) };
+  if ((r = m(`> ?${Q}`))) return { do: 'press', ahead: un(r[1]) };
+  if ((r = m(`> ?([ts]) ${Q} ${Q}`))) return { do: 'type', ahead: un(r[2]), text: un(r[3]), enter: r[1] === 's' };
   if ((r = m(`\\? ?${Q}`))) return { do: 'ask', text: un(r[1]) };
   if ((r = m(`([tas]) (\\d{3,4}) ${Q}`))) return { do: r[1] === 'a' ? 'add' : 'type', n: +r[2], text: un(r[3]), enter: r[1] === 's' };
   if ((r = m(`c (\\d{3,4}) ${Q} ${Q}`))) return { do: 'change', n: +r[1], old: un(r[2]), text: un(r[3]) };

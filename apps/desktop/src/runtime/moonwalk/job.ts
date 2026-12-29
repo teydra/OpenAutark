@@ -7,7 +7,9 @@
 // itself; it works on the seams of types.ts. Nothing of it runs on after the result: open calls are cancelled.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { heldBack, thingFor } from './ahead.ts';
 import { isTrouble, nameOf } from './job-page.ts';
+import type { Read } from './job-page.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import { linesOf, notYet, place } from './job-shown.ts';
@@ -24,6 +26,11 @@ export type { MoonJob } from './job-state.ts';
 
 /** So long the worker waits for the rest of a sentence before it goes by the words it has. */
 export const REST_MS = 12_000;
+/** So long a prepared step waits for a page that has not changed yet, and how often it looks. */
+const LATE_MS = 1_500;
+const AGAIN_MS = 150;
+/** What may follow a prepared step: more of them, and what presses and writes nothing. */
+const AFTER_AHEAD = /^(?:scroll|back|lines|ask|more|done|stop)$/;
 const PARTS = 'THE JOB MAY BE SPOKEN and come in parts. Only when it breaks off in the middle, so that what to do or with what is still missing, do what is certain already and then send ... as your last line: the rest comes next. Never guess it. A JOB that can be done as it stands is complete.\n';
 
 /** Works one job until it is done, handed back, stopped or out of its limits. It always answers, also after an error. */
@@ -72,7 +79,7 @@ class Walk extends JobState {
   private async line(line: string): Promise<void> {
     const { page, at } = this;
     this.alive();
-    if (this.end || this.failed.length || this.open || this.asked !== null || this.waiting) return;
+    if (this.end || this.failed.length || this.open || this.asked !== null || this.waiting || this.dropped) return;
     const c = parse(line);
     if (!c) {
       if (/^[:*>–—-]* ?[A-Z]\S*( \S+){3}/.test(line)) this.note({ talk: line });
@@ -81,6 +88,10 @@ class Walk extends JobState {
     }
     if (c.tail && !(bare(c.tail).includes(bare(nameOf(page, c.n)).slice(0, 30)) || bare(nameOf(page, c.n)).includes(bare(c.tail)))) {
       this.note({ talk: line });
+      return;
+    }
+    if (this.blind && c.ahead === undefined && !AFTER_AHEAD.test(c.do)) {
+      this.drop(line, 'look at this page first');
       return;
     }
     if (c.do === 'more') {
@@ -92,6 +103,7 @@ class Walk extends JobState {
       this.asked = c.text ?? '';
       return;
     }
+    const old = this.dirty ? at.last : null;
     // After any step on a phone or PC the screen is a new one. The step brought it along, so this costs no way there.
     if ((this.dirty || (page.apps && this.acted > 0)) && !['done', 'stop'].includes(c.do)) {
       await this.settle();
@@ -123,7 +135,39 @@ class Walk extends JobState {
         return;
       }
     }
+    if (c.ahead !== undefined && !(await this.fits(c, line, old))) return;
     await act(this, c, line);
+  }
+
+  /**
+   * A prepared step gets the number of the one thing it means here. `old`: the page as it stood before the last press; while it
+   * still stands there unchanged, the new one is only late. A page that did change and lacks the thing is another one than
+   * expected: the step is dropped at once, and the worker looks.
+   */
+  private async fits(c: MoonLine, line: string, old: Read | null): Promise<boolean> {
+    const { page, at } = this;
+    const until = performance.now() + Math.min(LATE_MS, this.rest());
+    const same = (): boolean => old !== null && old.head === at.last.head && changes(old, at.last) === null;
+    while (same() && !page.ask && performance.now() < until) {
+      await this.wait(new Promise((done) => { setTimeout(done, AGAIN_MS); }));
+      await this.settle();
+      await this.look();
+    }
+    const found = same() ? { why: 'the page did not change' } : thingFor(page, c);
+    const why = 'why' in found ? found.why : heldBack(page, c, found.n, this.written);
+    if (why !== null || !('n' in found)) {
+      this.drop(line, why ?? '');
+      return false;
+    }
+    c.n = found.n;
+    this.blind = true;
+    return true;
+  }
+
+  private drop(line: string, why: string): void {
+    this.dropped = true;
+    this.extra.push(`NOT RUN, nor anything after it: ${line.slice(0, 120)} (${why}). All before it went. Go on from this page.`);
+    this.note({ line, why });
   }
 
   /** The model says the job is done, or that it can't be. */
@@ -214,8 +258,11 @@ class Walk extends JobState {
       if (this.asked !== null) await this.askPerson(this.asked);
       if (this.hasEnded()) return;
       if (this.acted) {
-        await this.settle();
-        const now = await this.look();
+        if (!this.dropped || this.dirty) {
+          await this.settle();
+          await this.look();
+        }
+        const now = at.last;
         for (const l of this.woes) if (!now.lines.includes(l)) this.woes.delete(l);
         if (this.wrote || before.head === now.head) for (const l of now.lines) if (isTrouble(l) && !before.lines.includes(l)) this.woes.add(l);
         await this.signIn();
@@ -279,6 +326,8 @@ class Walk extends JobState {
     this.acted = 0;
     this.dirty = false;
     this.wrote = false;
+    this.blind = false;
+    this.dropped = false;
     let chain = Promise.resolve();
     const broke: unknown[] = [];
     const onLine = (line: string): void => {

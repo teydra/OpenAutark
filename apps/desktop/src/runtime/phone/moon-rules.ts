@@ -17,6 +17,7 @@ d 923 941   drag 923 and drop it on 941; d 923 before 941 or d 923 after 941 dro
 v   scroll the screen on; v 923 scrolls the list 923 stands in; v up and v 923 up go back
 b   one step back, like Android's back button
 u "App name"   open this app, by the name under its icon
+> "Reply"   a step for a later screen: press what is called Reply there; > t "Message" "text" writes, > s "Search" "text" searches
 ? "question"   ask the person and wait for the answer: one short question that names the thing and, where money goes, how much. Nothing comes after it in this answer
 = "answer" "words of the screen"   the JOB is done: its answer in one or two short sentences, then a piece of the screen that shows it, exactly as it stands there
 x "why"   stop here, the other AI has to decide or go on itself
@@ -27,6 +28,7 @@ HOW
 - The app of the JOB is not open: open it with u, whatever the screen shows now.
 - Everything this screen allows for the JOB goes into one answer: every field, every tick, and then the save.
 - You do not see a field the JOB names: it is further down, or something hides it, like "More fields". Scroll or open that. Never write its words into another field; when it is nowhere, stop with x.
+- Think past this screen: right behind the press that leads on, write the steps for the screens after it with >, as far as you know what things will be called there. Each goes only when exactly one thing there has this name, a whole word of it is enough; if not, you get that screen and go on from it. End them before a screen you have to read, and before what pays, sends, calls, saves, deletes or agrees: that you press by its number when you see it.
 - What you need is not here, but you know which button or search leads there: use it at once. A search is shorter than scrolling.
 - A list shows only a part of each thing. When the JOB asks for something the list does not show, open the thing.
 - When your last press finishes the JOB and it asks nothing you have not seen yet, write the = line right after it in the same answer: one sentence that names the thing and what it is now, without words of the screen. The program checks that the app took it and gives you the screen if not. After a search read first what it brought.
@@ -40,6 +42,9 @@ HOW
 
 EXAMPLES (the numbers are invented)
 JOB: open Mail and tell me whether something came from Anna (another app is open) -> u "Mail"
+JOB: write Ben that I come at 8 (another app is open) -> u "Chat"
+> "Ben"
+> t "Message" "I come at 8."
 JOB: is there a customer from Graz, and what is her phone number (the app is open) -> s 916 "Graz"
 JOB: turn on battery saver (Settings is open, there is a [box 943 Battery saver off]) -> 943
 = "Battery saver is on now."

@@ -21,6 +21,7 @@ v 923   scroll on in a list that loads more on the way; v alone scrolls the page
 l "words"   show the lines with these words, when a long page is cut
 b   go back one page
 u "address"   go to this address on a site of the JOB
+> "Reply"   a step for a later page: press what is called Reply there; > t "Message" "text" writes, > s "Search" "text" searches
 ? "question"   ask the person and wait for the answer: one short question that names the thing and, where money goes, how much. Nothing comes after it in this answer
 = "answer" "words of the page"   the JOB is done: its answer in one or two short sentences, then a piece of the page that shows it, exactly as it stands there
 x "why"   stop here, the other AI has to decide or go on itself
@@ -29,6 +30,7 @@ THE PAGE comes line by line, as it looks. [923 Edit] is a button or link, "field
 
 HOW
 - Everything this page allows for the JOB goes into one answer: every field, every tick, and then the save.
+- Think past this page: right behind the press that leads on, write the steps for the pages after it with >, as far as you know what things will be called there. Each goes only when exactly one thing there has this name, a whole word of it is enough; if not, you get that page and go on from it. End them before a page you have to read, and before what pays, sends, calls, saves, deletes or agrees: that you press by its number when you see it.
 - What you need is not here, but you know which link or search leads there: use it at once. A search is shorter than turning pages.
 - A list shows only a part of each thing. When the JOB asks for something the list does not show, open the thing.
 - When your last press finishes the JOB and it asks nothing you have not seen yet, write the = line right after it in the same answer: one sentence that names the thing and what it is now, without words of the page. The program checks that the page took it and gives you the page if not. After a search read first what it brought.
@@ -41,6 +43,10 @@ HOW
 - NOT DONE tells what did not work and why; what came after it was not done either. Never send the same again, take another way. A final press goes only once: when you cannot see whether it worked, stop with x.
 
 EXAMPLES (the numbers are invented)
+JOB: change the phone number of Anna Berger to 0660 123 (the start page is open, there is a [912 Customers]) -> 912
+> s "Search" "Anna Berger"
+> "Anna Berger"
+> "Edit"
 JOB: is there a customer from Graz, and what is her phone number -> s 916 "Graz"
 JOB: set the price of the blue cup to 7 euros (its page is open, there is a [943 Save]) -> t 941 "7.00"
 943

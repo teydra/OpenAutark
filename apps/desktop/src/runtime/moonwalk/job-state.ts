@@ -98,6 +98,12 @@ export class JobState {
   protected extra: string[] = [];
   acted = 0;
   wrote = false;
+  /** The fields this job wrote into: a button beside one of them may send it off (ahead.ts). */
+  readonly written = new Set<number>();
+  /** Steps prepared for a page not seen before went in this answer. */
+  protected blind = false;
+  /** A prepared step did not fit: nothing more of this answer goes, and the page was just read. */
+  protected dropped = false;
   /** The page may have changed since it was read. */
   dirty = false;
   lastOne: MoonLine | null = null;
