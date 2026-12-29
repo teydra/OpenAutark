@@ -215,7 +215,7 @@ test('a direct order starts one personal browser job, unless overtaken or locked
   const words = 'Moonwalk, open the prices', order = { kind: 'moonwalk', text: 'open the prices' } as const;
   const rig = await spoken(words, order);
   assert.deepEqual(rig.methods, ['calls.said', 'moonwalk.start']);
-  assert.deepEqual(rig.inputs[1], { job: order.text });
+  assert.deepEqual(rig.inputs[1], { job: order.text, pc: true }, 'a spoken job works on the whole device');
   assert.deepEqual(rig.opened, [{ at: 1, jobs: [] }]);
   assert.deepEqual(rig.sent, []);
   for (const options of [{ clear: false }, { allowed: false }, { overtaken: () => true }]) {
