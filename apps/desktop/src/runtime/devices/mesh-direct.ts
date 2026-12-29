@@ -37,6 +37,8 @@ const RACE_MS = 10_000;
 export const ALIVE_MS = 10_000;
 /** A replaced tunnel stays at least this long: until then both sides know whether the new link answers (ALIVE_MS). */
 export const GRACE_MS = 15_000;
+/** A second straight link that is silent for this long, while the one in use answers, ended without a word: what waits on it goes on over the other. */
+const LOST_MS = 3_000;
 /** The longest a replaced tunnel stays for the calls on it: the longest command a colleague runs on a linked PC (one hour). */
 export const DRAIN_MS = 60 * 60_000;
 /** How long an opened straight socket waits for a moment without a call on the tunnel (the other side gives its handshake 10 s). */
@@ -250,7 +252,8 @@ export class MeshDirect {
 
   /** Holds a second straight link until the PC with the smaller id closes one of the two (`meet`). Both still here after GRACE_MS: one end was lost without a word, and a ping shows which. */
   private wait(deviceId: string, link: DirectLink): void {
-    const spare = this.hold(deviceId, link);
+    const spare = this.hold(deviceId, link), now = this.host.link(deviceId);
+    if (now) void Promise.all([answers(now.peer, LOST_MS), answers(spare.peer, LOST_MS)]).then(([used, held]) => { if (used && !held && this.host.link(deviceId) === now && this.holds(deviceId, spare)) spare.peer.channel.close(); });
     spare.handles.push(this.host.timers.set(() => {
       const used = this.host.link(deviceId);
       if (used) void answers(used.peer, ALIVE_MS).then((alive) => { if (this.holds(deviceId, spare)) (alive ? spare : used).peer.channel.close(); });
