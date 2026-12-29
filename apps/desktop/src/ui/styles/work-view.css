@@ -45,6 +45,9 @@
 :is(.work-tap.drawn, .work-away) > .work-words { flex: 0 0 var(--words); }
 .work-away { display: flex; align-items: center; gap: 10px; min-height: var(--row); margin: 0; }
 .work-tap.drawn { gap: 10px; }
+/* no helper's words yet: a title is longer than two words and the wave says nothing, so the words get the room */
+.work-tap.unsaid > .work-words { flex: 1 1 0; }
+.work-tap.unsaid > .work-mini { flex: 0 0 48px; }
 .work-beside { flex: none; min-width: 3em; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-align: right; white-space: nowrap; }
 .work-mini { display: flex; flex: 1 1 0; align-items: center; gap: 3px; min-width: 0; height: 16px; }
 .work-mini > .work-track { flex: 1 1 0; height: 5px; border-radius: 3px; }
