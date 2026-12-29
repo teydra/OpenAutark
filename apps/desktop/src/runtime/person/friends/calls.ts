@@ -89,7 +89,7 @@ export class Calls {
 
     const told: FriendCalled = { id: friend.id, name: friend.name, device, call, do: step, ...(sdp !== undefined ? { sdp } : {}), ...(why ? { why } : {}) };
     if (step === 'ring') {
-      if (this.#rings.size >= MOST_RINGS) return true;
+      if (this.#rings.has(call) || this.#rings.size >= MOST_RINGS) return true;
       this.#rings.set(call, { step: told, timer: this.#timers.set(() => this.#over(call, true), FRIEND_RING_MS) });
       this.#to.rings(friend);
     }

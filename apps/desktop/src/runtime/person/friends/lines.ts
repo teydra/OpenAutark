@@ -12,7 +12,7 @@ import { hashOf } from './store.ts';
 
 const PAGE = 60;
 /** Ids of lines as the screens make them; without ':' they never meet the ids of the other messages. */
-export const isLineId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{8,64}$/.test(value);
+export const isLineId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
 export const isLineText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= FRIEND_TEXT_MAX;
 
 /** `torn`: the file ends in the middle of a line. */

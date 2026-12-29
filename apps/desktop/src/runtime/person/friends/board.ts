@@ -37,6 +37,8 @@ function readBoard(file: string): Board {
   } catch { return EMPTY; } // nobody speaks yet, or it is being replaced this moment
 }
 
+const newest = ({ calls }: Board, known: number): number => Math.max(known, ...calls.map(({ n }) => n));
+
 /** The writing end, in the process that speaks. */
 export class BoardOut {
   readonly #file: string;
@@ -110,12 +112,15 @@ export class BoardIn {
   /** While this process speaks itself it told its own window already. */
   readonly #speaks: () => boolean;
   #last: Board;
+  /** The newest step told here. A file that could not be read for a moment must not bring the old ones again. */
+  #step: number;
   #fastUntil = 0;
   #timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(file: string, { now, everyMs, speaks, seen }: { now(): number; everyMs: number; speaks(): boolean; seen: Seen }) {
     this.#file = file; this.#now = now; this.#everyMs = everyMs; this.#speaks = speaks; this.#seen = seen;
     this.#last = readBoard(file);
+    this.#step = newest(this.#last, 0);
     fs.watchFile(file, { interval: everyMs, persistent: false }, this.#look);
   }
 
@@ -151,9 +156,10 @@ export class BoardIn {
 
   readonly #look = (): void => {
     const [before, next] = [this.#last, readBoard(this.#file)];
+    const known = this.#step;
     this.#last = next;
+    this.#step = newest(next, known);
     if (this.#speaks()) return;
-    const known = Math.max(0, ...before.calls.map(({ n }) => n));
     const fresh = next.calls.filter(({ n, at }) => n > known && at > this.#now() - FRIEND_RING_MS);
     if (fresh.length) this.fast();
     for (const { step } of fresh) this.#seen.called(step);
