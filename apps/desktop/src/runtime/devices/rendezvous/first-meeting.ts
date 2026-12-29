@@ -74,6 +74,7 @@ export class FirstMeeting {
     guest.way = way;
     words = new Words(way, async (word) => {
       if (word.w !== 'row' || guest.over) return;
+      if (deps.knows(key)) { this.end(key); return; } // the list heard of it meanwhile
       // Not confirmed: the same row may be good once this PC has heard of its signer.
       if (!await deps.admit(word.rows, key)) throw new Error('not let in by this row');
       deps.log.info('a device came to the door and was let in by its row', {});
