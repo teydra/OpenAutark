@@ -33,6 +33,8 @@ public final class WebSocketClient {
         void text(String text);
         void binary(byte[] data);
         void closed(String reason);
+        /** The other side's ping came and is answered; the processor is awake for it. */
+        default void pinged() {}
         /** Asked on the reader thread as soon as the length of a message is known and before any memory is taken for it; false ends the connection. */
         default boolean takes(long bytes) { return true; }
     }
@@ -274,7 +276,7 @@ public final class WebSocketClient {
                 }
                 arrived();
                 if (!dialled) payload = masked(payload, mask);
-                if (opcode == 0x9) { send(0xA, payload); continue; }
+                if (opcode == 0x9) { send(0xA, payload); listener.pinged(); continue; }
                 if (opcode == 0xA) continue;
                 if (opcode == 0x8) { reason = "server closed (" + (payload.length >= 2 ? ((payload[0] & 0xff) << 8 | (payload[1] & 0xff)) : 1005) + ")"; break; }
                 if (opcode == 0x1 || opcode == 0x2) { messageType = opcode; message.reset(); }
