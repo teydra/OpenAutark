@@ -162,6 +162,12 @@ test('decision and embedding models are specialists: −1 ("never") for every ot
   assert.equal(general.tier, 'strong');
 });
 
+test('a listed model without a prior: "mini" in Gemini and MiniMax does not make it a small one', () => {
+  const tier = (model: string) => buildModel({ provider: 'openrouter', engine: 'compatible', listed: { model, name: model, efforts: [] }, priors: Priors.empty() }).tier;
+  for (const model of ['gemini-9-pro', 'google/gemini-9-pro-preview', 'gemini-9-flash', 'minimax/minimax-m3']) assert.equal(tier(model), 'strong', model);
+  for (const model of ['gemini-9-flash-lite', 'google/gemini-9-nano', 'gemini-9-mini', 'gpt-9-mini', 'openai/o9-mini-high', 'minimax/minimax-m9-mini', 'ministral-8b', 'openbmb/minicpm5-9b']) assert.equal(tier(model), 'small', model);
+});
+
 test('a call model is "never" for written work, also with a family prior and in a row stored before (25.12.2026: it was picked for an agent\'s turn)', () => {
   const priors = Priors.parse({ models: [{ match: 'gpt-realtime*', tier: 'strong', strengths: { chat: 0.8, coding: 0.7 } }] });
   const build = (model: string, uses?: EngineModel['uses']) => buildModel({ provider: 'openai', engine: 'compatible', listed: { model, name: model, efforts: [], ...(uses ? { uses } : {}) }, priors });

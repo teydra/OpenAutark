@@ -61,7 +61,8 @@ const FUNCTION_NAMES: ReadonlyArray<[ModelFunction, RegExp]> = [
  *  Gemini Transcribe (its own API: Google's OpenAI layer has no /audio/transcriptions, so as the stt choice it took dictation and
  *  agent transcription from the local model's fallback and from Gemini's listening models, and failed with HTTP 404). */
 const UNUSABLE_NAME = /^orpheus[-_]|prompt-guard|llama-guard|safeguard|^lyria-realtime|^gemini-[\w.-]*transcribe/;
-const SMALL_NAME = /(mini|nano|flash-lite|lite$|haiku|luna|small|tiny)/;
+/** Small models by name, for a listed model no prior describes. "Gemini" and "MiniMax" hold the letters of "mini" without meaning it. */
+const SMALL_NAME = /((?<!ge)mini(?!max)|nano|flash-lite|lite$|haiku|luna|small|tiny)/;
 const TIER_COST: Record<Tier, number> = { local: 0, small: 0.05, strong: 0.3, frontier: 0.6 };
 
 function bare(model: string): string {
