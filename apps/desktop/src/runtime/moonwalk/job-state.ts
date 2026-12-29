@@ -99,7 +99,7 @@ export class JobState {
 
   // ---- this answer of the model ----
   /** Whose press it is, for the log. */
-  by: { model: string; quick?: true } = { model: '' };
+  by: { model: string; quick?: true; asked?: number; sure?: number } = { model: '' };
   /** The page as the model decided on it. */
   protected lastFull: Read | null = null;
   failed: string[] = [];

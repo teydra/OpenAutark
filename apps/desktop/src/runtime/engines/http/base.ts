@@ -348,14 +348,17 @@ export function splitInput(input: EngineTurnInput['input'], options: { audio?: b
 // Owns: one request without undici's timers, answered as a fetch Response. Never: retries, redirects (the engines refuse them),
 // proxies, decompression (it sends no Accept-Encoding, so answers come plain – keep it that way), or a time limit.
 /** `fetch` for these engines: the same Request/Response shape, no headers or body timeout. */
-export const streamFetch: FetchFn = (url, init) => new Promise<Response>((resolve, reject) => {
+export const streamFetch: FetchFn = (url, init) => streamOver()(url, init);
+
+/** The same over an agent of the caller's, who keeps a connection open between requests (moonwalk/ask-quick.ts). */
+export const streamOver = (agent?: https.Agent): FetchFn => (url, init) => new Promise<Response>((resolve, reject) => {
   const target = new URL(url);
   const headers = new Headers(init.headers);
   if (init.body !== undefined && init.body !== null && typeof init.body !== 'string') throw new TypeError('streamFetch sends a text body only.');
   const body = typeof init.body === 'string' ? init.body : undefined;
   if (body !== undefined && !headers.has('content-length')) headers.set('content-length', String(Buffer.byteLength(body)));
   const send = target.protocol === 'https:' ? https.request : http.request;
-  const request = send(target, { method: init.method ?? 'GET', headers: Object.fromEntries(headers), ...(init.signal ? { signal: init.signal } : {}) }, (response) => {
+  const request = send(target, { method: init.method ?? 'GET', headers: Object.fromEntries(headers), ...(init.signal ? { signal: init.signal } : {}), ...(agent && target.protocol === 'https:' ? { agent } : {}) }, (response) => {
     const answer = new Headers();
     for (const [name, value] of Object.entries(response.headers)) for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) answer.append(name, item);
     const status = response.statusCode ?? 502;

@@ -4,6 +4,7 @@
 // so a line that got ready for a phone never reaches a job on the PC. Never: asks a model anything, or keeps a program nobody fetched.
 import type { RuntimeServices } from '../contracts.ts';
 import { planLine, type PlanLine } from './ask-plan.ts';
+import { warmQuick } from './ask-quick.ts';
 import { pickSeat } from './ask-seats.ts';
 
 const HOLD_MS = 120_000;
@@ -14,6 +15,7 @@ const waiting = new WeakMap<RuntimeServices, Map<string, Held>>(); // rules → 
 export function warmMoon(s: RuntimeServices, rules: string, open: (s: RuntimeServices) => PlanLine = planLine): boolean {
   let seat;
   try { seat = pickSeat(s, 'work'); } catch { return false; }
+  warmQuick(s);
   if (seat.way !== 'plan') return true; // a key's request needs no program
   const before = take(s, rules); // opened twice: the program that runs or starts stays, and so does its time
   const line = before?.line ?? open(s);

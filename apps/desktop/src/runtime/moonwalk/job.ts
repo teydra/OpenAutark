@@ -343,13 +343,13 @@ class Walk extends JobState {
       const press: MoonLine = { do: 'press', n: found.n };
       const why = heldBack(page, press, found.n, this.written);
       if (why !== null) {
-        this.note({ quickly: why });
+        this.note({ quickly: why, ...found });
         return;
       }
       const before = at.last;
       const from = this.did.length;
       this.acted = 0;
-      this.by = { model: found.model, quick: true };
+      this.by = { model: found.model, quick: true, asked: found.asked, sure: found.sure };
       await act(this, press, String(found.n));
       if (this.failed.length) return;
       this.meanwhile.push(...this.did.slice(from));

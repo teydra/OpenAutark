@@ -106,7 +106,9 @@ export interface MoonNow { job: string; look: MoonLook; page: MoonPage; did: rea
  * it is not sure. The loop asks it after the prepared steps and before the worker (job.ts `quickly`). It cannot do harm by being
  * wrong about a last step: a press that could pay, send, delete or agree to something goes to the worker whatever it says.
  */
-export type MoonQuick = (now: MoonNow) => Promise<{ n: number; model: string } | null>;
+/** `asked`: how long the answer took, `sure`: how sure it was, 0 to 1; both for the log. */
+export interface MoonFound { n: number; model: string; asked?: number; sure?: number }
+export type MoonQuick = (now: MoonNow) => Promise<MoonFound | null>;
 
 /** The logins the agent handed over. The loop and the model see names only; a value goes from here to the hands. */
 export interface MoonLogins {

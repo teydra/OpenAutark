@@ -15,23 +15,30 @@ export function stepTimes(log: Pick<Logger, 'info'>, page: Pick<MoonPage, 'apps'
   let since = 0;
   let doing = 0;
   let commands = 0;
+  let prepared = 0; // of them written for a page before it stood there (ahead.ts), by the model of the step they came with
   return (note) => {
+    if (note.quickly) {
+      log.info('moonwalk quick press', { on, model: note.model, asked: note.asked, sure: note.sure, went: false });
+      return;
+    }
     if (note.quick) {
-      log.info('moonwalk quick press', { on, model: note.model, ms: note.ms, went: !note.why });
+      log.info('moonwalk quick press', { on, model: note.model, asked: note.asked, sure: note.sure, ms: note.ms, went: !note.why });
       since = note.t;
       return;
     }
     if (typeof note.line === 'string' && typeof note.ms === 'number') {
       doing += note.ms;
       commands += 1;
+      if (note.line.trimStart().startsWith('>')) prepared += 1;
     }
     const call = note.call as MoonBill | undefined;
     if (!call) return;
     const whole = note.t - since;
     const thinking = Math.round(call.ms);
-    log.info('moonwalk step', { on, step: ++step, model: call.model, ...(call.by ? { by: call.by } : {}), whole, thinking, first: Math.round(call.first), doing, commands, rest: Math.max(0, whole - thinking - doing) });
+    log.info('moonwalk step', { on, step: ++step, model: call.model, ...(call.by ? { by: call.by } : {}), whole, thinking, first: Math.round(call.first), doing, commands, ...(prepared ? { prepared } : {}), rest: Math.max(0, whole - thinking - doing) });
     since = note.t;
     doing = 0;
     commands = 0;
+    prepared = 0;
   };
 }
