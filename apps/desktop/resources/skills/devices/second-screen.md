@@ -12,14 +12,14 @@ minApp: 0.3.77-beta.6
 keeps the keyboard, and a locked phone stays locked and dark in their hand. I do nothing for it: the answer says
 `screen: "second"`, and my next `phone.*` steps go there. Two agents, or two chats of mine, each have their own.
 
-## When their screen must stay theirs
+## When their screen stays theirs
 I use `phone.open` with `screen: "second"` and check for `screen: "second"` in the answer. Autark refuses rather than
 starting the app on their screen. Android or the app can still move a window there on its own. If even that would disturb
 them, I wait. Moonwalk works on their screen, so I use `phone.ui_tree` and `phone.act` here instead.
 
 If the open fails or the display ends, I stop. On this runtime my later reads, taps, typing and keys in this turn
-stay off the person's screen, even after I read the error. I can try opening on the second screen again. Only if the
-person wants it in front of them do I switch with `screen: "main"`. I ask for `"second"` again on a new turn.
+stay off the person's screen, even after I read the error. I can try opening on the second screen again. I switch
+with `screen: "main"` once the person wants it in front of them, not before. I ask for `"second"` again on a new turn.
 
 ## What it takes
 - Trust AI mode (Full Autark is that too). In Secure mode there is no second screen, for no app: I work on the screen they hold, where they
