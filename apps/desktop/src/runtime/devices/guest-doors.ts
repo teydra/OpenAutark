@@ -29,10 +29,10 @@ export interface GuestDoorsDeps {
   timers?: Timers;
 }
 interface Asked { one: Try; answer(sdp: string | undefined): void }
-/** A guest's passage; `id`: the try that proved the link through it. */
-interface Passing { passage: Passage; id?: string }
-/** `passages`: by the number of the guest's page. */
-interface Door { key: string; root: Bytes; place: Bytes; way: Way | undefined; asked: Map<string, Asked>; passages: Map<string, Passing>; lease: unknown }
+/** A guest's passage. `f`: the number its page gave, which anybody with the link can say too, so no word under it touches a passage
+ *  with an `id`: the try that proved the link through it. */
+interface Passing { f: string; passage: Passage; id?: string }
+interface Door { key: string; root: Bytes; place: Bytes; way: Way | undefined; asked: Map<string, Asked>; passages: Set<Passing>; lease: unknown }
 
 const real: Timers = { set: (run, ms) => { const timer = setTimeout(run, ms); timer.unref(); return timer; }, clear: (timer) => clearTimeout(timer as NodeJS.Timeout) };
 
@@ -60,14 +60,14 @@ export class GuestDoors {
   /** The guest proved the link. */
   met(key: string, id: string, guest: string): void {
     const door = this.mine(key, id), one = door?.asked.get(guest)?.one;
-    const passing = one && door!.passages.get(one.f);
-    if (passing && one.pass === passing.passage.logins[0]) passing.id = guest;
+    const passing = one && this.passing(door!, one);
+    if (passing) passing.id = guest;
     one?.done();
   }
   /** The connection of a guest who was met is gone. */
   left(key: string, id: string, guest: string): void {
     const door = this.mine(key, id);
-    for (const [f, passing] of door?.passages ?? []) if (passing.id === guest) this.leave(door!, f);
+    for (const passing of door?.passages ?? []) if (passing.id === guest) this.leave(door!, passing);
   }
   close(key: string, id: string): void { if (this.mine(key, id)) this.shut(id); }
   stop(): void {
@@ -82,7 +82,7 @@ export class GuestDoors {
   }
   private add(key: string, id: string, root: Bytes, place: Bytes): Door {
     if (this.doors.size >= MOST_DOORS) throw new WorkforceError('conflict', 'Too many guest links are open. End one first.');
-    const door: Door = { key, root, place, way: undefined, asked: new Map(), passages: new Map(), lease: undefined };
+    const door: Door = { key, root, place, way: undefined, asked: new Map(), passages: new Set(), lease: undefined };
     this.open(id, door);
     this.doors.set(id, door);
     return door;
@@ -93,22 +93,21 @@ export class GuestDoors {
     this.doors.delete(id);
     this.timers.clear(door.lease);
     door.way?.close();
-    for (const f of [...door.passages.keys()]) this.leave(door, f);
+    for (const passing of door.passages) this.leave(door, passing);
   }
-  private leave(door: Door, f: string): void {
-    door.passages.get(f)?.passage.end();
-    door.passages.delete(f);
-  }
+  private leave(door: Door, passing: Passing): void { if (door.passages.delete(passing)) passing.passage.end(); }
+  /** The passage this try goes through: known by the login this PC asked for, never by the guest's number. */
+  private passing(door: Door, one: Try): Passing | undefined { return [...door.passages].find(({ passage }) => passage.logins[0] === one.pass); }
   /** Once more, through a PC that passes on. */
   private async second(id: string, door: Door, tries: Tries, one: Try): Promise<void> {
     const { way } = door;
     const passage = await this.deps.through?.().catch(() => undefined);
     if (!passage) return;
     if (this.doors.get(id) !== door || door.way !== way) { passage.end(); return; }
-    this.leave(door, one.f);
-    const passing: Passing = { passage };
-    door.passages.set(one.f, passing);
-    this.timers.set(() => { if (!passing.id && door.passages.get(one.f) === passing) this.leave(door, one.f); }, PASSAGE_WAITS);
+    for (const before of door.passages) if (before.f === one.f && !before.id) this.leave(door, before);
+    const passing: Passing = { f: one.f, passage };
+    door.passages.add(passing);
+    this.timers.set(() => { if (!passing.id) this.leave(door, passing); }, PASSAGE_WAITS);
     tries.second(one, passage.logins);
   }
 
@@ -119,14 +118,18 @@ export class GuestDoors {
     const tries: Tries | undefined = way && new Tries(way, {
       role: 'host',
       dial: () => Promise.reject(new Error('a host does not offer')),
-      failed: (one) => { if (one.attempt === 1) void this.second(id, door, tries!, one); else this.leave(door, one.f); },
+      failed: (one) => {
+        if (one.attempt === 1) { void this.second(id, door, tries!, one); return; }
+        const passing = this.passing(door, one);
+        if (passing) this.leave(door, passing);
+      },
       answer: (one, sdp) => new Promise<string>((resolve, reject) => {
         const guest = hex(random(8));
         const refuse = (): void => reject(new Error('no answer to this guest'));
         door.asked.set(guest, { one, answer: (mine) => { if (mine === undefined) refuse(); else resolve(mine); } });
         one.onEnd(() => { door.asked.delete(guest); refuse(); });
         // Only the login this PC asked for itself: a guest's word sends the window nowhere.
-        const pass = door.passages.get(one.f)?.passage.logins[0] === one.pass ? one.pass : undefined;
+        const pass = this.passing(door, one) && one.pass;
         this.deps.offer(key, { door: id, id: guest, f: one.f, sdp, ...(pass ? { pass } : {}) });
       }),
     });
