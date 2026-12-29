@@ -4,17 +4,17 @@
 // Owns: the live state, the way to the panel and which tab a job works in. Never: starts a job (the panel does) or words
 // a step (runtime/browser/moon-*.ts).
 
-import { signal } from '@preact/signals';
+import { signal, untracked } from '@preact/signals';
 import { inOwnBrowser, onPhoneFor, type MoonwalkJob, type MoonwalkState } from '../../shared/model/moonwalk.ts';
 import { usePhoneAgents } from '../lib/agents-phone.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { desktopBubble } from '../lib/bubble-handle.ts';
 import { bridge } from '../lib/platform.ts';
+import { onNative, sendNative } from '../pwa/native-port.ts';
 import { liveState } from '../shell/live-state.ts';
 import type { TabEntry } from './browser-model.ts';
 import { phoneDevice } from './pages.ts';
-import { phonePaneOpen } from './phone-pane.ts';
 
 const live = liveState<MoonwalkState>({
   allowed: () => can('moonwalk.state'),
@@ -24,17 +24,23 @@ const live = liveState<MoonwalkState>({
 
 export const watchMoonwalk = live.watch;
 
-/** The phone's own Moonwalk sheet (MoonSheet.tsx) is open. */
-export const moonSheetOpen = signal(false);
-
-/** Moonwalk can work the apps of the phone this window is on: the full Android app, which has the switch for it. */
-export function moonOnPhone(): boolean {
-  return can('moonwalk.start') && usePhoneAgents() !== null;
+/** The app knows the moon's tap: its 'status' says moon:true (its own version may be older than this page). */
+const phoneMoon = signal(false);
+let heard = false;
+function appHasMoon(): boolean {
+  if (!heard) { heard = true; untracked(() => onNative('status', (msg) => { phoneMoon.value = msg.moon === true; })); } // the first ask may come from a computed
+  return phoneMoon.value;
 }
 
-export function openMoonSheet(): void {
-  phonePaneOpen.value = false; // one full screen at a time
-  moonSheetOpen.value = true;
+/** Moonwalk can work the apps of the phone this window is on: the full Android app. */
+export function moonOnPhone(): boolean {
+  const app = appHasMoon();
+  return can('moonwalk.start') && usePhoneAgents() !== null && app;
+}
+
+/** The app's small bubble listens, and the app steps back; what is missing for it, it asks for on the way (Android: phoneuse/BubblePull.moon). */
+export function listenOnPhone(): void {
+  sendNative({ t: 'moon' });
 }
 
 /** The browser tab of this view: this PC's website, or on the phone the one its PC shows. */

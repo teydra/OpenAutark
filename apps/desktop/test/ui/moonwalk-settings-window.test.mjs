@@ -39,6 +39,7 @@ test('Settings open Moonwalk\'s live panel, and open the phone gear without chan
           if (msg.t === 'bubble.hey') window.tell({t:'bubble.hey',ready:false});
         };
         window.postMessage('autark-port', '*', [channel.port2]);
+        window.tell({t:'status',connected:true,moon:true});
         window.tell({t:'agentsHere',on:true,screen:'on'});
       }
       window.keys = moonKeys => {desktopBubble.value = { available:true,out:false,moonKeys };};
