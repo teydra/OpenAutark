@@ -64,7 +64,7 @@ export const screens = {
   /** Device with My ID: "<name> was added." */
   deviceAdded: '.my-id-added',
   /** New device: its "Connected." sentence, or what follows it once everything arrived. */
-  newConnected: '.my-id-wait:has-text("Connected"), .home-menu, .shell',
+  newConnected: '.my-id-wait:has-text("Connected"), .home-menu',
   // ---------------------------------------------------------------- to fill in: a company (#6)
 
   /** Company side: what opens the place that shows the Company ID and its QR code (one click from the app). */

@@ -81,7 +81,7 @@ async function held(side, holds) {
     const remote = await side.rpc('remote.state').catch(() => undefined);
     why = `; not connected after 60 s (${list[0].state}${remote?.self ? `, this side's meeting server: ${scrub(remote.self.relay ?? remote.self.status ?? 'not said')}` : ''})`;
   }
-  return { ok: list.length === 1, line: `${side.role}: ${list.length} new device(s)${list.length === 1 && !why ? ', connected' : why}` };
+  return { ok: list.length === 1, connected: !why, line: `${side.role}: ${list.length} new device(s)${list.length === 1 && !why ? ', connected' : why}` };
 }
 
 // ---------------------------------------------------------------- one story
@@ -101,6 +101,7 @@ async function play(story) {
         const state = await held(side, story.holds);
         result.lines.push(state.line);
         if (!state.ok) result.status = 'failed';
+        else if (!state.connected && result.status === 'passed') result.status = 'added, NOT connected';
       }
     }
   } catch (error) {
@@ -136,6 +137,7 @@ try {
 
 const failed = results.filter((story) => story.status === 'failed');
 const waiting = results.filter((story) => story.status === 'waits');
+const apart = results.filter((story) => story.status === 'added, NOT connected');
 const side = (name) => reach[name].failed ?? `heard the other side: ${reach[name].heard > 0 ? `yes, after ${reach[name].seconds} s` : 'no'}; relays open ${reach[name].open}; relay names in the app's runtime ${reach[name].listed} of ${reach[name].relays}`;
 const report = [
   '## Pairing without our server',
@@ -148,7 +150,9 @@ const report = [
   '|---|---|---|---|---|',
   ...results.map((story) => `| ${story.id} | ${story.title} | ${story.status}${story.status === 'waits' ? ` for ${story.waits.join(', ')}` : ''} | ${story.pictures} | ${story.lines.join('<br>').replaceAll('|', '/')} |`),
   '',
-  waiting.length ? `**PROOF NOT COMPLETE: ${waiting.length} stories wait for selectors in test/proof-pairing/screens.mjs.**` : failed.length ? '' : '**Every chosen story passed.**',
+  waiting.length ? `**PROOF NOT COMPLETE: ${waiting.length} stories wait for selectors in test/proof-pairing/screens.mjs.**` : failed.length || apart.length ? '' : '**Every chosen story passed.**',
+  apart.length ? `
+**Added but not connected: ${apart.map((story) => story.id).join(', ')}. The app named no reason.**` : '',
   '',
 ].join('\n');
 await writeFile(path.resolve(out, 'results.md'), report);

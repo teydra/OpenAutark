@@ -176,7 +176,11 @@ async function byQrText({ old, fresh }) {
   await fresh.shot('entered-qr-text');
   await fresh.click('connectButton');
   await fresh.shot('looking');
-  await bothConnected(old, fresh);
+  await fresh.see('newConnected', 60_000);
+  await fresh.shot('connected');
+  // Its screen still shows the QR code: a word about the new device is wished for, and noted when it is not there.
+  await old.tried('a word that a device was added', () => old.see('deviceAdded', 20_000));
+  await old.shot('after-the-join');
 }
 
 /** A copied link travels through chats, so the device that made it asks for one tap. */
