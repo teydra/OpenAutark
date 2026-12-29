@@ -87,7 +87,7 @@ public final class PairMeantTest {
             run.found(answer);
             run.pair(own.digits).ends();
             equal(PairTarget.SEVERAL, run.why, "digits of several companies");
-            check(run.why.contains("QR code") && !run.why.contains("join code"), "the way a phone has to name the company");
+            check(run.why.contains("QR code") && run.why.contains("join code"), "the two ways a phone has to name the company");
             check(run.paired == null && run.asked().isEmpty() && run.shown.isEmpty() && run.check == null, "nobody is asked");
             check(!run.finds().get(0).contains("company"), "digits name no key");
         }

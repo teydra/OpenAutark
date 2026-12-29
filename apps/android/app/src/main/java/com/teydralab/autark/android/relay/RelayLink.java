@@ -277,7 +277,8 @@ public final class RelayLink implements WebSocketClient.Listener {
      *  certificate signed by the company key for that key and proving the code (Proofs.proves) – entries without one are
      *  devices from before and skipped; for a My ID that person's own devices come before the CEOs' devices answering for it.
      *  With the company's key only that company's devices count, whatever else has these digits; digits that several
-     *  companies have ask for the key (a server from before several sends their devices together). */
+     *  companies have ask for the key (a server from before several sends their devices together). A join code names its one
+     *  device (Invite.madeBy); the server is told the same bytes, so its answer has room for that one. */
     public List<Found> find(PairTarget target) throws IOException {
         return find(target, null);
     }
@@ -290,6 +291,7 @@ public final class RelayLink implements WebSocketClient.Listener {
             if (!companyNumbers || !directOnly) throw new IOException("This meeting server does not support new Company IDs.");
             query.put("kind", "company"); // QR pins stay on this phone
         } else if (target.companyKey != null) query.put("company", target.companyKey);
+        else if (target.invite != null) query.put("bind", target.invite.bind());
         Map<String, Object> reply = ask(query, 10_000);
         if (shifted && (!"found".equals(reply.get("t")) || !"company".equals(reply.get("kind")))) throw new IOException("Unexpected Company ID reply.");
         boolean several = Boolean.TRUE.equals(reply.get("several"));
@@ -299,13 +301,13 @@ public final class RelayLink implements WebSocketClient.Listener {
             if (shifted && (entry.containsKey("as") || entry.containsKey("chain") || entry.containsKey("root"))) continue;
             byte[] key = signedKey(entry);
             Proofs.Cert cert = Proofs.proves(entry, Json.str(entry, "pub"), target.digits);
-            if (cert == null) continue;
+            if (cert == null || target.invite != null && !target.invite.madeBy(cert.company, cert.key)) continue;
             if (company == null) company = cert.company;
             if (!company.equals(cert.company)) { several = true; continue; }
             long as = Proofs.n(entry.get("as"));
             (as == 0 || as == cert.user ? own : others).add(new Found(Crypto.fingerprint(key), key, Json.str(entry, "box"), cert));
         }
-        if (several && target.companyKey == null) throw new IOException(PairTarget.SEVERAL);
+        if (several && target.companyKey == null && target.invite == null) throw new IOException(PairTarget.SEVERAL);
         own.addAll(others);
         return own;
     }

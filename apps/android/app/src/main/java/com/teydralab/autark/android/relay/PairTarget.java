@@ -67,6 +67,9 @@ public final class PairTarget {
     /** The company itself: its key and its Company ID. */
     public static String company(String companyKey) { return companyKey + "#" + Crypto.companyId(companyKey); }
 
+    /** The same company by its Company ID, as if a person had typed it; the key still says which one it has to be. */
+    PairTarget typed() { return new PairTarget(digits, companyKey, true); }
+
     /** The same company, its key from an opened link. */
     PairTarget opened() { return companyKey == null ? this : new PairTarget(digits, companyKey, true); }
 
