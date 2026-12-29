@@ -2,6 +2,7 @@
 // Never: a number or a press from the page. A different call cannot use a touch of the pad or a touch elsewhere.
 package com.teydralab.autark.android.person;
 
+import com.teydralab.autark.android.relay.find.Qr;
 import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
@@ -21,7 +22,7 @@ public final class OwnInput {
         this.instead = instead;
     }
 
-    private static final Pattern LINK = Pattern.compile("https://openautark\\.com/my-id/#id2\\.[\\w-]{91}\\.id(?![\\w-])");
+    private static final Pattern LINK = Pattern.compile(Pattern.quote(Qr.START) + "[\\w-]{91}\\.id(?![\\w-])");
     private static final Pattern NUMBER = Pattern.compile("\\d{3}[\\s-]?\\d{3}[\\s-]?\\d{3}");
 
     /** What a pasted text brings: the link of a My ID, the nine digits, or null. */
