@@ -79,7 +79,7 @@ final class SmallRelays implements AutoCloseable {
     SmallRelays(int count, Due.Time time) throws IOException {
         this.time = time;
         for (int i = 0; i < count; i++) {
-            Relay relay = new Relay("relay" + i + ".example", new ServerSocket(0, 50, InetAddress.getLoopbackAddress()));
+            Relay relay = new Relay("relay" + i + ".example", new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")));
             all.put(relay.host, relay);
             daemon(() -> accept(relay), relay.host).start();
         }
