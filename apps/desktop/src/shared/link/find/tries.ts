@@ -171,11 +171,13 @@ export class Tries {
     if (role === 'guest' ? hello.to !== this.way.f : role === 'host' && hello.to !== undefined) return;
     if (this.succeeded.includes(hello.n)) return;
     const running = this.runs.get(f);
+    // Its offer may be on its way to the number it knows already: a login in its next hello takes nothing from that.
+    const own = running?.awaits === 'offer' ? running.own : undefined;
     if (running) {
       if (!hello.pass || running.attempt === 2) return;
-      this.end(running);
+      this.end(running, !!own);
     }
-    const run = this.begin(hello, f);
+    const run = this.begin(hello, f, own);
     if (!run) return;
     if (this.offers(f)) void this.offer(run); else this.invite(run);
   }
@@ -238,6 +240,7 @@ export class Tries {
     // Without a try: it answers the hello of this side's own knock.
     const own = run?.own ?? (this.spec.role === 'host' ? undefined : this.own);
     if (!own || offer.re !== own.n || (run && run.awaits !== 'offer')) return;
+    if (run?.pass && !own.logins && !offer.pass) return; // from before its login: the one that goes with it follows
     const sdp = checkSdp(offer.sdp, 'offer', offer.pass || own.logins ? 2 : run?.attempt ?? 1);
     if (sdp === undefined) return;
     run ??= this.begin(offer, f, own);

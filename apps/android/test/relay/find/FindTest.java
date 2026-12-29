@@ -69,6 +69,8 @@ public final class FindTest {
         volatile boolean admits = true;
         /** Its network lets nothing straight through; `company`: a PC of its company passes on. */
         volatile boolean blocked, company;
+        /** Tries through a PC this side leaves without an answer. */
+        volatile int lost;
         final List<Room> rooms = new CopyOnWriteArrayList<>();
         final List<String> through = new CopyOnWriteArrayList<>();
         volatile int asked;
@@ -106,6 +108,7 @@ public final class FindTest {
         @Override public void answer(String key, String sdp, Pass pass, Consumer<String> send) {
             if (!blocked) { answer(key, sdp, send); return; }
             answers.add(key);
+            if (pass != null && lost > 0) { lost--; return; }
             send.accept(pass == null ? answer : passedAnswer);
             if (pass != null && sdp.equals(passedOffer)) runs(key, pass);
         }
@@ -224,7 +227,13 @@ public final class FindTest {
         void say(Map<String, Object> body) {
             Map<String, Object> message = Strict.map("v", version, "m", Words.doc(), "f", run);
             message.putAll(body);
-            lines.send(Roots.place(phone), way, topic -> message, 20_000, null);
+            due.post(() -> lines.send(Roots.place(phone), way, topic -> message, 20_000, null));
+        }
+        /** Its knock: the same hello at 0, 4, 12 and 30 s, until an offer comes. */
+        void knock() {
+            due.post(() -> {
+                for (long at : new long[] {0, 4_000, 12_000, 30_000}) due.after(at, () -> { if (count("offer") == 0) say(Strict.map("t", "hello", "n", number(), "relays", 1L)); });
+            });
         }
         Map<String, Object> last(String t) { Map<String, Object> last = null; for (Map<String, Object> one : all) if (one.get("t").equals(t)) last = one; return last; }
         long count(String t) { return got.stream().filter(t::equals).count(); }
@@ -256,6 +265,7 @@ public final class FindTest {
         scenes.put("dead lines", FindTest::deadLines); scenes.put("dead one by one", FindTest::deadOneByOne);
         scenes.put("drips", FindTest::drips);
         scenes.put("bad offer", FindTest::badOffer);
+        scenes.put("login on the way", FindTest::loginOnTheWay);
         scenes.put("chatter", FindTest::chatter);
         scenes.put("versions", FindTest::versions);
         List<String> wrong = new ArrayList<>();
@@ -413,6 +423,20 @@ public final class FindTest {
                 that(one.links.isEmpty() && two.links.isEmpty(), "without a PC they do not meet");
                 that(one.asked >= 1 && one.asked <= 3 && two.asked <= 3, "a phone asks its company once a minute at most: " + one.asked + " and " + two.asked);
             }
+            // The first try through the PC comes to nothing: the next knock brings the same login again.
+            for (boolean offers : new boolean[] {true, false}) {
+                try (Phone one = new Phone(relays, time); Phone two = new Phone(relays, time)) {
+                    Phone smaller = one.finder.run.compareTo(two.finder.run) < 0 ? one : two, larger = smaller == one ? two : one;
+                    one.blocked = two.blocked = true;
+                    (offers ? smaller : larger).company = true;
+                    larger.lost = 1;
+                    one.knows(Finder.Other.listed(two.key, true, true, null));
+                    two.knows(Finder.Other.listed(one.key, true, true, null));
+                    String who = offers ? "the one that offers has a PC" : "the one that answers has a PC";
+                    within(time, 90_000, () -> one.links.contains(two.key) && two.links.contains(one.key), "a lost try through a PC is followed by another, " + who);
+                    that(one.rooms.size() + two.rooms.size() == 1, "in the same room, " + who);
+                }
+            }
             // A PC asks its own company and brings the login in its hello, also while the phone still tries the straight way.
             for (int round = 0; round < 2; round++) {
                 try (Phone phone = new Phone(relays, time); Pc pc = new Pc(relays, time, phone.pub)) {
@@ -476,18 +500,18 @@ public final class FindTest {
         try (SmallRelays relays = new SmallRelays(12, time); Phone phone = new Phone(relays, time)) {
             byte[] seed = Crypto.random(32);
             phone.knows(Finder.Other.listed(Strict.b64url(Crypto.ed25519Public(seed)), false, true, null));
-            within(time, 90_000, () -> sent(relays) == 4 * Relays.SEND, "four knocks at five relays");
-            int before = sent(relays);
+            within(time, 90_000, () -> knocks(relays) >= 4, "four knocks");
+            int before = knocks(relays);
             for (int half = 0; half < 16; half++) {
                 time.sleep(30 * 60_000);
                 phone.due.post(phone.lines::check);
                 pass(time, 12_000);
             }
-            int night = sent(relays) - before;
-            that(night >= 12 * Relays.SEND && night <= 17 * Relays.SEND, "one knock each half hour: " + night);
+            int night = knocks(relays) - before;
+            that(night >= 12 && night <= 17, "one knock each half hour: " + night);
             Pc pc = new Pc(time, relays.hosts(), relays::url, phone.pub, seed); // switched on in the morning
             within(time, 30_000, () -> pc.stands, "the PC listens");
-            pc.say(Strict.map("t", "hello", "n", pc.number(), "relays", 1L));
+            pc.knock();
             within(time, 60_000, () -> phone.links.contains(pc.key), "and in the morning it still hears a knock under the topics of now");
             pc.close();
         }
@@ -684,7 +708,7 @@ public final class FindTest {
         try (SmallRelays relays = new SmallRelays(12, time); Phone phone = new Phone(relays, time)) {
             byte[] seed = Crypto.random(32);
             phone.knows(Finder.Other.listed(Strict.b64url(Crypto.ed25519Public(seed)), false, true, null));
-            within(time, 90_000, () -> sent(relays) >= 4 * Relays.SEND, "four knocks");
+            within(time, 90_000, () -> knocks(relays) >= 4, "four knocks");
             for (SmallRelays.Relay relay : relays.first(Roots.place(phone.pub), 3)) relay.silence();
             Pc pc = new Pc(time, relays.hosts(), relays::url, phone.pub, seed);
             within(time, 30_000, () -> pc.stands, "the PC listens");
@@ -707,7 +731,7 @@ public final class FindTest {
         try (SmallRelays relays = new SmallRelays(12, time); Phone phone = new Phone(relays, time)) {
             byte[] seed = Crypto.random(32);
             phone.knows(Finder.Other.listed(Strict.b64url(Crypto.ed25519Public(seed)), false, true, null));
-            within(time, 90_000, () -> sent(relays) >= 4 * Relays.SEND, "four knocks");
+            within(time, 90_000, () -> knocks(relays) >= 4, "four knocks");
             List<SmallRelays.Relay> own = relays.first(Roots.place(phone.pub), 3);
             for (SmallRelays.Relay relay : own) relay.silence();
             List<String> hosts = relays.hosts();
@@ -757,6 +781,31 @@ public final class FindTest {
         }
     }
 
+    /** The one that offers gets a PC in the middle of a try: its hello with the login crosses the offer to the number it knew before. */
+    private static void loginOnTheWay() throws Exception {
+        Fast time = new Fast(SPEED);
+        try (SmallRelays relays = new SmallRelays(12, time); Phone phone = new Phone(relays, time)) {
+            Pc other = new Pc(relays, time, phone.pub);
+            other.plain = phone.blocked = true;
+            within(time, 30_000, () -> other.stands, "it listens");
+            phone.knows(Finder.Other.listed(other.key, true, true, null));
+            String f = Words.doc(); // the smaller number offers
+            while (f.compareTo(phone.finder.run) > 0) f = Words.doc();
+            within(time, 30_000, () -> other.count("hello") > 0, "it knocks");
+            Object n = other.last("hello").get("n"), login = Room.words(time, "late");
+            other.say(Strict.map("t", "hello", "f", f, "n", Strict.hex(Crypto.random(16)), "relays", 1L));
+            pass(time, 2_000);
+            long hellos = other.count("hello");
+            other.say(Strict.map("t", "hello", "f", f, "n", Strict.hex(Crypto.random(16)), "relays", 1L, "pass", login));
+            within(time, 8_000, () -> other.count("hello") > hellos, "it says hello once more");
+            other.say(Strict.map("t", "offer", "f", f, "to", phone.finder.run, "re", n, "n", Strict.hex(Crypto.random(16)), "sdp", offer));
+            other.say(Strict.map("t", "offer", "f", f, "to", phone.finder.run, "re", n, "n", Strict.hex(Crypto.random(16)), "sdp", passedOffer, "pass", login));
+            within(time, 8_000, () -> phone.through.contains("late"), "the offer to the number it had before the login counts");
+            that(phone.answers.size() == 1, "and the one without the login gets no answer");
+            other.close();
+        }
+    }
+
     /** A relay that keeps talking: answers to nothing, ends of nothing. */
     private static void chatter() throws Exception {
         Fast time = new Fast(SPEED);
@@ -800,10 +849,11 @@ public final class FindTest {
 
     // ------------------------------------------------------------------ help
 
-    private static int sent(SmallRelays relays) {
-        int all = 0;
-        for (SmallRelays.Relay relay : relays.all.values()) all += relay.events.size();
-        return all;
+    /** A knock goes to five relays, and to further ones in place of those that are slow to take it, but only once to each. */
+    private static int knocks(SmallRelays relays) {
+        int most = 0;
+        for (SmallRelays.Relay relay : relays.all.values()) most = Math.max(most, relay.events.size());
+        return most;
     }
 
     /** At most 60 a minute from each of the two devices. */

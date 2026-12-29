@@ -49,6 +49,7 @@ final class Pair {
     /** Our own room at a company PC: every knock brings the other side's login while it stands. */
     private Finder.Passage passage;
     private Due.Timer passageEnd;
+    private long passageUntil;
     private long askedAt = Long.MIN_VALUE / 2;
 
     private static final class Try {
@@ -204,6 +205,7 @@ final class Pair {
         if (linked || way.closed || passage != null || now != null && now.pass != null) { got.end(); return; }
         end();
         passage = got;
+        passageUntil = finder.due.time.elapsed() + PASSAGE_MS;
         passageEnd = finder.due.after(PASSAGE_MS, () -> { if (now == null) giveBack(); });
         seriesAt = Long.MIN_VALUE / 2;
         knock();
@@ -270,7 +272,10 @@ final class Pair {
         Pass pass = Pass.of(hello.get("pass"));
         if (now != null && now.f.equals(f) && (pass == null || now.pass != null) || hello.get("n").equals(done)) return;
         if (often()) return;
+        // Its offer may be on its way to the number it knows already: a login in its next hello takes nothing from that.
+        String kept = now != null && now.f.equals(f) && !now.offers && !now.answered ? n : null;
         end();
+        if (kept != null) n = kept;
         now = new Try(f, (String) hello.get("n"), !other.phone || other.unsure && missed || finder.run.compareTo(f) < 0, passage, pass);
         if (n == null) n = nonce();
         if (at != null) {
@@ -308,6 +313,7 @@ final class Pair {
             until(now, TRY_MS); // also when what it offers is no good
         }
         Pass pass = Pass.of(offer.get("pass"));
+        if (pass == null && now.pass != null && !now.own) return; // from before its login: the one that goes with it follows
         if (pass != null && !now.answered) { // the one who offers decides whose PC it is
             now.pass = pass;
             now.own = false;
@@ -346,8 +352,8 @@ final class Pair {
             if (mine != now) return;
             missed = !mine.offers && !mine.answered;
             end();
-            if (mine.pass != null) giveBack();
-            else ask();
+            if (mine.pass == null) ask();
+            else if (finder.due.time.elapsed() >= passageUntil) giveBack(); // until then the next knock brings the login again
         });
     }
 
