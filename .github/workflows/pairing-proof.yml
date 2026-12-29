@@ -1,0 +1,78 @@
+name: Pairing proof
+
+# Pairing without our server, shown with two instances of the packaged app on one runner: each with its own data, network
+# namespace and screen, our meeting server blocked, the public relays real (apps/desktop/test/proof-pairing). By hand,
+# or by a push to its own branch. Test data only: fresh profiles, numbers that exist for this run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      require_all:
+        description: Fail while a story still waits for a screen
+        type: boolean
+        default: false
+      stories:
+        description: Only these stories, e.g. a,c (empty = all)
+        type: string
+        default: ''
+  push:
+    branches: [manager/ns-pairing-proof]
+
+permissions:
+  contents: read
+
+env:
+  AUTARK_NO_COUNT: '1'
+
+concurrency:
+  group: pairing-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  two-apps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Dependencies
+        run: |
+          npm ci --no-fund --no-audit
+          node node_modules/electron/install.js
+          node node_modules/playwright/cli.js install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends xvfb gnome-keyring libsecret-tools
+
+      - name: The app as it is packaged
+        run: |
+          npm run package:dir
+          # Ubuntu 24.04 lets no program without a profile make a user namespace; the packaged app keeps its sandbox.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo chown root:root dist/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 dist/linux-unpacked/chrome-sandbox
+          test -x dist/linux-unpacked/autark || { ls dist/linux-unpacked; exit 1; }
+
+      - name: Stories, with our meeting server blocked
+        env:
+          PROOF_REQUIRE_ALL: ${{ inputs.require_all && '1' || '0' }}
+          STORIES: ${{ inputs.stories }}
+        run: node test/proof-pairing/run.mjs "$PWD/dist/linux-unpacked/autark" "$RUNNER_TEMP/proof" ${STORIES:+"$STORIES"}
+
+      - name: Pictures of every screen
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pairing-proof
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
+          retention-days: 14

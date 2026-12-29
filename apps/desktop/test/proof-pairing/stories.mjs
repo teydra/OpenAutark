@@ -1,0 +1,252 @@
+// The stories of the pairing proof: what a person does on each side, step by step. The sides start as two fresh apps
+// on two fresh profiles; `old` is the one that already has what is shared (My ID, the company), `fresh` the new one.
+// A name in quotes is a screen (screens.mjs).
+// Owns: the steps. Never: a selector, a process or the network (run.mjs), the checks on what both sides hold.
+
+// ---------------------------------------------------------------- shared steps
+
+/** A first start, and the first run skipped: the person has a company of their own. */
+async function openAndSetUp(side) {
+  await side.launch();
+  await side.shot('first-run');
+  await side.setUp();
+  await side.see('app');
+  await side.shot('app');
+}
+
+async function openProfile(side) {
+  if (await side.has('profileMenu', 500)) return;
+  await side.click('profileButton');
+  await side.see('profileMenu');
+}
+
+/** The My ID of the side that has one, read as a person reads it off the large view. */
+async function showMyId(old) {
+  await openProfile(old);
+  await old.shot('profile-menu');
+  if (await old.has('firstDeviceYes', 8_000)) await old.click('firstDeviceYes');
+  const number = await old.until('a My ID number', async () => (await old.rpc('myId.get')).number, 90_000);
+  await openProfile(old);
+  await old.see('myIdShow');
+  await old.shot('my-id-menu');
+  await old.click('myIdShow');
+  await old.see('myIdLarge');
+  await old.shot('shows-my-id');
+  return number;
+}
+
+/** The new device's field for My ID, a link or a QR code's text. */
+async function openConnectField(fresh) {
+  await openProfile(fresh);
+  await fresh.click('connectToOther');
+  await fresh.see('typeMyId');
+  await fresh.shot('field-to-connect');
+}
+
+/** Four digits as a screen shows them: in its spoken label or in its text. */
+function fourDigits(read) {
+  for (const line of read.split('\n')) {
+    const digits = line.replace(/\D/g, '');
+    if (digits.length === 4) return digits;
+  }
+  throw new Error('that screen does not show four digits');
+}
+
+const digitsOf = (read) => read.split('\n').map((line) => line.replace(/\D/g, '')).find((digits) => digits.length >= 8) ?? '';
+
+async function bothConnected(old, fresh) {
+  await fresh.see('newConnected', 60_000);
+  await fresh.shot('connected');
+  await old.see('deviceAdded', 60_000);
+  await old.shot('added');
+}
+
+// ---------------------------------------------------------------- the screens as they are today
+
+async function today({ old, fresh }) {
+  await openAndSetUp(old);
+  await openProfile(old);
+  await old.shot('profile-menu');
+  await old.tried('its My ID', async () => {
+    if (await old.has('firstDeviceYes', 8_000)) await old.click('firstDeviceYes');
+    await old.until('a My ID number', async () => (await old.rpc('myId.get')).number, 30_000);
+    await openProfile(old);
+    await old.shot('my-id-menu');
+    await old.click('myIdShow');
+    await old.see('myIdLarge');
+    await old.shot('shows-my-id');
+  });
+  await old.shot('my-id-as-it-stands');
+  await old.press('Escape');
+  await old.press('Escape');
+  await old.click('addButton');
+  await old.shot('add-menu');
+  await old.tried('"Connect my other device"', async () => {
+    await old.click('addConnectDevice');
+    await old.pause(1_500);
+    await old.shot('connect-my-other-device');
+  });
+
+  await fresh.launch();
+  await fresh.shot('first-run');
+  await fresh.click('firstRunConnect');
+  await fresh.see('firstRunConnectCard');
+  await fresh.shot('connect-card');
+  await fresh.click('back');
+  await fresh.setUp();
+  await fresh.see('app');
+  await fresh.shot('app');
+  await openProfile(fresh);
+  await fresh.shot('profile-menu');
+  await fresh.tried('the field for My ID', async () => {
+    await fresh.click('connectToOther');
+    await fresh.see('typeMyId');
+    await fresh.shot('field-to-connect');
+  });
+  await fresh.shot('profile-as-it-stands');
+}
+
+// ---------------------------------------------------------------- an own device
+
+async function byNumber({ old, fresh }) {
+  await openAndSetUp(old);
+  await openAndSetUp(fresh);
+  const number = await showMyId(old);
+  await old.press('Escape');
+  await openConnectField(fresh);
+  await fresh.type('typeMyId', number);
+  await fresh.shot('typed-number');
+  await fresh.click('connectButton');
+  await fresh.shot('looking');
+  await fresh.see('newDigits', 120_000);
+  await fresh.shot('shows-four-digits');
+  const digits = fourDigits(await fresh.read('newDigits'));
+  await openProfile(old);
+  await old.see('askRow', 60_000);
+  await old.shot('somebody-asks');
+  await old.click('askRow');
+  await old.see('digitsInput');
+  await old.type('digitsInput', digits);
+  await old.shot('typed-digits');
+  await old.click('digitsConfirm');
+  await bothConnected(old, fresh);
+}
+
+/** The QR code stands on the screen, so whoever has its text is let in without a tap. */
+async function byQrText({ old, fresh }) {
+  await openAndSetUp(old);
+  await openAndSetUp(fresh);
+  await showMyId(old);
+  await old.see('myIdQr');
+  const text = await old.qrText('myIdQr');
+  await openConnectField(fresh);
+  await fresh.type('typeMyId', text);
+  await fresh.shot('entered-qr-text');
+  await fresh.click('connectButton');
+  await fresh.shot('looking');
+  await bothConnected(old, fresh);
+}
+
+/** A copied link travels through chats, so the device that made it asks for one tap. */
+async function byLink({ old, fresh }) {
+  await openAndSetUp(old);
+  await openAndSetUp(fresh);
+  await showMyId(old);
+  await old.click('copyLink');
+  await old.shot('copied-link');
+  const link = await old.clipboard();
+  if (!link.startsWith('https://')) throw new Error('what was copied is not a link');
+  await openConnectField(fresh);
+  await fresh.clipboard(link);
+  await fresh.paste('typeMyId');
+  await fresh.shot('pasted-link');
+  await fresh.click('connectButton');
+  await fresh.shot('looking');
+  await old.see('oneTapAccept', 120_000);
+  await old.shot('asks-for-one-tap');
+  await old.click('oneTapAccept');
+  await bothConnected(old, fresh);
+}
+
+// ---------------------------------------------------------------- joining a company
+
+async function joinerAtConnectCard(fresh) {
+  await fresh.launch();
+  await fresh.shot('first-run');
+  await fresh.click('firstRunConnect');
+  await fresh.see('firstRunConnectCard');
+  await fresh.shot('connect-card');
+}
+
+async function accept(company, fresh) {
+  await company.click('companyAccept');
+  await fresh.see('joinConnected', 120_000);
+  await fresh.shot('joined');
+  await company.see('companyDeviceAdded', 60_000);
+  await company.shot('has-the-new-device');
+}
+
+async function joinByNumber({ old: company, fresh }) {
+  await openAndSetUp(company);
+  await joinerAtConnectCard(fresh);
+  await company.click('companyIdOpen');
+  await company.see('companyIdNumber');
+  await company.shot('company-id');
+  const number = digitsOf(await company.read('companyIdNumber'));
+  await fresh.type('firstRunCode', number);
+  await fresh.shot('typed-company-id');
+  await fresh.click('firstRunJoin');
+  await fresh.see('joinDigits', 120_000);
+  await fresh.shot('shows-four-digits');
+  const digits = fourDigits(await fresh.read('joinDigits'));
+  await company.see('companyAsk', 60_000);
+  await company.shot('somebody-wants-to-join');
+  await company.click('companyAsk');
+  await company.see('companyDigits');
+  await company.type('companyDigits', digits);
+  await company.shot('typed-digits');
+  await accept(company, fresh);
+}
+
+/** The QR code carries its own secret: no digits, Accept stays. */
+async function joinByQrText({ old: company, fresh }) {
+  await openAndSetUp(company);
+  await joinerAtConnectCard(fresh);
+  await company.click('companyIdOpen');
+  await company.see('companyQr');
+  await company.shot('company-qr');
+  const text = await company.qrText('companyQr');
+  await fresh.type('firstRunCode', text);
+  await fresh.shot('entered-qr-text');
+  await fresh.click('firstRunJoin');
+  await company.see('companyAsk', 120_000);
+  await company.shot('somebody-wants-to-join');
+  await company.click('companyAsk');
+  await accept(company, fresh);
+}
+
+/** A PC with nobody at it: it is in at once, without Accept. */
+async function joinByCode({ old: company, fresh }) {
+  await openAndSetUp(company);
+  const { code } = await company.rpc('remote.invite', {});
+  await fresh.headless(code);
+  await fresh.until('the company on the new PC', async () => (await fresh.rpc('devices.list')).some((device) => !device.self), 120_000);
+  await company.click('companyIdOpen');
+  await company.see('companyDeviceAdded', 60_000);
+  await company.shot('has-the-new-device');
+}
+
+// `needs`: the screens of screens.mjs a story cannot do without. While one of them is not there, the story is reported
+// as waiting. `relaysBlocked` and `together`: the network it runs in.
+const own = ['askRow', 'digitsInput', 'digitsConfirm', 'deviceAdded', 'newConnected'];
+
+export const STORIES = [
+  { id: 't', title: "today's My ID and Add screens", needs: [], holds: null, run: today },
+  { id: 'a', title: 'own device by My ID and four digits', needs: ['newDigits', ...own], holds: 'own', run: byNumber },
+  { id: 'b', title: "own device by the QR code's text", needs: ['deviceAdded', 'newConnected'], holds: 'own', run: byQrText },
+  { id: 'c', title: 'own device by the copied link, one tap', needs: ['copyLink', 'oneTapAccept', 'deviceAdded', 'newConnected'], holds: 'own', run: byLink },
+  { id: 'd', title: 'join a company by Company ID and four digits', needs: ['companyIdOpen', 'companyIdNumber', 'joinDigits', 'companyAsk', 'companyDigits', 'companyAccept', 'joinConnected', 'companyDeviceAdded'], holds: 'company', run: joinByNumber },
+  { id: 'e', title: "join a company by its QR code's text", needs: ['companyIdOpen', 'companyQr', 'companyAsk', 'companyAccept', 'joinConnected', 'companyDeviceAdded'], holds: 'company', run: joinByQrText },
+  { id: 'f', title: 'join by a join code, headless', needs: ['companyIdOpen', 'companyDeviceAdded'], holds: 'company', fresh: 'headless', run: joinByCode },
+  { id: 'g', title: 'own device with the relays blocked too, same network', needs: ['newDigits', ...own], holds: 'own', together: true, relaysBlocked: true, run: byNumber },
+];
