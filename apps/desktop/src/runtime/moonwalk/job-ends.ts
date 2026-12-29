@@ -23,7 +23,7 @@ export class JobEnds extends JobState {
       const fresh = now.lines.filter((l) => !before.lines.includes(l));
       const on = place(this.seen, c.shown);
       const no = how === 'done'
-        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, shown: c.shown, stands: on !== null, woes: this.woes }) : null;
+        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, closed: this.lastOne?.do === 'back' || /^esc(ape)?$/i.test(this.lastOne?.keys ?? ''), shown: c.shown, stands: on !== null, woes: this.woes }) : null;
       this.dirty = false;
       if (no) {
         this.failed.push(`= : ${no}`);
