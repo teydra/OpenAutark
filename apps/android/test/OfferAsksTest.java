@@ -44,7 +44,7 @@ public final class OfferAsksTest {
         check(second.size() == 1 && second.get(0).equals("c"), "the second user hears only their own request");
 
         String offers = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/CompanyOffers.java")), StandardCharsets.UTF_8);
-        check(offers.replaceAll("\\s+", " ").contains("changed(); int slot = MainActivity.selectedUser(); if (showing(slot)) ASKING.again(slot, this::asking);"), "a page that asks for the list hears of them, after the rows they belong to");
+        check(offers.replaceAll("\\s+", " ").contains("changed(); int slot = MainActivity.selectedUser(); if (!showing(slot)) return; ASKING.again(slot, this::asking);"), "a page that asks for the list hears of them, after the rows they belong to");
         check(offers.contains("private static final OfferAsks ASKING"), "they outlive the screen");
         check(offers.contains("if (!ASKING.waits(key, slot)) return;"), "a code after the end shows nowhere");
         check(offers.replaceAll("\\s+", " ").contains("(paired, why) -> MainActivity.offers(app, (shown) -> { ASKING.end(key); OfferCode.ended(key); shown.store("), "every end of the request, good or not, ends them first");

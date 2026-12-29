@@ -103,8 +103,8 @@ function Overlays() {
       {!bareWindow() && <CommandPalette />}
       <ShortcutsDialog />
       <ConfirmHost />
-      <HearChoice />
       <SignInSheet />
+      <HearChoice />
       <RegionDialog />
       <FeedbackPanel />
       <JobFeed />
