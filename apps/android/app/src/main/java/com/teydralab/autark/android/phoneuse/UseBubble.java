@@ -16,7 +16,8 @@
 // Pause and ✕ go at once and the line says for EndSignal.SHOW_MS that the AI is done (EndSignal.line,
 // task_wz8y4krs), touches passing through it; then it goes – a new step in between brings the active look back.
 // While the person's own Moonwalk session is open (Session) it stays as a small talk: the session's line in the pill, their words
-// under it, and what they write goes to the session.
+// under it, and what they write goes to the session. It is for talking (Stanislaus, 29.12.2026): a tap on it brings it back to listening
+// where it does not, and never the keyboard; a long press on it, or a tap on their own words, writes.
 // Never: stays after ✕ (it closes at once and says nothing), says done for another job or while asking, hides while
 // paused, asking or typed into, lets the AI's own touch send, or treats the AI's text as anything but text.
 package com.teydralab.autark.android.phoneuse;
@@ -67,6 +68,9 @@ final class UseBubble {
         /** What they said or wrote this turn. */
         String heard();
         void wrote(String words);
+        boolean hears();
+        /** Listens again, though sound plays or another app has the microphone. */
+        void again();
         void close();
     }
 
@@ -541,7 +545,12 @@ final class UseBubble {
         return new LinearLayout.LayoutParams(Math.round(36 * density), Math.round(32 * density));
     }
 
-    /** The person tapped a bubble: the field comes, and the keyboard with it. */
+    private void tapped() {
+        if (!talking()) startTyping();
+        else if (!session.hears() && !BubbleTyping.aiTouch()) session.again();
+    }
+
+    /** The person writes: the field comes, and the keyboard with it. */
     private void startTyping() {
         boolean moon = talking();
         if (view == null || look == Look.DONE || holder == null && !moon || stack.typing() || BubbleTyping.aiTouch() || !person.mayWrite()) return;
@@ -793,7 +802,7 @@ final class UseBubble {
     }
 
     /** One bubble's frame: opaque (task_fcse84jh, S9: the app's text ran through "… is using this phone" and its Pause and
-     *  ✕); a tap on it, outside its buttons, writes. */
+     *  ✕); a tap on it, outside its buttons, writes to the agent, or has the person's own session listen again (tapped). */
     private LinearLayout pill() {
         int dp4 = Math.round(4 * density);
         LinearLayout pill = new LinearLayout(service);
@@ -801,7 +810,8 @@ final class UseBubble {
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setPadding(dp4 * 3, 0, dp4, 0);
         pill.setBackground(pillBackground());
-        pill.setOnClickListener((tap) -> startTyping());
+        pill.setOnClickListener((tap) -> tapped());
+        pill.setOnLongClickListener((press) -> { startTyping(); return true; });
         return pill;
     }
 

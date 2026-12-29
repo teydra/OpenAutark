@@ -1582,6 +1582,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (here != null && !here.paused && DotCall.PHONE.goesHome()) here.moveTaskToBack(true);
     }
 
+    /** Moonwalk listens (BubblePull.moon): the app that stands in front, also under Android's question for the microphone, gives way to
+     *  what was open before it. Main thread only. */
+    public static void stepBehind() {
+        MainActivity here = current;
+        if (here != null && here.stoppedAt < 0 && !here.isFinishing()) here.moveTaskToBack(true);
+    }
+
     /** The bubble's call was hung up, or did not come about: the page it woke sleeps again now. Main thread only. */
     public static void callLeft() { if (current != null) current.sleepBehind(); }
 

@@ -290,6 +290,7 @@ public final class UseService extends AccessibilityService {
         Runnable listener = changed;
         if (listener != null) listener.run();
         AgentsHere.tell();
+        BubblePull.moonGoes();
     }
 
     /** The person's own switch for agents went off (AgentsHere): what one does here ends – its question, recording and bubble too.
@@ -349,6 +350,7 @@ public final class UseService extends AccessibilityService {
         Runnable listener = changed;
         if (listener != null) listener.run();
         AgentsHere.tell();
+        BubblePull.moonGoes(); // tapped while this was off
         com.teydralab.autark.android.MainActivity.linkBehind(this); // Android binds phone use by itself after a restart, an update or an ended process: the link comes back with it
     }
 
