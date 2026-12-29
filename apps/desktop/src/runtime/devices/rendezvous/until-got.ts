@@ -28,7 +28,7 @@ export class UntilGot {
     this.way = way;
     this.words = words;
     this.due = due;
-    way.onUp(() => this.heard());
+    way.onUp(() => this.round(MINUTE)); // the own relays stand: nothing was heard of the other side
   }
 
   /** Says what was not said here yet. */
