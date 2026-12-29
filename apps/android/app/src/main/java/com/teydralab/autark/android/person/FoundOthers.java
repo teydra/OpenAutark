@@ -53,13 +53,10 @@ final class FoundOthers implements Found.Side {
         Look look = parts.store.look();
         if (look.list != null) ever = look.list.standing().ever;
         List<Map<String, Object>> rows = rows();
-        Map<String, Notes.Card> cards = parts.notes.read().cards;
         List<Found.Peer> peers = new ArrayList<>();
         List<Whom.Pin> pins = links.pins();
-        for (Whom.Pin pin : pins) {
-            Notes.Card card = cards.get(pin.pub);
-            peers.add(new Found.Peer(pin.pub, card == null ? null : Notes.Card.PHONE.equals(card.kind), rows, null));
-        }
+        // Here the smaller number offers, whatever kind of device it is: the list says none, and a card that only one of the two has would make both offer.
+        for (Whom.Pin pin : pins) peers.add(new Found.Peer(pin.pub, null, rows, null));
         found.follow(peers);
         for (Whom.Pin pin : pins) found.linked(pin.fp, links.online(pin.pub));
     }
@@ -86,6 +83,7 @@ final class FoundOthers implements Found.Side {
 
     /** False: the meeting server need not wait. Otherwise the pipe, or null once the relays had their time. */
     boolean waits(String fp, Consumer<Pipe> then) {
+        if (made(fp, then)) return true; // it got ready while another way was tried
         if (closed || found == null || found.server(fp)) return false;
         held.put(fp, then);
         look(fp, then);
@@ -95,9 +93,10 @@ final class FoundOthers implements Found.Side {
     private void look(String fp, Consumer<Pipe> then) {
         timers.set(() -> {
             if (held.get(fp) != then) return;
-            if (!closed && !online(fp) && !found.server(fp)) { look(fp, then); return; }
+            Pipe pipe = closed ? null : found.take(fp);
+            if (pipe == null && !closed && !online(fp) && !found.server(fp)) { look(fp, then); return; }
             held.remove(fp);
-            then.accept(null);
+            then.accept(pipe);
         }, LOOK_MS);
     }
 
@@ -135,12 +134,18 @@ final class FoundOthers implements Found.Side {
 
     @Override public boolean knows(String key) { return ever.contains(key); }
 
+    /** Whether they name this list at all, before any signature of a stranger's is checked. */
+    private static boolean ours(DeviceList list, List<Object> rows) {
+        Object first = rows.isEmpty() ? null : rows.get(0);
+        return first instanceof Map && list.standing().root.equals(((Map<?, ?>) first).get("root"));
+    }
+
     @Override public void row(String key, List<Object> rows, Runnable stored) {
         timers.set(() -> {
             if (closed) return;
             try {
                 Look look = parts.store.look();
-                if (look.is != Look.Is.IN || Rows.own(look.list, key, rows).no != null) return;
+                if (look.is != Look.Is.IN || !ours(look.list, rows) || Rows.own(look.list, key, rows).no != null) return;
                 Taking.Given given = speaker.meet(key, rows);
                 if (given == null || given.list == null) return;
             } catch (RuntimeException notNow) { return; } // it shows them again

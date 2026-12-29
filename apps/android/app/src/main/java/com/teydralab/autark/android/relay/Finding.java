@@ -73,6 +73,9 @@ public final class Finding {
         return finder;
     }
 
+    /** Milliseconds since 1970 as the relays have them; on the finder's thread. */
+    long wall() { return clock.wall(); }
+
     void gone(Found found) { all.remove(found); }
 
     /** The phone is on another network, or lost the one it had. */

@@ -33,7 +33,7 @@ final class SmallRelays implements AutoCloseable {
         final List<Line> lines = new CopyOnWriteArrayList<>();
         /** When each event came, in the test's milliseconds. */
         final List<Long> events = new CopyOnWriteArrayList<>();
-        volatile boolean refuses, closesSubs, mute, silent;
+        volatile boolean refuses, closesSubs, mute, silent, drips;
         /** Why every event is refused, or null. */
         volatile String no;
         volatile double loses, doubles;
@@ -105,9 +105,15 @@ final class SmallRelays implements AutoCloseable {
             try {
                 Socket socket = relay.server.accept();
                 if (relay.refuses) { socket.close(); continue; }
+                if (relay.drips) { daemon(() -> drip(socket), relay.host + "-drip").start(); continue; }
                 daemon(() -> serve(relay, socket), relay.host + "-line").start();
             } catch (IOException closed) { return; }
         }
+    }
+
+    /** Answers the upgrade byte by byte and never ends. */
+    private static void drip(Socket socket) {
+        try { for (;;) { socket.getOutputStream().write('H'); Thread.sleep(50); } } catch (IOException | InterruptedException over) { /* hung up */ }
     }
 
     private void serve(Relay relay, Socket socket) {

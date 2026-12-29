@@ -132,7 +132,7 @@ final class FoundPcs implements Found.Side {
         try { key = wakePub == null ? new byte[0] : Crypto.fromB64url(wakePub); } catch (IllegalArgumentException error) { key = new byte[0]; }
         if (way == null || key.length != 32) throw before;
         String helper = Crypto.fingerprint(key), nonce = Crypto.b64url(Crypto.random(18));
-        Function<String, Map<String, Object>> body = topic -> Wake.body(seed, helper, topic, System.currentTimeMillis(), nonce);
+        Function<String, Map<String, Object>> body = topic -> Wake.body(seed, helper, topic, way.wall(), nonce);
         CompletableFuture<String> answer = new CompletableFuture<>();
         way.wake(key, body, answer::complete);
         String said;

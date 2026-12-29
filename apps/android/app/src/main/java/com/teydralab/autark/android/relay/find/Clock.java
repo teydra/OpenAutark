@@ -83,12 +83,15 @@ public final class Clock {
         wallAhead = due.time.wall() - due.time.elapsed();
     }
 
+    public long wall() { return seconds() * 1000; }
+
     long seconds() {
         long wall = due.time.wall(), elapsed = due.time.elapsed();
         if (Math.abs(wall - elapsed - wallAhead) > OFF_MS) { // somebody set the phone's clock
             wallAhead = wall - elapsed;
             checkedAt = Long.MIN_VALUE / 2;
             due.post(this::check);
+            if (ahead == null) due.post(() -> moved.run()); // it counted, so the time here jumped with it
         }
         return Math.floorDiv(ahead == null ? wall : elapsed + ahead, 1000L);
     }

@@ -21,6 +21,21 @@ public final class OwnRelays {
         try { return field().get(null) != null; } catch (IllegalAccessException never) { throw new AssertionError(never); }
     }
 
+    /** Whether a finished pipe to this device lies there and nobody has taken it yet. */
+    public static boolean holds(Found found, String fp) {
+        try {
+            Field all = Found.class.getDeclaredField("byFp");
+            all.setAccessible(true);
+            synchronized (found) {
+                Object one = ((java.util.Map<?, ?>) all.get(found)).get(fp);
+                if (one == null) return false;
+                Field pipe = one.getClass().getDeclaredField("pipe");
+                pipe.setAccessible(true);
+                return pipe.get(one) != null;
+            }
+        } catch (ReflectiveOperationException gone) { throw new AssertionError(gone); }
+    }
+
     private static void set(Finding value) {
         try { field().set(null, value); } catch (IllegalAccessException never) { throw new AssertionError(never); }
     }

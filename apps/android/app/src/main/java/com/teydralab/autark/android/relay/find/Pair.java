@@ -29,7 +29,7 @@ final class Pair {
     private String n;
     private int step;
     private Due.Timer next;
-    private long seriesAt = Long.MIN_VALUE / 2, oldAt = Long.MIN_VALUE / 2;
+    private long seriesAt = Long.MIN_VALUE / 2, oldAt = Long.MIN_VALUE / 2, castAt = Long.MIN_VALUE / 2, renewedAt = Long.MIN_VALUE / 2;
     /** A knock is due and no line of ours stands yet to hear the answer. */
     private boolean waits;
     boolean linked;
@@ -81,7 +81,28 @@ final class Pair {
         cast();
     }
 
-    void stands() { if (waits) knock(); }
+    /** This device can be heard from now on. A knock from before may have had its answer sent to lines that were gone already, so one more goes out. */
+    void stands() {
+        if (waits) knock();
+        else again(castAt + SERIES_MS);
+    }
+
+    private void again(long at) {
+        if (linked || other.removed || now != null || step <= Words.AGAIN_MS.length) return;
+        finder.due.off(next);
+        next = finder.due.after(at - finder.due.time.elapsed(), this::paced);
+    }
+
+    /** The same when dead lines are found out one after the other, so that there was always one that seemed to stand. A relay that ends its lines again and again brings a knock a minute at most. */
+    void renewed(long sure) {
+        if (waits || castAt < sure) return;
+        long at = Math.max(finder.due.time.elapsed(), Math.max(castAt + SERIES_MS, renewedAt + LOOKING_MS));
+        renewedAt = at;
+        again(at);
+    }
+
+    /** The time was wrong until now, so nobody could read what was sent. */
+    void timed() { if (!linked) knock(); }
 
     /** The person looks, or no longer: the pace changes, and one who starts looking gets a knock now. */
     void looks(boolean looking) {
@@ -106,6 +127,7 @@ final class Pair {
 
     private void cast() {
         if (now == null) {
+            castAt = finder.due.time.elapsed();
             if (n == null || step == 0 || step > Words.AGAIN_MS.length) n = nonce();
             if (!known && other.row != null) meet();
             hello();
@@ -116,10 +138,12 @@ final class Pair {
 
     private void pace() {
         finder.due.off(next);
-        next = finder.due.after(finder.looking() ? LOOKING_MS : RESTING_MS, () -> {
-            if (finder.stands()) cast();
-            else waits = true;
-        });
+        next = finder.due.after(finder.looking() ? LOOKING_MS : RESTING_MS, this::paced);
+    }
+
+    private void paced() {
+        if (finder.stands()) cast();
+        else waits = true;
     }
 
     private static String nonce() { return Strict.hex(Crypto.random(16)); }
@@ -214,6 +238,7 @@ final class Pair {
             end();
             n = kept;
             now = new Try(f, (String) offer.get("n"), false);
+            until(now, TRY_MS); // also when what it offers is no good
         }
         String sdp = now.answered ? null : SdpCheck.check(offer.get("sdp"), true, 1);
         if (sdp == null) return;

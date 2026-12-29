@@ -9,6 +9,7 @@ package com.teydralab.autark.android.relay.find;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.WebSocketClient;
 import java.io.IOException;
+import java.net.Socket;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -20,10 +21,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 public final class Lines {
-    private static final int CONNECT_MS = 8_000, ANSWER_MS = 8_000, LARGEST = 64 * 1024;
+    /** `DIAL_MS`: a whole dial, however busily the other end answers. */
+    private static final int DIAL_MS = 12_000, CONNECT_MS = 8_000, ANSWER_MS = 8_000, LARGEST = 64 * 1024;
     /** Some relays never say that a subscription stands: after this long without a no it does. */
     private static final long STANDS_MS = 1_500;
     private static final long PING_ANSWER_MS = 10_000, SILENT_MS = 150_000, LOOK_MS = 60_000, IDLE_MS = 60_000;
@@ -33,8 +37,13 @@ public final class Lines {
     private static final long LOST_MS = 15_000, LOST_MOST_MS = 5 * 60_000;
     /** Minutes in a row above Relays.FLOOD before an inbox leaves that relay. */
     private static final int FLOODED = 3;
-    /** Characters a minute that nobody asked for before a relay is left alone. */
-    private static final long JUNK = 512 * 1024;
+    /** Characters a minute that nobody asked for before a relay is left alone; what a ping counts as; and characters a minute of any kind. */
+    private static final long JUNK = 512 * 1024, PINGED = 2 * 1024, ALL = 8 * 1024 * 1024;
+    /** Characters of one connection that may wait for Due's thread before no more is read from it, and what a small message counts as. */
+    private static final int WAITING = 256 * 1024, SMALL = 1024;
+    /** Characters an hour for one way at one relay, below any flood of a minute: at an open one (its door), and at one that only a pair
+        and who watches a relay know. An event counts at least `EVENT`, since each wakes the phone. */
+    private static final long OPEN_HOUR = 1024 * 1024, PAIR_HOUR = 4 * OPEN_HOUR, EVENT = 2 * 1024, HOUR_MS = 60 * 60_000;
 
     /** One root as one of the two sides uses it. */
     static final class Way {
@@ -73,11 +82,19 @@ public final class Lines {
         void heard(Way way, byte[] json);
         /** The first line stands, or the last one is gone. */
         void stands(boolean stands);
+        /** Another line stands beside those there were, and of those none has shown since `sure` that it still brings anything. */
+        default void renewed(long sure) {}
+        /** The time was moved: what was said until now nobody could read. */
+        default void timed() {}
     }
 
     private static final class Box {
         final List<String> order;
         boolean stood;
+        /** The lines that stood when it was last looked at: relay -> its connection. */
+        Map<String, Integer> lines = new HashMap<>();
+        /** When one of them last brought anything. */
+        long sure = Long.MIN_VALUE / 2;
         Box(List<String> order) { this.order = order; }
     }
 
@@ -92,6 +109,8 @@ public final class Lines {
     private int lost;
     private long waitUntil, checkedAt = Long.MIN_VALUE / 2;
     private Due.Timer arranging;
+    /** The time was moved, and who listens has not been told yet. */
+    private boolean timed;
     private boolean closed;
 
     /** `url`: the address of a relay by its host; the app gives "wss://" + host. */
@@ -100,7 +119,11 @@ public final class Lines {
         this.clock = clock;
         this.hosts = hosts;
         this.url = url;
-        clock.moved = this::arrange;
+        clock.moved = () -> {
+            timed = true;
+            for (Line line : lines.values()) line.refusesUntil = 0; // they may have refused the wrong date
+            arrange();
+        };
         due.after(LOOK_MS, this::look);
     }
 
@@ -202,15 +225,27 @@ public final class Lines {
             if (!wanted.containsKey(line.host)) line.topics = new HashSet<>();
             line.go(now);
         }
+        if (timed) {
+            timed = false;
+            for (Inbox inbox : new ArrayList<>(inboxes.keySet())) inbox.timed();
+        }
         for (Map.Entry<Inbox, Box> entry : new ArrayList<>(inboxes.entrySet())) {
-            boolean stands = false;
-            for (String host : entry.getValue().order) {
+            Box box = entry.getValue();
+            Map<String, Integer> standing = new HashMap<>();
+            boolean fresh = false;
+            for (String host : box.order) {
                 Line line = lines.get(host);
-                if (line != null && line.stands && wanted.containsKey(host)) { stands = true; break; }
+                if (line == null || !line.stands || !wanted.containsKey(host)) continue;
+                standing.put(host, line.run);
+                if (Integer.valueOf(line.run).equals(box.lines.get(host))) box.sure = Math.max(box.sure, line.heardAt);
+                else fresh = true;
             }
-            if (stands == entry.getValue().stood) continue;
-            entry.getValue().stood = stands;
-            entry.getKey().stands(stands);
+            box.lines = standing;
+            boolean stands = !standing.isEmpty();
+            if (stands != box.stood) {
+                box.stood = stands;
+                entry.getKey().stands(stands);
+            } else if (fresh) entry.getKey().renewed(box.sure);
         }
     }
 
@@ -312,8 +347,10 @@ public final class Lines {
         private String subscribed = "";
         /** Said no to what was asked, on this connection; `complained`: said something else before it answered. */
         private boolean refused, complained;
-        /** Characters of this minute that nobody here asked for. */
-        private long junk;
+        /** Characters of this minute that nobody here asked for, and all of them. */
+        private long junk, all;
+        /** The socket of the dial that runs. */
+        private volatile Socket dialled;
         private long openedAt, usedAt = due.time.elapsed(), heardAt;
         /** `leftUntil`: flooded, so an inbox stands elsewhere until then. */
         long coolUntil, refusesUntil, leftUntil;
@@ -325,6 +362,9 @@ public final class Lines {
         private final Map<Way, Integer> floods = new HashMap<>();
         /** Open ways this relay is not asked for, until then. */
         final Map<Way, Long> muted = new HashMap<>();
+        /** What came for a way: since when, and how much of its hour. */
+        private final Map<Way, long[]> hours = new HashMap<>();
+        private Due.Timer cooling;
 
         Line(String host) { this.host = host; }
 
@@ -349,11 +389,24 @@ public final class Lines {
             boolean runs = due.io(() -> {
                 WebSocketClient[] opened = new WebSocketClient[1];
                 try {
-                    opened[0] = WebSocketClient.connect(url.apply(host), new Heard(this, mine), LARGEST, CONNECT_MS, ANSWER_MS);
+                    opened[0] = WebSocketClient.connect(url.apply(host), new Heard(this, mine), LARGEST, CONNECT_MS, ANSWER_MS, socket -> dialled = socket);
                 } catch (IOException | RuntimeException away) { /* counted below */ }
                 due.post(() -> dialed(mine, opened[0]));
             });
-            if (!runs) dialed(mine, null);
+            if (!runs) { dialed(mine, null); return; }
+            due.after(DIAL_MS, () -> {
+                if (mine != run || !dialing) return;
+                hangUp();
+                run++;
+                dialing = false;
+                fell();
+            });
+        }
+
+        /** Ends the dial that runs, whatever it waits for. */
+        private void hangUp() {
+            Socket socket = dialled;
+            if (socket != null) try { socket.close(); } catch (IOException gone) { /* closed is closed */ }
         }
 
         private void dialed(int mine, WebSocketClient opened) {
@@ -418,7 +471,15 @@ public final class Lines {
             sentAt.add(now);
             unanswered.put(event.id, next);
             say(event.text);
-            due.after(ANSWER_MS, () -> { if (unanswered.remove(event.id) != null) next.took(); }); // many a relay says nothing; its line stood until here
+            // Many a relay says nothing. If anything came from it since, its line stood until here; else the line has to show it first.
+            WebSocketClient by = socket;
+            long before = by.lastFrameAt();
+            due.after(ANSWER_MS, () -> {
+                if (socket != by || !unanswered.containsKey(event.id)) return;
+                Runnable took = () -> { if (socket == by && unanswered.remove(event.id) != null) next.took(); };
+                if (by.lastFrameAt() == before) ask(took);
+                else took.run();
+            });
             pump();
         }
 
@@ -426,33 +487,46 @@ public final class Lines {
 
         /** A line silent for `ms` is asked, and one that does not answer within 10 s is over. */
         void prove(long ms) {
+            if (socket != null && due.time.elapsed() - heardAt >= ms) ask(null);
+        }
+
+        /** `lives` may be null. */
+        private void ask(Runnable lives) {
             WebSocketClient asked = socket;
-            if (asked == null || due.time.elapsed() - heardAt < ms) return;
-            long before = asked.lastFrameAt();
+            long before = asked.lastFrameAt(), at = due.time.elapsed();
             due.io(() -> { try { asked.ping(); } catch (IOException | RuntimeException gone) { asked.kill(); } });
             due.after(PING_ANSWER_MS, () -> {
                 if (socket != asked) return;
-                if (asked.lastFrameAt() == before) ended(run);
-                else heardAt = due.time.elapsed();
+                if (asked.lastFrameAt() != before) {
+                    heardAt = due.time.elapsed();
+                    if (lives != null) lives.run();
+                } else if (due.time.elapsed() - at >= 2 * PING_ANSWER_MS) ask(lives); // the phone slept meanwhile: its answer may lie unread
+                else ended(run);
             });
         }
 
         void heard(String text) {
             heardAt = due.time.elapsed();
+            minute(heardAt);
+            all += text.length();
+            if (all > ALL) { leave(); return; }
             List<Object> said;
             try { said = Strict.list(Strict.read(text)); } catch (IllegalArgumentException none) { said = null; }
             if (said == null || said.size() < 2) { junk(text.length()); return; }
             Object what = said.get(0);
-            if ("EVENT".equals(what) && said.size() > 2) { if (!event(Strict.object(said.get(2)))) junk(text.length()); }
-            else if ("EOSE".equals(what)) standing();
-            else if ("CLOSED".equals(what)) {
-                refused();
+            if ("EVENT".equals(what) && said.size() > 2) { if (!event(Strict.object(said.get(2)), text.length())) junk(text.length()); }
+            else if ("EOSE".equals(what)) {
+                if (stands) junk(text.length());
+                else standing();
+            } else if ("CLOSED".equals(what)) {
+                if (subscribed.isEmpty()) junk(text.length()); // of what was closed here, or once more
+                else refused();
             } else if ("NOTICE".equals(what)) {
                 complained = !stands; // a greeting, or its no: what answers what was asked decides
                 junk(text.length());
             } else if ("OK".equals(what) && said.size() > 2) {
                 Sending sending = unanswered.remove(said.get(1));
-                if (sending == null) return;
+                if (sending == null) { junk(text.length()); return; }
                 if (!Boolean.FALSE.equals(said.get(2))) { sending.took(); return; }
                 String why = said.size() > 3 && said.get(3) instanceof String ? ((String) said.get(3)).toLowerCase(Locale.ROOT) : "";
                 if (why.startsWith("duplicate")) { sending.took(); return; }
@@ -460,7 +534,12 @@ public final class Lines {
                 refusesUntil = due.time.elapsed() + REFUSED_MS;
                 sending.failed();
                 while (!queue.isEmpty()) queue.poll().failed();
-            }
+            } else junk(text.length());
+        }
+
+        void pinged() {
+            heardAt = due.time.elapsed();
+            junk(PINGED);
         }
 
         /** Refused here: the inbox goes to the next one, and comes back later each time. The line itself stays for what is sent. */
@@ -474,10 +553,13 @@ public final class Lines {
         }
 
         /** A relay that keeps sending what nobody asked for costs a phone's data: it is left alone for as long as one can be. */
-        private void junk(int size) {
+        private void junk(long size) {
             minute(due.time.elapsed());
             junk += size;
-            if (junk < JUNK) return;
+            if (junk >= JUNK) leave();
+        }
+
+        private void leave() {
             drop();
             cooled = 10;
             cool();
@@ -486,7 +568,7 @@ public final class Lines {
         }
 
         /** False: not for this phone. */
-        private boolean event(Map<String, Object> event) {
+        private boolean event(Map<String, Object> event, int size) {
             if (event == null || !(event.get("content") instanceof String)) return false;
             String topic = null;
             List<Object> tags = Strict.list(event.get("tags"));
@@ -495,7 +577,7 @@ public final class Lines {
                 if (tag != null && tag.size() > 1 && "p".equals(tag.get(0)) && heardBy.containsKey(tag.get(1))) { topic = (String) tag.get(1); break; }
             }
             if (topic == null) return false;
-            if (flood(topic)) return true;
+            if (heavy((Way) heardBy.get(topic).get(0)[1], size) | flood(topic)) return true;
             String content = (String) event.get("content");
             if (content.length() > Roots.CHARS[Roots.CHARS.length - 1]) return true; // no junk: whoever knows a topic could end the line with it
             for (Object[] by : heardBy.get(topic)) {
@@ -507,13 +589,34 @@ public final class Lines {
 
         private void minute(long now) {
             if (now - minute >= Relays.MINUTE_MS) {
-                junk = 0;
+                junk = all = 0;
                 if (now - minute >= 2 * Relays.MINUTE_MS) floods.clear();
                 else floods.keySet().retainAll(flooding);
                 minute = now;
                 counts.clear();
                 flooding.clear();
             }
+        }
+
+        /** More than an hour's share for this way: whoever stays below a flood all night costs data and battery too. */
+        private boolean heavy(Way way, int size) {
+            long now = due.time.elapsed();
+            hours.values().removeIf(hour -> now - hour[0] >= HOUR_MS);
+            long[] hour = hours.computeIfAbsent(way, any -> new long[] {now, 0});
+            long most = way.open ? OPEN_HOUR : PAIR_HOUR;
+            boolean was = hour[1] > most;
+            hour[1] += Math.max(EVENT, size);
+            if (!was && hour[1] > most) away(way, hour[0] + HOUR_MS);
+            return hour[1] > most;
+        }
+
+        /** An open way is not asked for here until then; for any other the inbox goes to another relay. */
+        private void away(Way way, long until) {
+            long now = due.time.elapsed(), least = Math.max(until, now + COOL_MOST_MS);
+            if (way.open) muted.put(way, least);
+            else leftUntil = least;
+            due.after(least - now, Lines.this::arrange);
+            arrange();
         }
 
         private boolean flood(String topic) {
@@ -523,10 +626,7 @@ public final class Lines {
             Way way = (Way) heardBy.get(topic).get(0)[1];
             if (count == Relays.FLOOD + 1 && flooding.add(way) && floods.merge(way, 1, Integer::sum) >= FLOODED) {
                 floods.remove(way);
-                if (way.open) muted.put(way, now + COOL_MOST_MS);
-                else leftUntil = now + COOL_MOST_MS;
-                due.after(COOL_MOST_MS, Lines.this::arrange);
-                arrange();
+                away(way, now);
             }
             return count > Relays.OPENED;
         }
@@ -542,7 +642,7 @@ public final class Lines {
         }
 
         private void fell() {
-            if (++lost >= LOST) {
+            if (!any() && ++lost >= LOST) {
                 waitUntil = due.time.elapsed() + Math.min(LOST_MOST_MS, LOST_MS * (lost / LOST));
                 due.after(waitUntil - due.time.elapsed(), Lines.this::arrange);
             }
@@ -570,15 +670,21 @@ public final class Lines {
         private void cool() {
             long ms = Math.min(COOL_MOST_MS, COOL_MS << Math.min(cooled, 10));
             // Without any line that stands the phone may be offline itself, which says nothing about this relay.
-            boolean any = false;
-            for (Line line : lines.values()) any |= line.stands;
-            if (any) cooled++;
+            if (any()) cooled++;
             coolUntil = due.time.elapsed() + ms;
-            due.after(ms, Lines.this::arrange);
+            due.off(cooling);
+            cooling = due.after(ms, Lines.this::arrange);
+        }
+
+        private boolean any() {
+            for (Line line : lines.values()) if (line.stands) return true;
+            return false;
         }
 
         void drop() {
             WebSocketClient old = socket;
+            if (dialing) hangUp();
+            for (Box box : inboxes.values()) if (Integer.valueOf(run).equals(box.lines.get(host))) box.sure = Math.max(box.sure, heardAt);
             run++;
             socket = null;
             out = null;
@@ -621,10 +727,21 @@ public final class Lines {
         private final Line line;
         private final int run;
         Heard(Line line, int run) { this.line = line; this.run = run; }
-        @Override public void text(String text) { due.post(() -> { if (line.run == run) line.heard(text); }); }
-        @Override public void binary(byte[] data) { /* no relay sends any */ }
-        @Override public void pinged() { due.post(() -> { if (line.run == run) line.heardAt = due.time.elapsed(); passing(); }); }
+        private final Semaphore room = new Semaphore(WAITING);
+        @Override public void text(String text) { bring(text.length(), () -> line.heard(text)); }
+        @Override public void binary(byte[] data) { bring(data.length, () -> line.junk(data.length)); } // no relay sends any
+        @Override public void pinged() { bring(0, () -> { line.pinged(); passing(); }); }
         @Override public void closed(String reason) { due.post(() -> line.ended(run)); }
+
+        /** On the thread that reads: whoever sends faster than this phone can look has to wait, and nothing piles up here. */
+        private void bring(int length, Runnable work) {
+            int size = Math.min(WAITING, Math.max(SMALL, length));
+            try { if (!room.tryAcquire(size, ANSWER_MS, TimeUnit.MILLISECONDS)) return; } catch (InterruptedException over) { return; }
+            due.post(() -> {
+                room.release(size);
+                if (line.run == run) work.run();
+            });
+        }
     }
 
     private long passedAt;

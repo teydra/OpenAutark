@@ -49,6 +49,9 @@ public final class Found {
     /** A pipe nobody took ends: its other end waits for a handshake. An address is dialed while it is news. */
     private static final long PIPE_MS = 8_000, NEWS_MS = 60_000;
 
+    /** Offers of one device answered at a time: the places for connections are few, and it may be one that was taken out and not told yet. */
+    private static final int ANSWERS = 2;
+
     private static final class One {
         final String key, fp;
         /** `known`: heard over the relays at some time; `heard`: in this run. */
@@ -57,6 +60,8 @@ public final class Found {
         Pipe pipe;
         List<String> addresses = Collections.emptyList();
         long addressesAt;
+        /** Its offers that are being answered now. */
+        int answers;
 
         One(String key, String fp) {
             this.key = key;
@@ -188,6 +193,9 @@ public final class Found {
         if (key != null) finder.say(key, doc, word, got);
     }
 
+    /** Milliseconds since 1970 as the relays have them; on the finder's thread, as in the `body` of wake. */
+    long wall() { return finding.wall(); }
+
     /** Asks the helper of a closed app (its wake key) to start it: "got", "closed", or null when nothing answered. */
     void wake(byte[] wakeKey, Function<String, Map<String, Object>> body, Consumer<String> answer) { finder.wake(wakeKey, body, answer); }
 
@@ -273,7 +281,14 @@ public final class Found {
         }
 
         @Override public void answer(String key, String offer, Consumer<String> send) {
+            One one;
+            synchronized (Found.this) {
+                one = byKey.get(key);
+                if (one == null || one.answers >= ANSWERS) return;
+                one.answers++;
+            }
             RtcMeet.answer(offer, send, pipe -> {
+                synchronized (Found.this) { one.answers--; }
                 if (pipe == null) return;
                 String fp = fpOf(key);
                 if (fp == null) pipe.close();

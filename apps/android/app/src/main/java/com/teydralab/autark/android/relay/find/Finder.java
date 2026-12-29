@@ -158,6 +158,8 @@ public final class Finder {
             standing = stands;
             if (stands) for (Pair pair : new ArrayList<>(pairs.values())) pair.stands();
         }
+        @Override public void renewed(long sure) { for (Pair pair : new ArrayList<>(pairs.values())) pair.renewed(sure); }
+        @Override public void timed() { for (Pair pair : new ArrayList<>(pairs.values())) pair.timed(); }
     };
 
     /** `devicePub`: this device's Ed25519 key; `root`: the pair root with another's (DeviceKey.pairRoot), so the seed stays where it is. */
