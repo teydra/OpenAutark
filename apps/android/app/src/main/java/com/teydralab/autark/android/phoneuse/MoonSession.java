@@ -141,7 +141,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
     private void look() {
         if (over) return;
         if (UseLink.linked() != link) { talk.close(); return; }
-        talk.look(ear != null && ear.speaking());
+        talk.look(ear != null && ear.speaking() || bubble.writesToSession()); // who writes is not quiet
         if (over) return;
         if (mic == null && free()) listenAgain();
         if (talk.running() && now() - stateAt >= STATE_MS) {
