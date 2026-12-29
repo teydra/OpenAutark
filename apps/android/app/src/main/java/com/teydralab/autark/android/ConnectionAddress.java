@@ -8,6 +8,8 @@
 package com.teydralab.autark.android;
 
 import com.teydralab.autark.android.relay.PairTarget;
+import com.teydralab.autark.android.relay.ProofV2;
+import com.teydralab.autark.android.relay.find.Qr;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
@@ -41,7 +43,7 @@ public final class ConnectionAddress {
      *  the company's key when the link has it (PairTarget's text); throws with a short sentence else. */
     public static String code(String text) {
         String value = plain(text);
-        if (value.startsWith(MY_ID_CODE)) throw new IllegalArgumentException(MY_ID_WORDS);
+        if (isMyId(value)) throw new IllegalArgumentException(MY_ID_WORDS);
         int link = value.indexOf("/pair/#"), old = value.indexOf("/pair#");
         if (link < 0 && old < 0) return PairTarget.of(value).text();
         String rest = value.substring(link >= 0 ? link + "/pair/#".length() : old + "/pair#".length());
@@ -56,6 +58,13 @@ public final class ConnectionAddress {
     public static String incomplete(String text) {
         if (!ours(plain(text))) return null;
         try { code(text); return null; } catch (IllegalArgumentException error) { return PairTarget.INCOMPLETE.equals(error.getMessage()) ? error.getMessage() : null; }
+    }
+
+    /** A code that adds a device or a friend, of an older device or a newer one (relay/find/Qr); a company's is none. */
+    private static boolean isMyId(String value) {
+        if (value.startsWith(MY_ID_CODE)) return true;
+        Qr code = Qr.read(value);
+        return code != null && !code.want.equals(ProofV2.COMPANY);
     }
 
     /** Some apps hand a link on with its # written as %23. */
@@ -121,7 +130,7 @@ public final class ConnectionAddress {
 
     /** Why scanned() did not take a QR: a My ID code, a damaged pair link, or the caller's message. */
     public static String refused(String text, String other) {
-        if (plain(text).startsWith(MY_ID_CODE)) return MY_ID_WORDS;
+        if (isMyId(plain(text))) return MY_ID_WORDS;
         String incomplete = incomplete(text);
         return incomplete == null ? other : incomplete;
     }

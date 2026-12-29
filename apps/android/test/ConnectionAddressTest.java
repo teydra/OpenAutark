@@ -57,6 +57,14 @@ public final class ConnectionAddressTest {
         equal("This code belongs to a My ID.", message(() -> ConnectionAddress.code(" " + myId + "\n")));
         check(ConnectionAddress.scanned(myId) == null && ConnectionAddress.fromLink(myId) == null);
         equal("This code belongs to a My ID.", ConnectionAddress.refused(myId, "other"));
+        // The newer one (test/link-vectors/find-v1.json, group `qr`) says what it is for: a device, a friend, a company.
+        String newer = "https://openautark.com/my-id/#id2.", tail = "0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAA.id";
+        for (String own : new String[] {newer + "AgE" + tail, newer + "AgI" + tail}) {
+            equal("This code belongs to a My ID.", message(() -> ConnectionAddress.code(own)));
+            equal("This code belongs to a My ID.", ConnectionAddress.refused(own.replace("#", "%23"), "other"));
+            check(ConnectionAddress.scanned(own) == null && ConnectionAddress.fromLink(own) == null);
+        }
+        equal("other", ConnectionAddress.refused(newer + "AgM" + tail, "other"));
         for (String foreign : new String[] {"https://evil.test/my-id/#id1.AQC8", "https://openautark.com/pair/#12", "", null}) equal("other", ConnectionAddress.refused(foreign, "other"));
         check(ConnectionAddress.sameOrigin("http://127.0.0.1:47920", "http://127.0.0.1:47920/#/chat/x"));
         check(ConnectionAddress.sameOrigin("http://127.0.0.1:47920", "http://127.0.0.1:47920/ws"));

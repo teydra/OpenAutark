@@ -43,7 +43,7 @@ final class Home implements Paths.Ground {
     Wire join(Pipe pipe, Runnable gone) {
         Wire wire = new Wire(pipe, gone);
         wires.add(wire);
-        due.after(STANDS_FOR, wire::end);
+        wire.until = due.after(STANDS_FOR, wire::end);
         pipe.listen(wire);
         if (pipe.isClosed()) wire.closed(); // before anybody listened
         // Whoever asks need not wait for the next time: the socket may stand seconds after the first `ask`.
@@ -107,6 +107,7 @@ final class Home implements Paths.Ground {
         private final AtomicBoolean told = new AtomicBoolean();
         private final Semaphore room = new Semaphore(WAITING);
         private final ArrayDeque<String> out = new ArrayDeque<>();
+        private Due.Timer until;
         private boolean writing;
         private long since = due.time.elapsed();
         private int count;
@@ -136,6 +137,7 @@ final class Home implements Paths.Ground {
         }
 
         private void leave() {
+            due.off(until); // else whoever opens and closes sockets fills the memory with them
             wires.remove(this);
             for (Stand one : stands) one.from.remove(this);
         }
