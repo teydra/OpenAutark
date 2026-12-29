@@ -30,6 +30,7 @@ import type { PromptParts, RuntimeServices, RouteRequest } from '../contracts.ts
 import type { ModeInfo, RecallPiece } from '../../shared/model/knowledge.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
+import { restsNow } from '../../shared/model/org.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { Engine } from '../engines/types.ts';
@@ -110,7 +111,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
     return plan && hint ? { ...plan, hint } : plan;
   }
   const agent = services.org.get(request.agentId);
-  if (!agent || agent.archivedAt || agent.status === 'paused') return undefined;
+  if (!agent || agent.archivedAt || restsNow(agent)) return undefined;
   let task = request.taskId ? services.tasks.get(request.taskId) : undefined;
   if (task) {
     const owner = task.assigneeKind === 'agent' && task.assigneeId === agent.id;

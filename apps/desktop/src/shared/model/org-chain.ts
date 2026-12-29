@@ -1,7 +1,7 @@
 // Where an agent stands in the chain of command, as pure reads over the agent list: whom it works for (memberOf) and how
-// many agents lead it (depthOf). One walk for every rule that ranks by level – the person's manager, the personal
+// many agents lead it (depthOf), and who stands under it (teamOf). One walk for every rule that ranks by level – the person's manager, the personal
 // assistant, who takes work over, a chat's lead.
-// Owns: those two walks. Never: reads a store or the org.
+// Owns: those three walks. Never: reads a store or the org.
 
 import { HUMAN_ID } from '../ids.ts';
 import type { Agent } from './org.ts';
@@ -36,4 +36,16 @@ export function depthOf(map: ReadonlyMap<string, Chained>, agent: Chained): numb
     current = boss;
   }
   return depth;
+}
+
+/** `ids` and every active agent under them, at any depth, each once (29.12.2026: whom the one Stop of a chat reaches). */
+export function teamOf(agents: readonly Chained[], ids: readonly string[]): string[] {
+  const team = new Set<string>();
+  const add = (id: string) => {
+    if (team.has(id)) return;
+    team.add(id);
+    for (const agent of agents) if (agent.managerId === id && agent.archivedAt === undefined) add(agent.id);
+  };
+  for (const id of ids) add(id);
+  return [...team];
 }

@@ -84,7 +84,7 @@ test('the composer stays on screen, enabled and sending while agents work (chat 
     await size(w, h);
     await page.waitForTimeout(300);
     await onScreen(`chat ${w}×${h}`);
-    if (!(await page.locator('.work-more').count())) await page.locator('.chat-header .chat-live').click();
+    for (const closed = page.locator('.work-view .work-tap[aria-expanded="false"]'); await closed.count();) await closed.first().click();
     await page.waitForFunction(() => document.querySelectorAll('.work-view .work-more').length === 3, undefined, { timeout: 10_000 });
     await onScreen(`chat ${w}×${h}, work view open`);
     await shot(`composer-always-chat-${w}`);

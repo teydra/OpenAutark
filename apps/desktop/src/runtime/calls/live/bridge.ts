@@ -26,6 +26,7 @@ import type { Run, RunItem } from '../../../shared/model/runs.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { unwritten } from '../../agents/held-chat.ts';
+import { goOn } from '../../agents/team-rest.ts';
 import { saveRepairNotes } from '../../agents/turn-finish.ts';
 import { isDirect } from '../../chat/direct.ts';
 import { isPrivatePhoneCall } from '../../../shared/text/chat-names.ts';
@@ -259,7 +260,7 @@ export class Bridge {
       have: agents.filter((agent) => agent.role === 'in' && !blocks.get(agent.agentId)).map((agent) => agent.name),
       fallback: agents.filter((agent) => agent.role === 'in' && blocks.get(agent.agentId)).map((agent) => agent.agentId),
       handed: [...(entry.handed ?? [])].filter((agentId) => !blocks.get(agentId)),
-      given,
+      given, spokeAt: entry.lines.findLast((line) => line.who === 'person')?.at,
     });
   }
 
@@ -324,6 +325,7 @@ export class Bridge {
     // chat/delivery-route.ts): the wake carries that task, so it goes on instead of a chat turn beside it.
     // A caller's or another app's words answer nothing the agent waits for from the person.
     const waiting = outsideLast(entry) ? undefined : this.waitingTask(callChat, agentId);
+    if (!outsideLast(entry)) goOn(s, [agentId]); // 3.1.65: work the person speaks, like a line they type
     try {
       s.wakes.wake({ agentId, reason: 'message', conversationId: callChat, ...(waiting ? { taskId: waiting } : {}), note: renderSteer(delta, view, true), coalesceKey: handOverKey(entry.state.callId) });
     } catch (error) { back(); throw error; } // it got nothing: the lines come with the next delivery, or at the call's end

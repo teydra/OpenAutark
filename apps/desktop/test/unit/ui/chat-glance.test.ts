@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { besideWords, glanceLine, liveSet, LOOK_MS, pictureWords, WATCH_MS, watchChat } from '../../../src/ui/chat/glance.ts';
+import { glanceLine, liveSet, LOOK_MS, pictureWords, WATCH_MS, watchChat } from '../../../src/ui/chat/glance.ts';
 import { WAITS_FOR_YOU } from '../../../src/ui/tasks/asks.ts';
 import type { AgentActivity, RunGlance } from '../../../src/shared/model/runs.ts';
 
@@ -16,10 +16,11 @@ const run = (glance: Omit<RunGlance, 'chatId'>, patch: Partial<AgentActivity> = 
 
 test('words, a count and a percentage each read as they are, and only numbers draw a bar', () => {
   assert.deepEqual(glanceLine(run({ stage: 'testing the mobile form' }), HERE), { stage: 'Testing the mobile form' });
-  assert.deepEqual(glanceLine(run({ stage: 'Writing the pages', done: 3, total: 5, unit: 'pages' }), HERE), { stage: 'Writing the pages', amount: '3 of 5 pages', picture: { kind: 'bar', part: 0.6, count: { done: 3, total: 5 } } });
-  assert.deepEqual(glanceLine(run({ done: 0, total: 3 }), HERE), { amount: '0 of 3', picture: { kind: 'bar', part: 0, count: { done: 0, total: 3 } } });
-  assert.deepEqual(glanceLine(run({ done: 120, total: 480, unit: 'files' }), HERE), { amount: '120 of 480 files', picture: { kind: 'bar', part: 0.25, count: { done: 120, total: 480 } } });
-  assert.deepEqual(glanceLine(run({ percent: 60 }), HERE), { amount: '60%', picture: { kind: 'bar', part: 0.6 } });
+  assert.deepEqual(glanceLine(run({ stage: 'Writing the pages', done: 3, total: 5, unit: 'pages' }), HERE), { stage: 'Writing the pages', amount: '3 of 5 pages', short: '3 / 5', picture: { kind: 'bar', part: 0.6, count: { done: 3, total: 5 } } });
+  assert.deepEqual(glanceLine(run({ done: 0, total: 3 }), HERE), { amount: '0 of 3', short: '0 / 3', picture: { kind: 'bar', part: 0, count: { done: 0, total: 3 } } });
+  assert.deepEqual(glanceLine(run({ done: 120, total: 480, unit: 'files' }), HERE), { amount: '120 of 480 files', short: '120 / 480', picture: { kind: 'bar', part: 0.25, count: { done: 120, total: 480 } } });
+  assert.deepEqual(glanceLine(run({ percent: 60 }), HERE), { amount: '60%', short: '60%', picture: { kind: 'bar', part: 0.6 } });
+  assert.deepEqual(glanceLine(run({ estimate: 60 }), HERE), { amount: '~60%', short: '~60%', picture: { kind: 'bar', part: 0.6 } }, 'an estimate always says that it is one');
   assert.equal(glanceLine(run({ done: 3, total: 5 }), HERE)!.amount!.includes('%'), false, 'three of five is not called 60 %');
 });
 
@@ -27,8 +28,8 @@ test('a group count is scoped to the group, not presented as the part’s own pr
   const split = { id: 'spl_2', groupId: 'sgr_1', idx: 2, of: 5, parentRunId: 'run_0', title: 'Prices page' };
   const counted = { scope: 'group', stage: 'Checking the table', done: 3, total: 5, unit: 'parts' } as const;
   const picture = { kind: 'bar', part: 0.6, count: { done: 3, total: 5 }, group: true } as const;
-  assert.deepEqual(glanceLine(run(counted, { split }), HERE), { stage: 'Checking the table', amount: 'Group: 3 of 5 parts', picture });
-  assert.deepEqual(glanceLine(run(counted, { split, waiting: true, plain: 'Waiting for the tests' }), HERE), { stage: 'Waiting for the tests', amount: 'Group: 3 of 5 parts', picture });
+  assert.deepEqual(glanceLine(run(counted, { split }), HERE), { stage: 'Checking the table', amount: 'Group: 3 of 5 parts', short: '3 / 5', picture });
+  assert.deepEqual(glanceLine(run(counted, { split, waiting: true, plain: 'Waiting for the tests' }), HERE), { stage: 'Waiting for the tests', amount: 'Group: 3 of 5 parts', short: '3 / 5', picture });
   assert.equal(glanceLine(run(counted, { split, step: WAITS_FOR_YOU }), HERE), undefined);
 });
 
@@ -47,15 +48,6 @@ test('a label stands with a graphic only; a graphic that claims no amount needs 
   assert.deepEqual(glanceLine(run({ stage: 'Comparing the offers', label: 'Offers' }), HERE), { stage: 'Comparing the offers' });
   const split = { id: 'spl_2', groupId: 'sgr_1', idx: 2, of: 5, parentRunId: 'run_0', title: 'Prices page' };
   assert.equal(glanceLine(run({ label: 'Prices', scope: 'group', done: 3, total: 5 }, { split, waiting: true }), HERE)!.label, undefined, 'a job that waits says for what');
-});
-
-test('behind a small graphic stands only what it cannot show itself', () => {
-  assert.equal(besideWords({ kind: 'bar', part: 0.6, count: { done: 3, total: 5 } }), undefined, 'five dots can be counted');
-  assert.equal(besideWords({ kind: 'bar', part: 0.6, count: { done: 3, total: 5 }, group: true }), 'all parts');
-  assert.equal(besideWords({ kind: 'bar', part: 0.25, count: { done: 12, total: 48 } }), '12 / 48');
-  assert.equal(besideWords({ kind: 'bar', part: 0.64 }), '64%');
-  assert.equal(besideWords({ kind: 'steps', names: ['Plan', 'Print'], at: 1 }), 'Print');
-  assert.equal(besideWords({ kind: 'flow' }), undefined);
 });
 
 test('a picture is one sentence for a screen reader', () => {
@@ -146,7 +138,8 @@ test('the view draws what it was told without a word of need, as text, and has t
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
   const row = read('chat/WorkRow.tsx');
   assert.match(row, /const said = need \? undefined : glanceLine\(run, chatId\);/, 'a job that needs the person never wears one');
-  assert.match(row, /said\?\.stage \?\? label \?\? plain/, 'without the helper the job has its name or the plain words');
+  assert.match(row, /said\?\.stage\) \?\? label \?\? plain;/, 'without the helper the job has its title or the plain words');
+  assert.match(row, /run\.waiting \? undefined : \{ picture: \{ kind: 'flow' \} \}/, 'and a calm moving line');
   assert.match(row, /const full = \[[^\n]*lineText\(run\)/, 'the exact step is in the title');
   for (const file of ['WorkView.tsx', 'WorkRow.tsx', 'WorkMore.tsx']) assert.doesNotMatch(read(`chat/${file}`), /dangerouslySetInnerHTML|innerHTML/, `${file}: the helper's words are text`);
   assert.doesNotMatch(read('chat/WorkPicture.tsx'), /dangerouslySetInnerHTML|innerHTML|href|src=/, 'a picture is drawn from numbers and text alone');

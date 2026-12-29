@@ -20,6 +20,7 @@
 // decides which split is ready or how it ended (runtime/splits/service.ts), or touches the main lane's wakes or urgent picks.
 
 import type { RuntimeServices, SplitLane } from '../contracts.ts';
+import { restsNow } from '../../shared/model/org.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
 import { newId } from '../../shared/ids.ts';
@@ -84,7 +85,7 @@ export class SplitLanes {
       const agent = services.org.get(input.agentId);
       if (!agent || agent.archivedAt) return 'refused';
       // Paused by the person or a manager (the main lane's order): waits for the un-pause.
-      if (agent.status === 'paused') {
+      if (restsNow(agent)) {
         this.host.hold(agent.id);
         return 'busy';
       }

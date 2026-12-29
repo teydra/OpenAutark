@@ -1,8 +1,7 @@
 // The texts of running work. `doingText` is the one text for what a run does now – its step, else its note, "Folding its
-// context", "Working", or "Waits for you: allow a step" – for the work view, header, chat row, Team and Work page alike.
-// The chat header's live line: who works in this chat and what (lib/working.ts runsIn; all running parts of an agent fold into
-// one number), in three lengths picked by width only (full, narrow window, phone), so a starting call never changes the text.
-// The line opens the chat's work view (WorkView.tsx); a run's model line ("Opus 5.5 · High", plus " · T 0.3" with a
+// context", "Working", or "Waits for you: allow a step" – for the work view, chat row, Team and Work page alike.
+// The chat row's line: who works in this chat and what (lib/working.ts runsIn; all running parts of an agent fold into
+// one number). A run's model line ("Opus 5.5 · High", plus " · T 0.3" with a
 // temperature, "T ≈0.3" when it is only the agent's stance) is in the job's title. barStopRun picks which run a
 // job's Stop ends.
 // Owns: the texts and those Stop rules. Never: markup, widths or a name or model the rows do not give.
@@ -82,11 +81,6 @@ function lines(runs: ReadonlyArray<LiveEntry>): Array<{ agentId: string; doing: 
   }
   return out;
 }
-/** "Ava, Mira +1" */
-const names = (ids: readonly string[], nameOf: NameOf) => {
-  const list = ids.map((id) => nameOf(id) ?? 'Agent');
-  return list.slice(0, 2).join(', ') + (list.length > 2 ? ` +${list.length - 2}` : '');
-};
 
 /**
  * The full line from the chat's running runs: "Mira: cutting intro, Ava: running a command +1" ('' when none). In a 1:1
@@ -95,19 +89,6 @@ const names = (ids: readonly string[], nameOf: NameOf) => {
 export function liveStatus(solo: string | undefined, runs: ReadonlyArray<LiveEntry>, nameOf: NameOf): string {
   const said = lines(runs).map(({ agentId, doing }) => (agentId === solo ? capital(doing || 'Working') : `${nameOf(agentId) ?? 'Agent'}${doing ? `: ${onward(doing)}` : ''}`));
   return said.slice(0, 2).join(', ') + (said.length > 2 ? ` +${said.length - 2}` : '');
-}
-
-/** A narrow sub line (a small window): one agent at work keeps its line ("Manager: running a command"); more agents, their names ("Ava, Mira +1"). */
-export function liveShort(solo: string | undefined, runs: ReadonlyArray<LiveEntry>, nameOf: NameOf): string {
-  const ids = lines(runs).map((line) => line.agentId);
-  return solo || ids.length < 2 ? liveStatus(solo, runs, nameOf) : names(ids, nameOf);
-}
-
-/** A phone's sub line: a group's "Manager is working" or "Ava, Mira +1"; a 1:1 keeps its line ("Running a command"). */
-export function liveNames(solo: string | undefined, runs: ReadonlyArray<LiveEntry>, nameOf: NameOf): string {
-  const ids = lines(runs).map((line) => line.agentId);
-  if (solo || !ids.length) return liveStatus(solo, runs, nameOf);
-  return ids.length === 1 ? `${nameOf(ids[0]) ?? 'Agent'} is working` : names(ids, nameOf);
 }
 
 // ---------------------------------------------------------------- the model line
