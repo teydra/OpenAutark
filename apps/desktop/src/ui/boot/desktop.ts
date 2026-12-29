@@ -18,7 +18,7 @@ import { rpc } from '../lib/rpc.ts';
 import { callLink, callRequest, navigate, route } from '../lib/router.ts';
 import { callVoiceHere, focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
-import { draftFor, flushAllDrafts, hasRestartDraft, saveDraftNow } from '../chat/composer/draft.ts';
+import { draftFor, flushAllDrafts, hasRestartDraft, draftOutlivesRestart } from '../chat/composer/draft.ts';
 import { attachingIn } from '../chat/composer/record-take.ts';
 import { heldTakes } from '../blocks/ui/media-devices.ts';
 import { fieldTake, keepOf } from '../chat/composer/field-words.ts';
@@ -82,8 +82,8 @@ export async function openTarget(request: NavigateRequest): Promise<void> {
 }
 
 /**
- * Saves every pending draft and waits until the unsent task line is kept and the open chat's draft reached the runtime.
- * Rejects when that draft could not be saved (no connection, runtime error): the preload then
+ * Saves every pending draft and waits until the unsent task line is kept and the open chat's draft outlives the restart (on the PC,
+ * or kept on this device). Rejects when its words are safe in neither place: the preload then
  * acks `ok: false` and main keeps the window instead of restarting over unsaved input.
  */
 export async function saveDraftsNow(): Promise<void> {
@@ -92,7 +92,7 @@ export async function saveDraftsNow(): Promise<void> {
   const id = shownConversationId.value;
   if (!id) return;
   // Use the composer's captured chat, author and picked files, also while restarting.
-  if (!await saveDraftNow(id)) throw new Error('The draft is not saved.');
+  if (!await draftOutlivesRestart(id)) throw new Error('The draft is not saved.');
 }
 
 function watchRestartReadiness(setReady: (ready: boolean) => void): void {
