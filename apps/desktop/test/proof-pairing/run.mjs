@@ -92,7 +92,7 @@ async function play(story) {
   const roles = story.holds === 'company' ? ['company', story.fresh ?? 'joiner'] : ['old', 'new'];
   const [old, fresh] = roles.map((role, i) => new Side({ ns: ['ppa', 'ppb'][i], role, story: shared, app, shots }));
   const waits = story.needs.filter((key) => screens[key] === null);
-  const result = { id: story.id, title: story.title, status: 'passed', lines: [], waits };
+  const result = { id: story.id, title: story.title, status: 'passed', lines: [], ways: [], waits };
   try {
     network(story);
     await story.run({ old, fresh });
@@ -109,6 +109,12 @@ async function play(story) {
     result.lines.push(scrub(error.message).split('\n').slice(0, 6).join(' | '));
     for (const side of [old, fresh]) await side.shot('where-it-stops').catch(() => undefined);
   } finally {
+    if (story.holds) {
+      for (const side of [old, fresh]) {
+        const said = await side.call('ways').catch(() => undefined);
+        result.ways.push(`${side.role}: ${said ? `${said.files} log files, ${said.lines.length || 'no'} lines about the way` : 'log not read'}`, ...(said?.lines ?? []).map((line) => `  ${line}`));
+      }
+    }
     await old.stop();
     await fresh.stop();
   }
@@ -116,7 +122,7 @@ async function play(story) {
   result.lines.push(...shared.notes);
   result.pictures = shared.count;
   console.log(`Story ${story.id}: ${result.status}`);
-  for (const line of result.lines) console.log(`  ${line}`);
+  for (const line of [...result.lines, ...result.ways]) console.log(`  ${line}`);
   return result;
 }
 
@@ -125,8 +131,12 @@ async function play(story) {
 const chosen = only ? STORIES.filter((story) => only.split(',').includes(story.id)) : STORIES;
 const results = [];
 let reach;
+let sameExit = 'not looked at';
 try {
   net('up');
+  // Whether the two sides have one public address decides what a failed direct connection between them can mean.
+  sameExit = spawnSync('bash', [path.join(here, 'net.sh'), 'exit'], { encoding: 'utf8' }).stdout?.trim() || 'not known';
+  console.log(`Both sides leave by the same public address: ${sameExit}`);
   network({});
   reach = await relayReach();
   console.log(`Relays from the packaged app: ${JSON.stringify(reach)}`);
@@ -152,8 +162,13 @@ const report = [
   '',
   waiting.length ? `**PROOF NOT COMPLETE: ${waiting.length} stories wait for selectors in test/proof-pairing/screens.mjs.**` : failed.length || apart.length ? '' : '**Every chosen story passed.**',
   apart.length ? `
-**Added but not connected: ${apart.map((story) => story.id).join(', ')}. The app named no reason.**` : '',
+**Added but not connected: ${apart.map((story) => story.id).join(', ')}. The screens named no reason.**` : '',
   '',
+  `Both sides leave by the same public address: ${sameExit}.`,
+  '',
+  '### What the two logs say about the way',
+  '',
+  ...results.filter((story) => story.ways.length).flatMap((story) => [`**${story.id}**`, '', '```', ...story.ways, '```', '']),
 ].join('\n');
 await writeFile(path.resolve(out, 'results.md'), report);
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, report);

@@ -133,11 +133,15 @@ async function today({ old, fresh }) {
     await old.shot('shows-my-id');
   });
   await old.shot('my-id-as-it-stands');
-  // Out of whatever view My ID left open, then the Add menu of a PC that is already set up.
+  // Out of whatever view My ID left open, then the Add menu of a PC that is already set up. Only the menu: there
+  // "Connect my other device" is a new user and opens a window of its own, which this rig does not watch.
   await old.press('Escape');
   await old.press('Escape');
-  await old.tried('the Add screen', () => openConnectField(old));
-  await old.shot('add-as-it-stands');
+  await old.tried('the Add menu', async () => {
+    await openProfile(old);
+    await old.click('addButton');
+    await old.shot('add-menu');
+  });
 
   await newOwnDevice(fresh);
   await fresh.click('back');
