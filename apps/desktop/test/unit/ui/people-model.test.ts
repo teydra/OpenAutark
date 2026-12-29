@@ -27,6 +27,7 @@ test('People: labels, manager choices, scopes and reports', () => {
   // on a linked PC the company's people are listed too: the CEO can be chosen, a colleague can't (the save refuses them)
   const company = [person('owner', 'Olga', { fromEmployer: true }), person('per_c', 'Cem', { fromEmployer: true })];
   assert.deepEqual(managerOptions('ag_1', company, []).map((option) => option.value), ['', 'owner']);
+  assert.deepEqual(managerOptions('ag_1', [person('per_m', 'Max'), person('owner', 'Max', { fromEmployer: true, nameOnly: true })], []).map((option) => option.value), ['', 'per_m'], 'an entry that only names old lines is no choice');
 });
 
 test('F13: a second CEO – the role choice and its line for either role, now given on the person\'s own page', async () => {
