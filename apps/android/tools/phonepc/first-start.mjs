@@ -381,7 +381,8 @@ async function main() {
     await yes(async () => (await get()).asking, 'the PC to say that a device wants to join', ASKS);
     await ended();
     await opened('connect');
-    // A request whose digits nobody typed ends with the app. The person types the number again, at once: what is left of the old request on the PC must not stand in the way.
+    // A request whose digits nobody typed ends with the app. The PC forgets it 30 s after its last word (ASK_GONE); until then digits typed there are for that one.
+    await yes(async () => !(await get()).asking, 'the PC to forget the request of the app that ended', 90_000);
     await typed(number);
     await yes(async () => (await get()).asking, 'the PC to say that a device wants to join', ASKS);
     await sleep(3000); // both ways ask at once; the PC says how many it takes, the first two of the four where it heard through the server alone
