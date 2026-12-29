@@ -12,7 +12,7 @@ import type { RpcExtras } from '../rpc/extras.ts';
 import type { PwaService } from '../pwa/service.ts';
 import { qrDataUrl } from '../pwa/qr.ts';
 import { takesCompanyCard } from '../devices/company-card.ts';
-import { createDevices } from '../devices/connect.ts';
+import { createDevices, type DevicesInput } from '../devices/connect.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { createPeople } from './people.ts';
 import { createPolicyApi } from '../routing/policies.ts';
@@ -21,6 +21,7 @@ import { RpcServer } from '../rpc/server.ts';
 import { HttpServer } from '../http/server.ts';
 import { DEFAULT_PORT, bindHostFor } from '../http/listen.ts';
 import type { PeerMode, PeerServer } from '../http/peer-server.ts';
+import type { Finding } from '../devices/finding.ts';
 import { startFeedbackReceiver } from '../feedback/receive.ts';
 import { Onboarding } from '../onboarding/service.ts';
 import { createTeamStart } from './team-start.ts';
@@ -68,6 +69,8 @@ export interface NetworkOptions {
   findable?: false;
   /** 2.1.87: the meeting server for this process (headless CLI `--relay`; '' = off); default settings.devices.relay. */
   relay?: string;
+  /** Tests: public relays of their own (devices/connect.ts). */
+  find?: DevicesInput['find'];
 }
 
 export interface Network {
@@ -80,6 +83,8 @@ export interface Network {
   portability: Portability;
   /** Dedicated listener linked PCs reach this PC on (started by main.ts, closed on shutdown). */
   peer: PeerServer;
+  /** This PC's one Finder over the public relays, for My ID too (main.ts). */
+  finding: Finding;
   /** The device connections (meeting server, connect requests, LAN answers): stopped before the peer listener. */
   devices?: { stop(): void; loaded?(): void };
   /** The updater's restart pause (system.prepareRestart): closed first at shutdown, so its timer never starts agent work again. */
@@ -125,7 +130,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
   registerPane(core.mesh, services); // 21.11.2026: the pane between people – put, remove, share, relay (runtime/pane)
   const devices = await createDevices({
     s, identity: core.identity, mesh: core.mesh, computer, browser,
-    adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer, findable: options.findable, relay: options.relay,
+    adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer, findable: options.findable, relay: options.relay, find: options.find,
     rpc: () => rpc, // P8: a linked phone's calls run on the RPC server (made below; a phone links only after the start)
   });
   if (options.peer === 'off' || options.peer === 'self') keepRelayShut(s); // 24.12.2026: the setting still says 'lan' on a phone
@@ -226,7 +231,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
 
   return Object.assign(network, {
     rpc, http, pwa: devices.pwa, computer, browser, portability, extras, pluginCode,
-    peer: devices.peer,
+    peer: devices.peer, finding: devices.finding,
     devices: { stop: devices.stop, loaded: () => devices.remote.refresh() },
     restartPause, cleanup,
     /** What this PC offers linked PCs (computer use, browser); phones are probed on request only. */
