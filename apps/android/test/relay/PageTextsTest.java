@@ -113,7 +113,8 @@ public final class PageTextsTest {
         List<String> all = new ArrayList<>();
         phone.open(one.key);
         for (int each = 1; each <= 50; each++) { all.add("t" + each); phone.line("t" + each); }
-        within(10_000, () -> phone.texts.box().waiting(one.key).equals(all), () -> "all wait for the PC, but only: " + phone.texts.box().waiting(one.key));
+        // Each line is synced to the disk by itself: 50 took up to 8.6 s on GitHub's Windows machine with nothing beside them.
+        within(60_000, () -> phone.texts.box().waiting(one.key).equals(all), () -> "all wait for the PC, but only: " + phone.texts.box().waiting(one.key));
         one.open(phone);
         within(60_000, () -> one.got.size() >= 10, "they leave as soon as it runs");
         phone.close();
