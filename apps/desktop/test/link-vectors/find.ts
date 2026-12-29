@@ -23,7 +23,7 @@ import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import { b64std, b64url, concat, fromB64url, fromUtf8, hex, utf8, writeU32, type Bytes } from '../../src/shared/bytes.ts';
 import { aesKey, fingerprint, sealWith, sha256, sha512, x25519, x25519FromSeed } from '../../src/shared/link/crypto.ts';
 import { placeKind, turnKind } from '../../src/shared/link/find/address.ts';
-import { hostOf, linkText, LINK_START, QR_START, qrText, readLink, readQr, type Qr } from '../../src/shared/link/find/links.ts';
+import { COMPANY_QR_START, hostOf, linkText, LINK_START, QR_START, qrText, readLink, readQr, type Qr } from '../../src/shared/link/find/links.ts';
 import { cutWord, joinWord, PIECE, readMessage, readWord, writeMessage, writeWord, type Message, type Word } from '../../src/shared/link/find/messages.ts';
 import {
   CHARS, codeRoot, doorRoot, findKey, findPub, hourOf, inboxPlace, keysOf, linkRoot, MAX_JSON, numberRoot, openMessage, pad, pairRoot, qrRoot, rankOf,
@@ -349,18 +349,23 @@ async function linksOf(one: Device) {
     { ...code, want: 'company', at: [] },
   ];
   const qrWith = (raw: Uint8Array): string => `${QR_START}${b64url(raw)}.id`;
-  const rawOf = (text: string): Bytes => fromB64url(text.slice(QR_START.length, -3));
+  const rawOf = (text: string): Bytes => fromB64url(text.slice(text.indexOf('#id2.') + 5, -3));
   const good = codes.map((each) => {
     const text = qrText(each);
     must(qrText(readQr(text)!) === text, 'the code is read back');
     return { want: each.want, fingerprint: hex(each.fingerprint), value: hex(each.value), at: each.at, bytes: hex(rawOf(text)), text };
   });
-  const [full, , empty] = good.map(({ text }) => text) as [string, string, string];
+  const [full, friend, empty] = good.map(({ text }) => text) as [string, string, string];
+  const underPair = (text: string): string => text.replace(QR_START, COMPANY_QR_START);
+  // Read, but written as `as`.
+  const also = [{ why: 'a company under the address of My ID', text: empty.replace(COMPANY_QR_START, QR_START), as: empty }];
+  for (const { why, text, as } of also) must(text !== as && qrText(readQr(text)!) === as, why);
   const changed = (at: number, ...to: number[]): string => { const raw = rawOf(full); raw.set(to, at); return qrWith(raw); };
   const bad = [
     { why: 'version 1', text: changed(0, 1) }, { why: 'purpose 0', text: changed(1, 0) }, { why: 'purpose 4', text: changed(1, 4) }, { why: 'port 1023', text: changed(54, 3, 255) },
     { why: 'a place behind an empty one', text: changed(50, 0, 0, 0, 0, 0, 0) }, { why: '67 bytes', text: qrWith(rawOf(full).slice(0, 67)) }, { why: 'nothing at the end', text: full.slice(0, -3) },
     { why: 'another address in front', text: full.replace('openautark.com', 'example.com') }, { why: 'another spelling of the same bytes', text: empty.replace(/A\.id$/, 'B.id') },
+    { why: 'a device under the address of a company', text: underPair(full) }, { why: 'a friend under the address of a company', text: underPair(friend) },
   ];
   for (const { why, text } of bad) must(!readQr(text), why);
 
@@ -376,7 +381,7 @@ async function linksOf(one: Device) {
     { why: '32 characters', last33: '1'.repeat(32) }, { why: 'a letter that is never used', last33: `${'1'.repeat(32)}0` },
   ];
   for (const { why, last33 } of none) must(!readLink(last33), why);
-  return { qr: { good, bad }, link: { hostKey: hex(one.pub), hostText: `autark-meet-v3|${b64url(one.pub)}`, good: links, bad: none } };
+  return { qr: { good, also, bad }, link: { hostKey: hex(one.pub), hostText: `autark-meet-v3|${b64url(one.pub)}`, good: links, bad: none } };
 }
 
 // ------------------------------------------------------------------ the file

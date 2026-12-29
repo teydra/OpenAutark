@@ -64,7 +64,21 @@ public final class ConnectionAddressTest {
             equal("This code belongs to a My ID.", ConnectionAddress.refused(own.replace("#", "%23"), "other"));
             check(ConnectionAddress.scanned(own) == null && ConnectionAddress.fromLink(own) == null);
         }
-        equal("other", ConnectionAddress.refused(newer + "AgM" + tail, "other"));
+        // A company's begins with /pair/, which the phone's own camera opens in this app; it is taken under either address, a My ID's never here.
+        String pair = "https://openautark.com/pair/#id2.";
+        for (String company : new String[] {pair + "AgM" + tail, newer + "AgM" + tail}) {
+            equal("other", ConnectionAddress.refused(company, "other"));
+            equal(company, ConnectionAddress.scanned(company));
+            equal(company, ConnectionAddress.fromLink(company));
+            equal(company, ConnectionAddress.fromLink(company.replace("#", "%23")));
+            equal("", ConnectionAddress.digits(company));
+            check(ConnectionAddress.incomplete(company) == null);
+            for (String cut : new String[] {company.replace(".id", ""), company.substring(0, 60)}) {
+                check(ConnectionAddress.fromLink(cut) == null);
+                equal("This link is not complete. Scan the QR code again.", ConnectionAddress.incomplete(cut));
+            }
+        }
+        for (String under : new String[] {pair + "AgE" + tail, pair + "AgI" + tail}) check(ConnectionAddress.scanned(under) == null && ConnectionAddress.fromLink(under) == null); // a My ID under a company's address
         for (String foreign : new String[] {"https://evil.test/my-id/#id1.AQC8", "https://openautark.com/pair/#12", "", null}) equal("other", ConnectionAddress.refused(foreign, "other"));
         check(ConnectionAddress.sameOrigin("http://127.0.0.1:47920", "http://127.0.0.1:47920/#/chat/x"));
         check(ConnectionAddress.sameOrigin("http://127.0.0.1:47920", "http://127.0.0.1:47920/ws"));

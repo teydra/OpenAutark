@@ -14,8 +14,6 @@ import com.teydralab.autark.android.relay.find.Qr;
 public final class PairTarget {
     public static final String INCOMPLETE = "This link is not complete. Scan the QR code again.";
     static final String SEVERAL = "Several companies have these digits. Scan the QR code or use a join code.";
-    /** How the newer QR code starts (relay/find/Qr); what it is for stands inside. */
-    public static final String QR = "https://openautark.com/my-id/#id2.";
     private static final String OPENED = "opened#";
 
     /** The Company ID or My ID, digits only; "" when a QR code names its device instead. */
@@ -41,7 +39,7 @@ public final class PairTarget {
      *  throws with a short sentence else. */
     public static PairTarget of(String text) {
         String value = text == null ? "" : text.trim();
-        if (value.startsWith(QR)) {
+        if (Qr.begins(value)) {
             Qr qr = Qr.read(value);
             if (qr == null || !qr.want.equals(ProofV2.COMPANY)) throw new IllegalArgumentException(INCOMPLETE);
             return new PairTarget("", null, false, qr, value, null);

@@ -98,6 +98,7 @@ public final class FindClassesTest {
             same("QR read", one.get("want") + " " + one.get("fingerprint") + " " + one.get("value") + " " + one.get("at"),
                 read == null ? null : read.want + " " + Strict.hex(read.fingerprint) + " " + Strict.hex(read.value) + " " + read.at);
         }
+        for (Object value : list(qr, "also")) same("QR: " + of(value).get("why"), of(value).get("as"), Qr.read((String) of(value).get("text")).text());
         for (Object value : list(qr, "bad")) same("no QR: " + of(value).get("why"), true, Qr.read((String) of(value).get("text")) == null);
     }
 

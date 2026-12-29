@@ -1,5 +1,5 @@
 // Owns: what the one field "Enter a code" accepts (identity-sync P5) – a join code (relay/Invite), the newer QR code of a
-// company's PC (PairTarget.QR), and a Company ID or My ID, typed ("482 913 076") or as
+// company's PC (relay/find/Qr), and a Company ID or My ID, typed ("482 913 076") or as
 // the QR's pair link (PAIR_LINK + "<company key>#<code>", of older PCs the code alone, apps/desktop/src/shared/api/methods-phone.ts
 // PHONE_PAIR_LINK; Android App Links open it here) – handed on as relay/PairTarget's text, so the key stays with the digits –, its 9th digit the Luhn check digit of the first 8 so a typo is caught before anything is sent (the
 // desktop's shared/company/codes.ts readCode, same words) – and the origin comparison for the local entrance
@@ -48,7 +48,7 @@ public final class ConnectionAddress {
         String value = plain(text);
         if (isMyId(value)) throw new IllegalArgumentException(MY_ID_WORDS);
         int link = value.indexOf("/pair/#"), old = value.indexOf("/pair#");
-        if (Invite.looksLikeOne(value) || link < 0 && old < 0) return PairTarget.of(value).text();
+        if (Qr.begins(value) || Invite.looksLikeOne(value) || link < 0 && old < 0) return PairTarget.of(value).text();
         String rest = value.substring(link >= 0 ? link + "/pair/#".length() : old + "/pair#".length());
         if (!rest.contains("#") && !rest.matches("[\\d\\s-]*")) throw new IllegalArgumentException(PairTarget.INCOMPLETE);
         return PairTarget.of(rest).text();
@@ -58,7 +58,7 @@ public final class ConnectionAddress {
     public static String digits(String code) { return whole(code) ? "" : code.substring(code.lastIndexOf('#') + 1); }
 
     /** Whether what code() gave says by itself which device is meant, so nothing is left to type or compare. */
-    public static boolean whole(String code) { return code.startsWith(PairTarget.QR) || Invite.looksLikeOne(code); }
+    public static boolean whole(String code) { return Qr.begins(code) || Invite.looksLikeOne(code); }
 
     /** What to say to a link of this host for a company, or to a join code, that is not all there; null for everything else. */
     public static String incomplete(String text) {
@@ -77,7 +77,7 @@ public final class ConnectionAddress {
     /** Some apps hand a link on with its # written as %23. */
     private static String plain(String text) { return text == null ? "" : text.trim().replace("%23", "#"); }
 
-    private static boolean ours(String url) { return url.startsWith(PAIR_LINK) || url.startsWith(PairTarget.QR) || url.startsWith(META_PAIR_LINK) || url.startsWith(OLD_PAIR_LINK); }
+    private static boolean ours(String url) { return url.startsWith(PAIR_LINK) || Qr.begins(url) || url.startsWith(META_PAIR_LINK) || url.startsWith(OLD_PAIR_LINK); }
 
     /** The code of an opened pair link (App Links: https://openautark.com/pair/#<key>#<code>, or an older PC's without the key) or of
      *  the newer QR link of a company, else null. */

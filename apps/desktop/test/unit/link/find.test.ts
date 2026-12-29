@@ -134,6 +134,7 @@ test('addresses, SDP, QR code and guest link', () => {
     assert.equal(qrText({ want, fingerprint: fromHex(fingerprint), value: fromHex(value), at }), text);
     assert.deepEqual(readQr(text), { want, fingerprint: fromHex(fingerprint), value: fromHex(value), at });
   }
+  for (const { why, text, as } of file.qr.also) assert.equal(qrText(readQr(text)!), as, why);
   for (const { why, text } of file.qr.bad) assert.equal(readQr(text), undefined, why);
   assert.equal(file.link.hostText, `autark-meet-v3|${Buffer.from(raw(file.link.hostKey)).toString('base64url')}`);
   for (const { host, secret, last33, link } of file.link.good) {

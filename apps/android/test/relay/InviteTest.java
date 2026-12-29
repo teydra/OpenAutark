@@ -10,7 +10,7 @@ import java.util.Arrays;
 public final class InviteTest {
     private static int assertions;
     static final String CODE = "AJ1-811926419-6UUzsFtpnxwu-U2_LFahhQECAwQFBgcICQoLDA0ODxA";
-    private static final String QR = "https://openautark.com/my-id/#id2.AgM0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAA.id";
+    private static final String QR = "https://openautark.com/pair/#id2.AgM0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAA.id";
 
     public static void main(String[] args) throws Exception {
         PairTargetTest.Company[] both = PairTargetTest.sameDigits();
