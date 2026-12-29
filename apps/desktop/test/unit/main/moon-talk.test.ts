@@ -140,9 +140,9 @@ test('on the live line words come one by one, count when the whole sentence gets
 });
 
 test('a long sentence cut in the middle: its reading counts, and the line gets the rest again', async () => {
-  const parts: string[] = [], takes: number[] = [], sent = [0];
+  const parts: string[] = [], ways: string[] = [], takes: number[] = [], sent = [0];
   const line = { up: () => true, sound: (samples: Float32Array) => { sent[sent.length - 1]! += samples.length; }, end: () => { sent.push(0); }, dead: () => assert.fail('dead') };
-  const ear = moonEar({ line, async hear(samples, before, now) { if (!now) takes.push(samples.length); await tick(); return now ? new Promise<string>(() => {}) : 'up to the cut'; }, live: () => {}, part: (words) => parts.push(words), unheard: () => assert.fail('unheard'), wait: async () => {} });
+  const ear = moonEar({ line, async hear(samples, before, now) { if (!now) takes.push(samples.length); await tick(); return now ? new Promise<string>(() => {}) : 'up to the cut'; }, live: () => {}, part: (words, how) => { parts.push(words); ways.push(how.way); }, unheard: () => assert.fail('unheard'), wait: async () => {} });
   let fed = 0;
   const speak = async (ms: number, loud = 0.2) => { for (let at = 0; at < ms; at += 32) { fed += 512; ear.sound(Float32Array.from({ length: 512 }, (_, i) => Math.sin(i / 5) * loud)); await tick(); } };
   await speak(11_000);
@@ -153,4 +153,5 @@ test('a long sentence cut in the middle: its reading counts, and the line gets t
   ear.heard(1, 'and the rest');
   await speak(1000, 0.0005);
   assert.deepEqual(parts, ['up to the cut', 'and the rest']);
+  assert.deepEqual(ways, ['line', 'line'], 'the log must not look as if the line had failed');
 });

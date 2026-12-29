@@ -249,7 +249,7 @@ public final class MoonTalkTest {
             return "up to the cut";
         }, new MoonEar.Words() {
             @Override public void live(String words) {}
-            @Override public void part(String words, MoonEar.How how) { parts.add(words); }
+            @Override public void part(String words, MoonEar.How how) { check("line".equals(how.way), "the log must not look as if the line had failed"); parts.add(words); }
             @Override public void unheard() { parts.add("?"); }
         }, line);
         ear.start();
