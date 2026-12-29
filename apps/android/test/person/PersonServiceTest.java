@@ -163,7 +163,9 @@ public class PersonServiceTest {
         final List<Map<String, Object>> events = new ArrayList<>();
         final List<String> notices = new ArrayList<>();
         @Override public String myName() { return person; }
-        @Override public void friends(Map<String, Object> event) { events.add(event); }
+        /** The page that hears it as well. */
+        java.util.function.Consumer<Map<String, Object>> hears = event -> {};
+        @Override public void friends(Map<String, Object> event) { events.add(event); hears.accept(event); }
         @Override public void friendNotice(String kind, String friend, String name, String text) { notices.add(text == null ? "-" : (kind + " " + name + " " + text).trim()); }
 
         Look look() { return parts.store.look(); }

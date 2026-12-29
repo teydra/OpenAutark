@@ -26,7 +26,8 @@ public final class Friends implements FriendPost.To {
     static final long RING_MS = 30_000;
     /** So long the end of a call may be under way: it goes the same way as the ring, or it could come before it. */
     private static final int END_SECONDS = 120;
-    private static final int PAGE = 60, LAST_MAX = 200, SDP_MAX = 60_000, ANY_ID_MAX = 200;
+    static final int SDP_MAX = 60_000;
+    private static final int PAGE = 60, LAST_MAX = 200, ANY_ID_MAX = 200;
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final List<String> STEPS = Arrays.asList("ring", "take", "offer", "answer", "end");
     private static final List<String> ENDS = Arrays.asList("hung", "declined", "taken", "busy", "blocked");
