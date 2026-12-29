@@ -13,7 +13,7 @@
 // CEO 15.12.2026: no pop-up menu – a right-click does nothing; the dot's × puts it away (act 'hide'). While the app's
 // page holds a call the dot is the call pill – a live mark and who, Open (the app at that chat) and End (act 'hangup') –
 // and a folded tab shows the call by its colour. CEO 15.12.2026: the panel is the phone's quick area – head [details arrow]
-// [To: Your tasks] [call] [×], input [screenshot] [text] [mic] [send]; the arrow shows the same rows as the phone (float-quick.ts).
+// [To: Your tasks] [call] [moon] [×], input [screenshot] [text] [mic] [send]; the arrow shows the same rows as the phone (float-quick.ts).
 // 18.12.2026: every action has a limit (WAIT_MS), so no tap waits for ever; one without an answer says so and is never sent
 // again by itself. The page tells main while it has a recording (act 'take'), so that it is not ended meanwhile.
 // Owns: the look and the input of the button. Never: talks to anything but its own /act, keeps text or audio after a
@@ -42,6 +42,7 @@ const ICONS: Record<string, string> = {
   down: '<path d="M6 9l6 6 6-6"/>',
   up: '<path d="M6 15l6-6 6 6"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  moon: '<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>',
   app: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
   end: '<path d="M3 15c5-4.5 13-4.5 18 0l-2.5 2.5-3.5-1.5v-2.5a10 10 0 0 0-6 0V16l-3.5 1.5z"/>',
 };
@@ -158,6 +159,7 @@ function render(next) {
     $('shots').append(img);
   });
   say(view.note);
+  $('moon').hidden = !view.moon;
   const quick = view.look === 'panel' && view.quick ? view.quick : null; // the arrow's rows, as on the phone
   $('quick').hidden = !quick; $('input').hidden = !!quick; $('shots').hidden = !!quick;
   const details = $('details'); details.innerHTML = icon(quick ? 'down' : 'up'); // as on the phone: up while closed
@@ -384,6 +386,10 @@ document.addEventListener('DOMContentLoaded', () => {
   $('shot').onclick = () => act({ act: 'shot' });
   $('mic').onclick = micToggle;
   $('call').onclick = () => post(true);
+  $('moon').onclick = async () => {
+    if (rec) await micToggle(); else if (hearing) await hearing.done; // words being dictated stay in the draft
+    act({ act: 'moon' });
+  };
   $('send').onclick = () => post(false);
   $('close').onclick = () => { if (!cancelTake()) act({ act: 'close' }); }; // CEO 18.12.2026: the panel's × closes only the panel, like Escape and like the phone; the dot's × puts the bubble away
   $('text').addEventListener('keydown', (e) => {
@@ -409,6 +415,7 @@ const BODY = `
     <button id="details" data-icon="up" title="${QUICK_WORDS.show}" aria-label="${QUICK_WORDS.show}"></button>
     <span id="note" role="status">${QUICK_WORDS.to}</span>
     <button id="call" data-icon="call" title="Call" aria-label="Call"></button>
+    <button id="moon" data-icon="moon" title="Moonwalk" aria-label="Moonwalk" hidden></button>
     <button id="close" data-icon="close" title="Close" aria-label="Close"></button>
   </div>
   <div class="row" id="input">

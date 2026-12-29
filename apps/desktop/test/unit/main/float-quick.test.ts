@@ -117,7 +117,7 @@ test('the panel: the arrow shows the lines, a tap opens, the arrow again or clos
 test('the PC panel says what the phone says: same head, same input, same panel words; no grip, no fold block', () => {
   const page = floatPage();
   const head = /<div id="panel"[^>]*>\s*<div class="row">([\s\S]*?)<\/div>/.exec(page)?.[1] ?? '';
-  assert.deepEqual([...head.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ['details', 'note', 'call', 'close'], 'head: arrow, To, Call, ×');
+  assert.deepEqual([...head.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ['details', 'note', 'call', 'moon', 'close'], 'head: arrow, To, Call, Moonwalk, ×');
   assert.match(head, /title="Show details"/);
   assert.match(head, /To: Your tasks/);
   const input = /<div class="row" id="input">([\s\S]*?)<\/div>/.exec(page)?.[1] ?? '';

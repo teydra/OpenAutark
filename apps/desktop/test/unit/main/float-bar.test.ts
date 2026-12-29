@@ -26,7 +26,7 @@ import type { NavigateRequest } from '../../../src/shared/api/desktop.ts';
 
 const AREA: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
 
-function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; deaf?: number; home?: { x: number; y: number }; shot?: 'never' | 'once'; lose?: number } = {}) {
+function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; deaf?: number; home?: { x: number; y: number }; shot?: 'never' | 'once'; lose?: number; moon?: () => void } = {}) {
   let bounds: Rect = { x: 0, y: 0, width: DOT, height: DOT };
   const looks: FloatLook[] = [];
   const calls: Array<{ method: string; params: any }> = [];
@@ -66,6 +66,7 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
     open: (request) => { opened.push(request); },
     call: (id) => { called.push(id); },
     endCall: (id) => { ended.push(id); },
+    ...(options.moon ? { moon: options.moon } : {}),
     shownChanged: (on) => { shown.push(on); },
     after: (ms, fn) => { const timer = { ms, fn, cancelled: false }; timers.push(timer); return () => { timer.cancelled = true; }; },
     primaryArea: () => AREA,
@@ -374,6 +375,16 @@ test('a call that never starts drops "Calling…"; a call started in the app sho
   assert.equal(bar.view().look, 'tab');
   assert.equal(bar.view().call?.title, 'Mia');
   assert.equal((await bar.act({ act: 'unfold' })).look, 'call');
+});
+
+test('the moon beside the call button: only where the live panel is, and a tap puts the bubble\'s panel away for it', async () => {
+  assert.equal((await rig().bar.act({ act: 'open' })).moon, undefined);
+  let moons = 0;
+  const { bar } = rig({ moon: () => { moons++; } });
+  assert.equal((await bar.act({ act: 'open' })).moon, true);
+  assert.equal((await bar.act(readAction({ act: 'moon' })!)).look, 'dot');
+  assert.equal(moons, 1);
+  assert.match(floatPage(), /id="call"[^\n]*\n\s*<button id="moon" data-icon="moon" title="Moonwalk"/);
 });
 
 test('the new actions are read from the page', () => {

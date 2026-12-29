@@ -51,12 +51,12 @@ test('the bubble: dot with the mark, a tap opens the panel, Close puts it away',
   await bubble.waitForTimeout(400);
   await bubble.screenshot({ path: path.join(shots, 'bubble-01-dot.png') });
 
-  // A tap opens the panel: head and one text field (no grip, no fold block – a4e14b4f3).
+  // A tap opens the panel: head (with Moonwalk's moon beside Call) and one text field (no grip, no fold block – a4e14b4f3).
   await dot.click({ position: { x: 24, y: 28 } });
   const panel = bubble.locator('#panel');
   await panel.waitFor({ state: 'visible', timeout: 20_000 });
   await bubble.locator('#text').waitFor({ state: 'visible', timeout: 10_000 });
-  for (const id of ['#details', '#call', '#close', '#shot', '#mic', '#send']) {
+  for (const id of ['#details', '#call', '#moon', '#close', '#shot', '#mic', '#send']) {
     assert.equal(await panel.locator(id).count(), 1, `the panel has ${id}`);
   }
   await bubble.waitForTimeout(400);
@@ -76,7 +76,7 @@ test('the bubble: dot with the mark, a tap opens the panel, Close puts it away',
   assert.equal(await win.evaluate((w) => w.isVisible()), false, "the dot's × puts the bubble away");
   assert.equal(await win.evaluate((w) => w.isDestroyed()), false, 'its window stays for the next time');
 
-  // Even hidden: Settings finds the page by name, and its start opens the same field as the shortcut.
+  // Even hidden: Settings finds the page by name, and its button opens the same panel as the shortcut.
   await (await app.browserWindow(main)).evaluate(w => w.setContentSize(1280, 860));
   // A fresh profile is still in setup, which hides the sidebar (and its Settings search).
   const info = await runtimeInfo(profile);
@@ -92,7 +92,7 @@ test('the bubble: dot with the mark, a tap opens the panel, Close puts it away',
   await main.locator('#settings-moonwalk').waitFor();
   await search.fill('');
   await search.press('Escape');
-  await main.getByText('Keyboard shortcut', { exact: true }).waitFor();
+  await main.getByText('On this computer', { exact: true }).waitFor();
   for (const theme of ['light', 'dark']) {
     await main.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
     await main.waitForTimeout(300);
@@ -105,7 +105,7 @@ test('the bubble: dot with the mark, a tap opens the panel, Close puts it away',
     quick = app.windows().find(w => w.url().startsWith('wf-file://moon'));
     if (!quick) await main.waitForTimeout(100);
   }
-  assert.ok(quick, 'the quick start opens even with the dot hidden');
+  assert.ok(quick, 'the panel opens even with the dot hidden');
   const field = quick.getByRole('textbox', { name: 'Job for Moonwalk' });
   await field.fill('Read the page');
   await field.press('Enter');
