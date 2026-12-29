@@ -62,6 +62,11 @@ test('a person is drawn by their id in the people list of this page', () => {
   assert.deepEqual(devicePeople(company, { ...window, people: [] }).map((person) => [person.name, person.personId]), [['Stan', 'human'], ['Anna', undefined]], 'names stay before the people are read');
 });
 
+test('an entry that only names old lines takes nobody their picture', () => {
+  const twice = [{ id: 'human', name: 'Stan' }, { id: 'per_anna00001', name: 'Anna' }, { id: 'owner', name: 'Anna', nameOnly: true as const }];
+  assert.deepEqual(devicePeople(company, { ...window, people: twice }).map((person) => person.personId), ['human', 'per_anna00001']);
+});
+
 test('a row from before the numbers joins its person; a person nobody can name is still shown', () => {
   const list = [...company, device('old', { personId: 'per_anna00001' }), device('stray', { personId: 'per_gone000001' })];
   assert.deepEqual(says(list, window), ['Stan (you): *desk tower phone', 'Anna: studio old annas-phone', 'Unknown person: stray']);

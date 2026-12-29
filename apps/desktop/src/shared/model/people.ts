@@ -72,6 +72,8 @@ export interface Person {
   revokedAt?: number;
   /** On an employee's PC: a colleague its company named (devices/company-facts.ts) – shown, never managed here. */
   fromEmployer?: true;
+  /** With fromEmployer: an old app's note of someone who has a row of their own here. Names old lines; no list shows it. */
+  nameOnly?: true;
   /** Owner's view only: the person's connected devices. */
   devices?: PersonDevice[];
 }

@@ -37,7 +37,7 @@ const listPeople = defineTool<Record<string, never>>({
   needs: {},
   describe: () => internal('List the people of the organisation'),
   async run(_args, ctx) {
-    const people = ctx.services.people?.list().filter((person) => person.status !== 'revoked') ?? [];
+    const people = ctx.services.people?.list().filter((person) => person.status !== 'revoked' && !person.nameOnly) ?? [];
     const company = reach(ctx, OWNER_ALIAS); // only on an employee's PC
     const companyRow = company.pc && !people.some((person) => person.id === OWNER_ALIAS) ? [{ id: OWNER_ALIAS, name: 'The owner of the company this PC works in', ...company }] : [];
     if (!people.length && !companyRow.length) return text('Only the person I work for ("human") – no colleagues in the organisation yet.');
