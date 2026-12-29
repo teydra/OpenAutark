@@ -7,11 +7,10 @@ import assert from 'node:assert/strict';
 import { MINUTE, Net } from '../link/find-net.ts';
 import { World, settle, stopAll } from '../company/rig.ts';
 import { company, join, level, makePc, type Pc } from '../company/pcs.ts';
-import { GoneWords } from '../../../src/runtime/company/gone-words.ts';
 import { removalsOf } from '../../../src/runtime/company/heard.ts';
 import { KEEP_MS, type Removed } from '../../../src/runtime/company/removed.ts';
 import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
-import { Air, onRelays, type Found } from './ways-rig.ts';
+import { Air, companyOnRelays, goneOf as goneOfDev, type Found } from './ways-rig.ts';
 
 afterEach(stopAll);
 
@@ -20,20 +19,8 @@ const key = (pc: Pc): string => pc.dev.company.selfKey;
 const lists = (on: Pc, pc: Pc): boolean => { const entry = on.dev.numbers.deviceByKey(key(pc)); return Boolean(entry && !entry.removedAt); };
 const linked = (one: Pc, two: Pc): boolean => one.dev.mesh.online(id(two)) || two.dev.mesh.online(id(one));
 
-const goneOf = ({ dev }: Pc): GoneWords => new GoneWords({
-  company: dev.company, removed: (dev.company as typeof dev.company & { removed: Removed }).removed, db: dev.db, numbers: () => dev.numbers, clock: dev.clock,
-});
-/** As devices/connect.ts wires it. */
-function relays(net: Net, air: Air, pc: Pc): Found {
-  const { dev } = pc, gone = goneOf(pc);
-  const found: Found = onRelays(net, air, dev, {
-    gone, over: () => found.finding.look(), rows: () => dev.company.state.rows(),
-    knows: (of) => of === dev.company.selfKey || Boolean(dev.numbers.deviceByKey(of)) || removalsOf(dev.db).some((one) => one.key === of),
-  });
-  found.ways.words = async (deviceId, word, answered) => { if (word.w === 'gone') await gone.read(dev.repo.get(deviceId)!.publicKey!, word, answered); };
-  dev.company.onChange(() => found.finding.look());
-  return found;
-}
+const goneOf = ({ dev }: Pc) => goneOfDev(dev);
+const relays = (net: Net, air: Air, { dev }: Pc): Found => companyOnRelays(net, air, dev);
 /** Nothing but the relays reaches any of them from here on: every link is cut and no new one opens. */
 async function onlyRelays(...pcs: Pc[]): Promise<Air> {
   for (const { dev } of pcs) dev.off = true;

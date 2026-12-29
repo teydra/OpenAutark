@@ -3,6 +3,10 @@
 // Owns: this rig only. Never: asserts anything.
 
 import { readFileSync } from 'node:fs';
+import { GoneWords } from '../../../src/runtime/company/gone-words.ts';
+import { removalsOf } from '../../../src/runtime/company/heard.ts';
+import { Removed } from '../../../src/runtime/company/removed.ts';
+import { admitRows } from '../../../src/runtime/company/trust.ts';
 import type { Bus } from '../../../src/runtime/bus.ts';
 import type { SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { AppFinder } from '../../../src/runtime/devices/finding.ts';
@@ -13,6 +17,7 @@ import type { PcRtc } from '../../../src/runtime/devices/rendezvous/pc-rtc.ts';
 import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import type { RtcSocket } from '../../../src/runtime/devices/rendezvous/rtc-socket.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
+import type { Dev } from '../company/rig.ts';
 import type { Net, Spec } from '../link/find-net.ts';
 import { ManualClock, silentLog } from './fakes.ts';
 import { socketPair } from './socket-pair.ts';
@@ -69,4 +74,21 @@ export function onRelays(net: Net, air: Air, pc: Pc, more: Partial<CompanyWaysDe
   }, air.rtc(pc.name));
   ways.start();
   return { ways, finding, on, dials };
+}
+
+/** The removals a PC keeps: the runtime's own, or for one of company/rig.ts without its services the same made here. */
+const removedOf = ({ db, numbers, clock, bus, company, mesh }: Dev): Removed =>
+  (company as typeof company & { removed?: Removed }).removed ?? new Removed({ s: { db, numbers, log: silentLog, clock, bus }, company, mesh, endWork: () => undefined });
+export const goneOf = (dev: Dev): GoneWords => new GoneWords({ company: dev.company, removed: removedOf(dev), db: dev.db, numbers: () => dev.numbers, clock: dev.clock });
+/** This PC of a company (company/rig.ts) on the relays, with its removals and leaves, as devices/connect.ts wires it. */
+export function companyOnRelays(net: Net, air: Air, dev: Dev): Found {
+  const gone = goneOf(dev);
+  const found: Found = onRelays(net, air, dev, {
+    gone, over: () => found.finding.look(), rows: () => dev.company.state.rows(),
+    knows: (of) => of === dev.company.selfKey || Boolean(dev.numbers.deviceByKey(of)) || removalsOf(dev.db).some((one) => one.key === of),
+    admit: (rows, key) => admitRows({ db: dev.db, numbers: dev.numbers, log: silentLog, clock: dev.clock }, rows, key),
+  });
+  found.ways.words = async (deviceId, word, answered) => { if (word.w === 'gone') await gone.read(dev.repo.get(deviceId)!.publicKey!, word, answered); };
+  dev.company.onChange(() => found.finding.look());
+  return found;
 }

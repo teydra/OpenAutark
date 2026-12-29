@@ -256,7 +256,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
     peerPort: () => (selfOnly ? undefined : peer?.port()),
   });
   // 22.12.2026: whoever was off when a company was left here hears it from any company of this PC (rendezvous/courier.ts)
-  const courier = new Courier({ dir: parcelsDir(s.host.app), companies: s.host.app.companies, log: s.log, now: () => s.clock.now() });
+  const courier = new Courier({ dir: parcelsDir(s.host.app), companies: s.host.app.companies, finding, log: s.log, now: () => s.clock.now() });
   resumeFirstRun(s, s.host.app.dataDir);
   await remote.finishJoin();
   const http: PairingHttp = {
@@ -315,7 +315,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
     carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
   });
   const lists = async (id: string) => { const sync = running.get(s); if (!sync) throw new Error('the sync does not run'); return takeLists(sync, id); };
-  const leaving = createLeaving({ s, company, mesh, lists, tellPhones: (ids, leave) => bridge.tellLeft(ids, leave), relay: relayUrl });
+  const leaving = createLeaving({ s, company, identity, mesh, lists, tellPhones: (ids, leave) => bridge.tellLeft(ids, leave), relay: relayUrl });
   // Every company carries the other companies’ leaves too.
   courier.start();
   const stun = () => rtcStun(s.settings.get().devices);
