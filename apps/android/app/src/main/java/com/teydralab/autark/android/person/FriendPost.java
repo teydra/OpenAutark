@@ -19,10 +19,6 @@ public interface FriendPost {
         void sent(String key, String id);
     }
 
-    interface Maker {
-        /** `speaker` signs and makes the keys of each pair, until `close`. */
-        FriendPost open(Speaker speaker, To to);
-    }
 
     /** The devices a way is held to: every live one of every friend, and the person's own others. Each call replaces the set. */
     void listen(Set<String> keys);

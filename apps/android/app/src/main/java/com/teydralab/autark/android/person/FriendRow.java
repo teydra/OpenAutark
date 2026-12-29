@@ -1,7 +1,9 @@
 // Owns: one friend as this person's devices know them (29.12.2026), the shape FriendRow of the desktop's shared/model/friends.ts: whose
 // My ID it is, their name, the two notes, and their device list as far as it is known here. How two rows of one friend become one:
-// the higher `n` holds, at the same `n` a removal does, and the lists are always joined, never replaced.
-// Never: who may send a row (FriendWords), the file (FriendBook).
+// the higher `n` holds and the lists are always joined, never replaced. At the same `n` every device has to come to the same row, else two
+// of them pass theirs back and forth for ever: a removal holds, of two notes the greater `signed`, name and time from the later one.
+// (rowsJoined of the desktop's runtime/person/friends/store.ts says the same.)
+// Never: who may send a row (Friends), the file (FriendBook).
 package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.Json;
@@ -52,11 +54,11 @@ final class FriendRow {
         long at = whole(from.get("at"));
         String name = Notes.plain(from.get("name"));
         DeviceList list = listOf(id, from.get("list"), verify);
-        if (n < 1 || n > MOST || at < 0 || list == null) return null;
+        if (n < 1 || n > MOST || at < 0 || name == null || name.isEmpty() || list == null) return null;
+        // A note that does not hold is as good as none; the friend stays one without it.
         Map<String, Object> theirs = note(from.get("theirs"), (String) id, me);
         Map<String, Object> mine = note(from.get("mine"), me, (String) id);
-        if (theirs == null && from.get("theirs") != null || mine == null && from.get("mine") != null) return null;
-        return new FriendRow((String) id, n, name == null ? "" : name, at, Boolean.TRUE.equals(from.get("gone")), theirs, mine, list);
+        return new FriendRow((String) id, n, name, at, Boolean.TRUE.equals(from.get("gone")), theirs, mine, list);
     }
 
     Map<String, Object> map() {
@@ -99,19 +101,23 @@ final class FriendRow {
         return standing.finished != null ? Collections.emptySet() : standing.in;
     }
 
-    /** This row with what `other` knows more; this same object when that is nothing. */
+    /** This row and `other` as one, the same from whichever side it is seen; this same object when nothing changes. */
     FriendRow joined(FriendRow other) {
         DeviceList both = list.joined(other.list.entries);
-        FriendRow holds = other.n > n || other.n == n && other.gone && !gone ? other : this;
-        Map<String, Object> theirNote = holds.theirs, myNote = holds.mine;
-        if (other.n == n) {
-            theirNote = theirs != null ? theirs : other.theirs;
-            myNote = mine != null ? mine : other.mine;
-        }
-        if (holds == this && both == list && theirNote == theirs && myNote == mine) return this;
-        return new FriendRow(id, holds.n, holds.name, holds.at, holds.gone, theirNote, myNote, both);
+        if (other.n > n) return other.with(both);
+        if (other.n < n) return both == list ? this : with(both);
+        FriendRow later = other.at > at || other.at == at && other.name.compareTo(name) > 0 ? other : this;
+        Map<String, Object> theirNote = one(theirs, other.theirs), myNote = one(mine, other.mine);
+        boolean out = gone || other.gone;
+        if (later == this && both == list && theirNote == theirs && myNote == mine && out == gone) return this;
+        return new FriendRow(id, n, later.name, later.at, out, theirNote, myNote, both);
     }
 
+    /** Of two notes that both hold always the same one; `held` when they are alike. */
+    private static Map<String, Object> one(Map<String, Object> held, Map<String, Object> given) {
+        if (held == null || given == null) return held == null ? given : held;
+        return String.valueOf(given.get("signed")).compareTo(String.valueOf(held.get("signed"))) > 0 ? given : held;
+    }
     /** This row with another list, note or word on whether they are gone. */
     FriendRow with(DeviceList list) { return new FriendRow(id, n, name, at, gone, theirs, mine, list); }
     FriendRow withTheirs(Map<String, Object> theirs) { return new FriendRow(id, n, name, at, gone, theirs, mine, list); }

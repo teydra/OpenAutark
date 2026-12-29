@@ -2,6 +2,7 @@
 // In the app it is FolderDisk, with a folder of My ID's own.
 package com.teydralab.autark.android.person;
 
+import java.io.File;
 import java.io.IOException;
 
 public interface Disk {
@@ -17,4 +18,6 @@ public interface Disk {
     void append(String name, byte[] bytes) throws IOException;
     /** The folder `name` in this one. */
     Disk within(String name);
+    /** The same as a folder, for what keeps files of its own there (relay/Texts); null: it is none. */
+    default File folder() { return null; }
 }

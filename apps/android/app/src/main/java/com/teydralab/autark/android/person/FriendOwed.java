@@ -1,5 +1,5 @@
 // Owns: what a device has not confirmed yet, so that it is said again after a restart (29.12.2026), in owed.json beside the friends:
-//   {v:1, me:<own root key>, list:<own list last told to the friends>, own:[<own other devices that have every row>], owed:{<device>:[ref]}}
+//   {v:1, me:<own root key>, told:{<device of a friend>:<own list it was told last>}, own:[<own other devices that have every row>], owed:{<device>:[ref]}}
 // A ref names what to say, never the words: `list`, `row <friend>`, `line <friend> <line>`, `copy <friend> <line>`.
 // A file that is damaged or another person's counts as none: then the lines without a confirmation are still known (FriendBook).
 // Never: the messages themselves (Friends), sending.
@@ -30,7 +30,7 @@ final class FriendOwed {
     private final Disk disk;
     private final String me;
     private final Map<String, Set<String>> owed = new LinkedHashMap<>();
-    private String list;
+    private final Map<String, String> told = new HashMap<>();
     private Set<String> own = new HashSet<>();
 
     FriendOwed(Disk disk, String me) {
@@ -38,7 +38,9 @@ final class FriendOwed {
         this.me = me;
         Map<?, ?> file = read();
         if (file == null || !me.equals(file.get("me"))) return;
-        if (file.get("list") instanceof String) list = (String) file.get("list");
+        if (file.get("told") instanceof Map) {
+            for (Map.Entry<?, ?> one : ((Map<?, ?>) file.get("told")).entrySet()) if (one.getValue() instanceof String) told.put((String) one.getKey(), (String) one.getValue());
+        }
         own.addAll(texts(file.get("own")));
         if (file.get("owed") instanceof Map) {
             for (Map.Entry<?, ?> one : ((Map<?, ?>) file.get("owed")).entrySet()) owed.put((String) one.getKey(), new LinkedHashSet<>(texts(one.getValue())));
@@ -73,15 +75,15 @@ final class FriendOwed {
         return true;
     }
 
-    void forget(String device) { owed.remove(device); }
+    void forget(String device) { owed.remove(device); told.remove(device); }
 
     /** The oldest first. */
     List<String> of(String device) { return new ArrayList<>(owed.getOrDefault(device, Collections.emptySet())); }
     List<String> devices() { return new ArrayList<>(owed.keySet()); }
 
-    /** Whether this state of the own list has been told to the friends. */
-    boolean told(String list) { return list.equals(this.list); }
-    void tells(String list) { this.list = list; }
+    /** The state of the own list that this device of a friend was told last; null: none. */
+    String told(String device) { return told.get(device); }
+    void tells(String device, String list) { if (list == null) told.remove(device); else told.put(device, list); }
     boolean knows(String own) { return this.own.contains(own); }
     void knowsOnly(Collection<String> own) { this.own = new HashSet<>(own); }
 
@@ -90,7 +92,7 @@ final class FriendOwed {
         Map<String, Object> rows = new HashMap<>();
         for (Map.Entry<String, Set<String>> one : owed.entrySet()) rows.put(one.getKey(), new ArrayList<>(one.getValue()));
         try {
-            disk.write(NEXT, Crypto.utf8(Json.write(Json.map("v", 1, "me", me, "list", list, "own", new ArrayList<>(own), "owed", rows))));
+            disk.write(NEXT, Crypto.utf8(Json.write(Json.map("v", 1, "me", me, "told", told, "own", new ArrayList<>(own), "owed", rows))));
             disk.move(NEXT, FILE);
         } catch (IOException full) { /* the next one */ }
     }

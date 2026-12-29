@@ -39,6 +39,7 @@ public final class FolderDisk implements Disk {
     }
 
     @Override public Disk within(String name) { return new FolderDisk(folder.resolve(name).toFile()); }
+    @Override public File folder() { return folder.toFile(); }
 
     @Override public void move(String from, String to) throws IOException {
         Files.move(folder.resolve(from), folder.resolve(to), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

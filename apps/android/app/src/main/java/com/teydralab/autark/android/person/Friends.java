@@ -26,7 +26,7 @@ public final class Friends implements FriendPost.To {
     static final long RING_MS = 30_000;
     /** So long the end of a call may be under way: it goes the same way as the ring, or it could come before it. */
     private static final int END_SECONDS = 120;
-    private static final int PAGE = 60, LAST_MAX = 200, SDP_MAX = 60_000;
+    private static final int PAGE = 60, LAST_MAX = 200, SDP_MAX = 60_000, ANY_ID_MAX = 200;
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final List<String> STEPS = Arrays.asList("ring", "take", "offer", "answer", "end");
     private static final List<String> ENDS = Arrays.asList("hung", "declined", "taken", "busy", "blocked");
@@ -104,12 +104,22 @@ public final class Friends implements FriendPost.To {
         Set<String> others = ownOthers();
         for (String device : others) if (!owed.knows(device)) for (FriendRow row : book.rows()) owe(device, "row " + row.id);
         owed.knowsOnly(others);
-        String list = Line.digestOf(own.get().entries);
-        if (!owed.told(list)) {
-            for (FriendRow row : book.rows()) for (String device : row.devices()) owe(device, "list");
-            owed.tells(list);
-        }
+        tell();
         owed.keep();
+    }
+
+    /** Every device of a friend that does not have the own list as it is now is owed it; one that is new here, the waiting lines too. */
+    private void tell() {
+        String list = Line.digestOf(own.get().entries);
+        for (FriendRow row : book.rows()) for (String device : row.devices()) {
+            String told = owed.told(device);
+            if (list.equals(told)) continue;
+            owe(device, "list");
+            owed.tells(device, list);
+            if (told != null) continue;
+            waitingLines(row.id, device);
+            for (String ref : owed.of(device)) if (ref.startsWith("line ")) say(device, ref);
+        }
     }
 
     // ------------------------------------------------------------------ what goes out
@@ -141,7 +151,7 @@ public final class Friends implements FriendPost.To {
         String[] parts = ref.split(" ");
         String id = idOf(ref, body);
         long at = parts.length == 3 ? book.line(parts[1], parts[2]).at : clock.getAsLong();
-        if (!post.send(device, id, said(id, at, body), 0)) owed.done(device, ref);
+        post.send(device, id, said(id, at, body), 0); // what it does not take now stays owed, and the next start says it again
     }
 
     /** Also when it is owed already: the words behind the ref may be others now. */
@@ -172,9 +182,11 @@ public final class Friends implements FriendPost.To {
 
     @Override public FriendPost.Read reads(String from, Map<String, Object> msg) {
         Object id = msg.get("id");
-        if (!"friend".equals(msg.get("kind")) || !isId(id) || FriendRow.whole(msg.get("at")) < 0 || !(msg.get("body") instanceof Map)) return FriendPost.Read.REFUSED;
+        if (!"friend".equals(msg.get("kind")) || !(id instanceof String) || ((String) id).isEmpty() || ((String) id).length() > ANY_ID_MAX
+            || FriendRow.whole(msg.get("at")) < 0 || !(msg.get("body") instanceof Map)) return FriendPost.Read.REFUSED;
         Map<?, ?> body = (Map<?, ?>) msg.get("body");
         String word = String.valueOf(body.get("w"));
+        if ((word.equals("line") || word.equals("copy")) && !isId(id)) return FriendPost.Read.REFUSED; // it becomes the line's own id
         try {
             boolean ok = false;
             if (ownOthers().contains(from)) {
@@ -206,11 +218,9 @@ public final class Friends implements FriendPost.To {
         if (given == null) return false;
         DeviceList both = friend.list.joined(given.entries);
         if (both == friend.list) return true;
-        Set<String> before = friend.devices();
-        FriendRow now = friend.with(both);
-        book.put(now);
+        book.put(friend.with(both));
         listen();
-        for (String device : FriendRow.less(now.devices(), before)) { waitingLines(friend.id, device); for (String ref : owed.of(device)) say(device, ref); }
+        tell();
         owed.keep();
         return true;
     }
@@ -227,6 +237,14 @@ public final class Friends implements FriendPost.To {
     }
 
     private void over(Object call) { if (ring != null && ring.get("call").equals(call)) ring = null; }
+
+    /** The friend was removed: what rings of theirs ends here, and the page hears it. */
+    private void hushed(String friend) {
+        if (ring == null || !ring.get("id").equals(friend)) return;
+        Map<String, Object> end = Json.map("id", friend, "name", ring.get("name"), "device", ring.get("device"), "call", ring.get("call"), "do", "end", "why", "hung");
+        ring = null;
+        around.called(end);
+    }
 
     /** The step in this message with its known fields; null: it is none. */
     private static Map<String, Object> stepOf(Map<?, ?> body) {
@@ -248,6 +266,8 @@ public final class Friends implements FriendPost.To {
         if (now == held) return true;
         book.put(now);
         listen();
+        if (now.gone) hushed(now.id);
+        tell();
         owed.keep();
         around.changed();
         return true;
@@ -264,22 +284,26 @@ public final class Friends implements FriendPost.To {
     // ------------------------------------------------------------------ adding and removing
 
     /** Whether one more, or this one again, has a place. */
-    boolean room(String id) { return book.friend(id) != null || book.count() < FriendRow.MAX_FRIENDS; }
+    boolean room(String id) { return book.friend(id) != null || !full(); }
+    boolean full() { return book.count() >= FriendRow.MAX_FRIENDS; }
 
-    /** Two people have proved themselves to each other. Null: it does not hold, or there is no room; else the friend's name here. */
-    String add(String id, Object name, Object chain, Map<String, Object> theirs, Map<String, Object> mine) {
+    /** Two people have proved themselves to each other, the friend with the device `key`. Null: it does not hold, or there is no room; else
+     *  the friend's name here. */
+    String add(String id, String key, Object name, Object chain, Map<String, Object> theirs, Map<String, Object> mine) {
         DeviceList list = id.equals(root()) ? null : FriendRow.listOf(id, chain, Signatures::fits);
         if (list == null || !room(id)) return null;
         String plain = Notes.plain(name);
         if (plain == null) plain = spaced(PersonProof.numberOf(PersonProof.longOf(id)));
         FriendRow held = book.row(id);
         if (held != null) list = held.list.joined(list.entries);
+        if (list.standing().finished != null || !list.standing().in.contains(key)) return null;
         boolean again = held != null && !held.gone;
         FriendRow row = new FriendRow(id, held == null ? 1 : again ? held.n : held.n + 1, plain, clock.getAsLong(), false,
             theirs == null && again ? held.theirs : theirs, mine == null && again ? held.mine : mine, list);
         book.put(row);
         listen();
-        for (String device : row.devices()) { owe(device, "list"); if (!again) waitingLines(id, device); }
+        for (String device : row.devices()) owed.tells(device, null); // this adding may have begun with an older list than this one
+        tell();
         spread(id);
         owed.keep();
         around.changed();
@@ -303,7 +327,7 @@ public final class Friends implements FriendPost.To {
         FriendRow row = book.friend(id);
         if (row == null) return;
         book.put(row.removed(clock.getAsLong()));
-        if (ring != null && ring.get("id").equals(id)) ring = null;
+        hushed(id);
         listen();
         spread(id);
         owed.keep();

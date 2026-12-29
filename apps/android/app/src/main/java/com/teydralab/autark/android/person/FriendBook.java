@@ -4,7 +4,7 @@
 // The same line id again changes nothing. A last line that was cut off is skipped, and the next one begins on a line of its own.
 // Files of another My ID go aside under a name of their own; they are never mixed with this one's.
 // What throws UncheckedIOException was not kept: nothing in memory has changed then either.
-// Never: who may write a line or a row (FriendWords), sending.
+// Never: who may write a line or a row (Friends), sending.
 package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.Crypto;

@@ -13,7 +13,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -255,6 +258,15 @@ public final class Found {
 
     /** Milliseconds since 1970 as the relays have them; on the finder's thread, as in the `body` of wake. */
     long wall() { return finding.wall(); }
+    /** The same in seconds, for the `until` of a text (Texts); on any thread but the finder's, which is asked. A phone's own clock when it does not answer. */
+    public long seconds() {
+        FutureTask<Long> now = new FutureTask<>(() -> finding.wall() / 1000);
+        finding.post(now);
+        try { return now.get(500, TimeUnit.MILLISECONDS); }
+        catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        catch (ExecutionException | TimeoutException none) { /* below */ }
+        return finding.time.wall() / 1000;
+    }
 
     /** Asks the helper of a closed app (its wake key) to start it: "got", "closed", or null when nothing answered. */
     void wake(byte[] wakeKey, Function<String, Map<String, Object>> body, Consumer<String> answer) { finder.wake(wakeKey, body, answer); }
