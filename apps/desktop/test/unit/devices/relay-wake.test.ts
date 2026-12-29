@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { findKey, hourOf, inboxPlace, pairRoot, topic } from '../../../src/shared/link/find/roots.ts';
 import { b64url, exportPrivate, fingerprintOf, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
-import { RelayWaker, wakeEitherWay } from '../../../src/runtime/devices/relay-wake.ts';
+import { RelayWaker, wakeEitherWay, WakeWays } from '../../../src/runtime/devices/relay-wake.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { Sleeper } from '../../../src/runtime/devices/sleeper.ts';
 import { launchOnce } from '../../../src/runtime/devices/sleeper-life.ts';
@@ -186,6 +186,19 @@ test('both ways are asked at once: a yes or a closed company counts at once, a r
   await wakeEitherWay([async () => { throw notAccepted(pc); }, async () => {}]);
   await assert.rejects(wakeEitherWay([async () => { throw silent(pc); }, async () => { throw notAccepted(pc); }]), /did not accept/);
   await assert.rejects(wakeEitherWay([async () => { throw new Error('no server'); }, async () => { throw silent(pc); }]), /does not answer/);
+});
+
+test('without the meeting server the relays carry a wake alone', async () => {
+  net = new Net();
+  const asker = device();
+  const pc = resting([asker]);
+  const ways = new WakeWays({ identity: asker.identity, clock: { now: () => net.time.at } });
+  assert.equal(ways.ready(), false);
+  ways.relays = waker(asker);
+  await net.time.advance(10 * SECOND);
+  assert.equal(ways.ready(), true);
+  assert.equal(await outcome(ways.send(record(pc), false)), 'taken');
+  assert.deepEqual(pc.started, [false]);
 });
 
 test('the helper\'s file: the relays alone are enough to be woken, and an older file keeps its server', async () => {
