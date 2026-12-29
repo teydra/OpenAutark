@@ -29,11 +29,14 @@ public final class PersonLoadTest {
         aSecondTapJoinsTheFirst();
         aLongLoadIsAskedForAgain();
         aSilentDeviceAndTheNext();
+        aLineThatDied();
+        aDeviceThatStaysSilent();
         aGrantAfterTheEnd();
         aLineThatBreaks();
         theAppWasKilled();
         sevenMinutesAtMost();
         aClearNo();
+        notYetIsAskedAgain();
         whoIsOutAndMayComeAgain();
         busyIsAskedAgain();
         offline();
@@ -156,6 +159,11 @@ public final class PersonLoadTest {
             body.put("reason", reason);
             says(other, "no", body);
         }
+        /** It says at once that it works at the ask, and goes on saying so. */
+        void works(Other other, long ms) {
+            waits(other);
+            for (long gone = 0; gone < ms; gone += 15 * SECOND) { later(15 * SECOND); waits(other); }
+        }
         Said tap(String company) { Said said = new Said(); companies.load(company, said); time.settle(); return said; }
         Said make(String name) { Said said = new Said(); companies.made.make(name, said); time.settle(); return said; }
         Said making() { Said said = new Said(); companies.made.making(said); time.settle(); return said; }
@@ -221,7 +229,7 @@ public final class PersonLoadTest {
         Play play = new Play(office);
         play.comes(office, STAR);
         Said said = play.tap(STAR);
-        for (int i = 0; i < 2; i++) { play.later(15 * SECOND); play.waits(office); }
+        play.works(office, 30 * SECOND);
         equal(Json.map("going", true), said.got, "the page never waits longer than it can");
         equal(30 * SECOND, play.row().get("adding"), "the row says since when, also to a page that was loaded again");
         Said next = play.follow(STAR);
@@ -240,6 +248,7 @@ public final class PersonLoadTest {
         play.comes(kitchen, STAR);
         play.tap(STAR);
         Map<?, ?> first = office.ask();
+        play.waits(office);
         play.later(44 * SECOND);
         equal(0, kitchen.heard("load").size(), "a silence of 44 seconds is still work");
         play.later(2 * SECOND);
@@ -257,17 +266,72 @@ public final class PersonLoadTest {
 
     private static Map<?, ?> tie(Map<?, ?> ask) { return (Map<?, ?>) ask.get("tie"); }
 
+    /** The phone slept and its line died without a word: what it says goes nowhere, and nothing tells it so. */
+    private static void aLineThatDied() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office, STAR);
+        Said said = play.tap(STAR);
+        Map<?, ?> first = office.ask();
+        play.later(9 * SECOND);
+        check(office.line != null, "a moment for the first word");
+        play.later(2 * SECOND);
+        equal(null, office.line, "a device says at once that it heard the ask: a line without that word is closed");
+        equal(11 * SECOND, play.row().get("adding"), "and the tap goes on");
+        play.later(2 * SECOND);
+        play.comes(office, STAR);
+        equal(2, office.heard("load").size(), "asked again on the new line, by itself");
+        equal(first.get("device"), office.ask().get("device"), "with the same key, so that it is one device there");
+        equal(null, said.got, "the person hears nothing of it");
+        play.waits(office);
+        play.gives(office);
+        equal(ok(), said.got, "one tap, and it is here");
+    }
+
+    private static void aDeviceThatStaysSilent() {
+        Other office = new Other("Office PC"), kitchen = new Other("Kitchen PC");
+        Play play = new Play(office);
+        play.comes(office, STAR);
+        play.tap(STAR);
+        play.later(11 * SECOND);
+        play.comes(office, STAR);
+        play.later(44 * SECOND);
+        check(office.line != null, "only the first word is due so soon, and only once in a tap");
+        play.later(2 * SECOND);
+        equal(null, office.line, "then its line is closed once more");
+        play.comes(office, STAR);
+        equal(3, office.heard("load").size(), "and it is asked on the next");
+        for (int i = 0; i < 8; i++) { play.later(46 * SECOND); play.comes(office, STAR); }
+        play.follow(STAR).failed("not for good: the tap ends");
+        equal(null, play.row().get("adding"), "and the button is back");
+
+        office = new Other("Office PC");
+        play = new Play(office, kitchen);
+        play.comes(office, STAR);
+        play.comes(kitchen, STAR);
+        play.tap(STAR);
+        play.later(11 * SECOND);
+        play.comes(office, STAR);
+        equal(2, office.heard("load").size(), "also with another device: the first is asked again on its new line");
+        equal(0, kitchen.heard("load").size(), "and nobody else yet");
+        play.later(46 * SECOND);
+        equal(1, kitchen.heard("load").size(), "then the next one is asked");
+        play.comes(office, STAR);
+        play.waits(kitchen);
+        play.later(51 * SECOND);
+        equal(3, office.heard("load").size(), "both were silent: it begins with the first again");
+    }
     private static void aGrantAfterTheEnd() {
         Other office = new Other("Office PC");
         Play play = new Play(office);
         play.comes(office, STAR);
         play.tap(STAR);
-        Said said = play.follow(STAR);
+        play.works(office, 6 * MINUTE);
         play.later(19 * SECOND);
-        said = play.follow(STAR);
+        Said said = play.follow(STAR);
         play.later(27 * SECOND);
         equal(Json.map("going", true), said.got, "still on its way for the page");
-        play.follow(STAR).failed("a silence ends the tap");
+        play.follow(STAR).failed("a silence with no time left for another ask ends the tap");
         equal(null, play.row().get("adding"), "the button is back");
         play.gives(office);
         equal(office.ask().get("device"), play.held.get(STAR), "what comes after all is taken");
@@ -343,6 +407,7 @@ public final class PersonLoadTest {
         Play play = new Play(office);
         play.comes(office, STAR);
         play.tap(STAR);
+        play.waits(office);
         for (long gone = 0; gone < LoadTap.TAP_MS; gone += 15 * SECOND) { equal(gone, play.row().get("adding"), "it is on its way"); play.later(15 * SECOND); play.waits(office); }
         equal(null, play.row().get("adding"), "a device that only ever says wait does not hold the button for good");
         play.follow(STAR).failed("and the page hears the end");
@@ -358,7 +423,7 @@ public final class PersonLoadTest {
     }
 
     private static void aClearNo() {
-        for (String reason : Arrays.asList("gone", "rights", "loading")) {
+        for (String reason : Arrays.asList("gone", "rights")) {
             Other office = new Other("Office PC"), kitchen = new Other("Kitchen PC");
             Play play = new Play(office, kitchen);
             play.comes(office, STAR);
@@ -374,8 +439,50 @@ public final class PersonLoadTest {
         }
     }
 
+    /** A company that was made a minute ago, or a PC that just started: it cannot give yet, and can in a moment. */
+    private static void notYetIsAskedAgain() {
+        for (String reason : Arrays.asList("late", "loading")) {
+            Other office = new Other("Office PC"), kitchen = new Other("Kitchen PC");
+            Play play = new Play(office);
+            play.comes(office, STAR);
+            Said said = play.tap(STAR);
+            Object key = office.ask().get("device");
+            for (int i = 1; i < 4; i++) {
+                play.refuses(office, reason);
+                equal(null, said.got, reason + ": the person hears nothing of it");
+                play.later(6 * SECOND);
+                equal(i + 1, office.heard("load").size(), reason + ": it is asked again by itself");
+                equal(key, office.ask().get("device"), reason + ": with the same key");
+                check(office.line != null, reason + ": on the same line");
+            }
+            play.gives(office);
+            equal(ok(), said.got, reason + ": one tap, and it is here");
+
+            office = new Other("Office PC");
+            play = new Play(office, kitchen);
+            play.comes(office, STAR);
+            play.comes(kitchen, STAR);
+            play.tap(STAR);
+            play.refuses(office, reason);
+            equal(1, kitchen.heard("load").size(), reason + ": another one that has it is asked at once");
+            play.refuses(kitchen, "gone"); if (office.line == null) play.comes(office, STAR);
+            play.later(6 * SECOND);
+            equal(2, office.heard("load").size(), reason + ": and the first again when that one has it no more");
+            play.refuses(office, reason);
+            play.later(6 * SECOND);
+            equal(3, office.heard("load").size(), reason + ": and again");
+            equal(1, kitchen.heard("load").size(), reason + ": but not the one that said it cannot");
+
+            office = new Other("Office PC");
+            play = new Play(office);
+            play.comes(office, STAR);
+            play.tap(STAR);
+            for (int i = 0; i < 90 && play.row().get("adding") != null; i++) { play.refuses(office, reason); play.later(5 * SECOND); }
+            equal(Json.map("reason", reason, "on", "Office PC"), play.follow(STAR).got, reason + ": not for good, and then its last word counts");
+        }
+    }
     private static void whoIsOutAndMayComeAgain() {
-        for (String reason : Arrays.asList("removed", "below", "accept", "claim", "late")) {
+        for (String reason : Arrays.asList("removed", "below", "accept", "claim")) {
             Other office = new Other("Office PC"), kitchen = new Other("Kitchen PC");
             Play play = new Play(office, kitchen);
             play.comes(office, STAR);
@@ -416,11 +523,22 @@ public final class PersonLoadTest {
         play.gives(office);
         equal(ok(), said.got, "it came back in time");
 
+        office = new Other("Office PC");
         play = new Play(office);
         play.comes(office, STAR);
         play.goes(office);
         play.tap(STAR);
-        play.later(26 * SECOND);
+        play.later(60 * SECOND);
+        play.comes(office, STAR);
+        equal(1, office.heard("load").size(), "a minute without a line is not the end either");
+        play.gives(office);
+        equal(1, play.held.size(), "it is here");
+
+        play = new Play(office);
+        play.comes(office, STAR);
+        play.goes(office);
+        play.tap(STAR);
+        play.later(100 * SECOND);
         play.follow(STAR).failed("nobody came");
         equal(null, play.row().get("adding"), "and the button is back");
     }
@@ -484,7 +602,7 @@ public final class PersonLoadTest {
             play.comes(kitchen, STAR);
             play.tap(STAR);
             Map<?, ?> first = office.ask();
-            for (long gone = 0; gone < LoadTap.TAP_MS; gone += 15 * SECOND) { play.later(15 * SECOND); play.waits(office); }
+            play.works(office, LoadTap.TAP_MS);
             if (killed) {
                 play = killed(play);
                 play.comes(office, STAR);

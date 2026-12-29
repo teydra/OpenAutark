@@ -51,6 +51,7 @@ class House {
   readonly net = new Net(6);
   readonly time = this.net.time;
   readonly homes = { asker: new Home(this.time.timers, () => this.time.at), desk: new Home(this.time.timers, () => this.time.at) };
+  /** The ways a question came by, each once. */
   readonly lanes: Lane[] = [];
   readonly kept: Done[] = [];
   admitted = 0;
@@ -64,7 +65,7 @@ class House {
     const me = key(company.taker);
     const who = wordOf('who', 'taker') as Extract<Word, { w: 'who' }>;
     this.deskPaths = new Paths({ internet: overRelays((spec) => this.finder?.way(spec)), home: this.homes.desk }, {
-      began, takes: 'ask', heard: (ask, lane) => { if (ask.t === 'ask') { this.lanes.push(lane); this.desk.hear(ask, lane); } },
+      began, takes: 'ask', heard: (ask, lane) => { if (ask.t === 'ask') { if (!this.lanes.includes(lane)) this.lanes.push(lane); this.desk.hear(ask, lane); } },
     });
     this.desk = new Desk({ timers: this.time.timers, verify, fresh: FRESH }, this.deskPaths, {
       takes: ['company'], places: 1, place: company.began.place, began, me: { key: me.pub, sign: me.sign },
@@ -103,6 +104,19 @@ test('over the relays alone', async () => {
   const house = new House();
   house.ask();
   await house.time.advance(5 * SECOND);
+  assert.deepEqual(house.lanes, ['internet']);
+  await house.type();
+  house.isIn();
+  house.net.stop();
+});
+
+for (const late of [300, 2 * SECOND]) test(`the one that lets in hears the relays only ${late} ms after the first question: it need not wait long for the next`, async () => {
+  const house = new House({ relays: false });
+  house.ask();
+  await house.time.advance(late);
+  house.finder = house.net.finder('desk');
+  house.deskPaths.again();
+  await house.time.advance(4 * SECOND);
   assert.deepEqual(house.lanes, ['internet']);
   await house.type();
   house.isIn();

@@ -85,13 +85,17 @@ public final class Asker {
     void start() {
         timers.after(Rules.REQUEST_FOR, () -> finish(won != null ? "late" : "silent"));
         ask();
+        // Not once an answer is there: an `ask` goes out before the words of a talk and would hold them up.
+        for (long ms : Rules.ASK_SOON) timers.after(ms, () -> { if (won == null && takes.isEmpty()) sendAsk(); });
     }
 
     private void ask() {
         if (won != null) return;
-        carrier.send(Strict.map("t", "ask", "q", q, "rk", rk, "kind", "phone", "want", want));
+        sendAsk();
         timers.after(Rules.ASK_EVERY, this::ask);
     }
+
+    private void sendAsk() { carrier.send(Strict.map("t", "ask", "q", q, "rk", rk, "kind", "phone", "want", want)); }
 
     /** The person gave up. */
     void stop() {

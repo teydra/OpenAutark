@@ -5,7 +5,8 @@
 // phone app itself (secure transport, a phone row with its key); so are phoneUse.agents – the phone's own switch
 // "Agents may work on this phone", which the phone holds by itself (Android AgentsHere) and the devices list shows –,
 // phone.forget – the phone app removes its own row (its Forget) – and phone.leave (its person leaves the company everywhere).
-// These two also serve another user's phone (a member's, or another CEO's, on a CEO's PC): it ends itself there as well.
+// phone.pass – a room at a company PC for its link to another phone it can't reach directly.
+// These three also serve another user's phone (a member's, or another CEO's, on a CEO's PC): it ends itself there as well.
 // (the QR of a pairing code is remote.qr: shared/company/codes.ts codeLink, the PHONE_PAIR_LINK of shared/api/methods-phone.ts.)
 // F29 stage 1: each PC comes with its peer listener addresses, so the Android app reaches it directly when one answers.
 // Owns: param checks. Never: drives the phone or decides what it does.
@@ -14,6 +15,7 @@ import '../../../shared/api/methods-phone.ts';
 import { type PhonePc } from '../../../shared/api/methods-phone.ts';
 import { LINE_TEXT_MAX } from '../../../shared/model/task-center.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { passForPhone } from '../../calls/relay/relay-wiring.ts';
 import { heldDevice } from '../../company/rules.ts';
 import { validAddress } from '../../devices/pair-proof.ts';
 import { MAX_ADDRESSES } from '../../devices/reach.ts';
@@ -175,6 +177,14 @@ export function register(table: HandlerTable): void {
     await ctx.extras.pwa.revoke(phone.id, replyNow && (() => replyNow(result)));
     return result;
   });
+
+  // 29.12.2026: the phone and another phone found no direct way to each other: they meet at a company PC (devices/pass.ts)
+  table.add('phone.pass', { agent: 'setup', person: 'member', personSecure: true, params: {
+    type: 'object',
+    description: 'The paired phone itself: two logins at a company PC that passes on its link to another phone, the first for itself; {} when there is none now. id: the passage it has goes on, said every few minutes; with end it is over.',
+    properties: { id: { type: 'string' }, end: { type: 'boolean' } },
+    additionalProperties: false,
+  } }, (params, ctx) => passForPhone(ctx.services, ownPhoneOf(ctx).publicKey, params ?? {}));
 
   // 21.12.2026: "Remove <person> from <company>" in the phone app's company menu – the answer goes out once this PC keeps the leave, before
   // it acts on it and the phone's channel ends (as phone.forget; runtime/company/leaving.ts forPhone). A phone that was given to

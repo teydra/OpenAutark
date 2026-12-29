@@ -6,7 +6,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
-import type { Agent } from '../../shared/model/org.ts';
+import { restsNow, type Agent } from '../../shared/model/org.ts';
 
 const SPECIALISTS = 3;
 
@@ -20,13 +20,13 @@ export function knownMode(services: Pick<RuntimeServices, 'modes'>, typed: strin
   return mode ? { mode } : { error: `Mode "${typed}" not found. Modes: ${modes.map((entry) => entry.key).join(', ')}.` };
 }
 
-/** Active agents (not archived, not paused) whose own mode is `key`, except `exceptId`; at most three. None for 'general' (no specialist mode). */
+/** Active agents (not archived, paused or stopped) whose own mode is `key`, except `exceptId`; at most three. None for 'general' (no specialist mode). */
 export function specialistsFor(services: Pick<RuntimeServices, 'org'>, key: string, exceptId?: string): Specialist[] {
   if (key === 'general') return [];
   let agents: Agent[];
   try { agents = services.org.list(); } catch { return []; }
   return agents
-    .filter((agent) => agent.mode === key && agent.id !== exceptId && !agent.archivedAt && agent.status !== 'paused')
+    .filter((agent) => agent.mode === key && agent.id !== exceptId && !agent.archivedAt && !restsNow(agent))
     .slice(0, SPECIALISTS)
     .map((agent) => ({ id: agent.id, name: agent.name }));
 }

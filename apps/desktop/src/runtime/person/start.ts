@@ -186,7 +186,9 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         const said = mine().companies.flatMap(({ entry, folder, whose }) => (!entry.home && whose === profile ? besideIn(folder) ?? [] : []));
         const twin = said.find((one) => one.twin)?.twin;
         if (is === 'in') return twin ? { twin } : {};
-        const from = said.find((one) => one.there) ?? said.find((one) => one.from) ?? said.find((one) => one.asks);
+        const there = said.find((one) => one.there);
+        if (!there && begins(true)) return said.some((one) => one.asks) ? { from: {} } : {}; // it waits for nobody, it only asks first
+        const from = there ?? said.find((one) => one.from) ?? said.find((one) => one.asks);
         return from ? { from: { ...(from.from ? { name: from.from } : {}), ...(from.there ? { there: true } : {}) } } : {};
       },
       home: () => { const home = homeHere(app); return home ? { home } : {}; },
@@ -220,7 +222,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     }
     s.personCompanies = new PersonCompanies({ own, timers, store, loads, myId, app, person: person!, ...(start.identity ? { identity: start.identity } : {}) });
     s.loadHolder = new LoadHolder({
-      app, person: person!, own, store, myId, companies: s.personCompanies, claims, loads, timers, changed,
+      app, person: person!, own, store, myId, companies: s.personCompanies, claims, loads, timers, changed, log: s.log,
       name: () => card().name, now: () => s.clock.now(), ...(start.call ? { call: start.call } : {}),
       open: async (id) => s.host.openCompany!({ id, background: true }),
     });

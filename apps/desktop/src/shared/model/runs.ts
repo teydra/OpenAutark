@@ -136,7 +136,9 @@ export interface RunGlance {
   label?: string;
   /** How far: `done` of `total` `unit`, or a `percent` its worker named. `scope: group` counts the whole split group, not this part. */
   done?: number; total?: number; unit?: string; percent?: number; scope?: 'group';
-  /** The job's own milestones in order; `at`: the one it is at now, from 0. */
+  /** How far the small helper thinks it is (1..99), where nobody counted or wrote it: always shown as a guess, "~60%". */
+  estimate?: number;
+  /** The steps it goes through in order; `at`: the one it is at now, from 0. */
   steps?: { names: string[]; at: number };
   /** Its split parts side by side, as this PC knows them. */
   parts?: GlancePart[];
@@ -144,8 +146,6 @@ export interface RunGlance {
   chart?: Array<{ label: string; value: number }>;
   /** A calm moving line: work goes on, how far is not known. */
   flow?: true;
-  /** Where the job stands: `lead` first, `sum` told together with others by `sum`, one sentence for `of` jobs. Absent: a line. */
-  place?: 'lead' | 'sum'; sum?: string; of?: number;
 }
 export interface GlancePart { name: string; state: 'open' | 'now' | 'done' | 'off' }
 

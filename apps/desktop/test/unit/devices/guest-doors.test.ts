@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GuestDoors } from '../../../src/runtime/devices/guest-doors.ts';
 import type { Finding } from '../../../src/runtime/devices/finding.ts';
+import type { Passage } from '../../../src/runtime/devices/pass.ts';
 import { register } from '../../../src/runtime/rpc/handlers/guests.ts';
 import { b64url } from '../../../src/shared/bytes.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -26,7 +27,7 @@ async function link() {
   return linkRoot(read.text, read.host);
 }
 
-function setup(t: { after(run: () => void): void }) {
+function setup(t: { after(run: () => void): void }, through?: () => Promise<Passage>) {
   const net = new Net();
   t.after(() => net.stop());
   const host = net.finder('host');
@@ -36,14 +37,15 @@ function setup(t: { after(run: () => void): void }) {
   const doors = new GuestDoors({
     finding: { way: (spec) => (finding.on ? host.way(spec) : undefined), onChange: (run) => { changes.add(run); return () => changes.delete(run); } } as Pick<Finding, 'way' | 'onChange'>,
     offer: (to, offer) => offers.push({ to, offer }),
+    through,
     timers: net.time.timers,
   });
   const guest = (device: string, { root, place }: Awaited<ReturnType<typeof link>>, port: number) => {
-    const heard = { answers: [] as string[], failed: 0 };
+    const heard = { answers: [] as string[], failed: 0, passes: [] as (string | undefined)[] };
     const way = net.finder(device).way({ root, mine: place, theirs: place, takes: ['hello', 'answer'], read: (message) => tries.read(message) });
     const tries: Tries = new Tries(way, {
       role: 'guest',
-      dial: async (_one, exchange) => { heard.answers.push(await exchange(sdp('offer', port))); },
+      dial: async (one, exchange) => { heard.passes.push(one.pass?.user); heard.answers.push(await exchange(sdp('offer', port))); },
       answer: () => Promise.reject(new Error('a guest does not answer')),
       failed: () => { heard.failed++; },
     });
@@ -89,6 +91,34 @@ test('nobody but the window that opened a door uses it; a refused guest gets no 
   assert.deepEqual([heard.answers.length, heard.failed], [0, 1]);
 });
 
+test('through a PC: the window gets the login this PC asked for, never one a guest names', async (t) => {
+  const login = (user: string) => ({ urls: ['turn:93.184.216.34:47814?transport=udp'], user, word: 'word', until: 2_000_000_000 });
+  let ended = 0;
+  const { net, doors, offers, guest } = setup(t, async () => ({ logins: [login('host'), login('guest')], end: () => { ended++; } }));
+  const one = await link();
+  doors.listen('pc', { door: 'a', ...one });
+  await net.time.advance(3 * SECOND);
+  const { tries, way, heard } = guest('g1', one, 5001);
+  await net.time.advance(3 * SECOND);
+  tries.ring();
+  for (let s = 0; s < 25 && offers.length < 2; s++) await net.time.advance(SECOND);
+  assert.deepEqual(offers.map(({ offer }) => offer.pass?.user), [undefined, 'host']);
+  assert.equal(heard.passes.at(-1), 'guest');
+  doors.met('pc', 'a', offers[1]!.offer.id);
+  await net.time.advance(MINUTE);
+  assert.equal(ended, 0);
+  doors.left('pc', 'a', offers[1]!.offer.id);
+  assert.equal(ended, 1);
+
+  const stranger = guest('g2', one, 5002);
+  await net.time.advance(3 * SECOND);
+  way.close();
+  await stranger.way.send({ t: 'hello', n: '1f'.repeat(16), relays: 1, pass: login('evil') });
+  await net.time.advance(5 * SECOND);
+  assert.equal(offers.length, 3);
+  assert.equal(offers[2]!.offer.pass, undefined);
+});
+
 test('a door closes when its window is gone, and comes back with the Finder', async (t) => {
   const { net, doors, offers, guest, turn } = setup(t);
   const one = await link();
@@ -131,7 +161,7 @@ test('over RPC only a call window or a paired phone opens a door, and only it he
   const [win, mobile, ...others] = [desktop, phone, ...Object.values(denied)].map((scope) => new TestClient(h.server, scope));
   for (const client of [win!, mobile!, ...others]) await client.call('events.subscribe', { topics: ['system'] });
   for (const [at, label] of Object.keys(denied).entries()) {
-    for (const [method, params] of [['guests.listen', door], ['guests.answer', { door: 'a', id: 'x' }], ['guests.met', { door: 'a', id: 'x' }], ['guests.close', { door: 'a' }]] as const) {
+    for (const [method, params] of [['guests.listen', door], ['guests.answer', { door: 'a', id: 'x' }], ['guests.met', { door: 'a', id: 'x' }], ['guests.left', { door: 'a', id: 'x' }], ['guests.close', { door: 'a' }]] as const) {
       assert.equal((await others[at]!.request(method, params)).error?.code, 'forbidden', `${label} ${method}`);
     }
   }

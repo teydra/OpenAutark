@@ -233,7 +233,7 @@ export function register(table: HandlerTable): void {
       priority: { type: ['integer', 'null'], minimum: -10000, maximum: 10000 },
       enabled: { type: ['boolean', 'null'] },
       credits: { type: ['boolean', 'null'] },
-      extraUsage: { type: ['boolean', 'null'] },
+      extraUsage: { type: ['boolean', 'null'] }, reservePercent: { type: ['integer', 'null'], minimum: 0, maximum: 80 },
       thisPcOnly: { type: ['boolean', 'null'] },
       ceos: { type: ['boolean', 'null'], description: 'with thisPcOnly: all CEOs keep the plan, not this person alone' },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },
@@ -242,7 +242,7 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const apiKey = optText(o, 'apiKey', { max: 4096 }); // 24.4.82: "Replace key"
-    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; ceos?: boolean } = {};
+    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; reservePercent?: number; thisPcOnly?: boolean; ceos?: boolean } = {};
     const label = optText(o, 'label', { max: 80 });
     if (label !== undefined) patch.label = label;
     const priority = optNum(o, 'priority', { min: -10_000, max: 10_000 });
@@ -253,8 +253,8 @@ export function register(table: HandlerTable): void {
     if (credits === true) creditsByPerson(ctx, id(o), apiKey !== undefined);
     if (credits !== undefined) patch.credits = credits;
     const extraUsage = optBool(o, 'extraUsage'); // 17.11.2026: the plan goes on past its limit on the provider's extra usage (billed by the provider)
-    if (extraUsage === true) personOnly(ctx, 'Allowing a plan\'s extra usage');
-    if (extraUsage !== undefined) patch.extraUsage = extraUsage;
+    if (extraUsage !== undefined) { if (extraUsage) personOnly(ctx, 'Allowing a plan\'s extra usage'); patch.extraUsage = extraUsage; }
+    if (typeof o.reservePercent === 'number') patch.reservePercent = optNum(o, 'reservePercent', { min: 0, max: 80 }); // 29.12.2026: the share of its week kept for the person
     const thisPcOnly = optBool(o, 'thisPcOnly'); // 17.11.2026: a plan login stays on this PC, or goes to the company's PCs (the person's choice either way)
     if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; patch.ceos = optBool(o, 'ceos'); } // ceos: only a word beside it
     // "Let agents use it" (AccountRow) sends just On for a key already on. Ask for the person's tap before saving.

@@ -29,6 +29,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import type { Engine } from '../engines/types.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
+import { restsNow } from '../../shared/model/org.ts';
 import type { Account, RouteDecision } from '../../shared/model/providers.ts';
 import type { Run, RunStatus } from '../../shared/model/runs.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
@@ -54,7 +55,7 @@ const FOCUS_CHARS = 4000;
 export function planSplit(services: RuntimeServices, request: TurnRequest, resolveMode: (services: RuntimeServices, keys: Array<string | undefined>) => ModeInfo): TurnPlan | undefined {
   const split = request.split;
   const agent = services.org.get(request.agentId);
-  if (!split || !agent || agent.archivedAt || agent.status === 'paused') return undefined;
+  if (!split || !agent || agent.archivedAt || restsNow(agent)) return undefined;
   const thread = splitThread(split.splitId);
   // The model the origin is on while its splitting run still runs (agents.split with wait: true): a run's row gets its model
   // only when it ends, so its session there says it (measured 18.11.2026: parts of a waiting Terra turn ran on Sonnet).

@@ -97,7 +97,13 @@ export class Linked {
     // One that is in counts wherever it stands in the list. With `there` only the person can go on.
     const has = heard.find((said) => said.is === 'in');
     if (has) return { ...listed, others: Math.max(1, listed.others), ...(has.name ? { from: has.name } : {}), ...(has.root && has.by ? {} : { there: true as const }) };
-    if (listed.others === 0) return { ...listed, ...(listed.after && !this.#heard ? { asks: true as const } : {}) };
+    const mine = this.#onlyMine();
+    const asks = this.#heard ? {} : { asks: true as const };
+    if (listed.others === 0) return { ...listed, ...(listed.after ? { ...(mine ? { leads: true as const } : {}), ...asks } : {}) };
+    // Where an entry proves nothing, only one that begins any moment is worth waiting for (alone.ts).
+    const self = this.#deps.numbers()?.self()?.device ?? 0;
+    const unsure = !mine && !others.some(({ n, kind, key }) => kind === 'pc' && n < self && this.#said.get(key)?.soon);
+    listed = { ...listed, ...(unsure ? { unsure: true as const, ...asks } : {}) };
     // The first one is there and will not begin by itself: then waiting for it says nothing.
     const first = others.find(({ kind }) => kind === 'pc');
     const said = first && this.#said.get(first.key);
@@ -109,14 +115,14 @@ export class Linked {
   // ---------------------------------------------------------------- who is this person's own
 
   /** The other devices of this person in this company, the first one first. */
-  #others(): Array<{ id?: string; key: string; kind: string }> {
+  #others(): Array<{ n: number; id?: string; key: string; kind: string }> {
     try {
       const numbers = this.#deps.numbers();
       const self = numbers?.self();
       if (!numbers || !self) return [];
       const ids = new Map(new DevicesRepo(this.#deps.db).list({ kinds: ['pc'] }).map(({ id, publicKey }) => [publicKey, id]));
       return numbers.devices().filter(({ n, user, key, kind }) => user === self.user && n !== self.device && key && kind !== 'web').sort((a, b) => a.n - b.n)
-        .map(({ key, kind }) => { const id = ids.get(key); return { key: key!, kind, ...(id ? { id } : {}) }; });
+        .map(({ n, key, kind }) => { const id = ids.get(key); return { n, key: key!, kind, ...(id ? { id } : {}) }; });
     } catch { return []; }
   }
 

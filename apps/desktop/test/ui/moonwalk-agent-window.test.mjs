@@ -103,8 +103,8 @@ test('the person sees which agent works in the browser with Moonwalk, at what st
   await until('seconds that count', async () => /^[1-9]\d*s$/.test(await line.locator('.moon-time').textContent()));
   assert.equal(await field.count(), 0, "no field of the person's on a tab an agent works in");
   const step = await line.locator('.moon-step').textContent();
-  const head = win.locator('.chat-head .chat-live-text').first();
-  await until('the step in the chat header', async () => (await head.textContent().catch(() => ''))?.includes(`Lena: ${step}`));
+  const job = win.locator('.work-view .work-tap').first();
+  await until('the step in the title of her line above the composer', async () => (await job.getAttribute('title').catch(() => ''))?.toLowerCase().includes(step.toLowerCase()));
   await shot('30-agent-running');
 
   // the person can still give a job of their own, on another tab

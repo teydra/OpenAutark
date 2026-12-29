@@ -288,7 +288,8 @@ export class PhoneBridge {
       const asked = value as { t?: unknown; id?: unknown; offers?: { mark?: unknown } | null; company?: unknown; user?: unknown; at?: unknown; by?: unknown } | null;
       if (asked?.t === 'carriedHeard') { this.parcels(() => this.deps.carriedHeard?.(key, asked)); return; }
       if (asked?.t === 'create') { send({ t: 'created', id: asked.id, ...(this.deps.create?.(channel.peerId, asked) ?? { no: 'refused' }) }); return; }
-      if ((asked?.t !== 'companies' && asked?.t !== 'add') || busy.has(asked.t)) return;
+      if (asked?.t !== 'companies' && asked?.t !== 'add') return;
+      if (busy.has(asked.t)) { if (asked.t === 'add') this.deps.log.info('a phone tapped a company while another one is added', { deviceId: channel.peerId }); return; }
       const { t } = asked;
       busy.add(t);
       const answer = async () => {

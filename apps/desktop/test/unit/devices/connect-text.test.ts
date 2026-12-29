@@ -280,6 +280,7 @@ test('the quiet line: what it is, the day it was added beside a twin, and how a 
   assert.deepEqual(deviceFacts(row({ kind: 'browser' })), ['Browser']);
   assert.deepEqual(deviceFacts(row({ via: 'direct' })), ['PC', 'Direct link']);
   assert.deepEqual(deviceFacts(row({ via: 'rtc' })), ['PC', 'Direct link']);
+  assert.deepEqual(deviceFacts(row({ via: 'pc' })), ['PC', 'Through a company PC']);
   assert.deepEqual(deviceFacts(row({ via: 'tunnel' })), ['PC', 'Through the meeting server']);
   assert.deepEqual(deviceFacts(row({ name: 'Office PC', via: 'direct', needsServer: true })), ['PC', 'Direct link', 'Update Autark on Office PC']);
   assert.deepEqual(deviceFacts(row({ via: 'tunnel', status: 'offline' })), ['PC'], 'no route without a live link');

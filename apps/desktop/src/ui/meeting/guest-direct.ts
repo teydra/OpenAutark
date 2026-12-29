@@ -2,19 +2,20 @@
 // relays. The host's word and the guest's proof of the link come first, one text each; every message after them is sealed.
 import { fromUtf8, utf8 } from '../../shared/bytes.ts';
 import type { CounterCipher } from '../../shared/link/seal.ts';
+import type { Pass } from '../../shared/link/find/messages.ts';
 import { DEFAULT_STUN } from '../../shared/model/relay.ts';
 import type { Json } from './guest-endpoint.ts';
 
 const MAX_SEALED = 16 * 1024;
 const MAX_PENDING = 512_000;
 
-// Project browser SDP onto the server's single data-section profile. Never send local hostnames,
-// TCP or relay candidates. With only mDNS addresses and no public candidate there is no route.
+// Project browser SDP onto the server's single data-section profile. Never send local hostnames or TCP candidates; there are
+// relay candidates only with a login at a PC that passes on. With only mDNS addresses and no public candidate there is no route.
 // No max-message-size: Firefox writes 1073741823, more digits than shared/link/sdp-check.ts takes, and without the line
 // it is 64 KiB, four times our largest frame.
 export function localSdp(sdp: string): string {
   const lines = sdp.split(/\r?\n/);
-  const candidates = lines.filter((line) => /^a=candidate:[\da-f]+ 1 udp \d+ [\da-f:.]+ \d+ typ (?:host|srflx)(?: |$)/i.test(line));
+  const candidates = lines.filter((line) => /^a=candidate:[\da-f]+ 1 udp \d+ [\da-f:.]+ \d+ typ (?:host|srflx|relay)(?: |$)/i.test(line));
   if (!candidates.length || !lines.includes('a=mid:0')) throw new Error('No direct guest route');
   return [
     'v=0', 'o=- 1 1 IN IP4 0.0.0.0', 's=-', 't=0 0', 'a=group:BUNDLE 0',
@@ -31,8 +32,9 @@ const dtls = (sdp: string | undefined) => {
 };
 
 export class GuestWire {
-  private readonly pc = new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }] });
-  private readonly dc = this.pc.createDataChannel('autark-guest', { negotiated: true, id: 0, ordered: true });
+  private readonly pc: RTCPeerConnection;
+  private readonly dc: RTCDataChannel;
+  private readonly relayed: boolean;
   private readonly deadline = setTimeout(() => this.close(), 18_000);
   private readonly ended: () => void;
   private sending = Promise.resolve();
@@ -41,8 +43,13 @@ export class GuestWire {
   private cipher?: CounterCipher;
   closed = false;
 
-  constructor(ended: () => void) {
+  /** `pass`: this side's login at a PC that passes on, when no direct way opened. */
+  constructor(ended: () => void, pass?: Pass) {
     this.ended = ended;
+    this.relayed = !!pass;
+    const through = pass ? [{ urls: pass.urls, username: pass.user, credential: pass.word }] : [];
+    this.pc = new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }, ...through] });
+    this.dc = this.pc.createDataChannel('autark-guest', { negotiated: true, id: 0, ordered: true });
     this.dc.binaryType = 'arraybuffer';
     this.dc.onclose = this.dc.onerror = () => this.close();
     this.pc.onconnectionstatechange = () => {
@@ -63,7 +70,7 @@ export class GuestWire {
 
   async remote(type: 'offer' | 'answer', sdp: unknown): Promise<void> {
     if (typeof sdp !== 'string' || sdp.length > 14 * 1024 || !/^m=application /m.test(sdp) ||
-        /^m=(?!application )| typ relay\b/m.test(sdp)) throw new Error('Not a guest introduction');
+        /^m=(?!application )/m.test(sdp) || (!this.relayed && / typ relay\b/.test(sdp))) throw new Error('Not a guest introduction');
     await this.pc.setRemoteDescription({ type, sdp });
   }
 

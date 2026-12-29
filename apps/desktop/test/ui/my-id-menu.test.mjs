@@ -87,8 +87,9 @@ function setUp({ phone, users }) {
   window.answers = {}; // method → what it says instead, one after the other: {error} | {result, state}
   const keep = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
   window.playMyId = async (method, params) => {
-    if (method === 'myId.companies') return []; // the menu of a PC looks for both every two seconds: no company elsewhere, no news
-    if (method === 'myId.loads') return { loads: [], waiting: [] };
+    const loads = window.loads ?? [];
+    if (method === 'myId.companies') return phone ? { rows: [], older: [], loads } : []; // the menu looks for both every two seconds: no company elsewhere, no news
+    if (method === 'myId.loads') return { loads, waiting: window.waiting ?? [] };
     window.myIdCalls.push({ method, params: keep(params) });
     const { made } = window;
     const picture = method === 'myId.qr' && { number: window.mine.number, failure: window.noCode[params.size] };
@@ -887,6 +888,31 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.deepEqual(errors, []);
   });
 
+  await both('what another own device loaded says nothing in the menu; it stands at the devices, and a question still asks', async (phone) => {
+    const { page, errors, button, item, open, see, text } = await start({ phone, mine: inOne() });
+    await page.evaluate((at) => {
+      window.loads = [{ id: 'l1', holder: 'k-here', person: 'k-office', at, key: 'c1', company: 'Harbor Lab', name: 'Office PC', on: 'Alex’s PC', silent: [] }];
+      window.looks = 0;
+      const play = window.playMyId;
+      window.playMyId = (method, params) => { if (method === 'myId.companies') window.looks += 1; return play(method, params); };
+    }, AT);
+    await open();
+    await page.waitForFunction(() => window.looks > 1, undefined, { timeout: 5000 }); // the second look: the first is drawn by then
+    assert.doesNotMatch(await text(), /loaded Harbor Lab/);
+    assert.equal(await item(/^Remove/).count(), 0, 'removing belongs to the devices');
+    await button('Your account').click();
+    await see(/Office PC loaded Harbor Lab/);
+    await button('Remove Office PC').waitFor({ timeout: 5000 });
+    if (!phone) { // the phone's app sends no question to its page
+      await button('Back').click();
+      await page.evaluate(() => { window.waiting = [{ key: 'k-office', by: 'k-old', byName: 'Test Phone' }]; });
+      await see('Test Phone says that Office PC was removed. Is Office PC yours?');
+      assert.equal(await item('It is mine').count(), 1);
+      assert.doesNotMatch(await text(), /loaded Harbor Lab/, 'beside a question neither');
+    }
+    assert.deepEqual(errors, []);
+  });
+
   await both('Remove asks once, shows what that device let in, ticks nothing and counts', async (phone, at) => {
     const falls = [
       { key: 'k-phone', name: 'Test Phone', kind: 'phone', by: 'Office PC', seen: AT - 40 * DAY },
@@ -1003,7 +1029,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const { page, errors, button, open, see, fits, shoot, calls, waitCalls } = await start({ phone, mine: none('ask') });
     await open();
     await see('Is this your first device?');
-    await see('Choose Yes on just one device. The devices linked with it follow by themselves; on any other, use My ID from its profile menu. Update Autark on all of them first.');
+    await see('Choose Yes on just one device. The devices linked with it follow by themselves; on any other, use My ID from its profile menu.');
     await fits('the question');
     await shoot(`${at}-first`);
     await shoot(`${at}-first-dark`, 'dark');

@@ -6,6 +6,7 @@
 // other, and it decides. Owns: the word rule and that cascade. Never: a line with anything else in it.
 
 import type { DeliveryDeps } from './delivery-route.ts';
+import { teamOf } from '../../shared/model/org-chain.ts';
 
 const PAUSE = new Set(['pause', 'pausier', 'pausiere', 'pausiert', 'pausieren']);
 /** What may stand beside the pause word: whom it is for and fillers – any other word makes it an ordinary line ("Pause the build"). */
@@ -43,14 +44,11 @@ export function isPauseLine(text: string): boolean {
 export function pauseTeam(s: DeliveryDeps, agentIds: readonly string[]): string[] {
   const org = s.org;
   if (!org) return [];
-  const all = org.list().filter((agent) => !agent.archivedAt);
-  const team = new Set<string>();
-  const add = (id: string) => { if (team.has(id)) return; team.add(id); for (const agent of all) if (agent.managerId === id) add(agent.id); };
-  for (const id of agentIds) add(id);
+  const team = teamOf(org.list(), agentIds);
   for (const id of team) {
     org.update(id, { status: 'paused' }); // what comes later waits for the Resume (dispatcher.pumpNow)
     s.wakes.cancel(id); // what waited goes, retries too
     s.dispatcher?.interrupt(id).catch((error) => s.log?.warn('pause line: turn not stopped', { agentId: id, error: String(error) }));
   }
-  return [...team].map((id) => org.get(id)?.name ?? id);
+  return team.map((id) => org.get(id)?.name ?? id);
 }

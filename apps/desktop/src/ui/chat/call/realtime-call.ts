@@ -26,6 +26,7 @@ import { connectionFailure } from '../../lib/rpc-error.ts';
 import { voiceSessions } from '../../lib/shell-state.ts';
 import { onNative, sendNative } from '../../pwa/native-port.ts';
 import { liveCalls } from './call-notices.ts';
+import { tellOrigin } from './call-origin.ts';
 import { CallMicrophone } from './call-microphone.ts';
 import { micMeter, playMeter } from './levels.ts';
 import { heldElsewhere, leaveCall, realtimeCloser, startThroughBreak, throughBreak, watchLostPc, whyGone } from './lost-pc.ts';
@@ -408,6 +409,7 @@ export async function startLive(conversationId: string, onEnd: VoiceEnd, output:
         void whyGone(deps.call, started.callId).then(onEnd);
       },
     });
+    tellOrigin(deps.call, conversationId, callId, started.callId);
   } catch (error) {
     const elsewhere = !ended && await heldElsewhere(deps.call, started.callId, started.holder); // shown as connecting until the PC said so
     close();

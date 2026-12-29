@@ -5,7 +5,7 @@
 // Owns: those derivations and their words. Never: writes anything, or shows a team to an agent without reports.
 
 import type { RuntimeServices } from '../contracts.ts';
-import type { Agent } from '../../shared/model/org.ts';
+import { restsNow, type Agent } from '../../shared/model/org.ts';
 import { allActivity } from '../chat/live.ts';
 
 export type PresenceState = 'paused' | 'working' | 'open' | 'idle';
@@ -22,7 +22,7 @@ export function presenceOf(s: PresenceDeps, agent: Pick<Agent, 'id' | 'status'>,
     const now = s.clock.now();
     open = s.tasks.openFor(agent.id).filter((task) => task.status === 'open' && !(task.at !== undefined && task.at > now)).length;
   } catch { /* unreadable: no open tasks */ }
-  if (agent.status === 'paused') return { state: 'paused', open };
+  if (restsNow(agent)) return { state: 'paused', open };
   if (working) return { state: 'working', open };
   return { state: open > 0 ? 'open' : 'idle', open };
 }

@@ -214,7 +214,7 @@ export async function openWaitWindow(t, atEnd) {
     expect((title ?? '').includes(words) && /Waiting for (?:<1|\d+) min · working (?:<1|\d+) min in all/.test(title ?? ''), `${where}: the title lacks the words or both times: "${title}"`);
     const all = await page.locator('.work-view').innerText();
     expect(!BARE.test(`${all}\n${title}`), `${where}: a bare id or the old words: "${all}" / "${title}"`);
-    expect(await page.locator(`${LINE} .work-dot.waiting`).count() === 1 && await page.locator(`${LINE} .work-dot:not(.waiting)`).count() === 0, `${where}: a job that waits looks like one that works`);
+    expect(await page.locator(`${LINE} .work-mini`).count() === 0, `${where}: a job that waits looks like one that works`);
     await page.locator(LINE).hover(); // Stop shows while the row is in hand
     const stop = page.locator('.work-view').getByRole('button', { name: /^Stop \S/ });
     expect(await stop.count() === 1 && await stop.isVisible(), `${where}: no Stop with a name in the line`);

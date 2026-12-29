@@ -43,7 +43,7 @@ import { removedHere } from '../../accounts/removed-rows.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { keepHeard } from '../../knowledge/acl.ts';
 import { holdsDevice } from '../../company/rules.ts';
-import { selfId, syncedFrom } from './home.ts';
+import { selfId, stopTimes, syncedFrom } from './home.ts';
 import { tellAgain } from './came-again.ts';
 import { planFrom, withdrawnMeeting } from './employee.ts';
 import { whose } from './plan-owner.ts';
@@ -249,11 +249,11 @@ const agents: Table = {
       && Boolean(s.db.get('SELECT 1 FROM runs WHERE agent_id = ? AND started_at > ? AND (device_id IS NULL OR device_id = ?)', [sqlValue(row.id), at + LEASE_SLACK_MS, selfId(s.db)]));
     const lease = held ? local!.device_id : incoming.device_id;
     const homes = (Object.hasOwn(row, 'homes') ? row.homes : local?.homes) ?? '[]'; // a row without them changes none, null is none (the column takes no NULL)
-    upsert(s.db, 'agents', keep ? { ...local, device_id: lease, homes } : { ...incoming, device_id: lease, homes });
-    if (held) return 'kept';
-    if (manager || space) return true;
+    const { times, ahead } = stopTimes(row, local);
+    upsert(s.db, 'agents', { ...(keep ? local : incoming), device_id: lease, homes, ...times });
+    if (held || manager || space) return held ? 'kept' : true;
     // 'kept' only when a kept column really differs from the incoming row (a differing time alone needs no round trip)
-    return keep && Object.keys(incoming).some((key) => !['device_id', 'homes', 'updated_at'].includes(key) && local![key] !== incoming[key]) ? 'kept' : undefined;
+    return ahead || (keep && Object.keys(incoming).some((key) => !['device_id', 'homes', 'updated_at', 'stopped_at', 'goes_on_at'].includes(key) && local![key] !== incoming[key])) ? 'kept' : undefined;
   },
   drop: () => {}, // agents are archived, never deleted
   emit: (id, { s }) => { const agent = s.org.get(id); if (agent) s.bus.emit('agent.upserted', agent); },

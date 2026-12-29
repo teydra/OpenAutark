@@ -102,6 +102,19 @@ test('two that both have a real My ID keep them, and each says so', { timeout: 1
   assert.equal(line.asked.some(([, what]) => what === 'join'), false);
 });
 
+test('an old PC that only stands in a company with other people holds back no PC that comes first in one of its own', { timeout: 120_000 }, async (t) => {
+  const server = await meetingServer(t, { limits: LIMITS });
+  const at = root(t);
+  const shared = open(t, at, { id: 'company-2', seed: seed(second, true), server, start: { timers: quick, mesh: lines().mesh(second) } });
+  const now = await until('it says whom it waits for', async () => { const one = await shared.get(); return one.from?.name ? one : undefined; });
+  await rest();
+  assert.deepEqual([now.is, now.from, server.records.size], ['ask', { name: 'Tower' }, 0], 'that company alone says nothing');
+  const own = open(t, at, { seed: seed(first), server, start: { timers: quick, mesh: lines().mesh(first) } });
+  assert.equal((await isIn(own)).devices.length, 1);
+  await until('its number stands at the server', () => server.records.size === 1 || undefined);
+  assert.equal((await shared.get()).number, (await own.get()).number, 'one PC, one My ID');
+});
+
 test('an older Autark beside it holds nothing up and is left alone', { timeout: 120_000 }, async (t) => {
   const server = await meetingServer(t, { limits: LIMITS });
   const line = lines();

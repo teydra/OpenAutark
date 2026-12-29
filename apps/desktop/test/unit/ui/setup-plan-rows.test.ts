@@ -54,7 +54,7 @@ const STUBS: Record<string, string> = {
   'lib/icons.tsx': empty('Icon', 'EngineIcon'),
   'lib/toasts.ts': empty('pushToast', 'toastError'),
   'lib/platform.ts': empty('openExternal'),
-  'lib/limits.ts': empty('quotaLabel'),
+  'lib/limits.ts': empty('quotaLabel', 'resetClock'),
   'onboarding/sign-in-link.tsx': empty('SignInLink'),
   'settings/away-sign-in.ts': empty('openAwaySignIn', 'awayAsk', 'appOpens', 'cancelledMeanwhile', 'onAwayCancel'),
   'settings/account-actions.ts': empty('signInStarted'),

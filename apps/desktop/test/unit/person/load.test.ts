@@ -17,7 +17,7 @@ const other = (change: Partial<Load>) => signLoad({ ...ask, ...change }, (data) 
 
 const NOTED = 'given to know, without Desk';
 function rig() {
-  const events: string[] = [], told: string[] = [];
+  const events: string[] = [], told: string[] = [], logged: unknown[] = [];
   const state = { trusted: true, claim: false, nonce: ask.n, room: 1 };
   const deps: HandDeps = {
     timers: realTimers, me: () => ask.holder, nonce: () => state.nonce, trusts: () => state.trusted, claim: () => state.claim,
@@ -46,12 +46,13 @@ function rig() {
     end: (_, stands) => { events.push(stands ? 'stands' : 'dropped'); return true; },
     settle: ({ id }) => { told.push(id); events.push('settled'); return true; },
     hold: () => { events.push('hold'); return () => events.push('end'); },
+    log: { info: (...all) => { logged.push(all); }, warn: (...all) => { logged.push(all); } },
   };
   const hand = new Hand(deps);
   const hear = (body = ask) => hand.hear({ ask: false, body, from: ask.person });
   /** The tries wait no time. */
   const soon = () => { deps.timers = { ...realTimers, set: (fn, ms) => ms === 300 ? setTimeout(fn, 0) : realTimers.set(fn, ms) }; };
-  return { deps, state, events, told, hear, hand, soon };
+  return { deps, state, events, told, logged, hear, hand, soon };
 }
 
 test('one ask, one ticket, one notice with the silent devices; a second ask never takes its place', async () => {
@@ -142,8 +143,8 @@ test('without room to remember a device no place is written, the asker hears the
   assert.deepEqual(events.slice(-3), ['loaded', 'stands', 'end']);
   assert.equal(state.room, 1);
   deps.give = async () => { throw new Error('test'); };
-  await assert.rejects(hear(other({ id: ask.holder.slice(0, ask.id.length) })));
-  assert.equal(state.room, 1);
+  await hear(other({ id: ask.holder.slice(0, ask.id.length) }));
+  assert.deepEqual([state.room, events.slice(-2)], [1, ['busy', 'end']]);
 });
 
 test('a pass is noted once, however often its line refuses it; without the note no place is written, and the asker may go on', async () => {
@@ -155,8 +156,8 @@ test('a pass is noted once, however often its line refuses it; without the note 
   assert.deepEqual(events.slice(-9), [NOTED, 'link', 'tie', 'loaded', 'loaded', 'loaded', 'loaded', 'stands', 'end']);
   deps.send = send;
   deps.notice = () => { throw new Error('disk full'); };
-  await assert.rejects(hear(), /disk full/);
-  assert.deepEqual(events.slice(-3), ['start', 'dropped', 'end']);
+  await hear();
+  assert.deepEqual(events.slice(-4), ['start', 'busy', 'dropped', 'end']);
   let tries = 0;
   deps.notice = () => { tries++; return false; };
   await hear();
@@ -164,6 +165,19 @@ test('a pass is noted once, however often its line refuses it; without the note 
   deps.notice = (...all) => ++tries > 5 && notice(...all);
   await hear();
   assert.deepEqual(events.slice(-7), ['start', NOTED, 'link', 'tie', 'loaded', 'stands', 'end'], 'a file that is busy for a moment costs one more try');
+});
+
+for (const what of ['hold', 'fresh', 'reserve', 'give'] as const) test('a step that throws leaves nobody without an answer, and the next try gets the company: ' + what, async () => {
+  const { deps, events, logged, hear } = rig();
+  const works = deps[what];
+  Object.assign(deps, { [what]: () => { throw new Error('not now'); } });
+  await hear();
+  assert.ok(events.includes('busy') && !events.includes('loaded'), 'the phone asks again by itself');
+  assert.equal(logged.length, 2, 'what went wrong, and what the phone heard');
+  assert.ok(!JSON.stringify(logged).includes(ask.person) && !JSON.stringify(logged).includes(ask.company), 'without keys');
+  Object.assign(deps, { [what]: works });
+  await hear();
+  assert.deepEqual(events.slice(-3), ['loaded', 'stands', 'end']);
 });
 
 test('the notice ends as the place did, and a busy file is asked again: written, surely not written, or nobody knows', async () => {
@@ -181,8 +195,8 @@ test('the notice ends as the place did, and a busy file is asked again: written,
       if (none) place.none();
       throw new Error('broken off');
     };
-    await assert.rejects(hear(), /broken off/);
-    assert.deepEqual(events.slice(-3), [NOTED, none ? 'dropped' : 'stands', 'end']);
+    await hear();
+    assert.deepEqual(events.slice(none ? -4 : -3), none ? [NOTED, 'busy', 'dropped', 'end'] : [NOTED, 'stands', 'end'], 'never a no while it can be in');
   }
   deps.give = async (_, _current, _full, place) => { await place.begin('Shop'); return { reason: 'gone' }; };
   await hear();
@@ -241,8 +255,7 @@ for (const [when, busy, after] of [
     state.claim = true;
     return false;
   };
-  if (busy === 9) await assert.rejects(hear(), /busy/);
-  else await hear();
+  await hear();
   assert.deepEqual(events.slice(events.indexOf(late ? 'tie' : 'link') + 1), after, 'only who still has a place is said');
 });
 

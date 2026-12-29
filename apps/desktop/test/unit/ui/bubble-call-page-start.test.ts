@@ -47,7 +47,7 @@ const STUBS: Record<string, string> = {
   'calls/call-live-store.ts': `${signals({ inCallOpen: 'null', liveStates: '[]', rings: '[]' })} export const demo = false; export const watchLive = () => () => {}; ${nothing('demoHere', 'demoSeat', 'dropLive', 'liveInChat')} export const startScoped = async ({ conversationId }) => { globalThis.started.push(conversationId); };`,
   'calls/InCall.tsx': nothing('InCall', 'useNow'),
   'calls/in-call-model.ts': nothing('pillLine'),
-  'calls/calls-list-model.ts': 'export const joinsDirectly = () => false;',
+  'calls/calls-list-model.ts': 'export const joinsDirectly = (chat) => chat.settings.room === true;',
   'calls/CallSheet.tsx': nothing('CallSheet'),
 };
 
@@ -57,15 +57,15 @@ const bundle = await build({
     contents: `
       import { h, render } from 'preact';
       import { CallLayer } from './calls/CallPill.tsx';
-      import { useCallCell } from './chat/call/CallHeader.tsx';
+      import { hangUp, useCallCell } from './chat/call/CallHeader.tsx';
       import { conversationMap } from './lib/store.ts';
       import { route, startRouter } from './lib/router.ts';
       export { callLink, callRequest, navigate } from './lib/router.ts';
       export { session } from './lib/session.ts';
       export { adoptPort } from './pwa/native-port.ts';
-      export { conversationMap, route };
+      export { conversationMap, hangUp, route };
       export { offeredCalls } from './chat/call/call-notices.ts';
-      const Head = ({ chat }) => { useCallCell(chat); return null; };
+      const Head = ({ chat }) => { globalThis.cell = useCallCell(chat); return null; };
       const App = () => {
         const chat = route.value.view === 'chat' ? conversationMap.value.get(route.value.id) : undefined;
         return [h(CallLayer, { key: 'layer' }), chat && h(Head, { key: chat.id, chat })];
@@ -131,6 +131,8 @@ async function page(t: TestContext, { left, rights = false, chat = true, spoken,
   await settle();
   return {
     started, legs, errors, ui, giveRights, giveChat,
+    /** A tap on the chat's call button as it stands now. */
+    async tap() { context.cell.onClick(); await settle(); },
     /** Time passes, and what waited for it runs. */
     async pass(ms: number) { t.mock.timers.tick(ms); await settle(); },
     /** The app opens the call's address once more: the bubble asks again when the page behind it did not take the call in 5 s. */
@@ -287,4 +289,20 @@ test('the person went to another place meanwhile, or ended it: no call, not even
     await pass(1_000);
     assert.deepEqual(started, []);
   });
+});
+
+test('3.1.63: a second tap on End, which has become Join, starts no new call; a moment later Join joins', async (t) => {
+  const { started, ui, pass, tap } = await page(t, { left: 0 });
+  ui.conversationMap.value = new Map([[CHAT, { id: CHAT, chatRef: 'ref_1', settings: { room: true } }]]);
+  ui.session.value = RIGHTS;
+  await settle();
+  await tap();
+  assert.deepEqual(started, [CHAT], 'the first tap is not held back');
+  ui.hangUp(CHAT, 'call_1');
+  await pass(1_400);
+  await tap();
+  assert.deepEqual(started, [CHAT]);
+  await pass(600);
+  await tap();
+  assert.deepEqual(started, [CHAT, CHAT]);
 });
