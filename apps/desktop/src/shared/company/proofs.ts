@@ -9,6 +9,7 @@
 // - a signed removal: "device key K removed at T", signed by the device that removed it – taken only from a device of a
 //   CEO user, so a removed device's copy of the company key buys it nothing;
 // - a signed goodbye: "I, the device of row R with key K, left at T", signed by that device itself – it ends that one row;
+// - a signed word about a role: "person P is a CEO, or is one no longer, by decision L", signed by the device that decided it;
 // - the sealed grant: what the accepting device hands a new device (the company key, its certificate and row, the lists),
 //   encrypted under the pairing's session key, so it never travels readable – not over the LAN, not through the server.
 // Owns: these shapes, their signed texts and checks. Never: signing (the runtime holds the keys), storage or trust decisions.
@@ -175,6 +176,26 @@ export async function backOk(value: unknown, pub: string): Promise<Gone | undefi
   const { gone: said, sig } = (value ?? {}) as { gone?: unknown; sig?: unknown };
   const gone = await goneOk(said);
   return gone && typeof sig === 'string' && await signedBy(gone.key, backText(gone, pub), sig) ? gone : undefined;
+}
+
+// ------------------------------------------------------------------ signed words about a role
+
+/**
+ * Person `user` (their user's record id) is a CEO from decision `l` on, or is one no longer, signed by the device that decided
+ * it. Whose word counts, and which of two, is the runtime's (runtime/company/role-words.ts).
+ */
+export interface RoleWord { user: string; role: 'ceo' | 'member'; l: number; by: string; sig: string }
+/** The highest count a word can have. */
+export const ROLE_COUNT_MAX = 2 ** 41 - 1;
+export const roleWordText = (w: Omit<RoleWord, 'sig'>): string => `wf-role-v1|${w.user}|${w.role}|${w.l}|${w.by}`;
+
+/** The word when it is well-formed and `by` signed it; else undefined. */
+export async function roleWordOk(value: unknown): Promise<RoleWord | undefined> {
+  const w = value as Partial<RoleWord> | null;
+  if (!w || typeof w !== 'object' || typeof w.user !== 'string' || !LEAVE_USER.test(w.user) || (w.role !== 'ceo' && w.role !== 'member') || !isKey(w.by) || !isSig(w.sig)) return undefined;
+  if (!isTime(w.l) || w.l < 1 || w.l > ROLE_COUNT_MAX) return undefined;
+  const word: RoleWord = { user: w.user, role: w.role, l: w.l, by: w.by, sig: w.sig };
+  return (await signedBy(word.by, roleWordText(word), word.sig)) ? word : undefined;
 }
 
 // ------------------------------------------------------------------ the sealed grant

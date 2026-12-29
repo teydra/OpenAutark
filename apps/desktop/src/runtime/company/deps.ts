@@ -40,4 +40,6 @@ export interface CompanyDeps {
   backHere?(): void;
   /** Whether the device with this key went into another row of the same PC. */
   mergedAway?(key: string): boolean;
+  /** A person's role by a signed word (role-words.ts), as a change made here. */
+  writeRole?(ref: string, role: 'ceo' | 'member'): void;
 }

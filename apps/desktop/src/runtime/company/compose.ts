@@ -17,7 +17,8 @@ import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { removedHere } from '../devices/removed-here.ts';
 import { DevicesRepo } from '../devices/repo.ts';
-import { deviceKey, givenAt } from '../devices/sync/kinds/assigned.ts';
+import { assignedKind, deviceKey, givenAt, personKey } from '../devices/sync/kinds/assigned.ts';
+import type { Ctx } from '../devices/sync/kinds/kind.ts';
 import { followHolds } from './held-links.ts';
 import { noticeHolds } from './held-notice.ts';
 import { Company } from './index.ts';
@@ -77,6 +78,12 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     },
     removedHere: (removal, first) => removed.here(removal, first),
     backHere: () => removed.back(),
+    writeRole: (ref, role) => {
+      const kind = assignedKind(s, s.numbers!); // a word is weighed by the list, so it is there
+      const ctx = { at: s.clock.now() } as Ctx; // all this kind reads of it
+      s.db.tx(() => kind.write(personKey(ref), { role }, ctx, true));
+      kind.emit(personKey(ref), ctx, true);
+    },
     ...(input.mergedAway ? { mergedAway: input.mergedAway } : {}),
   });
   const endAll = (reason: string) => { // agents that fail to stop keep neither the calls nor the links open

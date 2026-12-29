@@ -30,6 +30,7 @@ import { parseStamp } from '../../../shared/stamp.ts';
 import { pairedLater, samePairing } from '../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../numbers/types.ts';
 import { addTheirOwn, heldAs, liveDevice, mayMove, mayPlace, saysRemoved } from '../../company/rules.ts';
+import { roleEnded } from '../../company/role-words.ts';
 import { takenOut } from '../../company/state.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, theirPlugins, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -212,8 +213,8 @@ export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): 
  * What arrives from `from`, as this device takes it: the unit in this device's terms, or undefined (not taken). `back` on a
  * CEO's device, for a to-do a member brought (apply.ts): 'gone' – they took it back, and that counts over a later change
  * made here; 'theirs' – their own change, which may be the one that shares it again; 'stays' – a change from another PC of
- * the company that did not know yet, so the removal goes back to it. For a plan (plan-owner.ts): 'mine' – it stays as it is here,
- * and that goes back; 'rests' – it stays as it is here, and nothing goes back; 'choice' – its owner's later choice counts over
+ * the company that did not know yet, so the removal goes back to it. For a plan (plan-owner.ts), and for a role that ended by a signed word (company/role-words.ts): 'mine' – it stays as it is here,
+ * and that goes back; for a plan 'rests' – it stays as it is here, and nothing goes back; 'choice' – its owner's later choice counts over
  * any change made here. On a member's device 'company': a plan of the company's, where only the company's own earlier word is
  * weighed against it (employee.ts companyCounts). `note`: what goes on record in the step that writes its line (buried.ts).
  */
@@ -229,7 +230,10 @@ export type HeldBy = () => string | undefined;
 export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy = () => undefined, own: ReadonlySet<string> = s.numbers ? addTheirOwn(s.numbers) : new Set()): Taken | undefined {
   const moves: StatusMove[] = [];
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, self, from, heldBy, own) ? { wire, moves, scoped: false } : undefined;
-  if (wire.k === ASSIGNED) return ceo(from.user) && !ofAbsent(s, wire, from) && !notTheirs(s, wire, from, own) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
+  if (wire.k === ASSIGNED) { // whose a device is and who is a CEO: a CEO user's word only
+    if (!ceo(from.user) || ofAbsent(s, wire, from) || notTheirs(s, wire, from, own)) return undefined;
+    return { wire, moves, scoped: false, ...(wire.s?.role === 'ceo' && roleEnded(s.db, wire.id) ? { back: 'mine' as const } : {}) };
+  }
   const plugins = rowPasses(wire.k, wire.id, from, self, s.numbers);
   if (plugins === 'later') throw new Error('whom or which PC that plugin row names is not here yet');
   if (plugins !== undefined) return plugins === 'yes' ? { wire, moves, scoped: false } : undefined;
