@@ -5,7 +5,8 @@
 
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { GuestWire } from '../../../src/ui/meeting/guest-direct.ts';
+import { GuestWire, localSdp } from '../../../src/ui/meeting/guest-direct.ts';
+import { fitSdp } from '../../../src/shared/link/sdp-check.ts';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
 import type { MediaRelay } from '../../../src/shared/model/media-relay.ts';
 import { GUEST_PROTOCOL, hostGuests, joinAsGuest, MAX_GUESTS, type GuestGone, type GuestLine, type GuestPerson, type HostedGuest, type HostEvents } from '../../../src/ui/meeting/guest-link.ts';
@@ -416,4 +417,14 @@ test('no PC of the company relays: direct admission proceeds without any fallbac
   const ada = await net.guest(fragment, 'Ada');
   await until('Ada in', () => !!ada.seen.inside);
   assert.deepEqual([seen.relays, ada.seen.relays], [[], []]);
+});
+
+test('what Firefox says of itself passes the check of the relay messages', () => {
+  const offer = ['v=0', 'o=mozilla...THIS_IS_SDPARTA-99.0 4712 0 IN IP4 0.0.0.0', 's=-', 't=0 0', 'a=fingerprint:sha-256 ' + Array(32).fill('AB').join(':'),
+    'a=group:BUNDLE 0', 'a=ice-options:trickle', 'a=msid-semantic:WMS *', 'm=application 45113 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 203.0.113.9',
+    'a=candidate:0 1 UDP 2122252543 0a1b2c3d-0000-4000-8000-000000000000.local 45113 typ host', 'a=candidate:1 1 TCP 2105524479 192.0.2.8 9 typ host tcptype active',
+    'a=candidate:2 1 UDP 1686052863 203.0.113.9 45113 typ srflx raddr 0.0.0.0 rport 0', 'a=sendrecv', 'a=end-of-candidates', 'a=ice-pwd:' + 'c'.repeat(32), 'a=ice-ufrag:0123abcd',
+    'a=mid:0', 'a=setup:actpass', 'a=sctp-port:5000', 'a=max-message-size:1073741823', ''].join('\r\n');
+  const sent = fitSdp(localSdp(offer), 'offer', 1);
+  assert.deepEqual(sent?.match(/^a=candidate.*$/gm), ['a=candidate:2 1 udp 1686052863 203.0.113.9 45113 typ srflx raddr 0.0.0.0 rport 0']);
 });

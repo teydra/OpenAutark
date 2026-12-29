@@ -19,7 +19,7 @@ import { nudgesMeeting } from './connect-signals.ts';
 import { startJoinNotices } from './join-notices.ts';
 import { AppFinder, type Finding } from './finding.ts';
 import { GuestDoors } from './guest-doors.ts';
-import { openFinder } from './lines.ts';
+import { openFinder, testRelays } from './lines.ts';
 import { localGone, watchNetwork } from './net-change.ts';
 import { phoneNets } from './phone-nets.ts';
 import { realTimers } from '../flow/timers.ts';
@@ -219,7 +219,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   const { find } = input;
   const testing = Boolean(process.env.WORKFORCE_TEST_DATA) || process.env.WORKFORCE_FAKE_ENGINE === '1';
   let ways: CompanyWays | undefined; // the word that removed this PC is still confirmed there
-  const finding = new AppFinder({ log: s.log, on: () => Boolean(ways?.holding() ? relaySetting() : relayUrl()) && (!!find || !testing), open: () => (find ? new Finder(find.world, find.relays, own) : openFinder(s.log, own)) });
+  const finding = new AppFinder({ log: s.log, on: () => !!testRelays() || (Boolean(ways?.holding() ? relaySetting() : relayUrl()) && (!!find || !testing)), open: () => (find ? new Finder(find.world, find.relays, own) : openFinder(s.log, own)) });
   const offFinding = [s.bus.on('settings.updated', () => finding.look()), company.onChange(() => finding.look())];
   const guests = new GuestDoors({ finding, offer: (to, offer) => s.bus.emit('guests.offer', { ...offer, to }) });
   const remote = new RemoteService({

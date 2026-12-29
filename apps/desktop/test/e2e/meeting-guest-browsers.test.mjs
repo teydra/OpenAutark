@@ -10,6 +10,7 @@ import { random } from '../../src/shared/bytes.ts';
 import { linkText } from '../../src/shared/link/find/links.ts';
 import { channel, guestBrowser, openGuest, openHost, until } from './lib/guest-rig.mjs';
 import { localRelays } from './lib/local-relays.mjs';
+import { localStun } from './lib/local-stun.mjs';
 
 const MISSING = ['The host isn’t here yet.', 'This page keeps looking.'];
 const BLOCKED = ['This Wi-Fi blocks the call.', 'Switch to mobile data or another Wi-Fi.'];
@@ -20,10 +21,10 @@ const BROWSERS = {
   webkit: { there: existsSync(webkit.executablePath()), open: () => webkit.launch() },
 };
 
-/** One PC, no STUN server asked. */
-function local() {
+/** No STUN server of the internet is asked, only this PC's. */
+function local(stun) {
   const Peer = window.RTCPeerConnection;
-  if (Peer) window.RTCPeerConnection = class extends Peer { constructor(config) { super({ ...config, iceServers: [] }); } };
+  window.RTCPeerConnection = class extends Peer { constructor(config) { super({ ...config, iceServers: [{ urls: stun }] }); } };
 }
 
 async function reads(page, [title, text]) {
@@ -38,11 +39,12 @@ async function ask(page, name) {
 
 for (const [name, { there, open }] of Object.entries(BROWSERS)) {
   test(name + ': two guests at once join without our server; a missing host and a closed network are said in words', { skip: (!channel || !there) && 'not installed', timeout: 150_000 }, async (t) => {
-    const relays = await localRelays();
+    const [relays, stun] = [await localRelays(), await localStun()];
+    const watch = [local, stun.url];
     const [home, away] = [await guestBrowser(), await open()];
-    t.after(async () => { await home.close(); await away.close(); await relays.close(); });
+    t.after(async () => { await home.close(); await away.close(); await relays.close(); stun.close(); });
     const seen = { asked: [], errors: [] };
-    const host = await openHost(home, relays, seen, [local]);
+    const host = await openHost(home, relays, seen, watch);
     const link = await host.evaluate(async () => {
       const { hostGuests } = await import('./ui/meeting/guest-link.js');
       const link = Promise.withResolvers();
@@ -51,7 +53,7 @@ for (const [name, { there, open }] of Object.entries(BROWSERS)) {
       return link.promise;
     });
     const sides = [relays.side(), relays.side(), relays.side()];
-    const [jo, mia, max] = await Promise.all(sides.map((side) => openGuest(away, side, link, {}, seen, [local])));
+    const [jo, mia, max] = await Promise.all(sides.map((side) => openGuest(away, side, link, {}, seen, watch)));
 
     // no way out at first: said in words, and Max is in as soon as he changes his network
     sides[2].cut();
@@ -72,7 +74,7 @@ for (const [name, { there, open }] of Object.entries(BROWSERS)) {
     await mia.getByText('Hello from ' + name).waitFor();
 
     // the host is not there: a link nobody listens for
-    const late = await openGuest(away, relays.side(), 'https://openautark.com/meet/#3-' + linkText(random(8), random(16)), {}, seen, [local]);
+    const late = await openGuest(away, relays.side(), 'https://openautark.com/meet/#3-' + linkText(random(8), random(16)), {}, seen, watch);
     await ask(late, 'Lea');
     await reads(late, MISSING);
 

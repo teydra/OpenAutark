@@ -17,6 +17,10 @@ const CLOSE_MS = 2000;
 /** A stranger's event under one of our topics may be large: it is dropped by its length, and must not close the line. */
 const MAX_PAYLOAD = 4 * 1024 * 1024;
 
+/** The public relays a window test plays on this PC (test/e2e/lib/local-relays.mjs): their address, a relay's name comes behind
+ * it. Outside a test profile the variable means nothing. */
+export const testRelays = (): string | undefined => (process.env.WORKFORCE_TEST_DATA ? process.env.WORKFORCE_TEST_FIND || undefined : undefined);
+
 /** `now`: another clock, for tests. */
 export function nodeWorld(log: Pick<Logger, 'warn'>, now: () => number = Date.now): World {
   const by = (url: string) => proxied(url, (line, fields) => log.warn(line, fields));
@@ -25,7 +29,7 @@ export function nodeWorld(log: Pick<Logger, 'warn'>, now: () => number = Date.no
     now,
     report: (error) => log.warn('a message from another device was not read', { error: String(error) }),
     dial(host, on) {
-      const url = `wss://${host}`;
+      const url = (testRelays() ?? 'wss://') + host;
       const ws = new WebSocket(url, { maxPayload: MAX_PAYLOAD, handshakeTimeout: HANDSHAKE_MS, perMessageDeflate: false, followRedirects: false, ...by(url) });
       ws.on('open', on.open);
       ws.on('message', (data: Buffer, binary) => { if (binary) on.other?.(data.length); else on.text(String(data)); });
@@ -41,6 +45,7 @@ export function nodeWorld(log: Pick<Logger, 'warn'>, now: () => number = Date.no
       };
     },
     date: (host) => new Promise((resolve) => {
+      if (testRelays()) return resolve(Math.floor(now() / 1000));
       const url = `https://${host}/`;
       const request = https.get(url, { headers: { accept: 'application/nostr+json' }, signal: AbortSignal.timeout(DATE_MS), ...by(url) }, (response) => {
         const seconds = Math.floor(Date.parse(response.headers.date ?? '') / 1000);
