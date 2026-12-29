@@ -141,6 +141,7 @@ test('a removal that would finish the My ID: the screen hears "full", the agent 
   await office.restart({ store: answering(office.pc.store, 'full') });
   const app = open(t, root(t), { service: office.service });
   const notes = () => (existsSync(office.pc.store.notes) ? readFileSync(office.pc.store.notes, 'hex') : '');
+  await until('its nine digits', () => office.service.codes.number); // they are told once, by themselves, and are no part of a removal
   const [was, events] = [notes(), office.events];
   const full = (error: unknown) => error instanceof WorkforceError && /^Nothing was removed: .*Remove it on another device of the person/.test(error.message);
   assert.deepEqual(await office.service.remove({ key: laptop.pc.me, asked: [], mine: [] }, press()), { no: 'full' });
