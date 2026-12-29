@@ -587,7 +587,16 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** Somebody on this phone has a first friend by My ID, or the last one is gone: with one the app stays reachable without a company. Main thread. */
     static void friendsKept(android.content.Context app) {
         if (link != null) return; // it runs for the company
-        optional(() -> { if (FriendNotice.keeps(app)) KeepAlive.start(app); else KeepAlive.stop(app); });
+        if (!FriendNotice.keeps(app)) optional(() -> KeepAlive.stop(app));
+        else if (current != null && !current.paused) current.forFriends();
+        else optional(() -> KeepAlive.start(app));
+    }
+
+    /** No company, but a friend: their rings and lines need the background service and, on Android 13+, the person's yes to notices. */
+    private void forFriends() {
+        if (link != null || !FriendNotice.keeps(this)) return;
+        optional(() -> KeepAlive.start(this));
+        optional(() -> AppNotices.askOnce(this, preferences));
     }
 
     /** After a crash nothing else calls linkBehind once its pause is over: Android binds phone use only once. */
@@ -1686,7 +1695,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> LeaveJob.front(this, true));
         optional(() -> LeaveLook.look(this, EVENTS));
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
-        else if (FriendNotice.keeps(this)) optional(() -> KeepAlive.start(this)); // no company: for the friends
+        else forFriends();
         if (home != null) home.front(true);
         if (pageRests && !setup) openAgain();
         if (web != null && !setup) { web.onResume(); port.syncFront(true); }
