@@ -81,14 +81,29 @@ export class SpokenTo extends OnAndroid {
         page.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: now + 0.06 }),
       ]);
     };
-    await page.eval(`void (() => { const seen = window.fingerSeen = {}; for (const kind of ['pointerdown', 'pointerup']) addEventListener(kind, (event) => { seen[kind] = event.timeStamp; }, true); })()`);
+    await page.eval(`void (() => {
+      const seen = window.fingerSeen = {};
+      for (const kind of ['pointerdown', 'pointerup']) addEventListener(kind, (event) => { seen[kind] = event.timeStamp; }, true);
+      addEventListener('pointerdown', (event) => { seen.pressed = event.composedPath().includes(window.aimedAt); }, true);
+    })()`);
     return () => page.eval('Math.round(window.fingerSeen.pointerup - window.fingerSeen.pointerdown)');
+  }
+  /** "Dictate" tapped once. It starts at the press and is another button before the finger lifts, so no click comes of it: `tapAimed` takes
+   *  that for a lost tap and looks for "Dictate" again, beside a running dictation (run 52417468140). Here the press it got is what counts. */
+  async tapMicrophone() {
+    const { page } = this, aimed = page.tapAimed;
+    page.tapAimed = async (at) => {
+      await page.eval('void (window.fingerSeen.pressed = false)');
+      const missed = await aimed.call(page, at);
+      return missed && await page.eval('window.fingerSeen.pressed') ? 0 : missed;
+    };
+    try { await this.phone.tap('button', 'Dictate'); } finally { page.tapAimed = aimed; }
   }
   /** The microphone in the composer tapped, `samples` said, tapped again; the text it wrote is sent. */
   async dictate(samples) {
     await this.inTheChat();
     const rested = await this.finger();
-    await this.phone.tap('button', 'Dictate');
+    await this.tapMicrophone();
     console.log(`   the finger rested on the microphone for ${await rested()} ms`);
     await until(() => this.page.eval(`Boolean(document.querySelector('button[aria-label="Stop dictation"]'))`), (on) => on === true, 'the dictation to run', 30_000);
     await this.speak(samples);
