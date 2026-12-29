@@ -9,6 +9,10 @@ one after it names what came since its last beta, for who skips the betas reads 
 ## 0.3.77-beta.7
 
 - An app update no longer waits for hours because of a message field: an empty one never holds the restart back, and a started message that this device has kept does not either; it stands in the field again after the restart. Before, Autark showed “The window did not confirm that its drafts are saved”, tried again and again, and each try could interrupt the agents of the other companies on that PC. Now the window that updates is asked first, so a no there interrupts nobody, and logs/main.log names the reason behind “update not installed”. This works from the update after this one; if the update to this version is held back that way, open a page without a message field, such as Calendar, and leave the PC alone for a few minutes.
+- The microphone asks again how to turn speech into text when nothing can hear, also while another PC of yours is online. Before, it recorded, the text never came, and a sound file stayed in the field. Your PCs now tell each other whether they can hear; if the other one can, dictation goes there as before. Update both PCs: from an older one, Autark learns it only with the first try. Not tried on two real PCs yet. A sound file left in a field from before: send it, or remove it. Nothing else to repair.
+- On a new Windows PC, the question about the desktop broker (the small Windows service with which agents can operate the lock screen and Windows' own prompts) comes only once the first company is set up, no longer over the terms of use. In a company in Secure mode it does not come at the start, except to update a broker that is already there. Settings > General still sets it up at any time. Nothing to repair.
+- A company you just added from another device stands once in the profile menu: on its tile with “Open”, and from the next time you open the menu in the list above. Nothing to repair.
+- The line about Claude Code hooks no longer stands in the first setup, only in Settings > Models. Nothing to repair.
 
 ## 0.3.77-beta.6
 
