@@ -13,6 +13,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { isTrouble, nameOf } from './job-page.ts';
 import type { Read } from './job-page.ts';
 import { MoonRefused } from './job-refused.ts';
+import { errorCode } from './job-story.ts';
 import type { MoonResult } from './job-result.ts';
 import { LISTENING_STEP, openingStep, PHONE_READING, readingStep } from './job-steps.ts';
 import { isHidden, pageText } from './job-text.ts';
@@ -63,23 +64,23 @@ class Walk extends JobNext {
       await this.walk();
     } catch (error) {
       if (error instanceof MoonRefused) {
-        this.end = { end: 'stopped', fixed: true, answer: error.message };
+        this.end = { end: 'stopped', code: 'refused', fixed: true, answer: error.message };
       } else if (error instanceof Stopped) {
         this.end = {
-          end: 'stopped', plain: 'You stopped it.',
+          end: 'stopped', code: 'from_outside', plain: 'You stopped it.',
           answer: 'The job was stopped from outside. The step under way may have gone through; what stands below was done before it, nothing after it.',
         };
       } else {
         const why = error instanceof Error ? error.message : String(error);
         const unseated = error instanceof WorkforceError && error.details?.moonwalk === 'no_account';
         this.end = {
-          end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). The step under way may have gone through; what stands below was done before it, nothing after it.`,
+          end: 'broke', code: unseated ? 'no_account' : errorCode(error), answer: `The work broke off (${why.slice(0, 200)}). The step under way may have gone through; what stands below was done before it, nothing after it.`,
           plain: unseated ? 'I had to stop here: none of your connected AI accounts can go on right now. You can connect another one in Settings › Models.' : `Something went wrong: ${why.slice(0, 200)}`,
         };
       }
     }
     this.handBack();
-    return this.result(this.end ?? { end: 'broke', answer: 'The work ended without an answer.' });
+    return this.result(this.end ?? { end: 'broke', code: 'no_answer', answer: 'The work ended without an answer.' });
   }
 
   // ---- one line of the model ----
@@ -139,7 +140,7 @@ class Walk extends JobNext {
       await this.settle();
       const now = await this.look();
       if (page.pending) {
-        this.end = { end: 'stopped', answer: 'The page has not answered the last step. Its outcome is unknown. Check before trying again.' };
+        this.end = { end: 'stopped', code: 'silent', answer: 'The page has not answered the last step. Its outcome is unknown. Check before trying again.' };
         return;
       }
       if (changes(this.lastFull ?? now, now) !== null) {
@@ -179,7 +180,7 @@ class Walk extends JobNext {
       this.step(openingStep(this.start));
       const why = await this.wait(page.go(this.start));
       if (why) {
-        this.end = { end: 'stopped', answer: `The address ${this.start} does not open: ${why}` };
+        this.end = { end: 'stopped', code: 'address', answer: `The address ${this.start} does not open: ${why}` };
         return;
       }
     }
@@ -195,7 +196,7 @@ class Walk extends JobNext {
       this.failed = [];
       this.extra = [];
       if (this.bill.length >= limits.calls || this.spent() > limits.dollars || this.late()) {
-        this.end = this.gaveUp ?? { end: 'limit', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.`, plain: 'This took longer than one job may, so I stopped here. Tell me to go on, or do the rest yourself.' };
+        this.end = this.gaveUp ?? { end: 'limit', code: this.bill.length >= limits.calls ? 'steps' : this.late() ? 'time' : 'money', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.`, plain: 'This took longer than one job may, so I stopped here. Tell me to go on, or do the rest yourself.' };
         return;
       }
       messages.push({ role: 'user', content });
@@ -242,7 +243,7 @@ class Walk extends JobNext {
     this.asked = null;
     if (await this.question(question)) return;
     this.end = {
-      end: 'stopped', answer: 'The worker needs an answer before it goes on; nothing after this was done.', claim: question,
+      end: 'stopped', code: 'no_reply', answer: 'The worker needs an answer before it goes on; nothing after this was done.', claim: question,
       plain: `I still needed to know: ${question}`, question,
     };
   }
@@ -297,6 +298,7 @@ class Walk extends JobNext {
       });
     };
     this.step(this.page.apps ? PHONE_READING : readingStep(this.host()));
+    const asked = this.help?.why;
     let text: string;
     try {
       text = await this.think(onLine);
@@ -308,9 +310,14 @@ class Walk extends JobNext {
     await chain;
     if (broke.length) throw broke[0];
     if (this.end && this.end === this.gaveUp) return ''; // nobody stronger is there: the worker's stop holds
-    this.note({ call: this.bill.at(-1), user: content, answer: text });
+    this.note({ call: this.bill.at(-1), user: content, answer: text, failed: this.idle() ? ['no command came'] : [...this.failed], ...(asked ? { help: asked } : {}) });
     this.messages.push({ role: 'assistant', content: text || '(nothing)' });
     return text;
+  }
+
+  /** Whether the answer brought nothing to do; the loop above tells the worker so. */
+  private idle(): boolean {
+    return !(this.acted || this.end || this.open || this.waiting || this.gaveUp || this.failed.length || this.extra.length) && this.asked === null;
   }
 
   /** Asks the stronger model while the worker is stuck, else the worker. Without an answer of the stronger one the job goes on as before. */
@@ -325,7 +332,7 @@ class Walk extends JobNext {
       return text;
     } catch (error) {
       this.alive();
-      this.note({ helpless: String(error) });
+      this.note({ helpless: String(error), code: errorCode(error) });
       this.helpless = true;
       this.help = null;
       if (!this.gaveUp) return put('work');

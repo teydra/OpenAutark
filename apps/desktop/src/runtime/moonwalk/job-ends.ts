@@ -14,7 +14,7 @@ export class JobEnds extends JobState {
     // A worker can answer a question or describe a draft in any language. Its words cannot
     // verify a final action, even if they quote a delivery status that really is on the page.
     const end = how === 'stop' ? 'stopped' : 'answer';
-    const says = how === 'stop' ? { answer: 'The worker ended the job here.', claim: c.text, plain: c.text } : { answer: c.text ?? '' };
+    const says = how === 'stop' ? { code: 'gave_up', answer: 'The worker ended the job here.', claim: c.text, plain: c.text } : { code: 'done', answer: c.text ?? '' };
     if (this.acted) {
       // It answers in the same breath as its last press: the page has to show that it took it.
       const before = this.lastFull ?? at.last;
@@ -42,7 +42,7 @@ export class JobEnds extends JobState {
     }
     if (how === 'done' && want && !on) { // told once and still nowhere: it would only be the model's word
       this.end = {
-        end: 'stopped', answer: 'The worker gave an answer, but no page I saw shows what it cites.', claim: c.text, shown: null,
+        end: 'stopped', code: 'not_shown', answer: 'The worker gave an answer, but no page I saw shows what it cites.', claim: c.text, shown: null,
         plain: `No page I saw shows this, so it is not confirmed: ${c.text ?? ''}`,
       };
       return;

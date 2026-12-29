@@ -16,7 +16,7 @@ import { warmMoon } from '../../moonwalk/warm.ts';
 import { startPhoneMoon } from '../../phone/moon-person.ts';
 import { PHONE_RULES } from '../../phone/moon-rules.ts';
 import { callerDeviceName } from '../device-name.ts';
-import { input, onlyKeys, optBool, optId, optStrings, optText, text } from '../params.ts';
+import { input, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { openInPane, personsTabs } from './side-view.ts';
 
@@ -104,6 +104,21 @@ export function register(table: HandlerTable): void {
     const live = moonLiveOf(ctx.services);
     if (!live.say(text(o, 'id', { max: 128 }), text(o, 'text', { max: 4000, multiline: true }))) throw new WorkforceError('conflict', 'This job is over or takes no more words.');
     return live.state();
+  });
+
+  table.add('moonwalk.heard', { agent: 'person', secure: true, params: {
+    type: 'object', description: 'How the person\'s words for a Moonwalk job were heard, for its log: never the words. `firm`, `ago`: ms from the end of their speech until the words stood, and until this call.',
+    properties: { id: { type: 'string', maxLength: 128 }, way: { type: 'string', enum: ['line', 'pieces', 'typed'] }, read: { type: ['string', 'null'], enum: ['whole', 'line', null] }, firm: { type: ['number', 'null'], minimum: 0, maximum: 600000 }, ago: { type: ['number', 'null'], minimum: 0, maximum: 600000 } },
+    required: ['id', 'way'], additionalProperties: false,
+  } }, (params, ctx) => {
+    personsTabs(ctx);
+    const o = input(params);
+    onlyKeys(o, ['id', 'way', 'read', 'firm', 'ago']);
+    const time = { min: 0, max: 600_000 };
+    moonLiveOf(ctx.services).heard({
+      id: text(o, 'id', { max: 128 }), way: oneOf(o, 'way', ['line', 'pieces', 'typed'] as const), read: optOneOf(o, 'read', ['whole', 'line'] as const),
+      firm: optNum(o, 'firm', time), ago: optNum(o, 'ago', time),
+    });
   });
 
   table.add('moonwalk.marks', { agent: 'person', secure: true, params: {

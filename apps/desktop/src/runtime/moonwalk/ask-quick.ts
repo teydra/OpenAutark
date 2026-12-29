@@ -83,6 +83,8 @@ export interface QuickOptions {
   onUsage?: MoonLineOptions['onUsage'];
   /** Takes stored secrets out of what goes to the model. */
   safe?: (text: string) => string;
+  /** The log of the job it presses for. */
+  log?: Pick<RuntimeServices['log'], 'info'>;
   /** Tests: the request itself, and how long a press waits for it. */
   fetch?: FetchFn;
   waitMs?: number;
@@ -90,7 +92,7 @@ export interface QuickOptions {
 
 /** The quick presses of one job, on a phone, a PC or a web page. */
 export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): MoonQuick {
-  const { fetch = open, waitMs = WAIT_MS } = options;
+  const { fetch = open, waitMs = WAIT_MS, log = s.log } = options;
   const pressed = new Set<string>();
   let late = 0;
 
@@ -119,7 +121,7 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
     const body = account && quickBody({ job, look, page, did }, options.safe);
     if (!account || !body) return null;
     if (warming.has(s)) {
-      s.log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: 0, why: 'opening' });
+      log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: 0, why: 'opening' });
       return null;
     }
     const from = performance.now();
@@ -136,7 +138,7 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
     const why = said.why ?? (pressed.has(screen) ? 'again' : undefined);
     if (why === 'late' || why === 'failed') late += 1;
     if (said.n === undefined || why) {
-      s.log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: ms, ...(said.sure === undefined ? {} : { sure: said.sure }), why });
+      log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: ms, ...(said.sure === undefined ? {} : { sure: said.sure }), why });
       return null;
     }
     pressed.add(screen);

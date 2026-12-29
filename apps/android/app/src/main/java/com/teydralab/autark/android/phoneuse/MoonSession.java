@@ -163,7 +163,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
 
     @Override public void live(String words) { main.post(() -> talk.live(words)); }
 
-    @Override public void part(String words) { main.post(() -> talk.words(words)); }
+    @Override public void part(String words, MoonEar.How how) { main.post(() -> talk.words(words, how)); }
 
     @Override public void unheard() { main.post(talk::unheard); }
 
@@ -187,7 +187,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
 
     @Override public String heard() { return talk.heard(); }
 
-    @Override public void wrote(String words) { talk.words(words); }
+    @Override public void wrote(String words) { talk.words(words, MoonEar.How.TYPED); }
 
     /** The ✕, the moon again, or the service going off: the job ends too. */
     @Override public void close() { talk.close(); }
