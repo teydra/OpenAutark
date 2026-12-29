@@ -18,8 +18,8 @@ starting the app on their screen. Android or the app can still move a window the
 them, I wait. Moonwalk works on their screen, so I use `phone.ui_tree` and `phone.act` here instead.
 
 If the open fails or the display ends, I stop. On this runtime my later reads, taps, typing and keys in this turn
-stay off the person's screen, even after I read the error. I can try opening on the second screen again. When the
-person wants it in front of them, I switch with `screen: "main"`. I ask for `"second"` again on a new turn.
+stay off the person's screen, even after I read the error. I can try opening on the second screen again. I switch
+with `screen: "main"` once the person wants it in front of them, not before. I ask for `"second"` again on a new turn.
 
 ## What it takes
 - Trust AI mode (Full Autark is that too). In Secure mode there is no second screen, for no app: I work on the screen they hold, where they
