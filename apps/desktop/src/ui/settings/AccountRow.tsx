@@ -13,6 +13,7 @@
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
 import { PROVIDER_NAMES, type Account, type CliDownload, type ModelInfo, type PhoneCli, type ProviderId } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
+import { canReserve, reserveUntil } from '../../shared/model/plan-reserve.ts';
 import { isPlanProvider, isUsableState, readsUsage } from '../../shared/model/plan-roles.ts';
 import { creditsPossible, keyWaits } from '../../shared/model/charge.ts';
 import { EngineIcon, Icon } from '../lib/icons.tsx';
@@ -33,6 +34,7 @@ import { extraUsageView } from './extra-usage.ts';
 import { ActionButton, Row, Segmented, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signOutText, startLogin } from './account-actions.ts';
 import { cliInstalls, getCli, installingText } from './phone-clis.ts';
+import { PlanReserve } from './PlanReserve.tsx';
 import { planUsers, usersPatch } from './plan-users.ts';
 import { ON_THIS_PC, signedOutHint, type PlanPlace } from './plan-place.ts';
 import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
@@ -114,7 +116,7 @@ export function AccountRow(props: { account: Account; place?: PlanPlace; sibling
   const [busy, run] = useBusy();
   const notRunning = account.enabled && account.state === 'unreachable'; // 09.12.2026: its server does not answer – no model of it looks usable
   const listed = notRunning ? [] : modelsOf(account, models.value);
-  const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; ceos?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
+  const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; reservePercent?: number; thisPcOnly?: boolean; ceos?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
   const index = siblings.indexOf(account);
   // swap priorities with the neighbour so the order is explicit and stable
   const move = (dir: -1 | 1) => {
@@ -166,6 +168,7 @@ export function AccountRow(props: { account: Account; place?: PlanPlace; sibling
   const hint = hintOf(account, title, repair, listed.length, place.where);
   const signedIn = account.state !== 'needs_login'; // a signed-out plan row shows its sign-in line, nothing about quota or paid extra
   const extra = signedIn ? extraUsageView(account) : undefined; // a plan login: the switch for the provider's extra usage, or why it has none
+  const reserve = signedIn && canReserve(account); // a share of its week kept for the person (29.12.2026)
   const credits = creditsPossible(account); // an Anthropic/OpenAI key: no sign-in, no reset in its slot
   const reset = cli && signedIn ? planReset(account.provider, account.limits) : undefined; // keys and local servers are no plan
   // the runtime takes a person's switching on as their yes to this key (rpc/handlers/providers.ts accounts.update)
@@ -182,7 +185,7 @@ export function AccountRow(props: { account: Account; place?: PlanPlace; sibling
     return [{ items: order }, { items: actions }, { items: danger }];
   };
   const now = Date.now();
-  const stateClass = !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
+  const stateClass = !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && (quotaResetAt(account.limits, now) ?? reserveUntil(account, now)) !== undefined ? 'cooling' : account.state;
   const running = runningLabel(props.running);
   const billing = billingHint(account);
   const refused = rowRefusal(account, signInFailures.value, planFlow.value.view); // the card says it once when it holds the same line
@@ -209,6 +212,7 @@ export function AccountRow(props: { account: Account; place?: PlanPlace; sibling
         {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class={`account-credits-hint account-quota ${planInk(account.provider)}`}>{line}</div>)}
         {plan && signedIn && <LimitBars account={account} />}
         {extra?.possible && account.extraUsage === true && <div class="account-paid">Paid extra usage on</div>}
+        {reserve && account.reservePercent ? <div class="account-paid">{account.reservePercent}% kept in reserve</div> : null}
         {reset?.kind === 'none' && <div class="account-reset-line">{NO_RESET}</div>}
         {reset?.kind === 'link' && <div class="account-reset-line"><a href={reset.url} target="_blank" rel="noreferrer">{reset.label}</a> · {reset.note}</div>}
         {share && (
@@ -217,10 +221,11 @@ export function AccountRow(props: { account: Account; place?: PlanPlace; sibling
             <Segmented label={`Who uses ${account.label}`} value={share.value} options={share.options} disabled={busy || pending} onChange={(who) => update(usersPatch(who))} />
           </div>
         )}
-        {(listed.length > 0 || extra?.possible) && (
+        {(listed.length > 0 || extra?.possible || reserve) && (
           <details class="account-details">
             <summary>Details</summary>
             {listed.length > 0 && <div class="account-models">{listed.map((model) => shortModelName(model.name) || model.model).join(' · ')}</div>}
+            {reserve && <PlanReserve account={account} onSave={(reservePercent) => update({ reservePercent })} />}
             {extra?.possible && (
               <div class="account-extra">
                 <label class="account-switch" title={extra.hint}>
