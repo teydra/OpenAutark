@@ -14,6 +14,7 @@ import type { Host } from '../host.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import { KvRepo } from '../store/kv.ts';
 import { newId } from '../../shared/ids.ts';
+import { findKey, pairRoot } from '../../shared/link/find/roots.ts';
 import type { DeviceCaps } from '../../shared/model/devices.ts';
 import { deviceName } from './pair-proof.ts';
 import { DevicesRepo, type DeviceRecord } from './repo.ts';
@@ -133,5 +134,11 @@ export class DeviceIdentity {
 
   sign(data: Uint8Array): Buffer {
     return signEd25519(this.privateKey, data);
+  }
+
+  /** The secret this device shares with the one whose device key this is, for finding each other over public relays (shared/link/find). */
+  async pairRoot(theirPublicKey: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+    const seed = Buffer.from(String(this.privateKey.export({ format: 'jwk' }).d), 'base64url');
+    try { return await pairRoot((await findKey(seed)).privateKey, this.publicKey, theirPublicKey); } finally { seed.fill(0); }
   }
 }

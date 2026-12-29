@@ -23,6 +23,18 @@ export function placeKind(text: string): 4 | 6 | undefined {
   return ip6 !== undefined ? (ipKind(ip6) === 6 ? 6 : undefined) : ipKind(ip4!) === 4 ? 4 : undefined;
 }
 
+/** False where a `placeKind` address means this device itself, only its own cable, or many at once: nobody is dialed there. */
+export function isElsewhere(place: string): boolean {
+  const ip = place.slice(0, place.lastIndexOf(':')).replace(/[[\]]/g, '');
+  if (!ip.includes(':')) return elsewhere4(ip.split('.').map(Number));
+  const [head = [], tail = []] = ip.split('::').map((half) => (half === '' ? [] : half.split(':').map((group) => parseInt(group, 16))));
+  const all = [...head, ...new Array<number>(8 - head.length - tail.length).fill(0), ...tail];
+  // `::`, `::1` and an IPv4 address written as IPv6.
+  if (all.slice(0, 5).every((one) => one === 0) && (all[5] === 0 || all[5] === 0xffff)) return elsewhere4([all[6]! >> 8, all[6]! & 255]);
+  return all[0]! < 0xff00 && (all[0]! & 0xffc0) !== 0xfe80;
+}
+const elsewhere4 = ([a, b]: number[]): boolean => a !== 0 && a !== 127 && a! < 224 && !(a === 169 && b === 254);
+
 /** 4 or 6 when `text` is `turn:<place>?transport=udp` or `=tcp`, else undefined. */
 export function turnKind(text: string): 4 | 6 | undefined {
   const [, place] = /^turn:([^?]+)\?transport=(?:udp|tcp)$/.exec(text) ?? [];
