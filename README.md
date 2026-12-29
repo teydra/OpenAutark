@@ -93,8 +93,15 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
 - **iPhone:** install the app from the [App Store](https://apps.apple.com/app/id6842164989).
   The [iPhone page](https://openautark.com/download/iphone/) shows the steps.
 
-On either phone, enter the **My ID** from the profile menu on your PC (before version 0.3.77: **Settings → Devices**).
-On that same PC, type the eight digits the phone shows in **Settings → Devices** and choose **Accept**.
+**Connect an Android phone:** choose **Connect with My ID** on its first screen. On your PC, open **My ID** in the profile menu
+and scan its QR code with the phone, or type its nine digits there. Then type the two digits the phone shows on your PC.
+To open a company on the phone, choose it under **On your other devices** and tap **Add to this device**.
+
+**Connect an iPhone:** on your PC, open **My ID** in the profile menu, choose **iPhone or older Autark app** and scan the code
+shown there with Autark on the iPhone, or type its nine digits. Then open **Settings → Devices** on the PC, type the full code
+the iPhone shows and choose **Accept**.
+
+If the PC has a version before 0.3.77, update it first.
 
 ## Updates
 
