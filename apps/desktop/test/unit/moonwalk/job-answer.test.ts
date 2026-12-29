@@ -41,3 +41,9 @@ point(860, 'a real quote can be from a previous message', A([], { text: ['Messag
   (r) => r.end === 'answer' && r.shown === 'Message sent.' && !r.did.length && report(r).includes('no final action confirmed'));
 control('write a draft without sending', A([F('Message'), B('Send')]), ['t 100 "Hello"', '= "Draft prepared."'],
   { ...off, job: 'Prepare a draft.' }, (r) => r.end === 'answer' && r.did.length === 1 && !!r.did[0]?.includes('Hello'));
+
+// Haiku left the letter away before the words and pressed Send right behind them (29.12.2026): the mail went out empty.
+control('words behind the number of a field are written, although their letter is missing', compose(), ['100 "Anna Berger"', '101', '= "Sent."', stop],
+  off, (r) => count(r, /^SENT$/) === 1 && /Anna Berger/.test(r.did[0] ?? '') && r.did.length === 2);
+control('quoted words behind anything else are no talk: nothing after them goes', compose(), ['101 "Anna Berger"\n101', stop], off,
+  (r) => count(r, /^SENT$/) === 0 && !r.did.length);
