@@ -7,7 +7,7 @@
 // files – a photo from the camera app, an audio recording sent as audio (never heard by a recognizer) and files from the
 // phone's picker – each a file in the app's private storage (Outbox; recordings: BubbleSound) with its name for the agent; they go up in
 // files.uploadChunk pieces of CHUNK bytes (a whole file never sits in memory or in one socket frame). A recording or file of the
-// line shared with the Tasks page that this phone does not have is an Item without a path (onPc, DraftSync): its id goes along.
+// old line shared with the Tasks page that this phone does not have is an Item without a path (onPc, DraftHandover): its id goes along.
 // Pure, so a host test pins it.
 // Never: Android classes, or the person's text (that goes only in BubbleChat's tasks.addLine frame).
 package com.teydralab.autark.android.phoneuse;
@@ -59,7 +59,7 @@ final class TodoPost {
     Page withoutScreenshot() { return missingPage ? new Page(null) : null; }
 
     /** One file of the line: what it is, where the phone keeps it (empty: on the PC only), its name for the agent, its type and size;
-     *  its file on the PC {fileId, name …} once the shared line has it there (DraftSync). */
+     *  its file on the PC {fileId, name …} once the PC has it, or null. */
     static final class Item {
         static final String PHOTO = "photo", AUDIO = "audio", FILE = "file";
         final String kind;
@@ -128,6 +128,9 @@ final class TodoPost {
             item.pc = file;
             return item;
         }
+
+        /** The id of its file on the PC, or null. */
+        String onPc() { Map<String, Object> file = pc; return file == null ? null : Json.str(file, "fileId"); }
 
         /** Whether its bytes are on this phone. */
         boolean here() { return !path.isEmpty(); }

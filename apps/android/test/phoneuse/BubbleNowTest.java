@@ -224,7 +224,7 @@ public final class BubbleNowTest {
         String dropped = method(button, "private void dropSend()");
         check(method(button, "private void dropDictation()").contains("dropSend();") && dropped.contains("sendLink = null;") && dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
         String handed = method(button, "private void submit(UseLink pc, String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {");
-        int guard = handed.indexOf("if (pc == null || pc != UseLink.linked() || to != null && !pc.origin().equals(toPlace) || !shared.maySubmit(pc.origin()))");
+        int guard = handed.indexOf("if (pc == null || pc != UseLink.linked() || to != null && !pc.origin().equals(toPlace) || !home.maySubmit(pc.origin()))");
         check(guard >= 0 && handed.indexOf("return;", guard) > guard
                 && handed.indexOf("submit(pc, text, picture, to, tapped, at, ") > handed.indexOf("return;", guard)
                 && !handed.contains("openRow"), "reject a switched link or a foreign row or draft before forwarding the tap");

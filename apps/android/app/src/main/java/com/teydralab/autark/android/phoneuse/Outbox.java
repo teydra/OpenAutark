@@ -15,13 +15,13 @@
 // after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
 // The draft – written, not sent yet – lives here too (12.12.2026: a 16-minute dictation lived only in memory and died with the
 // app three times): one file, draft.json, beside the entries (keepDraft/draft/dropDraft; BubbleDraft writes it as it changes),
-// written whole through the same temp-file-and-rename as entry.json; a Forget drops it with the entries. With the words stands what
-// the line last agreed on with the PC's (DraftSync.state): one write, so neither is ever newer than the other.
-// A file the shared line already has on the PC goes with its id and no upload (Part.fileId); when the PC no longer has it, what
+// written whole through the same temp-file-and-rename as entry.json; a Forget drops it with the entries. With the words stands the
+// company they are for and what is still to settle with a PC's old shared line (DraftHome.state): one write, so neither is ever newer.
+// A file that is already on the PC (it came with the old shared line) goes with its id and no upload (Part.fileId); when the PC no longer has it, what
 // stands here goes up again once. A task or a chat message Autark refuses stays an entry of its own with its files, held for the
 // owner (WAIT, "rejected", "why"; 2.1.263: back in the draft, its words and recordings returned after he had deleted them), and so
 // does each row Autark did not take of a send with several. He sends (release), changes (edit: a new client id) or deletes (drop)
-// each alone; never the one a round is sending. `line` names the agreed state of the shared line an unchanged draft was sent from:
+// each alone; never the one a round is sending. `line` names the agreed state of the old shared line an unchanged draft was sent from:
 // the client id is made from it, so the Tasks page sending the same state makes nothing twice.
 // A put cut off by Android leaves a recording in exactly one place: put.json names what is moved in before it moves; without an
 // entry.json beside it all goes back, with one the entry owns the words and files and the draft on the disk loses them (settle).
@@ -119,7 +119,7 @@ final class Outbox {
         final String text;
         final long at;
         final List<Item> files;
-        /** The agreed state of the shared line it was made of, {store, rev}, or null: the page lets go of that line. */
+        /** The agreed state of the old shared line it was made of, {store, rev}, or null: the page lets go of that line. */
         Map<String, Object> line;
         /** It holds more than that line (a screenshot, a note), so it goes under an id of its own: the page's copy is less than this one. */
         boolean more() { return line != null && !clientId.equals(lineId(line)); }
@@ -266,30 +266,6 @@ final class Outbox {
 
     /** The client id of a send of exactly this agreed state {store, rev}: the Tasks page makes the same one. */
     private static String lineId(Map<String, Object> line) { return "line-" + Json.str(line, "store") + "-" + ((Number) line.get("rev")).longValue(); }
-
-    /** What the shared line has no place for (DraftSync.Line.apart): each row an entry that waits for him, the files with the first.
-     *  What waits already, words and files, is not kept twice (the app ended before the merged line was saved). All of them stand, or none. */
-    synchronized void apart(String place, String text, List<Part> parts, long now) throws IOException {
-        List<Entry> there = waiting(place);
-        List<Part> files = new ArrayList<>();
-        for (Part part : parts) {
-            boolean kept = false;
-            for (Entry one : there) for (Item item : one.files) kept |= part.fileId != null && part.fileId.equals(item.fileId) && (part.file == null || !part.file.isFile());
-            if (!kept) files.add(part);
-        }
-        List<String> rows = new ArrayList<>(), waits = new ArrayList<>();
-        for (String row : text.split("\n")) if (!row.trim().isEmpty()) rows.add(row.trim());
-        for (Entry one : there) waits.add(one.text.trim());
-        List<String> left = new ArrayList<>();
-        for (String row : rows) if (!waits.remove(row)) left.add(row);
-        if (left.isEmpty() && !files.isEmpty()) left.add(rows.isEmpty() ? "" : rows.get(0));
-        List<Entry> out = new ArrayList<>();
-        try {
-            for (int i = 0; i < left.size(); i++) storeAll(out, place, left.get(i), i == 0 ? files : new ArrayList<>(), now + i * 1_000L, Json.map(WAIT, true), null, false);
-        } catch (IOException | RuntimeException error) { takeBack(out); throw error; }
-        for (Entry entry : out) settle(entry);
-        if (!out.isEmpty()) changed.run();
-    }
 
     /** The entry stands: what it took leaves the draft on the disk, a copied file its old place, and put.json goes last – cut off
      *  before that, the next look at the entries does it. */
@@ -838,7 +814,7 @@ final class Outbox {
     // ------------------------------------------------------------------ the draft: written, not sent yet
 
     /** The bubble's draft: its words, the caret, the company's link (its device id, may be null), the call recipient the
-     *  draft keeps (BubbleTarget: a draft keeps its recipient; may be null) and its agreement with the PC's line (DraftSync.state; may be null). */
+     *  draft keeps (BubbleTarget: a draft keeps its recipient; may be null) and its company with what is still to settle (DraftHome.state; may be null). */
     static final class Draft {
         final String text;
         final int caret;

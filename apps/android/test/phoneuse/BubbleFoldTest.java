@@ -201,7 +201,7 @@ public final class BubbleFoldTest {
                 "only a confirmed take with a voice or words behind \"Hey Autark\" goes on");
         check(part(button, "private void renderTake() {", "\n    }").contains("root.post(this::dodgeAgent);"), "an idle dot steps out from under the AI's bubble again");
         // the fresh review (32.1.3): what a take behind the fold may not do
-        check(button.contains("boolean mayUseField = shared.maySubmit(link.origin()) && words() != null && current && ("), "a spoken send never waits for a field the fold took away");
+        check(button.contains("boolean mayUseField = home.maySubmit(link.origin()) && words() != null && current && ("), "a spoken send never waits for a field the fold took away");
         check(part(button, "private void pick(Picker picker) {", "private BubblePick.Done pickResult()").contains("if (talk != null || dictation != null && dictation == wakeWords) finishDictation();"), "a picker ends the words' take: nothing leaves without the file");
         check(button.contains("if (request.hold && look != Look.PANEL && !dark) Toast.makeText(") && collapse.contains("ranOn = dictation; wakeFrom = Look.PANEL;")
                 && button.contains("boolean spokenTurn = take == wakeWords && take != ranOn;"), "behind the fold nothing waits or ends without a word");
