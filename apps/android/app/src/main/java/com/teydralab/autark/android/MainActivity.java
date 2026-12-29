@@ -841,8 +841,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 for (PhoneConnection.Paired extra : running[0].companies) companies.add(extra, true, user);
                 List<String> devices = companies.deviceIdsExcept(null);
                 String added = companies.add(paired, false, user);
-                running[0].stored(true);
                 if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); } // joined again while its Delete… waited for a PC: the person changed their mind
+                running[0].stored(true);
                 CompanyLink.removedMark(this).clear(added);
                 devices.removeAll(companies.deviceIdsExcept(null)); // paired anew the phone is another device there: full access asks for the person again (2.1.145)
                 for (String old : devices) { com.teydralab.autark.android.shell.FullAccess.off(this, old); com.teydralab.autark.android.code.AgentCode.off(this, old); }
