@@ -255,6 +255,15 @@ async function keepLocal(scope: Fields, ref: string): Promise<boolean> {
   return outcome !== 'failed';
 }
 
+/**
+ * Before a restart: true when it takes nothing from this chat's field. An empty field never holds it back: a newer draft from another
+ * window, or a PC that does not answer, loses no words here. Words the PC did not take stay on this device and go there after the start.
+ */
+export async function draftOutlivesRestart(conversationId: string): Promise<boolean> {
+  if (isBlank(draftFor(conversationId).peek())) { await saveDraftLocally(conversationId).catch(nothing); return true; }
+  return await saveDraftNow(conversationId) || !!pageStorage && await saveDraftLocally(conversationId);
+}
+
 export async function releaseChatFiles(files: readonly Attachment[], exceptLineId?: string, ref?: string): Promise<void> {
   if (ref) await releaseUnused(page.all, files, exceptLineId, ref);
 }
