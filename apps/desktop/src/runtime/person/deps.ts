@@ -3,6 +3,7 @@
 
 import type { MyId } from '../../shared/model/my-id.ts';
 import type { Clock, Logger } from '../contracts.ts';
+import type { Finding } from '../devices/finding.ts';
 import type { Timers } from '../devices/mesh.ts';
 import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
 import type { Host } from '../host.ts';
@@ -17,6 +18,8 @@ export interface MyIdDeps {
   clock: Clock;
   timers: Timers;
   log: Logger;
+  /** Ways to other devices over the public relays (devices/finding.ts). Absent: none. */
+  finding?: Finding;
   /** This company's id, for the other windows; null: the first one of this PC. */
   company: string | null;
   card(): Card;

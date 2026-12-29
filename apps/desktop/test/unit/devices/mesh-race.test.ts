@@ -225,7 +225,7 @@ test('16.12.2026: a dial that fails while the other PC\'s own dial linked meanwh
     rtc: async () => { await high.mesh.connect(low.id); await settle(); throw new Error('no data channel'); }, // …while high dials low
     tunnel: () => undefined,
   });
-  await assert.rejects(low.mesh.connect(high.id));
+  await low.mesh.connect(high.id); // who asked for it gets high's link (mesh-dial.ts)
   await settle();
   assert.ok(linked(low, high), 'high\'s link stays');
   assert.equal(low.timers.count(), 0, 'no retry pends beside a live link (it would also carry a stale backoff step)');

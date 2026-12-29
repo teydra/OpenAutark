@@ -3,7 +3,9 @@
 // longer waits before the next dial. What a line forgets when it breaks (what it listened on, what was not confirmed) goes back to
 // whoever gave it; how long to wait stays known for as long as the app runs.
 // Seen at the 70 relays (29.12.2026): 17 do not say when a request stands (EOSE), so one counts as standing after 1.5 s without a no.
-// Owns: the socket, its requests and their state, the queue and its pace. Never: which relay is used, topics, seals, who writes.
+// What one may cost us is limited here too, and a stranger who knows a topic must never be able to end a line: a topic that brings
+// too much is not asked for any more at this relay, and only what no listener asked for counts against the relay itself.
+// Owns: the socket, its requests and their state, the queue and its pace, the limits. Never: which relay is used, topics, seals, who writes.
 
 import { hex, random } from '../../bytes.ts';
 import type { Timers } from '../../flow/timers.ts';
@@ -11,7 +13,14 @@ import { listenFrame, MAX_FRAME, readEvent, type Event } from './event.ts';
 
 /** A web socket as the library needs it. `ping`: only where the platform has one. */
 export interface Socket { send(text: string): void; close(): void; ping?(): void }
-export interface SocketEvents { open(): void; text(text: string): void; pong(): void; close(): void }
+export interface SocketEvents {
+  open(): void;
+  text(text: string): void;
+  pong(): void;
+  close(): void;
+  /** So many bytes came that say nothing to us: a binary message, a ping. Only where the platform shows them. */
+  other?(size: number): void;
+}
 /** What the library needs from where it runs. */
 export interface World {
   /** Opens wss://<host>. Nothing in `on` may run before this returns. */
@@ -52,6 +61,7 @@ export interface LineOwner {
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
 const GAP = 1 * SECOND;
 const DIAL_FOR = 10 * SECOND;
 /** An opening line keeps the place of a standing one for this long, then the next relay is tried beside it. */
@@ -72,6 +82,16 @@ const MOST_UNCONFIRMED = 32;
 const PER_REQUEST = 800;
 /** Events of one topic that are opened a minute; the rest is dropped unread, the line stays. */
 const PER_TOPIC = 600;
+/** Characters one topic may bring over one relay; after that it is not asked for there any more. */
+const TOPIC_ROOM = 1024 * 1024;
+const TOPIC_LIFE = 3 * HOUR;
+/** What nobody asked for, in characters a minute: more, and the line rests. Even the smallest frame counts as LEAST. */
+const JUNK_ROOM = 512 * 1024;
+const LEAST = 1024;
+/** Everything together, in characters an hour: far above what strangers can bring over the topics they may know. */
+const LINE_ROOM = 32 * 1024 * 1024;
+/** What is still on its way for a topic we just gave up is nobody's fault. */
+const ON_ITS_WAY = 30 * SECOND;
 
 const REFUSES = /^(blocked|restricted|auth-required|pow|banned)/i;
 const BAD_DATE = /created_at|creation date|expired|in the future|too (early|late|old)/i;
@@ -108,7 +128,15 @@ export class Line {
   private readonly timers = new Set<unknown>();
   private sendTimer: unknown;
   private counts = new Map<string, number>();
+  private junk = 0;
   private countedFrom = 0;
+  private all = 0;
+  private allFrom = 0;
+  /** How much each topic brought so far. */
+  private readonly brought = new Map<string, number>();
+  /** Topics nobody listens on any more, and until when something may still come in for them. */
+  private readonly dropped = new Map<string, number>();
+  private restsUntil = 0;
 
   constructor(host: string, owner: LineOwner) { this.host = host; this.owner = owner; }
 
@@ -118,7 +146,7 @@ export class Line {
   state(holder: object, listens: boolean): LineState {
     const now = this.owner.world.now();
     if (now < (listens ? this.readFrom : this.writeFrom)) return 'no';
-    if (!this.socket && (now < this.dialFrom || !this.owner.mayDial())) return 'no';
+    if (!this.socket && (now < Math.max(this.dialFrom, this.restsUntil) || !this.owner.mayDial())) return 'no';
     if (!this.socket || !this.holders.has(holder)) return 'free';
     if (this.up) return !listens || this.stands(holder) ? 'good' : 'coming';
     return now - this.dialedAt < SLOW_AFTER ? 'coming' : 'slow';
@@ -142,7 +170,7 @@ export class Line {
   renew(): void {
     this.shut();
     this.forget();
-    this.readFrom = this.writeFrom = this.closes = 0;
+    this.readFrom = this.writeFrom = this.closes = this.restsUntil = 0;
     if (this.sendFrom - this.owner.world.now() > PAUSE) this.sendFrom = 0;
   }
   /** The waits before the next dial start from the beginning. */
@@ -159,10 +187,12 @@ export class Line {
         text: (text) => { if (current()) { this.pongBy = 0; this.heard(text); } },
         pong: () => { if (current()) this.pongBy = 0; },
         close: () => { if (current()) this.lost(); },
+        other: (size) => { if (current()) this.useless(size); },
       });
     } catch { this.failed(); return; }
     this.socket = mine;
     this.later(() => this.owner.changed(), SLOW_AFTER);
+    // For name, proxy, TLS and web socket together, however busily the other end keeps answering.
     this.later(() => { if (!this.up) this.lost(); }, DIAL_FOR);
   }
   private opened(): void {
@@ -221,8 +251,10 @@ export class Line {
   // ---------------------------------------------------------------- listening
 
   /** Listens for `who` on exactly these topics; only a request whose topics changed goes out again. */
-  listen(who: object, topics: readonly string[]): void {
+  listen(who: object, wanted: readonly string[]): void {
     const old = this.requests.get(who) ?? [];
+    this.drop(old, new Set(wanted));
+    const topics = wanted.filter((one) => !this.full(one));
     const list: Request[] = [];
     for (let at = 0; at < topics.length; at += PER_REQUEST) {
       const some = topics.slice(at, at + PER_REQUEST);
@@ -238,12 +270,25 @@ export class Line {
   quiet(who: object): void {
     const list = this.requests.get(who);
     this.requests.delete(who);
+    if (list) this.drop(list);
     if (this.up && list) this.unsay(list);
+  }
+  private full(topic: string): boolean { return (this.brought.get(topic) ?? 0) > TOPIC_ROOM; }
+  /** Notes which topics are not listened on any more; `still`: which are. What one brought is known for as long as it lives. */
+  private drop(list: Request[], still: ReadonlySet<string> = new Set()): void {
+    const now = this.owner.world.now();
+    for (const [topic, until] of this.dropped) if (now >= until + TOPIC_LIFE) { this.dropped.delete(topic); this.brought.delete(topic); }
+    for (const { topics } of list) for (const topic of topics) if (!still.has(topic)) this.dropped.set(topic, now + ON_ITS_WAY);
+  }
+  /** This topic brings too much here; the others of the same listener stay. */
+  private giveUp(topic: string): void {
+    for (const [who, list] of [...this.requests]) if (list.some(({ topics }) => topics.has(topic))) this.listen(who, list.flatMap(({ topics }) => [...topics]));
+    this.dropped.set(topic, this.owner.world.now() + ON_ITS_WAY);
   }
   private unsay(list: Request[]): void { for (const { name } of list) this.write(JSON.stringify(['CLOSE', name])); }
   private stands(who: object): boolean {
     const list = this.requests.get(who);
-    return !!list?.length && list.every((one) => one.stands);
+    return !!list && list.every((one) => one.stands);
   }
   private ask(who: object, one: Request): void {
     this.write(listenFrame(one.name, [...one.topics]));
@@ -303,30 +348,65 @@ export class Line {
   // ---------------------------------------------------------------- what the relay says
 
   private heard(text: string): void {
-    if (text.length > MAX_FRAME) return;
+    this.window();
+    this.all += text.length;
+    if (this.all > LINE_ROOM) this.rest(this.allFrom + HOUR);
+    else if (!this.understood(text)) this.useless(text.length);
+  }
+  /** False: it was nothing we waited for. */
+  private understood(text: string): boolean {
     let said: unknown;
-    try { said = JSON.parse(text); } catch { return; }
-    if (!Array.isArray(said)) return;
+    try { said = JSON.parse(text); } catch { return false; }
+    if (!Array.isArray(said)) return false;
     const [what, id, value, reason] = said as unknown[];
-    if (what === 'EVENT') {
-      const event = readEvent(value);
-      const topic = event?.topics.find((name) => this.find(({ topics }) => topics.has(name)));
-      if (topic !== undefined && this.counted(topic)) this.owner.event(this, topic, event!.content);
-    } else if (what === 'EOSE') this.standing(this.find(({ name }) => name === id));
-    else if (what === 'CLOSED') {
-      const one = this.find(({ name }) => name === id);
+    const refused = this.owner.world.now() < this.readFrom;
+    if (what === 'EVENT') return this.brings(readEvent(value), text.length);
+    if (what === 'OK') return this.answered(String(id), value === true, String(reason ?? ''));
+    if (what === 'EOSE') {
+      const one = this.find(({ name, stands }) => name === id && !stands);
+      this.standing(one);
+      return !!one;
+    }
+    if (what === 'CLOSED') {
+      // Said again before we left, it must not lengthen the wait each time.
+      const one = refused ? undefined : this.find(({ name }) => name === id);
       if (one) this.noReading(String(value), one);
-    } else if (what === 'OK') this.answered(String(id), value === true, String(reason ?? ''));
-    else if (what === 'NOTICE') {
-      const waiting = NOT_SERVED.test(String(id)) && this.find(({ stands }) => !stands);
+      return !!one;
+    }
+    if (what === 'NOTICE') {
+      const waiting = NOT_SERVED.test(String(id)) && !refused && this.find(({ stands }) => !stands);
       if (waiting) this.noReading(String(id), waiting);
       else if (TOO_FAST.test(String(id))) this.pause();
     }
+    return false;
+  }
+  private brings(event: ReturnType<typeof readEvent>, size: number): boolean {
+    if (!event) return false;
+    const topic = event.topics.find((name) => this.find(({ topics }) => topics.has(name)));
+    if (topic === undefined) return event.topics.some((name) => this.owner.world.now() < (this.dropped.get(name) ?? 0));
+    this.brought.set(topic, (this.brought.get(topic) ?? 0) + size);
+    if (this.full(topic)) this.giveUp(topic);
+    else if (size <= MAX_FRAME && this.counted(topic)) this.owner.event(this, topic, event.content);
+    return true;
+  }
+  private useless(size: number): void {
+    this.window();
+    this.junk += Math.max(size, LEAST);
+    if (this.junk > JUNK_ROOM) this.rest(this.owner.world.now() + REFUSED_FOR);
+  }
+  /** This relay costs more than it is good for. */
+  private rest(until: number): void {
+    if (!this.socket) return;
+    this.restsUntil = until;
+    this.lost();
+  }
+  private window(): void {
+    const now = this.owner.world.now();
+    if (now - this.countedFrom >= MINUTE || now < this.countedFrom) { this.counts = new Map(); this.junk = 0; this.countedFrom = now; }
+    if (now - this.allFrom >= HOUR || now < this.allFrom) { this.all = 0; this.allFrom = now; }
   }
   /** Counted per relay and before anything is opened, so a flood on one relay does not cost the knock that comes over another. */
   private counted(topic: string): boolean {
-    const now = this.owner.world.now();
-    if (now - this.countedFrom >= MINUTE || now < this.countedFrom) { this.counts = new Map(); this.countedFrom = now; }
     const count = (this.counts.get(topic) ?? 0) + 1;
     if (count > PER_TOPIC) return false;
     this.counts.set(topic, count);
@@ -338,11 +418,14 @@ export class Line {
     this.readFrom = now + (REFUSES.test(reason) ? REFUSED_FOR : CLOSED_FOR[Math.min(this.closes++, CLOSED_FOR.length - 1)]!);
     this.owner.changed();
   }
-  private answered(id: string, taken: boolean, reason: string): void {
+  private answered(id: string, taken: boolean, reason: string): boolean {
     const item = this.unconfirmed.get(id);
-    if (!item) return;
+    if (!item) return false;
     this.unconfirmed.delete(id);
-    if (taken || /^duplicate/i.test(reason)) return;
+    if (!taken && !/^duplicate/i.test(reason)) this.notTaken(item, reason);
+    return true;
+  }
+  private notTaken(item: Item, reason: string): void {
     if (TOO_FAST.test(reason)) { this.pause(); this.push(item); return; }
     if (BAD_DATE.test(reason) && !this.again.has(item)) {
       this.again.add(item);

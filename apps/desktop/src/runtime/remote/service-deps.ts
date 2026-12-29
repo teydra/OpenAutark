@@ -9,6 +9,7 @@ import type { Bus } from '../bus.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { Candidate, HelloAnswer } from '../devices/discovery.ts';
+import type { Finding } from '../devices/finding.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { PeerInfo } from '../devices/pair-proof.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
@@ -20,6 +21,8 @@ import type { Timers } from './requests.ts';
 
 export interface RemoteDeps {
   db: Db;
+  /** Ways to other devices over the public relays (devices/finding.ts). Absent: none, as in a test without relays. */
+  finding?: Finding;
   identity: Pick<DeviceIdentity, 'deviceId' | 'fingerprint' | 'sign'>;
   clock: Clock;
   bus: Bus;

@@ -26,6 +26,9 @@ export const LINK_FLOOR = 5;
 /** True when the other side of a link is below the floor. */
 export const belowFloor = (peer: PeerVersion | undefined): boolean => (peer?.p ?? 1) < LINK_FLOOR;
 
+/** A PC that only our meeting server can bring together with this one: it does not know the public relays yet (rendezvous/meet.ts). */
+export const needsServer = (peer: PeerVersion): boolean => peer.p < 6;
+
 const versionText = (version: string | undefined) => (version ? `Autark ${version}` : 'an older Autark');
 
 /** This PC's words for a linked PC below the floor (Settings › Devices, devices.list, STATUS.md, a refused call). */

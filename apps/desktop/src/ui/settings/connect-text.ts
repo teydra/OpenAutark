@@ -321,7 +321,7 @@ export function deviceFacts(device: Device, page: { here?: boolean; added?: stri
   const what = device.kind === 'phone' ? 'Phone' : device.kind === 'browser' ? 'Browser' : device.self && !page.here ? pcTitle() : 'PC';
   const via = device.kind !== 'pc' || device.self || device.status !== 'online' || !device.via ? '' : device.via === 'tunnel' ? 'Through the meeting server' : 'Direct link';
   const files = device.waiting, waits = files ? `${files.files} ${files.files === 1 ? 'file' : 'files'} still to come (${fileSize(files.bytes)}), bit by bit or at once over a direct link` : '';
-  return [what, page.added ? `Added ${page.added}` : '', via, waits].filter(Boolean);
+  return [what, page.added ? `Added ${page.added}` : '', via, waits, device.needsServer ? `Update Autark on ${device.name}` : ''].filter(Boolean);
 }
 
 /** The mark on the device this page runs on. */
