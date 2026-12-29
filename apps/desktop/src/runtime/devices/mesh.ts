@@ -22,12 +22,13 @@ import type { DeviceIdentity } from './identity.ts';
 import { b64url, fingerprintOf, fromB64url } from './keys.ts';
 import { deviceName, validAddress, type PeerInfo } from './pair-proof.ts';
 import { DevicesRepo, publicDevice, type DeviceRecord } from './repo.ts';
-import { MAX_ADDRESSES, addressesPatch, openChannel, seenText, waysTo, type MeshCompany, type MeshMeeting, type Via } from './reach.ts';
+import { MAX_ADDRESSES, addressesPatch, waysTo, NEEDS_PC, type MeshCompany, type MeshMeeting, type Via } from './reach.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import type { DeviceLoad } from './load.ts';
 import { withLink } from './link-quality.ts';
 import { RpcPeer, type PeerHandler } from './rpc-peer.ts'; import type { LinkTraffic } from './link-traffic.ts';
 import { MeshRetries, type RetryReason } from './mesh-retry.ts';
+import { MeshDial } from './mesh-dial.ts';
 import { MeshDirect, type DirectLink } from './mesh-direct.ts';
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
 import { capsTold, helperWaits, sendWake, startResting, wakeKey, type Asked, type Waker } from './wake.ts';
@@ -71,6 +72,7 @@ export class DeviceMesh implements DeviceService {
   private readonly timers: Timers;
   private links = new Map<string, Link>();
   private dialing = new Map<string, Promise<RpcPeer>>();
+  private readonly dials: MeshDial;
   private readonly retries: MeshRetries;
   private readonly direct: MeshDirect; // 16.1.4: a link on the tunnel moves to a straight way
   /** Linked PCs whose last dial failed or whose link closed (status 'offline'). */
@@ -94,6 +96,11 @@ export class DeviceMesh implements DeviceService {
       ways: (id) => { const record = this.wanted(id); return record && { ...this.ways(record), fingerprint: record.fingerprint }; },
       wanted: (id) => { const record = this.wanted(id); return Boolean(record && !record.away); },
       peerOf: (id, channel, via) => this.peerOf(id, channel, via), attach: (id, peer, dialer, via) => this.attach(id, peer, dialer, via),
+    });
+    this.dials = new MeshDial({
+      me: deps.identity.deviceId, log: deps.log, now: () => deps.clock.now(), signer: () => this.signer(), ways: (record) => this.ways(record), live: (id) => this.live(id),
+      wanted: (id) => { const record = this.wanted(id); if (!record) throw notLinked(id); return record; }, blocked: (record) => this.meeting?.blocked?.(record) ?? false,
+      peerOf: (id, channel, via) => this.peerOf(id, channel, via), attach: (id, peer, dialer, via) => this.attach(id, peer, dialer, via), refused: async (said) => await this.company?.refused?.(said) ?? false,
     });
     deps.bus.on('numbers.changed', () => { for (const [id, link] of this.links) if (!link.mine && this.mine(id)) this.sendAddresses(id); }); // a linked PC that is mine from now on hears how this one is woken
     const floor = { floor: true }; // these also pass on an update-only link (floor.ts): its own updater hears this PC's version
@@ -127,6 +134,7 @@ export class DeviceMesh implements DeviceService {
       return handler(params, deviceId, signal ?? new AbortController().signal);
     }
     if (this.phones?.online(deviceId)) return this.phones.call(deviceId, method, params, signal, timeoutMs); // P8: a linked phone
+    if (NEEDS_PC.has(method) && !this.live(deviceId)) { const record = this.wanted(deviceId); if (record) this.meeting?.needed?.(record); }
     const peer = await this.connectUntil(deviceId, signal);
     if (signal?.aborted) throw cancelled(deviceId);
     if (belowFloor(peer.channel.peerVersion) && !this.methods.floor(method)) { const pc = this.repo.get(deviceId); throw outdatedError(deviceId, pc?.name ?? deviceId, pc?.caps.version); } // an update-only link (floor.ts)
@@ -286,7 +294,7 @@ export class DeviceMesh implements DeviceService {
     if (inflight) return inflight;
     const record = this.wanted(deviceId);
     if (!record) return Promise.reject(notLinked(deviceId));
-    const attempt = this.dial(record).then(
+    const attempt = this.dials.dial(record).then(
       (peer) => { this.dialing.delete(deviceId); return peer; },
       (error: unknown) => {
         this.dialing.delete(deviceId);
@@ -308,6 +316,8 @@ export class DeviceMesh implements DeviceService {
     return attempt;
   }
 
+  linkOver(deviceId: string, open: () => Promise<SocketLike>): Promise<RpcPeer> { return this.dials.linkOver(deviceId, open); } // a socket of the relays (rendezvous/meet.ts)
+  answers(deviceId: string, timeoutMs: number): Promise<boolean> { return this.dials.answers(deviceId, timeoutMs); }
   private connectUntil(deviceId: string, signal?: AbortSignal): Promise<RpcPeer> {
     if (!signal) return this.connect(deviceId);
     if (signal.aborted) return Promise.reject(cancelled(deviceId));
@@ -320,26 +330,6 @@ export class DeviceMesh implements DeviceService {
 
   /** The routes to a linked PC (direct sockets or WebRTC only). */
   private ways(record: DeviceRecord) { return waysTo(record, this.repo.get(this.deps.identity.deviceId)?.addresses ?? [], (address, to) => this.deps.dial(address, to), this.meeting); }
-
-  /** One dial over the routes in their order. `refused`: a socket opened and the other PC closed it before answering the handshake – it does not accept this PC. */
-  private async dial(record: DeviceRecord): Promise<RpcPeer> {
-    const deviceId = record.id;
-    const ways = this.ways(record);
-    const result = await openChannel(ways.routes, this.signer(), record.fingerprint, () => Boolean(this.live(deviceId)));
-    if ('stale' in result) {
-      const peer = this.live(deviceId);
-      if (peer) return peer; // the link the other PC dialed meanwhile stays
-    } else if ('channel' in result) {
-      const way = ways.way(), peer = this.attach(deviceId, this.peerOf(deviceId, result.channel, way), this.deps.identity.deviceId, way);
-      if (peer.channel === result.channel) this.deps.log.info('peer dialed', { deviceId, way }); // accepted links log 'peer connected' (http/peer.ts)
-      return peer;
-    }
-    const { error, said, ...ended } = 'stale' in result ? { refused: false, error: new Error('the link that came up meanwhile closed again'), said: [] } : result; let { refused } = ended;
-    for (const text of said) if (await this.company?.refused?.(text)) { refused = true; break; } // each until one is believed: a wrong device may have said the first
-    const latest = this.repo.get(deviceId) ?? record;
-    const message = `${latest.name} is not reachable (${seenText(latest.lastSeenAt, this.deps.clock.now())}).`;
-    throw new WorkforceError('unavailable', message, { cause: error, details: { deviceId, reachable: false, ...(refused ? { refused } : {}) } }); // connect logs it
-  }
 
   /** The live link's peer, if one is up. */
   private live(deviceId: string): RpcPeer | undefined { const link = this.links.get(deviceId); return link && !link.peer.channel.closed ? link.peer : undefined; }
@@ -366,6 +356,7 @@ export class DeviceMesh implements DeviceService {
     const link: Link = { peer, dialer, at: now, ...(outdated ? { outdated: true as const } : {}), ...(via ? { via } : {}) };
     if (current && current.peer !== peer && !current.peer.channel.closed && !this.direct.meet(deviceId, current, link)) return current.peer;
     this.links.set(deviceId, link);
+    this.dials.arrived(deviceId, peer);
     this.unreachable.delete(deviceId);
     this.retries.cancel(deviceId);
     if (!outdated) this.deps.bus.emit('link.up', { deviceId }); // before 'online': who caught up at the link before does it again

@@ -27,7 +27,16 @@ export interface MeshMeeting {
   tunnel?(device: DeviceRecord): Promise<SocketLike> | undefined;
   /** 16.1.4: that PC has other addresses, or (no device) the network here changed: a WebRTC try that failed may work now. */
   fresh?(device?: DeviceRecord): void;
+  /** A person or an agent does something that needs that PC now (NEEDS_PC), and no link stands. */
+  needed?(device: DeviceRecord): void;
+  /** That PC answered on the relays a short time ago, but no way to it opens: it is on, and the networks are in the way. */
+  blocked?(device: DeviceRecord): boolean;
 }
+
+/** What a person or an agent does on another PC. Everything else (sync, marks, cards) waits for the next link and starts no PC. */
+export const NEEDS_PC: ReadonlySet<string> = new Set([
+  'tools.call', 'files.put', 'computer.preview', 'phoneUse.request', 'calls.peer', 'pane.relay', 'side.pull', 'browser.pull', 'browser.takeover', 'files.path',
+]);
 
 /** identity-sync P5: the company's part of a link (runtime/company) – this device's signed rows for the hello, trust by a row, and removals (company/removed.ts). */
 export interface MeshCompany {

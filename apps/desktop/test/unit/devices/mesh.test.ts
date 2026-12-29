@@ -161,7 +161,7 @@ test('revoke stops: the revoking PC never retries, the revoked one is refused', 
   assert.equal(high.timers.count(), 1, 'the revoked one cannot know yet: one retry after the close');
   assert.ok(low.mesh.list().every((item) => item.id !== idOf(high))); // revoked devices are hidden
   low.mesh.reconnect(); // a resume on the revoking PC does not dial it again
-  await assert.rejects(high.mesh.call(idOf(low), 'ping', {}), /Laptop is not reachable|Tower is not reachable/);
+  await assert.rejects(high.mesh.call(idOf(low), 'ping', {}), /(Laptop|Tower) is off or offline/);
   await settle();
   assert.equal(linkedBoth(low, high), false);
   assert.equal(high.timers.count(), 0, 'its refused dial ended the retry');
@@ -279,7 +279,7 @@ test('registry: a call to a paired PC without a live link dials it; an unreachab
   await settle();
   const failed = await registry.call('screen.peek', {}, ctx, 'call_2');
   assert.equal(failed.isError, true);
-  assert.match((failed.content[0] as { text: string }).text, /^Laptop is not reachable \(last seen just now\)\.$/);
+  assert.match((failed.content[0] as { text: string }).text, /^Laptop is off or offline \(last seen just now\)\.$/);
   assert.equal(failed.effect, undefined, 'nothing was sent: no unknown effect');
 });
 
