@@ -42,12 +42,12 @@
 .account-credits { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; width: 100%; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; cursor: pointer; }
 /* 17.11.2026 (Konrad task_bgykyzcx): the row's On/Off switch right of the slot, always in view (the right-click menu keeps Disable / Enable) */
 .account-power { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px; min-width: 52px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; cursor: pointer; }
-/* a plan's switch under its bars (paid extra usage) and who uses it: only me / everyone */
-.account-extra { display: grid; gap: 2px; margin-top: 8px; max-width: 460px; }
+/* a plan's switch under its bars (paid extra usage), its reserve, and who uses it: only me / everyone */
+.account-extra, .account-reserve { display: grid; gap: 2px; margin-top: 8px; max-width: 460px; }
 .account-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); cursor: pointer; }
 .account-share { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: fit-content; max-width: 100%; margin-top: 8px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
 .account-share .segmented button { min-height: 24px; padding-block: 2px; font-size: inherit; }
-.account-extra-hint { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); overflow-wrap: anywhere; text-wrap: wrap; }
+.account-extra-hint, .account-reserve-hint { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); overflow-wrap: anywhere; text-wrap: wrap; }
 /* before a plan's first limit reading: no empty bars (they would read as used up), one quiet line */
 .account-limit-pending { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); }
 @media (pointer: coarse) {

@@ -35,9 +35,9 @@ export function PlanReserve(props: { account: Account; onSave: (percent: number)
     return next;
   };
   return (
-    <div class="account-extra account-reserve">
+    <div class="account-reserve">
       <div class="account-share"><span>Keep in reserve</span><PxField label="Keep in reserve" unit="%" value={value} min={0} max={RESERVE_MAX} onCommit={commit} /></div>
-      <div class="account-extra-hint">{reserveHint(account, value)}</div>
+      <div class="account-reserve-hint">{reserveHint(account, value)}</div>
     </div>
   );
 }

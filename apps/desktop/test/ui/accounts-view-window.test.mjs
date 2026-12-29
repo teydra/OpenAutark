@@ -125,7 +125,7 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   if (!(await kept.locator('.account-reserve').isVisible())) await kept.locator('.account-details summary').click();
   const field = kept.locator('.account-reserve');
   assert.equal(await field.locator('input').inputValue(), '31');
-  assert.equal((await field.locator('.account-extra-hint').textContent())?.trim(), 'Agents stop at 41% of the week left, calls at 31%. Dictation goes on.');
+  assert.equal((await field.locator('.account-reserve-hint').textContent())?.trim(), 'Agents stop at 41% of the week left, calls at 31%. Dictation goes on.');
   await field.locator('input').fill('33');
   await field.locator('input').press('Enter');
   await page.waitForFunction(() => window.__wfView.calls.length > 0, undefined, { timeout: 10_000 });
