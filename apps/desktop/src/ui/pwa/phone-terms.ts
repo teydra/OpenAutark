@@ -51,7 +51,7 @@ export function phoneTerms(deps: PhoneTermsDeps): { accept(): void; stop(): void
     if (person === undefined) return; // this PC cannot tell
     if (mark?.person === person && mark.version > version) await deps.accept(mark.version); // accepted here while no PC heard it
     else {
-      const here = deps.here?.() ?? 0;
+      const here = mark === undefined || mark.person === person ? deps.here?.() ?? 0 : 0; // another person's Accept is not theirs
       keep({ person, version: Math.max(version, here) });
       if (here > version) await deps.accept(here);
     }

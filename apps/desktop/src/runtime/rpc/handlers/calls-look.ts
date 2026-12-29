@@ -83,9 +83,9 @@ export function register(table: HandlerTable): void {
   });
   table.add('calls.voiceVideo', { agent: 'open', params: {
     type: 'object',
-    description: 'This window sends the call\'s live voice the videos an agent chose (videos: how many are in the picture, 0: no longer; check: the words in it; sent: what left).',
+    description: 'This window sends the call\'s live voice the videos an agent chose (videos: how many are in the picture, 0: no longer; check: the words in it; changed: it has just become another picture; sent: what left).',
     properties: {
-      callId: { type: 'string', maxLength: 64 }, revision: { type: 'string', maxLength: 40 }, videos: { type: 'integer', minimum: 0, maximum: SEEN_MAX }, check: { type: 'string', maxLength: 40 },
+      callId: { type: 'string', maxLength: 64 }, revision: { type: 'string', maxLength: 40 }, videos: { type: 'integer', minimum: 0, maximum: SEEN_MAX }, check: { type: 'string', maxLength: 40 }, changed: { type: 'boolean' },
       width: { type: 'integer', minimum: 1, maximum: 10_000 }, height: { type: 'integer', minimum: 1, maximum: 10_000 },
       sent: { type: 'object', properties: { frames: { type: 'integer' }, keyframes: { type: 'integer' }, kB: { type: 'integer' }, codec: { type: 'string', maxLength: 120 } }, required: ['frames', 'keyframes', 'kB', 'codec'], additionalProperties: false },
     },
@@ -97,7 +97,7 @@ export function register(table: HandlerTable): void {
     const entry = live?.hub.entry(text(o, 'callId', { max: 64 }));
     if (!live || !entry || !entry.state.media.holder.endsWith(`/device:${device.key}`)) return { taken: false };
     const size = o['width'] === undefined ? {} : { width: num(o, 'width', { min: 1 }), height: num(o, 'height', { min: 1 }) };
-    voiceVideo(live.hub, entry, { revision: optText(o, 'revision', { max: 40 }), videos: num(o, 'videos', { min: 0 }), check: optText(o, 'check', { max: 40 }), ...size, ...(o['sent'] ? { sent: o['sent'] as VoiceVideo['sent'] } : {}) });
+    voiceVideo(live.hub, entry, { revision: optText(o, 'revision', { max: 40 }), videos: num(o, 'videos', { min: 0 }), check: optText(o, 'check', { max: 40 }), ...(optBool(o, 'changed') ? { changed: true } : {}), ...size, ...(o['sent'] ? { sent: o['sent'] as VoiceVideo['sent'] } : {}) });
     return { taken: true };
   });
   table.add('calls.lookFrame', { agent: 'open', params: {

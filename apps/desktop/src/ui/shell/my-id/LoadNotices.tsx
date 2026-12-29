@@ -5,9 +5,16 @@ import { Button } from '../../lib/ui.tsx';
 import { loadedText, loadNews, mine, missedText, warningText } from '../../settings/company-load.ts';
 import { act } from '../../settings/controls.tsx';
 
-export function LoadNotices({ state, remove, show }: { state: MyId; remove(device: MyDevice): void; show?: () => void }) {
+const deviceOf = (state: MyId, key: string) => state.devices.find((entry) => entry.key === key);
+/** What there is to say here: this device's own loads say nothing, and without a line the menu has no section for them. */
+export function loadLines(state: MyId) {
   const { loads, waiting } = loadNews.value;
-  const device = (key: string) => state.devices.find((entry) => entry.key === key);
+  return { loads: loads.filter((one) => !deviceOf(state, one.person)?.here), waiting: waiting.filter(({ key }) => deviceOf(state, key)) };
+}
+
+export function LoadNotices({ state, remove, show }: { state: MyId; remove(device: MyDevice): void; show?: () => void }) {
+  const { loads, waiting } = loadLines(state);
+  const device = (key: string) => deviceOf(state, key);
   const review = (entry?: MyDevice) => entry && !entry.here &&
     <Button role="menuitem" class="small" onClick={() => remove(entry)}>Remove {entry.name || 'device'}</Button>;
   return <>
@@ -23,7 +30,7 @@ export function LoadNotices({ state, remove, show }: { state: MyId; remove(devic
         {review(row)}
       </div>;
     })}
-    {loads.filter((one) => !device(one.person)?.here).map((one) => <div key={one.holder + one.id} class="company-strip">
+    {loads.map((one) => <div key={one.holder + one.id} class="company-strip">
       <span>{loadedText(one)}{missedText(one).map((text) => <span> {text}</span>)}</span>
       {review(device(one.person))}
     </div>)}

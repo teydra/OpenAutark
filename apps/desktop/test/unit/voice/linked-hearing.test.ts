@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
+import type { DeviceCaps } from '../../../src/shared/model/devices.ts';
 import { localSpeechModel } from '../../../src/shared/model/local-speech-models.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import type { PeerHandler } from '../../../src/runtime/devices/rpc-peer.ts';
@@ -32,7 +33,7 @@ const busy = () => new WorkforceError('unavailable', 'The way is busy.');
 const soundOn = (pc: Pc, fileId: string) => existsSync(pc.services.files.path(fileId));
 
 /** What a PC hears with: its words, a failure, or (absent) nothing set up. */
-interface Ways { plan?: string | Error; local?: string | Error }
+interface Ways { plan?: string | Error; local?: string | Error; old?: true }
 interface Pc extends ReturnType<typeof setup> { id: string; stt: Transcriber; ways: Ways; heard: string[]; methods: Map<string, PeerHandler>; online: boolean; repo: DevicesRepo }
 
 const row = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({
@@ -69,7 +70,10 @@ function office(t: TestContext, all: Record<string, Ways>) {
       },
     };
     Object.assign(h.services, { stt, files, devices, secrets: { redact: (text: string) => text } });
-    startHearingAnswers(h.services, { register: (method, handler) => { methods.set(method, handler); } });
+    // what a PC says about itself reaches every other one as mesh.ts sends it; `old`: a version that never says whether it hears
+    const updateSelf = ({ caps }: { caps: DeviceCaps }) => { if (!ways.old) for (const each of [repo, ...[...pcs.values()].map((pc) => pc.repo)]) each.patch(id, { caps }); };
+    startHearingAnswers(h.services, { register: (method, handler) => { methods.set(method, handler); }, updateSelf });
+    for (const other of pcs.values()) repo.patch(other.id, { caps: other.repo.get(other.id)!.caps });
     pcs.set(id, { ...h, id, stt, ways, heard, methods, online: true, repo });
   }
   const pc = (id: string) => pcs.get(id)!;
@@ -134,7 +138,7 @@ test('a PC that is off is not asked; this PC\'s small model is the last way', as
 
 test('a PC that cannot hear, an older one or one with nothing set up, is left out for a while and is no better way missed', async (t) => {
   for (const older of [true, false]) {
-    const { pc, asked, record } = office(t, { notebook: { local: 'small words' }, server: {} });
+    const { pc, asked, record } = office(t, { notebook: { local: 'small words' }, server: { old: true } });
     if (older) pc('server').methods.clear();
     assert.deepEqual(await pc('notebook').stt.transcribe({ fileId: await record('notebook') }), { text: 'small words', by: 'local' });
     await pc('notebook').stt.transcribe({ fileId: await record('notebook') });
@@ -146,7 +150,7 @@ test('a PC that cannot hear, an older one or one with nothing set up, is left ou
 });
 
 test('a PC whose link does not open the question is tried again soon', async (t) => {
-  const { pc, asked, record } = office(t, { notebook: { local: 'small words' }, server: {} });
+  const { pc, asked, record } = office(t, { notebook: { local: 'small words' }, server: { old: true } });
   pc('server').methods.set(HEAR_METHOD, async () => { throw new WorkforceError('forbidden', 'Not over this link.'); });
   for (const [wait, count] of [[0, 1], [SHUT_MS - 1, 1], [2, 2]] as const) {
     pc('notebook').clock.advance(wait);
@@ -156,7 +160,7 @@ test('a PC whose link does not open the question is tried again soon', async (t)
 });
 
 test('a voice message nobody can hear is given up at once; a PC that was only busy is asked again later', async (t) => {
-  const { pc, asked, record } = office(t, { notebook: {}, server: {} });
+  const { pc, asked, record } = office(t, { notebook: {}, server: { old: true } });
   const { services, clock } = pc('notebook');
   const waits: number[] = [];
   const dictation = new Dictation({ services: () => services, later: (_run, ms) => { waits.push(ms); } });
@@ -206,7 +210,7 @@ test('"local" and "off" send nothing to another PC', async (t) => {
 });
 
 test('only the person\'s own PCs: not an employee\'s, the employer\'s or another CEO\'s', async (t) => {
-  const { pc, asked, record } = office(t, { notebook: {}, two: {}, lena: { plan: SPOKEN }, max: { plan: SPOKEN }, boss: { plan: SPOKEN } });
+  const { pc, asked, record } = office(t, { notebook: {}, two: { old: true }, lena: { plan: SPOKEN }, max: { plan: SPOKEN }, boss: { plan: SPOKEN } });
   const { db, clock, bus, repo } = pc('notebook');
   repo.upsert(row('max', { personId: 'per_max' }));
   repo.upsert(row('boss', { joinedAs: 'employee' }));
@@ -217,7 +221,7 @@ test('only the person\'s own PCs: not an employee\'s, the employer\'s or another
   await assert.rejects(pc('notebook').stt.transcribe({ fileId: await record('notebook') }));
   assert.deepEqual(asked, [`notebook > two ${HEAR_METHOD}`]);
   let opened: readonly string[] = [];
-  startHearingAnswers(pc('notebook').services, { register: (_method, _handler, kinds) => { opened = kinds; } });
+  startHearingAnswers(pc('notebook').services, { register: (_method, _handler, kinds) => { opened = kinds; }, updateSelf: () => undefined });
   assert.deepEqual(opened, ['ceo'], 'and none of them reaches the question here');
 });
 
@@ -235,8 +239,34 @@ test('a recording too large for one message between PCs stays here; the largest 
   assert.ok(Math.ceil(LINKED_MAX_BYTES / 3) * 4 < 7 * 1024 * 1024, 'as base64 under the room of one frame (devices/sync/paths.ts)');
 });
 
-test('speech to text is ready while another PC can hear, and missing once that one said it cannot', async (t) => {
-  const { pc, record } = office(t, { notebook: {}, server: {} });
+test('two PCs where nothing hears: missing before the first tap, and nothing is asked; a way set up on the other one counts at once, and its end too', async (t) => {
+  const { pc, asked, record } = office(t, { notebook: {}, server: {} });
+  const { stt } = pc('notebook');
+  assert.equal(stt.state(), 'missing');
+  await assert.rejects(stt.transcribe({ fileId: await record('notebook') }), /Speech to text is not set up yet/);
+  assert.deepEqual(asked, []);
+  pc('server').ways.plan = SPOKEN;
+  pc('server').services.bus.emit('models.updated', []);
+  assert.equal(stt.state(), 'ready');
+  assert.equal((await stt.transcribe({ fileId: await record('notebook') })).text, SPOKEN);
+  pc('server').ways.plan = undefined;
+  pc('server').services.bus.emit('account.removed', { id: 'plan' });
+  assert.equal(stt.state(), 'missing');
+});
+
+test('a PC that could not hear and now says it does is asked again at once, not after its rest', async (t) => {
+  const { pc, record } = office(t, { notebook: {}, server: { old: true } });
+  const { stt } = pc('notebook');
+  await assert.rejects(stt.transcribe({ fileId: await record('notebook') }));
+  assert.equal(stt.state(), 'missing');
+  pc('server').ways.plan = SPOKEN;
+  pc('notebook').repo.patch('server', { caps: { hears: true } });
+  assert.equal(stt.state(), 'ready');
+  assert.equal((await stt.transcribe({ fileId: await record('notebook') })).text, SPOKEN);
+});
+
+test('an older PC does not say whether it hears: speech to text is ready while it is online, and missing once it said it cannot', async (t) => {
+  const { pc, record } = office(t, { notebook: {}, server: { old: true } });
   const { stt } = pc('notebook');
   assert.equal(stt.state(), 'ready');
   pc('server').online = false;

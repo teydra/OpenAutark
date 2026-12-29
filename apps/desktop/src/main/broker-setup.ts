@@ -1,6 +1,7 @@
 // Owns: the desktop broker's setup on Windows in the installed app – the read-only `install.ps1 -Check`, the person's
 // consent in Autark's own dialog, the one run of install.ps1 that has Windows ask, how it ended (logged, reported to the
 // runtime as 'broker.setup', shown in Settings) and the answer kept per broker build.
+// Nothing starts before the first company of this PC is set up (heard).
 // A start with a window only checks; with the broker missing or outdated Autark explains it and asks first, hands the
 // script the window the person just clicked (-OwnerWindow) and Autark.exe as the program to elevate (-PromptApp), so
 // the Windows prompt names Autark. After Later, a No, a timeout or a failure no start asks again for that broker build;
@@ -22,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrokerStatus } from '../shared/api/desktop.ts';
 import type { EventMap } from '../shared/api/events.ts';
+import { securityOf, type Settings } from '../shared/model/system.ts';
 import { LOCK_STALE_MS, takeInstallLock } from './updates/install-helper.ts';
 
 export type BrokerSetup = EventMap['broker.setup'];
@@ -186,6 +188,8 @@ export class BrokerSetupControl {
   private current: BrokerStatus;
   private running: Promise<void> | undefined;
   private atStart = false;
+  private started = false;
+  private secure = false;
   /** "Set up" in Settings: ask, whatever was answered before. */
   private wanted = false;
   /** The last check found an older broker installed and running (CHECK_OLDER_EXIT). */
@@ -201,10 +205,20 @@ export class BrokerSetupControl {
     this.current = { state: this.supported ? 'checking' : 'unavailable' };
   }
 
-  /** At the app's start. A start with a window checks and, with this broker build still unanswered, asks. */
-  start(): Promise<void> {
+  /** The settings as they come in: with the first that say the first run is done (terms accepted, a company here) the start
+   *  goes on – before, its dialog lay over the terms of use, with words nobody could know yet. */
+  heard(settings: Pick<Settings, 'onboarding' | 'security'>): void {
+    if (this.started || settings.onboarding.step !== 'done') return;
+    this.started = true;
+    void this.start(securityOf(settings).mode === 'secure');
+  }
+
+  /** Once a company is here. A start with a window checks and, with this broker build still unanswered, asks. `secure`: only
+   *  about an update, as Secure mode has no use for a first broker (Settings › General sets one up). */
+  start(secure = false): Promise<void> {
     if (!this.supported || this.deps.background) return Promise.resolve();
     this.atStart = true;
+    this.secure = secure;
     this.deps.log?.('desktop broker check started; Autark asks the person before Windows asks for administrator rights');
     return this.flow();
   }
@@ -276,7 +290,7 @@ export class BrokerSetupControl {
     const script = this.script;
     const build = (this.deps.build ?? brokerBuild)(script);
     const answered = this.why();
-    if (!this.wanted && !(this.atStart && !answered)) {
+    if (!this.wanted && !(this.atStart && !answered && (this.older || !this.secure))) {
       const news = this.current.state === 'checking';
       this.show(this.state('missing', answered));
       if (answered && news) this.tell({ state: answered, script }); // said once, so the computer tools know why

@@ -76,20 +76,10 @@ export const ENTRIES = [
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
 export const KNOWN_ORPHANS = {
-  'src/shared/link/find/address.ts': '29.12.2026: finding each other over public relays, bytes and vectors first (test/link-vectors/find-v1.json); the app uses it from the next pieces on',
   'src/shared/link/find/links.ts': '29.12.2026: finding each other over public relays, bytes and vectors first (test/link-vectors/find-v1.json); the app uses it from the next pieces on',
-  'src/shared/link/find/messages.ts': '29.12.2026: finding each other over public relays, bytes and vectors first (test/link-vectors/find-v1.json); the app uses it from the next pieces on',
   'src/shared/link/find/row.ts': '29.12.2026: finding each other over public relays, bytes and vectors first (test/link-vectors/row-v1.json); the app uses it from the next pieces on',
-  'src/runtime/devices/lines.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
-  'src/shared/link/find/clock.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
-  'src/shared/link/find/event.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
-  'src/shared/link/find/finder.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
   'src/shared/link/find/knock.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
-  'src/shared/link/find/line.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
-  'src/shared/link/find/pieces.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
   'src/shared/link/find/tries.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
-  'src/shared/link/find/walk.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
-  'src/shared/link/find/way.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
   'src/shared/link/find/web.ts': '29.12.2026: finding each other over public relays, the library first (test/unit/link/find-ways.test.ts); PC to PC, pairing and the guest page use it from the next pieces on',
   'src/shared/link/sdp-check.ts': '29.12.2026: finding each other over public relays, bytes and vectors first (test/link-vectors/find-v1.json); the app uses it from the next pieces on',
   'src/shared/link/typed/proof.ts': '29.12.2026: finding each other over public relays, bytes and vectors first (test/link-vectors/proof-v2.json); the app uses it from the next pieces on',

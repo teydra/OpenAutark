@@ -57,13 +57,20 @@ test('company selection, My ID and Settings stay in their own places', () => {
   assert.match(source, /<\/?UserBar[\s\S]*\{my\.small\}/, 'My ID under the person’s own name');
   assert.doesNotMatch(source, /PC as yours|Connect with an ID/, 'the words of before are gone');
   assert.match(source, /rpc\.call\('companies\.open', params\)\.catch\(\(error: unknown\) => toastError\(error, 'Could not open the company'\)\)/);
-  assert.match(source, /const here = phone \? phoneItems\(phoneCompanies\.value, current\?\.person \|\| name, setPhoneActing, !!editor\) : companyItems\(mine\?\.companies \?\? \[\], name, setActing\);/, 'the app lists paired companies with editing gated by the editor; the PC first those of this user');
+  assert.match(source, /const here = phone \? phoneItems\(once\(phoneCompanies\.value\), current\?\.person \|\| name, setPhoneActing, !!editor\) : companyItems\(once\(mine\?\.companies \?\? \[\]\), name, setActing\);/, 'the app lists paired companies with editing gated by the editor; the PC first those of this user');
   assert.match(source, /sections=\{\[[^\n]*\.\.\.\(here\.length \|\| elsewhere \? \[\{ items: here, below: elsewhere \}\] : \[\]\)[^\n]*\.\.\.\(isMobile\.value && platform !== 'desktop' \? \[\] : \[settingsSection\(\)\]\)\]\}/,
     'no empty company section; Settings stays last on PC, even in a narrow window');
   assert.match(source, /items: \[\{ label: 'Settings', hint: shortcutHint\('mod\+,'\), onSelect: \(\) => go\.settings\(\) \}\]/);
   assert.doesNotMatch(source, /QuotaRail|profile-quota/, 'the plans are not in this menu');
   assert.doesNotMatch(source, /Forget this phone'/, 'B-084: Forget moved to Settings › Devices');
   assert.doesNotMatch(source, /forgetThisPhone/);
+});
+
+test('a company that offers "Open" on its tile is not in the list above too, and a loading section without a line is not there', () => {
+  const read = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
+  assert.match(read('shell/ProfileMenu.tsx'), /=> offered \? besideTiles\(list\) : list;/);
+  assert.match(read('onboarding/HomeMenu.tsx'), /companyItems\(offered \? besideTiles\(others\) : others, /);
+  assert.match(read('shell/my-id/menu.tsx'), /const lines = state\?\.is === 'in' \? loadLines\(state\) : undefined;\s+if \(state\?\.is === 'in' && \(lines\?\.loads\.length \|\| lines\?\.waiting\.length\)\) \{/);
 });
 
 test('native phone sheets show the paired companies and hand Add to the app', () => {

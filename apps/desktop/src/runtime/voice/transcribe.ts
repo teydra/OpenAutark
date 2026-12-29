@@ -133,7 +133,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
   }
 
   /** Whether this PC hears with what is set up on it. */
-  private ownState(): SpeechToTextState {
+  ownState(): SpeechToTextState {
     try {
       const s = this.deps.services();
       const status = functionStatus(s, 'stt');

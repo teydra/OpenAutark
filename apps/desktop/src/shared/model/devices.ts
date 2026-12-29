@@ -34,6 +34,8 @@ export interface DeviceCaps {
   switchPhones?: string[];
   /** 23.12.2026: that PC's version starts a resting PC of mine when it has something for it (runtime/devices/rest-wake.ts); without it this PC does not rest. */
   restWakes?: boolean;
+  /** That PC turns speech into text with what is set up on it (runtime/voice/linked-hearing.ts); absent: an older PC, nobody knows. */
+  hears?: boolean;
 }
 
 /**

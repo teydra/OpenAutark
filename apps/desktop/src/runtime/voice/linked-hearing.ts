@@ -5,6 +5,8 @@
 // - Asked: the person's own linked PCs that are online now (sync/home.ts ownPc), one after the other, within one limit. The
 //   recording goes along: the other PC need not have its message yet. None is dialed, and one that said it cannot hear (it is
 //   older, or nothing is set up there) is left out for a while, so that not every spoken line travels there for nothing.
+// - Told: every PC says beforehand whether it hears (its caps, `hears`), so a PC where nothing hears is no reason to record.
+//   An older one says nothing: it is asked as before.
 // - Answered: with that PC's own ways only (SpeechToText.hearAlone), so a question never travels on to a third PC and two PCs
 //   never wait for each other. The text is stored with the recording there too: an agent of that PC reads it without a second
 //   hearing. The sound itself goes again once it is heard, unless it was there anyway (files/store.ts borrow).
@@ -12,6 +14,7 @@
 // another person, or a log of the words.
 
 import type { RuntimeServices } from '../contracts.ts';
+import type { DeviceCaps } from '../../shared/model/devices.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
@@ -38,15 +41,16 @@ export type LinkedHeard = Pick<Hearing, 'text' | 'partial' | 'words' | 'segments
 
 /** The asking side, one per Transcriber. */
 export class LinkedHearing {
-  /** Device id → until when it is not asked: it said that it cannot hear. */
-  private readonly deaf = new Map<string, number>();
+  /** Device id → until when it is not asked: it said that it cannot hear. `told`: what its caps said then; once they say something else, it counts again. */
+  private readonly deaf = new Map<string, { until: number; told?: boolean }>();
 
-  /** The person's other PCs that can be asked now. */
+  /** The person's other PCs that can be asked now: online, and none that says nothing hears there. */
   near(s: RuntimeServices): string[] {
     try {
       const now = s.clock.now();
+      const rests = (id: string, told?: boolean): boolean => { const mark = this.deaf.get(id); return mark !== undefined && mark.until > now && mark.told === told; };
       return links(s.db).map(({ record }) => record)
-        .filter((record) => ownPc(s.db, record) && s.devices.online(record.id) && (this.deaf.get(record.id) ?? 0) <= now)
+        .filter((record) => ownPc(s.db, record) && s.devices.online(record.id) && record.caps.hears !== false && !rests(record.id, record.caps.hears))
         .map((record) => record.id);
     } catch { return []; } // a stub without devices: nobody to ask
   }
@@ -76,7 +80,7 @@ export class LinkedHearing {
       } catch (error) {
         // not_found: an older PC without this question, or one where nothing hears; forbidden: its link does not open it
         const { code } = toErrorData(error);
-        if (code === 'not_found' || code === 'forbidden') this.deaf.set(id, s.clock.now() + (code === 'forbidden' ? SHUT_MS : DEAF_MS));
+        if (code === 'not_found' || code === 'forbidden') this.deaf.set(id, { until: s.clock.now() + (code === 'forbidden' ? SHUT_MS : DEAF_MS), told: links(s.db).find(({ record }) => record.id === id)?.record.caps.hears });
         else failed = error;
       }
     }
@@ -127,7 +131,20 @@ export async function serveHearing(s: RuntimeServices, params: unknown): Promise
   }
 }
 
-/** Answers the questions of the person's other PCs on `mesh`: a recording is theirs, so no other link reaches it. */
-export function startHearingAnswers(s: RuntimeServices, mesh: { register(method: string, handler: PeerHandler, kinds: readonly ['ceo']): void }): void {
+/** What changes whether this PC hears: a login, the choice of what hears, a model. */
+const HEARS_BY = ['settings.updated', 'account.upserted', 'account.removed', 'models.updated', 'voice.pull'] as const;
+
+/** Answers the questions of the person's other PCs on `mesh` (a recording is theirs, so no other link reaches it), and tells them whether this PC hears. Returns its end. */
+export function startHearingAnswers(s: RuntimeServices, mesh: { register(method: string, handler: PeerHandler, kinds: readonly ['ceo']): void; updateSelf(patch: { caps: DeviceCaps }): unknown }): () => void {
   mesh.register(HEAR_METHOD, (params) => serveHearing(s, params), ['ceo']);
+  let told: boolean | undefined;
+  const tell = (): void => {
+    const hears = s.stt?.ownState?.() === 'ready';
+    if (hears === told) return;
+    told = hears;
+    mesh.updateSelf({ caps: { hears } });
+  };
+  tell();
+  const offs = HEARS_BY.map((event) => s.bus.on(event, tell));
+  return () => { for (const off of offs) off(); };
 }

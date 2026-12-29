@@ -2,7 +2,8 @@
 // port (native-port.ts) and keeps the shared files. One fixed card over the chat list says "Pick a chat for …" with
 // Cancel (the phone's Back cancels too); opening a chat puts the text into that chat's draft, and for files the card's
 // "Attach" – a tap of the person's own – opens the composer's file input, which the app answers with the shared files
-// (PhoneChrome) instead of its picker. The card lies over the page and moves nothing under it.
+// (PhoneChrome) instead of its picker. While the card stands, the chat list begins below it (--share-room, shell.css), so its
+// first chat can be tapped; nothing else moves.
 // Owns: the pending share and its card. Never: reads or uploads the files itself (the composer does), saves drafts
 // (chat/composer/draft.ts does).
 
@@ -40,6 +41,7 @@ function close(): void {
   pending = null;
   card?.remove();
   card = null;
+  document.documentElement.style.removeProperty('--share-room');
 }
 
 function button(label: string, kind: string, onClick: () => void): HTMLButtonElement {
@@ -63,6 +65,7 @@ function show(line: string, primary?: HTMLButtonElement): void {
   label.textContent = line;
   card.append(label, ...(primary ? [primary] : []), button('Cancel', 'ghost', close));
   document.body.append(card);
+  document.documentElement.style.setProperty('--share-room', `${card.offsetHeight + 16}px`); // with 8 px above and below it
 }
 
 /** The composer's general file input (not the photos-only one) of the open chat. */

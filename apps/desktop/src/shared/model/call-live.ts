@@ -264,6 +264,8 @@ export interface LiveVoiceSession extends VoiceHush {
   interrupt(playedMs?: number): void;
   /** A quiet fact for the voice; the same key replaces the earlier one (status lines). */
   inform(text: string, key?: string): void;
+  /** The picture this voice sees has just become another one: whoever is asking right now means the new one. An engine without it is told nothing. */
+  otherPicture?(): void;
   /** Say this now, in the voice's own words. */
   tell(text: string): void;
   /** A line typed into the chat during the call: a person's own words as context, never system authority. */
