@@ -57,13 +57,15 @@ public final class PersonFoundTest {
     /** Links asks the relays first, then the own network. While that one is still trying, the relays' pipe gets ready: it is the next way's at once. */
     private static void late() throws Exception {
         boolean seen = false;
-        // Which of the two makes the pipe is chance (the smaller number); only a pipe made on this side can come too early.
-        for (int round = 0; round < 16 && !seen; round++) {
+        // Chance twice, one round in four is the case: this side opens the line (the smaller fingerprint), so it is at the own network at once,
+        // and it makes the pipe (the smaller number of the run). The other one's turn comes after 2 s, and a pipe ready before is simply taken.
+        for (int round = 0; round < 64 && !seen; round++) {
             Phone far = phone(), here = phone();
             far.speak().begin(false);
             here.speak();
             far.lets(here);
             String fp = Whom.fingerprintOf(far.me());
+            if (Whom.fingerprintOf(here.me()).compareTo(fp) > 0) continue;
             List<Device> on = new ArrayList<>();
             try (PlayedPc.World world = new PlayedPc.World(5)) {
                 device(world, far, on);
@@ -81,7 +83,7 @@ public final class PersonFoundTest {
                 for (Device each : on) each.end();
             }
         }
-        check(seen, "one of the rounds made the pipe on this side");
+        check(seen, "one of the rounds opened the line and made the pipe on this side");
     }
 
     /** My ID's lines with an own network that tries until the test ends it. */
