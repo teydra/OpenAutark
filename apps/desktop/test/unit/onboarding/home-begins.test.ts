@@ -165,7 +165,7 @@ async function join(home: Runtime, other: { runtime: Runtime; id: string }): Pro
   const request = await until('the request', () => theirs.state().incoming[0]);
   const code = await until('the code to type', () => mine.state().outgoing?.code);
   assert.equal(await theirs.decide(request.id, true, { code }), 'accept', 'the digits say who asks');
-  await theirs.decide(request.id, true);
+  await theirs.decide(request.id, true, {});
   await until('the answer', () => mine.state().outgoing?.status === 'accepted');
 }
 
