@@ -14,6 +14,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import QRCode from 'qrcode';
 import { validRemoteId } from '../../src/shared/model/remote.ts';
+import { qrText } from '../../src/shared/link/find/links.ts';
 import { isPersonNumber } from '../../src/shared/person/proof.ts';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -28,6 +29,8 @@ const COMPANY = numberFrom('73150264', validRemoteId); // the same digits as a C
 /** The one button of My ID in the menu's first view, with its QR code and without. */
 const SMALL = `My ID ${grouped(MINE)}. Show the QR code large`;
 const PLAIN = `My ID ${grouped(MINE)}. Show My ID large`;
+/** What "Copy the link as text" gives, with a made-up key and value. */
+const LINK = qrText({ want: 'person', fingerprint: new Uint8Array(32).fill(7), value: new Uint8Array(16).fill(9), at: ['192.0.2.7:48123'] });
 const DAY = 86_400_000;
 const AT = Date.now();
 /** What a stranger's request could carry if a runtime ever let it through: none of it may reach the screen. */
@@ -1509,6 +1512,141 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.deepEqual(errors, []);
   });
 
+  await both('four numbers on the new device: an older version gets the first two', async (phone, at) => {
+    const { page, errors, button, open, see, text, put, fits, shoot, answer } = await start({ phone, mine: none('ask') });
+    await open();
+    await button('No, connect it to my other device').click();
+    await answer('connect', { result: none('ask', { joining: { digits: '4071', until: AT + 300_000 } }), state: { joining: { digits: '4071', until: AT + 300_000 } } });
+    await page.getByRole('textbox', { name: 'Type My ID' }).fill(OTHER);
+    await page.keyboard.press('Enter');
+    await page.getByRole('img', { name: 'Your four numbers: 4 0 7 1' }).waitFor({ timeout: 5000 });
+    await see('Older version? Type the first two.');
+    await see('Type them on your other device yourself. Don’t give them to other people.');
+    await fits('four digits');
+    await shoot(`${at}-four`);
+    await shoot(`${at}-four-dark`, 'dark');
+    await put({ joining: { digits: '4071', until: AT + 300_000, older: true } });
+    await see('Your other device has an older version. Type the first two.');
+    assert.doesNotMatch(await text(), /Older version\?/, 'no question any more');
+    await shoot(`${at}-four-older`);
+    await put({ ...inOne(), joining: undefined });
+    await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
+  await both('a new device asks with four numbers: three tries, then the code and its link', async (phone, at) => {
+    const four = (more = {}) => asks({ digits: 4, ...more });
+    const { page, errors, button, open, see, fits, shoot, calls, waitCalls, answer, put } = await start({ phone, mine: inOne({ asking: four() }) });
+    await open();
+    await page.getByRole('dialog', { name: 'A new device of yours' }).waitFor({ timeout: 5000 });
+    await see('Enter its four numbers.');
+    const field = page.getByRole('textbox', { name: 'The four numbers' });
+    await hasFocus(field, 'typing works at once');
+    await fits('four boxes');
+    await shoot(`${at}-asks-four`);
+    await shoot(`${at}-asks-four-dark`, 'dark');
+    await answer('enter', { result: { no: 'no-match', left: 2 } }, { result: { no: 'no-match', left: 1 } }, { result: { no: 'scan' } });
+    await page.keyboard.type('407');
+    assert.deepEqual(await calls('enter'), [], 'not before the fourth');
+    await page.keyboard.type('2');
+    await see('That did not match. Look at the numbers on the new device again. 2 tries left.');
+    assert.deepEqual((await calls('enter')).map(({ params }) => params), [{ group: 'typed', digits: '4072' }]);
+    await fits('a wrong entry');
+    await shoot(`${at}-asks-four-wrong`);
+    await hasFocus(field, 'the next try can be typed at once');
+    await page.keyboard.type('4073');
+    await waitCalls('enter', 2);
+    await see('That did not match. Look at the numbers on the new device again. One try left.');
+    await hasFocus(field, 'and the last');
+    await page.keyboard.type('4074');
+    await see('That did not match. Open the QR code here, copy its link and paste it on the new PC.');
+    await fits('the third wrong entry');
+    await shoot(`${at}-asks-four-third`);
+    await button('Open the QR code').click();
+    await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+
+    await put({ asking: four({ entry: { group: 'typed-2' }, until: AT + 360_000 }) });
+    await hasFocus(field, 'a new request opens over the code');
+    await answer('enter', { result: { ok: true, device: 'New Laptop' }, state: { asking: undefined } });
+    await page.keyboard.insertText('4 0 7 1\n');
+    await see('New Laptop was added.');
+    assert.deepEqual((await calls('enter')).at(-1).params, { group: 'typed-2', digits: '4071' });
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('the PC: the code\'s link is copied as text, and pasted on the new PC', async () => {
+    const { page, errors, button, open, see, calls, answer, fits, shoot } = await start({ mine: inOne() });
+    const copy = page.locator('.my-id-copy-link');
+    await open();
+    assert.equal(await copy.count(), 0, 'only with the large code');
+    await button(SMALL).click();
+    await copy.waitFor({ timeout: 5000 });
+    assert.deepEqual(await calls('link'), [], 'a link is made by the press');
+    await shoot('pc-link');
+    await answer('link', { result: null }, { result: { url: LINK } });
+    await copy.click();
+    await see('The link is not here yet. Try again.');
+    await copy.click();
+    await see('Copied. Paste it on the new device, then say yes here.');
+    await fits('the copied link');
+    await shoot('pc-link-copied');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), LINK);
+    assert.deepEqual(errors, []);
+
+    const newPc = await start({ mine: none('ask') });
+    await newPc.open();
+    await newPc.button('No, connect it to my other device').click();
+    const field = newPc.page.getByRole('textbox', { name: 'Type My ID' });
+    await hasFocus(field, 'the field has the focus');
+    await newPc.answer('connect', { result: none('ask', { joining: { scanned: true } }), state: { joining: { scanned: true } } });
+    await newPc.page.keyboard.insertText(` ${LINK}\n`);
+    await newPc.fits('the pasted link');
+    await newPc.shoot('pc-link-pasted');
+    await newPc.button('Connect').click();
+    await newPc.see('Waiting for your other device');
+    assert.deepEqual((await newPc.calls('connect')).map(({ params }) => params), [{ url: LINK }]);
+    assert.equal(await newPc.page.locator('.my-id-digits').count(), 0, 'no digits: the yes is on the other PC');
+    assert.deepEqual(newPc.errors, []);
+  });
+
+  await t.test('the PC: who comes with the copied link gets one yes or no', async () => {
+    const tapped = (id, more = {}) => ({ asking: { count: 1, kind: 'pc', until: AT + 300_000, digits: 4, tap: { id, name: STRANGER }, ...more } });
+    const { page, errors, button, popover, open, see, calls, answer, put, fits, shoot } = await start({ mine: inOne() });
+    await open();
+    await button(SMALL).click();
+    await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+    await put(tapped('one'));
+    await see('Add this PC as your own?');
+    await see('It came with the link you copied here. Say yes only if you opened that link on your own device.');
+    assert.equal(await page.locator('.my-id-digits').count(), 0, 'nothing to type');
+    assert.doesNotMatch(await popover.evaluate((el) => el.outerHTML), /code 48/, 'nor the name it sent');
+    await fits('the one tap');
+    await shoot('pc-own');
+    await shoot('pc-own-dark', 'dark');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await calls('own'), [], 'Enter alone is no yes');
+    await answer('own', { result: { no: 'none' }, state: { asking: undefined } });
+    await button('No').click();
+    await page.locator('.my-id-own').waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual((await calls('own')).map(({ params }) => params), [{ id: 'one', yes: false }]);
+
+    await put(tapped('two', { until: AT + 310_000 }));
+    await answer('own', { result: { no: 'none' }, state: { asking: undefined } });
+    await button('Yes').click();
+    await see('That device is not waiting any more. Copy the link again.');
+    await shoot('pc-own-gone');
+    await page.keyboard.press('Escape');
+
+    await put(tapped('three', { kind: 'phone', until: AT + 320_000 }));
+    if (!await button('Yes').isVisible()) await page.locator('.my-id-asks').click();
+    await see('Add this phone as your own?');
+    await answer('own', { result: { ok: true, device: 'New Phone' }, state: { asking: undefined } });
+    await button('Yes').click();
+    await see('New Phone was added.');
+    assert.deepEqual((await calls('own')).at(-1).params, { id: 'three', yes: true });
+    assert.deepEqual(errors, []);
+  });
+
   await t.test('the PC: an entry needs its group and a fresh press, not key repeat', async () => {
     const { page, open, answer, put, calls, see, errors } = await start({ mine: inOne({ asking: asks({ entry: undefined }) }) });
     const field = page.getByRole('textbox', { name: 'The two numbers' });
@@ -2558,6 +2696,14 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await ask.open();
       await ask.see('Enter its two numbers.');
       await look(ask, 'asks');
+      const four = await start({ ...size, mine: inOne({ asking: asks({ digits: 4 }) }) });
+      await four.open();
+      await four.see('Enter its four numbers.');
+      await look(four, 'asks-four');
+      const shown = await start({ ...size, mine: none('ask', { joining: { digits: '4071', until: AT + 300_000 } }) });
+      await shown.open();
+      await shown.see('Older version? Type the first two.');
+      await look(shown, 'four');
       await ask.button('Decline').scrollIntoViewIfNeeded();
       await ask.button('Decline').click({ timeout: 5000 });
       const company = await start({ ...size, on: false });

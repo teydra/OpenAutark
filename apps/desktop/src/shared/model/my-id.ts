@@ -108,9 +108,11 @@ export type JoinStop =
 
 /** This device is asking to join a My ID. */
 export interface MyIdJoining {
-  /** The two digits to type on the other device. Only for the window that shows them. */
+  /** The four digits to type on the other device, two where only the older way is there. Only for the window that shows them. */
   digits?: string;
   until?: number;
+  /** One of the other devices has an older version and holds the request: it takes the first two. */
+  older?: true;
   scanned?: true;
   /** The digits were proved; the list is on its way. */
   proved?: true;
