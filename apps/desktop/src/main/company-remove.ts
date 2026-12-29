@@ -31,7 +31,7 @@
 
 import { commitStop } from '../host/company-loading.ts';
 import { bindingIn, homeIn, removedUser } from '../host/home-folder.ts';
-import { companyOwnership } from '../host/company-ownership.ts';
+import { apart, companyOwnership } from '../host/company-ownership.ts';
 import { withdrawBeforeBin } from '../host/leave-withdrawal.ts';
 import { persistChanges } from '../host/replacement-durability.ts';
 import { again } from '../host/user-home.ts';
@@ -85,17 +85,23 @@ function inItsPlace(dir: string, gone: string, usersOn: boolean): string {
   return next;
 }
 
-const BUSY_TRIES = 20;
 const BUSY_MS = 100;
+/** How long the decision waits for its turn: a full disk queue held the lock up to 2.7 s (measured 29.12.2026). With all
+ * that follows it stays under the 15 s after which the runtime takes the company for one that stays. */
+const DECIDE_MS = 4_500;
+/** What the next start does as well waits less: another company that is asked to go has 5 s to answer (callCompany). */
+const SETTLE_MS = 2_000;
 
 /** One decision at a time over all companies here. Others hold this lock only for moments. */
-async function alone<T>(deps: RemoveDeps, decide: () => T): Promise<T> {
+async function alone<T>(deps: RemoveDeps, patience: number, decide: () => T): Promise<T> {
   mkdirSync(deps.companies.dir, { recursive: true, mode: 0o700 });
   let root: ReturnType<typeof companyOwnership> | undefined;
-  for (let left = BUSY_TRIES; !root; left -= 1) {
-    try { root = companyOwnership(deps.companies.dir, 'exclusive'); } catch {
-      if (left <= 1) throw new WorkforceError('unavailable', 'Autark is busy with another company. Please try again in a moment.');
-      await new Promise<void>((resolve) => { timersOf(deps).set(resolve, BUSY_MS); });
+  for (let waited = 0; !root;) {
+    try { root = companyOwnership(deps.companies.dir, 'exclusive'); } catch (cause) {
+      if (waited >= patience) throw new WorkforceError('unavailable', 'Autark is busy with another company. Please try again in a moment.', { cause });
+      const pause = apart(BUSY_MS);
+      await new Promise<void>((resolve) => { timersOf(deps).set(resolve, pause); });
+      waited += pause;
     }
   }
   using held = root; void held;
@@ -196,7 +202,7 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
       throw new WorkforceError('conflict', 'This company is no longer being added.');
     }
   } else if (stays) {
-    if (!isRemoved(dir)) await alone(deps, () => {
+    if (!isRemoved(dir)) await alone(deps, DECIDE_MS, () => {
       if (!meant || !isStill(dir, meant) || isRemoved(dir)) {
         if (self) return; // another window was faster: this one still goes
         throw gone();
@@ -206,7 +212,7 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
     });
   } else if (!isRemoved(dir)) writeFileSync(path.join(dir, REMOVED_FILE), mark());
   if (stays) { // it is decided: nothing holds it up any more, and what fails here the next start or the sweep does
-    try { await alone(deps, () => settleRemovals(deps.companies)); } catch { /* as above */ }
+    try { await alone(deps, SETTLE_MS, () => settleRemovals(deps.companies)); } catch { /* as above */ }
   }
   if (self) {
     const visible = deps.visible();
@@ -345,7 +351,7 @@ async function sweepOne(id: string | null, deps: SweepDeps): Promise<boolean> {
   for (;;) { // whose company it was is only in this folder: first that person has their place, then it goes
     try { settleAlone(deps.companies); break; } catch (error) {
       if (Date.now() >= until) return fail(`Your place without ${name} is not ready yet, so its folder stays here. Autark tries again at the next start.`, `its person is not looked after: ${(error as Error)?.message ?? 'error'}`);
-      await sleep(poll);
+      await sleep(apart(poll));
     }
   }
   const leaving = path.join(deps.companies.dir, LEAVING_DIR);
@@ -364,7 +370,7 @@ async function sweepOne(id: string | null, deps: SweepDeps): Promise<boolean> {
       lease?.close();
       lease = undefined;
       if (Date.now() >= until) return fail(`Your other devices could not be told that ${name} is gone from here, so its folder stays. Autark tries again at the next start.`, `could not finish the handoff: ${(error as Error)?.message ?? 'error'}`);
-      await sleep(poll);
+      await sleep(apart(poll));
     }
   }
   using ownership = lease;

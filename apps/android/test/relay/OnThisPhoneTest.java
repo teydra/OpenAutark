@@ -30,6 +30,8 @@ public final class OnThisPhoneTest {
         comesUpWhileBlocked();
         anotherKeyOnThePort();
         besideAPc();
+        whenToAsk();
+        joinsWhileLinked();
         System.out.println("OnThisPhoneTest: " + assertions + " assertions passed.");
     }
 
@@ -203,6 +205,48 @@ public final class OnThisPhoneTest {
                 OnThisPhone.notBeside(fp);
                 inside.close();
                 check(until(MUST_MS, () -> link.herePeer() == null) && pcFp.equals(connection.usedPc()), "switched off, the PC is what is left");
+            } finally { connection.stop(); OnThisPhone.gone(fp); }
+        }
+    }
+
+    /** A few questions for each start of the runtime, then rest: it may be another company's. */
+    private static void whenToAsk() {
+        Unlisted asking = new Unlisted();
+        java.util.Map<String, Integer> none = Collections.emptyMap(), first = Collections.singletonMap("aa", 40300);
+        check(!asking.due(none, 0) && asking.waitMs(0) == Long.MAX_VALUE, "nothing is missing: no question");
+        int asked = 0;
+        long now = 1_000, last = 0;
+        for (; now < 600_000; now += 500) if (asking.due(first, now)) { asked++; last = now; }
+        check(asked == Unlisted.PAUSES_MS.length && last < 90_000, "asked " + asked + " times, the last at " + last);
+        check(asking.waitMs(now) == Long.MAX_VALUE, "then the connection rests as before");
+        check(asking.due(Collections.singletonMap("aa", 40301), now) && asking.waitMs(now) == 3_000, "a new start of the runtime is asked for again");
+        check(!asking.due(none, now) && asking.waitMs(now) == Long.MAX_VALUE, "listed or gone: no question is left");
+    }
+
+    /** "Run agents on this phone" while the phone is linked: the PC names the new one only when asked, and not at once. */
+    private static void joinsWhileLinked() throws Exception {
+        byte[] pcSeed = Crypto.newSeed(), pcPub = Crypto.ed25519Public(pcSeed), seed = Crypto.newSeed(), pub = Crypto.ed25519Public(seed);
+        String pcFp = Crypto.fingerprint(pcPub), fp = Crypto.fingerprint(pub);
+        try (FakeWs relay = new FakeWs(FakeWs.Mode.REFUSE); FakePeer pc = new FakePeer(pcSeed); FakePeer inside = new FakePeer(seed)) {
+            PhoneConnection.Pc thePc = new PhoneConnection.Pc(pcFp, Crypto.b64url(pcPub), "The PC", "dev_pc", List.of("http://127.0.0.1:" + pc.port()));
+            PhoneConnection.Pc thePhone = new PhoneConnection.Pc(fp, Crypto.b64url(pub), "This phone", "dev_here", Collections.<String>emptyList());
+            PhoneConnection connection = new PhoneConnection(new PhoneConnection.Paired(relay.url(), Crypto.b64url(Crypto.newSeed()), "dev_phone", Collections.singletonList(thePc)), (text, connected) -> {});
+            java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+            connection.onUnlisted(() -> {
+                boolean knows = asked.incrementAndGet() > 1;
+                new Thread(() -> connection.updatePcs(knows ? Arrays.asList(thePc, thePhone) : Collections.singletonList(thePc))).start();
+            });
+            PageLink link = connection.pageLink();
+            connection.start();
+            try {
+                check(until(MUST_MS, () -> pcFp.equals(connection.usedPc())), "the page is on the PC");
+                Thread.sleep(500);
+                check(asked.get() == 0, "nothing runs in here: the list is not asked for");
+                OnThisPhone.beside(fp, inside.port());
+                check(until(MUST_MS, () -> asked.get() > 0) && inside.dialed.get() == 0, "it is not listed: the list is asked for, and nobody dials an unknown key");
+                check(until(MUST_MS, () -> link.herePeer() != null), "once the company names it, it has a way of its own");
+                check(asked.get() == 2 && ((PeerChannel) link.herePeer()).direct(), "a direct one, after the second question: " + asked.get());
+                check(until(MUST_MS, () -> pcFp.equals(connection.usedPc())) && !link.pageIsHere(), "the page stays on the PC");
             } finally { connection.stop(); OnThisPhone.gone(fp); }
         }
     }
