@@ -4,7 +4,7 @@
 // Owns: which of the two is shown. Never: the requests themselves (person/join, company/join), digits, what is said to the other side.
 // Goes with the server's half (PR 13).
 
-import type { Timers } from '../../shared/time.ts';
+import type { Timers } from '../flow/timers.ts';
 
 /** How long an old request waits for the new one of the same device. Where no relay can be reached it is shown then. */
 const WAITS = 10_000;
