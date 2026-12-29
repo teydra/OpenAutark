@@ -3,6 +3,7 @@
 // first. The lines of the lists (devices/sync/kinds/assigned.ts) carry the same decisions between CEO users' PCs as before.
 // - Who signed it counts, not who brings it: a CEO's device here, now. A person ends their own role too, but gives it to
 //   themselves by no word. No word is about the first user, who is always a CEO.
+// - A word signed before its signer's own role ended counts from a CEO's device that kept it: that device could decide the same now.
 // - Of two words the one with the higher count holds; of two with the same count the end. Each counts above the line and the word
 //   its signer knew.
 // - After an end only a later word makes that person a CEO again, no line does (access.ts sends the end out above it).
@@ -60,13 +61,13 @@ export class RoleWords {
     });
   }
 
-  /** The words a linked PC keeps, in its order; what is new here goes on. */
-  async takeAll(values: unknown): Promise<void> {
+  /** The words the linked PC with the key `bringer` keeps, in its order; what is new here goes on. */
+  async takeAll(values: unknown, bringer: string): Promise<void> {
     const numbers = this.deps.numbers();
     if (!numbers || !Array.isArray(values)) return;
     let fresh = false;
     for (const value of values.slice(0, MAX_ROLE_WORDS)) {
-      try { fresh = await this.take(numbers, value) || fresh; } catch (error) { this.deps.log.warn('a word about a role was not taken', { error: errorText(error) }); }
+      try { fresh = await this.take(numbers, value, bringer) || fresh; } catch (error) { this.deps.log.warn('a word about a role was not taken', { error: errorText(error) }); }
     }
     if (fresh) this.deps.tell(true);
   }
@@ -81,14 +82,15 @@ export class RoleWords {
   }
 
   /** Takes a word in (see the header); whether it is new here and goes on. */
-  private async take(numbers: Numbers, value: unknown): Promise<boolean> {
+  private async take(numbers: Numbers, value: unknown, bringer: string): Promise<boolean> {
     const said = value as Partial<RoleWord> | null;
     if (roleWords(this.deps.db).some((word) => word.user === said?.user && word.sig === said.sig)) return false;
     const word = await roleWordOk(value);
-    if (!word || !mayDecide(numbers, word)) return false;
+    if (!word || !(mayDecide(numbers, word) || keptByCeo(numbers, word, bringer))) return false;
     const kept = wordOf(this.deps.db, word.user);
     if (kept && (word.l < kept.l || (word.l === kept.l && !(word.role === 'member' && kept.role === 'ceo')))) return false;
-    const newer = word.role === 'member' || kept?.role === 'member' || word.l > this.line(word.user);
+    // after an end the line may stand above a later word only because this device answered a late line with that end
+    const newer = word.role === 'member' || (kept?.role === 'member' && this.lineFromHere(numbers, word.user)) || word.l > this.line(word.user);
     if (newer && numbers.userOf(word.user)!.role !== word.role) this.deps.write(word.user, word.role);
     this.keep(word);
     return true;
@@ -96,6 +98,11 @@ export class RoleWords {
 
   /** The count of the newest line about this person's role here. */
   private line(ref: string): number { return Math.max(1, new Feed(this.deps.db, this.deps.now).get(ASSIGNED, personKey(ref))?.l ?? 0); }
+
+  private lineFromHere(numbers: Numbers, ref: string): boolean {
+    const by = new Feed(this.deps.db, this.deps.now).get(ASSIGNED, personKey(ref))?.by;
+    return by !== undefined && by === numbers.deviceByKey(this.deps.selfKey)?.ref;
+  }
 
   private keep(word: RoleWord): void {
     new KvRepo(this.deps.db).set(ASSIGNED, WORDS, [...roleWords(this.deps.db).filter((one) => one.user !== word.user), word], this.deps.now());
@@ -107,4 +114,10 @@ function mayDecide(numbers: Numbers, word: Omit<RoleWord, 'sig'>): boolean {
   const signer = userOfKey(numbers, word.by);
   if (!signer || word.user === HUMAN_ID || numbers.userOf(word.user)?.kind !== 'human') return false;
   return signer.ref === word.user ? word.role === 'member' : isCeo(signer);
+}
+
+/** Whether a CEO's device brings what a listed device of somebody else signed about this person. */
+function keptByCeo(numbers: Numbers, word: RoleWord, bringer: string): boolean {
+  const signer = userOfKey(numbers, word.by);
+  return signer !== undefined && signer.ref !== word.user && mayDecide(numbers, { ...word, by: bringer });
 }

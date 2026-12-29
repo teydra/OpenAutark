@@ -142,3 +142,55 @@ test('a CEO ends their own role; a PC that hears no word at all keeps the lists 
   await meets(c, d);
   assert.equal(roleOn(c, bea), 'member');
 });
+
+/** All are on again and hear each other. */
+async function wake(...pcs: Pc[]): Promise<void> {
+  for (const pc of pcs) pc.dev.off = false;
+  for (let round = 0; round < 3; round++) {
+    for (const pc of pcs) pc.dev.mesh.reconnect();
+    await level(...pcs);
+  }
+}
+
+test('a CEO\'s decision holds after their own role ended, also on a PC that hears both late', async () => {
+  const { a, b, c, d, bea, dan } = await four();
+  say(a, dan, 'ceo');
+  await level(a, b, c, d);
+  say(a, dan, 'member');
+  await level(a, b, c, d);
+  await sleeps(c, a, b, d);
+  say(b, dan, 'ceo');
+  await level(a, b, d);
+  say(a, bea, 'member');
+  await level(a, b, d);
+  await wake(a, b, c, d);
+  for (const pc of [a, b, c, d]) assert.deepEqual([roleOn(pc, dan), roleOn(pc, bea)], ['ceo', 'member'], pc.dev.name);
+});
+
+test('such a decision counts from a CEO\'s PC only, and gives nobody a role by their own word', async () => {
+  const { a, b, c, d, bea, dan } = await four();
+  await sleeps(a, b, c, d);
+  await bring(d, c, signed(a, bea, 'member', 90));
+  await bring(d, c, signed(b, dan, 'ceo', 95));
+  assert.equal(roleOn(c, dan), 'member', 'a member\'s PC brings it');
+  await sleeps(c, b, d);
+  await meets(a, c);
+  await bring(a, c, signed(b, bea, 'ceo', 96), signed(d, dan, 'ceo', 96));
+  assert.deepEqual([roleOn(c, bea), roleOn(c, dan)], ['member', 'member'], 'their own word about themselves');
+});
+
+test('an end decided on a PC with an app from before is not undone by an older word', async () => {
+  const { a, b, c, d, bea } = await four();
+  say(a, bea, 'member');
+  await level(a, b, c, d);
+  await sleeps(c, a, b, d);
+  say(a, bea, 'ceo');
+  await level(a, b, d);
+  const { roles } = a.dev.company as unknown as { roles: { decided?: () => boolean } };
+  roles.decided = () => false; // it signs no word
+  say(a, bea, 'member');
+  await level(a, b, d);
+  delete roles.decided;
+  await wake(a, b, c, d);
+  for (const pc of [a, b, c, d]) assert.equal(roleOn(pc, bea), 'member', pc.dev.name);
+});

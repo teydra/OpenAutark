@@ -112,7 +112,7 @@ export class Company {
       if (changed.key || changed.removed) this.broadcast();
       this.questions.show();
       const { left, told, gone, roles } = (params ?? {}) as { left?: unknown; told?: unknown; gone?: unknown; roles?: unknown }; // after the rows: a leave's signer may have come with them
-      await this.roles.takeAll(roles);
+      await this.roles.takeAll(roles, key);
       await this.takeGone(gone, key);
       for (const [index, value] of (Array.isArray(left) ? left : []).slice(0, 64).entries()) await this.takeLeave(value, key, Array.isArray(told) ? told[index] : undefined);
       return { ok: true };
