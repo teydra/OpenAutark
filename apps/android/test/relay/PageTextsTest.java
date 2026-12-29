@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 public final class PageTextsTest {
     private static int assertions;
@@ -112,7 +113,7 @@ public final class PageTextsTest {
         List<String> all = new ArrayList<>();
         phone.open(one.key);
         for (int each = 1; each <= 50; each++) { all.add("t" + each); phone.line("t" + each); }
-        within(10_000, () -> phone.texts.box().waiting(one.key).equals(all), "all wait for the PC");
+        within(10_000, () -> phone.texts.box().waiting(one.key).equals(all), () -> "all wait for the PC, but only: " + phone.texts.box().waiting(one.key));
         one.open(phone);
         within(60_000, () -> one.got.size() >= 10, "they leave as soon as it runs");
         phone.close();
@@ -193,10 +194,13 @@ public final class PageTextsTest {
         file.delete();
     }
 
-    private static void within(long ms, BooleanSupplier holds, String what) throws InterruptedException {
+    private static void within(long ms, BooleanSupplier holds, String what) throws InterruptedException { within(ms, holds, () -> what); }
+
+    /** `what` is asked when the time is over: it can say how far things came. */
+    private static void within(long ms, BooleanSupplier holds, Supplier<String> what) throws InterruptedException {
         long end = System.currentTimeMillis() + ms;
         while (!holds.getAsBoolean()) {
-            if (System.currentTimeMillis() > end) throw new AssertionError("not in time: " + what);
+            if (System.currentTimeMillis() > end) throw new AssertionError("not in time: " + what.get());
             Thread.sleep(20);
         }
         assertions++;

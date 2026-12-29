@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const electron = path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
 const from = (file) => JSON.stringify(path.join(root, 'src', ...file.split('/')));
-const CALLS = ['lstat', 'statSync', 'readFile', 'readdir', 'sync'];
+const CALLS = ['lstat', 'longPath', 'statSync', 'readFile', 'readdir', 'sync'];
 
 /** A minimal asar archive with one file `a.txt` (header pickle, then the data), as Electron reads it. */
 function asar() {
@@ -61,6 +61,7 @@ const kind = (info) => info.isFile() ? 'file' : info.isDirectory() ? 'folder' : 
 const tree = { carries: () => true };
 const calls = {
   lstat: async (dir, file) => kind(await fs.promises.lstat(file)),
+  longPath: async (dir, file) => kind(fs.lstatSync(path.toNamespacedPath(file))),
   statSync: async (dir, file) => kind(fs.statSync(file)),
   readFile: async (dir, file) => (await fs.promises.readFile(file)).length,
   readdir: async (dir) => (await fs.promises.readdir(path.join(dir, 'resources'), { withFileTypes: true })).map((entry) => [entry.name, kind(entry)]),
@@ -80,7 +81,9 @@ const own = path.join(process.resourcesPath, 'default_app.asar');
 const before = await round('before');
 const on = onlyOwnArchives();
 const after = await round('after');
-disk.writeFileSync(process.env.ASAR_OUT, JSON.stringify({ before, on, after, own: { kind: kind(fs.statSync(own)), name: typeof JSON.parse(fs.readFileSync(path.join(own, 'package.json'), 'utf8')).name } }));
+// Node's own lookup: the folder's package.json names the file to load. On Windows it asks by the long form of the path.
+let found; try { found = path.relative(own, createRequire(path.join(own, 'x.cjs')).resolve('./')); } catch (error) { found = error.code; }
+disk.writeFileSync(process.env.ASAR_OUT, JSON.stringify({ before, on, after, found, own: { kind: kind(fs.statSync(own)), name: typeof JSON.parse(fs.readFileSync(path.join(own, 'package.json'), 'utf8')).name } }));
 process.exit(0);
 `;
 
@@ -105,7 +108,7 @@ test('a built app in the company folder is a file to the runtime and can be dele
       { env: { ...env, ASAR_BASE: base, ASAR_CHILD: child, ASAR_OUT: out }, timeout: 90_000, windowsHide: true },
       (error, stdout, stderr) => error || !existsSync(out)
         ? reject(new Error(`no result: ${error?.message ?? ''}\n${stdout}\n${stderr}\n${existsSync(`${out}.log`) ? readFileSync(`${out}.log`, 'utf8') : 'no log'}`)) : resolve()));
-    const { before, on, after, own } = JSON.parse(readFileSync(out, 'utf8'));
+    const { before, on, after, found, own } = JSON.parse(readFileSync(out, 'utf8'));
 
     assert.equal(before.lstat.saw, 'folder', 'Electron alone: an archive is a folder');
     assert.notEqual(before.lstat.gone, true, 'Electron alone: one look, and the build cannot be deleted');
@@ -115,15 +118,28 @@ test('a built app in the company folder is a file to the runtime and can be dele
     const size = asar().length;
     assert.deepEqual(after, {
       lstat: { saw: 'file', gone: true },
+      longPath: { saw: 'file', gone: true },
       statSync: { saw: 'file', gone: true },
       readFile: { saw: size, gone: true },
       readdir: { saw: [['app.asar', 'file']], gone: true },
       sync: { saw: { files: ['resources/app.asar'], size }, gone: true },
     });
     assert.deepEqual(own, { kind: 'folder', name: 'string' }, 'the app\'s own archive opens as before');
+    assert.equal(found, 'main.js', 'Node finds a package inside the app\'s own archive');
   } finally {
     rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
+});
+
+test('an own archive is known in each form Windows writes its path, another one in none', { skip: process.platform !== 'win32' }, async () => {
+  const { archivesIn } = await import('../../../src/host/own-archives.ts');
+  const local = archivesIn(['C:\\Programs\\Autark\\resources']);
+  for (const file of ['C:\\Programs\\Autark\\resources\\app.asar', 'c:\\programs\\autark\\RESOURCES\\app.asar', '\\\\?\\C:\\Programs\\Autark\\resources\\app.asar']) assert.equal(local(file), true, file);
+  for (const file of ['C:\\Work\\resources\\app.asar', '\\\\?\\C:\\Work\\resources\\app.asar', 'C:\\Programs\\Autark\\resources-old\\app.asar']) assert.equal(local(file), false, file);
+  const share = archivesIn(['\\\\server\\share\\Autark\\resources']);
+  for (const file of ['\\\\server\\share\\Autark\\resources\\app.asar', '\\\\?\\UNC\\server\\share\\Autark\\resources\\app.asar']) assert.equal(share(file), true, file);
+  assert.equal(share('\\\\?\\UNC\\server\\other\\Autark\\resources\\app.asar'), false);
+  assert.equal(archivesIn(['\\\\?\\C:\\Programs\\Autark\\resources'])('C:\\Programs\\Autark\\resources\\app.asar'), true, 'a start by the long form');
 });
 
 test('every long-running entry of the app opens only its own archives', () => {

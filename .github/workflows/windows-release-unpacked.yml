@@ -67,6 +67,15 @@ jobs:
           # missing). They must be written here: the folder is signed later, on another PC, and packed as it is.
           # The second one is for the planned change to SignPath's certificate.
           npx --no-install electron-builder --win nsis --x64 --publish never "--config.win.signtoolOptions.publisherName=Open Source Developer Meral Anna Hees" "--config.win.signtoolOptions.publisherName=SignPath Foundation"
+      - name: The finished app loads its own packages
+        working-directory: apps/desktop
+        shell: pwsh
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
+        run: |
+          # A windowed program: its output and exit code reach the step only through the pipe.
+          & ./dist/win-unpacked/Autark.exe --experimental-import-meta-resolve scripts/packaged-imports.mjs 2>&1 | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw 'The packaged app does not load its own packages' }
       - name: Seal the app folder and bind it to this exact tag and run
         shell: pwsh
         run: |

@@ -111,7 +111,7 @@ try {
             $tasks = @(':app:assembleSiteRelease', ':app:lintSiteRelease')
             if ($Bundle) { $tasks += ':app:bundlePlayRelease', ':app:bundlePlayPlayLite' }
             if ($Lite) { $tasks += ':app:assembleSitePlayLite', ':app:lintSitePlayLite' }
-            $run = Invoke-Native $gradle (@('-p', $root) + $tasks + @('--no-daemon', '--max-workers=1'))
+            $run = Invoke-Native $gradle (@('-p', $root) + $tasks + @('--no-daemon', '--max-workers=1', '--stacktrace'))
         } finally {
             Remove-Item Env:AUTARK_ANDROID_KEYSTORE_PASSWORD, Env:AUTARK_ANDROID_KEYSTORE, Env:AUTARK_ANDROID_KEY_ALIAS -ErrorAction SilentlyContinue
         }
