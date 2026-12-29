@@ -9,11 +9,8 @@ import { requireOwnScreen, type Press } from '../../../src/runtime/person/own-sc
 import type { Server } from './meeting-server.ts';
 import { joins, pc, type Pc } from './pcs.ts';
 
-/**
- * Waits until `done` gives something; a wait that never ends names what it waited for. The limit is longer than one lost message
- * costs: a pairing over the relays takes 4 s, and whoever wants in asks again only after 10 s (ASK_EVERY).
- */
-export async function until<T>(what: string, done: () => T | undefined | false | Promise<T | undefined | false>, ms = 20_000): Promise<T> {
+/** Waits until `done` gives something; a wait that never ends names what it waited for. */
+export async function until<T>(what: string, done: () => T | undefined | false | Promise<T | undefined | false>, ms = 8_000): Promise<T> {
   for (const end = Date.now() + ms; Date.now() < end;) {
     const value = await done();
     if (value) return value;
