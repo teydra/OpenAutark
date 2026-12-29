@@ -3,7 +3,8 @@
 // Owns: one parser per argument kind (returns the value or throws IpcArgError) and the error →
 // IpcResult mapping. Never: performs the action, imports electron.
 
-import type { IpcResult, PickChat, PickKind } from '../shared/api/desktop.ts';
+import { RESTART_STEPS } from '../shared/api/desktop.ts';
+import type { IpcResult, PickChat, PickKind, RestartStep } from '../shared/api/desktop.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import type { MediaKind } from './security.ts';
 
@@ -79,6 +80,13 @@ export function fileText(value: unknown): string {
 export function requestId(value: unknown): number {
   if (!Number.isSafeInteger(value) || (value as number) < 1) throw new IpcArgError('request');
   return value as number;
+}
+
+/** Only the names of the contract: they go into the log. */
+export function restartStep(value: unknown): RestartStep {
+  const step = RESTART_STEPS.find(name => name === value);
+  if (!step) throw new IpcArgError('step');
+  return step;
 }
 
 /** Error → user-safe IPC error. Our own sentences pass; system errors (errno) stay generic. */

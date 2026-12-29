@@ -117,6 +117,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const title = () => windowTitle(productName, Boolean(company) || several, home.waits() ? null : settings.current);
   let updates: DesktopUpdates | null = null;
   const renderer = new RendererLink({
+    log: line => log.line(line),
     onReadyChange: () => updates?.reevaluate(),
     onLoaded: () => {
       renderer.send(IPC.runtimeStatus, link.status);
@@ -388,7 +389,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     windowContentsId: () => mainWindow.contentsId,
     runtime: { desktopPort: () => link.desktopPort(), status: () => link.status },
     updates: { state: () => desktopUpdates.state(), apply: () => desktopUpdates.apply(), check: () => desktopUpdates.check(), defer: () => desktopUpdates.defer(), setRendererReady: ready => renderer.setReady(ready) },
-    restartAck: (id, ok) => renderer.ack(id, ok),
+    restartAck: (id, ok) => renderer.ack(id, ok), restartStep: (id, step) => renderer.step(id, step),
     armMedia: kinds => media.arm(kinds),
     capture: { window: () => capture.windowDataUrl(), screen: () => capture.screenDataUrl() },
     files: {
