@@ -157,6 +157,12 @@ export class PhoneUnits {
     return next;
   }
 
+  /** Rows that came without a link (chat/relay-sends.ts). The change list brings the same versions again, which then count once. */
+  relayed(rows: readonly FeedRow[]): Promise<void> {
+    const generation = this.generation;
+    return this.write(async () => { if (generation === this.generation) await this.take(rows); });
+  }
+
   /** Takes what the PC has new, to the end; one run at a time, once more when asked meanwhile. Rejects when it broke. */
   pull(): Promise<void> {
     // Even a pull still waiting to write may already hold the new address of a line being removed.

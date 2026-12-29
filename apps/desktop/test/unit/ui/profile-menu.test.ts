@@ -84,7 +84,7 @@ test('native phone sheets show the paired companies and hand Add to the app', ()
   // once, else the person's own face – never a stand-in while the page loads the picture itself.
   assert.match(source, /const face = \(size: number\) => phone && current\?\.avatar \? <Badge name=\{current\.person \|\| name\} photo=\{current\.avatar\} size=\{size\} \/> : <OwnFace size=\{size\} \/>;/, 'the phone\'s card picture, else OwnFace');
   assert.match(source, /<UserBar face=\{face\(40\)\}/, 'the user bar, the same picture in both views');
-  assert.match(source, /aria-label="Profile menu"[^\n]*>\n\s*\{face\(props\.size \?\? 36\)\}/, 'and the profile button');
+  assert.match(source, /aria-label=\{`Profile menu[^\n]*>\n\s*\{face\(props\.size \?\? 36\)\}/, 'and the profile button');
   assert.doesNotMatch(source, /<HumanAvatar /, 'no stand-in initials of its own');
 });
 

@@ -121,6 +121,7 @@ import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
+import com.teydralab.autark.android.relay.PageTexts;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.shell.FullAccess;
 import com.teydralab.autark.android.usage.UsageCount;
@@ -158,6 +159,8 @@ final class NativePort {
         /** The page's voice capture went live (on) or ended; kind 'call', 'dictation' or null; connected: a call's voice is up;
          *  starting: a call was tapped and has no voice yet (7.1.13; a page before it never says so). */
         void voiceLive(boolean on, String kind, boolean connected, boolean starting);
+        /** A call with a friend by My ID has its sound in the page now, or no longer. It belongs to no company. */
+        void friendTalk(boolean on);
         void updateIdle(long request, boolean ready);
         boolean inFront();
         /** The company on the screen, null without one, and this phone's device id in it. */
@@ -539,7 +542,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed, String connectionHint) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("texts", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             status.put("dictationMic", true);
@@ -572,8 +575,8 @@ final class NativePort {
         boolean on = myId.ready();
         if (status.optBoolean("myId") == on) return false;
         try {
-            if (on) status.put("myId", true).put("myIdPad", true).put("myIdFour", true);
-            else for (String name : new String[] { "myId", "myIdPad", "myIdFour" }) status.remove(name);
+            if (on) status.put("myId", true).put("myIdPad", true).put("myIdFour", true).put("myIdFriends", true);
+            else for (String name : new String[] { "myId", "myIdPad", "myIdFour", "myIdFriends" }) status.remove(name);
         } catch (JSONException ignored) { /* only booleans */ }
         return true;
     }
@@ -623,6 +626,13 @@ final class NativePort {
     private void syncReady(int probe) {
         if (attached == null || (probe != 0 && (probe != syncProbe || !listener.inFront()))) return;
         attached.pageState(syncGeneration, listener.inFront(), true);
+    }
+
+    private boolean friendTalk;
+    private void friendTalk(boolean on) {
+        if (friendTalk == on) return;
+        friendTalk = on;
+        listener.friendTalk(on);
     }
 
     /** The voice notice's End: the page ends its call or recording (and answers 'voice.live' off); false without a page. */
@@ -679,6 +689,7 @@ final class NativePort {
         sink = null;
         ridden = null;
         if (voice) voice(false, null, false, false, null);
+        friendTalk(false);
         CallSound.unlisten(callSound);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
@@ -706,7 +717,9 @@ final class NativePort {
         switch (in.optString("t")) {
             case "home": if (atHome()) home.heard(in, origin.get(), this::send); else if (home != null) HomePage.refuse(in, this::send); break;
             case "myId": case "myId.pad": if (myId != null) myId.heard(in, data); break;
+            case "myId.friendTalk": friendTalk(myId != null && in.optBoolean("on")); break;
             case "link": linkFrame(data); break;
+            case "texts": texts(data); break;
             case "sync.ready": syncReady(in.optInt("probe", 0)); break;
             case "sync.lists-received": if (attached != null) attached.listsReceived(in.optLong("id", -1), syncGeneration, listener.inFront()); break;
             case "frame": frame(text(in, "key"), text(in, "html"), text(in, "policy")); break;
@@ -818,6 +831,8 @@ final class NativePort {
             }
         };
         attached.attach(sink);
+        PageTexts texts = current.texts();
+        if (texts != null) texts.page(said -> sendText(mine, Json.write(said)));
     }
 
     /** A press in the app's window, on its way to the page (MainActivity). Of the keys only those that press what has the focus. */
@@ -852,6 +867,14 @@ final class NativePort {
             if (by != null) map.put("tap", by); else map.remove("tap");
             target.fromPage(map);
         }
+    }
+
+    /** The page's chat lines while no link stands, and what it took of those that came so (relay/PageTexts). */
+    private void texts(String data) {
+        PhoneConnection current = connection.get();
+        PageTexts texts = current == null ? null : current.texts();
+        if (texts == null) return;
+        try { texts.said(Json.object(data)); } catch (IllegalArgumentException error) { /* not a word of the page */ }
     }
 
     /** P8: an ```app frame the page fetched over the link: the entrance keeps it; the page hears where. */

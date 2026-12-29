@@ -158,6 +158,15 @@ public class PersonServiceTest {
         /** What the person was told of new devices; "-": the notice went. */
         final List<String> rings = new ArrayList<>();
         @Override public void ring(String kind) { rings.add(kind == null ? "-" : kind); }
+        /** The person's own name; what the People screen heard, and the notices about friends, "-" for one that went (FriendMeetTest). */
+        String person;
+        final List<Map<String, Object>> events = new ArrayList<>();
+        final List<String> notices = new ArrayList<>();
+        @Override public String myName() { return person; }
+        /** The page that hears it as well. */
+        java.util.function.Consumer<Map<String, Object>> hears = event -> {};
+        @Override public void friends(Map<String, Object> event) { events.add(event); hears.accept(event); }
+        @Override public void friendNotice(String kind, String friend, String name, String text) { notices.add(text == null ? "-" : (kind + " " + name + " " + text).trim()); }
 
         Look look() { return parts.store.look(); }
         String me() { return look().me; }

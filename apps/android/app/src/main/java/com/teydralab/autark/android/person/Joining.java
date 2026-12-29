@@ -39,6 +39,8 @@ final class Joining {
     interface Doors {
         JoinLanes.Door asks();
         Arrivals.Door takes();
+        /** How messages for friends' devices travel; null: over the public relays, as this phone has them (FoundOthers). A test has one of its own. */
+        default FriendPost post(String me, FriendPost.To to) { return null; }
 
         Doors NONE = of(() -> null);
 
@@ -82,11 +84,13 @@ final class Joining {
         Desk desk;
         /** Null: nobody can ask without the server here. */
         Arrivals arrivals;
+        /** Null: the friends cannot be read now. */
+        final FriendMeet friends;
         Twins twins;
         Introduce introduce;
         JoinFinds.Around near;
         final ListAsk.Slot list = new ListAsk.Slot();
-        Open(Speaker speaker, Meeting meeting, String root, String me, Supplier<List<String>> places, Reach reach) {
+        Open(Speaker speaker, Meeting meeting, String root, String me, Supplier<List<String>> places, Reach reach, FriendMeet friends) {
             this.speaker = speaker;
             this.meeting = meeting;
             this.root = root;
@@ -94,6 +98,7 @@ final class Joining {
             this.digits = PersonProof.numberOf(PersonProof.longOf(root));
             this.places = places;
             this.reach = reach;
+            this.friends = friends;
         }
     }
 
@@ -130,15 +135,17 @@ final class Joining {
         return false;
     }
 
-    /** The service speaks for `me` now. Before its two ways begin: this is told of requests from their first moment. */
-    void open(Speaker speaker, Meeting meeting, String root, String me, Supplier<List<String>> places) {
+    /** The service speaks for `me` now. Before its two ways begin: this is told of requests from their first moment. `friends`: who hears of
+     *  friends that ask at the same number, until close(); null: nobody. */
+    void open(Speaker speaker, Meeting meeting, String root, String me, Supplier<List<String>> places, FriendMeet friends) {
         close();
-        Open now = open = new Open(speaker, meeting, root, me, places, new Reach(ways.timers));
+        Open now = open = new Open(speaker, meeting, root, me, places, new Reach(ways.timers), friends);
         Waiting waiting = new Waiting(now);
         Arrivals.Door door = ways.doors.takes();
         if (door != null) now.twins = new Twins(ways.timers, () -> { if (now.desk != null) now.desk.twins(); });
         now.desk = new Desk(parts, speaker, now.reach, clock, ways.timers, waiting, now.twins);
-        if (door != null) now.arrivals = new Arrivals(door, speaker, root, me, now.digits, parts.tries, now.twins, clock, ways.timers, waiting);
+        if (door != null) now.arrivals = new Arrivals(door, speaker, root, me, now.digits, parts.tries, now.twins, clock, ways.timers, waiting, friends);
+        if (now.arrivals != null && friends != null) friends.at(now.arrivals, door);
         now.introduce = new Introduce(new Rounds(now), clock, ways.timers);
         now.introduce.look();
     }
@@ -148,6 +155,7 @@ final class Joining {
         Open was = open;
         open = null;
         if (was == null) return;
+        if (was.friends != null) was.friends.stop();
         if (was.arrivals != null) was.arrivals.stop();
         if (was.twins != null) was.twins.stop();
         was.desk.stop();
@@ -176,6 +184,7 @@ final class Joining {
 
     void listed() {
         if (open != null && open.arrivals != null) open.arrivals.listed();
+        if (open != null && open.friends != null) open.friends.listed();
         if (open != null) open.desk.listed();
         if (open != null) open.introduce.look();
     }
@@ -276,7 +285,7 @@ final class Joining {
 
     // ------------------------------------------------------------------ this phone comes in, or makes itself known
 
-    private JoinFinds.Around near(String number, List<String> at) { return new NearAsk(number, at, ways.nets, ways.timers, ways.chance); }
+    JoinFinds.Around near(String number, List<String> at) { return new NearAsk(number, at, ways.nets, ways.timers, ways.chance); }
 
     /** That device was heard just now, and this is what it is called; `card` null: it did not say. */
     private void met(String key, Notes.Card card) {
