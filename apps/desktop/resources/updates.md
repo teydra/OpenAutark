@@ -6,6 +6,10 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.7
+
+- An app update no longer waits for hours because of a message field: an empty one never holds the restart back, and a started message that this device has kept does not either; it stands in the field again after the restart. Before, Autark showed “The window did not confirm that its drafts are saved”, tried again and again, and each try could interrupt the agents of the other companies on that PC. Now the window that updates is asked first, so a no there interrupts nobody, and logs/main.log names the reason behind “update not installed”. This works from the update after this one; if the update to this version is held back that way, open a page without a message field, such as Calendar, and leave the PC alone for a few minutes.
+
 ## 0.3.77-beta.6
 
 - Moonwalk is now one live session, on Android and on the PC: tap the moon in the bubble, or press Ctrl+Alt+M (⌃⌥M on Mac), and just talk. Your words appear while you speak, and it starts while you are still talking. Add or change something in the middle of a job; when a job is done, it listens for the next one. Its questions and answers stand as text in the same bubble or panel. Tap again, or press the keys again, to stop the job and the microphone. Typing works too. “Hey Autark, Moonwalk” alone opens the same session. Update both the PC and the phone. Nothing to repair.
