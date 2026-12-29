@@ -461,7 +461,7 @@ async function desktop(t: TestContext, address: string, id: string | null, name:
   });
   h.deps.runtime.stop = async () => { await can.stop; h.order.push('stop'); };
   let updates: DesktopUpdates | undefined;
-  window.attach({ id: 1, isDestroyed: () => false, setBackgroundThrottling: () => {}, send: (channel, request) => { if (channel === IPC.prepareRestart) { h.order.push('drafts'); window.ack(Number(request), can.saved); } } });
+  window.attach({ id: 1, isDestroyed: () => false, getOSProcessId: () => 0, setBackgroundThrottling: () => {}, send: (channel, request) => { if (channel === IPC.prepareRestart) { h.order.push('drafts'); window.ack(Number(request), can.saved); } } });
   window.finishedLoading();
   window.setReady(true);
   updates = new DesktopUpdates(h.deps);

@@ -2,10 +2,11 @@
 // Owns: sending pushes only to a live, loaded page; queueing pushes that must survive a window
 // being (re)created (navigate after a notification click); the prepare-restart request/ack
 // (drafts flushed before an update or quit); the renderer's "safe to restart" flag; the page's pace: full speed while its
-// voice is live or main waits for its drafts (a covered window is throttled otherwise); the log line that names the step
-// a missing or refused confirmation stood at (names and ms only, never words).
+// voice is live or main waits for its drafts (a covered window is throttled otherwise), and for those drafts its process
+// above normal; the log line that names the step a missing or refused confirmation stood at (names and ms only, never words).
 // Never: talks RPC or holds app data – it only moves IPC messages.
 
+import os from 'node:os';
 import { IPC } from '../shared/api/desktop.ts';
 import type { RestartStep } from '../shared/api/desktop.ts';
 import { timersOf, type TimerHooks, type Timers } from './timers.ts';
@@ -15,7 +16,13 @@ export interface ContentsLike {
   isDestroyed(): boolean;
   send(channel: string, ...args: unknown[]): void;
   setBackgroundThrottling(allowed: boolean): void;
+  getOSProcessId(): number;
 }
+
+/** Reads and sets a process's priority (node:os; a test brings its own). */
+export interface Priorities { get(pid: number): number; set(pid: number, priority: number): void }
+
+const HURRY = os.constants.priority.PRIORITY_ABOVE_NORMAL;
 
 export interface RendererLinkOptions extends TimerHooks {
   /** The renderer's restart readiness changed (re-evaluate the update gate). */
@@ -24,6 +31,7 @@ export interface RendererLinkOptions extends TimerHooks {
   onLoaded?(): void;
   log?(line: string): void;
   now?(): number;
+  priorities?: Priorities;
 }
 
 /** One request to save the drafts: when it went out and which steps the page began since. */
@@ -45,6 +53,8 @@ export class RendererLink {
   private missed: (Asked & { id: number }) | null = null;
   private voiceLive = false;
   private fullSpeed = false;
+  /** The page's process main raised while an answer is awaited, and its priority before. */
+  private raised: { pid: number; before: number } | null = null;
   private queued: Array<{ channel: string; args: unknown[] }> = [];
 
   constructor(options: RendererLinkOptions = {}) {
@@ -72,6 +82,7 @@ export class RendererLink {
     this.ready = false;
     this.voiceLive = false; // a new window starts throttled (window.ts) until its page reports a voice
     this.fullSpeed = false;
+    this.raised = null;
   }
 
   /** The page's call, conversation or dictation is live: its timers keep full speed while the window is hidden or covered. */
@@ -184,11 +195,40 @@ export class RendererLink {
 
   /** Full speed while the voice is live or an answer is awaited, throttled as before otherwise. */
   private pace(): void {
-    const full = this.voiceLive || this.acks.size > 0;
-    if (full === this.fullSpeed || !this.alive()) return;
-    this.fullSpeed = full;
-    try { this.contents!.setBackgroundThrottling(!full); } catch { /* window closing */ }
+    if (!this.alive()) return;
+    const asked = this.acks.size > 0, full = this.voiceLive || asked;
+    if (!asked) this.lower();
+    if (full !== this.fullSpeed) {
+      this.fullSpeed = full;
+      try { this.contents!.setBackgroundThrottling(!full); } catch { /* window closing */ }
+    }
+    if (asked) this.raise();
   }
+
+  /**
+   * On a PC whose programs want more processor than there is, the page got to the question only after up to 28 s, at full
+   * speed too; with its process above normal within 4 ms (measured 29.12.2026 on GitHub's Windows machines).
+   */
+  private raise(): void {
+    if (this.raised) return;
+    try {
+      const pid = this.contents!.getOSProcessId();
+      if (pid <= 0) return;
+      const before = this.priorities.get(pid);
+      this.priorities.set(pid, HURRY);
+      this.raised = { pid, before };
+    } catch { /* not allowed (Linux, macOS) or the page is gone: asked as it is */ }
+  }
+
+  /** Back as it was, unless Chromium set another one meanwhile (the window was shown or covered). */
+  private lower(): void {
+    const raised = this.raised;
+    this.raised = null;
+    if (!raised) return;
+    try { if (this.priorities.get(raised.pid) === HURRY) this.priorities.set(raised.pid, raised.before); } catch { /* it ended */ }
+  }
+
+  private get priorities(): Priorities { return this.options.priorities ?? { get: os.getPriority, set: os.setPriority }; }
 
   private alive(): boolean {
     return this.contents !== null && !this.contents.isDestroyed();

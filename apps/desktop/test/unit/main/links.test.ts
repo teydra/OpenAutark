@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { IPC } from '../../../src/shared/api/desktop.ts';
@@ -27,7 +28,7 @@ function timers() {
 function contents(id = 5) {
   const sent: Array<[string, ...unknown[]]> = [], throttled: boolean[] = [];
   let destroyed = false;
-  return { id, sent, throttled, setBackgroundThrottling: (allowed: boolean) => { throttled.push(allowed); }, isDestroyed: () => destroyed, destroy: () => { destroyed = true; }, send: (channel: string, ...args: unknown[]) => { sent.push([channel, ...args]); } };
+  return { id, sent, throttled, getOSProcessId: () => 0, setBackgroundThrottling: (allowed: boolean) => { throttled.push(allowed); }, isDestroyed: () => destroyed, destroy: () => { destroyed = true; }, send: (channel: string, ...args: unknown[]) => { sent.push([channel, ...args]); } };
 }
 
 test('renderer link: pushes only to a live page, queues navigate until the page loaded', () => {
@@ -116,6 +117,60 @@ test('renderer link: the page runs at full speed while its drafts are awaited, a
   link.ack(id(), true);
   await ending;
   assert.deepEqual(page.throttled, [false, true]);
+});
+
+test("renderer link: the page's process is above normal while its drafts are awaited, and as before afterwards", async () => {
+  const t = timers();
+  const { PRIORITY_ABOVE_NORMAL: high, PRIORITY_LOW: low, PRIORITY_NORMAL: normal } = os.constants.priority;
+  let now: number = low;
+  let allowed = true;
+  const link = new RendererLink({ setTimer: t.setTimer, clearTimer: t.clearTimer, priorities: {
+    get: pid => { assert.equal(pid, 4711); return now; },
+    set: (pid, priority) => { assert.equal(pid, 4711); if (!allowed) throw new Error('EACCES'); now = priority; },
+  } });
+  const page = contents();
+  page.getOSProcessId = () => 4711;
+  const atRequest: number[] = [];
+  const send = page.send;
+  page.send = (channel, ...args) => { if (channel === IPC.prepareRestart) atRequest.push(now); send(channel, ...args); };
+  const id = () => (page.sent.at(-1) as [string, number])[1];
+  link.attach(page);
+  link.finishedLoading();
+  link.setVoiceLive(true);
+  assert.equal(now, low, 'a call alone raises nothing');
+  link.setVoiceLive(false);
+
+  const confirmed = link.prepareRestart(1000);
+  link.ack(id(), true);
+  await confirmed;
+  assert.deepEqual(atRequest, [high], 'raised before the page is asked');
+  assert.equal(now, low);
+
+  const silent = link.prepareRestart(1000);
+  assert.equal(now, high);
+  t.fireAll();
+  assert.equal(await silent, false);
+  assert.equal(now, low, 'a timeout puts it back too');
+
+  const first = link.prepareRestart(1000), firstId = id();
+  const second = link.prepareRestart(1000);
+  link.ack(firstId, true);
+  await first;
+  assert.equal(now, high, 'the second answer is still awaited');
+  link.ack(id(), true);
+  await second;
+  assert.equal(now, low);
+
+  const shown = link.prepareRestart(1000);
+  now = normal; // Chromium: the window came to the front
+  link.ack(id(), true);
+  await shown;
+  assert.equal(now, normal, 'what Chromium set meanwhile stays');
+
+  allowed = false;
+  const asItIs = link.prepareRestart(1000);
+  link.ack(id(), true);
+  assert.equal(await asItIs, true, 'where the system refuses, the page is asked all the same');
 });
 
 test('renderer link: the log tells a refusal from a missing answer, and names the steps the page began', async () => {
