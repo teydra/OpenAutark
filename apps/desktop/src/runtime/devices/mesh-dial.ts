@@ -50,9 +50,9 @@ export class MeshDial {
   arrived(deviceId: string, peer: RpcPeer): void { this.waiting.get(deviceId)?.(peer); }
 
   /** One try over a way opened beside the dials. It may take over from the link that stood as the try began; one that came up since stays. */
-  async linkOver(deviceId: string, open: () => Promise<SocketLike>): Promise<RpcPeer> {
+  async linkOver(deviceId: string, open: () => Promise<SocketLike>, via: Via = 'rtc'): Promise<RpcPeer> {
     const before = this.host.live(deviceId);
-    return this.over(this.host.wanted(deviceId), [open], () => 'rtc', () => { const now = this.host.live(deviceId); return Boolean(now && now !== before); });
+    return this.over(this.host.wanted(deviceId), [open], () => via, () => { const now = this.host.live(deviceId); return Boolean(now && now !== before); });
   }
 
   /** Whether that PC answers over the link that stands; false: none does. */

@@ -3,10 +3,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { admitByRow } from '../../../src/runtime/company/trust.ts';
+import { admitByRow, admitRows } from '../../../src/runtime/company/trust.ts';
 import type { SignedRow } from '../../../src/shared/company/index.ts';
 import { readCompanyRows, readFriendRows, readOwnRows, type CompanyList } from '../../../src/shared/link/find/row.ts';
 import { ROW_VECTORS, signRow } from '../../link-vectors/row.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { World } from '../company/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { key, listOf, verify, type Key } from '../person/people.ts';
@@ -48,25 +49,48 @@ test('one changed bit in a key or signature, and the rows are not taken', async 
   assert.deepEqual([...new Set(free)], []);
 });
 
-test('what is taken here, admitByRow takes too', async () => {
+const keys = new Map<string, Key>(file.keys.map((one: { name: string; pub: string }) => [one.pub, key(one.name)]));
+/** A PC that holds the list of the file, and rows of the file as that PC gets them. */
+async function reader() {
   const list: CompanyList = file.company.list;
-  const keys = new Map<string, Key>(file.keys.map((one: { name: string; pub: string }) => [one.pub, key(one.name)]));
+  const on = await new World({ realNumbers: true }).add('Reader', 'http://10.0.0.1:47812');
+  const own = on.numbers.users().find((user) => user.n === list.me)!;
+  on.numbers.take({
+    users: list.users.filter(({ n }) => n !== list.me).map((user) => ({ ...user, name: user.ref, addedAt: 1 })),
+    devices: list.devices.map((device, at) => ({ n: 10 + at, user: device.user, kind: 'pc' as const, name: device.ref, key: device.key, ref: device.ref, commOnly: false, addedAt: 1, ...(device.removed || list.out.includes(device.key) ? { removedAt: 2 } : {}) })),
+  });
+  new KvRepo(on.db).set('company', 'removals', list.out.map((key) => ({ key, at: 2 })), 2);
+  // The reader of the file is the only user of this world: the same person under its own id, so its rows are signed again.
+  const seen = (row: SignedRow): SignedRow => {
+    const { by, sig: _sig, ...body } = row;
+    return body.user?.ref === 'person_boss' ? signRow(keys.get(by)!, { ...body, user: { ...body.user, ref: own.ref! } }) : row;
+  };
+  return { on, seen, deps: { db: on.db, numbers: on.numbers, log: silentLog } };
+}
+
+test('what is taken here, admitByRow takes too', async () => {
   let taken = 0;
   for (const { why, rows, no, key: knocks } of file.company.cases as Shown[]) {
-    if (rows.length !== 1) continue;
-    const world = new World({ realNumbers: true });
-    const on = await world.add('Reader', 'http://10.0.0.1:47812');
-    const own = on.numbers.users().find((user) => user.n === list.me)!;
-    on.numbers.take({
-      users: list.users.filter(({ n }) => n !== list.me).map((user) => ({ ...user, name: user.ref, addedAt: 1 })),
-      devices: list.devices.map((device, at) => ({ n: 10 + at, user: device.user, kind: 'pc' as const, name: device.ref, key: device.key, ref: device.ref, commOnly: false, addedAt: 1, ...(device.removed ? { removedAt: 2 } : {}) })),
-    });
-    // The reader of the file is the only user of this world: the same person under its own id, so its rows are signed again.
-    const [row] = rows as [SignedRow];
-    const { by, sig: _sig, ...body } = row;
-    const again = body.user?.ref === `person_boss` ? signRow(keys.get(by)!, { ...body, user: { ...body.user, ref: own.ref! } }) : row;
-    const admitted = admitByRow({ db: on.db, numbers: on.numbers, log: silentLog }, [again], knocks, row.device.ref!, 'phone');
-    if (!no) { taken++; assert.ok(await admitted, why); }
+    if (rows.length !== 1 || no) continue;
+    const { deps, seen } = await reader();
+    taken++;
+    assert.ok(await admitByRow(deps, [seen(rows[0]!)], knocks, rows[0]!.device.ref!, 'phone'), why);
   }
   assert.ok(taken >= 7, `${taken} cases compared`);
+});
+
+test('at the door of a PC: every case of the file is taken or not as it says', async () => {
+  let chains = 0;
+  for (const { why, rows, no, key: knocks } of file.company.cases as Shown[]) {
+    const { on, deps, seen } = await reader();
+    const live = (): (string | undefined)[] => on.numbers.devices().map((one) => one.key), before = live();
+    // A row that is not whole stays as it stands in the file
+    const shown = rows.map((row) => (no === 'rows' || no === 'key' ? row : seen(row)));
+    assert.equal(await admitRows(deps, shown, knocks), !no, why);
+    if (rows.length > 1 && !no) chains++;
+    const came = live().filter((one) => !before.includes(one));
+    if (no) assert.deepEqual(came, [], why);
+    else assert.ok(came.includes(knocks) && came.every((one) => rows.some((row) => row.device.key === one)), why);
+  }
+  assert.ok(chains > 0);
 });

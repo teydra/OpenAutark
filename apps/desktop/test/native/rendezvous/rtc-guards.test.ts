@@ -87,7 +87,7 @@ test('werift is pinned exactly and runs with exactly the settings\' STUN list â€
   assert.deepEqual(await servers({ iceServers: [] }), [['stun.l.google.com', 19302]], 'even behind an empty list');
 
   const settings = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
-  assert.deepEqual(rtcStun(settings.devices), ['stun:stun.cloudflare.com:3478'], 'Konrad 16.11.2026: Cloudflare by default');
+  assert.deepEqual(rtcStun(settings.devices), ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'], 'two firms, so that one that is down takes nothing away');
   assert.deepEqual(rtcStun({ ...settings.devices, stun: [] }), [], 'empty stays empty');
   assert.equal(rtcStun({ ...settings.devices, rtc: false }), undefined, 'off');
   for (const stun of [['stun:[2606:4700:4700::1111]:3478'], [], ['stun:stun.example.org']]) validateSettings({ ...settings, devices: { ...settings.devices, stun } });

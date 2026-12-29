@@ -22,7 +22,7 @@ import type { DeviceIdentity } from './identity.ts';
 import { b64url, fingerprintOf, fromB64url } from './keys.ts';
 import { deviceName, validAddress, type PeerInfo } from './pair-proof.ts';
 import { DevicesRepo, publicDevice, type DeviceRecord } from './repo.ts';
-import { MAX_ADDRESSES, addressesPatch, waysTo, NEEDS_PC, type MeshCompany, type MeshMeeting, type Via } from './reach.ts';
+import { MAX_ADDRESSES, addressesPatch, waysTo, NEEDS_PC, type MeshCompany, type MeshMeeting, type MeshRelays, type Via } from './reach.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import type { DeviceLoad } from './load.ts';
 import { withLink } from './link-quality.ts';
@@ -79,6 +79,7 @@ export class DeviceMesh implements DeviceService {
   private unreachable = new Set<string>();
   private readonly methods = new MeshMethods();
   private meeting?: MeshMeeting;
+  private relays?: MeshRelays;
   private company?: MeshCompany;
   private waker?: Waker;
   private phones?: Pick<DeviceService, 'call' | 'online'>; // P8: linked phones (devices/phones) – called over their channel, online while linked
@@ -99,7 +100,7 @@ export class DeviceMesh implements DeviceService {
     });
     this.dials = new MeshDial({
       me: deps.identity.deviceId, log: deps.log, now: () => deps.clock.now(), signer: () => this.signer(), ways: (record) => this.ways(record), live: (id) => this.live(id),
-      wanted: (id) => { const record = this.wanted(id); if (!record) throw notLinked(id); return record; }, blocked: (record) => this.meeting?.blocked?.(record) ?? false,
+      wanted: (id) => { const record = this.wanted(id); if (!record) throw notLinked(id); return record; }, blocked: (record) => this.relays?.blocked(record) ?? false,
       peerOf: (id, channel, via) => this.peerOf(id, channel, via), attach: (id, peer, dialer, via) => this.attach(id, peer, dialer, via), refused: async (said) => await this.company?.refused?.(said) ?? false,
     });
     deps.bus.on('numbers.changed', () => { for (const [id, link] of this.links) if (!link.mine && this.mine(id)) this.sendAddresses(id); }); // a linked PC that is mine from now on hears how this one is woken
@@ -134,7 +135,7 @@ export class DeviceMesh implements DeviceService {
       return handler(params, deviceId, signal ?? new AbortController().signal);
     }
     if (this.phones?.online(deviceId)) return this.phones.call(deviceId, method, params, signal, timeoutMs); // P8: a linked phone
-    if (NEEDS_PC.has(method) && !this.live(deviceId)) { const record = this.wanted(deviceId); if (record) this.meeting?.needed?.(record); }
+    if (NEEDS_PC.has(method) && !this.live(deviceId)) { const record = this.wanted(deviceId); if (record) this.relays?.needed(record); }
     const peer = await this.connectUntil(deviceId, signal);
     if (signal?.aborted) throw cancelled(deviceId);
     if (belowFloor(peer.channel.peerVersion) && !this.methods.floor(method)) { const pc = this.repo.get(deviceId); throw outdatedError(deviceId, pc?.name ?? deviceId, pc?.caps.version); } // an update-only link (floor.ts)
@@ -153,6 +154,7 @@ export class DeviceMesh implements DeviceService {
 
   /** The meeting server's extra ways in, and (setWaker) the connection a wake goes through (wake.ts) – undefined: none. */
   setMeeting(meeting: MeshMeeting | undefined): void { this.meeting = meeting; }
+  setRelays(relays: MeshRelays | undefined): void { this.relays = relays; }
   setWaker(waker: Waker | undefined): void { this.waker = waker; }
   setPhones(phones: Pick<DeviceService, 'call' | 'online'> | undefined): void { this.phones = phones; } // P8: devices.call reaches a linked phone
   setCompany(company: MeshCompany | undefined): void { this.company = company; } // P5: rows in my hellos, trust by a row
@@ -316,7 +318,7 @@ export class DeviceMesh implements DeviceService {
     return attempt;
   }
 
-  linkOver(deviceId: string, open: () => Promise<SocketLike>): Promise<RpcPeer> { return this.dials.linkOver(deviceId, open); } // a socket of the relays (rendezvous/meet.ts)
+  linkOver(deviceId: string, open: () => Promise<SocketLike>, via?: Via): Promise<RpcPeer> { return this.dials.linkOver(deviceId, open, via); } // a way the relays found (rendezvous/meet.ts)
   answers(deviceId: string, timeoutMs: number): Promise<boolean> { return this.dials.answers(deviceId, timeoutMs); }
   private connectUntil(deviceId: string, signal?: AbortSignal): Promise<RpcPeer> {
     if (!signal) return this.connect(deviceId);
@@ -329,7 +331,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   /** The routes to a linked PC (direct sockets or WebRTC only). */
-  private ways(record: DeviceRecord) { return waysTo(record, this.repo.get(this.deps.identity.deviceId)?.addresses ?? [], (address, to) => this.deps.dial(address, to), this.meeting); }
+  private ways(record: DeviceRecord) { return waysTo(record, this.repo.get(this.deps.identity.deviceId)?.addresses ?? [], (address, to) => this.deps.dial(address, to), this.meeting, this.relays, (reason) => this.deps.log.info('server-used', { deviceId: record.id, reason })); }
 
   /** The live link's peer, if one is up. */
   private live(deviceId: string): RpcPeer | undefined { const link = this.links.get(deviceId); return link && !link.peer.channel.closed ? link.peer : undefined; }
@@ -399,8 +401,8 @@ export class DeviceMesh implements DeviceService {
   /** The devices that are out here and that a person is asked about (company/asks.ts): they are not in list(). */
   asked(): Device[] { return this.company?.hold ? this.repo.list({ includeRevoked: true }).filter((record) => record.revokedAt !== undefined).map((record) => this.view(record)).filter((device) => device.held) : []; }
 
-  /** A linked PC this mesh connects to: not revoked, not held, not this PC, not a colleague's (P5: unlinked until P6); none once this PC was removed. */
-  private linkable(record: DeviceRecord): boolean {
+  /** The one rule of which PCs this one links with: not revoked, not held, not this PC, not a colleague's (P5: unlinked until P6); none once this PC was removed. */
+  linkable(record: DeviceRecord): boolean {
     return record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing' && record.joinedAs !== 'colleague' && !this.company?.removed?.() && !this.company?.awaitingRow?.() && !(record.publicKey && this.company?.held?.(record.publicKey));
   }
 

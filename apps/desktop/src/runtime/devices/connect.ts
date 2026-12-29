@@ -27,7 +27,9 @@ import { createCompany, createLeaving } from '../company/compose.ts';
 import type { Leaving } from '../company/leaving.ts';
 import { newerLeaves } from '../../host/leave-withdrawal.ts';
 import { parcelsDir, parcelsFor, phoneHeard } from '../company/parcels.ts';
-import { admitByRow } from '../company/trust.ts';
+import { admitByRow, admitRows } from '../company/trust.ts';
+import { removalsOf } from '../company/heard.ts';
+import { dialPeer } from '../compose/peer-dial.ts';
 import type { Company } from '../company/index.ts';
 import { OwnRemovals } from '../company/own-removals.ts';
 import { removedHere } from './removed-here.ts';
@@ -70,6 +72,7 @@ import type { DeviceMesh } from './mesh.ts';
 import { postPair } from './pair-post.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
+import { CompanyWays } from './rendezvous/meet.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { relayAddressFile } from './rendezvous/relay-dial.ts';
 import { Courier } from './rendezvous/courier.ts';
@@ -359,6 +362,14 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   });
   meet.start();
   mesh.setWaker(meet.relay); // 19.11.2026: a wake to an own PC's helper goes through this meeting-server connection (devices/wake.ts)
+  // 29.12.2026: the devices of this company find each other over the public relays (rendezvous/meet.ts)
+  const ways = new CompanyWays({
+    finding, identity, db: s.db, bus: s.bus, log: s.log, clock: s.clock, mesh, phones: bridge, stun,
+    addresses: () => listener.state().addresses, dial: (address, to) => dialPeer(address, undefined, to), rows: () => company.state.rows(),
+    knows: (key) => key === company.selfKey || Boolean(s.numbers?.deviceByKey(key)) || removalsOf(s.db).some((one) => one.key === key),
+    admit: async (rows, key) => (s.numbers && !removedHere(s.db) ? admitRows({ db: s.db, numbers: s.numbers, log: s.log, clock: s.clock }, rows, key) : false),
+  });
+  ways.start();
   const offWakeFile = keepWakeFile({ s }); // 0.3.19: wake.json stays current while the app runs, so a helper after a hard end finds it
   remote.refresh();
 
@@ -394,6 +405,6 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   return {
     finding, pwa, push, company, ownRemovals, leaving, marks: entries.marks, remote, offers, elsewhere, meeting: meet, peer: listener, door, http,
     announceCaps,
-    stop: () => { for (const off of offFinding) off(); void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); plans?.own.close(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); finding.stop(); },
+    stop: () => { for (const off of offFinding) off(); void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); plans?.own.close(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); ways.stop(); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); finding.stop(); },
   };
 }

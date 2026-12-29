@@ -120,7 +120,7 @@ test('who waits for a slow dial gets the link that comes up meanwhile', async ()
 test('only what a person or an agent does there says that the PC is needed', async () => {
   const { low, high } = await linkedPair({ connectOnPair: false });
   const needed: string[] = [];
-  low.mesh.setMeeting({ needed: (device) => { needed.push(device.id); } });
+  low.mesh.setRelays({ known: () => false, reach: async () => 'silent', needed: (device) => { needed.push(device.id); }, blocked: () => false });
   high.down = true;
   await assert.rejects(low.mesh.call(idOf(high), 'feed.changed', {}));
   assert.deepEqual(needed, []);
