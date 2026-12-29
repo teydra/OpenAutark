@@ -198,11 +198,47 @@ public final class MoonTalkTest {
         check(sent.contains("close"), "the line goes with the ear");
     }
 
+    /** Thirteen seconds without a breath: up to the cut the reading counts, and the line gets the rest again. */
+    private static void lineCut() throws Exception {
+        List<String> parts = Collections.synchronizedList(new ArrayList<>());
+        int[] sent = new int[4], piece = { 0 };
+        MoonEar.Line line = new MoonEar.Line() {
+            @Override public void open(MoonEar ear) {}
+            @Override public boolean up() { return true; }
+            @Override public void sound(short[] samples) { sent[piece[0]] += samples.length; }
+            @Override public void end() { piece[0]++; }
+            @Override public void dead() {}
+            @Override public void close() {}
+        };
+        MoonEar ear = new MoonEar((block, count) -> block[0] != 0, (wav, before) -> {
+            if (wav.length < 2 * SpokenAudio.samples(9000)) Thread.sleep(60_000); // what follows the cut is never read
+            return "up to the cut";
+        }, new MoonEar.Words() {
+            @Override public void live(String words) {}
+            @Override public void part(String words) { parts.add(words); }
+            @Override public void unheard() { parts.add("?"); }
+        }, line);
+        ear.start();
+        short[] voice = new short[SpokenAudio.samples(100)], quiet = new short[voice.length], whole = new short[120 * voice.length];
+        Arrays.fill(voice, (short) 5000);
+        Arrays.fill(whole, (short) 5000);
+        for (int i = 0; i < 130; i++) {
+            ear.sound(voice, voice.length);
+            if (i == 110) ear.heard(0, "up to the cut and past it");
+        }
+        check(piece[0] == 1 && sent[1] == 130 * voice.length - SpokenAudio.quietCut(whole, whole.length, 2000), "from the cut on, nothing twice and nothing missing: " + sent[1]);
+        ear.heard(1, "and the rest");
+        for (int i = 0; i < 10; i++) ear.sound(quiet, quiet.length);
+        check(until(() -> parts.size() == 2) && parts.equals(Arrays.asList("up to the cut", "and the rest")), "each word once: " + parts);
+        ear.close();
+    }
+
     public static void main(String[] args) throws Exception {
         session();
         refused();
         ear();
         line();
+        lineCut();
         System.out.println("MoonTalkTest: " + checks + " checks passed");
     }
 }

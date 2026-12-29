@@ -210,14 +210,18 @@ final class MoonEar {
 
     /** The first `end` samples are a part; a reading that reaches `to` knows its words already. */
     private void finish(int end, int to) {
-        Part part = new Part(take, to, Arrays.copyOf(sound, end), pours ? piece++ : -1, flow);
+        boolean past = to == Integer.MAX_VALUE; // cut in the middle: the line has heard past the cut, so only the reading counts and the line gets the rest again
+        Part part = new Part(take, to, Arrays.copyOf(sound, end), pours && !past ? piece : -1, flow);
         if (seen != null && seen.covers(take, to)) part.read = seen.words;
         parts.add(part);
-        if (pours) line.end();
+        if (pours) {
+            piece++;
+            line.end();
+        }
         pours = false;
         flow = "";
         drop(end);
-        if (voiceTo == 0) sentTo = 0;
+        sentTo = 0;
         take++;
         lock.notifyAll();
     }

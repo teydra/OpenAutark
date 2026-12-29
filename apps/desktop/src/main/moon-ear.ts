@@ -88,12 +88,13 @@ export function moonEar(deps: MoonEarDeps): MoonEar {
     take++;
   };
   const finish = (end: number, voice: number): void => {
-    parts.push({ take, to: voice, sound: held.slice(0, end), piece: open ? piece++ : -1, words: flow });
-    if (open) deps.line!.end();
+    const past = voice === Infinity; // cut in the middle: the line has heard past the cut, so only the reading counts and the line gets the rest again
+    parts.push({ take, to: voice, sound: held.slice(0, end), piece: open && !past ? piece : -1, words: flow });
+    if (open) { piece++; deps.line!.end(); }
     open = false;
     flow = '';
     drop(end);
-    if (!marks.length) sent = 0;
+    sent = 0;
   };
   const flows = (): boolean => open && !!flow && clock - fell < FLOWS;
   /** Once there is a word, the line gets everything up to the end of the part, short pauses too. */
