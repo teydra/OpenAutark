@@ -178,9 +178,9 @@ async function byQrText({ old, fresh }) {
   await fresh.shot('looking');
   await fresh.see('newConnected', 60_000);
   await fresh.shot('connected');
-  // Its screen still shows the QR code: a word about the new device is wished for, and noted when it is not there.
-  await old.tried('a word that a device was added', () => old.see('deviceAdded', 20_000));
-  await old.shot('after-the-join');
+  // Its screen still shows the QR code, and says there who came in.
+  await old.see('deviceAdded', 60_000);
+  await old.shot('added');
 }
 
 /** A copied link travels through chats, so the device that made it asks for one tap. */
@@ -211,10 +211,25 @@ async function joinerAtConnectCard(fresh) {
   await openCompanyField(fresh);
 }
 
+/** The company side's way to a Settings page, as a person goes there. */
+async function openSettings(company, page) {
+  await openProfile(company);
+  await company.click('settingsRow');
+  await company.click(page);
+}
+
+/** Settings › Team, Add a person: the window with the Company ID, where the request comes in too. */
+async function openAddPerson(company) {
+  await openSettings(company, 'settingsTeam');
+  await company.click('companyIdOpen');
+}
+
 async function accept(company, fresh) {
   await company.click('companyAccept');
   await fresh.see('joinConnected', 120_000);
   await fresh.shot('joined');
+  await company.press('Escape'); // closes Add a person
+  await company.click('settingsDevices');
   await company.see('companyDeviceAdded', 60_000);
   await company.shot('has-the-new-device');
 }
@@ -222,7 +237,7 @@ async function accept(company, fresh) {
 async function joinByNumber({ old: company, fresh }) {
   await openAndSetUp(company);
   await joinerAtConnectCard(fresh);
-  await company.click('companyIdOpen');
+  await openAddPerson(company);
   await company.see('companyIdNumber');
   await company.shot('company-id');
   const number = digitsOf(await company.read('companyIdNumber'));
@@ -232,12 +247,13 @@ async function joinByNumber({ old: company, fresh }) {
   await fresh.see('joinDigits', 120_000);
   await fresh.shot('shows-four-digits');
   const digits = fourDigits(await fresh.read('joinDigits'));
-  await company.see('companyAsk', 60_000);
+  await company.see('companyDigits', 60_000);
   await company.shot('somebody-wants-to-join');
-  await company.click('companyAsk');
-  await company.see('companyDigits');
   await company.type('companyDigits', digits);
   await company.shot('typed-digits');
+  await company.click('companyDigitsConfirm');
+  await company.see('companyAccept', 60_000);
+  await company.shot('asks-to-accept');
   await accept(company, fresh);
 }
 
@@ -245,16 +261,15 @@ async function joinByNumber({ old: company, fresh }) {
 async function joinByQrText({ old: company, fresh }) {
   await openAndSetUp(company);
   await joinerAtConnectCard(fresh);
-  await company.click('companyIdOpen');
-  await company.see('companyQr');
+  await openAddPerson(company);
+  await company.see('companyQr', 30_000);
   await company.shot('company-qr');
   const text = await company.qrText('companyQr');
   await fresh.type('firstRunCode', text);
   await fresh.shot('entered-qr-text');
   await fresh.click('firstRunJoin');
-  await company.see('companyAsk', 120_000);
+  await company.see('companyAccept', 120_000);
   await company.shot('somebody-wants-to-join');
-  await company.click('companyAsk');
   await accept(company, fresh);
 }
 
@@ -264,13 +279,15 @@ async function joinByCode({ old: company, fresh }) {
   const { code } = await company.rpc('remote.invite', {});
   await fresh.headless(code);
   await fresh.until('company on the new PC',async () => (await fresh.rpc('devices.list')).some((device) => !device.self), 120_000);
-  await company.click('companyIdOpen');
+  await openSettings(company, 'settingsDevices');
   await company.see('companyDeviceAdded', 60_000);
   await company.shot('has-the-new-device');
 }
 
 // `needs`: the screens of screens.mjs a story cannot do without. While one of them is not there, the story is reported
 // as waiting. `relaysBlocked` and `together`: the network it runs in.
+const company = ['settingsRow', 'settingsDevices', 'companyDeviceAdded'];
+const addPerson = [...company, 'settingsTeam', 'companyIdOpen', 'companyAccept', 'joinConnected'];
 const own = ['askRow', 'digitsInput', 'digitsConfirm', 'deviceAdded', 'newConnected'];
 
 export const STORIES = [
@@ -278,8 +295,8 @@ export const STORIES = [
   { id: 'a', title: 'own device by My ID and four digits', needs: ['newDigits', ...own], holds: 'own', run: byNumber },
   { id: 'b', title: "own device by the QR code's text", needs: ['deviceAdded', 'newConnected'], holds: 'own', run: byQrText },
   { id: 'c', title: 'own device by the copied link, one tap', needs: ['copyLink', 'oneTapAccept', 'deviceAdded', 'newConnected'], holds: 'own', run: byLink },
-  { id: 'd', title: 'join a company by Company ID and four digits', needs: ['companyIdOpen', 'companyIdNumber', 'joinDigits', 'companyAsk', 'companyDigits', 'companyAccept', 'joinConnected', 'companyDeviceAdded'], holds: 'company', run: joinByNumber },
-  { id: 'e', title: "join a company by its QR code's text", needs: ['companyIdOpen', 'companyQr', 'companyAsk', 'companyAccept', 'joinConnected', 'companyDeviceAdded'], holds: 'company', run: joinByQrText },
-  { id: 'f', title: 'join by a join code, headless', needs: ['companyIdOpen', 'companyDeviceAdded'], holds: 'company', fresh: 'headless', run: joinByCode },
+  { id: 'd', title: 'join a company by Company ID and four digits', needs: [...addPerson, 'companyIdNumber', 'joinDigits', 'companyDigits', 'companyDigitsConfirm'], holds: 'company', run: joinByNumber },
+  { id: 'e', title: "join a company by its QR code's text", needs: [...addPerson, 'companyQr'], holds: 'company', run: joinByQrText },
+  { id: 'f', title: 'join by a join code, headless', needs: company, holds: 'company', fresh: 'headless', run: joinByCode },
   { id: 'g', title: 'own device with the relays blocked too, same network', needs: ['newDigits', ...own], holds: 'own', together: true, relaysBlocked: true, run: byNumber },
 ];

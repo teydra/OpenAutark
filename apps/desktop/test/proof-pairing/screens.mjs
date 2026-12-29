@@ -65,20 +65,23 @@ export const screens = {
   deviceAdded: '.my-id-added',
   /** New device: its "Connected." sentence, or what follows it once everything arrived. */
   newConnected: '.my-id-wait:has-text("Connected"), .home-menu',
-  // ---------------------------------------------------------------- to fill in: a company (#6)
+  // ---------------------------------------------------------------- a company
 
-  /** Company side: what opens the place that shows the Company ID and its QR code (one click from the app). */
-  companyIdOpen: null,
+  /** Company side: the way to Settings › Team, Add a person, which shows the Company ID and its QR code. */
+  settingsRow: '.profile-menu .menu-item:has-text("Settings")',
+  settingsTeam: 'button.settings-nav-item:has-text("Team")',
+  settingsDevices: 'button.settings-nav-item:has-text("Devices")',
+  companyIdOpen: 'button.team-add:has-text("Add a person"):visible',
   /** There: the Company ID as digits, and the QR image. */
-  companyIdNumber: null,
-  companyQr: null,
-  /** Joiner: the element with its FOUR digits. */
-  joinDigits: null,
-  /** Company side: the request, what opens it, the digits field, Accept. */
-  companyAsk: null,
-  companyDigits: null,
-  companyAccept: null,
-  /** Joiner: says it is in. Company side: the new device in its list. */
-  joinConnected: null,
-  companyDeviceAdded: null,
+  companyIdNumber: '.add-panel .remote-id-row .remote-id',
+  companyQr: '.add-panel .remote-id-row img.remote-qr-code',
+  /** Joiner: the element with its FOUR digits (its spoken label holds them). */
+  joinDigits: '.remote-code-big',
+  /** Company side: the request comes into the same window; its digits field and button, then Accept. */
+  companyDigits: '.add-panel input[aria-label="The four digits"]',
+  companyDigitsConfirm: '.add-panel button.remote-digits-go',
+  companyAccept: '.add-panel .remote-request button:text-is("Accept")',
+  /** Joiner: says it is in, or the company stands open. Company side: the second row in Settings › Devices. */
+  joinConnected: '.remote-ok, .rail',
+  companyDeviceAdded: '#settings-devices .device-row >> nth=1',
 };
