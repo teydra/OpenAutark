@@ -109,7 +109,7 @@ public class LinkedTest {
         equal(Json.map("name", "Tower"), both.from(), "where it comes from");
         both.pc.soon = false;
         both.world.later(PersonServiceTest.MINUTE);
-        equal(null, both.from(), "a PC that begins none by itself: the person says so");
+        equal(Json.map("name", "Tower", "asks", true), both.from(), "a PC that begins none by itself: the question stands there, not here");
         both.pc.begins();
         both.world.later(2 * PersonServiceTest.MINUTE);
         both.joined();

@@ -1003,7 +1003,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const { page, errors, button, open, see, fits, shoot, calls, waitCalls } = await start({ phone, mine: none('ask') });
     await open();
     await see('Is this your first device?');
-    await see('Choose Yes on just one device. The devices linked with it follow by themselves; on any other, use My ID from its profile menu. Update Autark on all of them first.');
+    await see('Choose Yes on just one device. The devices linked with it follow by themselves; on any other, use My ID from its profile menu.');
     await fits('the question');
     await shoot(`${at}-first`);
     await shoot(`${at}-first-dark`, 'dark');

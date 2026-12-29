@@ -16,6 +16,8 @@ export const DIGITS = 4;
 /** Wrong proofs until a request, a scan or a code is over; both sides count. */
 export const TRIES = 3;
 export const ASK_EVERY = 10 * SECOND;
+/** So long after the first `ask` it also goes out, until somebody answers: whoever lets in may hear the relays only a moment later. */
+export const ASK_SOON = [1, 3, 6].map((one) => one * SECOND);
 /** A request, from its first `ask` to `done`. */
 export const REQUEST_FOR = 5 * MINUTE;
 /** A join code stands this long. */
