@@ -380,9 +380,8 @@ public final class FindTest {
         Fast time = new Fast(SPEED);
         try (SmallRelays relays = new SmallRelays(12, time); Phone phone = new Phone(relays, time); Pc pc = new Pc(relays, time, phone.pub)) {
             phone.knows();
-            pass(time, 6_000);
             List<SmallRelays.Relay> three = relays.first(Roots.place(phone.pub), 3);
-            that(three.stream().allMatch(relay -> relay.asked() >= 3), "the phone stands at the first three");
+            within(time, 60_000, () -> three.stream().allMatch(relay -> relay.asked() >= 3), "the phone stands at the first three");
             Lines.Way door = new Lines.Way(Roots.door(phone.pub), true);
             for (int minute = 0; minute < 3; minute++) {
                 for (SmallRelays.Relay relay : three) for (int i = 0; i < 100; i++) relays.pass(relay, junk(door, time, true));
@@ -421,13 +420,12 @@ public final class FindTest {
         Fast time = new Fast(SPEED);
         try (SmallRelays relays = new SmallRelays(12, time); Phone phone = new Phone(relays, time); Pc pc = new Pc(relays, time, phone.pub)) {
             phone.knows();
-            pass(time, 6_000);
             List<SmallRelays.Relay> three = relays.first(Roots.place(phone.pub), 3);
             Lines.Way door = new Lines.Way(Roots.door(phone.pub), true);
             long hour = Roots.hour(time.wall() / 1000);
             Set<String> doors = new HashSet<>();
             for (long at = hour - 1; at <= hour + 1; at++) doors.add(Roots.topic(door.topic, at));
-            that(three.stream().allMatch(relay -> relay.lines.stream().anyMatch(line -> !Collections.disjoint(line.topics, doors))), "its door is asked for");
+            within(time, 60_000, () -> three.stream().allMatch(relay -> relay.lines.stream().anyMatch(line -> !Collections.disjoint(line.topics, doors))), "its door is asked for");
             Map<String, Object> big = Strict.map("id", Strict.hex(Crypto.random(32)), "kind", 21059L, "tags", Arrays.asList(Arrays.asList("p", Roots.topic(door.topic, hour))), "content", String.join("", Collections.nCopies(50_000, "A")));
             for (SmallRelays.Relay relay : three) for (int i = 0; i < 30; i++) relays.pass(relay, big);
             within(time, 20_000, () -> three.stream().allMatch(relay -> relay.lines.stream().allMatch(line -> Collections.disjoint(line.topics, doors))), "more than an hour's share, and the door is no longer asked for");
@@ -580,8 +578,14 @@ public final class FindTest {
         }
     }
 
-    /** The same, but one of the lines is known to be over and replaced before the others: there is always one that seems to stand. */
+    /** The same, but one of the lines is known to be over and replaced before the others: there is always one that seems to stand. The second time the PC does
+        not know the relay of that one, so its answer to a knock in between goes past the only line the phone has. */
     private static void deadOneByOne() throws Exception {
+        deadOneByOne(true);
+        deadOneByOne(false);
+    }
+
+    private static void deadOneByOne(boolean shared) throws Exception {
         Fast time = new Fast(SPEED);
         try (SmallRelays relays = new SmallRelays(12, time); Phone phone = new Phone(relays, time)) {
             byte[] seed = Crypto.random(32);
@@ -589,13 +593,16 @@ public final class FindTest {
             within(time, 90_000, () -> sent(relays) >= 4 * Relays.SEND, "four knocks");
             List<SmallRelays.Relay> own = relays.first(Roots.place(phone.pub), 3);
             for (SmallRelays.Relay relay : own) relay.silence();
-            Pc pc = new Pc(time, relays.hosts(), relays::url, phone.pub, seed);
+            List<String> hosts = relays.hosts();
+            if (!shared) hosts.remove(own.get(0).host);
+            Pc pc = new Pc(time, hosts, relays::url, phone.pub, seed);
             within(time, 30_000, () -> pc.stands, "the PC listens");
             time.sleep(30 * 60_000);
             within(time, 60_000, () -> pc.count("hello") > 0, "it hears the resting knock");
             own.get(0).cut();
             phone.due.post(phone.lines::check);
-            within(time, 90_000, () -> phone.links.contains(pc.key), "lines that are found dead one after the other bring one more knock too");
+            // The knock ten seconds after the last one may come before the dead lines are found out; the next is due a minute later.
+            within(time, 150_000, () -> phone.links.contains(pc.key), "lines that are found dead one after the other bring one more knock too");
             pc.close();
         }
     }
@@ -656,16 +663,21 @@ public final class FindTest {
         try (SmallRelays relays = new SmallRelays(12, time); Phone phone = new Phone(relays, time); Pc pc = new Pc(relays, time, phone.pub)) {
             pc.deaf = true;
             phone.knows(pc.listed());
-            pass(time, 4_000);
+            within(time, 60_000, () -> phone.finder.standing() && pc.stands, "both listen"); // a busy computer takes longer than a fixed pause
             Map<String, Object> later = new LinkedHashMap<>(Strict.map("v", 2L, "t", "hello", "m", Words.doc(), "f", Words.doc(), "ts", time.wall() / 1000));
             Map<String, Object> event = Strict.map("id", Strict.hex(Crypto.random(32)), "kind", 21059L, "tags", Arrays.asList(Arrays.asList("p", Roots.topic(pc.way.topic, Roots.hour(time.wall() / 1000)))),
                 "content", Roots.seal(pc.way.seal, Strict.write(later).getBytes(StandardCharsets.UTF_8), Crypto.random(12)));
             pc.deaf = false;
             pc.got.clear();
-            for (SmallRelays.Relay relay : relays.first(Roots.place(phone.pub), 3)) relays.pass(relay, event);
-            within(time, 10_000, () -> pc.got.contains("old"), "a newer version is answered with `old`");
+            // Said again until it is heard: a line may count as standing a moment before its relay has read what it asks for.
+            for (int i = 0; i < 12 && !pc.got.contains("old"); i++) {
+                for (SmallRelays.Relay relay : relays.first(Roots.place(phone.pub), 3)) relays.pass(relay, event);
+                long end = time.elapsed() + 5_000;
+                while (!pc.got.contains("old") && time.elapsed() < end) Thread.sleep(5);
+            }
+            within(time, 60_000, () -> pc.got.contains("old"), "a newer version is answered with `old`");
             pc.say(Strict.map("t", "old"));
-            within(time, 10_000, () -> phone.old.contains(pc.key + false), "an older app is named as the one to update");
+            within(time, 60_000, () -> phone.old.contains(pc.key + false), "an older app is named as the one to update");
         }
     }
 

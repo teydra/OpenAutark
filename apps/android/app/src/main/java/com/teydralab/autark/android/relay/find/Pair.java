@@ -110,7 +110,9 @@ final class Pair {
     void renewed(long sure) {
         if (waits || castAt < sure) return;
         if (other.texts) { knock(); return; }
-        long at = Math.max(finder.due.time.elapsed(), Math.max(castAt + SERIES_MS, renewedAt + LOOKING_MS));
+        long time = finder.due.time.elapsed();
+        // One that is still to come keeps its time: each further line would else put it off by another minute.
+        long at = Math.max(time, Math.max(castAt + SERIES_MS, renewedAt > time ? renewedAt : renewedAt + LOOKING_MS));
         renewedAt = at;
         again(at);
     }
