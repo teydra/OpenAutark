@@ -12,6 +12,8 @@ public final class Rules {
     /** Wrong proofs until a request, a scan or a code is over; both sides count. */
     static final int TRIES = 3;
     static final long ASK_EVERY = 10_000;
+    /** So long after the first `ask` it also goes out, until somebody answers: whoever lets in may hear the relays only a moment later. */
+    static final long[] ASK_SOON = {1_000, 3_000, 6_000};
     /** A request, from its first `ask` to `done`; and how long a join code stands. */
     public static final long REQUEST_FOR = 5 * 60_000, CODE_FOR = 30 * 60_000;
     /** `take` goes out at once and again so long after its last time, until `point` comes. */
