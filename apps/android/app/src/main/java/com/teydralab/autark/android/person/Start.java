@@ -13,6 +13,7 @@ import android.os.Build;
 import android.util.Log;
 import java.io.File;
 import java.util.Collection;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import com.teydralab.autark.android.ConnectionAddress;
@@ -41,6 +42,7 @@ public final class Start {
         if (!Parts.ON || (selected == slot && running != null)) return;
         if (running != null) for (String who : holders) running.let(who);
         notice.accept(null);
+        companies.friendNotice(context.getApplicationContext(), null, null, null, null);
         runs.values().removeIf(Running::idle);
         selected = slot;
         running = null;
@@ -68,6 +70,12 @@ public final class Start {
         default Collection<String> mine(Context app, int slot) { return null; }
         /** Who the person is, as another of their devices says; true: the picture of its digest is wanted (MyIdService.Host). */
         default boolean person(Context app, Profile said, String picture, int slot) { return false; }
+        /** What the person of `slot` is called here; null: nobody said. */
+        default String name(Context app, int slot) { return null; }
+        /** The person of `slot` has friends now, or none. */
+        default void friends(Context app, int slot, boolean some) {}
+        /** What a friend brings, for whoever does not see the page (MyIdService.Host); `kind` null: nothing of it stands any more. */
+        default void friendNotice(Context app, String kind, String friend, String name, String text) {}
     }
 
     /** A page that comes back finds connections that may have slept. */
@@ -102,6 +110,11 @@ public final class Start {
     public static synchronized void onChanged(Runnable page) { changed = page == null ? () -> {} : page; }
     public static synchronized void offChanged(Runnable page) { if (changed == page) changed = () -> {}; }
 
+    /** The page hears here what its friends bring (MyIdService.Host.friends); on My ID's thread. */
+    private static volatile Consumer<Map<String, Object>> friends = event -> {};
+    public static synchronized void onFriends(Consumer<Map<String, Object>> page) { friends = page; }
+    public static synchronized void offFriends(Consumer<Map<String, Object>> page) { if (friends == page) friends = event -> {}; }
+
     /** Null while My ID is off: nobody made one. */
     private static synchronized Running here() { return running; }
 
@@ -123,6 +136,12 @@ public final class Start {
             @Override public boolean person(Profile said, String picture) { return companies.person(app, said, picture, slot); }
             @Override public void changed() { if (selected == slot) changed.run(); }
             @Override public void ring(String kind) { if (selected == slot) notice.accept(kind); }
+            @Override public String myName() { return companies.name(app, slot); }
+            @Override public void friends(Map<String, Object> event) {
+                if (event.get("state") instanceof Map<?, ?> state) companies.friends(app, slot, state.get("friends") instanceof Collection<?> some && !some.isEmpty());
+                if (selected == slot) friends.accept(event);
+            }
+            @Override public void friendNotice(String kind, String friend, String name, String text) { if (selected == slot) companies.friendNotice(app, kind, friend, name, text); }
         };
         return new Running.Made(loop, () -> {
             WifiManager.MulticastLock lock = lock(app);

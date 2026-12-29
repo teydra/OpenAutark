@@ -3,7 +3,7 @@ description: "I open this when I show what the phone adds – the app, me using 
 ---
 
 <!--
-minApp: 0.3.77-beta.6
+minApp: 0.3.77-beta.8
 -->
 
 # Their phone
@@ -30,6 +30,9 @@ the demonstration needs.
   and tap **Add to this device**. For iPhone use **iPhone or older Autark app**.
   Needs: the Android app from openautark.com or the iPhone app from the
   App Store, and a PC or Android phone that runs the company. `devices/phone-app`.
+- **A friend, without a company** (Android). A phone with nothing but a user on it can already write to and call
+  somebody. Try: **People** in the menu with their name, then **Add by My ID** or **Scan their code**. More in
+  `tour/devices`.
 - **I use the phone for them** (Android). I open an app, read the screen, tap and type, as a person would; a small bubble
   shows I am on it, with pause and stop. Try: "Open the weather app and tell me what tomorrow looks like." I:
   `phone.open`, `phone.ui_tree`, `phone.act`. It works during a call too, so they can talk to me and watch. Needs: the

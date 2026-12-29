@@ -49,6 +49,12 @@ public class PersonScreenTest {
         tests.put("many changes at once are one word for the page", PersonScreenTest::news);
         tests.put("sent away, removed, and who would go as well", PersonScreenTest::others);
         tests.put("companies of the other devices: seen without a press, loaded only with the person's own", PersonScreenTest::companies);
+        tests.put("friends on the page: added by the number, a line, a call, removed", PersonScreenTest::friends);
+        tests.put("a friend's code: its picture, and the camera that reads it", PersonScreenTest::friendCode);
+        tests.put("a friend's code ends with its page", PersonScreenTest::friendCodeGone);
+        tests.put("no agent makes or ends a friendship, and another screen hears nothing of friends", PersonScreenTest::friendAgent);
+        tests.put("what a friend's call may bring", PersonScreenTest::friendShapes);
+        tests.put("a friend's notice opens the chat once", PersonScreenTest::friendNotice);
         tests.put("while My ID does not run the page hears so", PersonScreenTest::off);
         tests.put("a phone without a company: the person says who they are, and has a My ID of their own", PersonScreenTest::newUser);
         tests.put("a company's page neither sets up a person nor hears of one", PersonScreenTest::notHere);
@@ -232,6 +238,7 @@ public class PersonScreenTest {
                 return runs;
             }, world.time::post, world.time);
             home.tells = page::updated;
+            home.hears = page::friends;
             load();
         }
 
@@ -245,7 +252,8 @@ public class PersonScreenTest {
         }
         @Override public void cameraOff() { off++; }
         @Override public boolean ofCompany(String code) { return code.equals(COMPANY); }
-        @Override public String picture(String text) { return "data:image/png;base64," + text.length(); }
+        String pictured;
+        @Override public String picture(String text) { pictured = text; return "data:image/png;base64," + text.length(); }
         @Override public void digits(boolean shown) { digits = shown; }
         /** Null: a company's page. */
         Map<String, Object> person;
@@ -917,6 +925,147 @@ public class PersonScreenTest {
         equal(PersonServiceTest.set(office.home.me()), office.home.in(), "whom the office knows");
         office.tap();
         equal("This device is not in your list any more.", office.refused("remove", "key", key, "asked", new ArrayList<>(), "mine", new ArrayList<>()), "a second time");
+    }
+
+    // ------------------------------------------------------------------ friends
+
+    /** Mia has a phone and nothing else, Ben has his; each in a My ID of their own. */
+    private static Screen[] strangers() {
+        World world = new World();
+        world.air = new PlayedAir(world.time);
+        Home[] homes = { world.home("Mia's phone", PersonServiceTest.together(1)[0]), world.home("Ben's phone", PersonServiceTest.together(1)[0]) };
+        homes[0].person = "Mia";
+        homes[1].person = "Ben";
+        for (Home one : homes) one.start();
+        world.later(MINUTE);
+        Screen[] both = { new Screen(homes[0]), new Screen(homes[1]) };
+        both[0].person = Json.map("name", "Mia");
+        return both;
+    }
+    private static Object of(Screen at, String part) { return at.gets("friends").get(part); }
+    private static int people(Screen at) { return ((List<?>) of(at, "friends")).size(); }
+
+    private static void friends() {
+        Screen[] both = strangers();
+        Screen mia = both[0], ben = both[1];
+        String number = (String) of(ben, "number");
+        check(!mia.gets("friends").containsKey("home"), "friends are not the page of a person");
+        check(mia.gets("friendAdd", "number", number).containsKey("friends"), "no press is needed");
+        mia.world.later(5 * SECOND);
+        String digits = (String) cast(of(mia, "adding")).get("digits");
+        check(mia.digits && !ben.digits, "the screen with the digits stays on, the other one need not");
+        mia.gets("get");
+        check(mia.digits, "also when the page asks for My ID");
+        check(of(ben, "asking") != null && ben.words("myId.friends") > 0, "Ben's page hears it");
+        String id = ben.asks("friendEnter", "digits", digits);
+        ben.world.later(5 * SECOND);
+        equal("Mia", cast(ben.result(id)).get("name"), "who it is");
+        check(!mia.digits, "the digits are gone, though the page did not ask");
+        equal(1, people(mia), "Mia has Ben");
+        equal(1, people(ben), "Ben has Mia");
+        mia.gets("friendSend", "id", ben.home.root(), "line", "l1", "text", "Hi Ben");
+        mia.world.later(5 * SECOND);
+        equal(1, ben.words("myId.friendLine"), "a line");
+        equal(1, ((List<?>) ben.gets("friendChat", "id", mia.home.root()).get("lines")).size(), "the chat");
+        equal(Json.map(), ben.gets("friendRead", "id", mia.home.root()), "read");
+        equal(Json.map(), mia.gets("friendCall", "id", ben.home.root(), "call", "c1", "do", "ring"), "a call");
+        mia.world.later(SECOND);
+        check(ben.words("myId.friendCall") > 0, "it rings");
+        mia.gets("friendRemove", "id", ben.home.root());
+        equal(0, people(mia), "removed");
+        equal("This friend is not in your list any more.", mia.refused("friendChat", "id", ben.home.root()), "a sentence for the page");
+    }
+
+    private static void friendCode() {
+        Screen[] both = strangers();
+        Screen mia = both[0], ben = both[1];
+        Map<String, Object> shown = ben.gets("friendCode");
+        equal(PersonServiceTest.set("url", "qrDataUrl", "until"), new java.util.TreeSet<>(shown.keySet()), "what it says");
+        String code = ben.pictured, device = (String) ben.gets("qr", "size", "large").get("url");
+        check(!code.equals(shown.get("url")), "the picture adds at once, the link does not");
+        List<String> said = new ArrayList<>();
+        String id = mia.asks("friendScan");
+        for (String text : new String[] { device, device, "https://example.com" }) check(!mia.scan.read(text, said::add), "it stays open");
+        equal(Arrays.asList(PersonPage.DEVICE_CODE, PersonPage.NO_FRIEND_CODE), said, "a sentence for each code");
+        check(mia.scan.read(code, said::add), "the camera closes");
+        mia.world.later(5 * SECOND);
+        check(cast(mia.result(id)).containsKey("friends"), "the page hears that it adds");
+        equal(1, people(mia), "Mia has Ben");
+        equal(1, people(ben), "Ben has Mia");
+        id = mia.asks("friendScan");
+        mia.scan.closed();
+        mia.settle();
+        equal(null, mia.result(id), "closed by the person");
+        mia.tap();
+        mia.asks("scan");
+        said.clear();
+        check(!mia.scan.read(code, said::add), "a friend's code adds no device");
+        equal(Collections.singletonList(PersonPage.FRIEND_CODE), said, "and says where it belongs");
+    }
+
+    /** The page that showed a code is gone. The code has its last minutes and then counts for nothing. */
+    private static void friendCodeGone() {
+        Screen[] both = strangers();
+        both[1].gets("friendCode");
+        String code = both[1].pictured;
+        both[1].page.closed();
+        both[1].world.later(Desk.CODE_MS + SECOND);
+        both[0].asks("friendAdd", "url", code);
+        both[0].world.later(5 * SECOND);
+        equal(0, people(both[0]), "a code nobody shows any more");
+    }
+
+    private static void friendAgent() {
+        Screen[] both = strangers();
+        Screen mia = both[0], ben = both[1];
+        Object[][] makes = { { "friendAdd", "number", of(ben, "number") }, { "friendEnter", "digits", "4217" }, { "friendTap", "id", "x", "yes", true },
+            { "friendRemove", "id", "x" }, { "friendCode" }, { "friendScan" } };
+        mia.acted = mia.now();
+        for (Object[] one : makes) equal(PersonPage.AGENT, mia.refused((String) one[0], Arrays.copyOfRange(one, 1, one.length)), "an agent: " + one[0]);
+        check(mia.gets("friends") != null, "what stands may be seen");
+        mia.acted = 0;
+        mia.aside = true;
+        for (Object[] one : makes) equal(PersonPage.AGENT, mia.refused((String) one[0], Arrays.copyOfRange(one, 1, one.length)), "aside: " + one[0]);
+        equal(PersonPage.AGENT, mia.refused("friends"), "nor what stands");
+        ben.gets("friendAdd", "number", mia.home.view().get("number"));
+        ben.world.later(5 * SECOND);
+        equal(0, mia.words("myId.friends"), "what another screen hears");
+        mia.aside = false;
+        check(of(mia, "asking") != null, "the phone's own screen does");
+        mia.gets("friendNo");
+        mia.asks("friendScan");
+        PersonPage.Scan scan = mia.scan;
+        mia.world.later(SECOND);
+        mia.acted = mia.now();
+        ben.gets("friendCode");
+        check(scan.read(ben.pictured, no -> {}), "the camera closes");
+        mia.acted = 0;
+        mia.world.later(5 * SECOND);
+        equal(0, people(mia), "a code an agent held up");
+    }
+
+    private static void friendShapes() {
+        Screen mia = strangers()[0];
+        String text = String.join("", Collections.nCopies(Friends.TEXT_MAX + 1, "a")), sdp = String.join("", Collections.nCopies(Friends.SDP_MAX + 1, "a"));
+        Object[][] wrong = { { "friends", "id", "x" }, { "friendAdd" }, { "friendAdd", "number", "123456789", "url", "x" }, { "friendAdd", "number", 5 }, { "friendEnter" },
+            { "friendTap", "id", "x" }, { "friendTap", "id", "x", "yes", "yes" }, { "friendSend", "id", "x", "line", "l" }, { "friendSend", "id", "x", "line", "l", "text", text },
+            { "friendSend", "id", "x", "line", "l", "text", "a", "by", "me" }, { "friendChat" }, { "friendChat", "id", "x", "before", 7 }, { "friendCall", "id", "x", "call", "c" },
+            { "friendCall", "id", "x", "call", "c", "do", "offer", "sdp", sdp }, { "friendScan", "instead", true }, { "friendLine", "id", "x" } };
+        for (Object[] one : wrong) equal(PersonPage.WRONG, mia.refused((String) one[0], Arrays.copyOfRange(one, 1, one.length)), "a wrong call: " + one[0]);
+        equal(null, mia.scan, "no camera");
+    }
+
+    private static void friendNotice() {
+        Screen mia = strangers()[0];
+        mia.page.friendShow("ben");
+        equal(0, mia.words("myId.friendShow"), "a page that may not have its port yet");
+        mia.page.answered();
+        mia.page.answered();
+        equal(1, mia.words("myId.friendShow"), "once");
+        equal(Json.map("t", "myId.friendShow", "id", "ben"), mia.heard.get(mia.heard.size() - 1), "with the friend");
+        mia.page.friendShow(null);
+        equal(Json.map("t", "myId.friendShow"), mia.heard.get(mia.heard.size() - 1), "somebody who asks");
+        equal(0, mia.words("myId.show"), "no device asks");
     }
 
     private static void off() {

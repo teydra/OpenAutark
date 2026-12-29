@@ -96,6 +96,7 @@ test('the first start asks for the user, then shows the menu without a company',
         case 'myId.cancel': window.mine = { ...window.mine, home: window.mine.home.name ? { name: window.mine.home.name } : {}, joining: undefined }; return copy(window.mine);
         case 'myId.qr': return null;
         case 'myId.companies': return [];
+        case 'myId.friends': return { is: window.mine.home.name ? 'in' : 'no', friends: [] };
         case 'myId.loads': return { loads: [], waiting: [] };
         case 'agents.activity': case 'calendar.sources': return [];
         case 'calls.live': case 'calls.recent': return { calls: [] };

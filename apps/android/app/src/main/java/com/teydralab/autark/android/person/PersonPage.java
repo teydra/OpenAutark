@@ -1,10 +1,15 @@
 // Owns: what the app's own page asks of My ID and what it hears back (the page's side: ui/shell/my-id/door.ts).
 // Page → app {t:'myId', id, call, params?}. App → page {t:'myId', id, result} or {t:'myId', id, error}; {t:'myId.updated'} when there is
 // something new; {t:'myId.show'} once after a tap on the notice that a new device asks.
+// Friends (29.12.2026; FriendDesk has the calls and the events, shared/model/friends.ts the shapes): the calls of FRIENDS and friendScan,
+// the camera for a friend's code; {t:'myId.friends' | 'myId.friendLine' | 'myId.friendCall', …} as they happen; {t:'myId.friendShow', id?}
+// once after a tap on a friend's notice, without `id` for somebody who asks.
 // - Every call gets one answer, in time, and only the page that asked gets it. A page that is loaded again asks anew.
 // - What signs with the person's key, or asks to join, needs the person's own press (OwnPress). A call that is not one, or brings something
 //   else than it may, does nothing and uses no press.
-// - Digits stand in the answers alone, and only on the phone's own screen. No text in here goes into a log.
+// - A friend gets no device, no company and no right, so their calls need no press; but no agent makes or ends a friendship, and on another
+//   screen than the phone's own the page hears nothing of friends.
+// - Digits stand in the answers and in myId.friends, and only on the phone's own screen. No text in here goes into a log.
 // Never: a rule of My ID (MyIdService), Android (Here). On the page's thread, except where it says otherwise.
 package com.teydralab.autark.android.person;
 
@@ -68,6 +73,9 @@ public final class PersonPage {
     static final String CAMERA_OPEN = "The camera is open already.";
     static final String COMPANY_CODE = "This code belongs to a company. Open My ID on your other device and scan the code there.";
     static final String OTHER_CODE = "This is not the QR code of a My ID.";
+    static final String FRIEND_CODE = "This is the code of a friend. Scan it under People.";
+    static final String DEVICE_CODE = "This code adds a device, not a friend. Ask for the code under People.";
+    static final String NO_FRIEND_CODE = "This is no code of a friend.";
     static final String OTHER_LINK = "This is not the link of a My ID. Copy it again on your other device.";
     /** A company's page asked for what only the page without a company may. */
     static final String NOT_HERE = "not here";
@@ -94,8 +102,24 @@ public final class PersonPage {
         TAKES.put("loading", Collections.singletonList("key"));
         TAKES.put("make", Collections.singletonList("name"));
         TAKES.put("making", Collections.emptyList());
+        TAKES.put("friends", Collections.emptyList());
+        TAKES.put("friendAdd", Arrays.asList("number", "url")); // one of the two
+        TAKES.put("friendStop", Collections.emptyList());
+        TAKES.put("friendEnter", Collections.singletonList("digits"));
+        TAKES.put("friendNo", Collections.emptyList());
+        TAKES.put("friendTap", Arrays.asList("id", "yes"));
+        TAKES.put("friendCode", Collections.emptyList());
+        TAKES.put("friendCodeOff", Collections.emptyList());
+        TAKES.put("friendChat", Arrays.asList("id", "before"));
+        TAKES.put("friendSend", Arrays.asList("id", "line", "text"));
+        TAKES.put("friendRead", Collections.singletonList("id"));
+        TAKES.put("friendRemove", Collections.singletonList("id"));
+        TAKES.put("friendCall", Arrays.asList("id", "call", "do", "sdp", "why", "to"));
+        TAKES.put("friendScan", Collections.emptyList());
     }
-    private static final Set<String> MAY_MISS = new HashSet<>(Arrays.asList("instead", "waiting", "picture", "four", "number", "url"));
+    /** What makes or ends a friendship. */
+    private static final Set<String> BEFRIENDS = new HashSet<>(Arrays.asList("friendAdd", "friendEnter", "friendTap", "friendCode", "friendRemove", "friendScan"));
+    private static final Set<String> MAY_MISS = new HashSet<>(Arrays.asList("instead", "waiting", "picture", "four", "number", "url", "before", "sdp", "why", "to"));
     private static final Set<String> PRESSED = new HashSet<>(Arrays.asList("first", "connect", "again", "remove", "enter", "own", "link", "decline", "scan", "newUser", "load", "make"));
 
     /** The person's presses; whoever sees the touches tells it. */
@@ -110,12 +134,18 @@ public final class PersonPage {
     private Scan scan;
     /** The notice was tapped, and no page has heard of it yet. */
     private boolean shows;
+    /** The same for a friend's notice: that friend, "" for somebody who asks; null: none. */
+    private String friend;
 
     private static final class Open {
         final Consumer<String> send;
         final Map<String, Call> calls = new HashMap<>();
         /** The page shows the QR code. */
         boolean code;
+        /** The page shows the code for a friend. */
+        boolean friendCode;
+        /** Digits that stand on the page: of this phone's request to join, and for a friend. */
+        boolean joins, befriends;
         /** This page's own My ID was begun, or is about to be: once for each page, whatever came of it. */
         volatile boolean begun;
         Open(Consumer<String> send) { this.send = send; }
@@ -149,6 +179,7 @@ public final class PersonPage {
         for (Call call : new ArrayList<>(was.calls.values())) call.end(null, null);
         cameraEnds();
         if (was.code) door.test(MyIdService::codeClosed);
+        if (was.friendCode) door.test(my -> my.friend("friendCodeOff", Collections.emptyMap(), NOBODY));
         here.digits(false);
     }
 
@@ -158,6 +189,21 @@ public final class PersonPage {
             news.set(false);
             if (open != null) open.send(Json.map("t", "myId.updated"));
         });
+    }
+
+    /** What friends do, from any thread (FriendDesk). */
+    public void friends(Map<String, Object> event) {
+        screen.execute(() -> {
+            if (open == null || here.aside()) return;
+            open.send(event);
+            if (event.get("state") instanceof Map) digits((Map<?, ?>) event.get("state"));
+        });
+    }
+
+    /** The person tapped a friend's notice; `id` null: the one that somebody asks. */
+    public void friendShow(String id) {
+        friend = id == null ? "" : id;
+        shown();
     }
 
     /** The person tapped the notice that a new device asks: the page opens it once, also one that is still loading. */
@@ -175,10 +221,26 @@ public final class PersonPage {
     private Open hears;
 
     private void shown() {
-        if (!shows || open == null || hears != open) return;
+        if (open == null || hears != open) return;
+        if (shows) open.send(Json.map("t", "myId.show"));
         shows = false;
-        open.send(Json.map("t", "myId.show"));
+        if (friend != null) open.send(friend.isEmpty() ? Json.map("t", "myId.friendShow") : Json.map("t", "myId.friendShow", "id", friend));
+        friend = null;
     }
+
+    /** The screen stays on while somebody reads digits from it. */
+    private void digits(Map<?, ?> stands) {
+        boolean friends = stands.containsKey("friends");
+        Object asks = stands.get(friends ? "adding" : "joining");
+        boolean shown = asks instanceof Map && ((Map<?, ?>) asks).get("digits") != null;
+        if (friends) open.befriends = shown; else open.joins = shown;
+        here.digits(open.joins || open.befriends);
+    }
+
+    private static final MyIdService.Answer NOBODY = new MyIdService.Answer() {
+        @Override public void is(Map<String, Object> done) {}
+        @Override public void no(PersonError why) {}
+    };
 
     /** One message of the page that is open: {t:'myId', …}. */
     public void heard(String text) {
@@ -186,9 +248,10 @@ public final class PersonPage {
         try { in = Json.object(text); } catch (IllegalArgumentException none) { return; }
         String id = Json.str(in, "id"), name = Json.str(in, "call");
         if (open == null || id == null || id.isEmpty() || id.length() > 64 || open.calls.containsKey(id)) return;
-        Call call = new Call(open, id, "scan".equals(name) ? SCAN_MS : ANSWER_MS, "enter".equals(name) ? CHECKS : LATE);
+        boolean scans = "scan".equals(name) || "friendScan".equals(name);
+        Call call = new Call(open, id, scans ? SCAN_MS : ANSWER_MS, "enter".equals(name) ? CHECKS : LATE);
         Map<String, Object> params = params(name, in.get("params"));
-        String no = params == null ? WRONG : "scan".equals(name) && scan != null ? CAMERA_OPEN : refusal(name, params);
+        String no = params == null ? WRONG : scans && scan != null ? CAMERA_OPEN : refusal(name, params);
         if (no != null) call.end("error", no); else run(name, params, call);
     }
 
@@ -200,7 +263,7 @@ public final class PersonPage {
         Map<String, Object> params = given == null ? Collections.emptyMap() : (Map<String, Object>) given;
         for (Map.Entry<String, Object> one : params.entrySet()) if (!takes.contains(one.getKey()) || !fits(one.getKey(), one.getValue())) return null;
         for (String name : takes) if (!params.containsKey(name) && !MAY_MISS.contains(name)) return null;
-        if ("connect".equals(call) && params.containsKey("number") == params.containsKey("url")) return null;
+        if (("connect".equals(call) || "friendAdd".equals(call)) && params.containsKey("number") == params.containsKey("url")) return null;
         return params;
     }
 
@@ -211,9 +274,11 @@ public final class PersonPage {
             case "size": return "small".equals(value) || "large".equals(value);
             case "number": return text(value, 40);
             case "digits": return text(value, 10);
-            case "group": case "waiting": case "id": return text(value, 64);
+            case "group": case "waiting": case "id": case "line": case "before": case "call": case "do": case "why": return text(value, 64);
             case "url": return text(value, 300);
-            case "key": return text(value, 100);
+            case "key": case "to": return text(value, 100);
+            case "text": return text(value, Friends.TEXT_MAX);
+            case "sdp": return text(value, Friends.SDP_MAX);
             case "name": return text(value, 80);
             case "picture": return value instanceof String && FirstUser.isPicture((String) value);
             default:
@@ -229,6 +294,7 @@ public final class PersonPage {
     private String refusal(String call, Map<String, Object> params) {
         if ("newUser".equals(call) && here.home() == null) return NOT_HERE;
         long now = here.now(), acted = here.acted();
+        if (call.startsWith("friend")) return here.aside() || BEFRIENDS.contains(call) && OwnPress.agent(now, acted, false) ? AGENT : null;
         if ("cancel".equals(call)) return OwnPress.agent(now, acted, here.aside()) ? AGENT : null;
         if (!PRESSED.contains(call)) return null;
         OwnPress.Is is = press.take(now, acted, here.aside());
@@ -287,12 +353,25 @@ public final class PersonPage {
                 open.code = false;
                 ask(call, my -> { my.codeClosed(); call.is(Json.map("ok", true)); });
                 break;
-            default: // scan
-                scan = new Scan(call, instead);
+            case "friendCode":
+                open.friendCode = true;
+                ask(call, my -> my.friend(name, params, new MyIdService.Answer() {
+                    @Override public void is(Map<String, Object> code) {
+                        call.is(Json.map("url", code.get("url"), "qrDataUrl", here.picture((String) code.get("code")), "until", code.get("until")));
+                    }
+                    @Override public void no(PersonError why) { call.no(why); }
+                }));
+                break;
+            case "scan": case "friendScan":
+                scan = new Scan(call, instead, "friendScan".equals(name));
                 String no = here.camera(scan);
                 if (no == null) break;
                 scan = null;
                 call.end("error", no);
+                break;
+            default: // friends
+                if ("friendCodeOff".equals(name)) open.friendCode = false;
+                ask(call, my -> my.friend(name, params, call));
         }
     }
 
@@ -316,7 +395,7 @@ public final class PersonPage {
 
     /** What stands, with who uses this phone where no company does. */
     private Object withHome(Object answer) {
-        if (!(answer instanceof Map) || !((Map<?, ?>) answer).containsKey("is")) return answer;
+        if (!(answer instanceof Map) || !((Map<?, ?>) answer).containsKey("is") || ((Map<?, ?>) answer).containsKey("friends")) return answer;
         Map<String, Object> home = here.home();
         if (home == null) return answer;
         if ("in".equals(((Map<?, ?>) answer).get("is"))) here.linkedUser();
@@ -330,6 +409,10 @@ public final class PersonPage {
     private static boolean ofThisVersion(String code) {
         Qr qr = Qr.read(code);
         return qr != null && qr.want.equals(ProofV2.DEVICE);
+    }
+    private static boolean ofFriend(String code) {
+        Qr qr = Qr.read(code);
+        return qr != null && qr.want.equals(ProofV2.PERSON);
     }
 
     private Map<String, Object> code(MyIdService my) {
@@ -396,30 +479,41 @@ public final class PersonPage {
             page.calls.remove(id);
             if (what == null) return;
             page.send(Json.map("t", "myId", "id", id, what, withHome(answer)));
-            if (answer instanceof Map && ((Map<?, ?>) answer).containsKey("is")) {
-                Object joining = ((Map<?, ?>) answer).get("joining");
-                here.digits(joining instanceof Map && ((Map<?, ?>) joining).get("digits") != null);
-            }
+            if (page == open && answer instanceof Map && ((Map<?, ?>) answer).containsKey("is")) digits((Map<?, ?>) answer);
         }
     }
 
-    /** The open camera. It asks to join by itself: what it read never goes to the page. */
+    /** The open camera. It asks by itself, to join or to be somebody's friend: what it read never goes to the page. */
     public final class Scan {
         private final Call call;
-        private final boolean instead;
+        private final boolean instead, friend;
         private final long since = here.now();
         private String last;
 
-        private Scan(Call call, boolean instead) {
+        private Scan(Call call, boolean instead, boolean friend) {
             this.call = call;
             this.instead = instead;
+            this.friend = friend;
+        }
+
+        /** It looks for a friend's code, not for one of the person's devices. */
+        public boolean forFriend() { return friend; }
+
+        /** Null: the code belongs here. */
+        private String wrong(String code) {
+            boolean friends = ofFriend(code), device = ofThisVersion(code) || ScanCode.read(code) != null;
+            if (friend ? friends : device) return null;
+            if (friends) return FRIEND_CODE;
+            if (device) return DEVICE_CODE;
+            return friend ? NO_FRIEND_CODE : here.ofCompany(code) ? COMPANY_CODE : OTHER_CODE;
         }
 
         /** Each time the camera reads a code. True: the camera closes. `says` hears a sentence about a code that does not belong here, once each. */
         public boolean read(String code, Consumer<String> says) {
             if (scan != this) return true;
-            if (!ofThisVersion(code) && ScanCode.read(code) == null) {
-                if (!code.equals(last)) says.accept(here.ofCompany(code) ? COMPANY_CODE : OTHER_CODE);
+            String wrong = wrong(code);
+            if (wrong != null) {
+                if (!code.equals(last)) says.accept(wrong);
                 last = code;
                 return false;
             }
@@ -427,7 +521,8 @@ public final class PersonPage {
             long acted = here.acted();
             if (here.aside() || acted != 0 && acted >= since) { call.end("error", AGENT); return true; }
             call.within(ANSWER_MS);
-            ask(call, my -> my.join(null, code, instead, then(my, true, call)));
+            if (friend) ask(call, my -> my.friend("friendAdd", Json.map("url", code), call));
+            else ask(call, my -> my.join(null, code, instead, then(my, true, call)));
             return true;
         }
 

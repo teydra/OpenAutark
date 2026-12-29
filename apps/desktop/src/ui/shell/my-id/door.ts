@@ -8,6 +8,9 @@
 // answer {going: true} after 20 s while the company is on its way, and loading then waits on;
 // make {name} has one of the person's PCs make a company and loads it here: it ends as load does, or {going, name}; making tells at once
 // what became of it, {idle: true} without one; {t:'myId.updated'} when something changed; {t:'myId.show'} after a tap on "A new device of yours".
+// {t:'myId.friends', state}, {t:'myId.friendLine', id} and {t:'myId.friendCall', …FriendCalled} tell of friends (shared/model/friends.ts);
+// {t:'myId.friendShow', id?} comes after a tap on their notice, and friendScan is the camera for a friend's code. An app that knows
+// friends says myIdFriends:true in its status; {t:'myId.friendTalk', on} tells it that the microphone is open for a call with one.
 // An app whose status says myIdFour:true knows the digits, links and yes of this version; get {four: true} tells it that this page does too.
 // Owns: where a My ID call goes, and what is believed of the app's answers. Never: a call to a PC from a phone's page.
 
@@ -15,11 +18,13 @@ import { signal } from '@preact/signals';
 import type { Methods } from '../../../shared/api/methods.ts';
 import { MY_ID_ON, MY_ID_QR_ON } from '../../../shared/model/my-id.ts';
 import type { MyId } from '../../../shared/model/my-id.ts';
+import type { FriendCalled, Friends } from '../../../shared/model/friends.ts';
 import { platform } from '../../lib/platform.ts';
 import { desktopPort, rpc } from '../../lib/rpc.ts';
 import { inNativeApp } from '../../pwa/native.ts';
 import { askNative, consumeNative, nativeCan, onNative, sendNative } from '../../pwa/native-port.ts';
 import { phoneStatus } from '../../pwa/phone-companies.ts';
+import { readFriendCalled, readFriends } from '../friends/answers.ts';
 import { readAnswer, readMyId } from './phone-answers.ts';
 
 export type MyIdMethod = Extract<keyof Methods, `myId.${string}`>;
@@ -43,6 +48,9 @@ export const canScan = (): boolean => qrOn.value && onPhone();
 
 /** Whether this device knows four digits and the copied link. An older phone app has two digits and the camera alone. */
 export const fourHere = (): boolean => !onPhone() || nativeCan('myIdFour');
+
+/** Whether this device knows friends (shell/friends/): every PC with a My ID, a phone only with an app that has them. */
+export const friendsHere = (): boolean => myIdHere() && (!onPhone() || nativeCan('myIdFriends'));
 
 /** A PC view belongs to one open port. A phone page gets its answers locally, even while its PC is away. */
 export function myIdPort(): symbol | null | undefined {
@@ -138,6 +146,36 @@ export async function scanMyId(instead: boolean): Promise<MyId | null> {
   if (!read) throw new Error('Update Autark on this device');
   return read;
 }
+
+/** Opens the phone's camera for a friend's code; null when the person closed it. */
+export async function scanFriend(): Promise<Friends | null> {
+  if (!friendsHere() || !canScan()) throw new Error('Only the phone app can scan');
+  const answer = await askApp('friendScan', undefined, SCAN_MS);
+  if (answer === null) return null;
+  const read = readFriends(answer);
+  if (!read) throw new Error('Update Autark on this device');
+  return read;
+}
+
+export interface FriendEvents { state: (next: Friends) => void; line: (id: string) => void; call: (step: FriendCalled) => void; show: (id?: string) => void }
+/** What this device tells of friends by itself; only a tap on a notice waits for a page that is not there yet. */
+export function onFriends(to: FriendEvents): () => void {
+  const idOf = (msg: { id?: unknown }) => (typeof msg.id === 'string' && msg.id ? msg.id : undefined);
+  const offs = onPhone() ? [
+    onNative('myId.friends', (msg) => { const next = readFriends(msg.state); if (next) to.state(next); }),
+    onNative('myId.friendLine', (msg) => { const id = idOf(msg); if (id) to.line(id); }),
+    onNative('myId.friendCall', (msg) => { const step = readFriendCalled(msg); if (step) to.call(step); }),
+    onNative('myId.friendShow', (msg) => { consumeNative('myId.friendShow'); to.show(idOf(msg)); }),
+  ] : [
+    rpc.on('myId.friends', to.state),
+    rpc.on('myId.friendLine', (msg) => to.line(msg.id)),
+    rpc.on('myId.friendCall', to.call),
+    rpc.on('myId.friendShow', (msg) => to.show(msg.id)),
+  ];
+  return () => offs.forEach((off) => off());
+}
+/** The phone app keeps this page awake while the microphone is open for a call with a friend. */
+export function friendTalk(on: boolean): void { if (onPhone()) sendNative({ t: 'myId.friendTalk', on }); }
 
 /** Calls `fn` each time this device's My ID may have changed, with true on losing or replacing a PC port. */
 export function onMyIdChange(fn: (anew: boolean) => void): () => void {

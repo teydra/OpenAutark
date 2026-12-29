@@ -71,6 +71,9 @@
 // sign-in began) or signin.back {id, error: 'listen' | 'open'}; page → app signin.done {id} – stop listening and forget the
 // answer. 'status' says signIn:true (settings/away-sign-in.ts, settings/sign-in-back.ts). Without a port ('status': signInPage:true)
 // the page sends no answer: the app only opens it over itself, and signin.done brings the app to the front again.
+// TEXTS 29.12.2026: a line without a link to a PC goes sealed over the public relays: page → app texts {do:'send', id, params} (messages.send's),
+// {do:'forget', ids} (settled), {do:'next'} (say what came), {do:'taken', names}; app → page texts {items: [{n, msg}]}, the same again
+// until taken. 'status' says texts:true (chat/relay-sends.ts).
 // MY ID 23.12.2026: page → app myId {id, call, params?} (call: a myId.* method of shared/model/my-id.ts without 'myId.', or scan
 // {instead?}), app → page myId {id, result} | {id, error}, myId.updated, myId.show (replayed); 'status' says myId:true
 // (shell/my-id/door.ts).
@@ -98,7 +101,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'callWatch', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back', 'offers', 'myId.show', 'bubble.tasks']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'callWatch', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back', 'offers', 'myId.show', 'myId.friendShow', 'bubble.tasks']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {

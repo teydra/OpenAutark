@@ -28,7 +28,8 @@ import { draftFor, draftScope, draftsReady, releaseChatFiles, saveDraftLocally, 
 import { renameTakes } from './composer/draft-takes.ts';
 import { noteSavedKeys } from './message-keys.ts';
 import { audienceOf, lineKey, valid, type BoundLine, type OutboxLine } from './outbox-line.ts';
-import { giveBack, isBare, returnPieces, withoutLost } from './refused-line.ts';
+import { giveBack, isBare, notSentText, refusal, returnPieces, withoutLost } from './refused-line.ts';
+import { RelaySends } from './relay-sends.ts';
 import { here, hideOthersTranscribing, inList, mark, removePending, show, targetHere } from './sending-list.ts';
 
 export type { OutboxLine } from './outbox-line.ts';
@@ -95,6 +96,7 @@ function leave(line: BoundLine): void {
   requested.delete(key);
   if (key === offered) offerReview();
   if (before) removePending(before, line.id, line.recordKey);
+  relay.over(line.id);
 }
 
 // ------------------------------------------------------------------ delivery
@@ -121,20 +123,6 @@ function settle(line: BoundLine, message: Message): void {
   void box.remove(key).then(() => releaseChatFiles(line.attachments, line.id, line.chatRef)).catch(() => undefined);
   for (const id of line.returnedIds ?? []) void removeRefusal(lineKey({ recordKey: line.recordKey, id }));
   letGo(key);
-}
-
-/**
- * The PC answered, or a held piece can never be uploaded (UploadRefused: too big, no audio here): it will not take this line,
- * however often (a lost link, a page that could not reach one or an unexpected failure is no answer: it keeps waiting).
- */
-const refusal = (error: unknown): boolean => error instanceof UploadRefused || (error instanceof RpcError && error.code !== 'unavailable');
-
-/** The reason in plain words for the line above the field (the PC's own sentence when it gave one, at most 120 characters). */
-function notSentText(error: unknown): string {
-  const code = error instanceof RpcError ? error.code : '';
-  const reason = code === 'not_found' ? 'this chat is gone' : code === 'forbidden' ? "you can't write in this chat"
-    : error instanceof Error && error.message ? error.message.replace(/[.\s]+$/, '').slice(0, 120) : 'the PC did not take it';
-  return `Not sent: ${reason}. Your message is back in the field.`;
 }
 
 /** What goes to the PC: the sent draft's `body` and the fields it was sent with. */
@@ -321,15 +309,9 @@ async function attempt(entry: BoundLine): Promise<Delivered> {
       return 'sent';
     }
   } catch (error) {
-    if (error instanceof RpcError && error.code === 'conflict' && error.data.message === AUDIENCE_CHANGED) {
-      return refuse(line, AUDIENCE_CHANGED, true);
-    }
-    if (error instanceof RpcError && error.code === 'forbidden' && typeof error.data.details?.agentId === 'string') {
-      return refuse(line, 'Not sent: an agent was using this screen. Your message is back in the field.', true);
-    }
-    // A member's old address can be missing or unreadable before the PC even checks the reference.
-    if (!(connection.kind === 'person' && error instanceof RpcError && error.code === 'not_found')) {
-      if (refusal(error)) return refuse(line, notSentText(error));
+    const no = refusedBy(line, error);
+    if (no) return no;
+    if (!oldAddress(error)) {
       mark(line, 'waiting');
       return 'waiting';
     }
@@ -339,11 +321,27 @@ async function attempt(entry: BoundLine): Promise<Delivered> {
   return 'paused';
 }
 
+/** A member's old address can be missing or unreadable before the PC even checks the reference: no answer about the line. */
+const oldAddress = (error: unknown): boolean => session.peek()?.kind === 'person' && error instanceof RpcError && error.code === 'not_found';
+
+/** The PC's final no, over a link or without one (relay-sends.ts); undefined: no answer yet, the line waits. */
+function refusedBy(line: BoundLine, error: unknown): Promise<Delivered> | undefined {
+  if (error instanceof RpcError && error.code === 'conflict' && error.data.message === AUDIENCE_CHANGED) return refuse(line, AUDIENCE_CHANGED, true);
+  if (error instanceof RpcError && error.code === 'forbidden' && typeof error.data.details?.agentId === 'string') {
+    return refuse(line, 'Not sent: an agent was using this screen. Your message is back in the field.', true);
+  }
+  return refusal(error) && !oldAddress(error) ? refuse(line, notSentText(error)) : undefined;
+}
+
+/** Without a link the words go by the phone's app. */
+const relay = new RelaySends({ list: () => box.list(), connected, params: paramsOf, settle, refused: refusedBy });
+
 /** Persist even a late refusal under the original identity. Its author may already be gone. */
 async function refuse(line: BoundLine, reason: string, review?: true): Promise<Delivered> {
   if (!(await still(line))) return 'refused';
   const key = lineKey(line), back = { ...line, refused: reason, review };
   place(back);
+  relay.over(line.id);
   const kept = await (releases.has(key) ? hold(back) : box.put(back));
   if (!kept && waiting.has(key)) { unsaved.add(key); warnUnsaved(back); } // else another chat's round gave it back meanwhile
   releases.delete(key);
@@ -378,7 +376,7 @@ const delivery = box.delivery(tryLine, {
   retain: () => true, // settle and handbacks remove entries only after the handoff
   connected,
 });
-const flush = (): Promise<void> => delivery.run();
+const flush = (): Promise<void> => { void relay.offer(); return delivery.run(); };
 
 /** The last line of each chat still being kept (queueLine). */
 const preparing = new Map<string, Promise<void>>();
@@ -413,6 +411,7 @@ export async function queueLine(entry: OutboxLine, kept?: () => void): Promise<b
   void tail.then(() => { if (preparing.get(line.recordKey) === tail) preparing.delete(line.recordKey); });
   if (await prepared) letGo(key);
   else if (releases.has(key)) warnUnsaved(line);
+  void relay.offer();
   await delivery.run(line.recordKey);
   const outcome = outcomes.get(key);
   outcomes.delete(key);
@@ -427,6 +426,7 @@ export function startChatOutbox(): void {
   if (started) return;
   started = true;
   delivery.start();
+  relay.start();
   startDraftSaves();
   shownConversationId.subscribe(offerReview);
   const refresh = () => {

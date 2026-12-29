@@ -20,6 +20,9 @@ stubs = {
     package + ".person.Start": """
         public interface Shelf {
             boolean person(android.content.Context app, com.teydralab.autark.android.person.Profile said, String picture, int slot);
+            String name(android.content.Context app, int slot);
+            void friends(android.content.Context app, int slot, boolean some);
+            void friendNotice(android.content.Context app, String kind, String friend, String name, String text);
             int currentUser(android.content.Context app);
             int count(android.content.Context app, int slot);
             java.util.Collection<String> held(android.content.Context app);
@@ -29,7 +32,14 @@ stubs = {
         }
     """,
     package + ".HomeRule": "static boolean on() { return true; }",
-    package + ".HomePage": "static boolean adopt(android.content.Context app, com.teydralab.autark.android.person.Profile said, String picture, int slot, boolean companies) { return false; }",
+    package + ".HomePage": """
+        static boolean adopt(android.content.Context app, com.teydralab.autark.android.person.Profile said, String picture, int slot, boolean companies) { return false; }
+        static String name(android.content.Context app, int slot) { return null; }
+    """,
+    package + ".FriendNotice": """
+        static void has(android.content.Context app, int slot, boolean some) {}
+        static void at(android.content.Context app, String kind, String friend, String name, String text) {}
+    """,
     package + ".CompanyLink": """
         static Companies companies(android.content.Context app) { return new Companies(); }
         static Object wishes(android.content.Context app) { return null; }

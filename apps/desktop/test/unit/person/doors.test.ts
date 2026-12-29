@@ -197,9 +197,11 @@ const KNOWN = [
   'root/local-users.ts', // only whether a local profile already has a linked My ID, never a signer
   'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
   'rpc/handlers/companies.ts', // myId.stopLoad and, with My ID on, profiles.join check the screen only, without keeping the press; companiesOfPerson reads names; profiles.open checks the screen form, no key
+  'rpc/handlers/friends.ts', // the People screen's calls: only the app's own window, writing ones ask for its screen; no key
   'rpc/handlers/messages.ts', // SAYS: a line in a chat
   'rpc/handlers/my-id.ts', // the menu's calls: every signing one asks for the press
   'rpc/handlers/remote.ts', // lends the line to another company of this PC, by a ticket that works once, for local runtimes only (scope owner): no key, no signing
+  'rpc/own-events.ts', // only the rule which window is this PC's own, so that friends' events reach no other
 ];
 /** These only pass on what the person just said (said.ts decides whether it counts); neither the service nor the key is in reach. */
 const SAYS = ['calls/live/utterance.ts', 'rpc/handlers/chats.ts', 'rpc/handlers/messages.ts'];

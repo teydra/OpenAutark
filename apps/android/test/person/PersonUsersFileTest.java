@@ -528,6 +528,8 @@ public final class PersonUsersFileTest {
         @Override public void write(String name, byte[] bytes) throws IOException { disk.write(name, bytes); }
         @Override public void move(String from, String to) throws IOException { disk.move(from, to); }
         @Override public void delete(String name) throws IOException { disk.delete(name); }
+        @Override public void append(String name, byte[] bytes) throws IOException { disk.append(name, bytes); }
+        @Override public Disk within(String name) { return disk.within(name); }
     }
 
     private void whatWouldNotReadIsNotWritten() {

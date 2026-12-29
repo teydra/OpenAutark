@@ -237,6 +237,7 @@ public final class PhoneConnection {
     private volatile boolean errand;
     /** 29.12.2026: the PCs found on the public relays, without the meeting server (openFound). */
     final FoundPcs relays;
+    private volatile PageTexts texts;
     /** What it uses there now (the loop's thread sets it); null: this phone has no relays. */
     private volatile Found found;
     /** Why a PC gave this app no channel (floor hint 0.3.29), or null. */
@@ -426,6 +427,12 @@ public final class PhoneConnection {
     /** PCs of other companies that a connection borrowing this link may reach (before start()); this one never dials them. */
     public void guests(List<Pc> pcs) { guests = pcs; }
     List<Pc> guests() { return guests; }
+    /** The company's chat lines go over the public relays while no link stands; before start(). */
+    public void texts(PageTexts box) {
+        texts = box;
+        box.between(() -> paired.pcs.stream().map(pc -> pc.publicKey).collect(java.util.stream.Collectors.toList()), relays::hears);
+    }
+    public PageTexts texts() { return texts; }
 
     /** {t:'left'} from a PC this channel authenticated (desktop runtime/devices/rendezvous/phone.ts tellLeft): true when heard. */
     public static boolean heardLeft(Map<String, Object> message, Runnable listener) {

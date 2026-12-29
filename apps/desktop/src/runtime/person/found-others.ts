@@ -19,6 +19,7 @@ import type { PersonWire } from '../devices/person-setup.ts';
 import { FirstMeeting } from '../devices/rendezvous/first-meeting.ts';
 import { PairWay, type PairDeps, type Reach } from '../devices/rendezvous/pair-way.ts';
 import type { PcRtc } from '../devices/rendezvous/pc-rtc.ts';
+import type { Texts } from '../devices/rendezvous/texts.ts';
 import type { Links } from './links.ts';
 import type { Notes } from './notes.ts';
 import type { Speaker } from './speaker.ts';
@@ -50,6 +51,8 @@ export interface FoundOthersDeps {
   listed(): void;
   /** Why a device has no line is known now. */
   noted(): void;
+  /** Texts for these devices, also without a line; one that was taken out stays a pin for a while, so their reader looks who writes. */
+  texts?: Pick<Texts, 'due' | 'onChange' | 'take'>;
 }
 
 export class FoundOthers {
@@ -62,7 +65,7 @@ export class FoundOthers {
   readonly #heard = new Set<string>();
   readonly #why = new Map<string, { reach: Reach; at: number }>();
   readonly #asking = new Set<string>();
-  readonly #off: () => void;
+  readonly #offs: Array<() => void>;
   #open = false;
   #closed = false;
   #looking = false;
@@ -83,7 +86,7 @@ export class FoundOthers {
       admit: async (rows, key) => this.#admit(rows, key),
       free: () => this.look(),
     });
-    this.#off = finding.onChange(() => this.#anew());
+    this.#offs = [finding.onChange(() => this.#anew()), ...(deps.texts ? [deps.texts.onChange(() => { for (const pair of this.#pairs.values()) pair.fresh(); })] : [])];
   }
 
   /** The list, the pins or a line changed; many changes at once are one look. */
@@ -111,7 +114,7 @@ export class FoundOthers {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
-    this.#off();
+    for (const off of this.#offs.splice(0)) off();
     this.#door.close();
     for (const pair of this.#pairs.values()) pair.close();
     this.#pairs.clear();
@@ -158,7 +161,7 @@ export class FoundOthers {
   }
 
   #way({ pub: key, fp }: Pin): PairWay {
-    const { links, notes, log } = this.#deps;
+    const { links, notes, log, texts } = this.#deps;
     const pair = new PairWay({ key, fp, role: 'smaller' }, {
       finding: this.#finding, identity: this.#identity, rtc: this.#deps.rtc,
       addresses: () => [], // near.ts has the own network
@@ -176,6 +179,8 @@ export class FoundOthers {
       rows: () => this.#rows(),
       known: () => this.#heard.has(key) || notes.read().heard[key] !== undefined, // whoever had a line knows this device
       heard: () => { this.#heard.add(key); },
+      word: async (word) => { if (word.w === 'text') await texts?.take(key, word); },
+      due: () => texts?.due(key) ?? [],
     });
     pair.ready.catch((error: unknown) => log.warn('no way over the public relays to an own device', { error: String(error) }));
     return pair;
