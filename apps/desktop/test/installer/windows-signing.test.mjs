@@ -235,3 +235,15 @@ test('packaged smoke closes its own mocked application when identity is wrong', 
   assert.equal(options.executablePath, exe); assert.equal(options.env.WORKFORCE_FAKE_ENGINE, '1');
   assert.ok(options.env.WORKFORCE_TEST_DATA.includes('autark-packaged-smoke-')); assert.equal(closed, true);
 });
+test('packaged smoke is red when the app does not load one of its own packages, and still closes it', async t => {
+  const { packagedSmoke } = await import('../../scripts/packaged-smoke.mjs');
+  const dir = await fixture(t), exe = path.join(dir, 'Autark.exe'); await pe(exe);
+  let profile, closed = false;
+  const electron = { launch: async opts => { profile = opts.env.WORKFORCE_TEST_DATA; return {
+    firstWindow: async () => ({ waitForLoadState: async () => {}, locator: () => ({ waitFor: async () => {} }) }),
+    evaluate: async (_look, names) => names ? [`${names[0]} (MODULE_NOT_FOUND)`] : { packaged: true, ready: true, exe, profile },
+    close: async () => { closed = true; },
+  }; } };
+  await assert.rejects(packagedSmoke(exe, electron), /does not load: electron-updater \(MODULE_NOT_FOUND\)/);
+  assert.equal(closed, true);
+});

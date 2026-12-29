@@ -49,7 +49,6 @@ export const ENTRIES = [
   'src/runtime/entry-electron.ts',
   'src/runtime/cli.ts',
   'src/runtime/engines/codex/release.ts', // release validation imported by scripts/codex-watch.mjs
-  'src/host/own-archives.ts', // 29.12.2026: the packed app's own guard, by scripts/packaged-imports.mjs, which loads the packages behind it
   'src/runtime/texts/feed-keys.ts', // 19.12.2026: these three by scripts/texts-feed.mjs, which signs with the app's own code
   'src/runtime/texts/manifest.ts',
   'src/runtime/texts/signature.ts',

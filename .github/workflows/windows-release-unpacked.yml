@@ -67,15 +67,6 @@ jobs:
           # missing). They must be written here: the folder is signed later, on another PC, and packed as it is.
           # The second one is for the planned change to SignPath's certificate.
           npx --no-install electron-builder --win nsis --x64 --publish never "--config.win.signtoolOptions.publisherName=Open Source Developer Meral Anna Hees" "--config.win.signtoolOptions.publisherName=SignPath Foundation"
-      - name: The finished app loads its own packages
-        working-directory: apps/desktop
-        shell: pwsh
-        env:
-          ELECTRON_RUN_AS_NODE: '1'
-        run: |
-          # A windowed program: its output and exit code reach the step only through the pipe.
-          & ./dist/win-unpacked/Autark.exe --experimental-import-meta-resolve scripts/packaged-imports.mjs 2>&1 | Out-Host
-          if ($LASTEXITCODE -ne 0) { throw 'The packaged app does not load its own packages' }
       - name: Seal the app folder and bind it to this exact tag and run
         shell: pwsh
         run: |
@@ -96,6 +87,10 @@ jobs:
             version=$env:GITHUB_REF_NAME.Substring(1);signing='none';archive='win-unpacked.zip'
             sha256=(Get-FileHash -LiteralPath evidence/win-unpacked.zip -Algorithm SHA256).Hash.ToLowerInvariant()
           } | ConvertTo-Json | Set-Content -LiteralPath evidence/manifest.json -Encoding utf8
+      # After the folder is sealed, so that nothing the running app writes gets into it; before the upload, so that a red one is never signed.
+      - name: The finished app starts and loads its own packages
+        working-directory: apps/desktop
+        run: node scripts/packaged-smoke.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unsigned-win-unpacked-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
