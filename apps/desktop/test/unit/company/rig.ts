@@ -132,9 +132,11 @@ export class World {
   private readonly net?: Net;
   /** Every device is in a network of its own: no LAN answer, no POST. */
   private readonly apart: boolean;
+  /** They find each other in the home network, but no older pairing POST gets through: only the new way is there. */
+  private readonly postless: boolean;
 
   /** `net`: public relays (link/find-net.ts), whose time all devices then share; it moves with net.time.advance. */
-  constructor(options: { realNumbers?: boolean; net?: Net; apart?: boolean } = {}) { this.realNumbers = options.realNumbers === true; this.net = options.net; this.apart = options.apart === true; }
+  constructor(options: { realNumbers?: boolean; net?: Net; apart?: boolean; postless?: boolean } = {}) { this.postless = options.postless === true; this.realNumbers = options.realNumbers === true; this.net = options.net; this.apart = options.apart === true; }
 
   /** A device; `ceo`: its user (1, the owner) is a CEO and its company exists (it makes the company key). */
   async add(name: string, address: string, options: { setUp?: boolean; db?: Db; /** the services this device runs with */ on?: On; companyHost?: Pick<Host, 'encrypt' | 'decrypt'>; /** where its pairing writes the log */ log?: RemoteDeps['log']; /** an Autark from before the ways without the server */ old?: boolean; /** how it stands in `net` */ spec?: Spec } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms' | 'timezone' | 'joinedCompany' | 'mergedAway' | 'isDevice' | 'mark' | 'adding' | 'byHand' | 'meeting'> & { /** the person's name, when it is not the device's */ owner?: string } = {}): Promise<Dev> {
@@ -211,7 +213,7 @@ export class World {
   /** A pairing POST reaching the device at `target` (JSON round trip). */
   async post(from: Dev, target: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const other = [...this.devs.values()].find((entry) => entry.address === target);
-    if (!other || other.off || from.off || this.apart) throw new Error('unreachable');
+    if (!other || other.off || from.off || this.apart || this.postless) throw new Error('unreachable');
     return json(await other.remote.handle(json(body), { address: from.address.replace(/^http:\/\/|:\d+$/g, '') }) as Record<string, unknown>);
   }
 

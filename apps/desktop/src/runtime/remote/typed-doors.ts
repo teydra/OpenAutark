@@ -81,8 +81,7 @@ export class Doors {
   async #sync(): Promise<void> {
     const { at: now, codes, on } = this.#deps;
     const at = this.#stopped ? undefined : now();
-    if (at?.id !== this.#at?.id || at?.number !== this.#at?.number) this.#closeAll();
-    this.#at = at;
+    if (at?.id !== this.#at?.id || at?.number !== this.#at?.number) { this.#closeAll(); this.#at = at; } // else the same object: what is opening right now belongs to it
     if (!at) return;
     this.#number ??= await this.#listen({ number: at.number, whose: 'company' }, on.number);
     const open = await codes();
