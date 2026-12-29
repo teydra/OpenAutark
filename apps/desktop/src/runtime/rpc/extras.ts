@@ -192,7 +192,7 @@ export interface DoorApi {
 }
 
 /** The doors of the meetings' guest links (devices/guest-doors.ts). */
-export type GuestDoorApi = Pick<import('../devices/guest-doors.ts').GuestDoors, 'listen' | 'answer' | 'met' | 'close'>;
+export type GuestDoorApi = Pick<import('../devices/guest-doors.ts').GuestDoors, 'listen' | 'answer' | 'met' | 'left' | 'close'>;
 
 /** What the composition root hands the handlers. */
 export interface RpcExtras {

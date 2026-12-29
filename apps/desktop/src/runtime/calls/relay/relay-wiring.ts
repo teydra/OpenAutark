@@ -124,8 +124,8 @@ export function wireMeetingRelay(s: RuntimeServices, { log, rings, firewall }: {
 /** This PC passes the sound of a meeting on, also one that another PC holds. */
 export const relaysMeeting = (services: object): boolean => (wired.get(services)?.host.running ?? 0) > 0;
 
-/** Two logins at a PC of the company that passes on, for two devices that found no direct way (undefined: no PC can now). Whoever asks ends it. */
-export const passThrough = (services: object): Promise<Passage | undefined> => wired.get(services)?.pass.get() ?? Promise.resolve(undefined);
+/** Two logins at a PC of the company that passes on, for two devices that found no direct way (undefined: no PC can now). Whoever asks ends it. `guest`: for a meeting's guest. */
+export const passThrough = (services: object, guest = false): Promise<Passage | undefined> => wired.get(services)?.pass.get(guest) ?? Promise.resolve(undefined);
 
 export function stopMeetingRelay(services: object): void { wired.get(services)?.stop(); wired.delete(services); }
 

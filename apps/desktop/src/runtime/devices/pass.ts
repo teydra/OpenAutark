@@ -32,8 +32,9 @@ export class PassDesk {
 
   constructor(deps: PassDeps) { this.deps = deps; }
 
-  /** A room at the best PC that has one free; undefined: none passes on now. */
-  async get(): Promise<Passage | undefined> {
+  /** A room at the best PC that has one free; undefined: none passes on now. `guest`: the other side is nobody of the company, so
+   *  it learns no address at home. */
+  async get(guest = false): Promise<Passage | undefined> {
     const room = randomBytes(16).toString('hex');
     const words = [newWord(), newWord()] as const;
     const hold = async (pc: string) => placeOf(await this.deps.ask(pc, 'hold', { meeting: room, words, link: true }, HOLD_MS).catch(() => undefined));
@@ -43,7 +44,7 @@ export class PassDesk {
       const timer = setInterval(() => { void hold(pc); }, RENEW_MS);
       timer.unref?.();
       const passage: Passage = {
-        logins: this.logins(place, words, pc === this.deps.self()),
+        logins: this.logins(place, words, pc === this.deps.self(), guest),
         end: () => {
           if (!this.open.delete(passage)) return;
           clearInterval(timer);
@@ -60,10 +61,10 @@ export class PassDesk {
   stop(): void { for (const passage of [...this.open]) passage.end(); }
 
   /** `here`: this very PC passes on, and its own outside address often leads nowhere from inside. */
-  private logins(place: RelayPlace, words: readonly [Word, Word], here: boolean): readonly [Pass, Pass] {
+  private logins(place: RelayPlace, words: readonly [Word, Word], here: boolean, guest: boolean): readonly [Pass, Pass] {
     const until = Math.floor((this.deps.now() + LINK_LEASE_MS) / 1000);
     const all = [...new Set([...place.outside, ...place.inside])];
     const pass = ({ name, word }: Word, urls: string[]): Pass => ({ urls, user: name, word, until });
-    return [pass(words[0], here && place.inside.length ? place.inside : all), pass(words[1], all)];
+    return [pass(words[0], here && place.inside.length ? place.inside : all), pass(words[1], guest ? place.outside : all)];
   }
 }

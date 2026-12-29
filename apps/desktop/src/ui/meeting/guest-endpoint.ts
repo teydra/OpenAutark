@@ -3,8 +3,7 @@
 //   const look = await findHost(finder, link, hooks);  // the page: looks until the host is found, says what is in the way
 // The relays pass on sealed introductions only. On the channel the host's word comes first, `{pub, box, boxSig}`: the link names
 // this key, so nobody who merely knows the link can stand in for the host. Then the guest proves the link, sealed to that box.
-// PR 6 (the link itself through a company PC) belongs here: `findHost` gives `second` its two logins when try 1 failed, and both
-// sides hand `one.pass` to their GuestWire.
+// Where the direct try fails, the host's runtime invites the page once more, with a login at a PC of the company that passes on.
 // Owns: the link's keys, one GuestWire per try, when to say that nobody answers or the network blocks. Never: who is let in.
 import { b64url, fromB64url, random, same, utf8 } from '../../shared/bytes.ts';
 import { newDeviceKey, sign } from '../../shared/link/crypto.ts';
@@ -51,13 +50,19 @@ export async function guestDoor({ call, on: hear }: GuestRpc, on: DoorHooks) {
   let open = false;
   let closed = false;
 
-  async function meet({ id, f, sdp }: GuestOffer): Promise<void> {
+  async function meet({ id, f, sdp, pass }: GuestOffer): Promise<void> {
     const answer = (mine?: string) => call('guests.answer', { door, id, ...(mine ? { sdp: mine } : {}) }).catch(() => undefined);
     if (wires.size >= MOST_WIRES || !on.allow(f)) return void answer();
-    const wire = new GuestWire(() => { wires.delete(wire); on.left(f, wire); });
+    let met = false;
+    const wire = new GuestWire(() => {
+      wires.delete(wire);
+      if (met) void call('guests.left', { door, id }).catch(() => undefined);
+      on.left(f, wire);
+    }, pass);
     wires.add(wire);
     wire.asHost(word, async (said) => {
       if (!await on.proof(f, wire, said, box)) return wire.close();
+      met = true;
       void call('guests.met', { door, id }).catch(() => undefined);
     });
     try {
@@ -106,6 +111,9 @@ export interface LookHooks {
 /** A knock nobody answered for so long is worth a word; with no relay reached yet it may be a slow start, so a little longer. */
 const NOBODY_AFTER = 8_000;
 const NO_RELAY_AFTER = 15_000;
+/** The host's side of a direct try ends 10 s after its last step. Then its invitation through a PC comes, or it has none to give. */
+const SECOND_BY = 16_000;
+const SECOND_AFTER = 6_000;
 
 /** Looks for the link's host until found or closed. The finder is this look's own and ends with it. */
 export async function findHost(finder: Finder, link: GuestLink, on: LookHooks) {
@@ -116,12 +124,14 @@ export async function findHost(finder: Finder, link: GuestLink, on: LookHooks) {
   let running = false;
   let reached = false; // the host answered this try, or this side has no way out at all: then it is the network
   let waiting: (() => void) | undefined; // ends the wait for an answer
+  let second: (() => void) | undefined; // ends the wait for the host's invitation through a PC
+  let began = 0;
   const show = (what: GuestTrouble) => { if (what !== shown) { shown = what; on.trouble(what); } };
 
   const way = finder.way({ root, mine: place, theirs: place, takes: ['hello', 'answer'], read: (message) => tries.read(message) });
   const say = (what: GuestTrouble) => { waiting = undefined; show(what); };
   const wait = () => {
-    if (!running) waiting ??= way.later(() => {
+    if (!running && !second) waiting ??= way.later(() => {
       if (way.stands()) say('nobody');
       else waiting = way.later(() => say(way.stands() ? 'nobody' : 'blocked'), NO_RELAY_AFTER - NOBODY_AFTER);
     }, NOBODY_AFTER);
@@ -130,16 +140,22 @@ export async function findHost(finder: Finder, link: GuestLink, on: LookHooks) {
     role: 'guest',
     began(one) {
       running = true;
+      if (!second) began = way.now();
+      if (one.attempt === 2) { second?.(); second = undefined; }
       reached = false;
       waiting?.();
       waiting = undefined;
       if (shown === 'nobody') show(undefined);
       one.onEnd(() => { running = false; });
     },
-    failed: () => show(reached ? 'blocked' : 'nobody'),
+    failed(one) {
+      if (one.attempt === 2) show('blocked');
+      else if (reached) second ??= way.later(() => { second = undefined; if (!found) show('blocked'); }, Math.max(SECOND_AFTER, began + SECOND_BY - way.now()));
+      else if (!second) show('nobody');
+    },
     answer: () => Promise.reject(new Error('a guest does not answer')),
     async dial(one, exchange) {
-      const wire = trying = new GuestWire(() => { if (wire === found) on.lost(); });
+      const wire = trying = new GuestWire(() => { if (wire === found) on.lost(); }, one.pass);
       one.onEnd(() => { if (wire !== found) wire.close(); });
       wire.asGuest(async ({ pub, box, boxSig }) => {
         const key = fromB64url(String(pub));

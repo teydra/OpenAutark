@@ -49,6 +49,13 @@ test('this PC passes on itself: its own login leads to its address at home, the 
   assert.equal(other.urls.length, 6);
 });
 
+test('a guest learns the outside addresses only', async (t) => {
+  const { desk } = rig(t, { office: {} });
+  const { logins: [own, other] } = (await desk.get(true))!;
+  assert.deepEqual(own.urls, outside('192.168.178.20'));
+  assert.deepEqual(other.urls, [...outside('93.184.216.34'), ...six]);
+});
+
 test('a full PC: the next one; none: nothing', async (t) => {
   const { desk, asked } = rig(t, { office: { full: true }, server: {} });
   assert.ok(await desk.get());
