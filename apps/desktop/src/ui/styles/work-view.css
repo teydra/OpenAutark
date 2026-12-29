@@ -28,7 +28,6 @@
 .work-stop { position: relative; display: grid; flex: none; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .work-stop > i { width: 11px; height: 11px; border-radius: 3px; background: currentColor; }
 .work-stop:disabled { opacity: .45; cursor: default; }
-.work-stop::after { content: ''; position: absolute; inset: -5px; } /* a thumb's room */
 .work-view:has(.work-job.open) > .work-stop { align-self: flex-end; }
 @media (hover: hover) { .work-stop:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); } }
 
@@ -144,6 +143,7 @@
 @media (pointer: coarse) {
   /* the lines stay as close as text; the first and the last take a thumb's room around them */
   .work-view { --row: 28px; }
+  .work-stop::after { content: ''; position: absolute; inset: -5px; } /* a thumb's room; with a mouse it would only make the piece wider than its box */
   .work-asks { min-width: 50%; }
   .work-act > .stop-run { min-width: 44px; height: 44px; justify-content: center; margin-block: -8px; }
   .work-moon > .stop-run { min-width: 44px; min-height: 44px; justify-content: center; margin-block: -8px; }
