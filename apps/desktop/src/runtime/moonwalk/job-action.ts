@@ -81,7 +81,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
       }
     }
   }
-  walk.note({ line, name: label, ms: Math.round(performance.now() - from), ...(why ? { why } : {}) });
+  walk.note({ line, name: label, ms: Math.round(performance.now() - from), ...walk.by, ...(why ? { why } : {}) });
   if (why) await missed(walk, why);
 }
 

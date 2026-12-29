@@ -8,7 +8,7 @@ import { signingInStep } from './job-steps.ts';
 import { asksLogin, siteOf, sitesIn, wordsOf } from './job-text.ts';
 import { loginsFor, passwordField, signInForm } from './logins.ts';
 import type { LoginsOf } from './logins.ts';
-import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonPage } from './types.ts';
+import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonPage, MoonQuick } from './types.ts';
 import { bare, web } from './words.ts';
 import type { MoonLine } from './words.ts';
 
@@ -41,6 +41,10 @@ export interface MoonJob {
   listen?: (take?: (text: string) => void, left?: readonly string[]) => void;
   /** The JOB may have been spoken and reach us in parts: the worker can wait for the rest of a sentence. Only with `listen`. */
   parts?: boolean;
+  /** Finds a press faster than the worker, where it is sure (types.ts). Without it every press is the worker's. */
+  quick?: MoonQuick;
+  /** The worker met trouble: a stronger model may be asked soon, so whoever starts it can get it ready. */
+  onTrouble?: () => void;
 }
 
 /** The agent stopped the job. */
@@ -57,6 +61,8 @@ export class JobState {
   readonly page: MoonPage;
   readonly ask: MoonAsk;
   readonly logins: MoonLogins | null;
+  protected readonly quick: MoonQuick | undefined;
+  protected readonly onTrouble: MoonJob['onTrouble'];
   protected readonly rules: string | undefined;
   protected readonly start: string | null;
   protected readonly words: string[];
@@ -92,6 +98,8 @@ export class JobState {
   readonly put = new Map<string, number>();
 
   // ---- this answer of the model ----
+  /** Whose press it is, for the log. */
+  by: { model: string; quick?: true } = { model: '' };
   /** The page as the model decided on it. */
   protected lastFull: Read | null = null;
   failed: string[] = [];
@@ -109,13 +117,15 @@ export class JobState {
   lastOne: MoonLine | null = null;
   protected told = false;
 
-  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, rules, signal, log, onStep, onAsk, listen, parts = false }: MoonJob) {
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, rules, signal, log, onStep, onAsk, listen, parts = false, quick, onTrouble }: MoonJob) {
     this.job = job;
     this.parts = parts && !!listen;
     this.onAsk = onAsk;
     this.page = page;
     this.logins = logins;
     this.rules = rules;
+    this.quick = quick;
+    this.onTrouble = onTrouble;
     this.log = log;
     this.onStep = onStep;
     this.start = url ? web(url) : null;

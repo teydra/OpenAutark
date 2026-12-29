@@ -93,9 +93,23 @@ export interface MoonLine extends Omit<MoonCommand, 'do'> {
 
 const Q = '"((?:[^"\\\\]|\\\\.)*)"';
 
+/** A command in the dress a model puts on it now and then: as code, bold, as a list item, or with the word for a press. */
+const undressed = (line: string): string => line.trim().replace(/^[-*•] /, '').replace(/^(`+|\*\*)(.+)\1$/, '$2').trim()
+  .replace(/^(?:press|click|tap) (?=\d{3,4}$)/i, '');
+
+/** A line that can't be read, but was meant as a command. Every other one is talk: it is passed over, and what follows it goes. */
+export const meant = (line: string): boolean => /^(?:!|\?|=|\.\.\.|…|\d{3,4}(?!\d)|> ?(?:"|[ts] )|a \d|[tscpwkorhdgfvlbux] )/.test(undressed(line));
+
+/** Whether the words behind a number only repeat the name of its thing ("104 Reply"). "104 is the Reply button" is a sentence. */
+export function repeatsName(tail: string, name: string): boolean {
+  const said = bare(tail).replace(/^[^\p{L}\p{N}]+/u, '');
+  const own = bare(name).replace(/^[^\p{L}\p{N}]+/u, '');
+  return !said || (!!own && (said.startsWith(own.slice(0, 30)) || own.startsWith(said)));
+}
+
 /** One line of the model as a command, null when it can't be read. */
 export function parse(line: string): MoonLine | null {
-  const s = line.trim();
+  const s = undressed(line);
   const m = (re: string): RegExpExecArray | null => new RegExp(`^${re}$`).exec(s);
   let r: RegExpExecArray | null;
   if ((r = m('(\\d{3,4})(?: (.*))?'))) return { do: 'press', n: +r[1], ...(r[2] ? { tail: r[2] } : {}) };

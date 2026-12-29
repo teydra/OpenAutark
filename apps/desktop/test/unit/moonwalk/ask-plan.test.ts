@@ -44,7 +44,7 @@ test('the work goes on in one conversation: a step says only its new message', a
   await t.ask({ messages: second });
   assert.deepEqual([t.heard(1), t.heard(2)], ['Page one.', 'Page two.']);
   assert.deepEqual([t.turns[0].keep, t.turns[0].session, t.turns[1].session], [true, undefined, kept.session]);
-  assert.equal(t.turns[0].model, 'claude-sonnet-5-6');
+  assert.equal(t.turns[0].model, 'claude-haiku-5-5');
   assert.equal(t.turns[0].effort, 'low');
   assert.deepEqual(t.turns[0].tools, []);
   assert.deepEqual(t.ended, []);
@@ -122,7 +122,7 @@ test('the kept CLI result wins over discarded assistant text, but a truncated re
 });
 
 /** What the CLI streams: an answer begins, says these pieces, and its text block is complete (`cut`: it breaks off before). */
-const begins = { type: 'stream_event', event: { type: 'message_start', message: { model: 'claude-sonnet-5-6' } } };
+const begins = { type: 'stream_event', event: { type: 'message_start', message: { model: 'claude-haiku-5-5' } } };
 const writes = (...pieces: string[]) => pieces.map((text) => ({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } }));
 const complete = { type: 'stream_event', event: { type: 'content_block_stop', index: 0 } };
 const again = { type: 'system', subtype: 'api_retry', attempt: 1 };
@@ -213,7 +213,7 @@ test('a plan has tokens on the bill and no dollars, and its use is reported once
   const t = await line((turn) => speaks(turn, ['done'], { usage: { inputTokens: 1000, cacheReadTokens: 800, cacheWriteTokens: 150, outputTokens: 7, costUsd: 3 } }));
   await t.ask();
   const { first: _first, ms: _ms, ...rest } = t.bill[0];
-  assert.deepEqual(rest, { model: 'claude-sonnet-5-6', in: 50, write: 150, read: 800, out: 7 });
+  assert.deepEqual(rest, { model: 'claude-haiku-5-5', in: 50, write: 150, read: 800, out: 7 });
   assert.equal(t.bill.length, 1);
   assert.deepEqual(t.used, ['acc_claude']);
 });

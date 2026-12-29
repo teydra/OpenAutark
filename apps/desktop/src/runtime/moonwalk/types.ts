@@ -76,11 +76,12 @@ export interface MoonPage {
   readonly pc?: boolean;
 }
 
-/** What one call to a model used. `dollars` is left out when a plan pays and no price is known. */
-export interface MoonBill { model: string; in: number; write: number; read: number; out: number; dollars?: number; first: number; ms: number; cut?: boolean }
+/** What one call to a model used. `dollars` is left out when a plan pays and no price is known. `by`: not the worker's call. */
+export interface MoonBill { model: string; in: number; write: number; read: number; out: number; dollars?: number; first: number; ms: number; cut?: boolean; by?: 'help' }
 
-/** Which kind of thinking a call needs; the model line chooses the model for it from the company's accounts. */
-export type MoonRole = 'work' | 'pick-login';
+/** Which kind of thinking a call needs; the model line chooses the model for it from the company's accounts. `work`: the next
+ *  steps on this screen. `help`: the same question to a stronger model, while the worker is stuck. */
+export type MoonRole = 'work' | 'help' | 'pick-login';
 
 export interface MoonQuestion {
   role: MoonRole;
@@ -88,12 +89,24 @@ export interface MoonQuestion {
   messages: { role: 'user' | 'assistant'; content: string }[];
   /** Every line the moment it is complete. */
   onLine?: (line: string) => void;
+  /** The model that is about to answer, before its first line. `repeats`: it writes lines twice without meaning it. */
+  onModel?: (model: string, repeats: boolean) => void;
   max?: number;
   timeoutMs?: number;
   tries?: number;
   signal?: AbortSignal;
 }
 export type MoonAsk = (question: MoonQuestion, bill: MoonBill[]) => Promise<string>;
+
+/** What a quick press is chosen from: the order, the screen as it stands, and what was done so far, in words. */
+export interface MoonNow { job: string; look: MoonLook; page: MoonPage; did: readonly string[]; signal: AbortSignal }
+
+/**
+ * A press found faster than the worker finds it: the number of one thing on this screen and the model that chose it, or null when
+ * it is not sure. The loop asks it after the prepared steps and before the worker (job.ts `quickly`). It cannot do harm by being
+ * wrong about a last step: a press that could pay, send, delete or agree to something goes to the worker whatever it says.
+ */
+export type MoonQuick = (now: MoonNow) => Promise<{ n: number; model: string } | null>;
 
 /** The logins the agent handed over. The loop and the model see names only; a value goes from here to the hands. */
 export interface MoonLogins {

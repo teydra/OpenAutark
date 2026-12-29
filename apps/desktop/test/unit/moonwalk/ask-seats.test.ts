@@ -10,7 +10,7 @@ import { pickSeat, type MoonSeat } from '../../../src/runtime/moonwalk/ask-seats
 import type { MoonRole } from '../../../src/runtime/moonwalk/types.ts';
 import { company, plan } from './ask-company.ts';
 
-const ROLES: MoonRole[] = ['work', 'pick-login'];
+const ROLES: MoonRole[] = ['work', 'help', 'pick-login'];
 const said = (seat: MoonSeat) => `${seat.model.model} ${seat.effort} ${seat.way} ${seat.account.id}`;
 const claude = plan('acc_claude', 'claude');
 const codex = plan('acc_codex', 'codex');
@@ -23,6 +23,7 @@ function sentence(run: () => unknown): WorkforceError {
 test('each role runs on exactly the model and effort it was tested with, on the plan before the key', async () => {
   const h = await company([entered('acc_key', 'anthropic'), claude, codex]);
   assert.deepEqual(ROLES.map((role) => said(pickSeat(h.services, role))), [
+    'claude-haiku-5-5 low plan acc_claude',
     'claude-sonnet-5-6 low plan acc_claude',
     'claude-haiku-5-5 none plan acc_claude',
   ]);
@@ -31,6 +32,7 @@ test('each role runs on exactly the model and effort it was tested with, on the 
 test('a key the person entered runs the same models, also while paid use is off', async () => {
   const h = await company([entered('acc_key', 'anthropic')], { paid: false });
   assert.deepEqual(ROLES.map((role) => said(pickSeat(h.services, role))), [
+    'claude-haiku-5-5 low key acc_key',
     'claude-sonnet-5-6 low key acc_key',
     'claude-haiku-5-5 none key acc_key',
   ]);
@@ -51,7 +53,7 @@ test('a ChatGPT plan goes before a key', async () => {
 test('without any account the agent gets one sentence and knows that nothing was pressed', async () => {
   const h = await company([]);
   const error = sentence(() => pickSeat(h.services, 'work'));
-  assert.equal(error.message, 'No account of this company can run Claude Sonnet 5.6 or a small GPT model on a ChatGPT plan right now, so this step pressed nothing.');
+  assert.equal(error.message, 'No account of this company can run Claude Haiku 5.5 or a small GPT model on a ChatGPT plan right now, so this step pressed nothing.');
   assert.equal(error.details?.moonwalk, 'no_account');
   assert.equal(isPaidLock(error), false);
 });

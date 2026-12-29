@@ -1,6 +1,7 @@
 // Which model answers which question of a Moonwalk job, and on which account of the company.
-// The work runs on Claude Sonnet 5.6, a login's name is chosen by Claude Haiku 5.5. A company with a ChatGPT plan alone has
-// neither, so both may go to its small GPT model instead; the bill line names the model that really answered.
+// Claude Haiku 5.5 works, because every press of a job is a question and a plan has to last for all of them (Stanislaus,
+// 29.12.2026: Sonnet for every press costs too much). Claude Sonnet 5.6 is asked only where the worker is stuck. Without Haiku the
+// small GPT model of a ChatGPT plan works, else the cheapest model that can decide; the bill line names the one that answered.
 // A plan goes before a key, because it is paid already. The lock on paid use and a model the company avoids hold as everywhere.
 // Owns: role -> model, effort and account, and the sentence when there is none. Never: sends anything.
 
@@ -29,7 +30,8 @@ const SONNET = { name: 'Claude Sonnet 5.6', is: /^claude-sonnet-5-6(-\d{8})?$/ }
 const HAIKU = { name: 'Claude Haiku 5.5', is: /^claude-haiku-5-5(-\d{8})?$/ };
 
 const ROLES: Record<MoonRole, { model: { name: string; is: RegExp }; effort: Effort }> = {
-  work: { model: SONNET, effort: 'low' },
+  work: { model: HAIKU, effort: 'low' },
+  help: { model: SONNET, effort: 'low' },
   'pick-login': { model: HAIKU, effort: 'none' },
 };
 
@@ -50,9 +52,11 @@ export function pickSeat(s: RuntimeServices, role: MoonRole, out: ReadonlySet<st
     way: model.provider === 'anthropic' ? 'key' : 'plan', pays: access.pays(model, account),
   });
 
-  const small = () => models.filter((model) => model.provider === 'codex');
+  // Help from another small model would be no help, so that role has no stand-in.
+  const small = () => (role === 'help' ? [] : models.filter((model) => model.provider === 'codex'));
+  const any = () => (role === 'help' ? [] : models.filter((model) => /^(?:claude|anthropic|codex)$/.test(model.provider)));
   if (last && !last.pays) {
-    const model = [...tested, ...small()].find((one) => one.id === last.model.id);
+    const model = [...tested, ...any()].find((one) => one.id === last.model.id);
     const account = model && access.autoFor(model).find((one) => one.id === last.account.id);
     if (model && account && !access.pays(model, account)) return seat(model, account);
   }
@@ -66,13 +70,15 @@ export function pickSeat(s: RuntimeServices, role: MoonRole, out: ReadonlySet<st
     if (!plan.pays || !seats[0]) return plan;
   }
   if (seats[0]) return seats[0];
-  const locked = [...tested, ...small()].some((model) => access.lockedFor(model).length > 0);
+  const other = smallModel(s, runnableEntries(any(), access.autoFor));
+  if (other?.accounts[0]) return seat(other.model, other.accounts[0]);
+  const locked = [...tested, ...any()].some((model) => access.lockedFor(model).length > 0);
   throw noSeat(role, locked);
 }
 
 /** Why nobody can answer, in one sentence an agent can pass on. */
 function noSeat(role: MoonRole, locked: boolean): WorkforceError {
   const lock = locked ? '; the account that could costs extra, and paid use is off in Settings' : '';
-  return new WorkforceError('unavailable', `No account of this company can run ${ROLES[role].model.name} or a small GPT model on a ChatGPT plan right now${lock}, so this step pressed nothing.`,
+  return new WorkforceError('unavailable', `No account of this company can run ${ROLES[role].model.name}${role === 'help' ? '' : ' or a small GPT model on a ChatGPT plan'} right now${lock}, so this step pressed nothing.`,
     { details: { moonwalk: 'no_account', ...(locked ? { reason: PAID_FALLBACK_OFF } : {}) } });
 }
