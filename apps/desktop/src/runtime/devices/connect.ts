@@ -18,6 +18,7 @@ import { keepWakeFile } from './wake-keeper.ts';
 import { nudgesMeeting } from './connect-signals.ts';
 import { startJoinNotices } from './join-notices.ts';
 import { AppFinder, type Finding } from './finding.ts';
+import { GuestDoors } from './guest-doors.ts';
 import { openFinder } from './lines.ts';
 import { localGone, watchNetwork } from './net-change.ts';
 import { phoneNets } from './phone-nets.ts';
@@ -131,6 +132,8 @@ export interface DevicesInput {
 export interface Devices {
   /** 29.12.2026: this PC's one Finder over the public relays (devices/finding.ts), also for pairing (remote/, person/). */
   finding: Finding;
+  /** The doors of this PC's guest links, on the same Finder (devices/guest-doors.ts). */
+  guests: GuestDoors;
   pwa: PwaService;
   push: PushService;
   /** The company island: key, codes, certificates, removals, communication only (runtime/company). */
@@ -218,6 +221,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   let ways: CompanyWays | undefined; // the word that removed this PC is still confirmed there
   const finding = new AppFinder({ log: s.log, on: () => Boolean(ways?.holding() ? relaySetting() : relayUrl()) && (!!find || !testing), open: () => (find ? new Finder(find.world, find.relays, own) : openFinder(s.log, own)) });
   const offFinding = [s.bus.on('settings.updated', () => finding.look()), company.onChange(() => finding.look())];
+  const guests = new GuestDoors({ finding, offer: (to, offer) => s.bus.emit('guests.offer', { ...offer, to }) });
   const remote = new RemoteService({
     db: s.db, finding, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify: joinNotices.tell,
     forLoad: () => ({ connected: peerMode() !== 'off', setup: isSetUp(s), gone: !!removedHere(s.db) }),
@@ -414,8 +418,8 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   void adbPhone.firstLook().then(() => announceCaps()).catch(() => undefined);
 
   return {
-    finding, pwa, push, company, ownRemovals, leaving, marks: entries.marks, remote, offers, elsewhere, meeting: meet, peer: listener, door, http,
+    finding, pwa, push, company, ownRemovals, leaving, marks: entries.marks, remote, offers, elsewhere, meeting: meet, peer: listener, door, guests, http,
     announceCaps,
-    stop: () => { for (const off of offFinding) off(); void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); plans?.own.close(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); offRelayWakes(); ways?.stop(); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); finding.stop(); },
+    stop: () => { for (const off of offFinding) off(); void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); plans?.own.close(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); offRelayWakes(); ways?.stop(); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); guests.stop(); finding.stop(); },
   };
 }

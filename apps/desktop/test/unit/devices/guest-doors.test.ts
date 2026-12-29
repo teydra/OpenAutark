@@ -1,0 +1,148 @@
+// The doors of guest links on this PC's Finder (runtime/devices/guest-doors.ts), over the relays of find-net.ts, and who may use one
+// over RPC (rpc/handlers/guests.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { GuestDoors } from '../../../src/runtime/devices/guest-doors.ts';
+import type { Finding } from '../../../src/runtime/devices/finding.ts';
+import { register } from '../../../src/runtime/rpc/handlers/guests.ts';
+import { b64url } from '../../../src/shared/bytes.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import { linkText, readLink } from '../../../src/shared/link/find/links.ts';
+import { linkRoot } from '../../../src/shared/link/find/roots.ts';
+import { Tries } from '../../../src/shared/link/find/tries.ts';
+import { GUEST_DOOR_FOR, type GuestOffer } from '../../../src/shared/model/guest-door.ts';
+import { bytes, MINUTE, Net, SECOND } from '../link/find-net.ts';
+import { rpcFixture, s1Table, settle, TestClient } from '../rpc/s1-helpers.ts';
+
+const sdp = (type: 'offer' | 'answer', port: number) => [
+  'v=0', 'o=- 1 1 IN IP4 0.0.0.0', 's=-', 't=0 0', 'a=group:BUNDLE 0', 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0',
+  'a=mid:0', 'a=ice-ufrag:abcd', `a=ice-pwd:${'p'.repeat(24)}`, `a=fingerprint:sha-256 ${Array(32).fill('AB').join(':')}`,
+  `a=setup:${type === 'offer' ? 'actpass' : 'active'}`, 'a=sctp-port:5000', 'a=max-message-size:262144',
+  `a=candidate:1 1 udp 2122260223 192.0.2.1 ${port} typ host`, 'a=end-of-candidates', '',
+].join('\r\n');
+
+async function link() {
+  const read = readLink(linkText(bytes(8), bytes(16)))!;
+  return linkRoot(read.text, read.host);
+}
+
+function setup(t: { after(run: () => void): void }) {
+  const net = new Net();
+  t.after(() => net.stop());
+  const host = net.finder('host');
+  const changes = new Set<() => void>();
+  const finding = { on: true };
+  const offers: { to: string; offer: GuestOffer }[] = [];
+  const doors = new GuestDoors({
+    finding: { way: (spec) => (finding.on ? host.way(spec) : undefined), onChange: (run) => { changes.add(run); return () => changes.delete(run); } } as Pick<Finding, 'way' | 'onChange'>,
+    offer: (to, offer) => offers.push({ to, offer }),
+    timers: net.time.timers,
+  });
+  const guest = (device: string, { root, place }: Awaited<ReturnType<typeof link>>, port: number) => {
+    const heard = { answers: [] as string[], failed: 0 };
+    const way = net.finder(device).way({ root, mine: place, theirs: place, takes: ['hello', 'answer'], read: (message) => tries.read(message) });
+    const tries: Tries = new Tries(way, {
+      role: 'guest',
+      dial: async (_one, exchange) => { heard.answers.push(await exchange(sdp('offer', port))); },
+      answer: () => Promise.reject(new Error('a guest does not answer')),
+      failed: () => { heard.failed++; },
+    });
+    return { way, tries, heard };
+  };
+  return { net, doors, offers, guest, turn(on: boolean) { finding.on = on; for (const run of changes) run(); } };
+}
+
+test('two guests at once reach the window that opened the door, over the lines its PC has already', async (t) => {
+  const { net, doors, offers, guest } = setup(t);
+  const [one, other] = [await link(), await link()];
+  assert.equal(doors.listen('pc', { door: 'a', ...one }), true);
+  assert.equal(doors.listen('dev_phone', { door: 'b', ...other }), true);
+  await net.time.advance(5 * SECOND);
+  for (const relay of net.relays) assert.ok(relay.listeners().filter((device) => device === 'host').length <= 1, 'one line per relay, however many links');
+
+  const guests = [guest('g1', one, 5001), guest('g2', one, 5002)];
+  for (const { tries } of guests) tries.ring();
+  await net.time.advance(5 * SECOND);
+  assert.deepEqual(offers.map(({ to, offer }) => [to, offer.door]), [['pc', 'a'], ['pc', 'a']]);
+  assert.deepEqual(new Set(offers.map(({ offer }) => offer.f)), new Set(guests.map(({ way }) => way.f)));
+  for (const { offer } of offers) doors.answer('pc', 'a', offer.id, sdp('answer', 6000));
+  await net.time.advance(2 * SECOND);
+  for (const { heard } of guests) assert.equal(heard.answers.length, 1);
+  assert.equal(doors.met('pc', 'a', offers[0]!.offer.id), true);
+  assert.equal(doors.met('pc', 'a', offers[0]!.offer.id), false, 'said once');
+  await net.time.advance(11 * SECOND);
+  assert.equal(doors.met('pc', 'a', offers[1]!.offer.id), false, 'proved too late');
+});
+
+test('nobody but the window that opened a door uses it; a refused guest gets no answer', async (t) => {
+  const { net, doors, offers, guest } = setup(t);
+  const one = await link();
+  doors.listen('pc', { door: 'a', ...one });
+  for (const use of [() => doors.listen('dev_phone', { door: 'a', ...one }), () => doors.answer('dev_phone', 'a', 'x'), () => doors.met('dev_phone', 'a', 'x'), () => doors.close('dev_phone', 'a')]) {
+    assert.throws(use, { code: 'forbidden' });
+  }
+  const { tries, heard } = guest('g1', one, 5001);
+  await net.time.advance(3 * SECOND);
+  tries.ring();
+  await net.time.advance(5 * SECOND);
+  doors.answer('pc', 'a', offers[0]!.offer.id);
+  await net.time.advance(15 * SECOND);
+  assert.deepEqual([heard.answers.length, heard.failed], [0, 1]);
+});
+
+test('a door closes when its window is gone, and comes back with the Finder', async (t) => {
+  const { net, doors, offers, guest, turn } = setup(t);
+  const one = await link();
+  turn(false);
+  assert.equal(doors.listen('pc', { door: 'a', ...one }), false);
+  turn(true);
+  assert.equal(doors.listen('pc', { door: 'a', ...one }), true);
+  const { tries } = guest('g1', one, 5001);
+  await net.time.advance(3 * SECOND);
+  tries.ring();
+  await net.time.advance(5 * SECOND);
+  assert.equal(offers.length, 1);
+  await net.time.advance(GUEST_DOOR_FOR + MINUTE);
+  tries.ring();
+  await net.time.advance(20 * SECOND);
+  assert.equal(offers.length, 1, 'nobody asked for the door any more');
+  assert.equal(doors.listen('dev_phone', { door: 'a', ...one }), true, 'and its name is free');
+  doors.stop();
+});
+
+const desktop: ClientScope = { kind: 'owner', person: true, desktop: true };
+const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
+const denied: Record<string, ClientScope> = {
+  'RPC launch token': { kind: 'owner' },
+  'agent CLI': { kind: 'owner', agentId: 'ag_other' },
+  'employee phone': { kind: 'person', personId: 'per_x', deviceId: 'dev_phone', secure: true },
+  'plain transport': { kind: 'device', deviceId: 'dev_phone' },
+};
+
+test('over RPC only a call window or a paired phone opens a door, and only it hears of its guests', async (t) => {
+  const table = s1Table();
+  register(table);
+  const h = rpcFixture({ table });
+  t.after(h.cleanup);
+  Object.assign(h.services, { people: { caller: () => ({ id: 'per_x' }) } });
+  const asked: unknown[] = [];
+  Object.assign(h.extras, { guests: { listen: (key: string, door: { door: string; root: Uint8Array; place: Uint8Array }) => { asked.push([key, door.door, door.root.length, door.place.length]); return true; } } });
+  const door = { door: 'a', root: b64url(bytes(32)), place: b64url(bytes(8)) };
+  const [win, mobile, ...others] = [desktop, phone, ...Object.values(denied)].map((scope) => new TestClient(h.server, scope));
+  for (const client of [win!, mobile!, ...others]) await client.call('events.subscribe', { topics: ['system'] });
+  for (const [at, label] of Object.keys(denied).entries()) {
+    for (const [method, params] of [['guests.listen', door], ['guests.answer', { door: 'a', id: 'x' }], ['guests.met', { door: 'a', id: 'x' }], ['guests.close', { door: 'a' }]] as const) {
+      assert.equal((await others[at]!.request(method, params)).error?.code, 'forbidden', `${label} ${method}`);
+    }
+  }
+  assert.deepEqual(await win!.call('guests.listen', door), { on: true });
+  assert.deepEqual(await mobile!.call('guests.listen', door), { on: true });
+  assert.deepEqual(asked, [['pc', 'a', 32, 8], ['dev_phone', 'a', 32, 8]]);
+  assert.equal((await win!.request('guests.listen', { ...door, root: b64url(bytes(31)) })).error?.code, 'bad_request');
+
+  const offer: GuestOffer = { door: 'a', id: 'x', f: 'f'.repeat(16), sdp: 'v=0' };
+  h.bus.emit('guests.offer', { ...offer, to: 'dev_phone' });
+  await settle();
+  assert.deepEqual(mobile!.events('guests.offer'), [{ event: 'guests.offer', data: offer }]);
+  for (const client of [win!, ...others]) assert.deepEqual(client.events('guests.offer'), []);
+});
