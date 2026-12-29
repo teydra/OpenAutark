@@ -4,48 +4,37 @@
 // a press, and the next page is read the moment it stands still. The worker judges by itself what the job orders (rules.ts); where
 // a step would go beyond it, it asks the person, and an agent's job ends with that question.
 // Who finds the next press, in this order: the worker's own step prepared for this page, a quick press where one is sure
-// (`quickly`), the worker, and where the worker is stuck a stronger model for that spot (`judge`).
-// Owns: the order of a job – read, ask, run, look again –, its limits and its end. Never: a browser, a model or a stored value
-// itself; it works on the seams of types.ts. Nothing of it runs on after the result: open calls are cancelled.
+// (`quickly`), the worker, and where the worker is stuck a stronger model for that spot (`judge`); see job-next.ts.
+// Owns: the order of a job – read, ask, run, look again – and its limits. Never: decides which end holds (job-ends.ts),
+// or touches a browser, a model or a stored value itself; it works on the seams of types.ts. Nothing of it runs on after the
+// result: open calls are cancelled.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { heldBack, thingFor } from './ahead.ts';
 import { isTrouble, nameOf } from './job-page.ts';
 import type { Read } from './job-page.ts';
 import { MoonRefused } from './job-refused.ts';
-import type { MoonEnd, MoonResult } from './job-result.ts';
-import { linesOf, notYet, place } from './job-shown.ts';
+import type { MoonResult } from './job-result.ts';
 import { LISTENING_STEP, openingStep, PHONE_READING, readingStep } from './job-steps.ts';
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
-import { bare, changes, meant, parse, repeatsName } from './words.ts';
+import { changes, meant, parse, quotedOnly, repeatsName } from './words.ts';
 import type { MoonRole } from './types.ts';
 import type { MoonLine } from './words.ts';
 import { act } from './job-action.ts';
-import { JobState, Stopped } from './job-state.ts';
+import { JobNext } from './job-next.ts';
+import { Stopped } from './job-state.ts';
 import type { MoonJob } from './job-state.ts';
 
 export type { MoonJob } from './job-state.ts';
 
 /** So long the worker waits for the rest of a sentence before it goes by the words it has. */
 export const REST_MS = 12_000;
-/** So long a prepared step waits for a page that has not changed yet, and how often it looks. */
-const LATE_MS = 1_500;
-const AGAIN_MS = 150;
-/** So many quick presses in a row before the worker looks at where they led. */
-const QUICK_MOST = 6;
-/** So many answers in a row without any progress mean the worker is stuck, and so many the stronger model gets for one spot. */
-const STILL_MOST = 2;
-const HELP_MOST = 3;
 /** What does nothing new when a model that repeats itself writes it twice, and what may well be meant twice. */
 const SAME_TWICE = /^(?:address|type|change|secret)$/;
 const MAY_REPEAT = /^(?:scroll|lines|hover|ask|more|done|stop)$/;
 /** What may follow a prepared step: more of them, and what presses and writes nothing. */
 const AFTER_AHEAD = /^(?:scroll|back|lines|ask|more|done|stop)$/;
 const PARTS = 'THE JOB MAY BE SPOKEN and come in parts. Only when it breaks off in the middle, so that what to do or with what is still missing, do what is certain already and then send ... as your last line: the rest comes next. Never guess it. A JOB that can be done as it stands is complete.\n';
-
-/** Nothing changed between two looks. */
-const same = (old: Read, now: Read): boolean => old.head === now.head && changes(old, now) === null;
 
 /** Works one job until it is done, handed back, stopped or out of its limits. It always answers, also after an error. */
 export async function moonwalk(job: MoonJob): Promise<MoonResult> {
@@ -57,7 +46,7 @@ export async function moonwalk(job: MoonJob): Promise<MoonResult> {
   }
 }
 
-class Walk extends JobState {
+class Walk extends JobNext {
   /** The worker waits for the rest of the JOB. */
   private open = false;
   /** The worker's question to the person, until it is put to them. */
@@ -65,22 +54,8 @@ class Walk extends JobState {
   /** The model that answers writes lines twice without meaning it, and the lines of this answer that went. */
   private repeats = false;
   private readonly went = new Set<string>();
-  /** What quick presses did since the worker was asked last. */
-  private meanwhile: string[] = [];
   /** The person's words came with this question: when the worker then stops, that is their stop. */
   private fresh = false;
-
-  // ---- stuck (`judge`) ----
-  /** The stronger model works this spot: why, and how often it was asked. */
-  private help: { why: string; asked: number } | null = null;
-  /** There is no stronger model, or it can't answer now: the worker goes on alone. */
-  private helpless = false;
-  /** Answers in a row that changed nothing, and what failed so far. */
-  private still = 0;
-  private readonly fell = new Set<string>();
-  /** The end the worker gave when it wanted to stop. The stronger model looks first, once in a job. */
-  private gaveUp: MoonEnd | null = null;
-  private handed = false;
 
   async run(): Promise<MoonResult> {
     // An error must not lose the bill and what was done so far.
@@ -121,8 +96,17 @@ class Walk extends JobState {
       return;
     }
     if (c.tail && !repeatsName(c.tail, nameOf(page, c.n))) {
-      this.note({ talk: line });
-      return;
+      const words = quotedOnly(c.tail);
+      if (words === null) {
+        this.note({ talk: line });
+        return;
+      }
+      // Its letter is missing. Passed over as talk, the Send right behind it would send an empty mail (seen with Haiku, 29.12.2026).
+      if (page.kinds[c.n ?? 0] !== 'field') {
+        this.failed.push(`"${line.slice(0, 80)}" is no command`);
+        return;
+      }
+      Object.assign(c, { do: 'type', text: words, enter: false, tail: undefined });
     }
     if (this.blind && c.ahead === undefined && !AFTER_AHEAD.test(c.do)) {
       this.drop(line, 'look at this page first');
@@ -186,84 +170,6 @@ class Walk extends JobState {
     await act(this, c, line);
   }
 
-  /**
-   * A prepared step gets the number of the one thing it means here. `old`: the page as it stood before the last press; while it
-   * still stands there unchanged, the new one is only late. A page that did change and lacks the thing is another one than
-   * expected: the step is dropped at once, and the worker looks.
-   */
-  private async fits(c: MoonLine, line: string, old: Read | null): Promise<boolean> {
-    const { page, at } = this;
-    const until = performance.now() + Math.min(LATE_MS, this.rest());
-    const late = (): boolean => old !== null && same(old, at.last);
-    while (late() && !page.ask && performance.now() < until) {
-      await this.wait(new Promise((done) => { setTimeout(done, AGAIN_MS); }));
-      await this.settle();
-      await this.look();
-    }
-    const found = late() ? { why: 'the page did not change' } : thingFor(page, c);
-    const why = 'why' in found ? found.why : heldBack(page, c, found.n, this.written);
-    if (why !== null || !('n' in found)) {
-      this.drop(line, why ?? '');
-      return false;
-    }
-    c.n = found.n;
-    this.blind = true;
-    return true;
-  }
-
-  private drop(line: string, why: string): void {
-    this.dropped = true;
-    this.extra.push(`NOT RUN, nor anything after it: ${line.slice(0, 120)} (${why}). All before it went. Go on from this page.`);
-    this.note({ line, why });
-  }
-
-  /** The model says the job is done, or that it can't be. */
-  private async finish(c: MoonLine, how: 'done' | 'stop'): Promise<void> {
-    const { page, at } = this;
-    // A worker can answer a question or describe a draft in any language. Its words cannot
-    // verify a final action, even if they quote a delivery status that really is on the page.
-    const end = how === 'stop' ? 'stopped' : 'answer';
-    const says = how === 'stop' ? { answer: 'The worker ended the job here.', claim: c.text, plain: c.text } : { answer: c.text ?? '' };
-    if (this.acted) {
-      // It answers in the same breath as its last press: the page has to show that it took it.
-      const before = this.lastFull ?? at.last;
-      const changed = await this.settle();
-      const now = await this.look();
-      const fresh = now.lines.filter((l) => !before.lines.includes(l));
-      const on = place(this.seen, c.shown);
-      const no = how === 'done'
-        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, shown: c.shown, stands: on !== null, woes: this.woes }) : null;
-      this.dirty = false;
-      if (no) {
-        this.failed.push(`= : ${no}`);
-        return;
-      }
-      const said = fresh.filter((l) => !/^\[/.test(l) && !/^#/.test(l) && !/ \| /.test(l) && l.length < 200).slice(0, 2);
-      this.end = { end, ...says, said, shown: on && linesOf(on, c.shown ?? '') };
-      return;
-    }
-    const want = bare(c.shown ?? '');
-    const on = place(this.seen, c.shown);
-    if (how === 'done' && want && !on && !this.told) {
-      this.told = true;
-      this.failed.push('these words do not stand on any page you saw; give words exactly as they stand there, or look again');
-      return;
-    }
-    if (how === 'done' && want && !on) { // told once and still nowhere: it would only be the model's word
-      this.end = {
-        end: 'stopped', answer: 'The worker gave an answer, but no page I saw shows what it cites.', claim: c.text, shown: null,
-        plain: `No page I saw shows this, so it is not confirmed: ${c.text ?? ''}`,
-      };
-      return;
-    }
-    this.end = {
-      end,
-      ...says,
-      shown: on && linesOf(on, c.shown ?? ''),
-      shownAt: on?.url ?? null,
-    };
-  }
-
   // ---- the walk ----
 
   private async walk(): Promise<void> {
@@ -321,66 +227,6 @@ class Walk extends JobState {
       }
       this.judge(before, waited || this.waiting || (this.extra.length > 0 && !this.dropped));
     }
-  }
-
-  /**
-   * The one place for a press that is found faster than the worker finds it: after the steps the worker prepared, before it is
-   * asked. It is asked again on every new screen until it is not sure. What it did, the worker reads as PRESSED MEANWHILE.
-   * Nothing of it goes while something failed, the person said something, the page asks, or a sign-in stands open; and what could
-   * pay, send, delete or agree goes to the worker (ahead.ts `heldBack`).
-   */
-  private async quickly(): Promise<void> {
-    const { page, at, quick } = this;
-    if (!quick) return;
-    const busy = (): boolean => !!this.failed.length || !!this.extra.length || this.waiting || !!this.help || page.ask || page.pending || at.last.login || this.late();
-    for (let k = 0; k < QUICK_MOST && !busy(); k++) {
-      const found = await this.wait(quick({ job: this.job, look: at.last, page, did: this.did, signal: this.over.signal })).catch((error: unknown) => {
-        this.alive();
-        this.note({ quickly: String(error) });
-        return null;
-      });
-      if (!found || busy() || !page.order.includes(found.n)) return;
-      const press: MoonLine = { do: 'press', n: found.n };
-      const why = heldBack(page, press, found.n, this.written);
-      if (why !== null) {
-        this.note({ quickly: why, ...found });
-        return;
-      }
-      const before = at.last;
-      const from = this.did.length;
-      this.acted = 0;
-      this.by = { model: found.model, quick: true, asked: found.asked, sure: found.sure };
-      await act(this, press, String(found.n));
-      if (this.failed.length) return;
-      this.meanwhile.push(...this.did.slice(from));
-      await this.settle();
-      await this.look();
-      await this.signIn();
-      if (same(before, at.last)) return;
-    }
-  }
-
-  /**
-   * After an answer: is the worker stuck, or is it out again? Stuck is what the code can see: two answers in a row that changed
-   * nothing, or the same thing not done a second time; or the worker says itself that it can't (`line`, stop). Then the
-   * stronger model gets the same conversation until the page moved on, and the worker has it back.
-   */
-  private judge(before: Read, excused: boolean): void {
-    const moved = !same(before, this.at.last);
-    const falls = this.failed.map((why) => /(?<!\d)\d{3,4}(?!\d)/.exec(why)?.[0] ?? why.slice(0, 40));
-    const again = falls.some((one) => this.fell.has(one));
-    for (const one of falls) this.fell.add(one);
-    if (this.help) {
-      if (!this.help.asked || (!(moved && !falls.length) && this.help.asked < HELP_MOST)) return;
-      this.help = null;
-      this.still = 0;
-      this.fell.clear();
-      return;
-    }
-    this.still = moved || excused ? 0 : this.still + 1;
-    if (this.helpless || !(falls.length || this.still)) return;
-    if (again || this.still >= STILL_MOST) this.help = { why: again ? 'the same thing was not done again' : 'its last answers changed nothing on this screen', asked: 0 };
-    this.onTrouble?.();
   }
 
   private async restOfJob(): Promise<void> {
@@ -488,33 +334,5 @@ class Walk extends JobState {
     }
   }
 
-  // ---- the result ----
 
-  private async result(end: MoonEnd): Promise<MoonResult> {
-    const { page, at } = this;
-    const paid = [...this.bill]; // what is cancelled now adds nothing any more
-    let where: unknown = null;
-    if (end.shown && end.shownAt === page.url && !this.over.signal.aborted) {
-      where = await this.wait(page.find(end.shown.replace(/[[\]|]/g, ' ').trim())).catch(() => null);
-    }
-    const safe = (x: string): string => page.safe(x);
-    return {
-      ...end,
-      answer: safe(end.answer),
-      ...(end.claim ? { claim: safe(end.claim) } : {}),
-      ...(end.plain ? { plain: safe(end.plain) } : {}),
-      ...(end.shown ? { shown: safe(end.shown) } : {}),
-      ...(end.shownAt ? { shownAt: safe(end.shownAt) } : {}),
-      ...(end.said ? { said: end.said.map(safe) } : {}),
-      where,
-      did: this.did.map(safe),
-      url: safe(page.url || this.start || ''),
-      title: at.last.head.split('\n')[0],
-      ms: Math.round(performance.now() - this.t0),
-      dollars: this.spent(),
-      calls: paid.length,
-      bill: paid,
-      messages: this.messages,
-    };
-  }
 }
