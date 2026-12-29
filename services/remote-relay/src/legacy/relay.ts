@@ -51,6 +51,7 @@ import {
   newChallenge, opaque, parseControl, peerList, remoteIdOf, signed, tunnelOf, type Frame, type Proven,
 } from './protocol.ts';
 import { SlowLane } from './slow-lane.ts';
+import { appOf, createCounts, useOf, type Counts } from '../counts.ts';
 import { membershipOf, removedOf, type Membership } from '../company.ts';
 import { TTL_SECONDS, type TurnIssuer } from './turn.ts';
 import { createNumbers, isPersonNumber, personOf, type NumberAnswer, type NumberStore, type PersonProof } from '../numbers.ts';
@@ -79,6 +80,8 @@ export interface RelayOptions {
   direct?: Pick<DirectRelay, 'adopt'>;
   /** Mounted on another HTTP server instead of listening: that server passes upgrades to `handleUpgrade`. */
   noServer?: boolean;
+  /** Where uses are counted (counts.ts), when another server counts into the same; absent: its own, into `numbers` if it can. */
+  counts?: Counts;
   log?: (message: string, data?: Record<string, number | string>) => void;
   now?: () => number;
   /** The `ws` server class (default: this package's dependency; tests elsewhere may pass their own copy). */
@@ -119,6 +122,11 @@ interface Conn {
   removed: Set<string>;
   /** The person whose number it answers for (`have` said yes); it is then found under that number alone. */
   person?: PersonProof;
+  /** For the counts (counts.ts): the app version of its hello, and whether a browser or app window opened the socket. */
+  app?: string;
+  page: boolean;
+  /** Its hello named no user of a company, as a courier's does. */
+  bare?: boolean;
   /** A number command of it is with the database (one at a time). `hide`: it said meanwhile that it is not to be found. */
   numbering?: { hide: boolean };
   /** The devices it has presence for now (pins or company). */
@@ -196,6 +204,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   let nextPair = 1;
 
   const numbers = options.numbers && createNumbers({ store: options.numbers, limits, now, log });
+  const counts = options.counts ?? createCounts({ store: options.numbers, log, now });
 
   const send = (conn: Conn, frame: Frame) => {
     // It reads nothing and its answers pile up here: ended. Tunnel data stops at maxBufferedBytes already, so a slow reader stays.
@@ -302,13 +311,14 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const old = byFp.get(fp);
     if (old) { old.ws.close(4009, 'replaced'); drop(old); }
     const member = frame.v === PROTOCOL_V2 ? membershipOf(frame, pub) : undefined; // P5: a device of a company
-    Object.assign(conn, { fp, pub: b64url(pub), box: b64url(box), boxSig: frame.boxSig as string, findable: frame.findable === true, port: portOf(frame.port), peers, codes: member ? [] : chainCodes(frame, fp), member, removed: member ? removedOf(frame.removed) : new Set<string>() });
+    Object.assign(conn, { app: appOf(frame.app), bare: Array.isArray(frame.users) && !frame.users.length, fp, pub: b64url(pub), box: b64url(box), boxSig: frame.boxSig as string, findable: frame.findable === true, port: portOf(frame.port), peers, codes: member ? [] : chainCodes(frame, fp), member, removed: member ? removedOf(frame.removed) : new Set<string>() });
     byFp.set(fp, conn);
     if (member) byCompany.set(member.company, (byCompany.get(member.company) ?? new Set<Conn>()).add(conn));
     index(conn);
     const online = [...around(conn)].filter((other) => visible(conn, other));
     for (const other of online) { conn.seen.add(other); other.seen.add(conn); }
     send(conn, { t: 'ready', fp, online: online.map(entry) });
+    counts.add('sign-in', conn);
     for (const other of online) presence(other, conn, true);
     if (conn.removed.size) refreshCompany(member?.company); // its removed list may hide devices of its company from each other
   }
@@ -337,6 +347,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     conn.tunnels.add(tid);
     other.tunnels.add(tid);
     send(conn, { t: 'opened', ref, tid, ...(held ? { held } : {}) });
+    counts.add(useOf(conn, other), conn);
     // e: the opener's ephemeral key, es: its device key's signature over it (checked by the receiver).
     send(other, { t: 'incoming', tid, from: conn.fp, ...(frame.e ? { e: frame.e } : {}), ...(frame.es ? { es: frame.es } : {}) });
   }
@@ -380,6 +391,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
       }
     }
     send(conn, { t: 'found', ref, ...(named.length ? { root: named[0].person!.root } : {}), entries: named.map((other) => ({ pub: other.pub, box: other.box, boxSig: other.boxSig, links: other.person!.links })) });
+    if (!conn.page) counts.add('typed-number', conn); // a page searches on its way to a meeting: it counts as guest
   }
 
   function find(conn: Conn, frame: Frame): void {
@@ -405,6 +417,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     }
     found.length = Math.min(found.length, 4);
     send(conn, { t: 'found', ref: frame.ref, entries: found.map((other) => ({ pub: other.pub, box: other.box, boxSig: other.boxSig, ...proof(other, id) })) });
+    if (!conn.page && frame.fp === undefined) counts.add('typed-number', conn); // with `fp`: a later step of the same search
   }
 
   function pair(conn: Conn, frame: Frame): void {
@@ -493,7 +506,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     if (!conn.fp) {
       if (frame.t === 'hello' && frame.directOnly === true && options.direct) {
         drop(conn); // from here on its messages count only there
-        options.direct.adopt(conn.ws, conn.ip, conn.challenge, data);
+        options.direct.adopt(conn.ws, conn.ip, conn.challenge, data, conn.page);
       } else if (frame.t === 'hello') register(conn, frame);
       else conn.ws.close(4000, 'hello first');
       return;
@@ -734,7 +747,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const source = sourceOf(ip);
     if (conns.size >= limits.maxConnections || (perIp.get(source) ?? 0) >= limits.maxPerIp) { ws.close(1013, 'busy'); return; }
     const conn: Conn = {
-      ws, source, wide: wideOf(ip), ip, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), tunnels: new Set(), paused: false, held: new Map(), heldBytes: 0, full: false, waiters: new Set(), alive: true,
+      ws, page: request.headers.origin !== undefined, source, wide: wideOf(ip), ip, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), tunnels: new Set(), paused: false, held: new Map(), heldBytes: 0, full: false, waiters: new Set(), alive: true,
       control: new Bucket(limits.controlPerSecond, limits.controlPerSecond * 3, now),
       bytes: new Bucket(limits.bytesPerSecond, limits.bytesPerSecond * 8, now),
     };
@@ -768,7 +781,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     return { connections: conns.size, devices: byFp.size, tunnels: tunnels.size, pairs: pairs.size, tunnelBytesToday: day.get('*'), slowTunnels: slow, slowBytesToday: day.get('slow'), slowHeldBytes: heldBytes, budgetsReachedToday: day.get('reached'), tunnelsOn, turnToday: logins.get('*'), turnOn: Boolean(options.turn), numbersOn: Boolean(numbers) };
   }
 
-  const close = () => new Promise<void>((done) => {
+  const shut = () => new Promise<void>((done) => {
     clearInterval(keepalive);
     clearInterval(turning);
     for (const conn of [...conns]) { conn.ws.terminate(); drop(conn); }
@@ -777,6 +790,10 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     server.close(() => done());
     server.closeAllConnections?.();
   });
+  const close = async () => {
+    await shut();
+    if (!options.counts) await counts.close();
+  };
   if (!server) return { port: 0, stats, handleUpgrade, close };
   return new Promise((resolve, reject) => {
     server.once('error', reject);
