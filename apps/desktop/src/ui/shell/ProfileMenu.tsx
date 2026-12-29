@@ -58,6 +58,8 @@ import { inNativeApp } from '../pwa/native.ts';
 import { addCompany, phoneCompanies, switchCompany } from '../pwa/phone-companies.ts';
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
+import { friends, news } from './friends/state.ts';
+import { newsLine, PEOPLE } from './friends/words.ts';
 import { useMyIdMenu } from './my-id/menu.tsx';
 import { openUser, userGroups, userName } from './user-groups.ts';
 
@@ -258,8 +260,9 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const add = phone ? () => { close(); addCompany(); } : listed ? () => { close(); setAdding(true); } : undefined;
   return (
     <>
-      <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (open) { close(); return; } loadCompanies(); my.begin(); setOpen(true); }}>
+      <button ref={ref} type="button" class="profile-button" aria-label={`Profile menu${news.value ? `, ${PEOPLE}: ${newsLine(friends.value)}` : ''}`} aria-haspopup="menu" aria-expanded={open} onClick={() => { if (open) { close(); return; } loadCompanies(); my.begin(); setOpen(true); }}>
         {face(props.size ?? 36)}
+        {news.value && <span class="profile-news" />}
       </button>
       <Menu
         anchor={ref.current}

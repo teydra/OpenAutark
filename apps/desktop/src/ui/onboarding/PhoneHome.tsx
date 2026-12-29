@@ -23,6 +23,7 @@ import { CreateCard, DeviceCard } from './HomeCards.tsx';
 import { homeNow, useHome } from './home.ts';
 import { Card, Choice } from './parts.tsx';
 import { askCompany, askLook, callHome, followHome, homeLook, phoneLink, phoneStage } from './phone-home.ts';
+import { FriendsLayer } from '../shell/friends/FriendsLayer.tsx';
 import { PhoneHomeMenu } from './PhoneHomeMenu.tsx';
 import { TermsWords } from './TermsCard.tsx';
 
@@ -106,6 +107,7 @@ function PhoneHome() {
           </div>
         </div>
       </main>
+      <FriendsLayer phone />
       <ConfirmHost />
       <ContextMenuHost />
     </div>
