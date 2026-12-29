@@ -33,13 +33,19 @@ function asar() {
   return Buffer.concat([head, data]);
 }
 
+// The child writes its result itself; the main process writes why there is none (its exit code and output), as neither
+// process of a windowed program surely has a console to say it on.
 const MAIN = `
 const { app, utilityProcess } = require('electron');
+const disk = require('original-fs');
+const say = (text) => disk.appendFileSync(process.env.ASAR_OUT + '.log', text + '\\n');
+process.on('uncaughtException', (error) => { say('main: ' + error.stack); app.exit(1); });
 app.disableHardwareAcceleration();
 app.whenReady().then(() => {
-  const child = utilityProcess.fork(process.env.ASAR_CHILD, [], { stdio: 'inherit' });
-  child.once('message', (said) => { require('original-fs').writeFileSync(process.env.ASAR_OUT, JSON.stringify(said)); app.exit(0); });
-  child.once('exit', (code) => app.exit(code || 1));
+  const child = utilityProcess.fork(process.env.ASAR_CHILD, [], { stdio: 'pipe' });
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => say(String(data)));
+  child.on('error', (...said) => say('child error: ' + said.join(' ')));
+  child.once('exit', (code) => { say('child exit: ' + code); app.exit(0); });
 });
 `;
 
@@ -74,7 +80,8 @@ const own = path.join(process.resourcesPath, 'default_app.asar');
 const before = await round('before');
 const on = onlyOwnArchives();
 const after = await round('after');
-process.parentPort.postMessage({ before, on, after, own: { kind: kind(fs.statSync(own)), name: typeof JSON.parse(fs.readFileSync(path.join(own, 'package.json'), 'utf8')).name } });
+disk.writeFileSync(process.env.ASAR_OUT, JSON.stringify({ before, on, after, own: { kind: kind(fs.statSync(own)), name: typeof JSON.parse(fs.readFileSync(path.join(own, 'package.json'), 'utf8')).name } }));
+process.exit(0);
 `;
 
 test('a built app in the company folder is a file to the runtime and can be deleted while it runs; its own archive is still read', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
@@ -96,7 +103,8 @@ test('a built app in the company folder is a file to the runtime and can be dele
     const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env;
     await new Promise((resolve, reject) => execFile(electron, [`--user-data-dir=${path.join(base, 'profile')}`, main],
       { env: { ...env, ASAR_BASE: base, ASAR_CHILD: child, ASAR_OUT: out }, timeout: 90_000, windowsHide: true },
-      (error, stdout, stderr) => error ? reject(new Error(`${error.message}\n${stdout}\n${stderr}`)) : resolve()));
+      (error, stdout, stderr) => error || !existsSync(out)
+        ? reject(new Error(`no result: ${error?.message ?? ''}\n${stdout}\n${stderr}\n${existsSync(`${out}.log`) ? readFileSync(`${out}.log`, 'utf8') : 'no log'}`)) : resolve()));
     const { before, on, after, own } = JSON.parse(readFileSync(out, 'utf8'));
 
     assert.equal(before.lstat.saw, 'folder', 'Electron alone: an archive is a folder');
