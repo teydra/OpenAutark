@@ -1,0 +1,30 @@
+// Addresses as they stand in a message, an SDP and a QR (28.12.2026). One spelling rule for every platform, written out here
+// because the parsers of Node, Java and Swift do not agree on the odd ones (leading zeros, a dotted end, a zone):
+//   IPv4  four numbers 0-255 without leading zeros
+//   IPv6  groups of 1-4 hex digits, eight of them, or fewer with one `::`; no dotted end, no zone
+// Owns: this question. Never: whether an address can be reached, or whose it is.
+
+/** 4 or 6 when `text` is an address, else undefined. */
+export function ipKind(text: string): 4 | 6 | undefined {
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(text)) return text.split('.').every((part) => String(Number(part)) === part && Number(part) <= 255) ? 4 : undefined;
+  const halves = text.split('::');
+  if (halves.length > 2) return undefined;
+  const groups = halves.flatMap((half) => (half === '' ? [] : half.split(':')));
+  if (!groups.every((group) => /^[0-9a-fA-F]{1,4}$/.test(group))) return undefined;
+  return (halves.length === 2 ? groups.length <= 7 : groups.length === 8) ? 6 : undefined;
+}
+
+export const isPort = (text: string, least = 1): boolean => /^[1-9]\d{0,4}$/.test(text) && Number(text) >= least && Number(text) <= 65_535;
+
+/** 4 or 6 when `text` is `ip:port` or `[ip6]:port`, else undefined. */
+export function placeKind(text: string): 4 | 6 | undefined {
+  const [, ip6, ip4, port] = /^(?:\[([0-9a-fA-F:]+)\]|([0-9.]+)):(\d+)$/.exec(text) ?? [];
+  if (port === undefined || !isPort(port)) return undefined;
+  return ip6 !== undefined ? (ipKind(ip6) === 6 ? 6 : undefined) : ipKind(ip4!) === 4 ? 4 : undefined;
+}
+
+/** 4 or 6 when `text` is `turn:<place>?transport=udp` or `=tcp`, else undefined. */
+export function turnKind(text: string): 4 | 6 | undefined {
+  const [, place] = /^turn:([^?]+)\?transport=(?:udp|tcp)$/.exec(text) ?? [];
+  return place === undefined ? undefined : placeKind(place);
+}

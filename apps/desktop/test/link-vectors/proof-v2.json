@@ -1,0 +1,1172 @@
+{
+  "about": [
+    "Three whole pairings with every step between (28.12.2026): a phone becomes its owner's device by the number and four digits, two",
+    "persons become friends by the QR, a phone joins a company by the join code. `node test/link-vectors/pairing.ts` writes",
+    "proof-v2.json, read by test/unit/link/pairing.test.ts and by the apps for Android and iPhone.",
+    "Bytes are hex; what stands in a message, a word or a signed text is written as it is there (`q` hex, the rest base64url without padding).",
+    "- keys       the Ed25519 keys by name: seed (hex) and public key (base64url)",
+    "- ceremonies `began`   place, the root of the first messages, and what the asker looks for (`sought`)",
+    "             `reply`   the X25519 secrets of the two reply keys (as drawn, not clamped); rk and ak are their public keys",
+    "             `asks`, `takes`  the two messages without v, m, f, ts; they run under `began`, all words under `talk`",
+    "             `steps`   CPace from the secret to the proofs: channel, the generator's string, hash and point, the scalars, the",
+    "                       points, the shared point, the taker's associated data, the 64 bytes of the session, the MAC key, both",
+    "                       proofs and `join`",
+    "             `signed`  every text and its signature, by the key with that name",
+    "             `words`   what goes over the talk root, in this order; `from` says who speaks. The JSON is one way to write it",
+    "             `grant`   (company) what is sealed, the key it is sealed with, and its nonce",
+    "- wrong      words that must not be taken: `in` the ceremony, `word` in place of its own one, `no` the check that says so first.",
+    "             `sought` stands there when the asker looks for something else",
+    "- digits     `digits` on the asker's side and those of the ceremony on the taker's, all else as in `in`: `askerY` and `takerY` are what goes",
+    "             over, `takerProofSent` is the proof the taker sends for them, `takerProofExpected` the one the asker works out: `no` is",
+    "             `proof`. In the second one `takerY` is no point to work with: `no` is `point`, said to the other side like a wrong proof"
+  ],
+  "keys": [
+    {
+      "name": "root",
+      "seed": "2be449f3cbd227569758396d97032cae339ce8c19e5dba2361e95c3cddaa5d0c",
+      "pub": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE"
+    },
+    {
+      "name": "first",
+      "seed": "de40166034da9ff28f2f4997d0fabb1d63f3d66f21c86f532b5b218488fc6115",
+      "pub": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk"
+    },
+    {
+      "name": "pc",
+      "seed": "03e173e16ec672b076c1399790f1b1caab04e54b342523af2ead375a9f224f8b",
+      "pub": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A"
+    },
+    {
+      "name": "phone",
+      "seed": "921edb44797ea4de4b025cdbc9c5d7c8115ba33c39ff894dff993760e3719c1a",
+      "pub": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U"
+    },
+    {
+      "name": "friend root",
+      "seed": "ec61e54d01b0dd8676d7d6e29ca5326abe28f004d937ebb62f33f6aa0241eb7c",
+      "pub": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8"
+    },
+    {
+      "name": "friend",
+      "seed": "a2c1740463eb70e5ca91f6e0090301a974dffc2a995550e1460c99ce6b474991",
+      "pub": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM"
+    },
+    {
+      "name": "company",
+      "seed": "b5d912e00c8172011f21c570be4dafe9574f35569f6177af0013cec744f20e13",
+      "pub": "TkWGxmlWd8OK6ufFQB8thMSWYeldZimh7tlnWUjYMBk"
+    },
+    {
+      "name": "desk",
+      "seed": "d1c720b9d42d09fd18b51dafadbacd0074a821a5fb03af5337f0699d33b21938",
+      "pub": "y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A"
+    },
+    {
+      "name": "guest",
+      "seed": "5c42bbdf18ad3b5b22742fa081403a5d6decd59deefe10e387eb783713e45b37",
+      "pub": "bpcQINdagiiB492ena5ABoF4I60XnWbPpv-a9_T7Ls0"
+    },
+    {
+      "name": "stranger",
+      "seed": "3170de7ab09a680b1d1dd03b0fe9de81c3fcaa0159e66104dfe6c2488f9e478f",
+      "pub": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc"
+    }
+  ],
+  "ceremonies": [
+    {
+      "want": "device",
+      "kind": "phone",
+      "asker": "phone",
+      "taker": "pc",
+      "began": {
+        "place": "554840616",
+        "digits": "4071",
+        "root": "5aaf0e1d26a6654acf6694afd077dcb16e3cf28d624d2ef69ef6e6f2522d089a",
+        "relayPlace": "5aaf0e1d26a6654acf6694afd077dcb16e3cf28d624d2ef69ef6e6f2522d089a",
+        "sought": {
+          "number": "554840616",
+          "fingerprint": "7764a684b4656c9a1ff2a8dbf3b1bdb7544c0c13d26be16b087ae5969333aa8a"
+        }
+      },
+      "reply": {
+        "asker": "af0310388d632d20be6968225096d9264ee1c9103463201f70d6f49e9ba20b77",
+        "taker": "d9870a4ae4f4a4d6380d8709525fa99cf148f953aa272a6784c0224c0527db47"
+      },
+      "asks": {
+        "t": "ask",
+        "q": "3087350f3e979a68949c64bb3dc4c3b9",
+        "rk": "xN82QVfZ2DLM4JPkdYiTTQto02elfIfjGVb8dqn4qUU",
+        "kind": "phone",
+        "want": "device"
+      },
+      "takes": {
+        "t": "take",
+        "q": "3087350f3e979a68949c64bb3dc4c3b9",
+        "ak": "gXcF95mbidmq6DSLPtUA6a1sND2gsp4yTfR0XwFSLgQ"
+      },
+      "talk": {
+        "root": "58eea50761c1ab934c95b645ab8b22a2777799904a80685fcbc9ed2bc1559a4f",
+        "relayPlace": "5aaf0e1d26a6654acf6694afd077dcb16e3cf28d624d2ef69ef6e6f2522d089a"
+      },
+      "steps": {
+        "secret": "34303731",
+        "channel": "0b77662d70726f6f662d7632066465766963650570686f6e650935353438343036313620c4df364157d9d832cce093e47588934d0b68d367a57c87e31956fc76a9f8a94520817705f7999b89d9aae8348b3ed500e9ad6c343da0b29e324df4745f01522e04",
+        "generatorString": "0843506163653235350434303731710000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650b77662d70726f6f662d7632066465766963650570686f6e650935353438343036313620c4df364157d9d832cce093e47588934d0b68d367a57c87e31956fc76a9f8a94520817705f7999b89d9aae8348b3ed500e9ad6c343da0b29e324df4745f01522e04103087350f3e979a68949c64bb3dc4c3b9",
+        "generatorHash": "0a9297938cddb0ca9448863a2df4e37f79e8e8a0419206f383b2996f32ac10e7",
+        "generator": "37f328662584e507bad6188953764f0f1d7368610b8e65f1cdf6036c6e645e79",
+        "askerScalar": "178cc2f3e16a4a8af0b855df4bd52de0223b5e706c55fb5ac8450fd4c67fb9a4",
+        "askerY": "94328f3515d4128057b52ef813ff105d0f4b2dc1daee24012fd974bb37c1625e",
+        "takerScalar": "bed7ab402e346df452af253c9bdbe20c138291673ea3a0665f77dd25d5317b78",
+        "takerY": "1a42cbe3f16b555a8f50ccd6994bf1786ee0c97ef50920a1f5c89c5dcc894968",
+        "shared": "3caa6d407cb082bc9dd3df7736f9ea9788304f8cd78429da19503e7ed1438740",
+        "takerData": "209202513eaaf5279072ef8924019520d69d1519d61d07db0f6e6bdf5ee81ac4e120d07b81d434b987778c50cbc52c965084dad021805997ddc12c1537c5c56cef80",
+        "session": "887df6e7a7b43f437db0c13d2ee22e729e61b7f88565f3c167c1cb246833afb824b69da162eb64996e70bf7bb82ce9751c23f855f4a801cd1b51c988b6d3a7fe",
+        "macKey": "ec50213f479cad4a93601c332e9a844bb9876d1943d67f1b4d0dcdb37dba363adf596b130f54dc9f7ee0dc2ce8753390057e318c9fa2c4e518158a1a2edc7380",
+        "askerProof": "b424b818cc165c6959327419fec39cb677ff9ffcf522a0129d0ede2d07cf7bab",
+        "takerProof": "4a131c768f223e680a8909b5ef3b2d9af515f1e4b064e75ba87bb46ec3bde68d",
+        "join": "fXQu8o8ENlMS39Yj1SN64A"
+      },
+      "signed": {
+        "who": {
+          "by": "pc",
+          "text": "wf-who-v2|3087350f3e979a68949c64bb3dc4c3b9|xN82QVfZ2DLM4JPkdYiTTQto02elfIfjGVb8dqn4qUU|gXcF95mbidmq6DSLPtUA6a1sND2gsp4yTfR0XwFSLgQ|GkLL4_FrVVqPUMzWmUvxeG7gyX71CSCh9cicXcyJSWg",
+          "signature": "fkZI8Oww5dhnYUJRpR6gE_Tc9vr-Gxo63fmJ4UcEAs1DI0b6spvEfI0HAxFNK7oleB1MCbxq7xahz6iUfqXNAQ"
+        },
+        "mine": {
+          "by": "phone",
+          "text": "wf-mine-v2|3087350f3e979a68949c64bb3dc4c3b9|xN82QVfZ2DLM4JPkdYiTTQto02elfIfjGVb8dqn4qUU|gXcF95mbidmq6DSLPtUA6a1sND2gsp4yTfR0XwFSLgQ|lDKPNRXUEoBXtS74E_8QXQ9LLcHa7iQBL9l0uzfBYl4",
+          "signature": "vyL7UJe8HiPX9TXodU2mL7Id5Zugb6aYmBBzVGE4rkpwQixcHktQuu_HmAxaaOMgkSPfHlWecUNgcaQt_MvEBA"
+        },
+        "join": {
+          "by": "phone",
+          "text": "wf-person-join-v1|kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE|0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A|2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U|fXQu8o8ENlMS39Yj1SN64A",
+          "signature": "MLmcBGLVVAFVOal_whLkdkDDTPnsi1yHUljnpu0W51pA-mlnZo4SL8lMUL54gfRxtTwPI6vO-GVAMPmlqvMIBg"
+        },
+        "add": {
+          "by": "pc",
+          "text": "wf-person-add-v1|kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE|0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A|2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U|fXQu8o8ENlMS39Yj1SN64A",
+          "signature": "lvtO3wd5Yqtrc--i20Q1rVwFUN07E8b-iZWF5QzXdRqO3ybn-L3mOquFm88xAyeWXG5Cs4KgIt_G2IxSZ7RoCg"
+        }
+      },
+      "words": [
+        {
+          "from": "asker",
+          "word": {
+            "w": "point",
+            "y": "lDKPNRXUEoBXtS74E_8QXQ9LLcHa7iQBL9l0uzfBYl4"
+          }
+        },
+        {
+          "from": "taker",
+          "word": {
+            "w": "who",
+            "y": "GkLL4_FrVVqPUMzWmUvxeG7gyX71CSCh9cicXcyJSWg",
+            "proof": "ShMcdo8iPmgKiQm17zstmvUV8eSwZOdbqHu0bsO95o0",
+            "id": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "sig": "fkZI8Oww5dhnYUJRpR6gE_Tc9vr-Gxo63fmJ4UcEAs1DI0b6spvEfI0HAxFNK7oleB1MCbxq7xahz6iUfqXNAQ",
+            "chain": [
+              {
+                "t": "open",
+                "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+                "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+                "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+                "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+              },
+              {
+                "t": "add",
+                "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+                "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+                "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+                "join": "5-KVGVBB_6TAfPsNiYX2lw",
+                "yes": "5mnXvmgjtz2QR8UsJBo5SAjaBWs4wcynAqTcuANONVNNZ4pqh3HGsI2sFsHXISsdpmY5IGxx45fUcRBTO8LRDA",
+                "sig": "-O6mcOTc3-4cyjALQp7aVnsCvGNBMFqy0Ep43I3s11AfqucOg7kpD--EafHIkPh1Ju_3cX12qjbBeIOSxzMKCQ"
+              }
+            ]
+          }
+        },
+        {
+          "from": "asker",
+          "word": {
+            "w": "mine",
+            "proof": "tCS4GMwWXGlZMnQZ_sOctnf_n_z1IqASnQ7eLQfPe6s",
+            "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "sig": "vyL7UJe8HiPX9TXodU2mL7Id5Zugb6aYmBBzVGE4rkpwQixcHktQuu_HmAxaaOMgkSPfHlWecUNgcaQt_MvEBA",
+            "joinSig": "MLmcBGLVVAFVOal_whLkdkDDTPnsi1yHUljnpu0W51pA-mlnZo4SL8lMUL54gfRxtTwPI6vO-GVAMPmlqvMIBg",
+            "dev": {
+              "id": "dev_e18a09b6acd71a67",
+              "name": "Phone",
+              "kind": "phone",
+              "pub": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+              "addresses": []
+            }
+          }
+        },
+        {
+          "from": "taker",
+          "word": {
+            "w": "done",
+            "name": "Jörg",
+            "dev": {
+              "id": "dev_7ab329db7c3c8365",
+              "name": "PC",
+              "kind": "pc",
+              "pub": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+              "addresses": [
+                "http://192.168.1.20:47812"
+              ]
+            },
+            "list": [
+              {
+                "t": "open",
+                "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+                "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+                "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+                "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+              },
+              {
+                "t": "add",
+                "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+                "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+                "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+                "join": "5-KVGVBB_6TAfPsNiYX2lw",
+                "yes": "5mnXvmgjtz2QR8UsJBo5SAjaBWs4wcynAqTcuANONVNNZ4pqh3HGsI2sFsHXISsdpmY5IGxx45fUcRBTO8LRDA",
+                "sig": "-O6mcOTc3-4cyjALQp7aVnsCvGNBMFqy0Ep43I3s11AfqucOg7kpD--EafHIkPh1Ju_3cX12qjbBeIOSxzMKCQ"
+              },
+              {
+                "t": "add",
+                "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+                "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+                "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+                "join": "fXQu8o8ENlMS39Yj1SN64A",
+                "yes": "lvtO3wd5Yqtrc--i20Q1rVwFUN07E8b-iZWF5QzXdRqO3ybn-L3mOquFm88xAyeWXG5Cs4KgIt_G2IxSZ7RoCg",
+                "sig": "MLmcBGLVVAFVOal_whLkdkDDTPnsi1yHUljnpu0W51pA-mlnZo4SL8lMUL54gfRxtTwPI6vO-GVAMPmlqvMIBg"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "want": "person",
+      "kind": "pc",
+      "asker": "friend",
+      "taker": "first",
+      "began": {
+        "place": "qr",
+        "value": "748b2f954b6630967cd8c7c111d6f37f",
+        "root": "22452a961865baf609c5e32b60a372ecf7e20d17bf09e92fea464acfa9bf58b5",
+        "relayPlace": "22452a961865baf609c5e32b60a372ecf7e20d17bf09e92fea464acfa9bf58b5",
+        "sought": {
+          "number": "554840616",
+          "fingerprint": "7d9ba21da63a2cc3916154cea97a28a653f49165225097d0d61b32430e52ac73"
+        }
+      },
+      "reply": {
+        "asker": "368e434226bea2c48c06fe0f811815e03db8d3039824df1319f062b99f63d17e",
+        "taker": "628c915a081adedd84f9de910888ded9e20b63453ed14ac099630697c251295d"
+      },
+      "asks": {
+        "t": "ask",
+        "q": "b7bd7bfc74ecacbd30510aef5a1ef2ad",
+        "rk": "rTkXbrxy0QzLxVn2Y39wGVeR7oGBt3n8y4eIWOB3MXU",
+        "kind": "pc",
+        "want": "person"
+      },
+      "takes": {
+        "t": "take",
+        "q": "b7bd7bfc74ecacbd30510aef5a1ef2ad",
+        "ak": "NU7w46LN_pmRtT0UvNQkzfwSV9efE9MwV12CQnaIyHc"
+      },
+      "talk": {
+        "root": "33ffd4a83225841439c206df568b67d7098a375c3880a86cd250ae09b4be7893",
+        "relayPlace": "22452a961865baf609c5e32b60a372ecf7e20d17bf09e92fea464acfa9bf58b5"
+      },
+      "steps": {
+        "secret": "748b2f954b6630967cd8c7c111d6f37f",
+        "channel": "0b77662d70726f6f662d763206706572736f6e02706302717220ad39176ebc72d10ccbc559f6637f70195791ee8181b779fccb878858e077317520354ef0e3a2cdfe9991b53d14bcd424cdfc1257d79f13d330575d82427688c877",
+        "generatorString": "08435061636532353510748b2f954b6630967cd8c7c111d6f37f6500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005b0b77662d70726f6f662d763206706572736f6e02706302717220ad39176ebc72d10ccbc559f6637f70195791ee8181b779fccb878858e077317520354ef0e3a2cdfe9991b53d14bcd424cdfc1257d79f13d330575d82427688c87710b7bd7bfc74ecacbd30510aef5a1ef2ad",
+        "generatorHash": "f5a440d75ad6df4901645722a9049e9157bbb7083d40c1ebdb211bbe92a4c775",
+        "generator": "99f3d39af30899fca2c74f30c6c21bfd7ae065b476b7cd8b23edef2a337c6438",
+        "askerScalar": "ac49000b15ceeee046bd9d19339dd0e5330b0474c753117e646afa4b1b58954b",
+        "askerY": "d5dd277c8289d2894b5bec2296d363da9b274cdbbcec5e83470155d86e7cea3a",
+        "takerScalar": "21fe79e782b3c04ce2076ee6259e09e5b354e6059899d83b6c60a8cd4fb0ef63",
+        "takerY": "95c21ade24337a02a3d89c74f02919d0a438140e922c0622d9bdcb481a0b9f52",
+        "shared": "8f0f68b5dec9879ccd335e984315730c4392479f1f570d1248f66b7698854426",
+        "takerData": "209202513eaaf5279072ef8924019520d69d1519d61d07db0f6e6bdf5ee81ac4e120291c409213a85246595c3b5fbc203f3f1b322cf384669281d7c682fc2e141509",
+        "session": "da3e624e5272ae5d0a257fd3dbac64ec7b30c5ac4f71ccfd3f38c58015700f1b06578df27b3648b72d5970e18c308cd0a9dd4bf2e130b1b576db5b9513594451",
+        "macKey": "43a9a00cd1872c877a3576353425ae4282816227f4af8c50dd45b352d2b43f999a481d6d0d63b07898c986395df1556e841ce83ba8920b91f8b71c3e9a429df8",
+        "askerProof": "f807b1646199b81cb883182e795c58d6386649d91a22eeeac467af23e2820568",
+        "takerProof": "dc57769a1a7529c450e2552764de1bcb0bd6596d552b449bed74fc5faec708a5",
+        "join": "dq3HQTo4hnbF0Wsky7Lghg"
+      },
+      "signed": {
+        "who": {
+          "by": "first",
+          "text": "wf-who-v2|b7bd7bfc74ecacbd30510aef5a1ef2ad|rTkXbrxy0QzLxVn2Y39wGVeR7oGBt3n8y4eIWOB3MXU|NU7w46LN_pmRtT0UvNQkzfwSV9efE9MwV12CQnaIyHc|lcIa3iQzegKj2Jx08CkZ0KQ4FA6SLAYi2b3LSBoLn1I",
+          "signature": "h9qGnkZfSw2hQChMsyLm4Z9jPqvtZaw7hnYAffwm1vqCyrJbS2wn2kEWy55vAO7yRqHD3hiBU2q6xchovTR1Aw"
+        },
+        "mine": {
+          "by": "friend",
+          "text": "wf-mine-v2|b7bd7bfc74ecacbd30510aef5a1ef2ad|rTkXbrxy0QzLxVn2Y39wGVeR7oGBt3n8y4eIWOB3MXU|NU7w46LN_pmRtT0UvNQkzfwSV9efE9MwV12CQnaIyHc|1d0nfIKJ0olLW-wiltNj2psnTNu87F6DRwFV2G586jo",
+          "signature": "OUt6vUMaWUMA2B7YKEXj6r9z1mF8Mn8mSSTJCBBB2j_zHiaCll7fSJyw-e192pQtNFQ2GTEzHR7cNit4ucT6DQ"
+        },
+        "note": {
+          "by": "first",
+          "text": "wf-friend-v1|kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE|oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8|KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+          "signature": "kRSIneqMrn1divq9T7JA893os3YKRMnGrmLgQD8CINhNzPxouv4uhxzgxQz9czeYErogvDzGGbNdWgDxHAcJAg"
+        },
+        "noteBack": {
+          "by": "friend",
+          "text": "wf-friend-v1|oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8|kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE|YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+          "signature": "4r-DeWtwdq6hqp3af-rizoNjfkf4tnm1nxwo7UDMHHywqM8mZnNmPQ0AUdfhY09QdZE_Hl3_Lrm8c6IOI_N7Cw"
+        }
+      },
+      "words": [
+        {
+          "from": "asker",
+          "word": {
+            "w": "point",
+            "y": "1d0nfIKJ0olLW-wiltNj2psnTNu87F6DRwFV2G586jo"
+          }
+        },
+        {
+          "from": "taker",
+          "word": {
+            "w": "who",
+            "y": "lcIa3iQzegKj2Jx08CkZ0KQ4FA6SLAYi2b3LSBoLn1I",
+            "proof": "3Fd2mhp1KcRQ4lUnZN4bywvWWW1VK0Sb7XT8X67HCKU",
+            "id": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "sig": "h9qGnkZfSw2hQChMsyLm4Z9jPqvtZaw7hnYAffwm1vqCyrJbS2wn2kEWy55vAO7yRqHD3hiBU2q6xchovTR1Aw",
+            "chain": [
+              {
+                "t": "open",
+                "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+                "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+                "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+                "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+              }
+            ]
+          }
+        },
+        {
+          "from": "asker",
+          "word": {
+            "w": "mine",
+            "proof": "-AexZGGZuBy4gxgueVxY1jhmSdkaIu7qxGevI-KCBWg",
+            "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "sig": "OUt6vUMaWUMA2B7YKEXj6r9z1mF8Mn8mSSTJCBBB2j_zHiaCll7fSJyw-e192pQtNFQ2GTEzHR7cNit4ucT6DQ",
+            "name": "Mia",
+            "id": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "chain": [
+              {
+                "t": "open",
+                "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+                "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+                "yes": "6kf3a6jAaLy_6CKeQ5QJe5fzic7qD3aZrZPoxweylYcquHQF2mTSkk04XkmKKSfU_sEEuR8PFR8GugEsm_pOAA",
+                "sig": "FKtLFzMDqYjewO26-hHVy28UbP4Fq4EyQUJ2uSfQ8xWjDcPiN9UiyraZd1yim_oL5tVTA_zDJf4qBLwRJpWbCg"
+              }
+            ]
+          }
+        },
+        {
+          "from": "taker",
+          "word": {
+            "w": "done",
+            "name": "Jörg",
+            "note": {
+              "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+              "them": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+              "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+              "signed": "kRSIneqMrn1divq9T7JA893os3YKRMnGrmLgQD8CINhNzPxouv4uhxzgxQz9czeYErogvDzGGbNdWgDxHAcJAg"
+            }
+          }
+        },
+        {
+          "from": "asker",
+          "word": {
+            "w": "done",
+            "note": {
+              "me": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+              "them": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+              "by": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+              "signed": "4r-DeWtwdq6hqp3af-rizoNjfkf4tnm1nxwo7UDMHHywqM8mZnNmPQ0AUdfhY09QdZE_Hl3_Lrm8c6IOI_N7Cw"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "want": "company",
+      "kind": "phone",
+      "asker": "guest",
+      "taker": "desk",
+      "began": {
+        "place": "code",
+        "last43": "9MIcVIGbygR3zhjKoeODlNTYI2zMfwFXwVmVhmUWhJI",
+        "root": "0e2b33f38aed5abc555c4dad7a28dfab58acecb1e5546133a7f6e6cb06a0547e",
+        "relayPlace": "0e2b33f38aed5abc555c4dad7a28dfab58acecb1e5546133a7f6e6cb06a0547e",
+        "sought": {
+          "number": "546208481",
+          "olderNumber": "118638683",
+          "fingerprint": "e032132ede0ba37de1715aaf00dee1161da2dfc66c0229e8796b311a1d9b2bbe",
+          "bind": "f4c21c54819bca0477ce18caa1e38394"
+        }
+      },
+      "reply": {
+        "asker": "6391a258cd7717a469c1e3cb894627d94a87c8bc6fd8f03ad165fa79b02df826",
+        "taker": "5bf5b2d3415806da01c0d38dd2fbe10ef30c2a267ab845514af3b0b4446bbe3f"
+      },
+      "asks": {
+        "t": "ask",
+        "q": "9422f9410127ef73dd19ce21f3ad4541",
+        "rk": "0UttCJfGb5Iw3WE4OJiuOcOKoDReL_0qP1KE0myMoz8",
+        "kind": "phone",
+        "want": "company"
+      },
+      "takes": {
+        "t": "take",
+        "q": "9422f9410127ef73dd19ce21f3ad4541",
+        "ak": "6pqhdsnRCJxDcERUY0Z9B413IGQ-svxe4HUKpSs8VTE"
+      },
+      "talk": {
+        "root": "8cc4579188094b9ebbbdf260b7274bb117fdadbf655c5f5c0f7c6c89d3657bd8",
+        "relayPlace": "0e2b33f38aed5abc555c4dad7a28dfab58acecb1e5546133a7f6e6cb06a0547e"
+      },
+      "steps": {
+        "secret": "d4d8236ccc7f0157c159958665168492",
+        "channel": "0b77662d70726f6f662d763207636f6d70616e790570686f6e6504636f646520d14b6d0897c66f9230dd61383898ae39c38aa0345e2ffd2a3f5284d26c8ca33f20ea9aa176c9d1089c4370445463467d078d7720643eb2fc5ee0750aa52b3c5531",
+        "generatorString": "08435061636532353510d4d8236ccc7f0157c159958665168492650000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000610b77662d70726f6f662d763207636f6d70616e790570686f6e6504636f646520d14b6d0897c66f9230dd61383898ae39c38aa0345e2ffd2a3f5284d26c8ca33f20ea9aa176c9d1089c4370445463467d078d7720643eb2fc5ee0750aa52b3c5531109422f9410127ef73dd19ce21f3ad4541",
+        "generatorHash": "6c954142955ee29f94dc7680a74ba4dcf20927941b05c96c058b3b79fdf47155",
+        "generator": "2c2261e0d2dbf68284467adf3668377e182b367e91b8bd38f5e0d6c96b020504",
+        "askerScalar": "9832c55beb58b1269d8362004652ae01163e72f8996b7b62c2dc5bbd147a4ba7",
+        "askerY": "6772c67a2ba7cce76460317bbc460fd2ca521a1db1803e08f68bc19632a2d72a",
+        "takerScalar": "f523fd4e5feea4ab5b2ec80719ba03a910c97288699a6107cb513af0a780121f",
+        "takerY": "8d08c832686305991bae28b9c9725903d25d25c6bf9cf8b41d6546264f312b5d",
+        "shared": "8f9efbac815147cd5b05d850c677d4a27da77516d12da45dcd0360b262dabc0b",
+        "takerData": "204e4586c6695677c38aeae7c5401f2d84c49661e95d6629a1eed9675948d8301920cb622fcf9e1607df7eda29db2fed6847b5db5a9cca892d6aa9ea3cfdeb30c7b0",
+        "session": "e1eae85b5013f9f74fe77f8a7c7d8cf99cb9d5cd3a2c49de18489d5652165dfaff9cdf6b5d43588f5d3efb33feb402447c87f92cb001ac8930afab1a4c92304d",
+        "macKey": "2581f330cc726ab0857b71834084ead3a38c8e20b2efa68453a9c3eecc925d40a479c9fe53b5f80a0af6b7cd36192d792f69eac21221843713ad2bde257c4963",
+        "askerProof": "5a77318d8e2dcea118288ba1dd3b71cfc3435abcda2a9b8a12baf6736142a8c1",
+        "takerProof": "296ee3ffcca5e46c9ad5e24e49b0691ab7b9d64d4bab60d7e4b85d9bc003cdbd",
+        "join": "ErtDnbq35tZDQdKR8_vFMw"
+      },
+      "signed": {
+        "who": {
+          "by": "desk",
+          "text": "wf-who-v2|9422f9410127ef73dd19ce21f3ad4541|0UttCJfGb5Iw3WE4OJiuOcOKoDReL_0qP1KE0myMoz8|6pqhdsnRCJxDcERUY0Z9B413IGQ-svxe4HUKpSs8VTE|jQjIMmhjBZkbrii5yXJZA9JdJca_nPi0HWVGJk8xK10",
+          "signature": "CI7LRu-0aQkOEbCNJJS73ffrnH4dOKFT60vbOF_44mUBwJhcBF9WoVcU6MrIWs3wXDlUdT9gbIZ1pHBmuOzaAg"
+        },
+        "mine": {
+          "by": "guest",
+          "text": "wf-mine-v2|9422f9410127ef73dd19ce21f3ad4541|0UttCJfGb5Iw3WE4OJiuOcOKoDReL_0qP1KE0myMoz8|6pqhdsnRCJxDcERUY0Z9B413IGQ-svxe4HUKpSs8VTE|Z3LGeiunzOdkYDF7vEYP0spSGh2xgD4I9ovBljKi1yo",
+          "signature": "2nkzBqIuOBPhA4BF-0u_4DLpHBEJtiWfPZtfrl9f_gWtghapb1naS1XhEIPgJFYItrB0UkoXX3JRVomcFBJ7CQ"
+        },
+        "certificate": {
+          "by": "company",
+          "text": "wf-cert-v1|TkWGxmlWd8OK6ufFQB8thMSWYeldZimh7tlnWUjYMBk|1|1|y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A",
+          "signature": "oEjoLEy16x7axFTEwa7PxKjCmho6hPXuVr_vEXe3KGVu2EB0oI25JKo6YAJ_jT0_Lvs0CqmcUNh1ba8x5fJAAA"
+        }
+      },
+      "words": [
+        {
+          "from": "asker",
+          "word": {
+            "w": "point",
+            "y": "Z3LGeiunzOdkYDF7vEYP0spSGh2xgD4I9ovBljKi1yo"
+          }
+        },
+        {
+          "from": "taker",
+          "word": {
+            "w": "who",
+            "y": "jQjIMmhjBZkbrii5yXJZA9JdJca_nPi0HWVGJk8xK10",
+            "proof": "KW7j_8yl5Gya1eJOSbBpGre51k1Lq2DX5Lhdm8ADzb0",
+            "id": "TkWGxmlWd8OK6ufFQB8thMSWYeldZimh7tlnWUjYMBk",
+            "key": "y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A",
+            "sig": "CI7LRu-0aQkOEbCNJJS73ffrnH4dOKFT60vbOF_44mUBwJhcBF9WoVcU6MrIWs3wXDlUdT9gbIZ1pHBmuOzaAg",
+            "chain": [
+              {
+                "company": "TkWGxmlWd8OK6ufFQB8thMSWYeldZimh7tlnWUjYMBk",
+                "device": 1,
+                "user": 1,
+                "key": "y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A",
+                "sig": "oEjoLEy16x7axFTEwa7PxKjCmho6hPXuVr_vEXe3KGVu2EB0oI25JKo6YAJ_jT0_Lvs0CqmcUNh1ba8x5fJAAA"
+              }
+            ]
+          }
+        },
+        {
+          "from": "asker",
+          "word": {
+            "w": "mine",
+            "proof": "WncxjY4tzqEYKIuh3Ttxz8NDWrzaKpuKErr2c2FCqME",
+            "key": "bpcQINdagiiB492ena5ABoF4I60XnWbPpv-a9_T7Ls0",
+            "sig": "2nkzBqIuOBPhA4BF-0u_4DLpHBEJtiWfPZtfrl9f_gWtghapb1naS1XhEIPgJFYItrB0UkoXX3JRVomcFBJ7CQ",
+            "name": "Mia",
+            "dev": {
+              "id": "dev_3acd1e2d3a9d7fa9",
+              "name": "Guest phone",
+              "kind": "phone",
+              "pub": "bpcQINdagiiB492ena5ABoF4I60XnWbPpv-a9_T7Ls0",
+              "addresses": []
+            }
+          }
+        },
+        {
+          "from": "taker",
+          "word": {
+            "w": "done",
+            "name": "Jörg",
+            "dev": {
+              "id": "dev_0358a8b85ce76544",
+              "name": "Desk",
+              "kind": "pc",
+              "pub": "y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A",
+              "addresses": []
+            },
+            "grant": "IrNZWotQ4V4pBlFMfYlRDVdoWv1tPrCTXiwjQ59j0W6HPk5iU1eKYivEVAPpYlNuG-LAzOtbZUL1gN28KVJp26wLBk0MTcfERzteuw6ETcRAR64R"
+          }
+        }
+      ],
+      "grant": {
+        "plain": "{\"example\":\"what applyGrant reads today; here only its bytes count\"}",
+        "key": "4ba2cb68e3607e9d7da67c7417ac52d6699b84f6f68fa808101d7d89ffdd7713",
+        "iv": "000000000000000000000000"
+      }
+    }
+  ],
+  "wrong": [
+    {
+      "in": "device",
+      "why": "the chain ends at another device",
+      "no": "chain",
+      "word": {
+        "w": "who",
+        "y": "GkLL4_FrVVqPUMzWmUvxeG7gyX71CSCh9cicXcyJSWg",
+        "proof": "ShMcdo8iPmgKiQm17zstmvUV8eSwZOdbqHu0bsO95o0",
+        "id": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "sig": "fkZI8Oww5dhnYUJRpR6gE_Tc9vr-Gxo63fmJ4UcEAs1DI0b6spvEfI0HAxFNK7oleB1MCbxq7xahz6iUfqXNAQ",
+        "chain": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          }
+        ]
+      }
+    },
+    {
+      "in": "device",
+      "why": "an entry of the chain is not signed by the device before it",
+      "no": "chain",
+      "word": {
+        "w": "who",
+        "y": "GkLL4_FrVVqPUMzWmUvxeG7gyX71CSCh9cicXcyJSWg",
+        "proof": "ShMcdo8iPmgKiQm17zstmvUV8eSwZOdbqHu0bsO95o0",
+        "id": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "sig": "fkZI8Oww5dhnYUJRpR6gE_Tc9vr-Gxo63fmJ4UcEAs1DI0b6spvEfI0HAxFNK7oleB1MCbxq7xahz6iUfqXNAQ",
+        "chain": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "join": "JBNIHrqKeCi-SyCJrDYAZA",
+            "yes": "KVd0H1FPOWLLo7VWNrQRrHRs4pqbEGPs6vDkKwm3fDQ2cdsiBHP-eaeeU-942jUX4x68ogvbnq_33nD-nZzVCg",
+            "sig": "-meWFtMSE10VoE96fuJjISZeWQCJQgZsX4AuWXkgKiFLHxknUs5zDsZiSHQRhrZXYxdomw7LbOqUnZyTStsOAA"
+          }
+        ]
+      }
+    },
+    {
+      "in": "device",
+      "why": "the chain is wrong and so is the signature",
+      "no": "chain",
+      "word": {
+        "w": "who",
+        "y": "GkLL4_FrVVqPUMzWmUvxeG7gyX71CSCh9cicXcyJSWg",
+        "proof": "ShMcdo8iPmgKiQm17zstmvUV8eSwZOdbqHu0bsO95o0",
+        "id": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "sig": "AXborPqy0Mgpgu_3aNVY1pN1ssIc5-jxxyegh9WlCZIndqfQ2G2bdjiuXEnURa7T0isOaK-KCctn5269kHENDA",
+        "chain": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          }
+        ]
+      }
+    },
+    {
+      "in": "device",
+      "why": "signed for the point of the other side",
+      "no": "sig",
+      "word": {
+        "w": "who",
+        "y": "GkLL4_FrVVqPUMzWmUvxeG7gyX71CSCh9cicXcyJSWg",
+        "proof": "ShMcdo8iPmgKiQm17zstmvUV8eSwZOdbqHu0bsO95o0",
+        "id": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "sig": "8Au8f-WWKi3B7NOSU_pBrxWjaVtWxNu7ORW1N3erFWMfVvc1OwCWHQ_Vbgl-27kKou4MeIHnPAzXby8n8pDkBQ",
+        "chain": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "join": "5-KVGVBB_6TAfPsNiYX2lw",
+            "yes": "5mnXvmgjtz2QR8UsJBo5SAjaBWs4wcynAqTcuANONVNNZ4pqh3HGsI2sFsHXISsdpmY5IGxx45fUcRBTO8LRDA",
+            "sig": "-O6mcOTc3-4cyjALQp7aVnsCvGNBMFqy0Ep43I3s11AfqucOg7kpD--EafHIkPh1Ju_3cX12qjbBeIOSxzMKCQ"
+          }
+        ]
+      }
+    },
+    {
+      "in": "device",
+      "why": "signed as the asker",
+      "no": "sig",
+      "word": {
+        "w": "who",
+        "y": "GkLL4_FrVVqPUMzWmUvxeG7gyX71CSCh9cicXcyJSWg",
+        "proof": "ShMcdo8iPmgKiQm17zstmvUV8eSwZOdbqHu0bsO95o0",
+        "id": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "sig": "yOGHLE4kHVSIm7PvCA3vdYZXNQUQWuZaSpk_j7aji9x-3xWnF_hkKUkbpDX3c_REZS1oD0AilK06qxzihexlCw",
+        "chain": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "join": "5-KVGVBB_6TAfPsNiYX2lw",
+            "yes": "5mnXvmgjtz2QR8UsJBo5SAjaBWs4wcynAqTcuANONVNNZ4pqh3HGsI2sFsHXISsdpmY5IGxx45fUcRBTO8LRDA",
+            "sig": "-O6mcOTc3-4cyjALQp7aVnsCvGNBMFqy0Ep43I3s11AfqucOg7kpD--EafHIkPh1Ju_3cX12qjbBeIOSxzMKCQ"
+          }
+        ]
+      }
+    },
+    {
+      "in": "device",
+      "why": "another number was typed",
+      "no": "id",
+      "word": {
+        "w": "who",
+        "y": "GkLL4_FrVVqPUMzWmUvxeG7gyX71CSCh9cicXcyJSWg",
+        "proof": "ShMcdo8iPmgKiQm17zstmvUV8eSwZOdbqHu0bsO95o0",
+        "id": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "sig": "fkZI8Oww5dhnYUJRpR6gE_Tc9vr-Gxo63fmJ4UcEAs1DI0b6spvEfI0HAxFNK7oleB1MCbxq7xahz6iUfqXNAQ",
+        "chain": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "join": "5-KVGVBB_6TAfPsNiYX2lw",
+            "yes": "5mnXvmgjtz2QR8UsJBo5SAjaBWs4wcynAqTcuANONVNNZ4pqh3HGsI2sFsHXISsdpmY5IGxx45fUcRBTO8LRDA",
+            "sig": "-O6mcOTc3-4cyjALQp7aVnsCvGNBMFqy0Ep43I3s11AfqucOg7kpD--EafHIkPh1Ju_3cX12qjbBeIOSxzMKCQ"
+          }
+        ]
+      },
+      "sought": {
+        "number": "012345678"
+      }
+    },
+    {
+      "in": "company",
+      "why": "the certificate is signed by somebody else",
+      "no": "chain",
+      "word": {
+        "w": "who",
+        "y": "jQjIMmhjBZkbrii5yXJZA9JdJca_nPi0HWVGJk8xK10",
+        "proof": "KW7j_8yl5Gya1eJOSbBpGre51k1Lq2DX5Lhdm8ADzb0",
+        "id": "TkWGxmlWd8OK6ufFQB8thMSWYeldZimh7tlnWUjYMBk",
+        "key": "y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A",
+        "sig": "CI7LRu-0aQkOEbCNJJS73ffrnH4dOKFT60vbOF_44mUBwJhcBF9WoVcU6MrIWs3wXDlUdT9gbIZ1pHBmuOzaAg",
+        "chain": [
+          {
+            "company": "TkWGxmlWd8OK6ufFQB8thMSWYeldZimh7tlnWUjYMBk",
+            "device": 1,
+            "user": 1,
+            "key": "y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A",
+            "sig": "NsCu1pLidowYi7x7t2j1Ygojn1rRK3ipG9a7VJeHNGYkdrLIZlhAnQtPkpLihtkMvklSZdnHQ28MvAcDAYNjAQ"
+          }
+        ]
+      }
+    },
+    {
+      "in": "company",
+      "why": "two certificates",
+      "no": "chain",
+      "word": {
+        "w": "who",
+        "y": "jQjIMmhjBZkbrii5yXJZA9JdJca_nPi0HWVGJk8xK10",
+        "proof": "KW7j_8yl5Gya1eJOSbBpGre51k1Lq2DX5Lhdm8ADzb0",
+        "id": "TkWGxmlWd8OK6ufFQB8thMSWYeldZimh7tlnWUjYMBk",
+        "key": "y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A",
+        "sig": "CI7LRu-0aQkOEbCNJJS73ffrnH4dOKFT60vbOF_44mUBwJhcBF9WoVcU6MrIWs3wXDlUdT9gbIZ1pHBmuOzaAg",
+        "chain": [
+          {
+            "company": "TkWGxmlWd8OK6ufFQB8thMSWYeldZimh7tlnWUjYMBk",
+            "device": 1,
+            "user": 1,
+            "key": "y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A",
+            "sig": "oEjoLEy16x7axFTEwa7PxKjCmho6hPXuVr_vEXe3KGVu2EB0oI25JKo6YAJ_jT0_Lvs0CqmcUNh1ba8x5fJAAA"
+          },
+          {
+            "company": "TkWGxmlWd8OK6ufFQB8thMSWYeldZimh7tlnWUjYMBk",
+            "device": 1,
+            "user": 1,
+            "key": "y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A",
+            "sig": "oEjoLEy16x7axFTEwa7PxKjCmho6hPXuVr_vEXe3KGVu2EB0oI25JKo6YAJ_jT0_Lvs0CqmcUNh1ba8x5fJAAA"
+          }
+        ]
+      }
+    },
+    {
+      "in": "device",
+      "why": "the taker’s own proof sent back",
+      "no": "proof",
+      "word": {
+        "w": "mine",
+        "proof": "ShMcdo8iPmgKiQm17zstmvUV8eSwZOdbqHu0bsO95o0",
+        "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+        "sig": "vyL7UJe8HiPX9TXodU2mL7Id5Zugb6aYmBBzVGE4rkpwQixcHktQuu_HmAxaaOMgkSPfHlWecUNgcaQt_MvEBA",
+        "joinSig": "MLmcBGLVVAFVOal_whLkdkDDTPnsi1yHUljnpu0W51pA-mlnZo4SL8lMUL54gfRxtTwPI6vO-GVAMPmlqvMIBg",
+        "dev": {
+          "id": "dev_e18a09b6acd71a67",
+          "name": "Phone",
+          "kind": "phone",
+          "pub": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+          "addresses": []
+        }
+      }
+    },
+    {
+      "in": "device",
+      "why": "the proof is wrong and so is the signature",
+      "no": "proof",
+      "word": {
+        "w": "mine",
+        "proof": "ShMcdo8iPmgKiQm17zstmvUV8eSwZOdbqHu0bsO95o0",
+        "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+        "sig": "AXborPqy0Mgpgu_3aNVY1pN1ssIc5-jxxyegh9WlCZIndqfQ2G2bdjiuXEnURa7T0isOaK-KCctn5269kHENDA",
+        "joinSig": "MLmcBGLVVAFVOal_whLkdkDDTPnsi1yHUljnpu0W51pA-mlnZo4SL8lMUL54gfRxtTwPI6vO-GVAMPmlqvMIBg",
+        "dev": {
+          "id": "dev_e18a09b6acd71a67",
+          "name": "Phone",
+          "kind": "phone",
+          "pub": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+          "addresses": []
+        }
+      }
+    },
+    {
+      "in": "device",
+      "why": "signed by another device",
+      "no": "sig",
+      "word": {
+        "w": "mine",
+        "proof": "tCS4GMwWXGlZMnQZ_sOctnf_n_z1IqASnQ7eLQfPe6s",
+        "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+        "sig": "AXborPqy0Mgpgu_3aNVY1pN1ssIc5-jxxyegh9WlCZIndqfQ2G2bdjiuXEnURa7T0isOaK-KCctn5269kHENDA",
+        "joinSig": "MLmcBGLVVAFVOal_whLkdkDDTPnsi1yHUljnpu0W51pA-mlnZo4SL8lMUL54gfRxtTwPI6vO-GVAMPmlqvMIBg",
+        "dev": {
+          "id": "dev_e18a09b6acd71a67",
+          "name": "Phone",
+          "kind": "phone",
+          "pub": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+          "addresses": []
+        }
+      }
+    },
+    {
+      "in": "device",
+      "why": "nothing about the device",
+      "no": "dev",
+      "word": {
+        "w": "mine",
+        "proof": "tCS4GMwWXGlZMnQZ_sOctnf_n_z1IqASnQ7eLQfPe6s",
+        "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+        "sig": "vyL7UJe8HiPX9TXodU2mL7Id5Zugb6aYmBBzVGE4rkpwQixcHktQuu_HmAxaaOMgkSPfHlWecUNgcaQt_MvEBA",
+        "joinSig": "MLmcBGLVVAFVOal_whLkdkDDTPnsi1yHUljnpu0W51pA-mlnZo4SL8lMUL54gfRxtTwPI6vO-GVAMPmlqvMIBg"
+      }
+    },
+    {
+      "in": "device",
+      "why": "the signature for the list is missing",
+      "no": "joinSig",
+      "word": {
+        "w": "mine",
+        "proof": "tCS4GMwWXGlZMnQZ_sOctnf_n_z1IqASnQ7eLQfPe6s",
+        "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+        "sig": "vyL7UJe8HiPX9TXodU2mL7Id5Zugb6aYmBBzVGE4rkpwQixcHktQuu_HmAxaaOMgkSPfHlWecUNgcaQt_MvEBA",
+        "dev": {
+          "id": "dev_e18a09b6acd71a67",
+          "name": "Phone",
+          "kind": "phone",
+          "pub": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+          "addresses": []
+        }
+      }
+    },
+    {
+      "in": "device",
+      "why": "the signature for the list is for another pairing",
+      "no": "joinSig",
+      "word": {
+        "w": "mine",
+        "proof": "tCS4GMwWXGlZMnQZ_sOctnf_n_z1IqASnQ7eLQfPe6s",
+        "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+        "sig": "vyL7UJe8HiPX9TXodU2mL7Id5Zugb6aYmBBzVGE4rkpwQixcHktQuu_HmAxaaOMgkSPfHlWecUNgcaQt_MvEBA",
+        "joinSig": "VsmoWVGA692pBUDcPXd6daoLJLwMyIrctDX3oC9cI_L9nKaqvPWwx0znIBtu1n-7i-nLFqsebj31w_umftlgCg",
+        "dev": {
+          "id": "dev_e18a09b6acd71a67",
+          "name": "Phone",
+          "kind": "phone",
+          "pub": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+          "addresses": []
+        }
+      }
+    },
+    {
+      "in": "person",
+      "why": "the chain belongs to somebody else",
+      "no": "chain",
+      "word": {
+        "w": "mine",
+        "proof": "-AexZGGZuBy4gxgueVxY1jhmSdkaIu7qxGevI-KCBWg",
+        "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+        "sig": "OUt6vUMaWUMA2B7YKEXj6r9z1mF8Mn8mSSTJCBBB2j_zHiaCll7fSJyw-e192pQtNFQ2GTEzHR7cNit4ucT6DQ",
+        "name": "Mia",
+        "id": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "chain": [
+          {
+            "t": "open",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "yes": "6kf3a6jAaLy_6CKeQ5QJe5fzic7qD3aZrZPoxweylYcquHQF2mTSkk04XkmKKSfU_sEEuR8PFR8GugEsm_pOAA",
+            "sig": "FKtLFzMDqYjewO26-hHVy28UbP4Fq4EyQUJ2uSfQ8xWjDcPiN9UiyraZd1yim_oL5tVTA_zDJf4qBLwRJpWbCg"
+          }
+        ]
+      }
+    },
+    {
+      "in": "person",
+      "why": "no chain",
+      "no": "chain",
+      "word": {
+        "w": "mine",
+        "proof": "-AexZGGZuBy4gxgueVxY1jhmSdkaIu7qxGevI-KCBWg",
+        "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+        "sig": "OUt6vUMaWUMA2B7YKEXj6r9z1mF8Mn8mSSTJCBBB2j_zHiaCll7fSJyw-e192pQtNFQ2GTEzHR7cNit4ucT6DQ",
+        "name": "Mia",
+        "id": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8"
+      }
+    },
+    {
+      "in": "company",
+      "why": "the device it describes has another key",
+      "no": "dev",
+      "word": {
+        "w": "mine",
+        "proof": "WncxjY4tzqEYKIuh3Ttxz8NDWrzaKpuKErr2c2FCqME",
+        "key": "bpcQINdagiiB492ena5ABoF4I60XnWbPpv-a9_T7Ls0",
+        "sig": "2nkzBqIuOBPhA4BF-0u_4DLpHBEJtiWfPZtfrl9f_gWtghapb1naS1XhEIPgJFYItrB0UkoXX3JRVomcFBJ7CQ",
+        "name": "Mia",
+        "dev": {
+          "id": "dev_3acd1e2d3a9d7fa9",
+          "name": "Guest phone",
+          "kind": "phone",
+          "pub": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc",
+          "addresses": []
+        }
+      }
+    },
+    {
+      "in": "device",
+      "why": "the list does not hold the new device",
+      "no": "list",
+      "word": {
+        "w": "done",
+        "name": "Jörg",
+        "dev": {
+          "id": "dev_7ab329db7c3c8365",
+          "name": "PC",
+          "kind": "pc",
+          "pub": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+          "addresses": [
+            "http://192.168.1.20:47812"
+          ]
+        },
+        "list": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "join": "5-KVGVBB_6TAfPsNiYX2lw",
+            "yes": "5mnXvmgjtz2QR8UsJBo5SAjaBWs4wcynAqTcuANONVNNZ4pqh3HGsI2sFsHXISsdpmY5IGxx45fUcRBTO8LRDA",
+            "sig": "-O6mcOTc3-4cyjALQp7aVnsCvGNBMFqy0Ep43I3s11AfqucOg7kpD--EafHIkPh1Ju_3cX12qjbBeIOSxzMKCQ"
+          }
+        ]
+      }
+    },
+    {
+      "in": "device",
+      "why": "the new device stands there from another pairing",
+      "no": "list",
+      "word": {
+        "w": "done",
+        "name": "Jörg",
+        "dev": {
+          "id": "dev_7ab329db7c3c8365",
+          "name": "PC",
+          "kind": "pc",
+          "pub": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+          "addresses": [
+            "http://192.168.1.20:47812"
+          ]
+        },
+        "list": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "join": "5-KVGVBB_6TAfPsNiYX2lw",
+            "yes": "5mnXvmgjtz2QR8UsJBo5SAjaBWs4wcynAqTcuANONVNNZ4pqh3HGsI2sFsHXISsdpmY5IGxx45fUcRBTO8LRDA",
+            "sig": "-O6mcOTc3-4cyjALQp7aVnsCvGNBMFqy0Ep43I3s11AfqucOg7kpD--EafHIkPh1Ju_3cX12qjbBeIOSxzMKCQ"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "join": "IL6eomFW1hcyMKDTfhmIdg",
+            "yes": "mydoZ-eDCd-7RDqfIPN4aeITtVLnMPAdAzpe6u6-qPS3iWIHVUL0sgBklkTxOr0dAyVaKyVnlV-AoKIYeFPCDw",
+            "sig": "VsmoWVGA692pBUDcPXd6daoLJLwMyIrctDX3oC9cI_L9nKaqvPWwx0znIBtu1n-7i-nLFqsebj31w_umftlgCg"
+          }
+        ]
+      }
+    },
+    {
+      "in": "device",
+      "why": "the taker has been removed",
+      "no": "list",
+      "word": {
+        "w": "done",
+        "name": "Jörg",
+        "dev": {
+          "id": "dev_7ab329db7c3c8365",
+          "name": "PC",
+          "kind": "pc",
+          "pub": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+          "addresses": [
+            "http://192.168.1.20:47812"
+          ]
+        },
+        "list": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "join": "5-KVGVBB_6TAfPsNiYX2lw",
+            "yes": "5mnXvmgjtz2QR8UsJBo5SAjaBWs4wcynAqTcuANONVNNZ4pqh3HGsI2sFsHXISsdpmY5IGxx45fUcRBTO8LRDA",
+            "sig": "-O6mcOTc3-4cyjALQp7aVnsCvGNBMFqy0Ep43I3s11AfqucOg7kpD--EafHIkPh1Ju_3cX12qjbBeIOSxzMKCQ"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "join": "fXQu8o8ENlMS39Yj1SN64A",
+            "yes": "lvtO3wd5Yqtrc--i20Q1rVwFUN07E8b-iZWF5QzXdRqO3ybn-L3mOquFm88xAyeWXG5Cs4KgIt_G2IxSZ7RoCg",
+            "sig": "MLmcBGLVVAFVOal_whLkdkDDTPnsi1yHUljnpu0W51pA-mlnZo4SL8lMUL54gfRxtTwPI6vO-GVAMPmlqvMIBg"
+          },
+          {
+            "t": "remove",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "out": [
+              "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A"
+            ],
+            "stay": [
+              "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U"
+            ],
+            "sig": "ssjhVb38M3_9K6uAa9DPCR700YKUXQlSJoqqo804cdWqRUqfLKYq-TQltv2G7IM3dsueu-MszJgKgaBpVNiSBg"
+          }
+        ]
+      }
+    },
+    {
+      "in": "device",
+      "why": "the answer says nothing about the PC",
+      "no": "dev",
+      "word": {
+        "w": "done",
+        "name": "Jörg",
+        "list": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "join": "5-KVGVBB_6TAfPsNiYX2lw",
+            "yes": "5mnXvmgjtz2QR8UsJBo5SAjaBWs4wcynAqTcuANONVNNZ4pqh3HGsI2sFsHXISsdpmY5IGxx45fUcRBTO8LRDA",
+            "sig": "-O6mcOTc3-4cyjALQp7aVnsCvGNBMFqy0Ep43I3s11AfqucOg7kpD--EafHIkPh1Ju_3cX12qjbBeIOSxzMKCQ"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "join": "fXQu8o8ENlMS39Yj1SN64A",
+            "yes": "lvtO3wd5Yqtrc--i20Q1rVwFUN07E8b-iZWF5QzXdRqO3ybn-L3mOquFm88xAyeWXG5Cs4KgIt_G2IxSZ7RoCg",
+            "sig": "MLmcBGLVVAFVOal_whLkdkDDTPnsi1yHUljnpu0W51pA-mlnZo4SL8lMUL54gfRxtTwPI6vO-GVAMPmlqvMIBg"
+          }
+        ]
+      }
+    },
+    {
+      "in": "company",
+      "why": "the answer says nothing about the PC",
+      "no": "dev",
+      "word": {
+        "w": "done",
+        "name": "Jörg",
+        "grant": "IrNZWotQ4V4pBlFMfYlRDVdoWv1tPrCTXiwjQ59j0W6HPk5iU1eKYivEVAPpYlNuG-LAzOtbZUL1gN28KVJp26wLBk0MTcfERzteuw6ETcRAR64R"
+      }
+    },
+    {
+      "in": "person",
+      "why": "the two persons are the wrong way round",
+      "no": "note",
+      "word": {
+        "w": "done",
+        "name": "Jörg",
+        "note": {
+          "me": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+          "them": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+          "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+          "signed": "kRSIneqMrn1divq9T7JA893os3YKRMnGrmLgQD8CINhNzPxouv4uhxzgxQz9czeYErogvDzGGbNdWgDxHAcJAg"
+        }
+      }
+    },
+    {
+      "in": "person",
+      "why": "the note is signed by another device",
+      "no": "note",
+      "word": {
+        "w": "done",
+        "name": "Jörg",
+        "note": {
+          "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+          "them": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+          "by": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc",
+          "signed": "nLp-2cgrnbpcrgGdt4Pmkxp7JZzI0JwQjRHiwmBRpxd7gkdfTAPkDAUxBl93v8hWL6DxXtHBYYQDbf-JKn94BA"
+        }
+      }
+    },
+    {
+      "in": "company",
+      "why": "no grant",
+      "no": "grant",
+      "word": {
+        "w": "done",
+        "name": "Jörg",
+        "dev": {
+          "id": "dev_0358a8b85ce76544",
+          "name": "Desk",
+          "kind": "pc",
+          "pub": "y2Ivz54WB99-2inbL-1oR7XbWpzKiS1qqeo8_eswx7A",
+          "addresses": []
+        }
+      }
+    }
+  ],
+  "digits": [
+    {
+      "in": "device",
+      "digits": "4072",
+      "askerY": "f85af33bb7eb4ca97ae0463cc5701fff7a698dd02bd629fe7c0baeea0520802f",
+      "takerY": "1a42cbe3f16b555a8f50ccd6994bf1786ee0c97ef50920a1f5c89c5dcc894968",
+      "takerProofExpected": "48a6686c3c4585c3357150ff0cb7322de952290a056107792798593436fdcdb5",
+      "takerProofSent": "63990f884b27ad466fce5b19c99255a6a1ed3569c1e5745c7e395f24b4dd34fe",
+      "no": "proof"
+    },
+    {
+      "in": "device",
+      "digits": "4072",
+      "askerY": "f85af33bb7eb4ca97ae0463cc5701fff7a698dd02bd629fe7c0baeea0520802f",
+      "takerY": "0000000000000000000000000000000000000000000000000000000000000000",
+      "no": "point"
+    }
+  ]
+}
