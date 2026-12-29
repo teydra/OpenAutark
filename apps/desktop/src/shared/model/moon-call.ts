@@ -5,7 +5,6 @@
 // moon-look.ts takes those out before anything leaves the tab's side.
 
 import type { ExpectedTarget, TargetRead } from './commit-target.ts';
-import type { MoonPermit } from './moon-permit.ts';
 
 /** One command for the hands (runtime/moonwalk/types.ts MoonCommand), with the path of a file that was handed over. */
 export interface MoonStep {
@@ -24,10 +23,6 @@ export interface MoonStep {
   whole?: string;
   /** upload: the path behind the name in `text`. */
   file?: string;
-  /** press: the one final press the agent allowed. The page has to show exactly this right before it, else nothing is pressed. */
-  permit?: MoonPermit;
-  /** With `permit`: the press goes only within so many milliseconds from the look its number comes from. */
-  within?: number;
 }
 
 export const MOON_STEPS: readonly MoonStep['do'][] = [
@@ -52,16 +47,13 @@ export type MoonCall =
 
 export const MOON_OPS: readonly MoonCall['op'][] = ['begin', 'look', 'settle', 'do', 'aim', 'go', 'find', 'size', 'end'];
 
-/** One thing of a look: its number, its place in the page's list, and what stands about it. `label`: what a reader hears a button called, where that is less than its name. */
+/** One thing of a look: its number, its place in the page's list, and what stands about it. */
 export interface MoonThing {
-  n: number; i: number; kind: string; state: string; name: string; label?: string;
-  what: string; how: string; to: string; enter: unknown; floor?: 'final' | 'money';
+  n: number; i: number; kind: string; state: string; name: string; what: string; to: string;
 }
 
 /** One look at the page as text. */
 export interface MoonView {
-  /** Opaque stamps for routes and exact form state. Never model input. */
-  binding?: { route: string; values: string };
   /** Counts the looks: a command names the one its numbers come from. */
   id: number;
   head: string;

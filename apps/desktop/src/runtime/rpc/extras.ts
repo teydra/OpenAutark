@@ -14,7 +14,6 @@ import type { ResourceState, Settings, SystemInfo } from '../../shared/model/sys
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark, Stamp } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
-import type { MediaRelayLogin } from '../../shared/model/media-relay.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { InviteRole, InviteView, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
@@ -41,6 +40,8 @@ export interface PwaApi {
 export interface MeshApi {
   rename(id: string, name: string): Device;
   revoke(id: string): void;
+  /** The devices that are out and that a person is asked about here (company/asks.ts). */
+  asked?(): Device[];
 }
 
 /** identity-sync P5: the company island (runtime/company) – removals everywhere and communication only. */
@@ -53,7 +54,7 @@ export interface CompanyApi {
   remove(key: string, word?: { own?: boolean }): void;
   /** 23.12.2026: has this very PC removed: a linked PC of the company does it (company/remove-self.ts). Throws, and nothing changed, when none can. */
   removeSelf(): Promise<void>;
-  /** A person lets a device go that is on hold here (company/held-view.ts); throws forbidden where this PC may not. */
+  /** A person lets a device go that is on hold here, or says that one they are asked about is still theirs (company/held-view.ts); throws forbidden where this PC may not. */
   keep(deviceId: string): void;
   setCommOnly(deviceId: string, on: boolean): void;
   /** Devices to another person of the company, the reverse, and what the reverse would do (runtime/company/give.ts). */
@@ -111,6 +112,8 @@ export interface VoiceApi {
   canHearRoom?(): boolean;
   hearRoom?(bytes: Uint8Array, signal: AbortSignal): Promise<string>;
   pullLocal(id: string): Promise<{ ok: true }>;
+  /** Claude Code at this PC's microphone (voice/claude/hearing.ts; absent: this runtime has none). */
+  readonly claude?: import('../voice/claude/hearing.ts').ClaudeHearing | undefined;
 }
 
 export interface PolicyApi {
@@ -167,17 +170,16 @@ export interface RemoteApi {
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
   decide(id: string, accept: boolean, naming: Naming): void | Promise<void>;
   /** A new Company ID (a CEO's device): every device takes the new key. */
-  newCompanyId(): Promise<string>;
+  newCompanyId(): Promise<string | undefined>;
   /** 2.1.87: a single-use join code (remote/invites.ts) – its text is in this answer only. */
   invite(input: { name?: string; role?: InviteRole }): Promise<{ code: string; invite: InviteView }>;
   invites(): InviteView[];
   revokeInvite(id: string): number;
 }
 
-/** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices, and a login at its media relay for a call. */
+/** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices. */
 export interface RelayApi {
   state(): RelayState;
-  media(): Promise<MediaRelayLogin>;
 }
 
 /** The port a phone's runtime opens for another phone of the company for some seconds (http/door.ts). */

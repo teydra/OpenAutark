@@ -3,7 +3,7 @@ description: "I open this for the whole map of the app: the idea of the AI compa
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.6
 -->
 
 # How this app works
@@ -98,8 +98,17 @@ References are the person's own words, reasons and corrections ("Remember why…
 would; a guess at how they would answer carries its sources.
 
 ## Devices, computer use and browser
-- A device joins with a person's My ID (profile menu, under the name: QR code and number) or the Company ID (Team, +);
-  before 0.3.77 both stood in Settings › Devices (`devices.connect`; skill `devices`). The new device shows a code – 4 digits after the QR code, 8 after typed digits –, and it is typed on the
+- A person's own devices that already share a company, with nobody else in it, come to one My ID by themselves once all are
+  updated: their first PC takes the number, the others get it from there. By hand only a new device, or one in a company
+  with other people:
+- A person's own device joins with their one My ID (profile menu, under the name): its nine digits are typed in the profile
+  menu of the new device, which shows two numbers for a device they already have; in Trust AI mode I let it in with
+  `devices.add_mine`. At first start use **Connect to my other device** on PC or **Connect with My ID** on Android.
+  The **+** in the profile menu on PC and Android opens the picker for another user; the picker can add the user
+  alone or start **New company** for them. An iPhone or older app takes the open company's code behind
+  **iPhone or older Autark app** in the profile menu (tap My ID first if it shows a number).
+- Anybody else's device joins a company with the Company ID (Team, +; `devices.connect`; skill `devices`). The new device shows a
+  code – 4 digits after the QR code, 8 after typed digits –, and it is typed on the
   device of the company that accepts, in the row that asks (Settings › Devices).
   `devices.requests` lists the devices asking to join; in Trust AI mode `devices.decide` accepts one with that code,
   which the person reads to me from the new device; no list holds it (Secure mode: the person types it themselves).

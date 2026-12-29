@@ -83,7 +83,7 @@ test('Moonwalk explains unavailable starts and opens the phone gear without chan
       await page.getByText(/Ctrl\+Alt\+M is unavailable/).waitFor();
       await page.evaluate(() => window.keys(true));
       await page.getByText('Keyboard shortcut', { exact: true }).waitFor();
-      await page.getByText(/Press Ctrl\+Alt\+M .* to start a browser job/).waitFor();
+      await page.getByText(/Press Ctrl\+Alt\+M .* then just talk/).waitFor();
     }
     if (shots) for (const theme of ['light','dark']) {
       await page.evaluate(theme => {document.documentElement.dataset.theme = theme;},theme);

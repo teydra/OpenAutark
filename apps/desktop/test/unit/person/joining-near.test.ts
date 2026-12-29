@@ -16,7 +16,7 @@ import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
 import { DigitRequest, openTalk, sealJson } from '../../../src/shared/link/index.ts';
 import type { ScanCode } from '../../../src/shared/person/index.ts';
 import { press, until, type Home } from './homes.ts';
-import { someKey } from './join-rig.ts';
+import { others, someKey } from './join-rig.ts';
 import { digitsOf, entries, firstHome, isIn, joiningOf, LIMITS, newcomer, numberOf, quick, rings, stopOf, typed } from './joining-homes.ts';
 import { meetingServer, type Server } from './meeting-server.ts';
 
@@ -70,16 +70,16 @@ const right = (number: string) => { const n = randomBytes(16).toString('base64ur
 const opened = async (call: ReturnType<typeof calls>) => until('an answer to the call', () => call.is);
 
 /** The first words of somebody who knows the number and can only guess the digits. */
-async function wants(root: string, { pub, box }: { pub: string; box: string }): Promise<First> {
-  const asked = await new DigitRequest({ digits: '00', root, key: someKey() }).to(pub);
+async function wants(root: string, { pub, box }: { pub: string; box: string }, { key = someKey(), digits = '00' } = {}): Promise<First> {
+  const asked = await new DigitRequest({ digits, root, key }).to(pub);
   const { e, cipher } = await openTalk(box);
   return { e, c: await sealJson(cipher, { v: VERSION, kind: 'phone', ask: asked.ask }) };
 }
 /** Their request on this network, and how often it was given a try. */
-async function guesser(t: TestContext, place: string, number: string): Promise<{ tries(): number }> {
+async function guesser(t: TestContext, place: string, number: string, digits?: string): Promise<{ tries(): number }> {
   const call = calls(t, place, right(number));
   const { root, entries: [device] } = await until('what it says of itself', () => call.words[0]) as { root: string; entries: { pub: string; box: string }[] };
-  call.ws.send(JSON.stringify({ t: 'ask', ...await wants(root, device!) }));
+  call.ws.send(JSON.stringify({ t: 'ask', ...await wants(root, device!, { ...(digits === undefined ? {} : { digits }) }) }));
   return { tries: () => call.words.filter(({ t: type }) => type === 'say').length };
 }
 
@@ -228,10 +228,10 @@ test('a device comes back to the server while the digits show: typed there they 
   const digits = await digitsOf(phone);
 
   await laptop.restart();
-  const near = await guesser(t, await net.place(), number);
   const { publicKey, privateKey } = generateEd25519();
   const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as MyIdDeps['log'];
-  const line = new ServerLine({ key: rawPublic(publicKey).toString('base64url'), sign: (data) => signEd25519(privateKey, data).toString('base64url'), log, timers: quick, relay: { url: server.url, random: () => 0 } });
+  const key = rawPublic(publicKey).toString('base64url');
+  const line = new ServerLine({ key, sign: (data) => signEd25519(privateKey, data).toString('base64url'), log, timers: quick, relay: { url: server.url, random: () => 0 } });
   t.after(() => line.stop());
   assert.ok(await line.ready(5_000));
   const { me } = laptop.pc.store.look();
@@ -240,7 +240,10 @@ test('a device comes back to the server while the digits show: typed there they 
     const named = answer?.person.devices.find(({ pub }) => pub === me);
     return answer && named ? [answer, named] as const : undefined;
   });
-  const talk = await found.ask(device.fp, await wants(found.person.root, device));
+  // The restarted listener has the number only after registration.
+  const wrong = others(digits);
+  const near = await guesser(t, await net.place(), number, wrong);
+  const talk = await found.ask(device.fp, await wants(found.person.root, device, { key, digits: wrong }));
   let byServer = 0;
   talk.hear({ word: () => { byServer++; }, end: () => {} });
   await rings(laptop, 2);
@@ -248,6 +251,7 @@ test('a device comes back to the server while the digits show: typed there they 
   for (const wait of [...later]) { later.delete(wait); wait.run(); }
   assert.equal(await stopOf(phone), 'full');
   assert.deepEqual(await laptop.service.enter(digits, press()), { no: 'no-match' });
+  await until('both connections received a reply', () => byServer > 0 && near.tries() > 0);
   assert.deepEqual([byServer, near.tries()], [1, 1]);
   assert.equal(entries(laptop).length, 2);
 });

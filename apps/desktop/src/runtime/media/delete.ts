@@ -23,7 +23,7 @@ import { previewText } from '../../shared/text/chat-names.ts';
 import { messageFileIds } from '../chat/reclaim.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
-import { FILE_ID, fileUses } from '../files/references.ts';
+import { FILE_ID, fileUses, oldLineChat } from '../files/references.ts';
 import { FileRepo } from '../store/files.ts';
 import { ROOT_SETTINGS } from '../root/layout.ts';
 
@@ -48,7 +48,8 @@ function conflict(message: string, uses: MediaUses): never {
 /** Nothing but the listed messages keeps this other file (the clean-up would remove it with them). */
 function onlyIn(s: DeleteServices, fileId: string, listed: ReadonlySet<string>): boolean {
   const uses = fileUses(s.db, fileId, settingsFile(s));
-  return !uses.moreMessages && !uses.mentions && !uses.other.length && uses.messages.every((message) => listed.has(message.id));
+  return !uses.moreMessages && !uses.mentions && !uses.other.length
+    && uses.messages.every((message) => listed.has(message.id)) && !oldLineChat(s.db, fileId);
 }
 
 /** What still uses a stored file (media.uses), with what the confirmation names (see the header); of a message in one of `theirs` (another CEO's own chat) only its ids. */

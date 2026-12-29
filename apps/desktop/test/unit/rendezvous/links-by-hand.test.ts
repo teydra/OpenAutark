@@ -1,4 +1,4 @@
-// What links a device over the meeting server, and what a device keeps of the words that reach it that way: a row signed by
+// What links a device after an introduction, and what a device keeps of the words that reach it that way: a row signed by
 // a listed device, a removal or a leave signed by one – never the server's word alone. The server is spoken by hand
 // (by-hand.ts); each refusal has its control beside it, the same way with the one right signature.
 // Owns: these assertions only.
@@ -29,21 +29,21 @@ test('a device of the company gets a link only with a row a listed device signed
     ['the device\'s own row for itself, shown by another key', [dev.company.rowFor(dev.company.selfKey)].filter(Boolean)],
   ];
   for (const [what, rows] of tries) {
-    const tunnel = await seat.tunnel(mate);
-    await assert.rejects(connectSecure(tunnel, mate.signer(REF, rows), seat.fp, 6_000), () => true, what);
-    tunnel.close();
+    const socket = await seat.direct(mate);
+    await assert.rejects(connectSecure(socket, mate.signer(REF, rows), seat.fp, 6_000), () => true, what);
+    socket.close();
     await pause(50);
     assert.deepEqual(linkedIds(dev), [], what);
     assert.equal(dev.repo.get(REF), undefined, what);
   }
 });
 
-/** The device of REF linked with its row signed by Alpha itself, over the server. */
+/** The device of REF linked with its row signed by Alpha itself, on the direct channel. */
 async function linked(t: TestContext) {
   const all = await atServer(t);
   const mate = await mateOf(all.dev, all.meeting, all.seat);
   const row = JSON.parse(JSON.stringify(all.dev.company.sign(body(mate)))) as unknown;
-  const channel = await connectSecure(await all.seat.tunnel(mate), mate.signer(REF, [row]), all.seat.fp, 6_000);
+  const channel = await connectSecure(await all.seat.direct(mate), mate.signer(REF, [row]), all.seat.fp, 6_000);
   await until(() => all.dev.repo.get(REF)?.publicKey, (key) => key === mate.pub, 'the new device in the list');
   return { ...all, mate, row, channel };
 }
@@ -63,8 +63,8 @@ test('a removed device stays removed, whatever the server shows of it and with t
   seat.present(mate, { cert: certOf(dev, mate) });
   const control = await mateOf(dev, meeting, seat);
   assert.deepEqual(meeting.relay.state().online, [control.fp], 'shown again it is not taken, another device of the company is');
-  const tunnel = await seat.tunnel(mate);
-  await assert.rejects(connectSecure(tunnel, mate.signer(REF, [row]), seat.fp, 3_000));
+  const socket = await seat.direct(mate);
+  await assert.rejects(connectSecure(socket, mate.signer(REF, [row]), seat.fp, 3_000));
   assert.deepEqual([linkedIds(dev), dev.repo.get(REF)?.status], [[], 'revoked']);
 });
 
@@ -95,21 +95,31 @@ test('a "this person left" is kept only when a listed device signed it', async (
     { t: 'left', left: { ...gone, sig: mate.sign(goneText(gone)) }, rows: [], told: [] },
     { t: 'left', left: null, rows: 'x', told: 5 },
   ];
+  const courier = async () => {
+    const socket = await seat.direct(mate);
+    socket.send(JSON.stringify({ t: 'courier' }));
+    const channel = await connectSecure(socket, mate.signer(REF), seat.fp, 3_000);
+    socket.trusted();
+    return channel;
+  };
   for (const frame of carried) {
-    const tunnel = await seat.tunnel(mate);
-    const said: string[] = [];
-    tunnel.onMessage((data) => { said.push(Buffer.from(data).toString('utf8')); });
-    const closed = new Promise<void>((resolve) => tunnel.onClose(() => resolve()));
-    tunnel.send(JSON.stringify(frame));
-    await Promise.race([closed, pause(6_000).then(() => { throw new Error('the device kept the tunnel open'); })]);
+    const channel = await courier();
+    const said: unknown[] = [];
+    channel.onMessage((data) => said.push(data));
+    await channel.send(frame);
+    await until(() => channel.closed, Boolean, 'the refused courier closing');
     assert.deepEqual(said, [], 'no answer, so nothing counts as heard');
-    tunnel.close();
-    await pause(50);
   }
   assert.equal(state(), before);
 
   const right = { ...inName, sig: b64url(dev.identity.sign(Buffer.from(leaveText(inName), 'utf8'))) };
-  (await seat.tunnel(mate)).send(JSON.stringify({ t: 'left', left: right, rows: [], told: [] }));
+  const channel = await courier();
+  const said: unknown[] = [];
+  channel.onMessage((data) => said.push(data));
+  await channel.send({ t: 'left', left: right, rows: [], told: [] });
+  await until(() => said.length, Boolean, 'the signed leave acknowledged');
+  assert.deepEqual(said, [{ t: 'leftHeard' }]);
+  channel.close();
   await until(() => dev.company.leaves.list(), (list) => list.length > 0, 'control: the same leave, signed by a listed device');
   assert.deepEqual(dev.company.leaves.list(), [right]);
 });
@@ -129,8 +139,11 @@ test('broken and oversized frames leave the device running and at the server', a
     JSON.stringify({ t: 'hello', v: 1, id: REF, pub: mate.pub, eph: 'AA', n: 'AA', rows: [null, 1, { device: null }, { device: { key: mate.pub, ref: REF }, by: '', sig: '' }] }),
     '{'.repeat(3_000), 'x'.repeat(200_000), new Uint8Array(70_000),
   ];
-  for (const frame of first) (await seat.tunnel(await mateOf(dev, meeting, seat))).send(frame); // its own key each: two tunnels per key is the device's limit
-  await until(() => seat.closed.length, (count) => count >= first.length, 'every tunnel with a broken first frame closed by the device', 30_000);
+  for (const frame of first) {
+    const socket = await seat.direct(mate);
+    socket.send(frame);
+    await until(() => socket.closed, Boolean, 'the socket with a broken first frame closed by the device');
+  }
 
   const control: unknown[] = [
     'null', '[]', '"x"', '{', '{"t":"presence"}', { t: 'presence', online: true, fp: 5, pub: {}, box: [], boxSig: null, addrs: 'x' },
@@ -143,13 +156,13 @@ test('broken and oversized frames leave the device running and at the server', a
   ];
   for (const frame of control) seat.send(frame);
   for (const frame of [Buffer.alloc(0), Buffer.alloc(3), Buffer.alloc(5), Buffer.alloc(70_000, 7), Buffer.from([0, 0, 0, 100, 3, 1, 2, 3])]) seat.ws.send(frame, { binary: true });
-  seat.send({ t: 'ready', online: [null, 5, { fp: 1 }, { fp: mate.fp, pub: 5 }] });
+  seat.send({ t: 'ready', directOnly: true, online: [null, 5, { fp: 1 }, { fp: mate.fp, pub: 5 }] });
   seat.send({ t: 'challenge', n: 5 });
-  await pause(1_500);
+  await until(() => server.seats.length, (count) => count > 1, 'a new registration after server binary', 40_000);
 
   await until(() => meeting.relay.state().status, (status) => status === 'connected', 'the device at the server again', 40_000);
   const now = server.seats[server.seats.length - 1];
-  const answer = await Promise.race([now.pair(mate.fp, { op: 'wellKnown' }), pause(8_000).then(() => 'no answer')]) as { deviceId?: string };
+  const answer = await Promise.race([now.pair(mate, { op: 'wellKnown' }), pause(8_000).then(() => 'no answer')]) as { deviceId?: string };
   assert.equal(answer.deviceId, dev.identity.deviceId, 'the device still answers');
   assert.deepEqual(faults.map(String), []);
 });

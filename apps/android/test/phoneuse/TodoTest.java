@@ -33,6 +33,7 @@ public final class TodoTest {
         speech();
         screenAwake();
         longText();
+        noteCalls();
         takesOnDisk(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
                 source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java"),
                 source("app/src/main/java/com/teydralab/autark/android/phoneuse/AudioNote.java"));
@@ -53,6 +54,31 @@ public final class TodoTest {
         wakeWiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java"),
                 source("app/src/main/AndroidManifest.xml"));
         System.out.println(assertions + " to-do button place, post and wiring assertions passed.");
+    }
+
+    /** A note that was already running follows the call, not a short handover or Android mode alone. */
+    private static void noteCalls() {
+        NoteCall mic = new NoteCall();
+        check(!mic.open(false, false), "plain microphone before the call");
+        check(!mic.turn(false, 0, () -> true), "another app alone does not cut a note");
+        check(!mic.turn(true, 250, () -> false));
+        check(!mic.turn(false, 1_000, () -> false), "aborted start");
+        check(!mic.turn(true, 1_250, () -> false));
+        check(!mic.turn(true, 2_249, () -> false));
+        check(mic.turn(true, 2_250, () -> false) && mic.open(true, false), "one second live: speech source even without Android call mode");
+        check(!mic.turn(true, 3_500, () -> false), "no repeated cut");
+        check(!mic.turn(false, 4_000, () -> false));
+        check(!mic.turn(true, 4_750, () -> false), "a short break between call voices");
+        check(!mic.turn(false, 5_000, () -> false));
+        check(!mic.turn(false, 5_999, () -> false));
+        check(!mic.turn(false, 6_000, () -> true), "Android is still in call mode");
+        check(mic.turn(false, 6_250, () -> false) && !mic.open(false, false), "plain microphone again");
+        check(!mic.turn(false, 7_500, () -> false));
+
+        check(mic.open(false, true), "a part that opened in call mode");
+        check(!mic.turn(false, 8_000, () -> false) && !mic.turn(false, 9_000, () -> false), "no Autark call yet");
+        check(!mic.turn(true, 10_000, () -> true) && !mic.turn(true, 11_000, () -> true), "already on the right source");
+        check(!mic.turn(false, 12_000, () -> false) && mic.turn(false, 13_000, () -> false), "still follows the end");
     }
 
     private static void typingKeyboard(String typing) {
@@ -209,7 +235,7 @@ public final class TodoTest {
         String back = part(button, "private void recoverTakes() {", "\n    }\n");
         check(back.contains("if (takeRuns()) { main.postDelayed(recover, RECOVER_MS); return; }") && back.contains("epoch != draftEpoch")
                 && back.contains("for (HeldAudio take : left) take.leave();"));
-        check(back.indexOf("setText(put.text, put.start);") < back.indexOf("afterDraft(take::taken)") && back.contains("attach(sound.list())"));
+        check(back.indexOf("setText(put.text, put.start);") < back.indexOf("afterDraft(take::taken)") && back.contains("attach(recordings)") && back.contains("origin.equals(one.origin())"));
         // the screen: the last word keeps it on, also long after the last touch
         String awake = part(button, "private void keepAwake() {", "\n    }\n");
         check(awake.contains("awake.spoke(dictation.spokeAt())") && awake.contains("awake.spoke(recording.spokeAt())"));
@@ -436,7 +462,7 @@ public final class TodoTest {
         check(button.contains("if (held) holdCut();"));
         String panelOpen = button.substring(button.indexOf("private void open()"), button.indexOf("private void collapse()"));
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
-        String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
+        String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(UseLink pc, String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
         check(button.contains("put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same)")
                 && button.contains("put(company, text, said, page, voice, marks, null, 0)")
@@ -483,7 +509,7 @@ public final class TodoTest {
                 && !outboxSource.contains("olderPc"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
-        String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
+        String sendPath = button.substring(button.indexOf("private void submit(UseLink pc, String text,"), button.indexOf("private Outbox.Wire wire("));
         check(sendPath.contains("chat = to == null ? null : BubbleNow.to(to);") && sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), chat, state, exact)") && sendPath.contains("outbox.round(wire(link), link.origin())")
                 && sendPath.contains("BubbleChat.receiverId(result)") && sendPath.contains("agentName(link, receiver)") && sendPath.contains("BubbleChat.taskTitle(result)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
@@ -529,7 +555,7 @@ public final class TodoTest {
                 && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("field.setSelection(BubbleCaret.at(caret, field.length()));"));
         // Send while recording: the words first, then it sends
-        check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture, to, toPlace, marks, 0);"));
+        check(button.contains("sendAfter = picture;") && button.contains("submit(pc, words, picture, to, toPlace, marks, 0);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
         check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
@@ -541,7 +567,7 @@ public final class TodoTest {
                 && !button.contains("reachable(link)") && !button.contains("waitForPc(") && !button.contains("Tap send when it is back"));
         check(!button.contains("RECONNECT_MS") && !button.contains("Thread.sleep(1000)") && link.contains("void reconnect() { probe.run(); }") && !link.contains("boolean alive("));
         // the draft empties only once its entry is on the phone (draftSent after put), never in the failure branches of submit()
-        String submitted = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Entry put("));
+        String submitted = button.substring(button.indexOf("private void submit(UseLink pc, String text,"), button.indexOf("private Outbox.Entry put("));
         check(submitted.indexOf("draftSent();") > submitted.indexOf("entry = put(") && submitted.indexOf("draftSent();") < submitted.indexOf("catch (Failed error)")
                 && !submitted.substring(submitted.indexOf("catch (Failed error)")).contains("draftSent()") && button.indexOf("post.clear();") > 0);
         TodoPost twice = new TodoPost();
@@ -556,7 +582,7 @@ public final class TodoTest {
                 && button.contains("touched(); // typing into the field")
                 && button.contains("params.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;")
                 && button.contains("params.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;")
-                && button.contains("boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null\n                || camera != null;")
+                && button.contains("boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null\n                || camera != null || moon != null && moon.listens();")
                 && button.contains("if (dictation != null && dictation.sure()) awake.spoke(dictation.spokeAt());")
                 && button.contains("awake.on(SystemClock.elapsedRealtime(), holding)") && !button.contains("updateAwake") && !button.contains("bubbleTouch")
                 && button.contains("main.postDelayed(awakeCheck, ScreenAwake.CHECK_MS)") && button.contains("main.removeCallbacks(awakeCheck); dropDictation();"));
@@ -703,7 +729,13 @@ public final class TodoTest {
         String kept = button.substring(button.indexOf("private boolean attach(List<BubbleSound.Kept>"), button.indexOf("/** Runs once the draft as it is now"));
         check(kept.contains("item = new TodoPost.Item(TodoPost.Item.AUDIO, path,") && kept.contains("post.keep(item);") && kept.contains("if (there) continue;")); // one recording is never two chips
         check(!audio.contains("new Dictation(") && !audio.contains("voice.transcribe") && !audio.contains("hearing()") && !audio.contains("SpokenAudio.transcribe"));
-        check(!note.contains("voice.transcribe") && !note.contains("Dictation") && !note.contains("hearing") && note.contains("setAudioSource(source())") && note.contains("call ? MediaRecorder.AudioSource.VOICE_RECOGNITION : MediaRecorder.AudioSource.MIC") && note.contains("boolean call = KeepAlive.callLive() || mode == AudioManager.MODE_IN_COMMUNICATION") && note.contains("checkSelfPermission(Manifest.permission.RECORD_AUDIO)"));
+        check(!note.contains("voice.transcribe") && !note.contains("Dictation") && !note.contains("hearing") && note.contains("setAudioSource(source())") && note.contains("call.open(KeepAlive.callLive(), inCallMode()) ? MediaRecorder.AudioSource.VOICE_RECOGNITION : MediaRecorder.AudioSource.MIC")
+                && note.contains("mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL") && note.contains("checkSelfPermission(Manifest.permission.RECORD_AUDIO)"));
+        String poll = part(note, "int level() {", "\n    }"), stop = part(note, "Take stop() {", "\n    }");
+        check(audio.contains("note.level();") && poll.contains("call.turn(KeepAlive.callLive(), SystemClock.elapsedRealtime(), this::inCallMode)) turn();"));
+        check(stop.contains("sample();") && !stop.contains("level();") && !stop.contains("turn();"), "final stop never reopens the microphone");
+        check(part(note, "private void turn() {", "\n    }").contains("close();\n        if (earlier >= TAKE_MAX_MS || !start()) full.run();")
+                && audio.contains("new AudioNote(service, sound, () -> stopAudio(true))"), "even a failed switch keeps the earlier parts");
         // a call in which nobody speaks for a while has lost Android's call mode; a dictation of the page is no call
         check(source("app/src/main/java/com/teydralab/autark/android/KeepAlive.java").contains("callLive() { return nativeCall || (pageVoice && \"call\".equals(pageKind)); }"));
         String outbox = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
@@ -715,13 +747,18 @@ public final class TodoTest {
         String sent = button.substring(button.indexOf("private void draftSent()"), button.indexOf("private void call()"));
         check(sent.contains("new File(item.path).delete()") && sent.indexOf("new File(item.path).delete()") < sent.indexOf("post.clear()"));
         // Send while audio records attaches it first; Send while dictating still waits for the words
-        String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
+        String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(UseLink pc, String"));
         check(sendTap.indexOf("stopAudio(true)") < sendTap.indexOf("captureAtSend()") && sendTap.contains("post.bare()") && sendTap.contains("sendAfter = picture;"));
         check(button.contains("(words.isEmpty() && post.bare())")); // nothing goes out only when no words and no file (a kept recording is a file of the draft)
-        // one microphone at a time: dictation and the call end a recording first; collapsing attaches it
+        // Dictation, listening for a name and collapsing still attach; a call behind this same panel need not.
         check(button.substring(button.indexOf("private void dictate()"), button.indexOf("private void finishDictation()")).contains("stopAudio(true)"));
         check(button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say(")).contains("stopAudio(true)"));
-        check(button.substring(button.indexOf("private void call()"), button.indexOf("private void openApp()")).contains("stopAudio(true)"));
+        check(part(button, "private void listenForCall(", "\n    }").contains("stopAudio(true)"));
+        String call = part(button, "private void startCall(", "\n    }");
+        check(audio.contains("recordingTarget = new PickTarget()") && call.contains("!behind || look != Look.PANEL || link != UseLink.linked()")
+                && call.contains("!recordingTarget.current() || !shared.maySubmit(link.origin()))) stopAudio(true);")
+                && call.indexOf("stopAudio(true);") == call.lastIndexOf("stopAudio(true);"));
+        check(call.contains("else callInApp();") && part(button, "private void callInApp()", "\n    }").contains("collapse();"));
         // the hold stays the quick task (Felix' fix, task_sxq1nz2b): it records with Dictation and takes the page on release
         String hold = button.substring(button.indexOf(" holdStart() {"), button.indexOf("void holdRelease()"));
         check(hold.contains("look != Look.DOT") && !hold.contains("AudioNote") && !hold.contains("BubblePick"));

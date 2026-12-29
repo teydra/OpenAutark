@@ -272,7 +272,7 @@ export function closedText(why: ClosedWhy, name: string, pc = 'this PC'): string
     case 'money': return `${SECURITY_LABELS.money} is closed on ${pc} (Secure mode): the app refuses stored card data (and any secret filed under Payment) and the pay or order buttons it recognises in its browser, whatever a chat says, and a payment it cannot see – in another app, on a phone, behind a button it does not recognise – is just as much not mine to make. Where money is needed, I tell ${name} what it is for and how much, and they pay themselves.`;
     case 'security': return `Autark's security setup – the security settings and the texts in ${SECURITY_DIR}/ – is ${name}'s and stays closed to me in Secure mode on ${pc}; ${name} changes it in Settings › Security.`;
     case 'feedback': return `Sending feedback to Autark's maker is switched off on ${pc}; nothing goes to the maker from here, by no other way either. What does not work I tell ${name}.`;
-    case 'own-window': return `Autark's own window on ${pc} is not mine to operate in Secure mode; what I need there I do with my own tools or tell ${name}.`;
+    case 'own-window': return `Autark's own window on ${pc} is not mine to operate in Secure mode; what I need there I do with my own tools or tell ${name}. For another window, I send both in one call: steps with focus_window first, then this step.`;
   }
 }
 

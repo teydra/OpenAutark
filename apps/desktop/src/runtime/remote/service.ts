@@ -3,9 +3,8 @@
 // settings.devices.findable and the company key here), the requests other devices make here (requests.ts, decided by a
 // person here or on another device that may accept – shown.ts), this device's own request (join.ts, find.ts) and what
 // Accept and an accepted answer do (accept.ts, grant.ts). While findable and the peer listener is open, LAN hello probes are
-// answered with this device's key, certificate and the users it answers for (devices/discovery.ts). 11.12.2026: a device
-// with nothing linked keeps both closed (no Windows Firewall question on a fresh install) – requests reach it through the
-// meeting server – until the person looks at its codes (codesShown: a short linking window, http/peer-server.ts holdFor).
+// answered with this device's key, certificate and the users it answers for. On a fresh install LAN stays closed
+// until the codes are shown (http/peer-server.ts holdFor); a remote introduction opens a direct connection.
 // Turning requests off ends every open request. stop() ends the LAN answers for good (shutdown). 21.12.2026 (2.1.87): the
 // join codes made here (invites.ts) – an Accept given ahead, for a device with nobody at it (a cloud PC).
 // What it needs from the runtime (RemoteDeps): service-deps.ts.
@@ -348,7 +347,7 @@ export class RemoteService {
   }
 
   /** A new Company ID (a CEO's device; runtime/company): the old key's certificates stop proving anything. */
-  newCompanyId(): Promise<string> { return this.deps.company.newCompanyId(); }
+  newCompanyId(): Promise<string | undefined> { return this.deps.company.newCompanyId(); }
 
   /** POST /peer/pair with a pairing kind. */
   handle(body: Record<string, unknown>, remote: { address?: string }): Promise<Reply> { return this.target.handle(body, remote); }
@@ -377,7 +376,9 @@ export class RemoteService {
   /** What `code` means here: this company's ID, or the Personal ID of a user this device answers for. */
   private async meaning(code: string): Promise<Meaning | undefined> {
     if (!this.deps.company.keys.has()) await this.deps.company.keys.ready(); // 5.1.7: the stored key, loaded again
-    if (code === this.deps.company.ids().companyId) return { kind: 'company' };
+    const { companyId } = this.deps.company.ids();
+    if (!companyId) return undefined;
+    if (code === companyId) return { kind: 'company' };
     const pub = this.deps.company.keys.pub();
     const users = this.deps.company.relay().users;
     if (!pub) return undefined;
@@ -429,7 +430,7 @@ export class RemoteService {
   private hello(): Candidate | undefined {
     const cert = this.deps.company.cert();
     if (!cert && this.findable()) void this.deps.company.keys.ready(); // 5.1.7: a probe loads the stored key again; the next one finds it
-    if (!this.findable() || !cert) return undefined;
+    if (!this.findable() || !cert || !this.deps.company.ids().companyId) return undefined;
     const self = this.deps.mesh.selfInfo();
     let company = '';
     try { company = this.deps.companyName().trim().slice(0, 80); } catch { /* the answer goes without it */ }

@@ -224,7 +224,7 @@ export const pages = [
 export const movedPages = [{ from: 'safety', to: 'access' }, { from: 'app', to: 'download/iphone' }];
 
 // Pages that are built but stay out of the sitemap and search results (robots noindex).
-export const unlisted = ['pair', 'stats'];
+export const unlisted = ['pair', 'my-id', 'stats'];
 
 // Anonymous counters (25.11.2026): a click on a download button adds 1 to one counter per day and platform in the
 // Firestore of the Autark feedback project (rules: apps/desktop/resources/feedback/firestore.rules, privacy: /privacy/).

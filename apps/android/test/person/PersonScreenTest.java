@@ -46,6 +46,11 @@ public class PersonScreenTest {
         tests.put("sent away, removed, and who would go as well", PersonScreenTest::others);
         tests.put("companies of the other devices: seen without a press, loaded only with the person's own", PersonScreenTest::companies);
         tests.put("while My ID does not run the page hears so", PersonScreenTest::off);
+        tests.put("a phone without a company: the person says who they are, and has a My ID of their own", PersonScreenTest::newUser);
+        tests.put("a company's page neither sets up a person nor hears of one", PersonScreenTest::notHere);
+        tests.put("a person is set up by their own finger, with a name and a small picture", PersonScreenTest::newUserShape);
+        tests.put("nobody yet, or a request that runs: no My ID begins by itself", PersonScreenTest::nobody);
+        tests.put("a My ID that could not begin takes nobody away and is tried once for each page", PersonScreenTest::begunOnce);
         Map<String, PersonLineTest.Case> cases = new LinkedHashMap<>();
         for (Map.Entry<String, Runnable> one : tests.entrySet()) cases.put(one.getKey(), any -> one.getValue().run());
         List<Map<String, Object>> own = new ArrayList<>();
@@ -236,6 +241,14 @@ public class PersonScreenTest {
         @Override public boolean ofCompany(String code) { return code.equals(COMPANY); }
         @Override public String picture(String text) { return "data:image/png;base64," + text.length(); }
         @Override public void digits(boolean shown) { digits = shown; }
+        /** Null: a company's page. */
+        Map<String, Object> person;
+        String unsaved;
+        @Override public Map<String, Object> home() { return person == null ? null : new LinkedHashMap<>(person); }
+        @Override public String newUser(String name, String picture) {
+            if (unsaved == null) person = Json.map("name", name);
+            return unsaved;
+        }
 
         /** The page is loaded, the first time or again. */
         List<Map<String, Object>> load() {
@@ -325,6 +338,95 @@ public class PersonScreenTest {
         equal("in", phone.home.is(), "the new phone");
         equal(office.home.root(), phone.home.root(), "one My ID");
         equal(PersonServiceTest.set(office.home.me(), phone.home.me()), office.home.in(), "whom the office knows");
+    }
+
+    // ------------------------------------------------------------------ a phone without a company
+
+    private static final String PICTURE = "data:image/png;base64,AAAA";
+
+    /** A new phone on the page without a company. */
+    private static Screen alone() {
+        Screen phone = two()[1];
+        phone.person = Json.map();
+        return phone;
+    }
+
+    private static void newUser() {
+        Screen phone = alone();
+        Map<String, Object> before = phone.gets("get");
+        equal("ask", before.get("is"), "a new phone");
+        equal(Json.map(), before.get("home"), "nobody uses it yet");
+        phone.tap();
+        String id = phone.asks("newUser", "name", "Mia", "picture", PICTURE);
+        phone.world.later(5 * SECOND);
+        Map<String, Object> after = cast(phone.result(id));
+        equal(Json.map("name", "Mia"), after.get("home"), "who uses it");
+        equal("in", after.get("is"), "with a My ID of their own");
+        check(phone.gets("get").get("number") != null, "and its number, for another device");
+        equal("in", phone.home.is(), "the phone itself");
+    }
+
+    private static void notHere() {
+        Screen phone = two()[1];
+        phone.tap();
+        equal(PersonPage.NOT_HERE, phone.refused("newUser", "name", "Mia"), "a company's page");
+        equal(null, phone.person, "nobody was set up");
+        check(!phone.gets("get").containsKey("home"), "a company's page hears nothing of a person");
+        equal("ask", phone.home.is(), "and no My ID began");
+    }
+
+    private static void newUserShape() {
+        Screen phone = alone();
+        equal(PersonPage.NOT_YOU, phone.refused("newUser", "name", "Mia"), "no finger");
+        phone.acted = phone.now();
+        phone.tap();
+        equal(PersonPage.AGENT, phone.refused("newUser", "name", "Mia"), "an agent");
+        phone.acted = 0;
+        phone.tap();
+        for (Object[] wrong : new Object[][] { {}, { "name", "" }, { "name", String.join("", Collections.nCopies(81, "a")) }, { "name", 7 },
+            { "name", "Mia", "picture", "https://openautark.com/a.png" }, { "name", "Mia", "picture", null }, { "name", "Mia", "id", "x" },
+            { "name", "Mia", "picture", "data:image/png;base64," + String.join("", Collections.nCopies(FirstUser.PICTURE_MOST, "A")) } })
+            equal(PersonPage.WRONG, phone.refused("newUser", wrong), "what it may bring");
+        equal(Json.map(), phone.person, "nobody was set up");
+        phone.unsaved = "Enter a name.";
+        equal("Enter a name.", phone.refused("newUser", "name", "Mia"), "what the phone says");
+        phone.runs = false;
+        phone.unsaved = null;
+        phone.tap();
+        equal(PersonPage.OFF, phone.refused("newUser", "name", "Mia"), "My ID does not run");
+        equal(Json.map(), phone.person, "then nobody is set up either");
+    }
+
+    private static void nobody() {
+        Screen[] both = two();
+        Screen office = both[0], phone = both[1];
+        phone.person = Json.map();
+        phone.gets("get");
+        phone.world.later(5 * SECOND);
+        equal("ask", phone.gets("get").get("is"), "nobody said who they are");
+        phone.tap();
+        phone.gets("connect", "number", office.number());
+        phone.world.later(5 * SECOND);
+        phone.person = Json.map("name", "Mia"); // set up meanwhile
+        phone.load();
+        check(phone.joining() != null, "the request still runs");
+        office.types(phone.shownDigits());
+        phone.world.later(5 * SECOND);
+        together(office, phone);
+        equal(Json.map("name", "Mia"), phone.gets("get").get("home"), "the person stays");
+    }
+
+    private static void begunOnce() {
+        Screen phone = alone();
+        phone.person = Json.map("name", "Mia"); // the app ended between the person and their My ID
+        phone.home.phone.disk.full = true;
+        equal("ask", phone.gets("get").get("is"), "no room for a My ID");
+        equal(Json.map("name", "Mia"), phone.gets("get").get("home"), "the person stays");
+        phone.home.phone.disk.full = false;
+        phone.world.later(MINUTE);
+        equal("ask", phone.gets("get").get("is"), "not again on this page");
+        phone.load();
+        equal("in", phone.gets("get").get("is"), "but on the next one");
     }
 
     private static void typed() {

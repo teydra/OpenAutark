@@ -13,7 +13,7 @@ import { forgetPersonNote, keepPersonNote, pcMemoryDir, syncPersonMemory } from 
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { companiesOfUser, createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile, bound, LEGACY, type App } from '../../../src/runtime/root/person.ts';
-import { createForLocalUser, createForProfile, profileEntries, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { reserveLocalCompany, createForProfile, profileEntries, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { stoppedEverywhere } from './stopped.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-person-notes-'));
@@ -54,7 +54,7 @@ function pc() {
     at, dir, first, lou, memory, shared, put,
     kim: () => createLocalUser(at(null), 'Kim').id,
     /** One more company of an added user. */
-    added: (id: string, company = 'Kims') => createForLocalUser(at(null), { profileId: id, company }),
+    added: (id: string, company = 'Kims') => reserveLocalCompany(at(null), id, { company }),
     /** One more company of Lou's, as "+" makes it. */
     more: (company = 'Workshop') => createForProfile(at(null), entries(), { company, profileId: lou }),
     /** What a company does with these notes at its start, at a write and at a forget (knowledge/service.ts). */

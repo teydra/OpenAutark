@@ -141,7 +141,7 @@ test('a device of the same person that came into the company through any of them
   await app.call('myId.first');
   app.bus.emit('numbers.changed', {} as never);
   await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.deepEqual((await app.get()).devices.map(({ name }) => name), ['Tower']);
+  assert.deepEqual((await app.get()).devices.map(({ name }) => name), ['Notebook']);
 });
 
 test('what such a door could hand on instead of a press is refused', async (t) => {
@@ -192,9 +192,11 @@ const KNOWN = [
   'remote/give-load.ts', // only the ask, reply and tie types for admission in this company
   'remote/load-check.ts', // only the pure ask verifier and types, never a service or signer
   'remote/other-pcs.ts', // gives own-plans.ts the one door, ownDevices(services)
-  'remote/own-plans.ts', // only the type of that door: devices, trusts, ask, on, changed, for plan.offers and plan.removed
+  'remote/own-logins.ts', // only the type of that door: sure, ask, on, for plan.login
+  'remote/own-plans.ts', // only the type of that door: devices, trusts, sure, ask, on, changed, for plan.offers and plan.removed
+  'root/local-users.ts', // only whether a local profile already has a linked My ID, never a signer
   'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
-  'rpc/handlers/companies.ts', // myId.stopLoad and, with My ID on, profiles.join check the screen only, without keeping the press; companiesOfPerson reads the names on this PC, no key
+  'rpc/handlers/companies.ts', // myId.stopLoad and, with My ID on, profiles.join check the screen only, without keeping the press; companiesOfPerson reads names; profiles.open checks the screen form, no key
   'rpc/handlers/messages.ts', // SAYS: a line in a chat
   'rpc/handlers/my-id.ts', // the menu's calls: every signing one asks for the press
   'rpc/handlers/remote.ts', // lends the line to another company of this PC, by a ticket that works once, for local runtimes only (scope owner): no key, no signing
@@ -220,12 +222,17 @@ test('no other part of the runtime reaches the person\'s service or key: a new o
     "import { askOk, type Load } from '../person/companies/ask.ts';",
     "import type { Tie } from '../person/companies/ties.ts';",
   ]);
+  const localUsers = readFileSync(path.join(src, 'root/local-users.ts'), 'utf8').split(/\r?\n/);
+  assert.deepEqual(localUsers.filter(line => reaches.test(line)), [
+    "import { hasLinkedId } from '../person/store.ts';",
+  ]);
   const companies = readFileSync(path.join(src, 'rpc/handlers/companies.ts'), 'utf8').split(/\r?\n/);
   assert.deepEqual(companies.filter((line) => reaches.test(line) || line.includes('requireOwnScreen')), [
     "import { requireOwnScreen } from '../../person/own-screen.ts';",
     "import { companiesOfPerson } from '../../person/companies.ts';",
     '    if (ctx.services.myId) requireOwnScreen(ctx.scope);',
     '    const choices = ctx.services.myId ? companiesOfPerson(app) : seen(ctx, true);',
+    '    requireOwnScreen(ctx.scope);', // profiles.open: another user's window
     '    requireOwnScreen(ctx.scope);',
   ]);
   for (const name of SAYS) {

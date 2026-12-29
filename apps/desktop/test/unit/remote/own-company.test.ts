@@ -1,5 +1,5 @@
 // 2.1.101 (23.12.2026): a company that lives only on a phone (remote/own-company.ts), in a real runtime on a temporary data
-// folder – its key and Company ID are there after the first start, the phone that runs it gets its place with no code and no
+// folder – its key is there on the first offline start, the phone that runs it gets its place with no code and no
 // Accept, the same place again after a restart, and only this device can dial the listener.
 
 import { after, test } from 'node:test';
@@ -14,7 +14,7 @@ import { createNodeHost, dropKeyFile } from '../../../src/runtime/host-node.ts';
 import { createRuntime } from '../../../src/runtime/main.ts';
 import { isSetUp, markSetUp } from '../../../src/runtime/devices/connect.ts';
 import { b64url, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
-import { checkOwnFolder, linkOwnPhone, parseOwnPhone, startOwn, tellPeerPort } from '../../../src/runtime/remote/own-company.ts';
+import { checkOwnFolder, linkOwnPhone, parseOwnPhone, readFounder, startOwn, tellPeerPort } from '../../../src/runtime/remote/own-company.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -83,16 +83,24 @@ test('a phone alone: the company at the first start, its phone linked, the same 
 
   checkOwnFolder(dir); // an empty folder is free
   running = await start(dir, key);
-  const said: { peer: number | null }[] = [];
-  const quiet = tellPeerPort(running.peer, (message) => { said.push(message); });
-  assert.deepEqual(said, [{ peer: null }], 'said at once, while it is still closed');
+  const said: { peer: number | null; fp: string }[] = [];
+  const quiet = tellPeerPort(running.peer, 'FP', (message) => { said.push(message); });
+  assert.deepEqual(said, [{ peer: null, fp: 'FP' }], 'said at once, while it is still closed');
   // What makes this hard: before its first run is through a company has no key, and no phone can be linked.
   assert.equal(running.remote.ids().companyId ?? null, null);
   assert.deepEqual(await linkOwnPhone(running.remote, phone, () => undefined), { grant: null, why: 'This company cannot link the phone.' });
 
-  const companyId = await startOwn(running);
-  assert.ok(companyId);
-  assert.equal(running.remote.ids().companyId, companyId);
+  assert.throws(() => readFounder('{"name":""}'), /did not name/);
+  const founder = readFounder('{"name":" Ava ","company":"Example"}');
+  const companyId = await startOwn({ ...running, founder });
+  assert.equal(running.s.settings.get().profile.name, 'Ava');
+  assert.equal(running.s.settings.get().profile.company, 'Example');
+  await startOwn({ ...running, founder: { name: 'Someone else', company: 'Different' } });
+  assert.equal(running.s.settings.get().profile.name, 'Ava');
+  assert.equal(running.s.settings.get().profile.company, 'Example');
+  assert.equal(companyId, null, 'offline: the local company exists without a public number');
+  assert.equal(running.remote.ids().companyId, undefined);
+  assert.equal(running.kv.get<{ shifted?: boolean }>('company', 'key')?.shifted, true);
   assert.ok(isSetUp(running.s));
   assert.deepEqual([running.s.settings.get().onboarding.step, running.s.settings.get().onboarding.completed], ['ai', false]);
   assert.equal(running.s.settings.get().preferences.keepPcAwake, false);
@@ -244,9 +252,9 @@ test('the port is said once per change', () => {
   let off = 0;
   const said: unknown[] = [];
   const peer = { state: () => ({ status: 'closed' }), onChange: (listener: typeof hear) => { hear = listener; return () => { off++; }; } } as unknown as Parameters<typeof tellPeerPort>[0];
-  const end = tellPeerPort(peer, (message) => { said.push(message); });
+  const end = tellPeerPort(peer, 'FP', (message) => { said.push(message); });
   for (const state of [{ status: 'open', port: 5 }, { status: 'open', port: 5 }, { status: 'open', port: 6 }, { status: 'error' }, { status: 'off' }]) hear(state);
-  assert.deepEqual(said, [{ peer: null }, { peer: 5 }, { peer: 6 }, { peer: null }]);
+  assert.deepEqual(said, [null, 5, 6, null].map((port) => ({ peer: port, fp: 'FP' })));
   end();
   assert.equal(off, 1);
 });

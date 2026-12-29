@@ -18,7 +18,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { functionCandidates, type Account, type ModelFunction, type ModelInfo, type ProviderId } from '../../shared/model/providers.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import { LOGIN_CHOICES, PLAN_DICTATION, routeUse, routeValue, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseLogin } from '../../shared/model/models-uses.ts';
+import { HEAR_CLAUDE, LOGIN_CHOICES, PLAN_DICTATION, routeUse, routeValue, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseLogin } from '../../shared/model/models-uses.ts';
 import { servesAuto } from '../../shared/model/provider-entries.ts';
 import { runnableAccounts } from '../routing/pool.ts';
 import { withinPlan } from '../accounts/paid-lock.ts';
@@ -127,10 +127,10 @@ export function functionStatus(s: Services, fn: ModelFunction, use: ModelUse = f
   const effectiveUse = routeUse(routing, use);
   const value = useValue(routing, effectiveUse);
   const off = value === USE_OFF;
-  // stt "codex" (the plan's dictation) and "local" (this PC's model) name no function model, and neither does a connected
+  // stt "codex" (the plan's dictation), "claude" and "local" (this PC's model) name no function model, and neither does a connected
   // login that is chosen: after them the automatic order. A chosen login that is not connected stays an unavailable choice.
   const login = !off && loginsFor(s, LOGINS[fn] ?? [], effectiveUse).named;
-  const setting = value === USE_AUTO || login || (fn === 'stt' && (value === PLAN_DICTATION || value === USE_LOCAL)) ? undefined : value;
+  const setting = value === USE_AUTO || login || (fn === 'stt' && (value === PLAN_DICTATION || value === HEAR_CLAUDE || value === USE_LOCAL)) ? undefined : value;
   let models: ModelInfo[];
   try { models = s.catalog.list(); } catch { models = []; }
   const now = s.clock?.now() ?? Date.now();

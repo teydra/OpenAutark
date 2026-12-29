@@ -11,27 +11,27 @@
 // Methods / EventMap). Never: keys, signatures, the value inside the QR code, or the old My ID of one company (remote.ts).
 
 /**
- * Off until joining works on PC and phone. While it is off nothing changes for anybody: no key and no record is made, no
- * connection opened, myId.* answers 'unavailable', and every screen looks as it did. Tests turn it on through their own deps.
+ * On in the same release as the Android app's Parts.ON. Where it is off nothing of it is there: no key and no record is made, no
+ * connection opened, and myId.* answers 'unavailable'. Tests name what they turn on or off through their own deps.
  */
-export const MY_ID_ON: boolean = false;
+export const MY_ID_ON: boolean = true;
 
 /** The user comes before the company: a device asks first who is there, and a user without a company has a home (host/user-home.ts). */
-const HOME_ON: boolean = false;
+const HOME_ON: boolean = true;
 /** The one place that says whether HOME_ON counts: only together with MY_ID_ON. Tests name what they turn on. */
 export const homeOn = ({ home = HOME_ON, myId = MY_ID_ON }: { home?: boolean; myId?: boolean } = {}): boolean => home && myId;
 
 /**
- * Off until a device can scan the QR code of My ID. While it is off the screens show the number alone: no code, no place for
+ * The QR code of My ID, which the Android app scans. Where it is off the screens show the number alone: no code, no place for
  * one, no camera, and no sentence that sends somebody to a code. It changes nothing while MY_ID_ON is off.
  */
-export const MY_ID_QR_ON: boolean = false;
+export const MY_ID_QR_ON: boolean = true;
 
 /** Same gate in main, runtime and wf. An isolated fixture can stand in for the two build switches. */
 export const userHomes = { on: homeOn() };
 
 /** Whoever takes their last company off this PC stays, in a home with their own id (main/company-remove.ts). */
-const STAY_ON: boolean = false;
+const STAY_ON: boolean = true;
 /** Counts only while userHomes.on does: ask staysHome(). */
 export const lastCompany = { on: STAY_ON };
 export const staysHome = (): boolean => userHomes.on && lastCompany.on;
@@ -125,7 +125,7 @@ export interface MyIdJoining {
 export type MyIdIs = 'ask' | 'in' | 'left' | 'out' | 'finished' | 'lost' | 'copied' | 'sealed' | 'newer';
 
 /** This device's user has no company yet. `begin`: what was pressed on "Who uses this device?", as long as it is not done. */
-export interface MyIdHome { begin?: 'new' | 'connect'; name?: string }
+export interface MyIdHome { needsName?: true; setup?: true; begin?: 'new' | 'connect'; name?: string }
 
 export interface MyId {
   is: MyIdIs;
@@ -143,6 +143,11 @@ export interface MyId {
   others?: string[];
   /** A local window can't safely offer a new My ID until these profiles can be checked. */
   incomplete?: 'current' | 'other';
+  /** With 'ask': the person's own PC this one gets its My ID from by itself. `there`: that one has it, and here the person types its
+   *  number, because the company they share has other people too. */
+  from?: { name?: string; there?: true };
+  /** With 'in': another own device that has another My ID, by name. */
+  twin?: string;
   /** With `out`: the device that removed this one. */
   outBy?: string;
   asking?: MyIdAsking;
@@ -153,6 +158,13 @@ export interface MyId {
   /** Another window of this device speaks for the key; `company` is its id for companies.open (null: the first company). Buttons that sign say "Show". */
   elsewhere?: { company: string | null };
 }
+
+/** What a linked device answers another one of the same person (runtime/person/linked.ts): how it stands with My ID, the list
+ *  that has the new device in it, or no. */
+export type MyIdLinked =
+  | { is: 'in' | 'none'; name: string; soon?: true; root?: string; by?: string; companies?: string[] }
+  | { list: unknown; card?: unknown }
+  | { no: true };
 
 export interface MyIdQr {
   number: string;
@@ -178,7 +190,7 @@ export type MyIdEntered =
   | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
 
 /** A company on another own device, as the menu shows it. No device key, folder or company code. `on`: the device asked first, `also`: the others that have it. */
-export interface MyCompany { load?: import('./remote.ts').Offer['load']; adding?: number; key: string; name: string; icon?: string; on: string; also?: string[]; off?: true }
+export interface MyCompany { shifted?: true; load?: import('./remote.ts').Offer['load']; adding?: number; key: string; name: string; icon?: string; on: string; also?: string[]; off?: true }
 
 /** `key`: a short hash of the company's key, it tells two of one name apart. `unconfirmed`: the pass was given, and the device has not said yet that the company arrived. */
 export interface MyLoad {
@@ -201,13 +213,15 @@ export interface MyLoads {
 export type LineWish =
   | { what: 'send'; key: string; kind: string; body?: unknown }
   | { what: 'ask'; key: string; kind: string; body?: unknown; ms: number }
-  | { what: 'fresh'; but?: string };
+  | { what: 'fresh'; but?: string }
+  | { what: 'letIn'; root: string; key: string; join: string; sig: string; card?: { name: string; kind: MyDeviceKind } };
 /** What came of it. `not`: that company does not hold the lines, and did nothing. `no`: why there is no answer. */
 export type LineGiven =
   | { not: true }
   | { sent: boolean }
   | { answer: { body?: unknown; no?: string } }
-  | { news: { heard: string[]; silent: string[] } };
+  | { news: { heard: string[]; silent: string[] } }
+  | { letIn: { list: unknown; card?: { name: string; kind: MyDeviceKind } } | null };
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -229,6 +243,9 @@ declare module '../api/methods.ts' {
     'myId.again': { params: void; result: MyId };
     /** Own screen: ends this device's request, or with a wait named, cancels just that entry before it gets a try. */
     'myId.cancel': { params: void | { waiting: string }; result: MyId };
+    /** The app of a phone linked to this company, for the person's My ID: who is in one, or this phone's word to come in
+     *  (runtime/person/linked.ts). */
+    'myId.linked': { params: { what: string; is?: string; name?: string; root?: string; key?: string; join?: string; sig?: string; card?: { name: string; kind: string } }; result: MyIdLinked };
     /** Owner: the QR code. Asking for it says that a menu shows it: 'small' in the bar, 'large' in the QR view. */
     'myId.qr': { params: { size: 'small' | 'large' }; result: MyIdQr | null };
     /** Owner: the menu with the code is closed; the value in it runs out. */

@@ -6,7 +6,7 @@ import type WebSocket from 'ws';
 import type { Logger } from '../../contracts.ts';
 import type { Timers } from '../mesh.ts';
 import type { RelayAddressFile } from './relay-dial.ts';
-import type { Tunnel } from '../../../shared/link/index.ts';
+import type { SocketLike } from '../channel.ts';
 import type { Cert } from '../../../shared/company/index.ts';
 import type { PersonLink } from '../../../shared/person/index.ts';
 import type { Talk } from './talk.ts';
@@ -26,18 +26,27 @@ export const SEVERAL_COMPANIES = 'Several companies have these digits. Scan the 
  * room, so a device that is not named was not online. */
 export interface RelayPerson { root: string; whole?: true; devices: Array<{ fp: string; pub: string; box: string; links: PersonLink[] }> }
 /** P5: what protocol 2 registers besides the pins (runtime/company relay()). */
-export interface RelayCompany { cert?: Cert; users: number[]; removed: string[] }
+export type CompanyAsk = (op: 'take' | 'have', claim: { company: string; number: string; sig?: string }) => Promise<NumberReply>;
+export interface RelayCompany { shifted?: true; cert?: Cert; users: number[]; removed: string[] }
 export type RelayStatus = 'off' | 'connecting' | 'connected' | 'error';
 
 /** My ID: a request of a new device, still sealed to this device's box. `scanned`: it says it read the code; nothing about it is proved. */
 export interface Knock { talk: Talk; scanned: boolean; e: string; c: string }
+
+export interface DirectPeer extends SocketLike {
+  readonly peer: string;
+  readonly phone?: boolean;
+  trusted(): void;
+  proved(): void;
+}
 
 export interface RelayEvents {
   changed(): void;
   /** Just before this device registers on a new connection: the owner calls setPeers with what holds now. Absent: what was set last. */
   hello?(): void;
   presence(fp: string, online: boolean): void;
-  incoming(tunnel: Tunnel): void;
+  incoming(socket: DirectPeer): void;
+  courier?(socket: DirectPeer): void;
   /** A sealed pairing message from the key `from` (opened; the reply is sealed back); `source`: the relay's tag of its network source. */
   pair(from: string, body: unknown, source: string | undefined): Promise<unknown>;
   /** My ID: a new device asks to join. Absent: every such request is refused. */
@@ -47,9 +56,12 @@ export interface RelayEvents {
 }
 
 export interface RelayClientDeps {
+  companyNumber?(ask: CompanyAsk): Promise<NumberReply>;
   identity: { publicKey: Buffer; sign(data: Uint8Array): Buffer };
   log: Logger;
   events: RelayEvents;
+  /** Absent on the company-independent My ID and courier connections: default STUN. */
+  stun?(): readonly string[] | undefined;
   timers?: Timers;
   random?: () => number;
   socket?: (url: string) => WebSocket;

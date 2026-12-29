@@ -1,6 +1,6 @@
 // The meeting as a guest sees it in a plain browser: name, camera preview and switches, a calm wait until the host
 // lets them in, then the app's own meeting screen (stage.ts, meeting.css) with Mute, Speaker, Camera, Share, Chat and Leave.
-// Started by apps/website/public/meet/index.html, which is the only place that loads it; the website ships it with its
+// Started by apps/website/public/meet/2/index.html, which is the only place that loads it; the website ships it with its
 // types stripped, so it is written with h() instead of JSX.
 // Owns: this page's screens. Never: the call itself (guest-room.ts) or a second look for the stage.
 
@@ -24,6 +24,8 @@ const GONE: Record<GuestGone | 'left' | 'link', { title: string; text?: string; 
   ended: { title: 'The meeting is over' },
   off: { title: 'The host turned guests off' },
   lost: { title: 'The connection was lost', again: 'Join again' },
+  oldServer: { title: 'The meeting server needs an update', text: 'It cannot set up a direct connection yet. Try this link again later.', again: 'Try again' },
+  oldHost: { title: 'The host needs to update Autark', text: 'Ask the host to update Autark and send you a new meeting link.' },
   refused: { title: 'You cannot join right now', text: 'The host may be away, the meeting full or the link no longer valid.', again: 'Try again' },
   left: { title: 'You left the meeting', again: 'Join again' },
   link: { title: 'This link is not complete', text: 'Ask the host for a new one.' },

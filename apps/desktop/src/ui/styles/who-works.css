@@ -1,7 +1,7 @@
 /* "Who is working" (ui/team/WhoWorks.tsx): the one quiet line that opens it – above the phone's tab bar, at the foot of the
    desktop's sidebar, no room taken while nobody works – and the view: a block per agent, its picture left, its lines right,
    the times under each other, Stop with its word at a line's end, wide enough for "Stopping…", so a tap moves nothing. A step
-   that changes only changes its words: every line keeps its height. The dot and Stop are live-bar.css.
+   that changes only changes its words: every line keeps its height. The dot and Stop are work-view.css.
    Owns: .who-*. Never: colours outside tokens.css. */
 .who-entry {
   display: flex; flex: none; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 40px; padding: 0 12px;

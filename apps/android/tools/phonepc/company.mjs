@@ -5,8 +5,9 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { TERMS_VERSION } from '../../../desktop/src/shared/model/terms.ts';
-import { clip, logger, lowPort, rpcTo, sleep, startRuntime } from './stand-in.mjs';
+import { clip, logger, lowPort, rpcTo, sleep, startRuntime, windowOf } from './stand-in.mjs';
 
 export const arg = (name) => { const at = process.argv.indexOf(`--${name}`); return at < 0 ? undefined : process.argv[at + 1]; };
 
@@ -67,20 +68,25 @@ export async function meetingServer(relayDir) {
 export const withoutCodes = (log) => log.replace(/\bcode \d{4}\b/g, 'code ····').replace(/(?<!\d)\d{9}(?!\d)/g, '·········').replace(/\b(dev|rr|ro)_\w+(\w{4})\b/g, '$1_…$2');
 
 /** The company's PC. Its data folder stays between two starts, so it can be switched off and on. A further runtime has a `name`
- *  of its own and says whom it `finds` in the network (WORKFORCE_DISCOVERY_TARGETS: the address it answers at, then those it looks at). */
+ *  of its own and says whom it `finds` in the network (WORKFORCE_DISCOVERY_TARGETS: the address it answers at, then those it looks at).
+ *  `many`: it is one of several companies of a PC (company-of-many.mjs) – where the first one and the others lie, `opens(id)` for one it wants started,
+ *  `myId` for My ID on whatever the source says; `window` then calls what only the person at that PC may. `data`: another folder than the usual one. */
 export class Pc {
-  constructor({ relayUrl, appRoot, out, name = 'pc', finds = '127.0.0.2' }) {
-    Object.assign(this, { relayUrl, appRoot, out, name, finds });
-    this.data = name === 'pc' ? path.join(out, 'pc') : path.join(out, 'pcs', name);
+  constructor({ relayUrl, appRoot, out, name = 'pc', finds = '127.0.0.2', many, data }) {
+    Object.assign(this, { relayUrl, appRoot, out, name, finds, many });
+    this.data = data ?? (name === 'pc' ? path.join(out, 'pc') : path.join(out, 'pcs', name));
     this.starts = 0; mkdirSync(this.data, { recursive: true });
   }
   async start() {
-    const running = startRuntime({ appRoot: this.appRoot, data: this.data, cwd: this.data, args: ['--relay', this.relayUrl, '--log'],
+    const { appRoot, many } = this;
+    const running = startRuntime({ appRoot, data: this.data, cwd: this.data, args: ['--relay', this.relayUrl, ...(many ? ['--ui', path.join(appRoot, 'app', 'ui'), '--first', many.first, '--companies', many.companies, ...(many.myId ? ['--my-id'] : [])] : ['--log'])],
+      ...(many && { channel: Boolean(many.myId), script: fileURLToPath(new URL('company-of-many.mjs', import.meta.url)), says: ({ open }) => { if (open) void many.opens?.(open); } }),
       // a listener like any PC's (without one it takes no join), but no hello into this machine's own network
       env: { WORKFORCE_WORKSPACE: path.join(this.data, 'workspace'), WORKFORCE_DISCOVERY_TARGETS: this.finds } });
     const { port, token } = await running.ready;
     this.child = running.child; this.stderr = running.stderr; this.starts += 1;
     this.call = rpcTo(port, token);
+    this.window = many?.myId ? windowOf(running.child) : undefined;
     await until(() => this.call('remote.relay'), (state) => state?.status === 'connected', 'the PC at the meeting server');
     // Its person accepted the terms here, as anybody who set up a company did; the phone of the same person then asks nothing (2.1.118).
     if (this.starts === 1 && !(await this.call('terms.accept', { version: TERMS_VERSION })).accepted) throw new Error('the PC did not keep that its person accepted the terms');

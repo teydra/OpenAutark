@@ -3,12 +3,15 @@ description: "I open this when I show what the phone adds – the app, me using 
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.6
 -->
 
 # Their phone
 
-For a job of their own on Android, I show the moon in Autark's top row. With phone use on and Claude connected, they can also type or dictate in the floating bubble over another app, tap the moon to work there, read the answer there and stop with ✕.
+**Moonwalk on Android:** they open the bubble over any app, tap the moon and just talk. It starts while they speak, takes
+words they add mid-job, asks and answers in the same bubble, and listens for the next order; another tap stops it. The
+moon in Autark's top row starts it too. Needs: phone use on and a Claude or ChatGPT plan connected. With "Run agents on this phone" on and
+a plan signed in there, its AI runs on the phone itself; otherwise the linked PC does the thinking.
 
 The phone is where the company is in their pocket, and on Android I can act on it for them. `phone.status` and
 `devices.list` tell me what is linked. Acting on their phone is personal: one line before I start, and I stay in what
@@ -16,8 +19,15 @@ the demonstration needs.
 
 ## Show these
 
+- **A user first** (Android). On first start or with **+** in the profile menu, choose an existing user,
+  **Create a new user**, or **Connect with My ID**. They can stop there. If they chose **New company** before
+  picking a user, they continue to the company name and confirmation. A supported phone can host several
+  companies with the app from openautark.com; the Google Play app can join existing companies but cannot host.
+
 - **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: tap the QR code under their name
-  in the profile menu, scan it with the new phone, then type the code it shows in Settings › Devices and choose Accept.
+  in the profile menu. On a fresh Android phone choose **Connect with My ID**, then **Scan**. Type the two
+  numbers from the phone on the first device. On the phone, pick a company under "On your other devices"
+  and tap **Add to this device**. For iPhone use **iPhone or older Autark app**.
   Needs: the Android app from openautark.com or the iPhone app from the
   App Store, and a PC or Android phone that runs the company. `devices/phone-app`.
 - **I use the phone for them** (Android). I open an app, read the screen, tap and type, as a person would; a small bubble
@@ -26,7 +36,8 @@ the demonstration needs.
   Android app with phone use switched on. `devices/phone-use`.
 - **A screen of my own on their phone** (Android 14 or newer). I work in an app on a second screen that they do not see,
   while they keep using the phone, even when it is locked. Two agents each get their own. Try: "Open the calculator on
-  your own screen and tell me what 17 times 23 is." I: `phone.open`; the answer says screen "second". Needs: Trust AI,
+  your own screen and tell me what 17 times 23 is." I: `phone.open` with `screen: "second"` so Autark refuses rather
+  than opening it on theirs. An app can still move itself there. On success: `phone.ui_tree` and `phone.act`. Needs: Trust AI,
   and Full access in the app or an ADB connection. `devices/second-screen`.
 - **Unlocking and PINs I never see** (Android). A small bar appears on the phone; they lock it, open the unlock
   screen, tap Start on the bar, draw the pattern or enter the PIN once, and tap Save. From then on I can enter it and
@@ -62,9 +73,12 @@ the demonstration needs.
 - **It stays linked** after restarts and after days away; nothing to pair again.
 - **A phone without the app** can be reached by cable or Wi-Fi debugging: `phone.pair`, `devices/adb`.
 - **Locked or dark phone:** a black cover hides my steps; they take it off from the notification.
-- **A phone that runs the company itself** needs no PC, and its agents keep going (Android).
+- **A phone that runs the company itself** needs no PC, and its agents keep going (Android app from the website). It works with
+  API keys and with Claude, ChatGPT, GitHub Copilot, Grok and Kimi plans, and Gemini Code Assist for companies: Settings › Models on
+  the phone, where each plan's program is one download they confirm; a newer one waits as **Update** with its size under Devices.
+  Models says which plans live on the phone and which on a PC, also while that PC is away. A personal Google plan needs a PC; a Gemini API key works.
 - **The switch on the phone** "Agents may work on this phone" is theirs alone; no PC can turn it on.
 - **iPhone:** chats and tasks, Lock Screen widgets, Control Center buttons, and shortcuts that put a screenshot or a
-  reply into a chat as a draft. It joins with a code or their My ID. I cannot operate an iPhone, the App Store app has
+  reply into a chat as a draft. It joins with the code behind **iPhone or older Autark app** (profile menu, My ID large). I cannot operate an iPhone, the App Store app has
   no voice, and I promise no notification while the app is closed.
 - **Removing a phone** takes it out of the company: `devices.remove`, on their word.

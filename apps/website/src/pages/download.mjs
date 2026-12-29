@@ -20,7 +20,7 @@ export default function downloadPage(rel) {
     mac: `Apple notarized the app in both the DMG and the ZIP.`,
     linux: `A <em>.deb</em> for Ubuntu and Linux Mint, an AppImage for other Linux. Both open without a terminal.`,
     android: stores.play ? `Get Lite from Google Play or this website. You need Autark on a computer.` : `Start with Lite. One download, with each step shown. Connect to your computer with your My ID.`,
-    iphone: `Install the app from the <a href="${stores.apple}" rel="noopener">App Store</a>, then connect it with your My ID.`,
+    iphone: `Install the app from the <a href="${stores.apple}" rel="noopener">App Store</a>, then connect it to your company using the code for <em>iPhone or older Autark app</em> in the PC’s My ID menu.`,
   };
 
   return page({

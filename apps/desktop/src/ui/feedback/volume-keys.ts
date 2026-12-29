@@ -11,6 +11,7 @@ import { cancelDictation, dictating, dictationStarting, startDictation } from '.
 import { dictationNote } from '../lib/dictation.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { onNative } from '../pwa/native-port.ts';
+import { dropHearLookup } from '../settings/hear-choice.ts';
 import { stopFieldTake } from '../tasks/use-dictation.ts';
 
 export const HOLD_MS = 300;
@@ -38,6 +39,7 @@ export function listenVolumeKeys(open: () => Promise<void>, append: (said: strin
       held = false;
       clearTimeout(timer);
       if (!talking) return;
+      dropHearLookup(FIELD); // what hears was still being looked up: no microphone opens after the keys are up
       if (dictationStarting.peek() === FIELD) void cancelDictation(); // let go before the microphone was open: nothing was said
       else if (dictating.peek() === FIELD) void fieldTake(FIELD, stopFieldTake(FIELD, append), append);
     };

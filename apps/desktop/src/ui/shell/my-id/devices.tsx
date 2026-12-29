@@ -10,13 +10,14 @@ import { dayMonth, seenTime } from '../../lib/format.ts';
 import { Icon } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { Button, Spinner } from '../../lib/ui.tsx';
+import { pcUsers } from '../../settings/settings-lists.ts';
 import { errorText } from '../../lib/rpc-error.ts';
 import { Row, useSubmit } from '../../settings/controls.tsx';
 import { BackRow, ShowButton, whole } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
-import { askMyId } from './door.ts';
+import { askMyId, onPhone } from './door.ts';
 import { andLoad } from './state.ts';
-import { behindLine, deviceLine, deviceName, fallLine, fallsLine, LIST_CHANGED, newsLine, NOT_REMOVED, removeLabel } from './words.ts';
+import { behindLine, deviceLine, deviceName, EACH_USER, fallLine, fallsLine, LIST_CHANGED, newsLine, NOT_REMOVED, removeLabel } from './words.ts';
 
 const NEWS_SHOWN = 3;
 const iconOf = (device: Pick<MyDevice, 'kind'>): IconName => (device.kind === 'phone' ? 'device-mobile' : 'monitor');
@@ -60,6 +61,7 @@ export function MyDevices(props: { state: MyId; speaker?: Speaker; onAdd: () => 
           </Row>
         ))}
         <News state={state} />
+        {!onPhone() && pcUsers.value && <p class="my-id-news">{EACH_USER}</p>}
       </div>
       <div class="menu-section my-id-steps">
         {state.number && <button type="button" class="menu-item" onClick={props.onAdd}><Icon name="plus" size={18} /><span class="menu-label">Add a device</span></button>}

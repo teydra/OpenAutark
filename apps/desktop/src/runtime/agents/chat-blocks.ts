@@ -2,7 +2,7 @@
 // stream buffer or a whole text; moved out of agents/chat-out.ts on 25.12.2026 as it stood, which posts what is read here.
 // 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – `<idle/>` (`<idle>`, `<idle />`,
 // `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
-// text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
+// text – so the mark never reaches a chat, a spoken answer or the work view; finishTurn puts it on the turn's outcome.
 // 08.12.2026 (Sara, 3.4.6: a short reply was stored as "ok<idle/>"): the mark counts anywhere, not only on a line of its
 // own – beside words too. Quoted it stays: inside a ``` fence or a multiline inline code span. A line the mark leaves
 // empty goes; one with words keeps them, without the space left at its end.

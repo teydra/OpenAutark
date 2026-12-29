@@ -5,6 +5,7 @@
 // not a real-provider test.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { showCompany } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -57,6 +58,7 @@ test('quota badges follow 72 → 36 on events without hover or reload', { timeou
   await page.addInitScript(quotaTransport);
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
+  await showCompany(page, profile);
   // under load the shell can show before the page asks usage.list; an event pushed earlier has no port to arrive on
   await page.waitForFunction(() => window.__quotaAsked(), undefined, { timeout: 60_000 });
   for (const [width, height, scheme, name] of [

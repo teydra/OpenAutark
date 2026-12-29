@@ -1,6 +1,4 @@
-// The guards every WebRTC way of this PC shares (F25, 16.11.2026). Since 02.12.2026 that is PC ↔ PC only (pc-rtc.ts): a
-// phone links by a stored or seen address directly, else through the meeting server's tunnel (identity-sync §3.7, §6
-// answer 4 – phones move only data, the WebRTC way on phones is gone).
+// Guards shared by desktop direct data channels, including incoming mobile links.
 // werift runs with exactly the settings' STUN list (iceUseDefaultStunServer false: never Google behind an empty list), UDP
 // only. A candidate on loopback, 0/8, link-local, multicast, broadcast/reserved or a port below 1024 is dropped – in an
 // SDP, after an mDNS name resolved (pair filter) and as a check's source (no answer, no peer-reflexive pair) – so the far
@@ -9,7 +7,7 @@
 // pair (onlyFromPairs), as libwebrtc does; werift's SCTP receive runs without a catch, so one throw there would restart
 // the runtime and end every agent's turn – it is caught and ends that try (guardSctp). Without either guard (another
 // werift version) a way makes no offer and no answer (Noah's review 16.11.2026: fail-closed).
-// Limits (Noah 16.11.2026): ≤ 8 peer connections, ≤ 32 candidates per try, at most 6 tries per peer in 10 minutes.
+// Limits (Noah 16.11.2026): ≤ 8 peer connections, ≤ 32 candidates per try, at most 6 failed or pending tries per peer in 10 minutes.
 // Owns: these guards and limits. Never: signalling, trust (the handshake on the data channel) or a peer connection's life.
 
 import net from 'node:net';
@@ -22,7 +20,7 @@ export const MAX_CANDIDATES = 32;
 export const MAX_CONNECTIONS = 8;
 /** Seconds the offer waits for the STUN servers' answers. */
 const STUN_WAIT_S = 2;
-/** Tries per peer in a window: a peer that starts again right after every end makes no loop of STUN and check packets. */
+/** Failed or pending tries per peer in a window: a peer that starts again right after every end makes no loop of STUN and check packets. */
 export const MAX_TRIES = 6;
 export const TRIES_WINDOW_MS = 10 * 60_000;
 
@@ -57,6 +55,7 @@ const phoneHosts = (): string[] => (phoneNets()?.list() ?? []).flatMap((net) => 
 
 /** werift's settings for one try: exactly these STUN servers, UDP only, the address filters. */
 export function peerConfig(stun: readonly string[]) {
+  if (stun.some((url) => !/^stun:/i.test(url))) throw new Error('Only STUN servers may be used for a direct channel.');
   const hosts = phoneHosts();
   return {
     ...(hosts.length ? { iceAdditionalHostAddresses: hosts } : {}),

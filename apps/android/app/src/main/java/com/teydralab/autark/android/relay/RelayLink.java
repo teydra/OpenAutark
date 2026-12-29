@@ -1,15 +1,5 @@
-// Owns: this phone's one connection to Autark's meeting server (services/remote-relay) – registration with the phone's
-// own device key and the PCs it pins (B-078: every PC of the company it belongs to, in the order the app keeps them);
-// identity-sync P5: with protocol 2 when the server offers it (`max` ≥ 2) and the phone has its company certificate, so
-// the server shows it every device of its company (Presence: pinned PCs and those "mates", each checked) –, presence,
-// finding the devices of a company by a code (a Company ID or My ID, each entry's certificate checked – Proofs – and only
-// those of the company meant: PairTarget) or a wake helper by its key, sealed pairing requests and tunnels it opens –
-// mirroring the PC side (rendezvous/relay-client.ts). B-084: every frame counts as traffic (the server's pings too); a
-// connection silent for 65 s ends, probe() asks one whether it still lives (Probe: late after 2 s, ended after 5 s), and a dead
-// one is killed. 25.12.2026: a connect beside a late link can be taken back until its registration went out (takeBack).
-// identity-sync P1 (30.11.2026): the server's text beat (with every 30 s ping) is echoed – inbound data that keeps its host awake.
-// My ID: the same connection over a Pipe, with the person's own key and no company. RelayPeers handles its pins and incoming tunnels.
-// Never: trusts a box key its PC's device key did not sign, or – for a company – accepts tunnels or makes this phone findable.
+// The meeting server registers devices, finds IDs and exchanges introductions.
+// Only a direct Pipe carries application data, including pairing and join requests.
 package com.teydralab.autark.android.relay;
 
 import java.io.IOException;
@@ -48,10 +38,12 @@ public final class RelayLink implements WebSocketClient.Listener {
         int ref();
         /** The server took the registration. */
         void ready();
-        /** One of those devices opened a tunnel to this one; it speaks first. */
-        void incoming(Pipe tunnel);
-        /** Joining: `ask`, `say`, `end` and `full` as the server says them, and `asked` before whoever waits for it hears of it (person/ServerTalks). */
-        default void talks(Map<String, Object> frame) {}
+        /** Dispatch onto the same thread that owns the server socket. */
+        default boolean post(Runnable work) { return false; }
+        /** One raw data channel; nobody has yet proved a key. */
+        default void introduced(Pipe pipe, String fp, String src) { pipe.close(); }
+        default void joinFull() {}
+        void incoming(Pipe pipe);
     }
 
     private static final long DAY_MS = 86_400_000L;
@@ -85,8 +77,27 @@ public final class RelayLink implements WebSocketClient.Listener {
         Found(String fingerprint, byte[] publicKey, String box, Proofs.Cert cert) { this.fingerprint = fingerprint; this.publicKey = publicKey; this.box = box; this.cert = cert; }
     }
 
+    /** A retry cannot fix this version mismatch. Do not lose the reason in a pairing timeout. */
+    static final class UpdateRequired extends IOException {
+        private static final long serialVersionUID = 1L;
+        UpdateRequired(String message) { super(message); }
+    }
+
+    static final String UPDATE_DEVICES = "Update Autark on both devices. Keep your company. No need to pair again.";
+    static final String UPDATE_SERVER = "This meeting server needs an update. Try again later or use the same Wi-Fi. Keep your company and pairing.";
+
     /** The meeting server answers, but wants fewer requests: this connection stands, only a rest helps. */
-    static final class Busy extends IOException { Busy(String message) { super(message); } }
+    static class Busy extends IOException { Busy(String message) { super(message); } }
+
+    /** Other devices can exhaust the same source's search quota. Unlike a busy introduction
+     *  this ends the pairing: another lookup (even for cancel) cannot get through. */
+    static final class SearchLimit extends Busy {
+        SearchLimit(long seconds) {
+            super("Too many searches. " + (seconds > 0 && seconds <= 60
+                    ? "Try again in " + seconds + (seconds == 1 ? " second." : " seconds.")
+                    : "Please try again later."));
+        }
+    }
 
     /** An answer somebody waits for; `wants`: the only kind that counts beside an error (null: any). */
     private static final class Asked extends CompletableFuture<Map<String, Object>> {
@@ -104,7 +115,17 @@ public final class RelayLink implements WebSocketClient.Listener {
     private final byte[][] box;
     private final String boxPub;
     private final Map<Integer, Asked> pending = new ConcurrentHashMap<>();
-    private final Map<Integer, Tunnel> tunnels = new ConcurrentHashMap<>();
+    private final RtcMeet direct;
+    private volatile boolean directOnly;
+    private boolean companyNumbers;
+
+    private RtcMeet introductions() {
+        return new RtcMeet(new RtcMeet.Signalling() {
+            @Override public CompletableFuture<Map<String,Object>> send(Map<String,Object> frame) { return asked(frame, "intro"); }
+            @Override public void reply(Map<String,Object> frame) { if (up()) sendJson(frame); }
+            @Override public boolean up() { return directOnly && isUp(); }
+        }, person);
+    }
     private final AtomicInteger nextRef = new AtomicInteger(1);
     private final CompletableFuture<Boolean> ready = new CompletableFuture<>();
     private volatile WebSocketClient socket;
@@ -132,7 +153,8 @@ public final class RelayLink implements WebSocketClient.Listener {
         this.boxPub = Crypto.b64url(box[1]);
         this.line = null;
         this.person = null;
-        this.peers = new RelayPeers(presence, events, this::isUp, this::sendJson, this::tunnel);
+        this.peers = new RelayPeers(presence, events, this::isUp, this::sendJson);
+        this.direct = introductions();
     }
 
     /** My ID: over `line`, which is open and not listened to yet; `box` stays the same over all connections of the person. */
@@ -146,7 +168,8 @@ public final class RelayLink implements WebSocketClient.Listener {
         this.boxPub = Crypto.b64url(box[1]);
         this.line = line;
         this.person = person;
-        this.peers = new RelayPeers(presence, events, this::isUp, this::sendJson, this::tunnel);
+        this.peers = new RelayPeers(presence, events, this::isUp, this::sendJson);
+        this.direct = introductions();
         line.listen(new Pipe.Listener() {
             @Override public void message(byte[] data, boolean text) {
                 if (down) return;
@@ -162,7 +185,11 @@ public final class RelayLink implements WebSocketClient.Listener {
         WebSocketClient.connect(url, this);
         try { ready.get(15, TimeUnit.SECONDS); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); close(); throw new IOException("Interrupted"); }
-        catch (ExecutionException | TimeoutException error) { close(); throw new IOException("The meeting server did not register this phone."); }
+        catch (ExecutionException | TimeoutException error) {
+            close();
+            if (error.getCause() instanceof UpdateRequired) throw (UpdateRequired) error.getCause();
+            throw new IOException("The meeting server did not register this phone.");
+        }
     }
 
     /** 24.12.2026: known before the first frame is read. The server's challenge comes at once; on a busy phone it was read before connect() had the socket, the hello was lost, and the registration ran out after 15 s. */
@@ -172,7 +199,7 @@ public final class RelayLink implements WebSocketClient.Listener {
         if (down) ws.kill(); // closed while the socket was being made
     }
 
-    public boolean isUp() { return !down && ready.isDone(); }
+    public boolean isUp() { return !down && directOnly && ready.isDone(); }
 
     /** Up, but the answer to a ping is owed (Probe): another link may be opened beside it. */
     boolean late() {
@@ -229,11 +256,13 @@ public final class RelayLink implements WebSocketClient.Listener {
 
     /** Ends the connection at once, also while a write is stuck in it. */
     void kill() {
+        direct.stopPairs();
         WebSocketClient ws = socket;
         if (ws != null) ws.kill();
     }
 
     public void close() {
+        direct.stopPairs();
         if (line != null) { line.close(); closed("closed"); return; }
         WebSocketClient ws = socket;
         if (ws != null) ws.close();
@@ -248,13 +277,24 @@ public final class RelayLink implements WebSocketClient.Listener {
      *  With the company's key only that company's devices count, whatever else has these digits; digits that several
      *  companies have ask for the key (a server from before several sends their devices together). */
     public List<Found> find(PairTarget target) throws IOException {
+        return find(target, null);
+    }
+
+    List<Found> find(PairTarget target, String fingerprint) throws IOException {
         Map<String, Object> query = Json.map("t", "find", "id", target.digits);
-        if (target.companyKey != null) query.put("company", target.companyKey);
+        if (fingerprint != null) query.put("fp", fingerprint);
+        boolean shifted = Crypto.shiftedCompanyId(target.digits);
+        if (shifted) {
+            if (!companyNumbers || !directOnly) throw new IOException("This meeting server does not support new Company IDs.");
+            query.put("kind", "company"); // QR pins stay on this phone
+        } else if (target.companyKey != null) query.put("company", target.companyKey);
         Map<String, Object> reply = ask(query, 10_000);
+        if (shifted && (!"found".equals(reply.get("t")) || !"company".equals(reply.get("kind")))) throw new IOException("Unexpected Company ID reply.");
         boolean several = Boolean.TRUE.equals(reply.get("several"));
         String company = target.companyKey;
         List<Found> own = new ArrayList<>(), others = new ArrayList<>();
         for (Map<String, Object> entry : entries(reply)) {
+            if (shifted && (entry.containsKey("as") || entry.containsKey("chain") || entry.containsKey("root"))) continue;
             byte[] key = signedKey(entry);
             Proofs.Cert cert = Proofs.proves(entry, Json.str(entry, "pub"), target.digits);
             if (cert == null) continue;
@@ -302,7 +342,7 @@ public final class RelayLink implements WebSocketClient.Listener {
         byte[] toOwner = java.util.Arrays.copyOfRange(okm, 0, 32);
         byte[] toOpener = java.util.Arrays.copyOfRange(okm, 32, 64);
         String sealed = Crypto.b64url(Crypto.seal(toOwner, 0, Crypto.utf8(Json.write(body))));
-        Map<String, Object> reply = ask(Json.map("t", "pair", "to", pc.fingerprint, "e", Crypto.b64url(eph[1]), "c", sealed), timeoutMs);
+        Map<String, Object> reply = direct.pair(pc.fingerprint, Crypto.b64url(eph[1]), sealed, timeoutMs);
         if (reply.get("error") instanceof String) throw new IOException(refusal(String.valueOf(reply.get("error"))));
         String c = Json.str(reply, "c");
         try {
@@ -313,46 +353,20 @@ public final class RelayLink implements WebSocketClient.Listener {
         throw new IOException("The reply could not be opened.");
     }
 
-    /** A tunnel to the pinned PC (or device of the company) `fp`; the opener's ephemeral key is signed with this phone's device key. */
-    public Tunnel open(String fp) throws IOException {
-        RelayPeers.Opening opening = peers.opening(fp, key);
-        if (opening == null) throw new IOException("This device is not online at the meeting server.");
-        Tunnel tunnel = opening.opened(ask(opening.frame, 10_000));
-        if (tunnel == null) throw new IOException("The meeting server did not open a tunnel.");
-        return tunnel;
+    /** Already in the signed presence list. PeerChannel still checks the pinned key. */
+    public Pipe open(String fp) throws IOException {
+        if (!online(fp)) throw new IOException("The device is offline.");
+        return direct.dial(fp);
     }
 
-    /** The same without waiting (My ID): completes with the tunnel, or with an error or null when there is none; cancelled, it counts no more. */
-    public CompletableFuture<Map<String, Object>> open(String fp, java.util.function.Consumer<Pipe> then) {
-        RelayPeers.Opening opening = peers.opening(fp, key);
-        if (opening == null) { then.accept(null); return null; }
-        Asked asked = asked(opening.frame, "opened");
-        asked.whenComplete((reply, error) -> then.accept(error != null || "error".equals(reply.get("t")) ? null : opening.opened(reply)));
-        return asked;
+    /** For My ID: also used immediately after a verified find. */
+    public CompletableFuture<Map<String,Object>> open(String fp, java.util.function.Consumer<Pipe> then) {
+        return direct.open(fp, then, (code,wait) -> then.accept(null));
     }
 
-    private Tunnel tunnel(int tid, String fp, byte[] sendKey, byte[] receiveKey, boolean small) {
-        Tunnel tunnel = new Tunnel(tid, fp, new Tunnel.Link() {
-            @Override public boolean down() { return RelayLink.this.down; }
-            @Override public void send(byte[] frame) {
-                if (line != null) {
-                    if (!line.full()) { line.sendBinary(frame); return; }
-                    Tunnel slow = tunnels.get(tid); // the server takes less than is said: this tunnel goes, the connection stays
-                    if (slow != null) slow.close();
-                    return;
-                }
-                WebSocketClient ws = socket;
-                try { if (ws != null) ws.sendBinary(frame); } catch (IOException error) { ws.kill(); }
-            }
-            @Override public void close(int id) {
-                tunnels.remove(id);
-                sendJson(Json.map("t", "close", "tid", id));
-            }
-        }, sendKey, receiveKey, person != null);
-        tunnel.small = small; // The server can reserve it for signalling only (quota or off).
-        tunnels.put(tunnel.tid, tunnel);
-        if (down) { tunnels.remove(tid, tunnel); return null; } // closed() may have ended the others just before
-        return tunnel;
+    public CompletableFuture<Map<String,Object>> openJoin(String fp, java.util.function.Consumer<Pipe> then,
+            java.util.function.BiConsumer<String,Long> refused) {
+        return direct.open(fp, then, refused);
     }
 
     /** `take` or `have`: whose number it is, and the chain that leads to this device. Cancel it when the answer takes too long. */
@@ -361,18 +375,8 @@ public final class RelayLink implements WebSocketClient.Listener {
     /** My ID: which devices have this number. Nothing in the answer is checked yet (person/Found). Cancel it as above. */
     public CompletableFuture<Map<String, Object>> findPerson(String digits) { return asked(Json.map("t", "find", "id", digits), "found"); }
 
-    /** My ID: a sealed request to a device `findPerson` named. `scanned`: this device read its code, so it needs none of the few places. */
-    public CompletableFuture<Map<String, Object>> askPerson(String to, String e, String c, boolean scanned) {
-        Map<String, Object> frame = Json.map("t", "ask", "to", to, "e", e, "c", c);
-        if (scanned) frame.put("scanned", true);
-        return asked(frame, "asked");
-    }
-
-    /** A word of such an exchange, or its end. */
-    public void talk(Map<String, Object> frame) { sendJson(frame); }
-
     /** Whom this device wants to meet from now on, and whether the server may show it to somebody who types the number. */
-    public void peers(Map<String, byte[]> pins, boolean findable) { peers.update(pins, findable, tunnels.values()); }
+    public void peers(Map<String, byte[]> pins, boolean findable) { peers.update(pins, company == null && findable); }
 
     /** Says it and waits for nothing; it ends with an error when the connection does. */
     private Asked asked(Map<String, Object> frame, String wants) {
@@ -395,6 +399,8 @@ public final class RelayLink implements WebSocketClient.Listener {
             if ("error".equals(reply.get("t"))) {
                 String code = String.valueOf(reply.get("code"));
                 if ("quota".equals(code)) events.limit(System.currentTimeMillis());
+                if ("find".equals(frame.get("t")) && ("blocked".equals(code) || "rate_limited".equals(code)))
+                    throw new SearchLimit(Json.num(reply, "wait", 0));
                 throw "rate_limited".equals(code) ? new Busy(refusal(code)) : new IOException(refusal(code));
             }
             return reply;
@@ -437,51 +443,58 @@ public final class RelayLink implements WebSocketClient.Listener {
                 String n = Json.str(frame, "n");
                 if (n == null || n.length() > 64) { close(); return; }
                 if (person != null) {
-                    if (!Double.valueOf(1).equals(frame.get("numbers"))) { close(); return; } // it gives out no numbers: it hears neither the key nor whom it knows
+                    if (!Double.valueOf(1).equals(frame.get("numbers"))) { oldServer(); return; } // it gives out no numbers: it hears neither the key nor whom it knows
                     peers.challenge(person);
                 }
-                if (registers()) sendJson(hello(n, Proofs.n(frame.get("max")) >= 2));
+                boolean v2 = Proofs.n(frame.get("max")) >= 2;
+                companyNumbers = v2 && Proofs.n(frame.get("companyNumbers")) == 1;
+                if (company != null && company.shifted && !companyNumbers) { oldServer(); return; }
+                if (registers()) sendJson(hello(n, v2));
                 else close();
                 return;
             }
             case "ready": {
+                if (down || ready.isDone()) { close(); return; }
+                if (!Boolean.TRUE.equals(frame.get("directOnly"))) { oldServer(); return; }
+                directOnly = true;
                 if (person != null) { ready.complete(true); peers.announce(); person.ready(); }
                 Object online = frame.get("online");
                 if (online instanceof List) for (Object entry : (List<?>) online) if (entry instanceof Map) seen(cast(entry));
-                ready.complete(true);
+                if (ready.complete(true) && company != null && company.shifted) {
+                    // This phone never lists a company or allocates its number. A failed have
+                    // leaves this socket hidden; pinned connections need no number.
+                    asked(Json.map("t", "company", "op", "have", "claim", Json.map(
+                            "company", company.companyPub, "number", company.companyId)), "number");
+                }
                 return;
             }
             case "presence":
                 if (Boolean.TRUE.equals(frame.get("online"))) seen(frame);
                 else if (presence.gone(Json.str(frame, "fp"))) events.presence(false);
                 return;
-            case "closed": {
-                if ("quota".equals(frame.get("code"))) events.limit(System.currentTimeMillis());
-                Tunnel tunnel = tunnels.remove((int) Json.num(frame, "tid", -1));
-                if (tunnel != null) tunnel.ended(Ended.server(Json.str(frame, "code")));
+            case "full":
+                if (person != null && directOnly) person.joinFull();
                 return;
-            }
-            case "incoming": // for a company this phone accepts no tunnels: only a pinned PC could open one, and it never does
-                if (person != null && peers.taken(frame, person, box, boxPub)) return;
-                sendJson(Json.map("t", "close", "tid", Json.num(frame, "tid", -1)));
-                return;
-            case "pair": // nobody pairs with a phone through the server
-                sendJson(Json.map("t", "pairReply", "ref", frame.get("ref"), "error", "failed"));
+            case "intro":
+                if ("offer".equals(frame.get("op"))) {
+                    String from = Json.str(frame,"from");
+                    direct.incoming(frame, directOnly && from != null && (peers.findable() || presence.pinnedKey(from) != null));
+                    return;
+                }
+                complete(frame, type);
                 return;
             case "beat": // the server's text beat, echoed: inbound data for its host (30.11.2026)
                 sendJson(Json.map("t", "beat"));
                 return;
-            default: {
-                long ref = Json.num(frame, "ref", -1);
-                Asked asked = ref < 0 ? null : pending.get((int) ref);
-                if (asked == null || (asked.wants != null && !asked.wants.equals(type) && !"error".equals(type))) return;
-                if (person != null && "asked".equals(type)) person.talks(frame); // the first word of the other side may follow at once
-                asked.complete(frame);
-                return;
-            }
-            case "ask": case "say": case "end": case "full":
-                if (person != null) person.talks(frame);
+            default: complete(frame, type);
         }
+    }
+
+    private void complete(Map<String,Object> frame, String type) {
+        long ref = Json.num(frame, "ref", -1);
+        Asked asked = ref < 0 || ref > Integer.MAX_VALUE ? null : pending.get((int) ref);
+        if (asked == null || (asked.wants != null && !asked.wants.equals(type) && !"error".equals(type))) return;
+        asked.complete(frame);
     }
 
     @SuppressWarnings("unchecked")
@@ -493,7 +506,7 @@ public final class RelayLink implements WebSocketClient.Listener {
      *  certificate – protocol 2 with the certificate, the user it answers for and no removals as well (the pins stay). */
     Map<String, Object> hello(String n, boolean v2) {
         boolean company = v2 && this.company != null;
-        Map<String, Object> hello = Json.map("t", "hello", "v", company || (v2 && person != null) ? 2 : 1, "pub", Crypto.b64url(publicKey),
+        Map<String, Object> hello = Json.map("t", "hello", "directOnly", true, "v", company || (v2 && person != null) ? 2 : 1, "pub", Crypto.b64url(publicKey),
                 "sig", Crypto.b64url(key.sign(Crypto.utf8("wf-relay-v1|hello|" + n))),
                 "box", boxPub, "boxSig", Crypto.b64url(key.sign(Crypto.utf8("wf-relay-v1|box|" + boxPub))),
                 "peers", presence.pinned(), "findable", false);
@@ -508,21 +521,20 @@ public final class RelayLink implements WebSocketClient.Listener {
         } catch (IllegalArgumentException error) { return false; }
     }
 
-    @Override public void binary(byte[] data) {
-        if (data.length < Tunnel.HEADER) return;
-        int tid = ((data[0] & 0xff) << 24) | ((data[1] & 0xff) << 16) | ((data[2] & 0xff) << 8) | (data[3] & 0xff);
-        Tunnel tunnel = tunnels.get(tid);
-        if (tunnel != null) tunnel.receive(data);
+    private void oldServer() {
+        ready.completeExceptionally(new UpdateRequired(UPDATE_SERVER));
+        close();
     }
 
+    @Override public void binary(byte[] data) { close(); } // introductions are text only
+
     @Override public void closed(String reason) {
+        direct.stopPairs();
         if (down) return;
         down = true;
         presence.clear();
         ready.completeExceptionally(new IOException(reason));
         for (Asked asked : new ArrayList<>(pending.values())) asked.completeExceptionally(new IOException(reason));
-        for (Tunnel tunnel : new ArrayList<>(tunnels.values())) tunnel.ended(Ended.link(reason));
-        tunnels.clear();
         events.down(reason);
     }
 

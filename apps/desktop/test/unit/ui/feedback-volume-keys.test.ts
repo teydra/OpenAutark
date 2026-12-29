@@ -16,6 +16,9 @@ import { session } from '../../../src/ui/lib/session.ts';
 import { voiceSessions } from '../../../src/ui/lib/shell-state.ts';
 import { isMobile, route } from '../../../src/ui/lib/store.ts';
 import { toasts } from '../../../src/ui/lib/toasts.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { closeHearAsk, hearAsk } from '../../../src/ui/settings/hear-choice.ts';
+import { localModels } from '../../../src/ui/settings/speech-models.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 
 const SHOT = 'data:image/jpeg;base64,AAAA';
@@ -114,6 +117,31 @@ test('both keys held: it listens until they are let go, then the words follow wh
   assert.equal(p.mic.closed, 1);
   assert.equal(draftText.value, 'On the phone: The list jumps');
   assert.deepEqual(toasts.value, []);
+});
+
+test('let go while what hears is still looked up: no microphone opens after it, whatever the answer', async (t) => {
+  const link = rpc as unknown as { call: unknown; status: { value: string } };
+  const before = { call: link.call, status: link.status.value };
+  try {
+    for (const hears of ['ready', 'missing']) {
+      const p = phone(t);
+      const gate = Promise.withResolvers<unknown>();
+      link.status.value = 'open';
+      link.call = () => gate.promise;
+      localModels.value = { models: [], engine: { ready: true }, hears: 'missing' } as never;
+      await p.down();
+      await p.hold();
+      await p.up();
+      gate.resolve({ models: [], engine: { ready: true }, hears });
+      await settle();
+      assert.equal(p.mic.opened, 0);
+      assert.equal(hearAsk.peek(), null);
+      t.mock.timers.reset();
+      stop();
+      resetNativePort();
+      resetFeedback(null);
+    }
+  } finally { link.call = before.call; link.status.value = before.status; localModels.value = undefined; closeHearAsk(); }
 });
 
 test('with the form open already: its screenshot stays, holding still talks', async (t) => {

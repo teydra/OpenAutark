@@ -5,7 +5,7 @@
 // open the panel (chat.css), and the sub line, always reserved: while the connection is
 // away the PC's quiet state (shell/connection-line.ts connectionAway, owner 27.11.2026: no line over the chat) with Start where
 // this phone can start Autark on that PC (connectionStart), else who
-// is working (LiveLine.tsx – a click opens the lines of the live bar above the composer, LiveBar.tsx) or the chat's resting line.
+// is working (LiveLine.tsx – a click opens the jobs of the work view at the end of the messages, WorkView.tsx) or the chat's resting line.
 // Desktop: a segmented row – the title track has one fixed width and right after it sit Call (the chat's voice
 // mode, call/CallHeader.tsx) and Chat tabs (opens and closes the chat's area above the messages, ChatArea.tsx; pressed
 // while open, a dot while an agent's new tab waits there – workspace/attention.ts), so nothing moves when the title, the
@@ -36,7 +36,7 @@ import { closeTask } from '../tasks/jump.ts';
 import { menuOfTask } from '../tasks/task-menu.ts';
 import { letGoOfTake } from '../tasks/TodoWidget.tsx';
 import { LiveLine } from './LiveLine.tsx';
-import { linesOpen, toggleLines } from './LiveBar.tsx';
+import { linesOpen, toggleLines } from './WorkView.tsx';
 import { clock12 } from '../lib/format.ts';
 import { liveNames, liveShort, liveStatus } from './live-text.ts';
 import { runsIn } from '../lib/working.ts';
@@ -86,7 +86,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
   const away = connectionAway.value; // the connection away: said here, in the line the header reserves (shell/connection-line.ts)
   const start = connectionStart.value;
   const open = chatPanel.value === 'details';
-  const runIds = runs.map((run) => run.runId); // F21: each agent's Stop sits at its line in the live bar – one Stop per run in view
+  const runIds = runs.map((run) => run.runId); // F21: each agent's Stop sits at its line in the work view – one Stop per run in view
   const page = partnerPage(partner);
   const toggle = () => toggleChatPanel(chat.id, 'details');
   const onAvatar = page ? () => openMemberPage(page) : toggle;

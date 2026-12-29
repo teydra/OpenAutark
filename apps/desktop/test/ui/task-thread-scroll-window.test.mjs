@@ -5,9 +5,9 @@
 // often as a phone does (its local store renews the chat list for every synced page). Every frame records the list's scrollTop
 // and whether a finger is on the screen, as the page's own touch events say:
 //   * a finger resting on the newest line holds the list while the agent's first answer lands below it, and when the list's
-//     box changes (the live bar closing) in the frame of the finger's first move, the list does not jump to the newest line
+//     box changes (the work view closing) in the frame of the finger's first move, the list does not jump to the newest line
 //     (22.12.2026: it did, 1123 px at once, whenever CI's timing put the two in one frame – PR 922, 925);
-//   * a finger rests on the newest line, the box gets 50 px smaller under it (the live bar opening), the finger slips up a few
+//   * a finger rests on the newest line, the box gets 50 px smaller under it (the work view opening), the finger slips up a few
 //     px or not at all and lifts: the list ends at the newest line and keeps following it; a real pull up stays where the
 //     finger left it (3.1.26: after a slip the list stayed those 50 px short and followed no more);
 //   * a slow drag from the newest line moves the list up – the stick to the newest line does not pull it back;
@@ -166,7 +166,7 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   const end = () => scroller.evaluate((el) => el.scrollHeight - el.clientHeight);
 
   // ---- 0a. nothing is sent yet, so only the finger and a bar of this test change the list: the bar takes its height from the
-  // list's box, as the live bar above the composer does
+  // list's box, as a held step's card above the composer does
   const gap = () => scroller.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
   const bar = (height) => scroller.evaluate(async (el, px) => {
     const node = document.getElementById('test-bar') ?? Object.assign(document.createElement('div'), { id: 'test-bar' });
@@ -263,9 +263,9 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   // the agent's first answer (over 1000 px) lands below the resting finger; the list holds
   for (const until = Date.now() + 20_000; Date.now() < until && (await end()) - heldEnd < 600;) await page.waitForTimeout(50);
   const grown = (await end()) - heldEnd;
-  // then the list's box changes – the live bar above the composer opens or closes with each answer – in the same task as the
+  // then the list's box changes – a held step's card above the composer comes and goes – in the same task as the
   // finger's first move (a 2 px scroll), so the list sees both in one frame: on CI a slow finger's first scroll (after the
-  // touch slop, ~500 ms in) and the first answer's live bar met there now and then, and the list jumped to the newest line
+  // touch slop, ~500 ms in) and the first answer's work view met there now and then, and the list jumped to the newest line
   const flip = await scroller.evaluate(async (el) => {
     const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
     await frame();
@@ -274,7 +274,7 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
     const bar = document.createElement('div');
     bar.style.cssText = 'flex:none;height:50px';
     el.after(bar);
-    const opened = el.clientHeight; // in this same task: the real live bar closing in the next frames can take the change back
+    const opened = el.clientHeight; // in this same task: the real work view closing in the next frames can take the change back
     el.scrollTop -= 2;
     for (let i = 0; i < 4; i++) await frame();
     const after = { top: Math.round(el.scrollTop), end: Math.round(el.scrollHeight - el.clientHeight), box: el.clientHeight };
@@ -310,7 +310,7 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   // a drag moves the lines down on screen only: a frame where the middle line moves up by more than a pixel while the
   // finger is down and drags is the list moving back towards the newest line; a resting finger moves nothing at all
   const fingerFrames = (state) => trace.filter((row, i) => i > 0 && row[4] === state && trace[i - 1][4] === state && row[10] && trace[i - 1][10]);
-  // One such move is the browser's own and no fault (seen 22.12.2026): the live bar closes under a finger that has not moved
+  // One such move is the browser's own and no fault (seen 22.12.2026): the work view closes under a finger that has not moved
   // the list off its end yet, so the taller box leaves less to scroll and the browser takes the list down with it
   // (9378 → 9328); the next line below makes room again and it puts the list back where the finger had it. So within a touch
   // the browser may give back what it took, no more than that, and only in a frame in which the end grew by as much.

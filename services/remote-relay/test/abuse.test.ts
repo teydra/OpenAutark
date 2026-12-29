@@ -1,13 +1,8 @@
-// Relay abuse limits and flow control on loopback: a client that makes a fresh key per
-// connection still hits the per-source limits (registrations, Remote ID lookups, request
-// messages) and its requests carry the same opaque source tag; IPv6 sources count per /64; the
-// opener's signed tunnel key is passed through; a lagging receiver pauses its sender and a
-// receiver that never catches up loses that tunnel, while the sender stays connected.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createRelay } from '../src/relay.ts';
+import { offer } from './sdp.ts';
+import { createRelay, remoteIdOf } from '../src/relay.ts';
 import { sourceOf } from '../src/limits.ts';
 import { connect, device, settle, type Client } from './clients.ts';
 
@@ -35,10 +30,10 @@ test('fresh keys from one source: registrations, lookups and request messages st
     const asker = await connect(relay.port);
     open.push(asker);
     await asker.next('ready');
-    asker.send({ t: 'find', ref: 1, id: '123456782' });
+    asker.send({ t: 'find', ref: 1, id: remoteIdOf(target.fp) });
     results.push(await Promise.race([asker.next('found').then(() => 'found'), asker.next('error').then((frame) => frame.code)]));
-    asker.send({ t: 'pair', ref: 2, to: target.fp, e: 'ZQ', c: 'eA' });
-    const outcome = await Promise.race([ct.next('pair').then((frame) => { tags.add(frame.src); ct.send({ t: 'pairReply', ref: frame.ref, error: 'declined' }); return 'delivered'; }), asker.next('error', (frame) => frame.ref === 2).then((frame) => frame.code)]);
+    asker.send(offer(target.fp, 2));
+    const outcome = await Promise.race([ct.next('intro').then((frame) => { tags.add(frame.src); ct.send({ t: 'intro', ref: frame.ref, op: 'no' }); return 'delivered'; }), asker.next('error', (frame) => frame.ref === 2).then((frame) => frame.code)]);
     results.push(outcome);
   }
   assert.deepEqual(results, ['found', 'delivered', 'found', 'delivered', 'found', 'delivered', 'rate_limited', 'rate_limited'], 'per-key limits alone would have let all four through');
@@ -52,67 +47,6 @@ test('fresh keys from one source: registrations, lookups and request messages st
   const refused = await connect(relay.port);
   assert.equal((await refused.next('error')).code, 'rate_limited');
   assert.equal(await refused.closed, 1013, 'the 7th is refused');
-});
-
-async function pinnedPair(port: number) {
-  const a = device();
-  const b = device();
-  const ca = await connect(port, { me: a, peers: [b.fp] });
-  await ca.next('ready');
-  const cb = await connect(port, { me: b, peers: [a.fp] });
-  await cb.next('ready');
-  return { ca, cb };
-}
-
-function frames(tid: number, count: number, size = 60 * 1024): Buffer[] {
-  return Array.from({ length: count }, (_, index) => {
-    const frame = Buffer.alloc(5 + size, index & 255);
-    frame.writeUInt32BE(tid, 0);
-    frame[4] = 0;
-    return frame;
-  });
-}
-
-test('the signed tunnel key is passed through; a lagging receiver pauses the sender, one that never catches up loses the tunnel', async (t) => {
-  const relay = await createRelay({ port: 0, host: '127.0.0.1', limits: { lowBufferedBytes: 64 * 1024, stallMs: 400, maxBufferedBytes: 512 * 1024 * 1024, bytesPerSecond: 1024 * 1024 * 1024 } });
-  t.after(() => relay.close());
-  const { ca, cb } = await pinnedPair(relay.port);
-  t.after(() => { ca.ws.close(); cb.ws.close(); });
-  ca.send({ t: 'open', ref: 1, to: cb.fp, e: 'ZXBo', es: 'c2ln' });
-  const opened = await ca.next('opened');
-  const incoming = await cb.next('incoming');
-  assert.equal(incoming.e, 'ZXBo');
-  assert.equal(incoming.es, 'c2ln', 'the opener\'s signature reaches the receiver untouched');
-
-  cb.ws.pause(); // the receiver stops reading (a slow mobile link)
-  for (const frame of frames(opened.tid, 400)) ca.ws.send(frame); // 24 MB – more than any socket buffer
-  const closed = await ca.next('closed');
-  assert.equal(closed.code, 'slow');
-  assert.equal(closed.tid, opened.tid);
-  assert.ok(relay.stats().connections >= 2, 'the sender stays connected');
-  ca.send({ t: 'find', ref: 9, id: '123456782' });
-  assert.ok(await ca.next('found'), 'and is read again once the stalled tunnel is gone');
-  cb.ws.resume();
-});
-
-test('a receiver that catches up in time gets every frame; nothing is dropped', async (t) => {
-  const relay = await createRelay({ port: 0, host: '127.0.0.1', limits: { lowBufferedBytes: 64 * 1024, stallMs: 5_000, maxBufferedBytes: 512 * 1024 * 1024, bytesPerSecond: 1024 * 1024 * 1024 } });
-  t.after(() => relay.close());
-  const { ca, cb } = await pinnedPair(relay.port);
-  t.after(() => { ca.ws.close(); cb.ws.close(); });
-  ca.send({ t: 'open', ref: 1, to: cb.fp });
-  const opened = await ca.next('opened');
-  await cb.next('incoming');
-  cb.ws.pause();
-  const sent = frames(opened.tid, 150);
-  for (const frame of sent) ca.ws.send(frame);
-  await settle(300);
-  cb.ws.resume();
-  const deadline = Date.now() + 8_000;
-  while (cb.binary.length < sent.length && Date.now() < deadline) await settle(50);
-  assert.equal(cb.binary.length, sent.length);
-  assert.ok(cb.binary.every((frame, index) => frame[5] === (index & 255)), 'in order');
-  assert.equal(ca.frames.filter((frame) => frame.t === 'closed').length, 0);
 });
 
 test('a connection over the limit that sends a broken frame while it closes leaves the process running (B-072, mounted in TeleCoding)', async (t) => {

@@ -25,7 +25,7 @@ const STUBS: Record<string, string> = {
     export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
   'lib/router.ts': `export const went = []; export const thingGone = () => {}; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
-  'lib/platform.ts': `export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
+  'lib/platform.ts': `export const openExternal = () => {}; export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
   'lib/rpc.ts': `import { signal } from '@preact/signals';
     export const desktopPort = undefined;
     export const rpc = { call: () => new Promise(() => {}), on: () => () => {}, onOpen: () => () => {}, status: signal('closed') };
@@ -142,7 +142,7 @@ for (const type of ['submit', 'change', 'input', 'click', 'mouseenter', 'mousele
 const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A fresh page with the bundle in it. */
-function open(mobile: boolean, host: { native?: boolean; bridge?: { showLocalUsers?: () => Promise<void> } } = { native: true }) {
+function open(mobile: boolean, host: { native?: boolean; bridge?: object } = { native: true }) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), {
     body, activeElement: body, visibilityState: 'visible',
@@ -186,46 +186,23 @@ function open(mobile: boolean, host: { native?: boolean; bridge?: { showLocalUse
   return { page, body, root, document, fire, tap, sheets, sheet, badge, mount };
 }
 
-const usersLabel = 'Users on this device';
-
-function accountOn(host: Parameters<typeof open>[1], myId: boolean) {
-  const { page, mount, tap, root, body, sheet, sheets } = open(!!host?.native, host);
-  page.myIdOn.value = myId;
-  if (myId) page.myId.value = { is: 'in', devices: [], news: [] };
-  mount(page.ProfileButton);
-  tap(root.byClass('profile-button')[0]!);
-  assert.doesNotMatch(sheet('Profile').textContent, /Users on this device/);
-  tap(body.byClass('icon-button').find((one) => one.attributes['aria-label'] === 'Your account')!);
-  const rows = sheet('Your account').byClass('menu-item');
-  return { page, tap, sheets, rows: rows.map((row) => row.textContent), users: rows.find((row) => row.textContent === usersLabel) };
-}
-
 for (const myId of [false, true]) {
-  test(`PC gear, My ID ${myId ? 'on' : 'off'}: the user list opens separately, without waiting for company data`, async () => {
-    const calls: unknown[][] = [];
-    const { tap, sheets, rows, users } = accountOn({ bridge: { showLocalUsers: async (...args) => { calls.push(args); } } }, myId);
-    assert.deepEqual(rows.slice(0, 2), ['Back', usersLabel]);
-    assert.equal(rows.includes('Use another My ID'), myId, 'the independent My ID view still renders');
-    assert.equal(calls.length, 0);
-    tap(users!);
-    await settle();
-    assert.deepEqual(calls, [[]], 'opens once, without the host company or a user');
-    assert.deepEqual(sheets(), []);
+  test(`PC gear, My ID ${myId ? 'on' : 'off'}: the account view opens under its own name, without an entry for the PC's users`, () => {
+    const { page, mount, tap, root, body, sheet } = open(false, { bridge: {} });
+    page.myIdOn.value = myId;
+    if (myId) page.myId.value = { is: 'in', devices: [], news: [] };
+    mount(page.ProfileButton);
+    tap(root.byClass('profile-button')[0]!);
+    tap(body.byClass('icon-button').find((one) => one.attributes['aria-label'] === 'Your account')!);
+    const rows = sheet('Your account').byClass('menu-item').map((row) => row.textContent);
+    assert.equal(rows[0], 'Back');
+    assert.equal(rows.includes('Use another My ID'), myId);
+    assert.ok(!rows.includes('Users on this device'));
   });
 }
 
-test('no local users entry on the web, on the phone or without the PC capability (old bridge, test root, switch off)', () => {
-  assert.equal(accountOn({}, false).users, undefined);
-  assert.equal(accountOn({ native: true, bridge: { showLocalUsers: async () => {} } }, false).users, undefined);
-  assert.equal(accountOn({ bridge: {} }, true).users, undefined);
-});
-
-test('a refused users window shows only a neutral message in the company window', async () => {
-  const { page, tap, users } = accountOn({ bridge: { showLocalUsers: async () => { throw new Error('private detail'); } } }, false);
-  tap(users!);
-  await settle();
-  assert.deepEqual(JSON.parse(JSON.stringify(page.notices)), [{ tone: 'error', title: 'Could not open the list of users' }]);
-});
+/** The text field of the New company form under this label. */
+const fieldOf = (form: Node, label: string) => form.byClass('first-run-field').find((one) => one.textContent.startsWith(label))!.byClass('input')[0]!;
 
 /** The phone with the profile sheet open. */
 function profileOpen() {
@@ -507,24 +484,22 @@ test('Join another profile: only the others here are offered, and one is joined 
   assert.equal(two.closed(), 1);
 });
 
-test('New company by a user with a name asks only the company name and takes that user (CEO 20.12.2026)', async () => {
+test('New company by a user with a name: that user is chosen already, the company name is all that is missing (CEO 28.12.2026)', async () => {
   const { page, root, fire } = open(false);
   const calls: unknown[][] = [];
   page.rpc.call = (method: string, params: unknown) => { if (/^profiles\./.test(method)) calls.push([method, params]); return Promise.resolve({ ok: true, id: 'company-5' }); };
   const entries = ['own', 'other'].map((id) => ({ current: id === 'own', profile: { id, name: id, username: id } }));
   page.act(() => page.render(page.h(page.ProfileForm, { mode: 'new', entries, close() {} }), root));
   const form = root.byClass('local-profile')[0]!;
-  assert.equal(form.byClass('user-pick-row').length, 0, 'no user to pick again');
-  assert.doesNotMatch(form.textContent, /New user/);
-  const inputs = form.byClass('input');
-  assert.equal(inputs.length, 1, 'only the company name');
-  fire(Object.assign(inputs[0]!, { value: 'Acme' }), 'input');
+  assert.match(form.textContent, /^Who is it for\?/, 'the user comes first, then the company');
+  assert.deepEqual(form.byClass('user-pick-row').map((row) => row.attributes['aria-checked']), ['true', 'false'], 'both users stand there, this company\'s is chosen');
+  fire(Object.assign(fieldOf(form, 'Company name'), { value: 'Acme' }), 'input');
   fire(form, 'submit');
   await settle(5);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['profiles.createCompany', { company: 'Acme', profileId: 'own' }]]);
 });
 
-test('New company takes the only named user on this PC even when this company\'s own has no name; none named: it asks (CEO 20.12.2026)', async () => {
+test('New company has the only named user on this PC chosen even when this company\'s own has no name; none named: it asks (CEO 28.12.2026)', async () => {
   const form = (entries: unknown[]) => {
     const { page, root, fire } = open(false);
     const calls: unknown[][] = [];
@@ -533,18 +508,18 @@ test('New company takes the only named user on this PC even when this company\'s
     return { form: root.byClass('local-profile')[0]!, fire, made: () => JSON.parse(JSON.stringify(calls)) };
   };
   const one = form([{ current: true, profile: { id: 'own', name: '', username: 'own' } }, { profile: { id: 'sam', name: 'Sam', username: 'sam' } }]);
-  assert.equal(one.form.byClass('user-pick-row').length, 0, 'no user to pick');
-  assert.doesNotMatch(one.form.textContent, /New user/);
-  one.fire(Object.assign(one.form.byClass('input')[0]!, { value: 'Acme' }), 'input');
+  assert.deepEqual(one.form.byClass('user-pick-row').map((row) => row.attributes['aria-checked']), ['true'], 'the only user is chosen');
+  one.fire(Object.assign(fieldOf(one.form, 'Company name'), { value: 'Acme' }), 'input');
   one.fire(one.form, 'submit');
   await settle(5);
-  assert.deepEqual(one.made(), [['profiles.createCompany', { company: 'Acme', profileId: 'sam', own: true }]], 'nobody was offered: for the user who is here');
+  assert.deepEqual(one.made(), [['profiles.createCompany', { company: 'Acme', profileId: 'sam', own: true }]], 'the user who is here');
 
   const first = form([{ current: true, profile: { id: 'own', name: '', username: 'own' } }]);
   assert.match(first.form.textContent, /New user/, 'nobody named yet: the first user is asked');
-  const [company, name] = first.form.byClass('input');
-  first.fire(Object.assign(company!, { value: 'Acme' }), 'input');
-  first.fire(Object.assign(name!, { value: 'Robin' }), 'input');
+  assert.match(first.form.textContent, /register My ID automatically/);
+  assert.match(first.form.textContent, /reserve a Company ID/);
+  first.fire(Object.assign(fieldOf(first.form, 'New user'), { value: 'Robin' }), 'input');
+  first.fire(Object.assign(fieldOf(first.form, 'Company name'), { value: 'Acme' }), 'input');
   first.fire(first.form, 'submit');
   await settle(5);
   assert.deepEqual(first.made(), [['profiles.createCompany', { company: 'Acme', name: 'Robin', own: true }]], 'the name is of the person who is here');
@@ -552,10 +527,9 @@ test('New company takes the only named user on this PC even when this company\'s
   for (const choice of ['b', '']) {
     const two = form([{ current: true }, { profile: { id: 'a', name: 'Alex', username: 'a' } }, { profile: { id: 'b', name: 'Robin', username: 'b' } }]);
     assert.equal(two.form.byClass('user-pick-row').length, 2, 'two other people here: the person says which one');
-    const [place, user] = two.form.byClass('input');
-    two.fire(Object.assign(place!, { value: 'Acme' }), 'input');
+    two.fire(Object.assign(fieldOf(two.form, 'Company name'), { value: 'Acme' }), 'input');
     if (choice) two.fire(two.form.byClass('user-pick-row')[1]!, 'click');
-    else two.fire(Object.assign(user!, { value: 'Kim' }), 'input');
+    else two.fire(Object.assign(fieldOf(two.form, 'New user'), { value: 'Kim' }), 'input');
     two.fire(two.form, 'submit');
     await settle(5);
     assert.deepEqual(two.made(), [['profiles.createCompany', { company: 'Acme', ...(choice ? { profileId: choice } : { name: 'Kim' }) }]], 'whoever they chose, or one more');

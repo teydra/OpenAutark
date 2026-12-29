@@ -22,11 +22,10 @@ export const PROTOCOL_V2 = 2;
  * there). Additive: a client from before ignores the frame and is never dropped for not echoing; a client never sends it unasked.
  */
 export const BEAT = 'beat';
-/** Text (control) frames are JSON of at most this size. */
+/** Default limit for JSON control frames. */
 export const MAX_CONTROL_BYTES = 16 * 1024;
-/** Binary (tunnel) frames: 4-byte tunnel id, 1 flag byte, at most 64 KiB payload. */
-export const DATA_HEADER = 5;
-export const MAX_DATA_PAYLOAD = 64 * 1024;
+/** Only hello/update: 256 removals + 64 pins (67 bytes each), 256 nine-digit users, certificate and signed hello. */
+export const MAX_REGISTRATION_BYTES = 25 * 1024;
 export const MAX_PEERS = 64;
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
@@ -121,18 +120,19 @@ export function chainCodes(frame: Record<string, unknown>, fp: string): Proven[]
 
 /** What a device signs to register: proves it holds the key for this connection's challenge. */
 export const helloText = (challenge: string): string => `wf-relay-v1|hello|${challenge}`;
-/** What a device signs so others can trust its per-session X25519 box key (checked by peers, not the relay). */
+/** What a device signs so others can trust its per-session X25519 box key (checked at registration and by peers). */
 export const boxText = (box: string): string => `wf-relay-v1|box|${box}`;
 
 export type Frame = Record<string, unknown> & { t: string };
 
 /** A client's JSON control frame, or undefined (not JSON, too big, no type). */
 export function parseControl(data: Buffer): Frame | undefined {
-  if (data.length > MAX_CONTROL_BYTES) return undefined;
+  if (data.length > MAX_REGISTRATION_BYTES) return undefined;
   try {
     const value = JSON.parse(data.toString('utf8')) as unknown;
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
     const frame = value as Frame;
+    if (data.length > MAX_CONTROL_BYTES && frame.t !== 'hello' && frame.t !== 'update') return undefined;
     return typeof frame.t === 'string' && frame.t.length <= 20 ? frame : undefined;
   } catch {
     return undefined;
@@ -150,9 +150,3 @@ export const isRef = (value: unknown): value is number => Number.isInteger(value
 
 /** An opaque base64url value of bounded length (ciphertext, ephemeral keys). */
 export const opaque = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max && B64URL.test(value);
-
-/** Binary tunnel frame header → tunnel id, or undefined when malformed. */
-export function tunnelOf(frame: Buffer): number | undefined {
-  if (frame.length < DATA_HEADER || frame.length > DATA_HEADER + MAX_DATA_PAYLOAD) return undefined;
-  return frame.readUInt32BE(0);
-}

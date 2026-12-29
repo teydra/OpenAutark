@@ -1,6 +1,6 @@
 // The card of a step held for the person's answer, inside the chat that asked (11.12.2026, task 24.1.16 – a tester's
 // older-person run in Secure mode: the step waited inside the chat turn, the chat showed only "Add to-do … · <1 min · Stop",
-// and the way to the card led through a notice into Tasks and back). Right under the live bar, where she already is: the
+// and the way to the card led through a notice into Tasks and back). Right above the composer, where she already is: the
 // same card the Tasks page draws (blocks/AskCard.tsx) on the same to-do (tasks/asks.ts heldIn – the ask's
 // ledger.askedIn), so an answer here is the answer there, the notice's and Settings › Security's. "Allow once" lets the
 // turn go on in front of her; no line of the agent's and no jump. One card at a time: the oldest; the next follows.

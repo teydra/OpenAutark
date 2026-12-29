@@ -53,6 +53,11 @@ export const says = (from: string, to: Dev, message: StateMessage) => to.company
 export const tells = (from: Dev, to: Dev) => says(keyOf(from), to, from.company.state.message(undefined, (removal) => from.company.passedOn(removal)));
 export const toldOn = (from: Dev, key: string): boolean => from.company.state.said().some((one) => one.key === key);
 
+/** The person at `on` presses Keep for the device with key `key`. */
+export const keeps = (on: Dev, key: string): void => on.company.keep(on.numbers.deviceByKey(key)!.ref!);
+/** Whom the person at `on` is asked about, by the names of these. */
+export const askedOn = (on: Dev, ...devs: Dev[]): string[] => [...on.company.asks().keys()].map((key) => devs.find((dev) => keyOf(dev) === key)?.name ?? key).sort();
+
 /** Each of these tells each other one, `rounds` times. */
 export async function all(rounds: number, ...devs: Dev[]): Promise<void> {
   for (let round = 0; round < rounds; round++) for (const from of devs) for (const to of devs) if (from !== to) await tells(from, to);

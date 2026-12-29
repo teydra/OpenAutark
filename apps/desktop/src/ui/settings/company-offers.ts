@@ -13,7 +13,7 @@ import { effect, signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { Offer } from '../../shared/model/remote.ts';
 import { MY_ID_ON, type MyCompany, type MyLoadResult } from '../../shared/model/my-id.ts';
-import { codeLink, companyIdOf } from '../../shared/company/index.ts';
+import { codeLink, companyIdOf, newCompanyIdOf } from '../../shared/company/index.ts';
 import { askMyId, awaitLoad, myIdHere } from '../shell/my-id/door.ts';
 import { myId } from '../shell/my-id/state.ts';
 import { acceptText, holders, loadNews, loadStep, NOT_ADDED, OTHER_USER, ownLine } from './company-load.ts';
@@ -27,7 +27,7 @@ import { nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
 import { phoneStatus, picture, switchCompany } from '../pwa/phone-companies.ts';
 
 /** One company to add; `on`: the device that has it, `also`: more of the person's own that do, `off`: none of them is online, `ask`: needs an Accept, `again`: deleted from this device earlier, `adding`: this PC has been adding it for so many ms. */
-export interface OfferRow { own?: true; key: string; name: string; icon?: string; on?: string; also?: string[]; off?: boolean; ask?: boolean; again?: boolean; adding?: number; load?: Offer['load'] }
+export interface OfferRow { shifted?: true; own?: true; key: string; name: string; icon?: string; on?: string; also?: string[]; off?: boolean; ask?: boolean; again?: boolean; adding?: number; load?: Offer['load'] }
 /** What the tap on a row came to: on its way (`slow`: for a while now), waiting until its code is typed on the other device (the phone app asked and shows the code itself; `digits`: the one of an app that does not), going on in the window that opened (a PC: it asks there), in (`id` opens it), or why not. */
 export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking'; digits?: string } | { at: 'window'; on?: string } | { at: 'elsewhere'; company: string | null } | { at: 'in'; id: string } | { at: 'failed'; text: string; blocked?: true; join?: string };
 type Steps = ReadonlyMap<string, OfferStep>;
@@ -134,7 +134,7 @@ export function parseOffers(msg: Record<string, unknown>): OfferRow[] {
     const on = text(item.on, 80);
     const icon = picture(item.icon, ICON_MAX);
     if (!key || !name || out.has(key)) continue;
-    out.set(key, { key, name, ...(icon ? { icon } : {}), ...(on ? { on } : {}), ...(item.off === true && on ? { off: true } : {}),
+    out.set(key, { key, name, ...(item.shifted === true ? { shifted: true } : {}), ...(icon ? { icon } : {}), ...(on ? { on } : {}), ...(item.off === true && on ? { off: true } : {}),
       ...(item.ask === true ? { ask: true } : {}), ...(item.again === true ? { again: true } : {}) });
   }
   return [...out.values()];
@@ -266,7 +266,7 @@ export const addingOne = (): boolean => phone() && [...offerSteps.value].some(([
 /** What an Accept takes on a PC: the join of shell/LocalProfile.tsx with the code filled in, for the user who is here (own). A window of its own opens and asks a device of the company. */
 async function askToJoin(code: string, row: OfferRow): Promise<void> {
   if (phone()) { // the app asks and shows the code itself; it says 'asking' then
-    if (!sendNative({ t: 'offerAdd', key: row.key, join: row.name })) throw new Error(NOT_ADDED);
+    if (!sendNative({ t: 'offerAdd', key: row.key, join: row.name, ...(row.shifted ? { shifted: true } : {}) })) throw new Error(NOT_ADDED);
     return;
   }
   const known = knownUser((await rpc.call('companies.list', { facts: true })).companies);
@@ -310,14 +310,14 @@ export async function addOffer(row: OfferRow): Promise<void> {
   if (!canAdd(row, now) || addingOne()) return;
   begin(key);
   if (phone() && !row.own) {
-    if (!sendNative({ t: 'offerAdd', key })) step(key, { at: 'failed', text: NOT_ADDED });
+    if (!sendNative({ t: 'offerAdd', key, ...(row.shifted ? { shifted: true } : {}) })) step(key, { at: 'failed', text: NOT_ADDED });
     return;
   }
   if (row.own || oldOffer(row)) {
     try {
       if (!row.own) {
         // A legacy offer gives the key. Request the ordinary Accept, never a silent admission.
-        await askToJoin(codeLink(await companyIdOf(key), key), row);
+        await askToJoin(codeLink(await (row.shifted ? newCompanyIdOf(key) : companyIdOf(key)), key), row);
         step(key, { at: 'window', on: row.on });
       } else await own(row, await askMyId('myId.load', { key }));
     } catch (error) {

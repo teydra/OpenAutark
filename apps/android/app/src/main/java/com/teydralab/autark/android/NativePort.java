@@ -37,7 +37,7 @@
 // 22.12.2026 (AgentsHere, the website's whole version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
 // phone" or "Use its screen and apps"; {t:'agentsHere', on, asks, screen:'on'|'off'|'step', screenAsks} goes to every new page and whenever it changes.
 // 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
-// {on:false}, {remove:true}, {get:'claude'|'codex'} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
+// {on:false}, {remove:true}, {get:'claude'} (a plan's program) or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
 // answer and on every change (Settings › Devices). The code is only handed on: never kept, never logged. On an agents' screen
 // (AgentScreen) a runtime that is another company's stays as it is.
 // 19.12.2026 (beta versions): 'beta' {on} hands over the person's switch (Settings › About), which UpdateCheck keeps, and is
@@ -148,7 +148,7 @@ final class NativePort {
         /** The person wants the whole version in place of the website's Lite app (Settings › Devices). */
         void fullVersion();
         /** The person tapped "Add to this phone" on the company with this public key. */
-        void offerAdd(String key, String join);
+        void offerAdd(String key, String join, boolean shifted);
         /** The person closed the page's feedback form: a pairing parked behind the page shows again. */
         void feedbackClosed();
         /** The PC refused the page (4401): the page goes to the next PC of the company that has not refused. */
@@ -233,9 +233,12 @@ final class NativePort {
     private final Runnable phonePc = this::sendPhonePc, agents = this::sendAgents;
 
     private final MyIdScreen myId;
+    /** The page of a phone without a company; null while it is switched off. */
+    private final HomePage home;
 
-    NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener, MyIdScreen myId) {
+    NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener, MyIdScreen myId, HomePage home) {
         this.myId = myId;
+        this.home = home;
         this.activity = activity;
         this.origin = origin;
         this.connection = connection;
@@ -273,6 +276,7 @@ final class NativePort {
             myId.open(loaded, text -> { if (port == mine) mine.postMessage(new WebMessage(text)); }, this::myIdStatus);
             capability();
         }
+        if (atHome()) { send(status); sendUsage(); return; } // no company: no calls, no link, no agents on it
         if (companies != null) send(companies);
         if (status != null) send(status);
         sendUsage();
@@ -533,7 +537,7 @@ final class NativePort {
      * Autark floorApp) or 'pc' (floorPc is older than this app); the connection line says it at once.
      * 2.1.199: `removed` – the company let this phone go (RemovedMark): the page says so and offers adding it again.
      */
-    void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed) {
+    void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed, String connectionHint) {
         try {
             status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
@@ -543,10 +547,21 @@ final class NativePort {
             if (floor != null) status.put("floor", floor.appOld ? "app" : "pc").put("floorPc", floor.pc);
             if (floor != null && floor.app != null) status.put("floorApp", floor.app);
             if (removed) status.put("removed", true);
+            else if (!connected && connectionHint != null) status.put("connectionHint", connectionHint);
             if (PhoneUseUpgrade.offered(activity)) status.put("fullVersion", true);
+            if (home != null && home.accepted() > 0) status.put("termsAccepted", home.accepted()); // before the first company: its PC need not ask again
         } catch (JSONException error) { return; }
         capability();
         send(status);
+    }
+
+    private boolean atHome() { return home != null && home.stands(origin.get()); }
+
+    /** The home opens: from here 'status' says so, and nothing of a company before it is told again. */
+    void home() {
+        companies = null;
+        try { status = home.status(); } catch (JSONException ignored) { return; /* only booleans */ }
+        capability();
     }
 
     private void myIdStatus() { if (capability()) send(status); }
@@ -677,11 +692,19 @@ final class NativePort {
         downloads.cancel();
     }
 
+    /** What a message calls itself, short enough and plain enough for a log. */
+    private static String kind(JSONObject in) {
+        String kind = in.optString("t").replaceAll("[^A-Za-z.\\-]", "");
+        return kind.length() > 24 ? kind.substring(0, 24) : kind;
+    }
+
     private void receive(String data) {
-        if (data != null && data.startsWith("{\"t\":\"link\"")) { linkFrame(data); return; } // P8: the page's frames, parsed once
+        if (!atHome() && data != null && data.startsWith("{\"t\":\"link\"")) { linkFrame(data); return; } // P8: the page's frames, parsed once
         JSONObject in;
         try { in = new JSONObject(data == null ? "" : data); } catch (JSONException error) { Log.w(TAG, "not JSON"); return; }
+        if (atHome() && !HomeRule.takes(in.optString("t"))) { Log.w(TAG, "home: not taken: " + kind(in)); return; }
         switch (in.optString("t")) {
+            case "home": if (atHome()) home.heard(in, origin.get(), this::send); else if (home != null) HomePage.refuse(in, this::send); break;
             case "myId": case "myId.pad": if (myId != null) myId.heard(in, data); break;
             case "link": linkFrame(data); break;
             case "sync.ready": syncReady(in.optInt("probe", 0)); break;
@@ -700,7 +723,7 @@ final class NativePort {
             case "leave": { String id = text(in, "id"); if (id != null) listener.leave(id, in.optBoolean("all", false)); break; }
             case "offers": listener.offers(); break;
             case "fullVersion": listener.fullVersion(); break;
-            case "offerAdd": { String key = text(in, "key"); if (key != null) listener.offerAdd(key, text(in, "join")); break; }
+            case "offerAdd": { String key = text(in, "key"); if (key != null) listener.offerAdd(key, text(in, "join"), Boolean.TRUE.equals(in.opt("shifted"))); break; }
             case "refused": listener.refused(); break;
             case "feedback.closed": listener.feedbackClosed(); break;
             case "wake": { String id = text(in, "id"); if (id != null) listener.wake(id, text(in, "key"), text(in, "name")); break; }
@@ -740,10 +763,10 @@ final class NativePort {
                 break;
             case "phonePc":
                 if (AgentScreen.sign(activity) != null && !in.optBoolean("licences") && !in.optBoolean("on") && !phonePcHere()) { sendPhonePc(); break; }
-                if (in.optBoolean("remove")) { if (PhonePc.isOwn(activity, listener.company())) listener.forget(); else PhonePc.remove(activity); }
+                if (in.optBoolean("remove")) { if (PhonePc.isOwn(activity, listener.company())) listener.forget(); else PhonePc.remove(activity, listener.company()); }
                 else if (in.optBoolean("licences")) PhonePc.licences(activity);
-                else if (in.has("get")) PhonePc.get(text(in, "get"));
-                else if (in.has("on")) { if (in.optBoolean("on")) { PhonePc.on(activity, listener.company(), listener.device(), text(in, "code")); BatteryExempt.ask(activity, activity.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE)); } else PhonePc.off(activity); }
+                else if (in.has("get")) PhonePc.get(activity, listener.company(), text(in, "get"));
+                else if (in.has("on")) { if (in.optBoolean("on")) { PhonePc.on(activity, listener.company(), listener.device(), text(in, "code")); BatteryExempt.ask(activity, activity.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE)); } else PhonePc.off(activity, listener.company()); }
                 sendPhonePc();
                 break;
             case "mic.start": micStart(text(in, "id")); break;

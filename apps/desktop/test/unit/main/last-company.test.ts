@@ -12,13 +12,15 @@ import { promisify } from 'node:util';
 import { commitStop, FOLLOW_FILE } from '../../../src/host/company-loading.ts';
 import { companyOwnership } from '../../../src/host/company-ownership.ts';
 import { bindingIn, homeIn } from '../../../src/host/home-folder.ts';
-import { openStop, prepareStop } from '../../../src/host/stop-mark.ts';
+import { openStop, prepareStop, type Owed } from '../../../src/host/stop-mark.ts';
 import { launchFlags } from '../../../src/main/app-paths.ts';
 import { launchCompany } from '../../../src/main/companies.ts';
-import { removeCompany, type RemoveDeps } from '../../../src/main/company-remove.ts';
+import { removeCompany, sweepRemoved, type RemoveDeps } from '../../../src/main/company-remove.ts';
 import type { WorkforceError } from '../../../src/shared/errors.ts';
+import { CREATING_FILE } from '../../../src/host/company-folder.ts';
 import { LOCAL_PROFILE_FILE, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { lastCompany, staysHome, userHomes } from '../../../src/shared/model/my-id.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { homePc } from '../host/home-fixture.ts';
 
 const NOTE = '.last-person.json';
@@ -69,10 +71,10 @@ function swept(p: Pc, id: Id) {
   for (const name of readdirSync(p.first)) if (name !== REMOVED_FILE) rmSync(path.join(p.first, name), { recursive: true });
 }
 
-test('it counts only together with the homes, and is off in this build', () => {
+test('it counts only together with the homes, and is on in this build', () => {
   const [homes, stays] = [userHomes.on, lastCompany.on];
   try {
-    assert.equal(stays, false);
+    assert.equal(stays, true);
     for (const [home, on, both] of [[false, true, false], [true, false, false], [true, true, true]] as const) {
       userHomes.on = home; lastCompany.on = on;
       assert.equal(staysHome(), both);
@@ -246,6 +248,7 @@ test('a cut before, in or after any write leaves the company or the home of that
         const where = `${what}, ${how} ${n}: ${steps.at(-1)}`;
         const marked = existsSync(path.join(p.at(id), REMOVED_FILE));
         if (marked) assert.equal(JSON.parse(readFileSync(path.join(p.at(id), REMOVED_FILE), 'utf8')).at, 1, `${where}: a whole mark`);
+        if (!marked) assert.equal(existsSync(path.join(p.dir, NOTE)), false, `${where}: nothing says that they went`);
         assert.ok(numbered().every((name) => known.includes(name) || homeIn(p.at(name))), `${where}: no half of a home`);
         const next = p.start();
         if (what.startsWith('nobody') && !marked) assert.equal(next, 'company-3', where);
@@ -314,6 +317,30 @@ test('a folder already meant for another company is not one that is left', async
   assert.deepEqual([p.homes().length, p.who(p.homes()[0])], [1, person]);
 });
 
+test('a company made with "+" keeps the name it was made for in its binding: once set up it is one that is left', async (t) => {
+  for (const [what, made] of [['named', { company: 'shop' }], ['joined', { start: 'join' }], ['in its database', { start: 'join' }]] as const) {
+    const p = pc(t), user = p.registered();
+    p.gone(1, user);
+    for (const n of [2, 3]) {
+      p.company(n, user);
+      writeFileSync(path.join(p.folder(n), LOCAL_PROFILE_FILE), JSON.stringify({ id: user, storeId: user, ...made }));
+      if (what !== 'in its database') writeFileSync(path.join(p.folder(n), 'settings.json'), JSON.stringify({ onboarding: { step: 'done' } }));
+      else {
+        const { db, close } = p.boot(n);
+        new KvRepo(db).set('company.state', 'setUp', true, 1);
+        close();
+      }
+    }
+    const r = remove(p, 'company-2');
+    await r.run();
+    assert.deepEqual([r.calls, p.homes(), p.start()], [['spawn --company=company-3', 'quit'], [], 'company-3'], what);
+    swept(p, 'company-2');
+    assert.equal(p.start(), 'company-3', what);
+    await remove(p, 'company-3').run();
+    assert.deepEqual([p.homes().length, p.who(p.start())], [1, { user, storeId: user }], what);
+  }
+});
+
 test('two processes at the same moment end with one home', async (t) => {
   const child = `
     const { lastCompany, userHomes } = await import(process.argv[1]);
@@ -342,10 +369,10 @@ function stopping(p: Pc, n: number, waits: boolean) {
   const dir = p.folder(n), operation = 'c'.repeat(32), stop = operation + 'd'.repeat(32);
   writeFileSync(path.join(dir, FOLLOW_FILE), JSON.stringify({ key: 'shop', from: 'first', operation, stop: { nonce: stop, pid: process.pid } }));
   openStop(dir, stop, waits);
-  return { dir, stop, decide: () => assert.ok(prepareStop(dir, stop) && commitStop(dir, stop)) };
+  return { dir, stop, decide: (owed?: Owed) => assert.ok(prepareStop(dir, stop, owed) && commitStop(dir, stop)) };
 }
 
-test('an add that is stopped: a claim that is not its own makes nothing; its own keeps the person before the company is asked', async (t) => {
+test('an add that is stopped: a claim that is not its own makes nothing; its own keeps the person once it is decided', async (t) => {
   const p = pc(t), user = p.registered();
   p.gone(1, user);
   const person = p.company(2, user);
@@ -354,12 +381,14 @@ test('an add that is stopped: a claim that is not its own makes nothing; its own
   const before = readdirSync(p.dir).sort();
   assert.equal(await code(remove(p, 'company-2', null, {}, 'e'.repeat(64)).run), 'conflict');
   assert.deepEqual([p.homes(), existsSync(path.join(p.dir, NOTE)), readdirSync(p.dir).filter((name) => name.startsWith('company-'))], [[], false, before.filter((name) => name.startsWith('company-'))]);
-  let there: string[] = [];
-  const r = remove(p, 'company-2', null, { call: async () => { there = p.homes(); decide(); return true; } }, stop);
-  await r.run();
-  assert.equal(there.length, 1, 'the home was there before it could decide');
+  const nothing = () => assert.deepEqual([p.homes(), existsSync(path.join(p.dir, NOTE))], [[], false], 'nobody has gone yet');
+  assert.equal(await code(remove(p, 'company-2', null, {}, stop).run), 'unavailable', 'its company has not answered');
+  nothing();
+  assert.equal(p.start(), 'company-2', 'a refused stop leaves the next start as it was');
+  await remove(p, 'company-2', null, { call: async () => { nothing(); decide(); return true; } }, stop).run();
+  const [home] = p.homes();
   swept(p, 'company-2');
-  assert.deepEqual([p.start(), p.who(p.start())], [there[0], person]);
+  assert.deepEqual([p.homes(), p.start(), p.who(p.start())], [[home], home, person]);
 });
 
 test('a company that decided its own removal first: its person is kept all the same, and a busy moment does not hold it up', async (t) => {
@@ -374,9 +403,9 @@ test('a company that decided its own removal first: its person is kept all the s
     const r = remove(p, 'company-2', 'company-2', {}, stop);
     await r.run();
     held?.close();
-    assert.equal(r.calls.at(-1), 'quit');
+    assert.deepEqual(r.calls, busy ? ['spawn', 'quit'] : [`spawn --company=${p.homes()[0]}`, 'quit'], 'busy: a plain start finds out, never a new company');
     assert.equal(readFileSync(path.join(p.at('company-2'), REMOVED_FILE), 'utf8'), mark);
-    if (!busy) assert.deepEqual(p.who(p.start()), person);
+    assert.deepEqual([p.who(p.start()), p.homes().length], [person, 1]);
   }
   const p = pc(t);
   p.gone(1);
@@ -386,7 +415,173 @@ test('a company that decided its own removal first: its person is kept all the s
   writeFileSync(path.join(dir, LOCAL_PROFILE_FILE), '{"id":');
   const own = remove(p, 'company-2', 'company-2', {}, stop);
   await own.run();
-  assert.deepEqual([own.calls.at(-1), p.homes(), existsSync(path.join(p.dir, NOTE))], ['quit', [], false], 'gone already and nobody known: no home for a made-up person');
+  assert.deepEqual([own.calls, p.homes(), existsSync(path.join(p.dir, NOTE))], [['spawn', 'quit'], [], false], 'gone already and nobody known: no home for a made-up person');
+});
+
+/** Runs `first` right before a finished file gets the removal mark's name, unless it is a stop's own. */
+async function beforeMark(first: () => void, run: () => Promise<unknown>) {
+  const real = { linkSync: fs.linkSync, renameSync: fs.renameSync };
+  let left = 1;
+  for (const name of ['linkSync', 'renameSync'] as const) {
+    (fs as any)[name] = (from: string, to: string) => {
+      if (path.basename(to) === REMOVED_FILE && !path.basename(from).startsWith('.stopping-') && left-- > 0) first();
+      return real[name](from, to);
+    };
+  }
+  syncBuiltinESMExports();
+  try { return await run(); } finally { Object.assign(fs, real); syncBuiltinESMExports(); }
+}
+
+function sweep(p: Pc, trash: (dir: string) => void = (dir) => rmSync(dir, { recursive: true })) {
+  return sweepRemoved({
+    companies: p.companies, now: () => 1, trash: async (dir) => trash(dir), unregister: async () => {}, notify: () => {}, log: () => {},
+    waitMs: 60, pollMs: 10, graceMs: 0,
+  });
+}
+
+test('the folder got another company while the removal waited: that one is not touched', async (t) => {
+  for (const [when, from] of [['turn', null], ['turn', 'company-2'], ['mark', null]] as const) {
+    const p = pc(t), anna = p.registered(), ben = p.registered();
+    p.gone(1, anna);
+    p.company(2, anna);
+    const swap = () => { rmSync(p.at('company-2'), { recursive: true }); p.company(2, ben); };
+    let held: ReturnType<typeof companyOwnership> | undefined = when === 'turn' ? companyOwnership(p.dir, 'exclusive') : undefined;
+    const r = remove(p, 'company-2', from, { setTimer: (fn) => { if (held) { held.close(); held = undefined; swap(); } fn(); } });
+    assert.equal(await (when === 'mark' ? beforeMark(swap, () => code(r.run)) : code(r.run)), from ? 'none' : 'not_found');
+    assert.deepEqual([existsSync(path.join(p.at('company-2'), REMOVED_FILE)), p.who('company-2').user], [false, ben]);
+    assert.deepEqual(readdirSync(p.at('company-2')), [LOCAL_PROFILE_FILE]);
+    assert.equal(existsSync(path.join(p.dir, NOTE)), false);
+    if (from) assert.deepEqual(r.calls, ['spawn', 'quit'], 'its own window goes, and not to the other person');
+  }
+});
+
+test('a drive that keeps no creation time, where a folder looks new after every write, still lets a company go', async (t) => {
+  const real = fs.lstatSync;
+  const asThere = async (run: () => Promise<unknown>) => { // as Node answers there: the last change in its place
+    (fs as any).lstatSync = ((file: string, options: never) => {
+      const stat = real(file, options) as unknown as fs.BigIntStats | undefined;
+      if (stat?.isDirectory()) stat.birthtimeNs = stat.ctimeNs;
+      return stat;
+    }) as never;
+    syncBuiltinESMExports();
+    try { return await code(run); } finally { (fs as any).lstatSync = real; syncBuiltinESMExports(); }
+  };
+  for (const from of [null, 'company-2']) {
+    const p = pc(t), anna = p.registered(), ben = p.registered();
+    p.gone(1, anna);
+    const person = p.company(2, anna);
+    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    const r = remove(p, 'company-2', from);
+    assert.equal(await asThere(r.run), 'none');
+    assert.ok(existsSync(path.join(p.at('company-2'), REMOVED_FILE)));
+    assert.deepEqual([p.homes().length, p.who(p.start())], [1, person]);
+    if (from) assert.deepEqual(r.calls, [`spawn --company=${p.homes()[0]}`, 'quit']);
+
+    p.company(5, anna);
+    let held: ReturnType<typeof companyOwnership> | undefined = companyOwnership(p.dir, 'exclusive');
+    const swap = () => { rmSync(p.at('company-5'), { recursive: true }); p.company(5, ben); };
+    const other = remove(p, 'company-5', null, { setTimer: (fn) => { if (held) { held.close(); held = undefined; swap(); } fn(); } });
+    assert.equal(await asThere(other.run), 'not_found', 'another company in its place is still told apart');
+    assert.deepEqual([existsSync(path.join(p.at('company-5'), REMOVED_FILE)), p.who('company-5').user], [false, ben]);
+  }
+});
+
+test('a stop that is decided just before the mark stays the mark, with the goodbye it owes', async (t) => {
+  const p = pc(t), user = p.registered();
+  p.gone(1, user);
+  const person = p.company(2, user);
+  const { stop, decide } = stopping(p, 2, true);
+  const owed = { name: 'a'.repeat(24) + '.json', parcel: { bye: 1 } };
+  await beforeMark(() => decide(owed), remove(p, 'company-2').run);
+  const mark = JSON.parse(readFileSync(path.join(p.at('company-2'), REMOVED_FILE), 'utf8'));
+  assert.deepEqual([mark.stop, mark.owed], [stop, owed]);
+  assert.deepEqual([p.homes().length, p.who(p.start())], [1, person]);
+});
+
+test('the app ends right after its company decided its own removal: the next start or the bin keeps the person', async (t) => {
+  for (const next of ['start', 'bin'] as const) {
+    const p = pc(t), anna = p.registered(), ben = p.registered();
+    p.gone(1, ben);
+    p.home(4, ben);
+    const person = p.company(2, anna);
+    stopping(p, 2, true).decide();
+    if (next === 'bin') {
+      const held = companyOwnership(p.dir, 'exclusive');
+      assert.deepEqual(await sweep(p, () => assert.fail('nobody has looked after the person')), [{ id: 'company-2', removed: false }]);
+      held.close();
+      let there = 0;
+      assert.deepEqual(await sweep(p, (dir) => { there = p.homes().length; rmSync(dir, { recursive: true }); }), [{ id: 'company-2', removed: true }]);
+      assert.equal(there, 2, 'the home comes before the bin');
+    }
+    assert.deepEqual(p.who(p.start()), person, next);
+    assert.equal(p.homes().length, 2);
+  }
+});
+
+test('a start that cannot look after the person says so: nobody else\'s place, no new person', async (t) => {
+  const p = pc(t), anna = p.registered(), ben = p.registered();
+  p.gone(1, ben);
+  p.home(4, ben);
+  const person = p.company(2, anna);
+  stopping(p, 2, true).decide();
+  const before = readdirSync(p.dir).sort();
+  const held = companyOwnership(p.dir, 'exclusive');
+  assert.throws(p.start, { code: 'unavailable' });
+  held.close();
+  assert.deepEqual(readdirSync(p.dir).filter((name) => name.startsWith('company-')), before.filter((name) => name.startsWith('company-')));
+  assert.deepEqual(p.who(p.start()), person);
+});
+
+test('a folder that is only meant for a company, or went at the last moment, is not where the window goes', async (t) => {
+  for (const what of ['meant', 'made'] as const) {
+    const p = pc(t), user = randomUUID();
+    p.gone(1);
+    const person = p.company(2, user);
+    mkdirSync(p.folder(3));
+    if (what === 'meant') writeFileSync(path.join(p.folder(3), LOCAL_PROFILE_FILE), JSON.stringify({ id: user, storeId: user, company: 'shop' }));
+    else writeFileSync(path.join(p.folder(3), CREATING_FILE), JSON.stringify({ at: Date.now() }));
+    const r = remove(p, 'company-2');
+    await r.run();
+    const [home] = p.homes();
+    assert.deepEqual([r.calls, p.who(home), p.start()], [[`spawn --company=${home}`, 'quit'], person, home], what);
+  }
+  const p = pc(t), user = p.registered();
+  p.gone(1, user);
+  p.company(2, user);
+  p.company(3, user);
+  const r = remove(p, 'company-2', 'company-2', { visible: () => { p.gone(3); return true; } });
+  await r.run();
+  assert.deepEqual(r.calls, ['spawn', 'quit'], 'a plain start finds out');
+});
+
+test('one removal counts once: a late word of the same one does not put an earlier person first again', async (t) => {
+  const p = pc(t), anna = p.registered(), ben = p.registered();
+  p.gone(1, anna);
+  p.company(2, anna);
+  const his = p.company(3, ben);
+  const { stop, decide } = stopping(p, 2, true);
+  decide();
+  p.start();
+  await remove(p, 'company-3').run();
+  await remove(p, 'company-2', 'company-2', {}, stop).run();
+  await remove(p, 'company-2', 'company-2').run();
+  assert.deepEqual([p.who(p.start()), p.homes().length], [his, 2]);
+});
+
+test('the disk cannot keep the home: the company stays; a drive that only cannot sync a folder holds nothing up', async (t) => {
+  for (const errno of ['EIO', 'EINVAL']) {
+    const p = pc(t), user = p.registered();
+    p.gone(1, user);
+    const person = p.company(2, user);
+    const real = fs.fsyncSync;
+    fs.fsyncSync = (fd) => { if (errno === 'EIO' || fs.fstatSync(fd).isDirectory()) throw Object.assign(new Error(errno), { code: errno }); real(fd); };
+    syncBuiltinESMExports();
+    try { assert.equal(await code(remove(p, 'company-2').run), errno === 'EIO' ? 'EIO' : 'none'); } finally { fs.fsyncSync = real; syncBuiltinESMExports(); }
+    assert.equal(existsSync(path.join(p.at('company-2'), REMOVED_FILE)), errno !== 'EIO');
+    assert.equal(existsSync(path.join(p.dir, NOTE)), errno !== 'EIO');
+    if (errno === 'EIO') { assert.equal(p.start(), 'company-2'); await remove(p, 'company-2').run(); }
+    assert.deepEqual([p.who(p.start()), p.homes().length], [person, 1]);
+  }
 });
 
 test('switched off: the same single write, order, waits and errors as before, also while another decision runs', async (t) => {

@@ -184,8 +184,14 @@ public final class PhoneRoutesTest {
         Arrivals<String> arrivals = new Arrivals<>(() -> ready[0], (one, came) -> { taken.add(one + "@" + came); return !one.startsWith("icon"); });
         check(arrivals.last() == null && arrivals.since() == 0 && !arrivals.pass(), "nothing came yet");
         arrivals.came(null, 1);
+        arrivals.came("host B", 1);
+        String initial = arrivals.only();
+        check("host B".equals(initial), "select the sole host tap before reopening the previous company");
+        arrivals.drop(one -> one == initial);
+        check(arrivals.only() == null && taken.isEmpty(), "a consumed cold tap never switches twice");
         arrivals.came("launch", 2);
         arrivals.came("call", 3);
+        check(arrivals.only() == null, "never preselect a later tap ahead of an earlier arrival");
         check(taken.isEmpty() && !arrivals.pass() && taken.isEmpty(), "nothing before the screen is ready");
         check("call".equals(arrivals.last()) && arrivals.since() == 3, "the last one that waits, for the saved state");
         ready[0] = true;

@@ -13,8 +13,6 @@ import { World, settle, type Dev } from '../company/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { actor, atServer, byHand, certOf, mateOf, until, type Actor } from './by-hand.ts';
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 test('a device the server shows is one of my company only with a genuine certificate of it', async (t) => {
   const { world, dev, meeting, seat } = await atServer(t);
   const other = await world.add('Other', 'http://10.0.0.9:47812');
@@ -36,13 +34,8 @@ test('a device the server shows is one of my company only with a genuine certifi
     seat.present(who, value === undefined ? {} : { cert: value });
     const mate = await mateOf(dev, meeting, seat); // the server's frames are read in order, so the one before is decided
     assert.equal(meeting.relay.state().online.includes(who.fp), false, what);
-    const closed = seat.closed.length;
-    await seat.tunnel(who);
-    await until(() => seat.closed.length, (count) => count === closed + 1, `the tunnel of a key with ${what} closed`);
-    const kept = await seat.tunnel(mate);
-    await pause(100);
-    assert.equal(seat.closed.length, closed + 1, 'control: the tunnel of the company\'s device stays');
-    kept.close();
+    await assert.rejects(meeting.relay.open(who.fp));
+    assert.equal(meeting.relay.online(mate.fp), true);
   }
 });
 
@@ -86,6 +79,7 @@ async function clientOf(t: TestContext) {
   let during: (() => void) | undefined;
   const watched: RelayCompany = { ...relay, get cert() { const run = during; during = undefined; if (run) queueMicrotask(run); return relay.cert; } };
   client.setPeers([], true, undefined, watched);
+  server.rtc.install(client);
   client.configure(server.url);
   t.after(async () => { client.configure(undefined); dev.mesh.close(); other.mesh.close(); await server.close(); });
   const seat = await server.seat();
@@ -111,56 +105,42 @@ for (const [what, change] of CHANGES) {
   });
 }
 
-test('a removal or another company\'s certificate takes the devices that no longer fit, with their tunnels', async (t) => {
+test('a removal or another company\'s certificate takes the devices that no longer fit', async (t) => {
   const { dev, other, client, seat, relay } = await clientOf(t);
   const [one, two] = [await actor(), await actor()];
   for (const who of [one, two]) seat.present(who, { cert: certOf(dev, who) });
   await until(() => client.state().online.length, (count) => count === 2, 'both devices of the company');
-  await seat.tunnel(one);
-  await seat.tunnel(two);
-  await until(() => client.state().tunnels.length, (count) => count === 2, 'a tunnel of each');
-
   client.setPeers([], true, 47812, { ...relay });
   assert.equal(client.state().online.length, 2, 'control: the same company told again keeps both');
   client.setPeers([], true, 47812, { ...relay, removed: [one.fp] });
   assert.deepEqual(client.state().online, [two.fp], 'the removed one goes');
-  await until(() => client.state().tunnels.length, (count) => count === 1, 'its tunnel closed');
+  await assert.rejects(client.open(one.fp));
   client.setPeers([], true, 47812, other.company.relay());
   assert.deepEqual(client.state().online, [], 'another company: none of the old one stays');
-  await until(() => client.state().tunnels.length, (count) => count === 0, 'every tunnel closed');
+  await assert.rejects(client.open(two.fp));
 });
 
-test('a tunnel the server opens to a device removed in the meantime is closed again', async (t) => {
+test('a removal while the introduction is in flight closes only that direct socket', async (t) => {
   const { dev, client, seat, relay } = await clientOf(t);
   const [gone, stays] = [await actor(), await actor()];
   for (const who of [gone, stays]) seat.present(who, { cert: certOf(dev, who) });
   await until(() => client.state().online.length, (count) => count === 2, 'both devices of the company');
-  let tid = 500;
+  const peers = new Map<string, { closed: boolean }>();
   seat.on = (frame) => {
-    if (frame.t !== 'open') return;
-    if (frame.to === gone.fp) client.setPeers([], true, undefined, { ...relay, removed: [gone.fp] });
-    seat.send({ t: 'opened', ref: frame.ref, tid: ++tid });
+    if (frame.t !== 'intro' || frame.op !== 'offer') return;
+    const who = frame.to === gone.fp ? gone : stays;
+    if (who === gone) client.setPeers([], true, undefined, { ...relay, removed: [gone.fp] });
+    seat.rtc.answer(seat.fp, {
+      sdp: String(frame.sdp), accept: (socket) => peers.set(who.fp, socket),
+      reply: (sdp) => {
+        seat.send({ t: 'intro', ref: frame.ref, op: 'answer', from: who.fp, pub: who.pub, sdp });
+        return true;
+      },
+    });
   };
-  await assert.rejects(client.open(gone.fp), /not online/);
-  await until(() => seat.closed, (list) => list.includes(501), 'the server told to close it');
-  assert.deepEqual(client.state().tunnels, []);
-  await client.open(stays.fp);
-  assert.deepEqual([client.state().tunnels, seat.closed], [[stays.fp], [501]], 'control: the tunnel to a device that stays');
+  await assert.rejects(client.open(gone.fp), /went offline/);
+  assert.equal(peers.get(gone.fp)?.closed, true);
+  const control = await client.open(stays.fp);
+  assert.equal(peers.get(stays.fp)?.closed, false);
+  control.close();
 });
-
-for (const way of ['opened', 'incoming']) {
-  test(`a tunnel keeps its number when the server gives it a second time (${way})`, async (t) => {
-    const { dev, client, seat } = await clientOf(t);
-    const [one, two, last] = [await actor(), await actor(), await actor()];
-    for (const who of [one, two, last]) seat.present(who, { cert: certOf(dev, who) });
-    await until(() => client.state().online.length, (count) => count === 3, 'three devices of the company');
-    seat.on = (frame) => { if (frame.t === 'open') seat.send({ t: 'opened', ref: frame.ref, tid: 100 }); }; // 100: also the seat's first number
-    await client.open(one.fp);
-    if (way === 'opened') await assert.rejects(client.open(two.fp), /did not open/);
-    else await seat.tunnel(two);
-    if (way === 'opened') await seat.tunnel(one); // uses up the seat's 100
-    await seat.tunnel(last);
-    await until(() => client.state().tunnels, (list) => list.includes(last.fp), 'control: a tunnel with a number of its own');
-    assert.deepEqual([client.state().tunnels, seat.closed], [[one.fp, last.fp], []]);
-  });
-}

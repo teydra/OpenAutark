@@ -1,8 +1,8 @@
 // The real check of joining on Android: the phone is the new device with its own code (PersonWithPc.java, on the JDK), and the PC's own
-// code (apps/desktop's MyIdService) lets it in, through the real meeting server's code (services/remote-relay) and in the own network.
+// code (apps/desktop's MyIdService) lets it in over WebRTC (introduced by services/remote-relay) and on the local network.
 //
 // usage: node apps/android/test/person/with-pc-join.mjs <java> <classpath> [<repo>]   (see with-pc.mjs)
-// Owns: these joins. Never: a real server, a real network (all on 127.0.0.x), or a key, a number or a digit in what it prints.
+// Owns: these joins. Never: an external server (ICE uses local host addresses), or a key, a number or a digit in what it prints.
 
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
@@ -111,10 +111,16 @@ test('typed, and the PC is found both ways: it is one request there, and it lets
 });
 
 for (const ends of [false, true]) {
-  test(`the server goes after the PC let it in${ends ? ', and the app ends' : ''}: once it is back, the phone gets its list with the same key`, { timeout: 150_000 }, async (t) => {
+  test(`the server and direct channel go after the PC let it in${ends ? ', and the app ends' : ''}: once it is back, the phone gets its list with the same key`, { timeout: 150_000 }, async (t) => {
     const server = await meetingServer(t, { limits: LIMITS });
     let gone, desk;
-    desk = await firstHome(t, 'Desk', server, { card: () => { if (desk && entries(desk).length === 2) gone ??= server.close(); return { name: 'Desk', kind: 'pc' }; } });
+    desk = await firstHome(t, 'Desk', server, { card: () => {
+      if (desk && entries(desk).length === 2 && !gone) {
+        mobile.disconnect(); // stopping signalling alone no longer interrupts a live join
+        gone = server.close();
+      }
+      return { name: 'Desk', kind: 'pc' };
+    } });
     const mobile = phone(t, await freePort());
     await mobile.start(server.url);
     assert.deepEqual(await mobile.ask('join', { number: await numberOf(desk) }), ok);

@@ -236,6 +236,8 @@ public final class PhoneConnection {
     private volatile Runnable removed;
     private volatile Runnable letGo;
     private volatile Runnable served;
+    private volatile Runnable unlisted;
+    private final Unlisted unlistedAsks = new Unlisted();
     /** 2.1.118: the meeting server knows a device key once, a second registration ends the first. So a connection that shares
      *  its key with the one on screen uses that one's link (lender, lent), and that one pins the other's PCs as well (guests). */
     private volatile java.util.function.Supplier<PhoneConnection> lender = () -> null;
@@ -363,6 +365,9 @@ public final class PhoneConnection {
     /** What is offered now; empty when nobody asked for it. */
     public List<Offers.Offer> offers() { Offers asked = offers; return asked == null ? Collections.emptyList() : asked.list(); }
 
+    /** The page looks at the list: the PCs are asked again, so a company that began after the last question shows too. */
+    public void lookForOffers() { if (offers != null) { askForOffers(); nudge(); } }
+
     /** The person tapped the offer of company `key`: the listener hears how it ends. */
     public void addOffered(String key) { Offers asked = offers; if (asked != null) { asked.tap(key); nudge(); } }
 
@@ -388,6 +393,10 @@ public final class PhoneConnection {
 
     /** Runs on the channel's thread at the first frame of the one frame set on each channel: a PC serves this phone, so it is in the company. */
     public void onServed(Runnable listener) { served = listener; }
+
+    /** Runs on the connection's thread when a runtime on this phone is missing in the list of PCs (Unlisted): the listener asks the
+     *  linked PC for the list again (updatePcs). It must not wait there. */
+    public void onUnlisted(Runnable listener) { unlisted = listener; }
 
     /** While `lender` names another connection (one with this device key), its meeting-server link is used and never closed here. */
     void through(java.util.function.Supplier<PhoneConnection> lender) { this.lender = lender; }
@@ -486,22 +495,23 @@ public final class PhoneConnection {
                 leaving.prune(order);
                 boolean portFirst = keptBack(order);
                 if (links.used() == null && links.live() > 0) settle(order, current, null); // the page's PC dropped: move now, not after this round's opens
-                String failure = null;
+                Exception failure = null;
                 for (String fp : links.toOpen(order, current::online, System.currentTimeMillis())) {
                     if (stopped || portFirst || door.keeps()) break; // the others open in the round that gives the kept tunnel to the page (keptBack), or in the next when a port is dialed first
-                    whenUnlinked("Connecting to " + nameOf(fp) + "…");
+                    progress("Connecting to " + nameOf(fp) + "…");
                     try { openChannel(fp, false); }
                     catch (IOException | RuntimeException error) {
                         links.failed(fp, System.currentTimeMillis(), front);
                         if (paired.pcs.stream().noneMatch(pc -> pc.fingerprint.equals(fp))) unwilling.add(fp); // P5: an unpinned device is tried once per server connection
                         if (error instanceof PeerChannel.Refused && turnedAway != null && pinned(fp) && current.isUp() && current.online(fp)) turnedAway.accept(fp);
-                        failure = error.getMessage();
+                        if (!(failure instanceof RelayLink.UpdateRequired)) failure = error;
                         continue;
                     }
                     if (links.used() == null) settle(order, current, null); // the first channel up takes the page now, not after the round's other PCs
                 }
                 if (!portFirst && !door.keeps()) openDirect(false); // the known PCs the server does not list
-                settle(order, current, failure);
+                settle(order, current, failure == null ? null : failure.getMessage());
+                openBeside(order);
                 Paired enrolledNow = update(enrol::apply); // P5: a re-enrolment's answer, kept here and stored by the caller
                 if (enrolledNow != null && enrolled != null) enrolled.accept(enrolledNow);
                 Offers asking = offers;
@@ -511,12 +521,14 @@ public final class PhoneConnection {
                 long now = System.currentTimeMillis();
                 long rest = Math.min(Math.min(CHECK_MS, links.nextRetry(now)), Math.min(directAgain.waitMs(Door.nowMs()), door.waitMs()));
                 rest = Math.min(rest, Math.max(1_000, knownPcs.waitMs(links.toOpen(order, fp -> Known.dialable(fp, addressesOf(fp)) && !online(current, fp), now))));
+                rest = untilAsked(rest);
                 pause(asking == null ? rest : Math.min(rest, asking.waitMs(now)));
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
                 String here = OnThisPhone.waiting(order());
                 if (!pageCarried() && !openDirect(true)) whenUnlinked(here != null ? here : error.getMessage() == null ? "Connection failed." : error.getMessage());
-                pause(backoff(attempt++, front));
+                openBeside(order());
+                pause(untilAsked(backoff(attempt++, front)));
             }
         }
         closeChannels(); // stop() may have come while a link or channel was being made: what I made last ends here
@@ -554,7 +566,7 @@ public final class PhoneConnection {
         }
         if (!off || links.used() != null) return;
         if (links.live() > 0) settle(order(), link, null);
-        else whenUnlinked("Reaching the meeting server…"); // ensureLink() says it too, but not when the change came just after it looked
+        else progress("Reaching the meeting server…"); // ensureLink() says it too, but not when the change came just after it looked
     }
 
     /** The page's PC after this round. A move to another PC, or its own PC back after its channel ended, tells the page's
@@ -609,6 +621,9 @@ public final class PhoneConnection {
     }
 
     /** The reader may already have moved the page since the loop decided to try another PC. */
+    private void progress(String text) {
+        if (connectionHint() == null) whenUnlinked(text); // keep an update instruction through the next attempt
+    }
     private void whenUnlinked(String text) {
         synchronized (pageGate) { if (links.used() == null) say(text, false); }
     }
@@ -651,7 +666,7 @@ public final class PhoneConnection {
         standIns(order, current, up);
         for (String fp : links.toOpen(order, fp -> knownPcs.due(fp, addressesOf(fp), up, up && current.online(fp), late), System.currentTimeMillis())) {
             if (stopped) return true;
-            if (!up && links.used() == null && Known.near(addressesOf(fp))) whenUnlinked("Connecting to " + nameOf(fp) + "…");
+            if (!up && links.used() == null && Known.near(addressesOf(fp))) progress("Connecting to " + nameOf(fp) + "…");
             knownPcs.begin(fp);
             try { openKnown(fp, up || late); }
             catch (IOException | RuntimeException error) {
@@ -722,6 +737,48 @@ public final class PhoneConnection {
             catch (IOException | RuntimeException error) { links.failed(fp, System.currentTimeMillis(), front); continue; }
             if (links.used() == null) settle(order, link, null);
         }
+        openBeside(order);
+    }
+
+    /**
+     * 28.12.2026: the runtime inside this phone, in a company that lives on other PCs. The page stays where it is; beside it
+     * one direct channel to 127.0.0.1 carries what works on this phone's screen, and takes the place of a tunnel to it. It is
+     * dialed only once a PC carries the page: a channel that is there first would get the page itself. Also from openHere, so
+     * that it does not wait for the meeting server; one that did not answer rests BESIDE_MS.
+     */
+    private static final long BESIDE_MS = 2_000;
+    private long besideFrom;
+
+    /** 28.12.2026: that runtime may have joined the company after this phone's list of PCs came: then the list is asked for again. */
+    private void askForUnlisted() {
+        Runnable ask = unlisted;
+        if (ask == null || stopped || errand || links.used() == null) return;
+        java.util.Map<String, Integer> missing = OnThisPhone.besides();
+        missing.keySet().removeIf(this::pinned);
+        if (unlistedAsks.due(missing, Door.nowMs())) ask.run();
+    }
+
+    private long untilAsked(long rest) { return links.used() == null ? rest : Math.min(rest, unlistedAsks.waitMs(Door.nowMs())); }
+
+    private void openBeside(List<String> order) {
+        askForUnlisted();
+        PeerChannel now = null;
+        for (String fp : order) {
+            if (stopped || errand || !pinned(fp) || !OnThisPhone.isBeside(fp)) continue;
+            PeerChannel old = links.open(fp), used = links.used();
+            if (used != null && old != used && (old == null || !old.direct()) && Door.nowMs() >= besideFrom) {
+                try {
+                    openChannel(fp, true);
+                    if (old != null) leaving.hold(fp, old);
+                } catch (IOException | RuntimeException error) {
+                    besideFrom = Door.nowMs() + BESIDE_MS;
+                    status.log("the runtime inside this phone does not answer: " + error.getMessage());
+                }
+            }
+            PeerChannel open = links.open(fp);
+            if (open != null && open.direct() && !open.isClosed()) now = open;
+        }
+        pageLink.here(now);
     }
 
     /** Online at the meeting server, or running on this phone. */
@@ -850,7 +907,7 @@ public final class PhoneConnection {
             @Override public void limit(long at) { sawLimit(at); }
             @Override public void limited(String why) { status.log("a tunnel opens as a limited one, for small messages only (" + why + ")"); }
         });
-        whenUnlinked("Reaching the meeting server…"); // a page that a direct channel carries stays connected
+        progress("Reaching the meeting server…"); // a page that a direct channel carries stays connected
         if (!reach(next, old, with)) return serves(old);
         upAt[0] = System.currentTimeMillis();
         boolean borrowed = lent, current;
@@ -1057,6 +1114,12 @@ public final class PhoneConnection {
             if (!wake && !stopped) try { lock.wait(Math.max(1, ms)); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
             wake = false;
         }
+    }
+
+    /** Only the two local update instructions belong on the page, never a transport error. */
+    public String connectionHint() {
+        String text = lastStatus;
+        return RelayLink.UPDATE_DEVICES.equals(text) || RelayLink.UPDATE_SERVER.equals(text) ? text : null;
     }
 
     private volatile String lastStatus = "";

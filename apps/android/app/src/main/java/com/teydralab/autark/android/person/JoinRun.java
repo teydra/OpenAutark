@@ -5,9 +5,11 @@
 // - From the moment its word went out the join may have happened on the other side. Then nothing ends it but the list, or that device
 //   itself saying that it never came in: the connection may break and this app may end in between (`on`, `resume`).
 // - Until the list was taken this device is in nothing, and it never says otherwise.
+// - A PC the phone is linked to needs no digits (Linked): the word and the list go over that line (`known`), the rest is the same.
 // Owns: the steps and what the page is told. Never: the digits' rules (JoinRequest), the record (Speaker), who speaks (Joining).
 package com.teydralab.autark.android.person;
 
+import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.DigitProof;
 import com.teydralab.autark.android.relay.Json;
 import java.util.ArrayList;
@@ -36,6 +38,16 @@ final class JoinRun {
         /** Nothing goes on here any more, and it is in nothing new. */
         void idle();
         void changed();
+    }
+
+    /** A PC the phone is linked to: hears the word {key, join, sig, card} and answers once, on My ID's thread. Null: nobody knows whether it arrived. */
+    interface Knows { void ask(Map<String, Object> word, Consumer<Let> then); }
+
+    static final class Let {
+        final boolean no;
+        final Object list;
+        final Object card;
+        Let(boolean no, Object list, Object card) { this.no = no; this.list = list; this.card = card; }
     }
 
     /** What the page is told. With the digits, so only for the window that shows them. */
@@ -155,6 +167,38 @@ final class JoinRun {
         Run mine = run = new Run(to);
         mine.bound = true;
         guard(mine, () -> on(mine, new Word(speaker, key, root, by, new ArrayList<>())));
+    }
+
+    /** Joins through a PC of this person that this phone is linked to. Nobody pressed anything, so what does not go ends without a word. */
+    void known(String root, String by, Knows knows) {
+        if (busy()) return;
+        drop(run);
+        Run mine = run = new Run(JoinRequest.To.number(PersonProof.numberOf(PersonProof.longOf(root))));
+        mine.bound = true;
+        Word out;
+        Map<String, Object> word;
+        try {
+            Speaker speaker = host.speaker(false);
+            String key = speaker.newKey(), join = Crypto.b64url(Crypto.random(16));
+            Speaker.JoinWord given = speaker.mayJoin(root, by) == null ? speaker.joinBy(root, by, join) : null; // on the disk before it is sent
+            if (given == null || given.why != null) { quiet(mine); return; }
+            out = new Word(speaker, key, root, by, new ArrayList<>());
+            word = Json.map("key", key, "join", join, "sig", given.sig, "card", host.card().map());
+        } catch (RuntimeException broken) { quiet(mine); return; }
+        host.changed();
+        knows.ask(word, let -> guard(mine, () -> {
+            if (mine.over) return;
+            if (let == null) on(mine, out);
+            else if (let.no) { out.speaker.newKey(); quiet(mine); }
+            else took(mine, out, by, let.list, Notes.Card.of(let.card), () -> on(mine, out));
+        }));
+    }
+
+    private void quiet(Run mine) {
+        drop(mine);
+        if (run == mine) run = null;
+        host.idle();
+        host.changed();
     }
 
     /** The phone woke or changed its network: a rest is over, and a line that is dead is noticed now. */

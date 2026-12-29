@@ -160,8 +160,9 @@ async function runsOnWindows(roots: string[], list: Processes, live: boolean, wa
 
 /**
  * Windows: see runsOnWindows. Linux: a process's /proc/<pid>/exe (always the real path) lies inside a folder; macOS: ps names
- * a program from inside it, or lsof a file it runs or loads. The folders count also by their real path. Anything this cannot
- * read counts as running.
+ * a program from inside it, or lsof a file it runs or loads. The folders count also by their real path. Before a removal a
+ * command line that names a file inside counts too: Kimi Code and Gemini CLI are scripts that node runs, and in a phone's Linux
+ * /proc/<pid>/exe can name what started the program (28.12.2026). Anything this cannot read counts as running.
  */
 export function runningTest(supervisor: Supervisor, platform: NodeJS.Platform = process.platform, list: Processes = processes(supervisor, platform)): RunningTest {
   return async (roots, live = false, was = []) => {
@@ -170,7 +171,7 @@ export function runningTest(supervisor: Supervisor, platform: NodeJS.Platform = 
     if (!found) return true;
     const all = [...await withReal(roots), ...was];
     const inside = (file: string) => all.some((root) => file === root || file.startsWith(root.endsWith('/') ? root : `${root}/`));
-    return found.some((one) => one.exe !== undefined && inside(one.exe));
+    return found.some((one) => (one.exe !== undefined && inside(one.exe)) || (!live && platform === 'linux' && all.some((root) => one.line?.includes(`${root}/`))));
   };
 }
 

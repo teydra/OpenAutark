@@ -58,7 +58,7 @@ function readPreset(): void {
 /** A home's own screens; undefined where today's cards stand (also the two of "New company"). */
 function homeCard(stage: HomeStage, step: string, connect?: () => void) {
   if (stage === 'who') return <WhoCard key="who" />;
-  if (stage === 'create') return <CreateCard key="create" />;
+  if (stage === 'create') return <CreateCard key="create" linked={myId.value?.home?.needsName} />;
   if (stage === 'connect') return myId.value && <DeviceCard key="device" state={myId.value} />;
   if (stage !== 'home' || step !== TOUR_STEP) return undefined;
   return connect && connecting.value ? <ConnectCard key="connect" onClose={() => { connecting.value = false; }} /> : <HomeMenu key="home" onConnect={() => connect?.()} />;

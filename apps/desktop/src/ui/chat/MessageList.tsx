@@ -5,7 +5,8 @@
 // Bursts of status lines collapse into one expandable line; a jump to a line inside a collapsed
 // burst lands on the burst. The "New messages" divider sits before the first new message since the
 // start ChatView captured; "↓ N new" counts new messages below the visible part and goes to the newest.
-// 13.11.2026: only real messages – who works shows in the live bar above the composer (LiveBar.tsx), never here.
+// 13.11.2026: only real messages – who works is no message: since 28.12.2026 the chat's work view (WorkView.tsx) stands
+// after the last one as this list's "foot" and scrolls with it; the observer below keeps the end in sight while it changes its height.
 // Owner 24.11.2026: the person's lines on their way stand after the messages and a send scrolls to them; each own message
 // gets its ticks (line-receipts.ts: from the chat's members, agent placement and – identity-sync P6 – the devices whose
 // version vector holds the line; a tick shown once stays after a reload, 25.12.2026). Einfach-Runde 29.11.2026: a line on its
@@ -17,13 +18,13 @@
 // lines – a short room, or a chat whose newest rows fold into one call item – fetches them by itself (list-fill.ts).
 // 21.12.2026 (2.1.88): any move up off the end leaves the bottom, and a finger on the list holds it – no stick moves it under the
 // finger; away from the newest line the window keeps its oldest line while new ones arrive. 22.12.2026: also not a change of the
-// list's box (the live bar opening or closing) in the frame of the finger's first move; and a slip of a few px is no scroll up,
+// list's box (then the work view, today a held step's card opening or closing) in the frame of the finger's first move; and a slip of a few px is no scroll up,
 // however far that box took the newest line away meanwhile (SLIP).
 // Owns: windowing, scroll anchoring, paging to a jump's line, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { VNode } from 'preact';
+import type { ComponentChildren, VNode } from 'preact';
 import { storeRead } from '../lib/local-store.ts';
 import { agentMap, conversationMap, historyComplete, isSending, listIsLive, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
 import { useLineTicks } from './line-receipts.ts';
@@ -63,7 +64,7 @@ function lineInView(scroller: HTMLElement): { el: Element; at: number } | undefi
   return el && { el, at: el.getBoundingClientRect().top };
 }
 
-export function MessageList(props: { conversationId: string; loading: boolean; start?: CatchUpStart | null }) {
+export function MessageList(props: { conversationId: string; loading: boolean; start?: CatchUpStart | null; foot?: ComponentChildren }) {
   const { conversationId } = props;
   const list = messagesFor(conversationId).value;
   const scroller = useRef<HTMLDivElement>(null);
@@ -192,7 +193,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   // part and receipt; each drawing stuck it back to the newest line under the finger, so scrolling up jittered a few pixels
   // and a slow finger never got away. While the finger is down nothing sticks; lifted at the end, the list sticks again. Any
   // move up leaves the end, so a nudge that comes to rest within SLIP of it is the end again – also one that moved no further
-  // than that while the end itself went away under the finger (3.1.26: the live bar opening left the list 50 px short for good).
+  // than that while the end itself went away under the finger (3.1.26: the work view opening left the list 50 px short for good).
   // Passive listeners: the browser's scrolling never waits for them.
   useEffect(() => {
     const el = scroller.current;
@@ -304,7 +305,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     const moved = el.scrollTop - lastTop.current;
     lastTop.current = el.scrollTop;
     // the box changed size since the observer last saw it: the layout moved the offset, not the person – unless a finger is on
-    // the list. 22.12.2026: the live bar closing as an answer landed (the list 50 px taller) in the frame of the finger's first
+    // the list. 22.12.2026: the work view closing as an answer landed (the list 50 px taller) in the frame of the finger's first
     // scroll stuck the list to the newest line under the finger – 1123 px at once on CI (PR 922, 925); under a finger the move
     // is measured like any other below.
     if (atBottom.current && !touching.current && box.current && box.current !== `${el.clientWidth}x${el.clientHeight}`) { scrollTo(el, el.scrollHeight); return; }
@@ -354,6 +355,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
         {!room && start === 0 && complete && <KeepNote conversationId={conversationId} />}
         {room && start === 0 && complete && <TaskStart taskId={conversationId} roomId={conversationId} lines={list} />}
         {nodes}
+        {props.foot}
         <NewPill count={below} onClick={toNewest} />
       </div>
     </div>

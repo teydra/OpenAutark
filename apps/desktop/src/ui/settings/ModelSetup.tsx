@@ -10,12 +10,15 @@
 // 09.12.2026 (Sara's student run): on the first run a plan is named as the person knows it – "ChatGPT plan", not "Codex".
 // On a phone (task 2.1.101, report.phone) only the programs that run there have a tile, and a plan login that came by sync
 // gets its program from its row (`download`).
+// 28.12.2026: away from the PC's own window the heads name whose plans these are (plan-place.ts); a PC that is away shows its
+// last list with nothing to press, and a phone that also runs agents shows its own plan programs under "On this phone".
 // Owns: this layout, its PC scan (accounts.detect, again after a plan flow) and which form is open. Never: a flow's steps (plan-setup.ts).
 
 import { useEffect, useState } from 'preact/hooks';
 import { keyFitsPlan, PLAN_KEY_SERVICE } from '../../shared/model/providers-connect.ts';
-import { envKeyProvider, PHONE_CLI_DOWNLOADS, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
+import { envKeyProvider, isPhoneCli, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
 import { EngineIcon, Icon } from '../lib/icons.tsx';
+import { usePhonePc } from '../lib/phone-pc.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
@@ -35,8 +38,10 @@ import { ActionButton, Note, Row, useBusy } from './controls.tsx';
 import type { FormKind } from './endpoint.ts';
 import { foundText } from './extra-usage.ts';
 import { awayAsk } from './away-sign-in.ts';
-import { watchCliInstalls } from './phone-clis.ts';
+import { getCli, watchCliInstalls } from './phone-clis.ts';
+import { PhoneProgramRows } from './PhoneProgramRows.tsx';
 import { CLAUDE_HOOKS_NOTICE, detectedView, groupAccounts, needsSignIn, PC_CLIS, planTileConnected, planTitle, providerGroup, runningFirst, stateLabel } from './providers.ts';
+import { usePlanPlace } from './use-plan-place.ts';
 
 type Cli = DetectionReport['clis'][number];
 type Tile = Cli['provider'] | FormKind;
@@ -44,23 +49,23 @@ type Tile = Cli['provider'] | FormKind;
 type Editor = { kind: FormKind; plan?: KeyPlan; again?: FormStart };
 
 const isPlan = (provider: string): provider is PlanProvider => (PLAN_PROVIDERS as readonly string[]).includes(provider);
-const COPILOT_MISSING = 'Install Copilot CLI on this PC, then check again.';
+const copilotMissing = (where: string) => `Install Copilot CLI on ${where}, then check again.`;
 
 /**
  * A plan login on offer (accounts.detect → found): no account yet – nothing uses it and no PC of the company gets it –
  * until Use or sign-in. Not here keeps it out of this company. A declined one can still be used under My plans.
  */
-function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; add: (provider: 'claude' | 'codex') => void; onChanged: () => void }) {
+function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; where: string; add: (provider: 'claude' | 'codex') => void; onChanged: () => void }) {
   const { found } = props;
   const [pending, run] = useBusy();
   const { provider } = found;
-  // My ID found the plan, not a local login. The provider may sign in a different account:
+  // My ID found the plan, but its login cannot come over. The provider may sign in a different account:
   // use the private tile flow and let the person share the actual account on its row afterwards.
   const signIn = found.providerSignIn && (provider === 'claude' || provider === 'codex') ? () => props.add(provider) : undefined;
   if (found.providerSignIn && !signIn) return null;
   const busy = pending || Boolean(signIn && planTileBusy(planFlow.value, provider));
   const choice = canShare(provider);
-  const text = foundText(found, props.cli, choice);
+  const text = foundText(found, props.cli, choice, props.where);
   const name = PROVIDER_NAMES[provider] ?? provider;
   const use = (everyone = false) => void run(async () => {
     await rpc.call('accounts.useFound', { key: found.key, ...(everyone ? { everyone } : {}) });
@@ -124,10 +129,13 @@ export function ModelSetup(props: { connections?: boolean }) {
   const [note, setNote] = useState<string | null>(null);
   const [pending, setPending] = useState<Tile | null>(null);
   const [busy, run] = useBusy();
+  const place = usePlanPlace(report ? report.phone === true : undefined);
+  const phone = usePhonePc();
+  const missing = copilotMissing(place.where);
   const scan = async (force = false) => {
     try {
       setReport(await rpc.call('accounts.detect', force ? { force: true } : undefined));
-      accounts.value = await rpc.call('accounts.list'); // the local servers the scan adopted (a plan login is only offered: `found`)
+      accounts.value = await rpc.call('accounts.list'); // the local servers the scan adopted and the user's plans a new company starts with (another plan login is only offered: `found`)
       void loadModels(force);
     } catch { /* the rows still show; the tiles say what is missing */ } finally { setScanned(true); }
   };
@@ -139,17 +147,25 @@ export function ModelSetup(props: { connections?: boolean }) {
   // unrelated news: a normal scan asks for offers again without forcing a fresh CLI check.
   const peers = JSON.stringify((useMyId()?.devices ?? []).filter((device) => !device.here && device.left === undefined)
     .map(({ key, name, online }) => [key, name, online]));
-  useEffect(() => { void scan(); }, [declined, ids, peers]);
+  // the same page can reach another runtime a moment later (the PC, then this phone's own), and a PC that was away comes back
+  useEffect(() => { if (!place.away) void scan(); }, [declined, ids, peers, place.away, place.where]);
   useEffect(watchCliInstalls, []); // an install that already runs on the phone shows on its row
   usePlanRescan(() => void scan(true), () => report);
   const running = useAccountsRunning();
   const cliOf = (provider: string) => report?.clis.find((entry) => entry.provider === provider);
   const tileName = (provider: Cli['provider']) => (props.connections ? planTitle(provider) : undefined) ?? PROVIDER_NAMES[provider] ?? provider;
 
-  /** The plan program's own sign-in (install, another profile – the runtime decides); `detected`: the login it found and the person removed. */
+  /**
+   * The plan program's own sign-in (install, another profile – the runtime decides); `detected`: the login it found and the person removed.
+   * On a phone a missing program is asked for with its size and fetched first (accounts.add never fetches one there).
+   */
   const addCli = (provider: Cli['provider'], detected = false) => {
     setPending(provider);
+    const { path, download } = cliOf(provider) ?? {};
     void run(async () => {
+      if (download && !path && isPhoneCli(provider)) {
+        try { if (!(await getCli(provider, download, setNote))) return; } finally { setNote(null); }
+      }
       const added = await rpc.call('accounts.add', { provider, ...(detected ? { detected: true } : {}), ...awayAsk() });
       if (needsSignIn(added)) signInStarted(added.id, added.provider, added);
       else pushToast({ title: `${PROVIDER_NAMES[provider] ?? provider}: ${stateLabel(added)}` });
@@ -161,13 +177,13 @@ export function ModelSetup(props: { connections?: boolean }) {
     setNote(null);
     if (tile === 'api' || tile === 'local') { setEditor(editor?.kind === tile && !editor.plan && !editor.again ? null : { kind: tile }); return; }
     if (isPlan(tile)) { signInPlan(tile); return; }
-    if (tile === 'copilot' && report && !cliOf(tile)?.path) { setNote(COPILOT_MISSING); return; } // no installer: Autark cannot install it
+    if (tile === 'copilot' && report && !report.phone && !cliOf(tile)?.path) { setNote(missing); return; } // no installer: Autark cannot install it
     addCli(tile);
   };
 
   const flow = planFlow.value;
   const all = accounts.value;
-  const programs = report?.phone ? PC_CLIS.filter((provider) => PHONE_CLI_DOWNLOADS[provider]) : PC_CLIS;
+  const programs = report?.phone ? PC_CLIS.filter(isPhoneCli) : PC_CLIS;
   const plans = PC_CLIS.map((provider) => ({ provider, list: groupAccounts(all.filter((account) => account.provider === provider && account.auth === 'cli'))[0]?.accounts ?? [] }));
   const shown = new Map(plans.flatMap(({ list }) => list.map((account) => [account.id, account] as const)));
   const keys = all.filter((account) => account.auth !== 'cli' && providerGroup(account.provider) !== 'plans');
@@ -180,7 +196,7 @@ export function ModelSetup(props: { connections?: boolean }) {
   const keyGroups = groupAccounts(keys).sort((a, b) => local(a) - local(b)); // keys first, then servers
   const keyRow = (key: Account) => props.connections
     ? <ConnectionRow key={key.id} account={key} onAgain={(again) => setEditor({ kind: again.kind, again })} />
-    : <AccountRow key={key.id} account={key} running={running[key.id]} siblings={keyGroups.find((group) => group.accounts.includes(key))?.accounts ?? [key]} />;
+    : <AccountRow key={key.id} account={key} place={place} running={running[key.id]} siblings={keyGroups.find((group) => group.accounts.includes(key))?.accounts ?? [key]} />;
   const server = report?.localServers.find((found) => !all.some((account) => account.baseUrl === found.baseUrl));
   const form = (where: string | undefined) => editor && editor.plan?.accountId === where && (
     <ConnectionForm key={`${editor.kind} ${editor.plan?.accountId ?? ''} ${editor.again?.service ?? ''}`} kind={editor.kind} onDone={() => setEditor(null)}
@@ -190,7 +206,7 @@ export function ModelSetup(props: { connections?: boolean }) {
   const status = flow.view?.text ?? note ?? '';
 
   const found = report?.found ?? [];
-  const foundRow = (entry: FoundLogin) => <FoundRow key={entry.key} found={entry} cli={cliOf(entry.provider)} add={add} onChanged={() => void scan()} />;
+  const foundRow = (entry: FoundLogin) => <FoundRow key={entry.key} found={entry} cli={cliOf(entry.provider)} where={place.where} add={add} onChanged={() => void scan()} />;
   // My plans: each plan login with its linked keys, a found login the person said no to (it can still be used later),
   // and the scan's exceptions – a login the person removed (Add again) or a sign-in it could not tell (Check again)
   // 8-L7: the plans that run now stand first – their provider before the others, the running login first within it
@@ -198,14 +214,14 @@ export function ModelSetup(props: { connections?: boolean }) {
   const myPlans = byUse.flatMap(({ provider, list }) => {
     const cli = cliOf(provider);
     const rows = runningFirst(list, running).flatMap((account) => [
-      <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} planNames={props.connections}
+      <AccountRow key={account.id} account={account} place={place} siblings={list} running={running[account.id]} planNames={props.connections}
         {...(cli?.download && !cli.path ? { download: cli.download, onInstalled: () => void scan(true) } : {})}
         onAddKey={() => setEditor({ kind: 'api', plan: { accountId: account.id, login: account.email ?? account.label, ...(PLAN_KEY_SERVICE[provider] ? { service: PLAN_KEY_SERVICE[provider] } : {}) } })} />,
       ...keys.filter((key) => parentOf(key)?.id === account.id).map((key) => <div key={`linked ${key.id}`} class="account-linked">{keyRow(key)}</div>),
       form(account.id),
     ]);
     const offered = found.some((entry) => entry.provider === provider);
-    const view = !list.length && !offered && scanned && cli ? detectedView(cli) : undefined;
+    const view = !place.away && !list.length && !offered && scanned && cli ? detectedView(cli) : undefined;
     const detected = view ? (
       <Row key={`detected ${provider}`} class="detected-row" label={view.name} hint={view.hint}>
         <ActionButton label={view.action === 'add-again' ? 'Add again' : 'Check again'} busy={busy && pending === provider}
@@ -214,14 +230,18 @@ export function ModelSetup(props: { connections?: boolean }) {
     ) : null;
     return [...rows, detected].filter(Boolean);
   });
-  myPlans.push(...found.filter((entry) => entry.declined).map(foundRow));
-  myPlans.push(...(report?.notMine ?? []).map((pc) => <NotMyPcRow key={`not mine ${pc.device}`} {...pc} onChanged={() => void scan()} />));
+  if (!place.away) {
+    myPlans.push(...found.filter((entry) => entry.declined).map(foundRow));
+    myPlans.push(...(report?.notMine ?? []).map((pc) => <NotMyPcRow key={`not mine ${pc.device}`} {...pc} onChanged={() => void scan()} />));
+  }
+
+  const ownKeys = keyGroups.flatMap((group) => runningFirst(group.accounts, running).filter((key) => !parentOf(key)));
 
   return (
     <>
       {/* Found here or on another PC: plan logins not used here yet, a short list right above the tiles */}
       <div class="model-setup-found">
-        {found.filter((entry) => !entry.declined).map(foundRow)}
+        {!place.away && found.filter((entry) => !entry.declined).map(foundRow)}
       </div>
       <div id="claude-hooks-notice"><Note>{CLAUDE_HOOKS_NOTICE}</Note></div>
       <div class="model-setup-tiles" role="group" aria-label="Connect a provider">
@@ -230,10 +250,10 @@ export function ModelSetup(props: { connections?: boolean }) {
           const name = tile === 'api' ? 'API key' : tile === 'local' ? 'Local server' : tileName(tile);
           const working = planTileBusy(flow, tile) || (busy && pending === tile);
           const pressed = isForm && editor?.kind === tile && !editor.plan;
-          const connected = !isForm && planTileConnected(tile, all);
+          const connected = !isForm && !place.away && planTileConnected(tile, all);
           return (
             <button key={tile} type="button" class={`model-setup-tile tile-${tile}`} aria-busy={working} aria-pressed={isForm ? pressed : undefined}
-              aria-describedby={tile === 'claude' ? 'claude-hooks-notice' : undefined} disabled={working} onClick={() => add(tile)}>
+              aria-describedby={tile === 'claude' ? 'claude-hooks-notice' : undefined} disabled={working || place.away} onClick={() => add(tile)}>
               {isForm ? <Icon name={tile === 'api' ? 'key' : 'plugs'} size={20} /> : <EngineIcon provider={tile} size={20} />}
               <span class="model-setup-tile-name">{name}</span>
               {/* always there, its line reserved: a tile that starts working or connects does not grow (nothing below moves) */}
@@ -244,14 +264,23 @@ export function ModelSetup(props: { connections?: boolean }) {
       </div>
       <div class="model-setup-flow">
         <p class={`model-setup-status${flow.view?.tone ? ` ${flow.view.tone}` : ''}`} role="status" title={status}>{status}</p>
-        {note === COPILOT_MISSING && <Button variant="secondary" class="small" onClick={() => { setNote(null); void scan(true); }}>Check again</Button>}
+        {note === missing && <Button variant="secondary" class="small" onClick={() => { setNote(null); void scan(true); }}>Check again</Button>}
         <SignInLink url={flow.view?.url} onOpen={reopenPlan} />
       </div>
       <PlanAgain />
       {form(undefined)}
-      {myPlans.length > 0 && <div class="model-setup-plans" role="group" aria-label="My plans"><h3 class="model-setup-head">My plans</h3>{myPlans}</div>}
-      {keyGroups.flatMap((group) => runningFirst(group.accounts, running).filter((key) => !parentOf(key)).map(keyRow))}
-      {report?.envKeys.map((name) => <EnvKeyRow key={name} name={name} />)}
+      {phone?.here && phone.phase === 'on' && place.there === 'there' && (
+        <div class="model-setup-plans" role="group" aria-label="On this phone"><h3 class="model-setup-head">On this phone</h3><PhoneProgramRows state={phone} /></div>
+      )}
+      {place.note && <p class="model-setup-away" role="status">{place.note}</p>}
+      {!place.none && (
+        <>
+          {myPlans.length > 0 && <div class="model-setup-plans" role="group" aria-label={place.plans}><h3 class="model-setup-head">{place.plans}</h3>{myPlans}</div>}
+          {place.keys && !props.connections && ownKeys.length > 0 && <h3 class="model-setup-head">{place.keys}</h3>}
+          {ownKeys.map(keyRow)}
+          {!place.away && report?.envKeys.map((name) => <EnvKeyRow key={name} name={name} />)}
+        </>
+      )}
     </>
   );
 }

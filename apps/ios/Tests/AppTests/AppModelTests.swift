@@ -254,6 +254,19 @@ final class AppModelTests: XCTestCase {
         model.backFromLevel()
     }
 
+    /// Look up the company twice (before and after naming). Each subsequent direct
+    /// introduction must target the chosen PC, never the whole company again.
+    private func checkLookups(_ relay: FakeRelay, key: String?, pc: FakeRelay.Pc) {
+        let frames = relay.finds
+        XCTAssertEqual(frames.prefix(2).map { Json.str($0, "company") }, [key, key])
+        XCTAssertTrue(frames.prefix(2).allSatisfy { $0["fp"] == nil })
+        XCTAssertGreaterThan(frames.count, 2)
+        for frame in frames.dropFirst(2) {
+            XCTAssertNil(frame["company"])
+            XCTAssertEqual(Json.str(frame, "fp"), pc.fingerprint)
+        }
+    }
+
     /// A link with the key asks for a device of that company. After the name: four digits when this app was started
     /// with it, eight when another app opened it. The system hands the second # over as %23.
     func testALinkWithTheCompanysKeyAsksForANameThenShowsTheCode() async throws {
@@ -281,7 +294,7 @@ final class AppModelTests: XCTestCase {
                 XCTAssertEqual(String(code.prefix(4)), w.pc.remote.code)
                 XCTAssertTrue(model.waiting.there)
                 XCTAssertFalse(model.waiting.asks)
-                XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [company.pub, company.pub])
+                checkLookups(w.relay, key: company.pub, pc: w.pc)
                 model.backFromLevel()
             }
         }
@@ -300,7 +313,7 @@ final class AppModelTests: XCTestCase {
         model.connectTyped()
         try await nameNewPerson(model, w.pc)
         await waitForDetailed("the question", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.asks }
-        XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [nil, nil])
+        checkLookups(w.relay, key: nil, pc: w.pc)
         model.backFromLevel()
     }
 
@@ -336,7 +349,7 @@ final class AppModelTests: XCTestCase {
             try await nameNewPerson(model, w.pc)
             await waitForDetailed("the code", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.code != nil }
             XCTAssertEqual(model.waiting.code?.count, 8)
-            XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [company.pub, company.pub])
+            checkLookups(w.relay, key: company.pub, pc: w.pc)
             model.backFromLevel()
         }
     }

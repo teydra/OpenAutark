@@ -1,8 +1,6 @@
-// The files that wait for their way (24.12.2026; owner: "only a few kilobytes a day should go over this server"). Between two
-// devices that reach each other straight, a file comes as its kind asks for it (bring). Where only the meeting server's
-// tunnel is left, a larger one – and every file of a home project, they come in numbers – would stand in front of each
-// message on that link, sent again whole after every break. So there the kind's write ends with Waits, and the file is noted
-// here:
+// A large file must not hold up the next chat, even on a direct link. Its kind's write ends with Waits so the feed
+// can move on while the lane fetches the bytes. On a metered tunnel even small home project files take the lane:
+// they come in numbers and would stand in front of every message on that link.
 // - One piece at a time, small enough that a message never waits long behind it. What has a straight way comes first; over
 //   the tunnel only what the day's share allows (folders/allowance.ts, one count with the synced folders), the smallest and
 //   newest first, every fourth piece for the one that waits longest. A large one waits a day for a straight way before it
@@ -30,7 +28,7 @@ import { withFileTransfer } from './lane-activity.ts';
 import { Lane, type WaitingFile, type Want } from './lane-files.ts';
 import type { DeviceSync } from './pull.ts';
 
-/** Up to this size a file comes with its line on any way, like a message (a home project's never does: thousands of them). */
+/** Up to this size a file comes with its line on any way, like a message (except home projects on a tunnel). */
 const SMALL = 256 * 1024;
 
 /** Thrown by bring: the file waits for its way. Whoever wrote the thing hands it to `waitsForWay`; it did not fail. */
@@ -101,10 +99,11 @@ export async function bringBytes(s: RuntimeServices, want: Want, max: number): P
 }
 
 async function onItsWay<T>(s: RuntimeServices, want: Want, run: (holders: Holder[]) => Promise<T>): Promise<T> {
-  const lane = want.kind !== 'home' && want.size !== undefined && want.size <= SMALL ? undefined : lanes.get(s);
+  const small = want.size !== undefined && want.size <= SMALL;
+  const lane = small && want.kind !== 'home' ? undefined : lanes.get(s);
   const allowance = allowanceOf(s);
   const waits = async () => new Waits({ ...want, old: want.base ? (await stat(want.base).catch(() => undefined))?.size : undefined });
-  if (lane?.has(want)) throw await waits(); // its bytes come there already
+  if (lane && (!small || lane.has(want))) throw await waits();
   try {
     return await withFileTransfer(s, () => run(want.peers.map((peer) => ({ name: peer, get: async (offset, ask) => {
       if (lane && allowance.far(peer)) throw new Error('only the tunnel is left'); // also when the link moved there meanwhile

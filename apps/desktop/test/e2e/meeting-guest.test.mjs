@@ -10,7 +10,7 @@ import path from 'node:path';
 import { ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
 import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
 import { startRelay } from '../unit/rendezvous/rig.ts';
-import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, watchPeers } from './lib/guest-rig.mjs';
+import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, waitingForAdmission, watchPeers } from './lib/guest-rig.mjs';
 import { prepareTabSound, checkTabSound, silentShare, shareToLastListener } from './lib/tab-sound.mjs';
 
 const shots = process.env.WORKFORCE_SHOTS || process.env.SCREENSHOTS;
@@ -65,7 +65,7 @@ test('two guests are in a meeting from their browsers: let in, sound, camera and
   const field = host.getByLabel('Guest link', { exact: true });
   await until('the link', () => field.inputValue(), (value) => value.startsWith('https://'));
   const link = await field.inputValue();
-  assert.match(link, /^https:\/\/openautark\.com\/meet\/#\w{23}$/, 'short enough to read out');
+  assert.match(link, /^https:\/\/openautark\.com\/meet\/#2-\w{23}$/, 'short enough to read out');
   await shot(host, 'host-invite-1280');
   await host.getByRole('button', { name: 'Close', exact: true }).first().click();
 
@@ -90,7 +90,7 @@ test('two guests are in a meeting from their browsers: let in, sound, camera and
     }
     await shot(page, 'guest-waiting-' + size);
     assert.equal(new URL(page.url()).hash, '', 'the invitation leaves the address bar');
-    assert.equal(await page.evaluate(() => window.testPeers.length), 0, 'no connection before the host let them in');
+    await waitingForAdmission(page);
     assert.equal(await page.locator('.meeting-grid').count(), 0, 'nobody of the meeting is shown before');
   }
 
@@ -127,7 +127,7 @@ test('two guests are in a meeting from their browsers: let in, sound, camera and
     const check = async (mode) => {
       const count = mode === 'both' ? 2 : 1;
       const sending = () => sender.evaluate(() => window.testPeers
-        .filter((peer) => peer.connectionState === 'connected')
+        .filter((peer) => peer.connectionState === 'connected' && peer.getTransceivers().length)
         .map((peer) => peer.getSenders().filter((s) => s.track?.kind === 'video' && s.track.readyState === 'live').length));
       await until(name + ' sends ' + mode, sending, (counts) => counts.length === viewers.length && counts.every((n) => n === count));
       const received = await Promise.all(viewers.map((page, i) => moving(page, keys[i], mode, name + ' at ' + page.viewportSize().width)));

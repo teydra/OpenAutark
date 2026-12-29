@@ -13,9 +13,8 @@ import { moonSafe, moonSeats, type MoonWorked } from './work.ts';
 
 /** One job of the person at a time, on whichever screen. */
 export const MOON_BUSY = 'Moonwalk is already working for you. Stop that job first.';
-
 const KINDS: Record<MoonResult['end'], MoonwalkEndKind> = {
-  answer: 'answer', pressed: 'stopped', ready: 'ready', stopped: 'stopped', limit: 'limit', broke: 'failed',
+  answer: 'answer', stopped: 'stopped', limit: 'limit', broke: 'failed',
 };
 
 /** Throws in the person's words when no account can run a job now. */
@@ -31,7 +30,7 @@ function unseated(services: RuntimeServices, error: unknown): unknown {
     .flatMap((account) => quotaResetAt(account.limits, now) ?? []);
   const text = resets.length ? `Your Claude plan is at its limit until ${stampText(Math.min(...resets), profileZone(services), now)}. Moonwalk can work again then.`
     : error.details.reason === PAID_FALLBACK_OFF ? 'Only an account that is billed per use could run Moonwalk now, and paid use is off.'
-      : 'Moonwalk needs a Claude account that can work now. You can connect one in Settings › Models.';
+      : 'Moonwalk needs a Claude or ChatGPT account that can work now. You can connect one in Settings › Models.';
   return new WorkforceError(error.code, text, { details: error.details });
 }
 
@@ -42,6 +41,7 @@ export function endOf(services: RuntimeServices, { result: r, dollars }: MoonWor
     kind: yours ? 'stopped' : KINDS[r.end],
     text: yours ?? safe(r.plain ?? r.answer),
     ...(r.shown && !yours ? { quote: safe(r.shown) } : {}),
+    ...(r.question && !yours ? { asked: safe(r.question) } : {}),
     did: r.did.map(safe),
     ...(r.url ? { url: safe(r.url) } : {}),
     ms: r.ms,

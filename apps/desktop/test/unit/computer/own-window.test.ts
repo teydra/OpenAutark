@@ -16,6 +16,7 @@ import { noteOwnWindow, type OwnWindow } from '../../../src/runtime/computer/own
 import type { AppWindowHit, HelperOp } from '../../../src/runtime/computer/protocol.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
+import { closedText } from '../../../src/runtime/security/policy.ts';
 import { MemoryLogger } from '../fakes.ts';
 
 const temp = mkdtempSync(path.join(tmpdir(), 'own-window-'));
@@ -128,11 +129,11 @@ test('the route: with My ID the helper knows Autark\'s process in Trust AI mode 
   }
 });
 
-test('the route: without My ID an agent works there as before, and nothing is noted', async () => {
-  const one = route({ myId: false });
+test('the route: while My ID has not started here, an input into Autark\'s window is noted as well', async () => {
+  const one = route({ myId: false }); // another company's process may have it already
   await one.click();
-  assert.deepEqual([one.pids(), one.asked.length, one.done.length], [[], 1, 1]);
-  assert.equal(handsOnScreen(), undefined);
+  assert.ok(one.pids().includes(APP_PID));
+  assert.deepEqual(one.done.map(({ args, hands }) => [args.app, hands]), [[AUTARK, 'agent']]);
 });
 
 test('the route: Secure mode and settings nobody can read keep Autark\'s window closed', async () => {
@@ -145,10 +146,10 @@ test('the route: Secure mode and settings nobody can read keep Autark\'s window 
 /** The Guard as security/policy.ts makes it, written out: Autark's processes in Secure mode, every app. */
 const SECURE_GUARD = { appPids: [...new Set([APP_PID, process.pid, process.ppid])].sort((a, b) => a - b), apps: null };
 
-test('the route: Secure mode without My ID – the Windows helper is told Autark\'s processes and the apps, and nothing else', async () => {
+test('the route: Secure mode while My ID has not started here – the Windows helper is told both looks as well', async () => {
   const one = route({ mode: 'secure', myId: false });
   await assert.rejects(one.click(), /own window/);
-  assert.deepEqual(one.sent, [SECURE_GUARD, 'click']);
+  assert.deepEqual(one.sent, [{ ...SECURE_GUARD, front: true, again: true }, 'click']);
 });
 
 test('the route: Secure mode starts the Windows helper with the same arguments, with My ID and without', async () => {
@@ -175,16 +176,15 @@ test('the route: with My ID the helper looks again before each press, and in Sec
   assert.deepEqual(nameless.sent[0], { appPids: SECURE_GUARD.appPids.filter((pid) => pid !== APP_PID), apps: null, front: true, again: true });
 });
 
-test('the route: My ID comes on while the helper runs – it is told before the next press, and as before once My ID is gone', async () => {
+test('the route: My ID starts and ends while the helper runs – the rules stay as they are, and it is told them once', async () => {
   const secure = route({ mode: 'secure', myId: false });
   const press = () => assert.rejects(secure.click(), /own window/);
   await press();
   secure.myId(true);
   await press();
-  await press();
   secure.myId(false);
   await press();
-  assert.deepEqual(secure.sent, [SECURE_GUARD, 'click', { ...SECURE_GUARD, front: true, again: true }, 'click', 'click', SECURE_GUARD, 'click']);
+  assert.deepEqual(secure.sent, [{ ...SECURE_GUARD, front: true, again: true }, 'click', 'click', 'click']);
 
   const trust = route({ myId: false });
   await trust.click();
@@ -192,7 +192,8 @@ test('the route: My ID comes on while the helper runs – it is told before the 
   await trust.click();
   trust.myId(false);
   await trust.click();
-  assert.deepEqual(trust.sent, ['click', { appPids: [...new Set([APP_PID, process.pid, process.ppid])], apps: null, again: true }, 'click', 'click', { appPids: [], apps: null }, 'click']);
+  const noted = ['click', 'click']; // refused first, then cleared for that window
+  assert.deepEqual(trust.sent, [{ appPids: [...new Set([APP_PID, process.pid, process.ppid])], apps: null, again: true }, ...noted, ...noted, ...noted]);
 });
 
 test('the route: Linux, or Autark\'s process unknown – every press is noted', async () => {
@@ -274,13 +275,34 @@ const method = (signature: string) => {
 };
 
 test('told so, the Windows helper takes a press for the window in front too', () => {
-  const body = method('public static void Point(int x, int y, long cleared)');
+  const body = method('public static void Point(int x, int y, long cleared, bool still = false)');
   let at = 0;
   for (const step of ['IntPtr root = AppRoot(under);', 'bool front = root == IntPtr.Zero && FrontToo;', 'if (front) root = AppRoot(Native.GetForegroundWindow());', 'if (root == IntPtr.Zero || root.ToInt64() == cleared) return;', 'throw new AppWindowException(front']) {
     const found = body.indexOf(step, at);
     assert.ok(found >= 0, step);
     at = found + step.length;
   }
+});
+
+test('a press on a normal window behind Autark brings it to the front first, then the window in front is read anew', () => {
+  const body = method('public static void Point(int x, int y, long cleared, bool still = false)');
+  let at = 0;
+  for (const step of ['Listed(under);', 'if (front) root = AppRoot(Native.GetForegroundWindow());', 'if (front && root != IntPtr.Zero && !still && ComesForward(top))', 'Windows.Focus(top);', 'root = AppRoot(Native.GetForegroundWindow());', 'throw new AppWindowException(front']) {
+    const found = body.indexOf(step, at);
+    assert.ok(found >= 0, step);
+    at = found + step.length;
+  }
+  assert.match(method('static bool ComesForward(IntPtr top)'), /== CAPTION && .*\(TOPMOST \| NOACTIVATE\)\) == 0;/); // the touch keyboard and other overlays stay out
+  assert.match(method('public static void PointStill(int x, int y, long cleared)'), /Point\(x, y, cleared, true\)/); // a step under way ends instead
+});
+
+test('a refusal of Autark\'s own window names the way on, in one call', () => {
+  assert.match(SOURCE, /const string WayOn = ".*in one call: steps with focus_window first, then this step\."/);
+  for (const name of ['Point(int x, int y, long cleared, bool still = false)', 'Foreground(long cleared)']) {
+    const lines = method(`public static void ${name}`).split('\n').filter((line) => line.includes('"') && line.includes('stays closed'));
+    assert.ok(lines.length > 0 && lines.every((line) => line.includes('+ WayOn')), name);
+  }
+  assert.match(closedText('own-window', 'Mia'), /For another window, .*steps with focus_window first/); // the gate says it before the helper is asked
 });
 
 test('both looks of the Windows helper are off until a \'config\' names them, and each \'config\' sets both anew', () => {

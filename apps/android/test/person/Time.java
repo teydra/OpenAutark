@@ -1,7 +1,10 @@
 package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.Pipe;
-import java.util.ArrayDeque;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.LongConsumer;
@@ -18,11 +21,35 @@ final class Time implements Timers {
     /** Hears of every move of the clock. */
     LongConsumer moves = now -> {};
     private final List<Later> waiting = new ArrayList<>();
-    private final ArrayDeque<Runnable> now = new ArrayDeque<>();
+    private final LinkedBlockingQueue<Runnable> now = new LinkedBlockingQueue<>();
+    private final Thread owner = Thread.currentThread();
+    // Introduction workers and RtcPipe readers run on real threads. Only this test
+    // thread advances virtual time or runs the callbacks they post.
+    boolean direct;
+    private final AtomicInteger expected = new AtomicInteger();
+
+    // Reserve callbacks before handing work to a real worker, not a sleep after each
+    // virtual tick. An aborted open or a discarded frame may leave one unclaimed.
+    void expect(int calls) { expected.addAndGet(calls); }
+
+    void lookup() {
+        // The OPEN_MS timer for this find is for the in-memory server, not a worker.
+        if (direct) expected.updateAndGet(n -> Math.max(0, n - 1));
+        direct = true;
+    }
 
     Time(long at) { this.at = at; }
 
     @Override public Object set(Runnable work, long ms) {
+        if (Thread.currentThread() != owner) {
+            if (ms != 0) throw new AssertionError("worker requested a timer");
+            post(() -> {
+                expected.updateAndGet(n -> Math.max(0, n - 1));
+                work.run();
+            });
+            return work;
+        }
+        if (direct && ms == Meeting.OPEN_MS) expect(1);
         Later later = new Later(at + ms, work);
         waiting.add(later);
         return later;
@@ -34,9 +61,22 @@ final class Time implements Timers {
     void post(Runnable work) { now.add(work); }
 
     void settle() {
-        for (int steps = 0; !now.isEmpty(); steps++) {
+        for (int steps = 0; ; steps++) {
             if (steps > 100_000) throw new AssertionError("it never comes to rest");
-            now.remove().run();
+            Runnable next = now.poll();
+            if (next == null && direct) {
+                if (!ForkJoinPool.commonPool().awaitQuiescence(3, TimeUnit.SECONDS)) throw new AssertionError("a write is stuck");
+                next = now.poll();
+                if (next == null && expected.get() > 0) {
+                    try {
+                        next = now.poll(750, TimeUnit.MILLISECONDS);
+                        if (next == null) expected.set(0);
+                    }
+                    catch (InterruptedException stopped) { throw new AssertionError(stopped); }
+                }
+            }
+            if (next == null) return;
+            next.run();
         }
     }
 

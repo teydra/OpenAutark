@@ -27,7 +27,8 @@ export class PcmRecorder implements TakeRecorder {
   onstop: ((event: Event) => void) | null = null;
   onstart: ((event: Event) => void) | null = null;
   private readonly stream: MediaStream;
-  private readonly open: (onSamples: SampleListener, options: { stream: MediaStream; sampleRate: number }, lost: () => void) => Promise<Microphone>;
+  private readonly open: (onSamples: SampleListener, options: { stream: MediaStream; sampleRate: number }, lost: () => void, signal: AbortSignal) => Promise<Microphone>;
+  private opening: AbortController | null = null;
   private mic: Microphone | null = null;
   private encoder: Pcm16Encoder | null = null;
   private readonly chunks: Uint8Array[] = [];
@@ -41,15 +42,17 @@ export class PcmRecorder implements TakeRecorder {
   start(_timeslice?: number): void {
     if (this.state === 'recording') return;
     this.state = 'recording';
+    const opening = this.opening = new AbortController();
     this.open((samples, rate) => {
       if (this.state !== 'recording') return;
       this.encoder ??= new Pcm16Encoder(rate, PCM_RATE, { lowPass: true }); // at 16 kHz already: no resampling
       this.chunks.push(this.encoder.push(samples));
-    }, { stream: this.stream, sampleRate: PCM_RATE }, () => this.stop()).then((mic) => {
-      if (this.state !== 'recording') { mic.close(); return; } // stopped while the graph opened
+    }, { stream: this.stream, sampleRate: PCM_RATE }, () => this.stop(), opening.signal).then((mic) => {
+      if (opening.signal.aborted) { mic.close(); return; } // stopped while the graph opened
+      this.opening = null;
       this.mic = mic;
       this.onstart?.(new Event('start'));
-    }, () => this.end());
+    }, () => { if (!opening.signal.aborted) this.end(); });
   }
 
   stop(): void {
@@ -57,8 +60,10 @@ export class PcmRecorder implements TakeRecorder {
   }
 
   private end(): void {
+    this.opening?.abort();
+    this.opening = null;
+    this.mic?.close(); // lets the page filter finish; leaves the stream's tracks to recorder.ts
     this.state = 'inactive';
-    this.mic?.close(); // leaves the stream's tracks to recorder.ts
     this.mic = null;
     if (this.encoder) this.chunks.push(this.encoder.flush()); // the resampler's delayed tail
     const size = this.chunks.reduce((total, chunk) => total + chunk.byteLength, 0);

@@ -209,6 +209,15 @@ function withId(t: import('node:test').TestContext) {
   t.after(() => { myIdOn.value = false; myId.value = null; desktopPort!.value = null; rpc.status.value = status; });
 }
 
+test('a company offered by key uses its own ID format in the ordinary Accept link', async (t) => {
+  withId(t);
+  const key = 'rNzISU1Fj0SnqqwdaoTsYk2u6IQ22yribme6ZFoQYig';
+  const calls = answer({ 'companies.offers': { offers: [] }, 'companies.list': { companies: [] }, 'profiles.createCompany': {} });
+  await addOffer({ ...LAB, key, shifted: true });
+  const start = calls.find(({ method }) => method === 'profiles.createCompany')?.params as { code?: string };
+  assert.equal(start?.code, `https://openautark.com/pair/#${key}#529280952`);
+});
+
 test('with My ID, the button uses the person line only, even after an error', async (t) => {
   withId(t);
   const responses = { 'companies.offers': { offers: [] }, 'myId.load': new Error('mistake') as unknown };

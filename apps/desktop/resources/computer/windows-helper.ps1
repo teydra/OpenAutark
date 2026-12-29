@@ -421,6 +421,7 @@ namespace WorkforceHelper
         [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
         [DllImport("kernel32.dll")] public static extern uint GetTickCount();
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowLong(IntPtr hwnd, int index);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
@@ -437,6 +438,9 @@ namespace WorkforceHelper
         [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
         [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr hwnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
         [DllImport("user32.dll")] public static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFOEX info);
         [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
@@ -552,8 +556,20 @@ namespace WorkforceHelper
                 throw new HelperException("bad_request", "The point (" + x + ", " + y + ") is outside the screen (" + vs.Left + "," + vs.Top + " " + vs.Width + "x" + vs.Height + ").");
         }
 
-        /// A press or release at (x, y).
-        public static void Point(int x, int y, long cleared)
+        /// The way on after a refusal. Both steps in one call: the person may answer an agent's question in Autark's window,
+        /// so that window can be in front again when the next call comes.
+        const string WayOn = " For another window, send both in one call: steps with focus_window first, then this step.";
+
+        /// A normal app window (title bar, not kept on top, takes the keyboard): a press brings it to the front. The touch
+        /// keyboard, the clipboard panel and other overlays are none.
+        static bool ComesForward(IntPtr top)
+        {
+            const int CAPTION = 0x00C00000, TOPMOST = 0x00000008, NOACTIVATE = 0x08000000;
+            return (Native.GetWindowLong(top, -16) & CAPTION) == CAPTION && (Native.GetWindowLong(top, -20) & (TOPMOST | NOACTIVATE)) == 0; // GWL_STYLE, GWL_EXSTYLE
+        }
+
+        /// A press or release at (x, y). `still`: the step has begun, so no window is brought to the front any more.
+        public static void Point(int x, int y, long cleared, bool still = false)
         {
             OnScreen(x, y);
             Native.POINT p = new Native.POINT();
@@ -564,6 +580,12 @@ namespace WorkforceHelper
             IntPtr root = AppRoot(under);
             bool front = root == IntPtr.Zero && FrontToo;
             if (front) root = AppRoot(Native.GetForegroundWindow());
+            IntPtr top = Native.GetAncestor(under, 2); // GA_ROOT
+            if (front && root != IntPtr.Zero && !still && ComesForward(top))
+            {
+                Windows.Focus(top); // the press would do it anyway: it comes first, then the window in front is read anew
+                root = AppRoot(Native.GetForegroundWindow());
+            }
             if (root == IntPtr.Zero || root.ToInt64() == cleared) return;
             Dictionary<string, object> app = Hit(root);
             Dictionary<string, object> at = new Dictionary<string, object>();
@@ -571,8 +593,8 @@ namespace WorkforceHelper
             at["y"] = y;
             app["point"] = at;
             throw new AppWindowException(front
-                ? "Autark's own window is in front, and a press on another one may still type into it; it stays closed to computer use in this company. Bring the window you mean to the front first (focus_window), then press there."
-                : "That point is on Autark's own window, which stays closed to computer use in this company.", app);
+                ? "Autark's own window is in front, and a press on another one may still type into it; it stays closed to computer use in this company." + WayOn
+                : "That point is on Autark's own window, which stays closed to computer use in this company." + WayOn, app);
         }
 
         /// Keys and typed text go to the window in front.
@@ -584,7 +606,7 @@ namespace WorkforceHelper
             if (root == IntPtr.Zero || root.ToInt64() == cleared) return;
             Dictionary<string, object> app = Hit(root);
             app["keyboard"] = true;
-            throw new AppWindowException("Autark's own window has the keyboard, and it stays closed to computer use in this company.", app);
+            throw new AppWindowException("Autark's own window has the keyboard, and it stays closed to computer use in this company." + WayOn, app);
         }
 
         /// An element action in a window of the app: the element's rectangle is checked first.
@@ -615,7 +637,7 @@ namespace WorkforceHelper
         public static void PointStill(int x, int y, long cleared)
         {
             if (!LookAgain) return;
-            try { Point(x, y, cleared); } catch (AppWindowException) { throw CameInFront(); }
+            try { Point(x, y, cleared, true); } catch (AppWindowException) { throw CameInFront(); }
         }
 
         public static void ForegroundStill(long cleared)
@@ -1622,7 +1644,8 @@ namespace WorkforceHelper
             AutomationElement.IsScrollPatternAvailableProperty, AutomationElement.IsScrollItemPatternAvailableProperty,
             AutomationElement.IsRangeValuePatternAvailableProperty, AutomationElement.IsWindowPatternAvailableProperty,
             ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, ExpandCollapsePattern.ExpandCollapseStateProperty,
-            SelectionItemPattern.IsSelectedProperty, RangeValuePattern.ValueProperty
+            SelectionItemPattern.IsSelectedProperty, RangeValuePattern.ValueProperty,
+            ValuePattern.IsReadOnlyProperty, ScrollPattern.VerticallyScrollableProperty, ScrollPattern.VerticalScrollPercentProperty
         };
 
         static CacheRequest Request()
@@ -1693,7 +1716,10 @@ namespace WorkforceHelper
             return id;
         }
 
-        static Dictionary<string, object> Node(AutomationElement el, int depth, int parent)
+        const int JobText = 4000; // a job reads a field whole, an agent's tree only its beginning
+
+        // job: a Moonwalk job reads it (computer/moon-side.ts), which also needs to know what is secret, read-only and goes on below
+        static Dictionary<string, object> Node(AutomationElement el, int depth, int parent, bool job = false)
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["d"] = depth;
@@ -1723,7 +1749,23 @@ namespace WorkforceHelper
             {
                 patterns.Add("value");
                 string value = Cached(el, ValuePattern.ValueProperty) as string;
-                if (!string.IsNullOrEmpty(value)) d["value"] = password ? "********" : Args.Clip(value, 300);
+                if (!string.IsNullOrEmpty(value)) d["value"] = password ? "********" : Args.Clip(value, job ? JobText : 300);
+                if (job && CachedBool(el, ValuePattern.IsReadOnlyProperty, false)) d["readonly"] = true;
+            }
+            if (job && password) d["password"] = true;
+            else if (job && !d.ContainsKey("value") && ((string)d["role"] == "document" || (string)d["role"] == "edit"))
+            {
+                try
+                {
+                    object pattern;
+                    if (el.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
+                    {
+                        patterns.Add("text");
+                        string shown = ((TextPattern)pattern).DocumentRange.GetText(JobText);
+                        if (!string.IsNullOrEmpty(shown)) d["value"] = shown;
+                    }
+                }
+                catch (Exception) { }
             }
             if (CachedBool(el, AutomationElement.IsRangeValuePatternAvailableProperty, false))
             {
@@ -1748,7 +1790,16 @@ namespace WorkforceHelper
                 patterns.Add("select");
                 if (CachedBool(el, SelectionItemPattern.IsSelectedProperty, false)) d["selected"] = true;
             }
-            if (CachedBool(el, AutomationElement.IsScrollPatternAvailableProperty, false)) patterns.Add("scroll");
+            if (CachedBool(el, AutomationElement.IsScrollPatternAvailableProperty, false))
+            {
+                patterns.Add("scroll");
+                object at = Cached(el, ScrollPattern.VerticalScrollPercentProperty);
+                if (job && at is double && CachedBool(el, ScrollPattern.VerticallyScrollableProperty, false))
+                {
+                    if ((double)at > 0.5) d["up"] = true;
+                    if ((double)at < 99.5) d["down"] = true;
+                }
+            }
             if (CachedBool(el, AutomationElement.IsScrollItemPatternAvailableProperty, false)) patterns.Add("scroll_into_view");
             if (CachedBool(el, AutomationElement.IsWindowPatternAvailableProperty, false)) patterns.Add("window");
             if (patterns.Count > 0) d["patterns"] = patterns;
@@ -1778,20 +1829,136 @@ namespace WorkforceHelper
             using (request.Activate()) { return AutomationElement.FromHandle(hwnd); }
         }
 
+        /// Menus, lists that drop down and flyouts are windows of their own in front of the program's, most without a title:
+        /// the ones of the same program that lie above this window, the lowest first.
+        static List<IntPtr> Popups(IntPtr window)
+        {
+            List<IntPtr> found = new List<IntPtr>();
+            uint program;
+            Native.GetWindowThreadProcessId(window, out program);
+            Native.EnumWindows(delegate (IntPtr hwnd, IntPtr lParam)
+            {
+                if (hwnd == window) return false;
+                uint pid;
+                Native.GetWindowThreadProcessId(hwnd, out pid);
+                if (pid != program || !Native.IsWindowVisible(hwnd)) return true;
+                StringBuilder cls = new StringBuilder(256);
+                Native.GetClassName(hwnd, cls, cls.Capacity);
+                string name = cls.ToString();
+                bool menu = name == "#32768" || name == "ComboLBox" || name.IndexOf("Popup", StringComparison.OrdinalIgnoreCase) >= 0;
+                if ((!menu && Native.GetWindowTextLength(hwnd) > 0) || name == "SysShadow" || name.StartsWith("tooltips_") || name.StartsWith("MSCTFIME") || name == "IME") return true;
+                int cloaked;
+                if (Native.DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+                SD.Rectangle r = Screens.WindowRect(hwnd);
+                if (r.Width >= 24 && r.Height >= 16) found.Insert(0, hwnd);
+                return found.Count < 8;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        /// A window's whole tree in one call takes a seventh of the time of one call per element (1571 elements: 0.5 s, not 3.4 s),
+        /// but it can't be cut short: a list with thousands of rows would hold the helper until its deadline. So only a window
+        /// that was read before and is small, or a dialog of Windows, is read at once, and none with a long list of the old kind.
+        const int AtOnceNodes = 1700;
+        const int AtOnceRows = 300;
+        static readonly HashSet<long> Small = new HashSet<long>();
+
+        /// Rows scrolled out of sight are dropped by the job anyway (computer/moon-pc-screen.ts). In the save dialog's folder tree they
+        /// are most of the window, and Windows asks the program for every property of every row.
+        static readonly Condition Shown = new AndCondition(Automation.ControlViewCondition, new NotCondition(new AndCondition(
+            new PropertyCondition(AutomationElement.IsOffscreenProperty, true),
+            new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TreeItem), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)))));
+
+        static bool AtOnce(IntPtr hwnd)
+        {
+            bool fits = Small.Contains(hwnd.ToInt64()) || ClassOf(hwnd) == "#32770";
+            if (!fits || LongList(hwnd)) return false;
+            Native.EnumChildWindows(hwnd, delegate (IntPtr child, IntPtr lParam) { fits = !LongList(child); return fits; }, IntPtr.Zero);
+            return fits;
+        }
+
+        static string ClassOf(IntPtr hwnd)
+        {
+            StringBuilder cls = new StringBuilder(256);
+            Native.GetClassName(hwnd, cls, cls.Capacity);
+            return cls.ToString();
+        }
+
+        /// Windows' own lists say how many rows they hold (WinForms' names contain theirs); one that does not answer counts as long.
+        static bool LongList(IntPtr hwnd)
+        {
+            string cls = ClassOf(hwnd).ToUpperInvariant();
+            uint count = cls.Contains("SYSLISTVIEW32") ? 0x1004u // LVM_GETITEMCOUNT
+                : cls.Contains("SYSTREEVIEW32") ? 0x1105u // TVM_GETCOUNT
+                : cls.Contains("LISTBOX") || cls == "COMBOLBOX" ? 0x018Bu : 0u; // LB_GETCOUNT
+            if (count == 0) return false;
+            IntPtr rows;
+            return Native.SendMessageTimeout(hwnd, count, IntPtr.Zero, IntPtr.Zero, 2, 200, out rows) == IntPtr.Zero || rows.ToInt64() > AtOnceRows;
+        }
+
+        static void WalkCached(AutomationElement el, int depth, int maxDepth, int parent,
+            Func<AutomationElement, int, int, int> visit, Func<bool> full, ref bool truncated)
+        {
+            if (full()) { truncated = true; return; }
+            int index = visit(el, depth, parent);
+            if (index < 0 || depth >= maxDepth) return;
+            foreach (AutomationElement child in el.CachedChildren)
+            {
+                if (full()) { truncated = true; return; }
+                WalkCached(child, depth + 1, maxDepth, index, visit, full, ref truncated);
+            }
+        }
+
+        /// Reads one window for a job into nodes, at once where that is safe. Returns its root.
+        static AutomationElement ReadWindow(IntPtr hwnd, int maxDepth, int maxNodes, bool job, List<object> nodes, ref bool truncated)
+        {
+            CacheRequest request = Request();
+            AutomationElement root = Root(hwnd, request);
+            int from = nodes.Count;
+            bool cut = false;
+            Func<AutomationElement, int, int, int> visit = delegate (AutomationElement el, int depth, int parent) { nodes.Add(Node(el, depth, parent, job)); return nodes.Count - 1; };
+            Func<bool> full = delegate () { return nodes.Count >= maxNodes; };
+            AutomationElement whole = null;
+            if (job && AtOnce(hwnd))
+            {
+                CacheRequest all = Request();
+                all.TreeScope = TreeScope.Subtree;
+                all.TreeFilter = Shown;
+                try { whole = root.GetUpdatedCache(all); } catch (Exception) { } // some programs answer only element by element
+            }
+            if (whole != null) WalkCached(whole, 0, maxDepth, -1, visit, full, ref cut);
+            else Walk(new TreeWalker(Automation.ControlViewCondition), request, root, 0, maxDepth, -1, visit, full, ref cut);
+            if (job)
+            {
+                if (Small.Count > 500) Small.Clear();
+                if (!cut && nodes.Count - from <= AtOnceNodes) Small.Add(hwnd.ToInt64()); else Small.Remove(hwnd.ToInt64());
+            }
+            if (cut) truncated = true;
+            return root;
+        }
+
         public static Dictionary<string, object> Tree(Dictionary<string, object> a)
         {
             IntPtr hwnd = Hwnd(a, true);
             int maxDepth = Args.Clamp(Args.Int(a, "depth", 12), 1, 40);
             int maxNodes = Args.Clamp(Args.Int(a, "maxNodes", 400), 10, 3000);
-            CacheRequest request = Request();
-            AutomationElement root = Root(hwnd, request);
+            bool job = Args.Get(a, "job") is bool && (bool)Args.Get(a, "job");
             List<object> nodes = new List<object>();
-            TreeWalker walker = new TreeWalker(Automation.ControlViewCondition);
             bool truncated = false;
-            Walk(walker, request, root, 0, maxDepth, -1,
-                delegate (AutomationElement el, int depth, int parent) { nodes.Add(Node(el, depth, parent)); return nodes.Count - 1; },
-                delegate () { return nodes.Count >= maxNodes; }, ref truncated);
+            AutomationElement root = ReadWindow(hwnd, maxDepth, maxNodes, job, nodes, ref truncated);
             Dictionary<string, object> d = new Dictionary<string, object>();
+            if (job)
+            {
+                List<object> popups = new List<object>();
+                foreach (IntPtr popup in Popups(hwnd))
+                {
+                    int from = nodes.Count;
+                    try { ReadWindow(popup, maxDepth, maxNodes, job, nodes, ref truncated); }
+                    catch (Exception) { } // it closed while it was read
+                    if (nodes.Count > from) popups.Add(new Dictionary<string, object> { { "hwnd", popup.ToInt64() }, { "from", from } });
+                }
+                d["popups"] = popups;
+            }
             d["hwnd"] = hwnd.ToInt64();
             d["title"] = CachedString(root, AutomationElement.NameProperty);
             d["nodes"] = nodes;
@@ -1972,7 +2139,8 @@ namespace WorkforceHelper
             switch (action)
             {
                 case "invoke":
-                    ((InvokePattern)Pattern(el, InvokePattern.Pattern, "invoke")).Invoke();
+                    InvokePattern press = (InvokePattern)Pattern(el, InvokePattern.Pattern, "invoke");
+                    Unheld(delegate () { press.Invoke(); });
                     break;
                 case "set_value":
                     if (value == null) throw new HelperException("bad_request", "set_value needs a value.");
@@ -1981,6 +2149,7 @@ namespace WorkforceHelper
                     {
                         if (((ValuePattern)vp).Current.IsReadOnly) throw new HelperException("conflict", "The field is read-only.");
                         ((ValuePattern)vp).SetValue(value);
+                        TellChanged(current);
                     }
                     else
                     {
@@ -2082,6 +2251,31 @@ namespace WorkforceHelper
             if (foreground != IntPtr.Zero) d["foreground"] = Windows.Describe(foreground, foreground, null);
             if (clickedAt != null) d["at"] = clickedAt;
             return d;
+        }
+
+        const int PressMs = 400;
+
+        /// Does `press`, but goes on without it after PressMs: a classic button comes back only when the question it opened is
+        /// answered, and that answer is the next step. What fails sooner is thrown as it is.
+        static void Unheld(Action press)
+        {
+            Exception failed = null;
+            Thread worker = new Thread(delegate () { try { press(); } catch (Exception e) { failed = e; } });
+            worker.IsBackground = true;
+            worker.SetApartmentState(ApartmentState.MTA);
+            worker.Start();
+            if (worker.Join(PressMs) && failed != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
+        }
+
+        /// A file dialog keeps the name it suggested until its name field reports a change, as it does when somebody types.
+        /// A value set from outside reports nothing, so the report (EN_CHANGE) is sent behind it.
+        static void TellChanged(AutomationElement.AutomationElementInformation field)
+        {
+            IntPtr edit = new IntPtr(field.NativeWindowHandle);
+            if (edit == IntPtr.Zero || field.ClassName != "Edit") return;
+            IntPtr box = Native.GetAncestor(edit, 1); // GA_PARENT
+            IntPtr unused;
+            if (box != IntPtr.Zero) Native.SendMessageTimeout(box, 0x0111, new IntPtr((0x0300 << 16) | (Native.GetDlgCtrlID(edit) & 0xffff)), edit, 2, 1000, out unused);
         }
 
         static string ToggleOf(TogglePattern toggle)

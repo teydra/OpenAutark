@@ -164,9 +164,13 @@ export class Feed {
     this.db.run(hereOnly('?', '?'), [kind, id]);
   }
 
-  /** The rows of `ids` went here because they were old (chat/old-lines.ts), right before this call in the same transaction: their lines tell nobody and stay as the memory that they were here, so apply.ts takes none of them again. */
-  keptOld(kind: string, ids: readonly string[]): void {
-    this.db.run(`UPDATE feed SET gone = 0, h = ? WHERE kind = ? AND id IN (${ids.map(() => '?').join(', ')})`, [OLD, kind, ...ids]);
+  /** `remove` takes the rows of `ids` from this PC because they are old (chat/old-lines.ts), in the caller's transaction: their lines tell nobody and stay as the memory that they were here, so apply.ts takes none of them again. Each keeps the version it had: nothing was changed, and a Delete from a PC that still has the row has to win. */
+  keptOld(kind: string, ids: readonly string[], remove: () => void): void {
+    const these = `kind = ? AND id IN (${ids.map(() => '?').join(', ')})`;
+    const had = this.db.all<Row>(`SELECT * FROM feed WHERE ${these}`, [kind, ...ids]);
+    remove();
+    this.db.run(`UPDATE feed SET gone = 0, h = ? WHERE ${these}`, [OLD, kind, ...ids]);
+    for (const { id, l, at, by } of had) this.db.run('UPDATE feed SET l = ?, at = ?, by = ? WHERE kind = ? AND id = ?', [l, at, by, kind, id]);
   }
 
   /**
@@ -312,11 +316,12 @@ export class Feed {
            WHERE kind = '${table.name}' AND id = OLD.${key};` : '';
       trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, removed + taskMark + chatMark);
       // Rows written before (the first start, a repair by hand): the time the row itself says, so the newer side wins.
+      // The ids are compared first, from the index alone: reading 226,000 files with their previews kept every start 5 s (0.6 s now).
       const at = all.includes('updated_at') ? 'COALESCE(t.updated_at, 0)' : all.includes('created_at') ? 'COALESCE(t.created_at, 0)' : '0';
       this.db.run(
         `INSERT INTO feed (kind, id, seq, l, at, by, gone)
          SELECT ?, t.${key}, (SELECT COALESCE(MAX(seq), 0) FROM feed) + ROW_NUMBER() OVER (ORDER BY ${all.includes('created_at') ? 't.created_at, ' : ''}t.${key}), ${at}, ${at}, '', 0
-           FROM ${table.name} t WHERE NOT EXISTS (SELECT 1 FROM feed f WHERE f.kind = ? AND f.id = t.${key})`,
+           FROM ${table.name} t WHERE t.${key} IN (SELECT k.${key} FROM ${table.name} k WHERE NOT EXISTS (SELECT 1 FROM feed f WHERE f.kind = ? AND f.id = k.${key}))`,
         [table.name, table.name],
       );
     }

@@ -3,12 +3,11 @@
 // one trip there and back, and settle brings the look that follows it along.
 // Owns: what the loop reads after a look, the app's gate before a command, the paths of files that were handed over, and the
 // veil over a typed secret on this side. Never: reads or presses anything itself (shared/model/moon-engine.ts), or decides
-// whether a command is wise (runtime/moonwalk/guard.ts).
+// whether a command is wise (the working model does, moonwalk/rules.ts).
 
 import type { ExpectedTarget } from '../../shared/model/commit-target.ts';
 import type { MoonAnswer, MoonCall, MoonRun, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
-import { TIME_OVER } from '../../shared/model/moon-permit.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { MoonRefused } from '../moonwalk/job-refused.ts';
 import type { MoonCommand, MoonDialog, MoonLook, MoonPage } from '../moonwalk/types.ts';
@@ -37,10 +36,11 @@ export interface MoonPageOptions {
   now?: () => number;
   /** A phone: what is opened by its name is an app. */
   apps?: boolean;
+  /** With `apps`: a PC and its programs. */
+  pc?: boolean;
 }
 
 export class MoonTabPage implements MoonPage {
-  binding: MoonView['binding'];
   pending = false;
   ask = false;
   dialog: MoonDialog | null = null;
@@ -52,14 +52,11 @@ export class MoonTabPage implements MoonPage {
   kinds: Record<number, string> = {};
   state: Record<number, string> = {};
   names: Record<number, string> = {};
-  labels: Record<number, string> = {};
   what: Record<number, string> = {};
-  how: Record<number, string> = {};
   to: Record<number, string> = {};
-  enter: Record<number, unknown> = {};
-  floors: Record<number, 'final' | 'money' | null> = {};
   files: Record<string, string> = {};
   readonly apps: boolean;
+  readonly pc: boolean;
 
   private readonly run: MoonRun;
   private readonly options: MoonPageOptions;
@@ -68,8 +65,6 @@ export class MoonTabPage implements MoonPage {
   /** The look the fields above come from; the tab's side refuses numbers of an older one. */
   private seen = 0;
   private next: { view: MoonView; at: number } | null = null;
-  /** When that look came in. The tab's side counts the time of the one allowed press from the same look. */
-  private seenAt = 0;
   private closing?: Promise<void>;
   private readonly stop = (): void => { void this.close(); };
 
@@ -77,6 +72,7 @@ export class MoonTabPage implements MoonPage {
     this.run = run;
     this.options = options;
     this.apps = options.apps === true;
+    this.pc = options.pc === true;
     this.now = options.now ?? (() => performance.now());
   }
 
@@ -109,8 +105,7 @@ export class MoonTabPage implements MoonPage {
     return { view, at: this.now() };
   }
 
-  private take({ view, at }: { view: MoonView; at: number }): MoonLook {
-    this.seenAt = at;
+  private take({ view }: { view: MoonView }): MoonLook {
     this.next = null;
     this.fill(view);
     return { head: view.head, lines: view.lines, url: view.url };
@@ -140,22 +135,9 @@ export class MoonTabPage implements MoonPage {
     const leads = this.leads(step);
     const closed = leads && this.options.refuse?.(leads);
     if (closed) return closed;
-    const from = this.now();
-    let expect: string | ExpectedTarget | undefined;
-    try {
-      expect = await this.allowed(command); // it may wait for the person's answer
-      if (this.closing) throw new Error(OVER);
-    } catch (error) {
-      if (!command.permit || error instanceof MoonRefused) throw error;
-      return error instanceof Error ? error.message : String(error); // nothing was handed over yet: this press did not go
-    }
+    const expect = await this.allowed(command); // it may wait for the person's answer
+    if (this.closing) throw new Error(OVER);
     if (typeof expect === 'string') return expect;
-    if (step.within !== undefined) {
-      const now = this.now();
-      const left = step.within - (now - from);
-      if (left <= 0) return TIME_OVER;
-      step.within = left + (now - this.seenAt); // from the look on, so no wait on the way there makes it longer
-    }
     if (command.do === 'secret' && !command.open) this.veil.conceal(command.text ?? '');
     const why = (await this.call({ op: 'do', step, seen: this.seen, ...(expect ? { expect } : {}) })).why ?? null;
     const { n } = command;
@@ -220,19 +202,14 @@ export class MoonTabPage implements MoonPage {
 
   private fill(view: MoonView): void {
     const by = <T>(of: (thing: MoonView['things'][number]) => T): Record<number, T> => Object.fromEntries(view.things.map((thing) => [thing.n, of(thing)]));
-    this.binding = view.binding;
     this.seen = view.id;
     this.order = view.things.map((thing) => thing.n);
     this.index = by((thing) => thing.i);
     this.kinds = by((thing) => thing.kind);
     this.state = by((thing) => thing.state);
     this.names = by((thing) => thing.name);
-    this.labels = by((thing) => thing.label ?? '');
     this.what = by((thing) => thing.what);
-    this.how = by((thing) => thing.how);
     this.to = by((thing) => thing.to);
-    this.enter = by((thing) => thing.enter);
-    this.floors = by((thing) => thing.floor ?? null);
     this.focus = view.focus;
     this.raw = view.raw;
     this.url = view.url;

@@ -23,6 +23,7 @@
 
 import { pluginOwner } from '../../../shared/model/external-contacts.ts';
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
+import { keptSince } from '../../company/contests.ts';
 import { madeByOut } from '../../company/heard.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { parseStamp } from '../../../shared/stamp.ts';
@@ -214,9 +215,9 @@ export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): 
  * the company that did not know yet, so the removal goes back to it. For a plan (plan-owner.ts): 'mine' – it stays as it is here,
  * and that goes back; 'rests' – it stays as it is here, and nothing goes back; 'choice' – its owner's later choice counts over
  * any change made here. On a member's device 'company': a plan of the company's, where only the company's own earlier word is
- * weighed against it (employee.ts companyCounts).
+ * weighed against it (employee.ts companyCounts). `note`: what goes on record in the step that writes its line (buried.ts).
  */
-export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; origin?: string; person?: string; back?: 'gone' | 'theirs' | 'stays' | 'mine' | 'rests' | 'choice' | 'company' }
+export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; note?: (now: Pick<Wire, 'l' | 'at' | 'by'>) => void; origin?: string; person?: string; back?: 'gone' | 'theirs' | 'stays' | 'mine' | 'rests' | 'choice' | 'company' }
 
 /** The device that made the version this device holds of the unit under its key (apply.ts asks the sync's list), if any. */
 export type HeldBy = () => string | undefined;
@@ -311,6 +312,8 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   const key = text(wire.s?.key);
   const entry = wire.k === 'devices' && wire.s ? wire.s as unknown as DeviceEntry : undefined;
   if (entry && (takenOut(s.db, numbers, entry) || endOfEarlier(numbers, entry))) return false;
+  // a person here said that it is still theirs: a line without a signature (an app from before) that tells the removal they judged ends nothing
+  if (entry?.removedAt !== undefined && keptSince(s.db, key, entry.removedAt)) return false;
   if (entry?.removedAt !== undefined && liveDevice(numbers, key) && madeByOut(s.db, numbers, wire.by)) return false;
   const known = wire.k === 'users' ? numbers.userOf(text(wire.s?.ref)) : entry && heldAs(numbers, entry);
   if (wire.k === 'devices' && wire.s && !known) {

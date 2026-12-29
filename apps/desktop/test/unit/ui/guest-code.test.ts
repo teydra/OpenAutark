@@ -4,11 +4,11 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { b64url, fromB64url, utf8 } from '../../../src/shared/bytes.ts';
+import { b64url, fromB64url, random, utf8 } from '../../../src/shared/bytes.ts';
 import { companyIdOf } from '../../../src/shared/company/codes.ts';
-import { newDeviceKey, sign } from '../../../src/shared/link/crypto.ts';
+import { fingerprint, newDeviceKey, sign } from '../../../src/shared/link/crypto.ts';
 import { boxText, newBox } from '../../../src/shared/link/seal.ts';
-import { guestCode, hostOf, newToken, readGuestCode } from '../../../src/ui/meeting/guest-code.ts';
+import { guestCode, guestInvitation, guestLink, guestNumber, hostOf, newToken, readGuestCode } from '../../../src/ui/meeting/guest-code.ts';
 
 async function host() {
   const device = await newDeviceKey();
@@ -34,6 +34,15 @@ test('the same key and word make the same code: links that are out stay good', a
   assert.equal(readGuestCode(code)!.token, b64url(Uint8Array.of(0, 1, 2, 3, 4, 5)));
 });
 
+test('a link says before its code that the host connects directly; the code is the same without the mark', () => {
+  const code = 'RgjWGAYHFjRYzpeeTPMCnTN';
+  const link = new URL(guestLink(code));
+  assert.equal(link.href, 'https://openautark.com/meet/#2-' + code, 'the path stays: Autark from Google Play opens no other');
+  assert.deepEqual(guestInvitation(link.hash.slice(1)), readGuestCode(code));
+  assert.deepEqual(guestInvitation(code), readGuestCode(code));
+  for (const wrong of ['2-', '2-2-' + code, '1-' + code, '2' + code]) assert.equal(guestInvitation(wrong), undefined, wrong);
+});
+
 test('what is no code is none: too short, too long, a letter never used, a number no code reaches', async () => {
   const { device } = await host();
   const code = await guestCode(device.pub, newToken());
@@ -48,4 +57,22 @@ test('only the key the code names is the host, whatever the meeting server answe
   assert.equal(await hostOf({ ...code, who: other.entry.pub }, [mine.entry]), undefined);
   assert.equal(await hostOf(code, 'nothing'), undefined);
   assert.deepEqual((await hostOf(code, [other.entry, mine.entry]))?.pub, fromB64url(mine.entry.pub), 'another key under the same digits is passed over');
+});
+
+test('long links find by the same digits but require the full host fingerprint and the original signed box', async () => {
+  const { device, entry } = await host();
+  const other = await host();
+  const fp = await fingerprint(device.pub);
+  const token = b64url(random(32));
+  const fragment = [fp, entry.box, token].join('.');
+  const invitation = guestInvitation(fragment)!;
+  assert.deepEqual(invitation, { host: fp, boxKey: entry.box, token });
+  assert.equal(await guestNumber(invitation), await companyIdOf(entry.pub));
+  for (const bad of [fragment + '.more', fragment.slice(1), fragment.slice(0, -1), fragment.replace(entry.box, '*'.repeat(43))]) {
+    assert.equal(guestInvitation(bad), undefined);
+  }
+  const changedBox = { ...entry, box: other.entry.box, boxSig: b64url(await sign(device.privateKey, utf8(boxText(other.entry.box)))) };
+  const changedKey = { ...other.entry, box: entry.box, boxSig: b64url(await sign(other.device.privateKey, utf8(boxText(entry.box)))) };
+  assert.equal(await hostOf(invitation, [changedBox, changedKey, { ...entry, boxSig: other.entry.boxSig }]), undefined);
+  assert.deepEqual(await hostOf(invitation, [other.entry, entry]), { pub: device.pub, box: entry.box });
 });

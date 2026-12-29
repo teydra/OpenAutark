@@ -230,11 +230,20 @@ final class TodoButton {
         return thread;
     });
     private static final String BACK = "Your last recording is back in the draft.";
+    private boolean renderingDraft;
     private final DraftSync shared = new DraftSync(new DraftSync.Line() {
         @Override public String text() { return currentText(); }
         @Override public List<TodoPost.Item> files() { return post.files(); }
+        @Override public boolean hasShots() { return !post.shots().isEmpty(); }
         @Override public boolean held() { return closed || busy || !BubbleLock.readable(locked()); }
         @Override public void show(String text, List<TodoPost.Item> came, List<TodoPost.Item> went) {
+            renderingDraft = true;
+            try {
+                showDraft(text, came, went);
+                shared.edited(shared.origin());
+            } finally { renderingDraft = false; }
+        }
+        private void showDraft(String text, List<TodoPost.Item> came, List<TodoPost.Item> went) {
             for (TodoPost.Item item : went) dropFile(item);
             for (TodoPost.Item item : came) post.keep(item);
             String now = currentText();
@@ -287,7 +296,7 @@ final class TodoButton {
     private boolean callShown;
     private final Runnable callCheck = this::checkCall;
     private final Runnable onCall = () -> main.post(this::callChanged);
-    private final Runnable onLink = () -> { main.post(this::sync); main.post(this::cameBack); };
+    private final Runnable onLink = () -> { main.post(this::sync); main.post(this::cameBack); main.post(this::recoverTakes); };
     private final List<ImageView> buttons = new ArrayList<>();
     /** The finger drags the dot now: nothing else moves or hides it. */
     private boolean dotDragged;
@@ -335,6 +344,7 @@ final class TodoButton {
     private ImageView attach;
     private LinearLayout menu;
     private AudioNote recording;
+    private PickTarget recordingTarget; // whose open draft started this note
     /** The small pictures of photos, screenshots and picked images. */
     private final Map<TodoPost.Item, Bitmap> fileThumbs = new HashMap<>();
     private int takeShown; // what the dot and the tab show of a take (renderTake)
@@ -344,6 +354,7 @@ final class TodoButton {
     /** Android's question for a take with the phone's sound is open (PhoneAudioAsk). */
     private boolean asking;
     private TodoPost.Page sendAfter;
+    private UseLink sendLink;
     /** The opened row it goes into, and that row's company, as they were at the tap on Send (null: a task). */
     private BubbleNow.Row sendRow;
     private String sendPlace;
@@ -494,6 +505,7 @@ final class TodoButton {
             boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
             wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the screen was on"); // also a press so short that it is dark again before followWake looks
             if (off) micDraft = null;
+            if (moon != null && (off || Intent.ACTION_USER_PRESENT.equals(intent.getAction()))) moon.dark(off);
             if (off || Intent.ACTION_USER_PRESENT.equals(intent.getAction())) lockSession = new Object();
             if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft
             BubbleTyping.lockChanged(off);
@@ -648,6 +660,7 @@ final class TodoButton {
             for (TodoPost.Item item : shared.restore(before.sync)) post.keep(item);
             headDevice = before.device; // a draft keeps its recipient (BubbleTarget) – in its own company only (refreshHead)
             headId = before.recipient;
+            shared.restored();
         }
         sound.clean();
         recoverTakes(); // and so does its sound: the recordings, and a take that was still running
@@ -711,6 +724,7 @@ final class TodoButton {
         main.post(() -> {
             closed = true;
             draftEpoch++;
+            endMoon();
             BubbleTasks.close(tasks);
             if (watchingLock) { try { service.unregisterReceiver(lockChanged); } catch (RuntimeException ignored) { /* gone */ } watchingLock = false; }
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
@@ -732,6 +746,13 @@ final class TodoButton {
     /** Whether whoever speaks may be anybody ("Hey Autark"): the phone is locked, or an agent holds it open (Relock). Its unlock under
      *  the black cover says nothing about who stands beside the phone, so the words may do there what they may do on the lock screen. */
     private boolean guarded() { return locked() || service.agentHolds(); }
+
+    Handler main() { return main; }
+
+    /** The person's open Moonwalk session, or null (main thread). */
+    private MoonSession moon;
+
+    private void endMoon() { if (moon != null) moon.close(); }
 
     /** The choice changed in the gear strip: the bubble follows, the quick area's row says it. */
     private void lockChoiceChanged() {
@@ -1017,7 +1038,7 @@ final class TodoButton {
         // a take from "Hey Autark" only once its first seconds held the words (WakeCheck): a wrong reaction holds nothing
         // the bubble's open camera too (review 20.12.2026): the screen does not time out mid-video
         boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null
-                || camera != null;
+                || camera != null || moon != null && moon.listens();
         // a long take: its last word holds it on beyond that (ScreenAwake.SPOKE_MS), so the lock does not end it
         if (dictation != null && dictation.sure()) awake.spoke(dictation.spokeAt());
         if (recording != null) awake.spoke(recording.spokeAt());
@@ -2222,8 +2243,12 @@ final class TodoButton {
         field.setText(draft);
         // A disabled editor may still receive an outstanding IME edit. Reject replacements,
         // including deletion, on this buffer. Programmatic setText installs a new buffer.
-        field.setFilters(new android.text.InputFilter[] { (src, start, end, dest, first, last) ->
-                busy && field != null && dest == field.getText() ? dest.subSequence(first, last) : null });
+        field.setFilters(new android.text.InputFilter[] { (src, start, end, dest, first, last) -> {
+            if (field == null || dest != field.getText()) return null; // assigning a new buffer is not typing
+            if (busy) return dest.subSequence(first, last);
+            if (end > start && !mayUseDraft(UseLink.linked())) return dest.subSequence(first, last);
+            return null;
+        } });
         field.setEnabled(!busy);
         draft = "";
         draftStart = draftCaret = -1;
@@ -3968,6 +3993,7 @@ final class TodoButton {
             joinRefused = "Could not keep the file. Check phone storage.";
             return null;
         }
+        shared.edited(target.place); // the durable pick above saved the same origin before returning
         if (one.thumb != null) fileThumbs.put(item, one.thumb);
         return item;
     }
@@ -3998,6 +4024,7 @@ final class TodoButton {
         AudioNote note = new AudioNote(service, sound, () -> stopAudio(true));
         if (!note.start()) { say("The microphone did not open."); return; }
         recording = note;
+        recordingTarget = new PickTarget();
         keepAwake();
         showMenu(false);
         attach.setImageResource(R.drawable.ic_todo_stop);
@@ -4024,6 +4051,7 @@ final class TodoButton {
         AudioNote note = recording;
         if (note == null) return false;
         recording = null;
+        recordingTarget = null;
         keepAwake();
         main.removeCallbacks(recordTick);
         if (attach != null) {
@@ -4588,7 +4616,7 @@ final class TodoButton {
 
     /** Something of the bubble or the page uses the microphone, or is about to. */
     private boolean micBusy() {
-        return dictation != null || stopWord != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
+        return moon != null && moon.listens() || dictation != null || stopWord != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
                 || DotCall.PHONE.active() || KeepAlive.voiceLive() || micWatch.page(SystemClock.elapsedRealtime()) || UseService.pageTakes();
     }
 
@@ -4596,6 +4624,7 @@ final class TodoButton {
     void microphone() {
         if (talk == null) { if (sendAfter == null) leaveCallTake(); finishDictation(); } // words kept, a waiting Send goes on; no call from half a take
         micWatch.given(SystemClock.elapsedRealtime());
+        endMoon();
         stopWake();
         voiceChanged();
     }
@@ -4728,6 +4757,8 @@ final class TodoButton {
 
         private boolean dark() { return talk != null && talk.locked(); }
 
+        @Override public void moonwalk(String words) { main.post(() -> moonSoon(link, words, 0)); }
+
         @Override public boolean locked() { return guarded() && BubbleLock.shows(lockChoiceNow(), true); } // in Off the lock ends the take (sync)
 
         @Override public boolean lock() {
@@ -4755,14 +4786,15 @@ final class TodoButton {
 
         @Override public void call(String chat, String chatRef, String name, String before) {
             if (dictation != take) return;
+            if (link != UseLink.linked()) { say(draftCompanyLine(link.origin())); return; }
             boolean dark = dark();
             hears = talk;
             talk = null; // wakeEnded and the call itself end the bubble's take: this one listens on for "Stopp"
             stopWord = this;
             wakeEnded();
-            if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), link.origin(), (result) -> { if (result == SpokenTurn.Delivery.DRAFT) putWords(before); }); // perhaps not his: not in his line
-            else if (before != null) putWords(before);
-            callAhead = before != null && !dark;
+            if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), link.origin(), (result) -> { if (result == SpokenTurn.Delivery.DRAFT) keepSpoken(link.origin(), before); }); // perhaps not his: not in his line
+            else if (before != null) keepSpoken(link.origin(), before);
+            callAhead = before != null && !dark && canAppend(link.origin());
             if (dark && place.getBoolean(HIDDEN, false)) summoned = true; // unlocked, he sees the call and can end it
             callByVoice(link, chat, chatRef, name, dark);
         }
@@ -4786,13 +4818,21 @@ final class TodoButton {
         @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<SpokenTurn.Delivery> sent) {
             if (dictation != take) return;
             if (request.text.isEmpty()) { sendDraft(request); return; }
+            if (!shared.maySubmit(link.origin()) && visibleDraft != null && !dark()) {
+                take.cancel();
+                wakeEnded();
+                mayUseDraft(link);
+                waitAlone(link.origin(), request.text, new ArrayList<>(), new TodoPost(), request.to, request.at, null, null,
+                        () -> say("Not sent. Check phone storage."));
+                return;
+            }
             if (dark()) { sendLocked(request, link.origin(), (result) -> { went = result != SpokenTurn.Delivery.DRAFT; sent.accept(result); }); return; }
             // Even an empty field can change destination, or receive words or files from DraftSync, while
             // the PC reads the order or the quiet timer runs. Check before wakeEnded releases the take.
             BubbleNow.Row before = visibleDraft == null ? null : visibleDraft.row;
             boolean sameLink = link == UseLink.linked() && (openRow == null || link.origin().equals(openPlace));
             boolean current = visibleDraft == null ? draftEmpty() && joining.isEmpty() : visibleDraft.current();
-            boolean mayUseField = words() != null && current && (draftEmpty() || !request.separate(visibleDraft != null, before)); // folded: no field to send from
+            boolean mayUseField = shared.maySubmit(link.origin()) && words() != null && current && (draftEmpty() || !request.separate(visibleDraft != null, before)); // folded: no field to send from
             SpokenTurn.Request apart = request.apart(before, openRow, sameLink, mayUseField);
             take.cancel(); // PC and phone have the words: they go out without the end word
             WakeLine.done(service);
@@ -4810,7 +4850,7 @@ final class TodoButton {
             take.cancel();
             if (goes) WakeLine.done(service); else WakeLine.gone(service);
             wakeEnded();
-            if (!goes) { say("Not sent. The draft changed."); return; } // it stays where it is
+            if (!goes) { if (mayUseDraft(link)) say("Not sent. The draft changed."); return; } // it stays where it is
             handsFree = true;
             submit(false, order);
             handsFree = false;
@@ -4937,7 +4977,7 @@ final class TodoButton {
             if (dictation != take || closed || busy || seeking || shooting || asking || !joining.isEmpty() || recording != null
                     || DotCall.PHONE.active() || guarded() || look != Look.PANEL || foldingOver
                     || words() == null || !words().isShown() || link != UseLink.linked() || !link.reachable()
-                    || row != openRow || row != null && !link.origin().equals(openPlace)) return false;
+                    || !shared.maySubmit(link.origin()) || row != openRow || row != null && !link.origin().equals(openPlace)) return false;
             // Editing a selection or the middle of a sentence is dictation, never an order to send the line.
             int start = field != null ? field.getSelectionStart() : draftStart;
             int end = field != null ? field.getSelectionEnd() : draftCaret;
@@ -4970,6 +5010,7 @@ final class TodoButton {
         if (!Mic.allowed(service)) { withMic(() -> dictate(null)); return; }
         UseLink link = UseLink.linked();
         if (link == null) { say(UseLink.UNLINKED); return; }
+        if (said == null && !mayUseDraft(link)) return;
         // Detaching a native editor can end selection action mode. Snapshot before hiding the IME.
         int start = field != null ? field.getSelectionStart() : draftStart, end = field != null ? field.getSelectionEnd() : draftCaret;
         endTyping();
@@ -5001,6 +5042,11 @@ final class TodoButton {
     /** Records a take: the microphone alone, or with the phone's sound over `projection`; `why`: why it is alone although wanted;
      *  `said`: the microphone of "Hey Autark", still open. */
     private void startDictation(UseLink link, MediaProjection projection, String why, MicSource said) {
+        if (link != UseLink.linked() || said == null && !mayUseDraft(link)) {
+            PhoneAudio.release(service, projection);
+            if (said != null) said.stop();
+            return;
+        }
         stopWake(); // one microphone at a time: released before the next one opens
         dropSentPage();
         Dictation[] mine = new Dictation[1];
@@ -5058,6 +5104,16 @@ final class TodoButton {
         setText(put.text, put.start);
     }
 
+    private boolean canAppend(String origin) {
+        return !origin.isEmpty() && origin.equals(company()) && shared.maySubmit(origin);
+    }
+
+    private void keepSpoken(String origin, String text) {
+        if (canAppend(origin)) putWords(text);
+        else waitAlone(origin, text, new ArrayList<>(), new TodoPost(), null, 0, null, null,
+                () -> say("Not sent. Check phone storage."));
+    }
+
     /** The take's words, inserted (putWords). Send may be waiting for this take. */
     private void dictated(Dictation take, String text, String problem) {
         if (dictation != take) return;
@@ -5081,6 +5137,16 @@ final class TodoButton {
             say(link != null && link.reachable() ? "Autark could not hear it yet. Your words are kept." : "No connection to Autark. Your words are kept.");
             oneMoreLater();
             voiceChanged(); // it listens again now, not at the next look
+            return;
+        }
+        if (!canAppend(take.origin())) {
+            darkTake = wakeWords = null;
+            if (take == callTake) endCallTake();
+            dropSend();
+            say(draftCompanyLine(take.origin()));
+            if (!text.isEmpty() || !take.kept().isEmpty()) waitAlone(take, text);
+            else take.leave(() -> { });
+            voiceChanged();
             return;
         }
         if (take == darkTake && sendAfter == null) { // nobody sent it: an entry of its own, not in what stands in the line already
@@ -5137,10 +5203,12 @@ final class TodoButton {
         if (look != Look.PANEL && !spokenTurn && sendAfter == null && (problem != null || !text.isEmpty() || !take.kept().isEmpty()))
             Toast.makeText(service, problem != null ? problem : "Dictation ended – your words are kept in the bubble.", Toast.LENGTH_LONG).show();
         TodoPost.Page picture = sendAfter;
+        UseLink pc = sendLink;
         BubbleNow.Row to = sendRow;
         String toPlace = sendPlace;
         List<String> marks = sendMarks;
         sendAfter = null;
+        sendLink = null;
         sendRow = null;
         sendPlace = null;
         sendMarks = null;
@@ -5157,7 +5225,7 @@ final class TodoButton {
             dropSentPage();
             return;
         }
-        submit(words, picture, to, toPlace, marks, 0);
+        submit(pc, words, picture, to, toPlace, marks, 0);
     }
 
     /**
@@ -5219,16 +5287,20 @@ final class TodoButton {
         if (closed) return;
         if (takeRuns()) { main.postDelayed(recover, RECOVER_MS); return; }
         int epoch = draftEpoch;
+        String origin = company();
+        boolean readable = canAppend(origin);
         Runnable find = () -> {
-            List<HeldAudio> left = sound.recover(takes, System.currentTimeMillis());
+            List<HeldAudio> left = readable ? sound.recover(takes, System.currentTimeMillis(), origin) : java.util.Collections.emptyList();
             main.post(() -> {
                 if (closed || epoch != draftEpoch || takeRuns()) { // later; of a forgotten one nothing is left
                     for (HeldAudio take : left) take.leave();
                     recoverTakes();
                     return;
                 }
+                boolean here = canAppend(origin);
+                if (!here) for (HeldAudio take : left) take.leave();
                 String words = "";
-                for (HeldAudio take : left)
+                if (here) for (HeldAudio take : left)
                     if (take.words().isEmpty() || !outbox.waits(company(), take.words())) words = SpokenAudio.join(words, take.words()); // the app ended after its entry stood
                 if (!words.isEmpty()) {
                     int at = field != null ? field.getSelectionEnd() : draftCaret; // a selection stays
@@ -5237,13 +5309,15 @@ final class TodoButton {
                 }
                 List<String> gone = sound.gone(); // deleted by hand as the app ended: the PC's copy does not bring them back
                 for (String name : gone) shared.known(name);
-                boolean sounds = attach(sound.list());
+                List<BubbleSound.Kept> recordings = sound.list();
+                recordings.removeIf(one -> one.dictated && (!here || !origin.equals(one.origin())));
+                boolean sounds = attach(recordings);
                 shared.back();
                 shared.leave(); // what he deleted on the page before the app ended
                 restSoon();
                 syncDraft();
                 if (!gone.isEmpty()) { keepDraft(); afterDraft(() -> sound.forgotten(gone)); }
-                for (HeldAudio take : left) afterDraft(take::taken);
+                if (here) for (HeldAudio take : left) afterDraft(take::taken);
                 if (!words.isEmpty() || sounds && post.count(TodoPost.Item.AUDIO) > 0) say(BACK);
             });
         };
@@ -5297,7 +5371,7 @@ final class TodoButton {
         laterDue.ended(round.waits);
         for (LaterTake.Said one : round.said)
             waitAlone(company, one.words, one.voice, new TodoPost(), null, 0, one.take::taken, one.take::leave, () -> {
-                attach(one.voice); // no room for an entry: a recording stands in the draft, the words wait on the phone
+                if (canAppend(company)) attach(one.voice); // no room for an entry: a recording stands in the draft, the words wait on the phone
                 one.take.leave();
                 laterAt = SystemClock.elapsedRealtime() + LaterTake.pause(1);
                 oneMoreLater();
@@ -5332,6 +5406,7 @@ final class TodoButton {
     private void dropSend() {
         if (sendAfter != null) { sendAfter.cancel(); setBusy(false); dropSentPage(); }
         sendAfter = null;
+        sendLink = null;
         sendRow = null;
         sendPlace = null;
         sendMarks = null;
@@ -5357,29 +5432,56 @@ final class TodoButton {
         } catch (RuntimeException shutDown) { /* the service went off */ }
     }
 
-    /** The moon sends only what stands in this field, now. An AI's finger never starts a person's job. */
+    /** The moon opens a session that listens at once: what stands in the field are its first words, the rest is spoken (MoonSession).
+     *  Tapped again it ends, and its job with it. An AI's finger never starts a person's job. */
     private void moonwalk() {
-        if (aiTap() || busy || asking || words() == null) return;
+        if (aiTap()) return;
+        if (moon != null) { endMoon(); return; }
+        if (busy || asking || words() == null) return;
         if (guarded()) { say("Unlock your phone to start Moonwalk."); return; }
+        UseLink pc = UseLink.linked();
+        if (!mayUseDraft(pc)) return;
         if (dictation != null || recording != null) { say("Finish speaking first."); return; }
         if (!joining.isEmpty() || shooting || shots.coming() || !post.bare() || shared.offers(company(), false)) {
             say("Moonwalk takes words only. Keep the attachments for a task."); return;
         }
-        String order = currentText();
-        if (order.trim().isEmpty()) { say("Type or dictate a job, then tap the moon."); return; }
-        UseLink pc = UseLink.linked();
-        if (pc == null || !pc.reachable()) { say("No connection. Try again when Autark is connected."); return; }
-        setBusy(true);
-        BubbleMoon.start(pc, order.trim(), main, problem -> {
-            boolean same = !closed && pc == UseLink.linked() && order.equals(currentText()) && post.bare();
-            if (same && problem == null) draftSent();
-            setBusy(false);
-            if (!same) return;
-            if (problem != null) say(problem);
-            else if (look == Look.PANEL) fold();
-        });
+        if (pc == null || !pc.moonReach()) { say(UseLink.noMoon(service)); return; }
+        if (DotCall.PHONE.active()) { say("The call has the microphone."); return; }
+        if (!Mic.allowed(service)) { withMic(this::moonwalk); return; }
+        String problem = openMoon(pc, currentText());
+        if (problem != null) { say(problem); return; }
+        draftSent();
+        if (look == Look.PANEL) fold();
     }
 
+    /** Opens the session; what went wrong, or null. */
+    private String openMoon(UseLink pc, String first) {
+        UseBubble bubble = service.agentBubble();
+        if (bubble == null) return "Moonwalk did not start. Try again.";
+        stopWake(); // its microphone is the session's now
+        MoonSession next = new MoonSession(service, pc, language(), bubble, main, ended -> {
+            if (moon == ended) moon = null;
+            keepAwake();
+            voiceChanged();
+        });
+        moon = next;
+        pc.moonOpens(); // the model gets ready while they say the job
+        if (next.start(first)) { keepAwake(); return null; }
+        moon = null;
+        voiceChanged();
+        return "The microphone did not open. Try again.";
+    }
+
+    private static final int MOON_TRIES = 10;
+    private static final long MOON_AGAIN_MS = 200;
+
+    /** "Hey Autark, Moonwalk …": the session opens as soon as the turn that heard it has let go of the microphone. */
+    private void moonSoon(UseLink pc, String first, int tries) {
+        if (closed || moon != null || guarded() || pc != UseLink.linked()) return;
+        if (dictation != null && tries < MOON_TRIES) { main.postDelayed(() -> moonSoon(pc, first, tries + 1), MOON_AGAIN_MS); return; }
+        String problem = dictation != null || DotCall.PHONE.active() ? "The microphone is in use. Try again." : openMoon(pc, first);
+        if (problem != null) WakeLine.show(service, problem);
+    }
     private void submit() { submit(false); }
 
     private void submit(boolean omitPage) { submit(omitPage, null); }
@@ -5387,6 +5489,9 @@ final class TodoButton {
     /** `said`: a request spoken after "Hey Autark" that stands in the field now; where and when it says itself goes before the open row. */
     private void submit(boolean omitPage, SpokenTurn.Request said) {
         if (busy || asking || words() == null) return;
+        UseLink pc = UseLink.linked();
+        if (!mayUseDraft(pc)) return;
+        if (pc == null) { say(UseLink.UNLINKED); return; }
         // Never replay a tap against a later draft: the copy can fail or the destination change.
         if (!joining.isEmpty() || shooting || shots.coming()) {
             say("Not sent. When copying finishes, check the attachments and tap Send again.");
@@ -5419,10 +5524,11 @@ final class TodoButton {
         dropSentPage(); // an earlier Send's
         boolean placed = said != null && said.placed();
         BubbleNow.Row to = placed ? said.to : openRow; // where the head said it goes, also when the row closes before the words are there
-        String toPlace = placed ? company() : openPlace;
+        String toPlace = placed ? pc.origin() : openPlace;
         // his word is a picture of the page with every Send; where another person reads, only what he attached himself
         TodoPost.Page picture = omitPage ? explicit : to != null && to.people || dark ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend()); // a lock screen is no page
         if (dictation != null) {
+            sendLink = pc;
             sendRow = to;
             sendPlace = toPlace;
             sendMarks = marks;
@@ -5431,26 +5537,33 @@ final class TodoButton {
             dictation.later(null); // sent by hand now: what nobody can hear goes along as a recording
             finishDictation();
         } else {
-            submit(text, picture, to, toPlace, marks, placed ? said.at : 0);
+            submit(pc, text, picture, to, toPlace, marks, placed ? said.at : 0);
         }
     }
 
     /** Send (the main thread): the draft becomes an outbox entry on the worker – kept on the phone from then on – and goes out:
      *  as a task (`at`: at that time, 0: none said), or into the chat of the row `to` of the company at `toPlace`. `tapped`: its marks
      *  at the tap on Send (Outbox.marks). */
-    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {
-        // the line as it stands on the PC is one task, whichever side sends it (DraftSync.agreed)
+    private void submit(UseLink pc, String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {
+        if (pc == null || pc != UseLink.linked() || to != null && !pc.origin().equals(toPlace) || !shared.maySubmit(pc.origin())) {
+            picture.cancel();
+            setBusy(false);
+            dropSentPage();
+            say(draftCompanyLine(shared.origin() != null ? shared.origin() : pc == null ? null : pc.origin()));
+            return;
+        }
+        // The line as it stands on the PC is one task, whichever side sends it (DraftSync.agreed).
         boolean line = to == null && at <= 0 && text.equals(currentText().trim());
-        submit(text, picture, to, toPlace, tapped, at, line ? shared.agreed(company()) : null, true);
+        submit(pc, text, picture, to, tapped, at, line ? shared.agreed(pc.origin()) : null, true);
     }
 
     /** `state`: the state of the line both sides agreed on that goes with it, or null; `same`: `text` is that line word for word. */
-    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at, Map<String, Object> state, boolean same) {
+    private void submit(UseLink pc, String text, TodoPost.Page picture, BubbleNow.Row to, List<String> tapped, long at, Map<String, Object> state, boolean same) {
         int epoch = draftEpoch;
         say("Sending …");
         long progress = notice.turn();
         List<String> marks = Outbox.stricter(tapped, Outbox.marks(lockChoiceNow(), locked()));
-        String company = to == null ? company() : toPlace;
+        String company = pc.origin();
         boolean spoken = handsFree;
         run(() -> {
             try {
@@ -5458,6 +5571,7 @@ final class TodoButton {
                 Outbox.Entry entry;
                 synchronized (outbox) {
                     if (closed || epoch != draftEpoch) return;
+                    if (pc != UseLink.linked()) throw new Failed(draftCompanyLine(company));
                     entry = put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same);
                 }
                 main.post(() -> {
@@ -5476,7 +5590,7 @@ final class TodoButton {
             } catch (Failed error) {
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
-                    if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, marks, at, state, false); return; }
+                    if (spoken && error instanceof NoPicture) { submit(pc, BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, marks, at, state, false); return; }
                     setBusy(false);
                     dropSentPage();
                     say(error.getMessage());
@@ -5558,7 +5672,7 @@ final class TodoButton {
      * but as one phoneUse.line for the run `job` that holds the phone, never a task (`chat`: for a PC from before phoneUse.line). `taken` runs on the main
      * thread once the PC has it; `lost` when the PC says that run no longer holds the phone (or refuses it for good).
      */
-    void line(String job, String words, Runnable taken, Runnable lost) {
+    void line(UseState.Run holder, String words, Runnable taken, Runnable lost) {
         boolean wasLocked = locked(); // as the person sent it
         String choice = lockChoiceNow();
         String reply = BubbleLock.reply(choice, wasLocked, words);
@@ -5568,7 +5682,8 @@ final class TodoButton {
             Outbox.Entry entry;
             try {
                 if (!mayWrite()) { main.post(lost); return; }
-                entry = outbox.putLine(company, job, reply, System.currentTimeMillis());
+                if (UseLink.lineHere(holder, reply, () -> main.post(taken), () -> main.post(lost))) return;
+                entry = outbox.putLine(company, holder.job, reply, System.currentTimeMillis());
             } catch (IOException | RuntimeException error) {
                 android.util.Log.w("autark", "bubble line failed: " + error.getClass().getName());
                 main.post(() -> {
@@ -5592,6 +5707,17 @@ final class TodoButton {
     private static String company() {
         UseLink link = UseLink.linked();
         return link == null ? "" : link.origin();
+    }
+
+    private String draftCompanyLine(String origin) {
+        String name = origin == null || origin.isEmpty() ? null : MainActivity.draftCompanyName(service, origin);
+        return name != null ? "This draft belongs to " + name + "." : "This draft belongs to another company.";
+    }
+
+    private boolean mayUseDraft(UseLink link) {
+        if (shared.maySubmit(link == null ? null : link.origin())) return true;
+        say(draftCompanyLine(shared.origin()));
+        return false;
     }
 
     /**
@@ -5700,6 +5826,7 @@ final class TodoButton {
     private Outbox.Wire wire(UseLink link) {
         UseLink.Pinned pinned = link.pinned();
         return (method, params) -> {
+            if (UseLink.linked() != link) throw new Outbox.Waiting();
             try { return pinned.request(method, params, CALL_MS); }
             catch (UseLink.Refused refused) {
                 if (refused.late) link.reconnect();
@@ -5731,7 +5858,7 @@ final class TodoButton {
         try {
             syncWork.execute(() -> {
                 try {
-                    boolean later = shared.round(wire(link), link.origin());
+                    boolean later = shared.round(wire(link), link.origin(), () -> UseLink.linked() == link);
                     main.post(() -> syncEnded(later));
                 } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
             });
@@ -5810,7 +5937,8 @@ final class TodoButton {
     /** What nobody sent on the locked phone – said without the end word, or unclear – becomes an entry of its own that waits, with what
      *  nobody heard of it. */
     private void waitAlone(Dictation take, String text) {
-        waitAlone(company(), text, take.kept(), new TodoPost(), null, 0, take::taken, () -> take.leave(recover), null);
+        waitAlone(take.origin(), text, take.kept(), new TodoPost(), null, 0, take::taken, () -> take.leave(() -> { }),
+                () -> { take.leave(() -> { }); say("Not sent. Check phone storage."); });
     }
 
     /** Words and recordings that did not go out become one entry that waits (Outbox.WAIT). Only when the phone takes no file for it, or stands
@@ -5832,11 +5960,11 @@ final class TodoButton {
                 if (closed || epoch != draftEpoch) { if (!stands && left != null) left.run(); return; }
                 if (stands) waitsChanged();
                 else if (stays != null) stays.run();
-                else {
+                else if (canAppend(company)) {
                     if (!text.isEmpty()) putWords(text);
                     attach(voice);
                     if (taken != null) afterDraft(taken);
-                }
+                } else if (left != null) left.run();
                 if (place.getBoolean(HIDDEN, false)) summoned = true; // seen once the phone is unlocked
                 if (summoned && root == null) sync();
             });
@@ -5954,6 +6082,7 @@ final class TodoButton {
         if (overWords != null && !text.contentEquals(overWords.getText())) { overWords.setText(text); keepSend(); }
         if (post.missingPage() && text.isEmpty() && post.bare()) offerWithoutScreenshot(false);
         if (!busy && !draftEmpty()) dropSentPage(); // the next words are a new draft
+        shared.edited(renderingDraft ? shared.origin() : company());
         kept.changed(text, caret, headDevice, headId, shared.state());
         syncDraftSoon();
         restSoon();
@@ -5993,6 +6122,7 @@ final class TodoButton {
             if (link != null) callFailure(link.origin(), headId, "device unreachable");
             return;
         }
+        if (!mayUseDraft(link)) return;
         if (!skipAuto && words() != null && Mic.allowed(service)
                 && BubbleTarget.listensFirst(autoOn(link.deviceId()), currentText(), dictation != null || recording != null || asking)) { listenForCall(link); return; }
         if (!skipAuto && BubbleTarget.asksAuto(autoOn(link.deviceId()), currentText())) { callAuto(link, currentText().trim()); return; } // Auto: the words say whom
@@ -6010,7 +6140,10 @@ final class TodoButton {
     private void startCall(UseLink link, String chat, String title, String route, boolean behind) {
         callWake = wakePanel;
         dropDictation();
-        stopAudio(true);
+        // Keep the red stop in the same open draft. If the page cannot take the call behind it,
+        // callInApp() collapses the panel and attaches the note as usual.
+        if (recording != null && (!behind || look != Look.PANEL || link != UseLink.linked()
+                || !recordingTarget.current() || !shared.maySubmit(link.origin()))) stopAudio(true);
         stopWake(); // the call needs the microphone now, not at the next followWake
         callChat = chat;
         callCompany = link.origin();

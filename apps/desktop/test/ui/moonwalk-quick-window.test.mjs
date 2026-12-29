@@ -8,21 +8,22 @@ import { chromium } from 'playwright-core';
 import { moonWindow } from '../../src/main/moon-window.ts';
 import { MOON_KEYS } from '../../src/shared/api/desktop.ts';
 
-test('the shortcut opens an empty job, shows the step, Stop and the answer, then shows the right tab', { timeout: 90_000 }, async t => {
-  const browser = await chromium.launch({ headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'], ...(process.env.AUTARK_TEST_CHROMIUM ? { executablePath: process.env.AUTARK_TEST_CHROMIUM } : {}) });
+test('the shortcut listens at once, works while the person speaks, answers in the panel and listens on', { timeout: 90_000 }, async t => {
+  const browser = await chromium.launch({ headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio', '--autoplay-policy=no-user-gesture-required'], ...(process.env.AUTARK_TEST_CHROMIUM ? { executablePath: process.env.AUTARK_TEST_CHROMIUM } : {}) });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 420, height: 196 } });
+  const page = await browser.newPage({ viewport: { width: 440, height: 132 } });
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  let press, serve, emit, shown, panel;
+  let press, serve, emit, shown, panel, words = '';
+  const heard = [], ears = [];
   const shots = process.env.MOON_PICTURES || process.env.SCREENSHOTS;
   const picture = async name => {
     if (!shots) return;
-    for (const width of [420, 360]) for (const colorScheme of ['light', 'dark']) {
-      await page.setViewportSize({ width, height: 196 });
+    for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme });
-      await page.screenshot({ path: path.join(shots, `quick-${name}-${width}-${colorScheme}.png`) });
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: path.join(shots, `quick-${name}-${colorScheme}.png`) });
     }
   };
   const nothing = () => {};
@@ -36,8 +37,10 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
     await route.fulfill({ status: out.status, contentType: out.headers.get('content-type'), body: (await out.text()).replace('connect-src wf-file://moon','connect-src https://moon.test') });
   });
   class Panel extends EventEmitter {
-    constructor() { super(); panel = this; }
-    webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler: nothing, executeJavaScript: code => page.evaluate(code) });
+    constructor(options) { super(); panel = this; this.box = { x: options.x, y: options.y, width: options.width, height: options.height }; }
+    getBounds() { return this.box; }
+    setBounds(box) { this.box = box; void page.setViewportSize({ width: box.width, height: box.height }); }
+    webContents = Object.assign(new EventEmitter(), { isLoading: () => false, setWindowOpenHandler: nothing, executeJavaScript: code => page.evaluate(code) });
     async loadURL() { await page.goto('https://moon.test/'); this.webContents.emit('did-finish-load'); }
     isDestroyed() { return false; }
     destroy() { this.emit('closed'); }
@@ -45,7 +48,7 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
   }
   let state = { at: 0, jobs: [] };
   const calls = [];
-  const job = { id: 'one', job: 'Find my open orders', step: 'Reading orders', tab: 'orders' };
+  const job = { id: 'one', job: 'Find my open orders', step: 'Reading orders', tab: 'orders', hears: true };
   const change = current => { state = { at: state.at + 1, jobs: [current] }; emit(state); return state; };
   const moon = moonWindow({
     BrowserWindow: Panel, session: { fromPartition: () => session },
@@ -53,10 +56,12 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
     globalShortcut: { register: (keys, fn) => { assert.equal(keys, MOON_KEYS); press = fn; return true; }, unregister: nothing },
   }, {
     follow: fn => { emit = fn; return nothing; }, log: nothing, show: id => { shown = id; },
-    async hear(wav) { assert.ok(Buffer.from(wav, 'base64').length > 1000); return 'Find my open orders'; },
+    listening: on => ears.push(on),
+    async hear(wav, take) { assert.ok(Buffer.from(wav, 'base64').length > 1000); heard.push(take); return words; },
     rpc: { async call(method, args) {
       calls.push([method, args]);
-      if (method === 'moonwalk.start') return change(job);
+      if (method === 'moonwalk.start') { job.id += '+'; return change({ ...job, job: args.job }); }
+      if (method === 'moonwalk.say') return change({ ...job, step: 'Reading orders, ' + args.text });
       if (method === 'moonwalk.stop') return change({ ...job, end: { kind: 'stopped', text: 'Stopped.' } });
       return state;
     } },
@@ -67,27 +72,61 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
   press();
   const field = page.getByRole('textbox');
   await field.waitFor();
+  assert.deepEqual([panel.box.x, panel.box.y, panel.box.width], [420, 12, 440], 'top centre');
   await picture('empty');
-  await page.getByRole('button', { name: 'Dictate' }).click();
-  await page.getByRole('button', { name: 'Finish dictation' }).waitFor();
-  await page.waitForTimeout(1000);
-  await page.getByRole('button', { name: 'Finish dictation' }).click();
-  await page.waitForFunction(() => document.querySelector('#field').value !== '' || !document.querySelector('#error').hidden);
-  assert.equal(await field.inputValue(), job.job, await page.locator('#error').textContent());
-  const start = async () => { await field.fill(job.job); await field.press('Enter'); await page.getByText('Reading orders').waitFor(); };
-  await start();
-  assert.deepEqual(calls.at(-1), ['moonwalk.start', { job: job.job }]);
+  const until = async (what, why) => { for (let n = 0; !what() && n < 160; n++) await page.waitForTimeout(50); assert.ok(what(), why); };
+  await page.getByRole('button', { name: 'Stop listening' }).waitFor();
+  await until(() => ears.at(-1) === true && moon.hearing(), 'one tap and it listens');
+  assert.equal(await field.getAttribute('placeholder'), 'Listening. Say what to do.');
+  // A sentence of four seconds, spoken into the page's own ear while its microphone is open: the browser's beeping stand-in is no speech.
+  const speak = ms => page.evaluate(async ms => {
+    for (let at = 0; at < ms; at += 256) {
+      window.sound(Float32Array.from({ length: 4096 }, (_, i) => Math.sin(i / 5) * 0.2));
+      await new Promise(done => setTimeout(done, 256));
+    }
+  }, ms);
+  const quiet = () => page.evaluate(() => window.sound(new Float32Array(16000)));
+  await page.evaluate(() => { const own = ear; window.sound = own.sound; own.sound = () => {}; });
+  words = 'Find my';
+  const speaking = speak(4000);
+  await page.locator('#order').getByText('Find my').waitFor();
+  assert.equal(calls.some(([method]) => method === 'moonwalk.start'), false, 'words stand there while the sentence is still spoken');
+  await picture('hearing');
+  words = 'Find my open orders';
+  await speaking;
+  await quiet();
+  await page.getByText('Reading orders').waitFor();
+  assert.deepEqual(calls.at(-1), ['moonwalk.start', { job: 'Find my open orders' }]);
+  assert.ok(heard.some(take => take.live) && moon.hearing(), 'heard in pieces, and it listens on while it works');
   await picture('running');
+  words = 'only from this month';
+  await speak(1000);
+  await quiet();
+  await until(() => calls.at(-1)[0] === 'moonwalk.say', 'said into the running job');
+  assert.deepEqual(calls.at(-1), ['moonwalk.say', { id: job.id, text: 'only from this month' }]);
+  assert.equal(heard.at(-1).before, 'Find my open orders');
+  await page.getByText('Find my open orders only from this month').waitFor();
+  change({ ...job, ask: { text: 'Which shop do you mean? You have orders in two of them, the book shop and the garden shop.' } });
+  await page.getByText(/Which shop/).waitFor();
+  await picture('question');
+  const start = async () => { await field.fill(job.job); await field.press('Enter'); await page.getByText('Reading orders').waitFor(); };
   await page.getByText('Stop', { exact: true }).click();
   await page.getByText('Stopped.').waitFor();
   assert.deepEqual(calls.at(-1), ['moonwalk.stop', { id: job.id }]);
+  await until(() => !moon.hearing(), 'Stop closes the microphone too');
   await start();
+  assert.match(calls.at(-1)[1].job, /Find my open orders only from this month/, 'the next words know the earlier ones');
   change({ ...job, end: { kind: 'answer', text: 'Three orders are still open.' } });
   await page.getByText('Three orders are still open.').waitFor();
   await picture('answer');
-  change({ ...job, job: 'Order two more lanterns', end: { kind: 'ready', text: 'The cart is ready. The last press is yours.' } });
-  await page.getByText(/last press/).waitFor();
-  await picture('ready');
+  await start();
+  change({ ...job, end: { kind: 'limit', text: 'The time was up. The cart is filled, the order is not sent.' } });
+  await page.getByText(/time was up/).waitFor();
+  panel.box = { ...panel.box, x: 830, y: 300 };
+  panel.emit('moved');
+  assert.deepEqual([panel.box.x, panel.box.y], [828, 12], 'dropped on the right: the top right corner');
+  assert.deepEqual(calls.at(-1), ['settings.update', { moonwalk: { panel: 'right' } }]);
+  await picture('limit');
   await page.getByText('Show tab').click();
   for (let i = 0; !shown && i < 80; i++) await page.waitForTimeout(50);
   assert.equal(shown, 'orders');
@@ -95,6 +134,8 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
   change({ ...job, id: 'in-tab' });
   change({ ...job, id: 'from-phone', tab: undefined });
   assert.equal(panel, undefined, 'jobs from the tab or the phone have controls there already');
+  const ended = { ...job, end: { kind: 'answer', text: 'Done.' } };
+  change(ended);
   moon.spoken(change({ ...job, id: 'spoken', step: 'Reading the page' }));
   assert.ok(panel, 'an order from Hey Autark opens a window too');
   await page.getByText('Reading the page').waitFor();

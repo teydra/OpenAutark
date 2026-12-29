@@ -416,6 +416,8 @@ public final class PcRunTest {
         phone.runtime.says("{\"program\":\"claude\",\"state\":\"failed\",\"error\":\"It said \\\"state\\\":\\\"there\\\", but no.\"}");
         PcRun.Program failed = phone.programs.poll(5, TimeUnit.SECONDS);
         same("failed It said \"state\":\"there\", but no.", failed.state + " " + failed.error, "a reason's own words change nothing else");
+        phone.runtime.says("{\"program\":\"grok-cli\",\"state\":\"there\"}");
+        same("grok-cli", phone.programs.poll(5, TimeUnit.SECONDS).name, "the other plans' programs too");
         phone.runtime.says("{\"program\":\"other\",\"state\":\"there\"}");
         run.get("other\"}\n{\"leave\":true");
         run.network(null);
@@ -447,8 +449,9 @@ public final class PcRunTest {
         phone.runtime.says("{\"peer\":40200}");
         phone.runtime.says("{\"peer\":null}");
         same(0, phone.peers.poll(5, TimeUnit.SECONDS), "said once, and when it is gone");
-        phone.runtime.says("{\"peer\":40201}");
+        phone.runtime.says("{\"peer\":40201,\"fp\":\"FP\"}");
         same(40201, phone.peers.poll(5, TimeUnit.SECONDS), "another one");
+        same("FP", phone.peerOf, "and whose key must answer there");
         phone.runtime.ends(137);
         same(0, phone.peers.poll(5, TimeUnit.SECONDS), "a runtime that ended is nowhere");
         same("AGAIN KILLED", phone.said(1), "no word of the grant changed the switch");
@@ -467,6 +470,7 @@ public final class PcRunTest {
     private static void keyFirst() throws Exception {
         Phone phone = new Phone();
         CountDownLatch written = new CountDownLatch(1), go = new CountDownLatch(1);
+        phone.founder = "{\"name\":\"Ava\",\"company\":\"Example\"}";
         phone.hold = () -> { written.countDown(); try { go.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IllegalStateException(e); } };
         PcRun run = phone.on(CODE);
         written.await();
@@ -476,6 +480,7 @@ public final class PcRunTest {
         run.get("claude");
         go.countDown();
         phone.runtime().says("{\"company\":null}");
+        same(phone.founder, phone.runtime.hears(), "the founder comes immediately after the key");
         same("{\"join\":\"" + CODE + "\"}", phone.runtime.hears(), "the code comes after the key");
         phone.runtime.says("{\"join\":\"joined\"}");
         same("STARTING, STARTING, JOINING, ON", phone.said(4), "joined as ever");
@@ -641,7 +646,8 @@ public final class PcRunTest {
         final LinkedBlockingQueue<Integer> peers = new LinkedBlockingQueue<>();
         final LinkedBlockingQueue<Long> dues = new LinkedBlockingQueue<>();
         final StringBuffer log = new StringBuffer();
-        volatile String key = KEY;
+        volatile String key = KEY, founder;
+        @Override public String founder() { return founder; }
         /** Runs as the key is about to be written. */
         volatile Runnable hold = () -> { };
         /** The runtime's stdin is closed from the start. */
@@ -721,7 +727,8 @@ public final class PcRunTest {
         @Override public void joined() { joined = true; }
         @Override public void program(PcRun.Program now) { programs.add(now); }
         @Override public void grant(String line) { grants.add(line); }
-        @Override public void peer(int port) { peers.add(port); }
+        volatile String peerOf;
+        @Override public void peer(int port, String fp) { peerOf = fp; peers.add(port); } // the port last: who waits for it reads both
         @Override public void due(long at) { dues.add(at); }
         @Override public void log(String line, Throwable why) { log.append(line).append(why == null ? "" : " " + why).append('\n'); }
     }

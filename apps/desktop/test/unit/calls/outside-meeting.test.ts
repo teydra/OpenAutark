@@ -80,6 +80,57 @@ test('a meeting that says it is full after its bar appeared is no meeting; what 
   assert.deepEqual(look(false), { phase: 'refused', words: "Automated bots aren't allowed" });
 });
 
+test('in Zoom the seat hears what the page sends to the speaker, until the page takes it off; elsewhere it taps nothing', (t) => {
+  class Track extends EventTarget { kind = 'audio'; label: string; constructor(label: string) { super(); this.label = label; } }
+  class Stream {
+    all: Track[];
+    constructor(all: Track[]) { this.all = all; }
+    getAudioTracks() { return this.all; }
+  }
+  const heard: string[] = [];
+  const open = (hostname: string) => {
+    class Node {
+      context: unknown; label: string; stream: Stream; to = new Set<Node>(); gain = { value: 1 }; fftSize = 2;
+      constructor(context: unknown, label = '') { this.context = context; this.label = label; this.stream = new Stream([new Track(label)]); }
+      connect(to: Node) { this.to.add(to); return to; }
+      disconnect(from?: Node) { if (!from) this.to.clear(); else if (!this.to.delete(from)) throw new Error('not connected'); }
+    }
+    class Context {
+      destination = new Node(this, 'speaker');
+      createMediaStreamDestination() { return new Node(this, 'tap'); }
+      createGain() { return new Node(this); }
+      createAnalyser() { return new Node(this); }
+      createMediaStreamSource(stream: Stream) { heard.push(stream.getAudioTracks()[0].label); return new Node(this); }
+    }
+    const page: { location: unknown; top?: unknown; autarkSeat?: Seat } = { location: { href: `https://${hostname}/`, hostname } };
+    page.top = page;
+    const fakes = { window: page, navigator: { mediaDevices: { getUserMedia: async () => undefined, getDisplayMedia: async () => undefined } }, RTCPeerConnection: class {}, MediaStream: Stream,
+      AudioNode: Node, AudioContext: Context, Audio: class { play = async () => undefined; } };
+    for (const [name, value] of Object.entries(fakes)) {
+      const before = Object.getOwnPropertyDescriptor(globalThis, name);
+      Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+      t.after(() => { if (before) Object.defineProperty(globalThis, name, before); else Reflect.deleteProperty(globalThis, name); });
+    }
+    meetingPage();
+    const context = new Context();
+    return { context, player: new Node(context), other: new Node(context) };
+  };
+  const meet = open('meet.google.com');
+  meet.player.connect(meet.context.destination);
+  assert.deepEqual([heard, [...meet.player.to].map((one) => one.label)], [[], ['speaker']]);
+  const zoom = open('app.zoom.us');
+  zoom.player.connect(zoom.other);
+  assert.deepEqual(heard, [], 'only what goes to the speaker');
+  zoom.player.connect(zoom.context.destination);
+  zoom.other.connect(zoom.context.destination);
+  assert.deepEqual(heard, ['tap'], 'one voice for all the page plays');
+  assert.deepEqual([...zoom.player.to].map((one) => one.label), ['', 'speaker', 'tap']);
+  zoom.player.disconnect(zoom.context.destination);
+  assert.deepEqual([...zoom.player.to].map((one) => one.label), ['']);
+  zoom.other.disconnect();
+  assert.equal(zoom.other.to.size, 0);
+});
+
 test('the sound of a share goes out only once the service took the picture', async (t) => {
   const out = new Set<string>();
   const node = (name = '') => ({ gain: { value: 1 }, fftSize: 2, stream: {}, connect(to: unknown) { if (name) out.add(name); return to; }, disconnect() { out.delete(name); } });
@@ -407,4 +458,29 @@ test('the tool names what is missing or not allowed', async (t) => {
   assert.deepEqual(await run({ action: 'leave' }), { ok: true, left: false });
   await assert.rejects(run({ action: 'stop_sharing' }), /in no outside meeting/);
   await assert.rejects(run({ action: 'join', link: MEET }), /needs a live voice/);
+});
+
+test('Zoom: the bar before the waiting room is not in, and a guest sent back waits', (t) => {
+  const page = { body: '', leave: true };
+  const element = (text: string) => ({ innerText: text, getAttribute: () => null });
+  const globals = globalThis as unknown as { document?: unknown; location?: unknown };
+  const before = { document: globals.document, location: globals.location };
+  t.after(() => Object.assign(globals, before));
+  Object.assign(globals, { location: { hostname: 'app.zoom.us' }, document: {
+    get body() { return element(page.body); },
+    querySelectorAll: (selector: string) => (selector.startsWith('button') && page.leave ? [element('Leave')] : []),
+  } });
+  const look = (entered: boolean) => lookAtMeeting(MEETING_WORDS.zoom, ROBOT, 'Ava (AI)', entered);
+  page.body = 'Joining Meeting... Zoom Meeting Audio Video Participants Chat Share React More Leave';
+  assert.deepEqual(look(false), { phase: 'joining' }, 'the bar shows before the waiting room does');
+  page.body = 'Zoom Meeting Audio Video 2 Participants Chat Share React More Leave';
+  assert.deepEqual(look(false), { phase: 'in' });
+  page.leave = false;
+  page.body = 'The host will admit you when they’re ready Exit';
+  assert.deepEqual(look(true), { phase: 'waiting', words: 'host will admit you when they\'re ready Exit' });
+  page.body = 'Host has joined. We’ve let them know you’re here. Exit';
+  assert.equal(look(false).phase, 'waiting');
+  assert.deepEqual(look(true), { phase: 'waiting', words: "We've let them know you're here" });
+  page.body = 'You have been removed from this meeting by the host. Exit';
+  assert.equal(look(true).phase, 'ended');
 });

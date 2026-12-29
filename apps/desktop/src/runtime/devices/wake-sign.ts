@@ -1,9 +1,8 @@
 // Sicher-Runde 19.11.2026 (owner: "Geräte wecken … ist wichtig"): the shared words of a wake – what the waking PC signs,
-// what the wake helper (sleeper.ts) checks, and the helper's file. A wake is one sealed message through the meeting
-// server's existing request forwarding ('pair', services/remote-relay – no server change) to the helper's own key: it
+// what the wake helper (sleeper.ts) checks, and the helper's file. A wake is one sealed message on a direct channel to the helper's own key: it
 // carries the time, a nonce and the waking PC's device-key signature over the helper's key, its per-session box key, the
 // time and the nonce. The helper takes it only from a key in its pins (my own linked PCs and – 19.11.2026, W – my own
-// paired phones, written by this PC while it ran), fresh (±WAKE_FRESH_MS) and once per nonce; the relay's `from` names the
+// paired phones, written by this PC while it ran), fresh (±WAKE_FRESH_MS) and once per nonce; the introduction's `from` names the
 // sender, its signature proves it. The signed text itself is shared/model/wake.ts (the phones sign it too), with the mark of a
 // wake that a PC sends by itself (`auto`).
 // <data>/wake.json: the meeting server's address, the helper's own key pair (a low-value key: it can only stand at the
@@ -24,6 +23,8 @@ export interface WakeFile {
   v: 1;
   /** The meeting server (wss://…); missing while none is set. */
   relay?: string;
+  /** Same ICE settings as the running PC. [] means no STUN; absent uses the default. */
+  stun?: string[];
   /** The helper's Ed25519 key: raw public base64url and PKCS#8 base64. */
   key: { pub: string; pkcs8: string };
   /** My own linked PCs' and paired phones' device keys: only they wake this PC. Empty while none is linked. */
@@ -49,7 +50,7 @@ export function signWake(sign: (data: Uint8Array) => Uint8Array, wakeFp: string,
 export const byItself = (body: unknown): boolean => (body as Partial<WakeBody> | undefined)?.auto === true;
 
 /**
- * The helper's check: a wake body from `from` (the relay's sender fingerprint) signed by that pin's key over this
+ * The helper's check: a wake body from `from` (the introduced fingerprint) signed by that pin's key over this
  * session (`wakeFp`, `box`), fresh, with a nonce not seen before. Records the nonce when it passes.
  */
 export function checkWake(body: unknown, from: unknown, pins: readonly WakePin[], session: { wakeFp: string; box: string }, now: number, seen: Set<string>): boolean {
@@ -71,6 +72,7 @@ export function parseWakeFile(text: string): WakeFile | undefined {
   if (o.v !== 1 || (o.relay !== undefined && (typeof o.relay !== 'string' || !/^wss?:\/\/\S{1,300}$/.test(o.relay)))) return undefined;
   if (!o.key || !key32(o.key.pub) || typeof o.key.pkcs8 !== 'string' || o.key.pkcs8.length > 200) return undefined;
   if (!Array.isArray(o.pins)) return undefined;
+  if (o.stun !== undefined && (!Array.isArray(o.stun) || o.stun.length > 4 || o.stun.some((url) => typeof url !== 'string' || !/^stun:\S{1,270}$/.test(url)))) return undefined;
   const pins = o.pins.filter((pin): pin is WakePin => Boolean(pin && FP.test(pin.fp) && key32(pin.pub) && fingerprintOf(fromB64url(pin.pub)) === pin.fp)).slice(0, MAX_PINS);
-  return { v: 1, ...(o.relay !== undefined ? { relay: o.relay } : {}), key: { pub: o.key.pub, pkcs8: o.key.pkcs8 }, pins };
+  return { v: 1, ...(o.relay !== undefined ? { relay: o.relay } : {}), ...(o.stun ? { stun: o.stun } : {}), key: { pub: o.key.pub, pkcs8: o.key.pkcs8 }, pins };
 }

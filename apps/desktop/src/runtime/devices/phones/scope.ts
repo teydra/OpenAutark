@@ -8,7 +8,8 @@
 // Without a number yet the row's own person says it (`allow.personId`, pairing by the older ways), as pwa/service.ts did.
 // phoneGone says which of these it is: true only for the first, a phone the company itself let go, so its screen may say so.
 // phoneHeld: a phone that only waits here; it is told neither.
-// Owns: these three answers. Never: writes, or decides what a scope may see (rpc/scopes.ts).
+// phoneRemoved: the key of a phone that links again after that; it is let in to hear it (rendezvous/phone.ts).
+// Owns: these four answers. Never: writes, or decides what a scope may see (rpc/scopes.ts).
 
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { deviceRow } from '../../numbers/store.ts';
@@ -50,4 +51,12 @@ export function phoneGone(deps: ScopeDeps, deviceId: string): boolean {
   if (user?.status === 'removed') return true;
   const personId = user ? user.ref : row.personId;
   return Boolean(personId) && new PeopleRepo(deps.db).get(personId!)?.status === 'revoked';
+}
+
+/** Whether the phone with this key, which says it has the id `claimedId`, is one the company let go. Not so for one paired again –
+ *  a pairing gives it a new id, and the word of it may not be here yet – nor for a row another entry of the same phone replaced. */
+export function phoneRemoved(deps: ScopeDeps & { mergedAway(key: string): boolean }, key: string, claimedId: string): boolean {
+  const row = deviceRow(deps.db, 'public_key', key);
+  return row !== undefined && row.id === claimedId && row.kind === 'phone' && !row.self && !row.employer
+    && !phoneHeld(deps, row.id) && !phoneScope(deps, row.id) && phoneGone(deps, row.id) && !deps.mergedAway(key);
 }

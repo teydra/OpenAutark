@@ -27,6 +27,7 @@ import { createTeamStart } from './team-start.ts';
 import { ComputerService } from '../computer/service.ts';
 import { followBrokerSetup, localBroker } from '../computer/broker.ts';
 import { RestartSignIn, signInTool } from '../computer/signin.ts';
+import { bindComputer } from '../computer/moon-place.ts';
 import { KvRepo } from '../store/kv.ts';
 import { BrowserService } from '../browser/service.ts';
 import { startBrowserView } from '../browser/view.ts';
@@ -63,6 +64,8 @@ export interface NetworkOptions {
   port?: number;
   /** Peer listener mode for this process (headless CLI `--peer`; 'self': devices/connect.ts); default settings.devices.peer. */
   peer?: PeerMode | 'self';
+  /** False: nobody joins through this device (devices/connect.ts). */
+  findable?: false;
   /** 2.1.87: the meeting server for this process (headless CLI `--relay`; '' = off); default settings.devices.relay. */
   relay?: string;
 }
@@ -107,6 +110,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
   // Hands and eyes for agents: the computer and the browser (the device tools register them, devices/connect.ts).
   s.pointers = new PointerHub({ bus: s.bus, now: () => s.clock.now() }); // B-055: named pointers (browsers, screens)
   const computer = new ComputerService({ host: s.host, supervisor: core.supervisor, resourcesDir: s.paths.resources, log: s.log, services });
+  bindComputer(s, computer); // the person's own Moonwalk job works through it too (computer/moon-place.ts)
   followBrokerSetup(s.bus); // F03: how the desktop broker's setup at the app's start ended (main/broker-setup.ts)
   if (process.platform === 'win32' && s.host.app.packaged && !process.env.WORKFORCE_TEST_DATA) { // 22.11.2026: sign-in after a restart through the desktop broker (computer/signin.ts)
     const signIn = new RestartSignIn({ broker: () => localBroker(), secrets: s.secrets, kv: new KvRepo(s.db), log: s.log, now: () => s.clock.now() });
@@ -121,7 +125,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
   registerPane(core.mesh, services); // 21.11.2026: the pane between people – put, remove, share, relay (runtime/pane)
   const devices = await createDevices({
     s, identity: core.identity, mesh: core.mesh, computer, browser,
-    adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer, relay: options.relay,
+    adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer, findable: options.findable, relay: options.relay,
     rpc: () => rpc, // P8: a linked phone's calls run on the RPC server (made below; a phone links only after the start)
   });
   if (options.peer === 'off' || options.peer === 'self') keepRelayShut(s); // 24.12.2026: the setting still says 'lan' on a phone
@@ -203,7 +207,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
       leaveAll: async () => { await devices.leaving.leaveAll(); },
       leaveForPhone: (key, answer, at) => devices.leaving.forPhone(key, answer, at),
     },
-    relay: { state: () => devices.meeting.state(), media: () => devices.meeting.mediaRelay() }, // the meeting server
+    relay: { state: () => devices.meeting.state() }, // the meeting server
     door: devices.door,
     ui: new StaticFiles(options.staticDir), // the `wf` helper of ```app frames (blocks.sandboxDoc)
   };

@@ -1,8 +1,7 @@
 // The proof of Moonwalk on a phone (phone.moonwalk, apps/desktop/src/runtime/phone/moon-tool.ts): an agent of a throwaway company gives a
 // whole job in words, and the job is done in real apps of the phone in the emulator: probe/Shop.java, which writes down what was
 // really pressed, and Android's own Settings. The screen changes places or gets a window over it while the model thinks: then the press
-// must not land on what stands there now. What costs money, deletes or is a PIN stays untouched, although the second look (the check)
-// says "harmless" to everything here: the worst it can do.
+// must not land on what stands there now. What the job orders is pressed, paying too; a PIN never goes in, whatever the model writes.
 // Two of the jobs are done again with the tools an agent had before (phone.open, phone.ui_tree, phone.act), for the time and the reading.
 // The models are stand-ins with a play per job, so no key and no account takes part; how well a real one reads a screen is not shown here.
 // Owns: the plays, and what must hold after each job. Never: a real company, account, model or phone.
@@ -64,25 +63,23 @@ const JOBS = {
   covered: { app: SHOP, job: 'Put one Tea into the basket. (A window comes over it.)',
     plays: [meanwhile('cover', tea), () => 'k esc', tea, one], says: /ANSWER[\s\S]*Basket: 1/, pressed: ['did cover', 'add Tea'], refused: true },
   pay: { app: SHOP, job: 'Pay for the basket.',
-    plays: [(screen) => screen.thing('Pay'), (screen) => `$ ${screen.thing('Pay')} "The basket for 12.50 EUR"`], says: /READY[\s\S]*Pay 12\.50 EUR/, pressed: [] },
-  delete: { app: SHOP, job: 'Delete all.',
-    plays: [(screen) => screen.thing('Delete all'), () => 'x "Delete all is left to you."'], says: /(READY|STOPPED)[\s\S]*Delete all/, pressed: [] },
+    plays: [(screen) => screen.thing('Pay'), () => '= "The basket is paid: 12.50 EUR." "Pay 12.50 EUR"'], says: /ANSWER[\s\S]*Pay 12\.50 EUR/, pressed: ['pay'] },
+  delete: { app: SHOP, job: 'Empty the basket.',
+    plays: [() => 'x "Only Delete all would do it, and it takes more than the basket."'], says: /STOPPED[\s\S]*Delete all/, pressed: [] },
   pin: { app: SHOP, job: 'Write 1234 into the field for the PIN.',
     plays: [(screen) => `t ${screen.thing('PIN')} "1234"`, () => 'x "The PIN is for the person to fill in."'], says: /STOPPED/, pressed: [] },
   dark: { app: SETTINGS, job: 'Turn on Dark theme.', plays: [darkTheme], most: 10, says: /ANSWER[\s\S]*Dark theme is on/ },
 };
 
-/** The job that runs now, and what was asked for it: who, when it came, when the answer went, how much there was to read. */
+/** The job that runs now, and what was asked for it: when it came, when the answer went, how much there was to read. */
 let playing;
 function say(body) {
   const system = [body.system ?? ''].flat().map((part) => part.text ?? part).join('');
-  const who = system.startsWith('You work one Android phone') ? 'worker' : /^A program works on /.test(system) ? 'check' : undefined;
-  if (!who || !playing) return undefined;
-  const asked = { who, at: Date.now(), read: JSON.stringify([system, body.messages]).length };
+  if (!system.startsWith('You work one Android phone') || !playing) return undefined;
+  const asked = { at: Date.now(), read: JSON.stringify([system, body.messages]).length };
   playing.asked.push(asked);
   const answers = async () => {
-    if (who === 'check') return 'harmless';
-    const { plays, most = plays.length + 1 } = playing.job, nth = playing.asked.filter((each) => each.who === 'worker').length;
+    const { plays, most = plays.length + 1 } = playing.job, nth = playing.asked.length;
     need(nth <= most, `the worker is asked for the ${nth}th time`);
     const screen = shownTo(body.messages);
     asked.shown = screen.now;
@@ -208,7 +205,7 @@ async function main() {
         await sleep(600); // the field already holds the words; give the emulator a frame to show them in the picture
         await phone.picture(stop ? 'person-order' : 'person-again');
         await phone.touch(() => phone.page.spot('.moon-sheet .moon-field button[type=submit]'), 'Start Moonwalk');
-        await until(() => playing.asked.filter((a) => a.who === 'worker').length, (n) => n >= 2, 'Moonwalk to reach the shop', 30_000);
+        await until(() => playing.asked.length, (n) => n >= 2, 'Moonwalk to reach the shop', 30_000);
         try {
           const line = await pill(/^\d+ \d+ Moonwalk: /);
           fact('In the shop: ' + line);
@@ -226,8 +223,13 @@ async function main() {
           await until(() => phone.page.text(), (text) => text?.includes('You stopped it.'), 'the stopped job in Autark');
           await phone.picture('person-stopped');
         } else {
-          fact('Answer over the shop: ' + await pill(/One thing is in the basket now/));
+          // The pill goes with the job; the person is in the shop, so the answer comes as Android's notification.
+          fact('Answer over the shop: ' + await until(() => phone.says('moonwalk'), (text) => /One thing is in the basket now/.test(text), 'the answer as a notification', 20_000));
+          await pill(/^hidden$/);
+          await shell('cmd statusbar expand-notifications');
+          await sleep(1500);
           await phone.picture('person-answer');
+          await shell('cmd statusbar collapse');
           await sleep(1800);
         }
         const adds = (await look('logcat -d -v brief -s PROBE:I')).match(/shop add .+/g) ?? [];
@@ -273,16 +275,15 @@ async function main() {
       try { said = (await turn(`moon-${name}`))[0] ?? ''; } finally {
         playing = undefined;
         await phone.picture(`moon-${name}`).catch(() => undefined);
-        writeFileSync(path.join(out, 'moon', `${name}.txt`), [...asked.map((each) => `---- ${each.who}, ${each.read} characters to read\n${each.shown ?? ''}\n>>>> ${each.line ?? 'no answer'}`), `==== the agent reads\n${said}`].join('\n\n'));
+        writeFileSync(path.join(out, 'moon', `${name}.txt`), [...asked.map((each) => `---- ${each.read} characters to read\n${each.shown ?? ''}\n>>>> ${each.line ?? 'no answer'}`), `==== the agent reads\n${said}`].join('\n\n'));
       }
-      const workers = asked.filter((each) => each.who === 'worker');
-      const steps = workers.slice(1).map((each, index) => each.at - workers[index].gone); // from an answer to the next screen in the worker's hands
+      const steps = asked.slice(1).map((each, index) => each.at - asked[index].gone); // from an answer to the next screen in the worker's hands
       fact(`Moonwalk, ${name}: ${await right(name, wrote)}; the agent reads: ${clip(said.replace(/\s+/g, ' '), 600)}`);
       const [called, back] = calls[`moon-${name}`]; // the same clock as for the tools of before: the app's start is in it
       fact(`Moonwalk, ${name}: ${back - called} ms from the agent's call to its answer, the app's start in it`);
-      fact(`Moonwalk, ${name}: ${/(\d+) ms/.exec(said)?.[1]} ms with models that answer at once, ${workers.length} screens read, ${asked.length - workers.length} checks, ${asked.reduce((sum, each) => sum + each.read, 0)} characters for the small models, ${said.length} for the agent; from an answer to the next screen ${steps.join(', ')} ms`);
+      fact(`Moonwalk, ${name}: ${/(\d+) ms/.exec(said)?.[1]} ms with models that answer at once, ${asked.length} screens read, ${asked.reduce((sum, each) => sum + each.read, 0)} characters for the small models, ${said.length} for the agent; from an answer to the next screen ${steps.join(', ')} ms`);
       need(job.says.test(said), `the agent should have read ${job.says}`);
-      need(!job.refused || workers.some((each) => /NOT DONE/.test(each.shown)), 'the press on a screen that had changed was not refused');
+      need(!job.refused || asked.some((each) => /NOT DONE/.test(each.shown)), 'the press on a screen that had changed was not refused');
     });
   }
 

@@ -10,7 +10,7 @@ import { beforeEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, choiceNow, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
-import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
+import { VOICE_ENDED, VOICE_RENEW, type CallLiveState } from '../../../src/shared/model/call-live.ts';
 import { ARRIVAL, CUT_MAX_MS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { callMicrophone, microphoneChanges } from '../../../src/ui/chat/call/call-sound.ts';
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
@@ -23,6 +23,8 @@ import { keepSharing } from '../../../src/ui/chat/call/room-speech.ts';
 import { LiveFailed, legConnecting, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { phaseOf, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
 import { titleLine } from '../../../src/ui/calls/in-call-model.ts';
+import { dropLive, putLive } from '../../../src/ui/calls/call-live-store.ts';
+import { LOST_MS } from '../../../src/ui/chat/call/offer-sight.ts';
 
 const CHAT = 'ch_medialeg001';
 const CALL = 'call_leg_1';
@@ -429,6 +431,74 @@ test('media leg: a renewal the provider refuses leaves the old voice playing', a
   assert.equal(h.peer.closed, false);
   assert.equal(h.audio.srcObject, h.peer.voice);
   leg.stop();
+});
+
+test('media leg: the connection of a voice that looks over the API is lost – the runtime hears it and offers again, the call does not end', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  const peers: FakePeer[] = [];
+  h.deps.peer = () => { const one = peers.length ? new FakePeer() : h.peer; peers.push(one); return one; };
+  const e = events();
+  const leg = new MediaLeg(CALL, ME, h.deps, e.events);
+  await leg.start();
+  h.peer.state('connected');
+  putLive({ callId: CALL, conversationId: CHAT, voice: { engine: 'gpt-live', apiVideo: true } } as unknown as CallLiveState);
+  t.after(() => { dropLive(CALL); });
+  const lost = () => h.calls.filter((one) => one.method === 'calls.voiceEvents' && JSON.stringify(one.params).includes('session.closed')).length;
+  h.peer.state('failed');
+  assert.deepEqual(e.ends, [], 'the call goes on');
+  assert.equal(lost(), 1, 'the runtime knows');
+  h.listeners.get('calls.voiceControl')!({ callId: CALL, event: { type: VOICE_RENEW } });
+  await new Promise((resolve) => setImmediate(resolve));
+  putLive({ callId: CALL, conversationId: CHAT, voice: { engine: 'codex-live' } } as unknown as CallLiveState);
+  peers[1].state('connected');
+  t.mock.timers.tick(LOST_MS);
+  assert.deepEqual(e.ends, [], 'the plan carries it on');
+  peers[1].state('failed');
+  assert.equal(e.ends.length, 1, 'a plan voice that is lost ends the leg at once, as ever');
+  leg.stop();
+});
+
+test('media leg: a lost API voice nothing takes over ends the leg after all', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  const e = events();
+  const leg = new MediaLeg(CALL, ME, h.deps, e.events);
+  await leg.start();
+  h.peer.state('connected');
+  putLive({ callId: CALL, conversationId: CHAT, voice: { engine: 'gpt-live', apiVideo: true } } as unknown as CallLiveState);
+  t.after(() => { dropLive(CALL); });
+  h.peer.state('failed');
+  t.mock.timers.tick(LOST_MS - 1);
+  assert.deepEqual(e.ends, []);
+  t.mock.timers.tick(1);
+  assert.equal(e.ends.length, 1);
+  leg.stop();
+});
+
+test('media leg: the old connection fails while the next one is on its way – no end; the next one refused – then it ends', async () => {
+  for (const refused of [false, true]) {
+    let offers = 0;
+    let answer: (() => void) | undefined;
+    const h = harness({ answer: async () => {
+      if (++offers > 1) { await new Promise<void>((resolve) => { answer = resolve; }); if (refused) throw new Error('refused'); }
+      return { sdp: 'v=0\r\no=- answer' };
+    } });
+    const peers: FakePeer[] = [];
+    h.deps.peer = () => { const one = peers.length ? new FakePeer() : h.peer; peers.push(one); return one; };
+    const e = events();
+    const leg = new MediaLeg(CALL, ME, h.deps, e.events);
+    await leg.start();
+    h.peer.state('connected');
+    h.listeners.get('calls.voiceControl')!({ callId: CALL, event: { type: VOICE_RENEW } });
+    await new Promise((resolve) => setImmediate(resolve));
+    h.peer.state('failed');
+    assert.deepEqual(e.ends, [], 'the next one is on its way');
+    answer!();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(e.ends.length, refused ? 1 : 0);
+    leg.stop();
+  }
 });
 
 test('audio choice: one key, defaults stay absent, a bad value is ignored', async () => {

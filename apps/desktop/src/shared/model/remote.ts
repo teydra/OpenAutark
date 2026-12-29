@@ -6,8 +6,8 @@
 // wins. The new device shows a code, and Accept takes it typed: it alone tells the two devices that they talk to each other,
 // so no list and no notice carries it. Accept names the device and – for a Company ID – the person and where they stand in
 // the org; the accepting device makes the numbers, signs the certificate and hands over the company key and the devices
-// list, sealed. A code's ninth digit is a Luhn check digit (luhnDigit/validRemoteId), so a typo is caught before anything is
-// sent. The QR's link names the company's key too, so only that company's devices are asked, and the new device shows four
+// list, sealed. The ninth digit is Luhn for legacy codes, Luhn + 2 for reserved companies (shared/company/codes.ts).
+// The QR's link names the company's key too, so only that company's devices are asked, and the new device shows four
 // digits; after typed digits it shows eight: the last four are its own, and the other device's answer proves that they were
 // typed there. With a PC of an older version that takes no code the new device asks for that PC's code (`check`).
 // Owns: the shapes shared by runtime and UI for this flow, the check digit, the remote.* methods and the remote.updated
@@ -150,8 +150,9 @@ export interface RemoteState {
   enter?: string;
   /** This company was made for one of the person's other device that is being added here right now: its first run waits for that. */
   adding?: true;
-  /** This device was removed from its company (when; the company's name): its agents have stopped, its data stays until the person deletes it. */
-  removed?: { at: number; company?: string };
+  /** This device was removed from its company (when; the company's name): its agents have stopped, its data stays until the person deletes it.
+   *  `ask`: the one that took it out was removed itself, so its person is asked whether it is still theirs (its row id, DeviceHold pair). */
+  removed?: { at: number; company?: string; ask?: { id: string; by?: string; other?: string; out?: string } };
 }
 
 /** A code with its QR, as the profile menu (My ID) and Team (Company ID) show it. */
@@ -169,6 +170,8 @@ export const joinCommand = (code: string) => `curl -fsSL ${INSTALL_URL} -o insta
 
 /** A company the person has on another device of theirs ("Add to this device", runtime/remote/company-offers.ts): `key` its public key, `on` the device that has it. */
 export interface Offer {
+  /** Reserved Company ID rather than the legacy derivation when asking by this key. */
+  shifted?: true;
   key: string;
   name: string;
   icon?: string;
@@ -231,7 +234,7 @@ declare module '../api/methods.ts' {
     /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). */
     'remote.qr': { params: void; result: { companyId?: CodeQr; myId?: CodeQr } };
     /** Owner on a CEO's device: a new Company ID (for someone who left on bad terms) – every device takes the new key. */
-    'remote.newCompanyId': { params: void; result: { companyId: string } };
+    'remote.newCompanyId': { params: void; result: { companyId: string } | { pending: true } };
     /** Owner: a single-use join code (30 minutes) for a PC with nobody at it (2.1.87) – the code is in this answer only. */
     'remote.invite': { params: { name?: string; role?: InviteRole }; result: { code: string; invite: InviteView } };
     /** Owner: the join codes made here – open, used, expired or revoked in the last day. */

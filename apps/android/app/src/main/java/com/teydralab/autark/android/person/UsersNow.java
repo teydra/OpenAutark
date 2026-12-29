@@ -128,6 +128,13 @@ public final class UsersNow {
 
     UsersNow select(LocalUser user) { return new UsersNow(users, user, owned, front, notes); }
 
+    /** The same person under another name or picture: their place, their companies and who is selected stay, as all of them go by the id. */
+    UsersNow renamed(LocalUser user) {
+        List<LocalUser> all = new ArrayList<>(users);
+        all.replaceAll(one -> one.id.equals(user.id) ? user : one);
+        return new UsersNow(all, selected.id.equals(user.id) ? user : selected, owned, front, notes);
+    }
+
     /** `links` are from now on the companies of `user`, each as `held` has it. One that is another user's never moves. */
     UsersNow give(List<HeldLink> links, LocalUser user, HeldLinks held) {
         Map<HeldLink, String> next = new LinkedHashMap<>(owned);

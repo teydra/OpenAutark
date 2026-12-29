@@ -6,9 +6,23 @@
 export interface MoonwalkSettings {
   /** How long one job of the person may take. */
   minutes?: number;
-  /** The pointer travels and the keys come at a person's pace, so that they can follow with their eyes. */
+  /** How fast it acts. Deliberate: the pointer travels and the keys come at a person's pace, so that they can follow with their eyes. */
+  speed?: MoonwalkSpeed;
+  /** Before `speed` there was only this; true reads as deliberate. */
   slow?: boolean;
+  /** What it should know or keep to in every job of the person, in their own words. */
+  instructions?: string;
+  /** own: it has its own pointer and leaves the person's where it is, wherever the action allows that. mine: it moves theirs. */
+  pointer?: 'own' | 'mine';
+  /** Where its panel opens on the PC. */
+  panel?: 'left' | 'center' | 'right';
 }
+
+export const MOONWALK_SPEEDS = ['deliberate', 'balanced', 'fast'] as const;
+export type MoonwalkSpeed = (typeof MOONWALK_SPEEDS)[number];
+export const MOONWALK_INSTRUCTIONS_MAX = 2000;
+
+export const moonwalkSpeed = (settings: MoonwalkSettings | undefined): MoonwalkSpeed => settings?.speed ?? (settings?.slow ? 'deliberate' : 'balanced');
 
 export const MOONWALK_MINUTES = { min: 1, max: 30, default: 4 } as const;
 
@@ -22,8 +36,6 @@ export function moonwalkLimits(settings: MoonwalkSettings | undefined): { calls:
 export type MoonwalkEndKind =
   /** It brought something back. */
   | 'answer'
-  /** All is prepared; one press that costs money or can't be taken back is the person's. */
-  | 'ready'
   /** The person stopped it, or it handed the job back with its reason. */
   | 'stopped'
   /** Its steps, its time or its money ran out. */
@@ -36,6 +48,8 @@ export interface MoonwalkEnd {
   text: string;
   /** The words on the page that show the answer. */
   quote?: string;
+  /** It ended because nobody answered this question of its own. */
+  asked?: string;
   /** What it did, in order. */
   did: string[];
   /** Where the tab stands now. */
@@ -58,28 +72,55 @@ export interface MoonwalkJob {
   tab?: string;
   /** The phone it works on, by the name people know it by. Such a job is in no browser. */
   phone?: string;
+  /** The program of this PC it works in, by the name people know it by; '' until it is known. Such a job is in no browser tab. */
+  program?: string;
   /** The person's own job on a phone: that phone's id, the only one where it can go on. */
   device?: string;
   /** The agent's run that ordered it, so that the chat showing the run shows this job with it. */
   run?: string;
   /** What it does right now, in a few words. */
   step: string;
+  /** It asks the person this and waits. Their next words ('moonwalk.say') are the answer. */
+  ask?: { text: string };
+  /** It takes words the person adds while it runs ('moonwalk.say'). */
+  hears?: true;
   startedAt: number;
   end?: MoonwalkEnd;
 }
 
 export interface MoonwalkState { at: number; jobs: MoonwalkJob[] }
 
+/** The person's job with what they always want (Settings › Moonwalk). Both are their own words. */
+export function withInstructions(job: string, settings: MoonwalkSettings | undefined): string {
+  const always = settings?.instructions?.trim();
+  return always ? `${job}\n\nWhat I want in every job, as far as it applies here:\n${always}` : job;
+}
+
 /** An agent's job in its own browser: neither in a tab of the side panel nor on a phone. */
-export const inOwnBrowser = (job: MoonwalkJob, agentId: string): boolean => job.agentId === agentId && !job.tab && !job.phone;
+export const inOwnBrowser = (job: MoonwalkJob, agentId: string): boolean => job.agentId === agentId && !job.tab && !job.phone && job.program === undefined;
 
 /** The job this run of an agent does on a phone. */
 export const onPhoneFor = (job: MoonwalkJob, runId: string): boolean => !!job.phone && job.run === runId && !job.end;
 
 const GO_ON = '\n\nGo on from where it stands now. Part of this may be done already: look first, and do nothing twice.';
 
-/** The person's own words of a job, without the sentence it got when it went on. */
-export const orderOf = (job: MoonwalkJob): string => (job.job ?? '').split(GO_ON)[0]!;
+const EARLIER = '\n\nEarlier in this session I asked for the following. It is over; use it only to understand what I mean now:';
+
+/** The person's own words of a job, without what it got from the session or when it went on. */
+export const orderOf = (job: MoonwalkJob): string => (job.job ?? '').split(GO_ON)[0]!.split(EARLIER)[0]!;
+
+/**
+ * The next job of one session ("and now the second one"). Like goOnOrder it holds the person's own words only: an
+ * answer can carry words of a page, and those must never read like something the person ordered.
+ */
+export function sessionOrder(earlier: readonly string[], job: string): string {
+  const before = earlier.slice(-3).map((text) => text.replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean);
+  return before.length ? `${job.trim()}${EARLIER}\n${before.map((text) => `- ${text}`).join('\n')}` : job.trim();
+}
+
+/** The same order once more, with the answer that came as the job gave up waiting for it: "the second one" needs its question. */
+export const answerOrder = (order: string, asked: string, words: string): string =>
+  `${order}\n\nYou stopped to ask me this: "${asked.replace(/\s+/g, ' ').trim()}"\nMy answer: ${words}${GO_ON}`;
 
 /**
  * The order for going on with a job that ended half way. It holds the person's own words and a fixed sentence only: what
@@ -90,15 +131,21 @@ export function goOnOrder(job: MoonwalkJob): string {
 }
 
 /** `tab`: the tab the person looks at; without it (or with `url`) the job opens one of its own beside theirs. `phone`: it works the apps of the phone this call comes from, in no tab. */
-export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true }
+/** `pc`: true works in the PC's programs, false in the browser; without it the words of the job decide (computer/moon-place.ts). */
+/** `earlier`, with `phone`: the bubble's open session starts it and shows the answer itself. What the person ordered there before, [] for the first job. */
+export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true; pc?: boolean; earlier?: string[] }
 
 declare module '../api/methods.ts' {
   interface Methods {
     'moonwalk.state': { params: void; result: MoonwalkState };
     /** The person's own job. Comes back once it runs; how it goes on stands in 'moonwalk.state'. */
     'moonwalk.start': { params: MoonwalkStart; result: MoonwalkState };
+    /** The person opened the moon on a phone: the model of their next job gets ready. ready false: no account here can work. */
+    'moonwalk.warm': { params: void; result: { ready: boolean } };
     /** Ends one job, an agent's too; without an id all of them. */
     'moonwalk.stop': { params: { id?: string }; result: MoonwalkState };
+    /** Words the person adds to a running job that `hears`. */
+    'moonwalk.say': { params: { id: string; text: string }; result: MoonwalkState };
     /** The person has read how their job ended. */
     'moonwalk.clear': { params: void; result: MoonwalkState };
   }

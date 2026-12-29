@@ -1,17 +1,17 @@
 // Profile bubble (bottom of the rail, top right on the phone) and its menu. Stanislaus 23.12.2026: one menu for the PC and
 // the phone. On top the user bar: my picture and my name (a press opens my page) and the gear, which shows the account
 // settings in the place of everything below (AccountView.tsx) – no pop-up. The line under the bar dips around a small
-// plus: another company. Then the companies and under them, as tiles, those that lie only on my other devices
-// (CompanyTiles.tsx), and on the PC Settings (the phone has its plans and its gear in the top row, MobileShell.tsx).
+// plus (AddMenu.tsx). Then this user's companies and under them, as tiles, those that lie only on my other devices
+// (CompanyTiles.tsx), then this PC's other users, each with their companies (user-groups.ts), and on the PC Settings (the phone has its plans and its gear in the top row, MobileShell.tsx).
 // 26.12.2026: under the bar stands My ID, a small QR code with the number below it (or the number alone); a press shows it large
 // in the place of the rows, as the account view does (my-id/menu.tsx). Today it is the open company's code for this person; once
 // My ID is on (shared/model/my-id.ts), the one number of the person.
 // Only where the companies come from differs. PC window: the ones on this PC (B-072; one picked opens its window beside this
-// one – 07.12.2026: side by side – and every company's agents keep working); the plus offers a new company, the place to enter
-// another company's code, or an import (B-078). Inside the Android app or the native iPhone app (B-084, 02.12.2026): the ones
+// one – 07.12.2026: side by side – and every company's agents keep working); the plus offers a new company, a
+// new user, the My ID of another device, another company's code, or an import (B-078). Inside the Android app or the native iPhone app (B-084, 02.12.2026): the ones
 // this phone is paired with (their pictures, the current one ticked; a pick lets the app switch); the plus opens the app's
-// scanner. A browser or a test profile has no list and no plus. Under each company stands the person's name there, on one line,
-// the same on both (Stanislaus 23.12.2026); on the PC the row's title says the @name too.
+// scanner. A browser or a test profile has no list and no plus. The person's name stands once, over their
+// companies (Stanislaus 28.12.2026); a company in which they carry another name says that one, on the PC with the @name in its title.
 // 20.11.2026 (owner: "ein Drei-Punkte-Menü ... neben der Firma ... dass man da
 // austreten kann ... wie Account-Einstellung"): each company row has its ⋯ (MenuItem.more, its slot always there); it
 // opens that company's menu in the same place, like the "+": the open one's name and logo, Export… and (CEO 17.12.2026)
@@ -19,14 +19,15 @@
 // (companies.remove: its folder here goes to the recycle bin once it has stopped, other devices keep it) or all my devices
 // (companies.leave: every PC and phone of the person deletes it, one that is off when it next connects). The phone's list
 // has the same ⋯ and question once the app can leave; the app does it ({t:'leave', id, all}). Export… writes it into a picked folder (companies.export:
-// a backup with its secrets readable); "+" › Import a company makes such a folder a new company here (companies.import).
+// a backup with its secrets readable); "+" › Import a company (AddMenu.tsx) makes such a folder a new company here (companies.import).
 // Stanislaus 26.12.2026: the phone's ⋯ of the open company offers what the PC's does – name and logo (the only place to
 // change them) and Export…, which there goes into the PC's Downloads folder. The person's picture, name
 // and "Join another profile…" are the account view's; their preferences are on Settings' page of the device in use.
 // Owns: the bubble and menu. Never: saves a name or picture itself (settings/own-profile.tsx and CompanyFields.tsx do),
 // opens or switches a company itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
 
-import { Badge, JoinProfileForm, otherProfiles, OwnFace, profileLine, ProfileForm } from './LocalProfile.tsx';
+import { AddMenu } from './AddMenu.tsx';
+import { Badge, JoinProfileForm, otherProfiles, OwnFace, profileLine } from './LocalProfile.tsx';
 import { AccountView, OwnName, OwnPicture } from './AccountView.tsx';
 import type { RemoveHere } from './AccountView.tsx';
 import { CompanyTiles } from './CompanyTiles.tsx';
@@ -50,7 +51,7 @@ import { phonePcMayGo, phonePcOwns, usePhonePc } from '../lib/phone-pc.ts';
 import { act } from '../settings/controls.tsx';
 import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, plural, removeHereQuestion } from '../settings/company-actions.ts';
 import { offerRows, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
-import { companyList } from '../settings/settings-lists.ts';
+import { companyList, pcUsers } from '../settings/settings-lists.ts';
 import type { CompanyAction, CompanyRow } from '../settings/company-actions.ts';
 import { CompanyPanel, useCompanyEditor, type Editor } from '../settings/CompanyFields.tsx';
 import { inNativeApp } from '../pwa/native.ts';
@@ -58,6 +59,7 @@ import { addCompany, phoneCompanies, switchCompany } from '../pwa/phone-companie
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { useMyIdMenu } from './my-id/menu.tsx';
+import { openUser, userGroups, userName } from './user-groups.ts';
 
 /** The PC's way into Settings, under the companies. The phone's is the gear in its top row, beside its plans (MobileShell.tsx). */
 export const settingsSection = (): MenuSection => ({ items: [{ label: 'Settings', hint: shortcutHint('mod+,'), onSelect: () => go.settings() }] });
@@ -70,21 +72,16 @@ export function openCompany(params: { id: string | null }): void {
   rpc.call('companies.open', params).catch((error: unknown) => toastError(error, 'Could not open the company'));
 }
 
-const addItems = (form: (mode: 'new' | 'join') => void): MenuItem[] => [
-  { label: 'New company', icon: 'plus', description: 'Start a new one on this device', onSelect: () => form('new') },
-  { label: 'Connect to an existing company', icon: 'plugs', description: 'Enter its Company ID or your My ID', onSelect: () => form('join') },
-  { label: 'Import a company', icon: 'download-simple', description: 'An Autark export, as a new company', onSelect: () => { void importCompany(); } }, // 16.11.2026
-];
-
-/** The companies (the current one ticked; each with its logo – two of the same name look apart), each with its ⋯; none where there is no list (a test profile, the PWA). */
-export function companyItems(list: CompanyEntry[], more?: (company: CompanyEntry) => void): MenuItem[] {
+/** One user's companies (the current one ticked; each with its logo – two of the same name look apart), each with its ⋯. `user`:
+ *  the name that stands over them. */
+export function companyItems(list: CompanyEntry[], user?: string, more?: (company: CompanyEntry) => void): MenuItem[] {
   return list.map((company) => {
-    const account = company.profile;
+    const account = company.profile?.name && company.profile.name !== user ? company.profile : undefined;
     const line = account?.name || companyDetail(company);
     return {
       label: companyMenuName(company.label, company.folder),
       ...(line ? { description: line } : {}),
-      ...(account?.name ? { title: profileLine(account) } : {}),
+      ...(account ? { title: profileLine(account) } : {}),
       lead: <span class="profile-pair"><Badge name={company.label} photo={company.logo} square />{account && <Badge name={account.name} photo={account.photo} />}</span>,
       checked: company.current,
       onSelect: () => { if (!company.current) openCompany({ id: company.id }); },
@@ -93,11 +90,13 @@ export function companyItems(list: CompanyEntry[], more?: (company: CompanyEntry
   });
 }
 
-/** "+" › Import a company: a picked export (or backup folder) becomes a new company here; its window opens. */
-export async function importCompany(): Promise<void> {
-  const pick = bridge?.files.pickFolder;
-  const path = pick && await act(() => pick('restore'), 'Could not choose a folder');
-  if (path) await act(() => rpc.call('companies.import', { path }), 'Could not import the company');
+/** This PC's other users, each a section: picture and name, under them their companies. One without a company is a single row that
+ *  opens their window. */
+export function otherUsers(entries: CompanyEntry[], more?: (company: CompanyEntry) => void): MenuSection[] {
+  return userGroups(entries, pcUsers.value).filter((user) => !user.current).map((user) => user.companies.length ? {
+    above: <div class="menu-user"><Badge name={userName(user)} photo={user.photo} size={22} /><span>{userName(user)}</span></div>,
+    items: companyItems(user.companies, user.name, more),
+  } : { items: [{ label: userName(user), description: 'No company yet', lead: <span class="profile-pair"><Badge name={userName(user)} photo={user.photo} /></span>, onSelect: () => openUser({ profileId: user.id }) }] });
 }
 
 /** Export…: the company into a new folder inside a picked one. */
@@ -176,14 +175,15 @@ function phoneRows(company: PhoneCompany, canEdit: boolean): CompanyRow[] {
   });
 }
 
-/** The companies this phone is paired with, each with its ⋯ where it has a row to offer. */
-function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void, canEdit: boolean): MenuItem[] {
+/** The companies of this phone's user (the app sends no other's), each with its ⋯ where it has a row to offer. */
+function phoneItems(list: PhoneCompany[], user: string, more: (company: PhoneCompany) => void, canEdit: boolean): MenuItem[] {
   return list.map((company) => {
     const label = companyMenuName(company.name);
+    const person = company.person !== user ? company.person : undefined;
     return {
       label,
-      description: company.person || undefined,
-      lead: <span class="profile-pair"><Badge name={label} photo={company.logo} square /><Badge name={company.person || '?'} photo={company.avatar} /></span>,
+      description: person || undefined,
+      lead: <span class="profile-pair"><Badge name={label} photo={company.logo} square />{person && <Badge name={person} photo={company.avatar} />}</span>,
       checked: company.current,
       onSelect: () => { if (!company.current) switchCompany(company.id); },
       ...(phoneRows(company, canEdit).length ? { more: { label: `More for ${label}`, onSelect: () => more(company) } } : {}),
@@ -193,11 +193,11 @@ function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void,
 
 /** The line under the user bar. With `onAdd` it dips in a soft curve around a small plus and runs out to the side
  *  (Stanislaus's drawing, 23.12.2026); the first row below ends before it. One stroke, so the curve has no seam. */
-export function BarLine(props: { onAdd?: () => void }) {
+export function BarLine(props: { onAdd?: (event: MouseEvent) => void }) {
   return (
     <div class={`profile-line${props.onAdd ? ' dips' : ''}`}>
       <svg width="64" height="50" aria-hidden="true"><path d={props.onAdd ? 'M-2000 .5H0a12 12 0 0 1 12 12v19a18 18 0 0 0 18 18H64' : 'M-2000 .5H64'} /></svg>
-      {props.onAdd && <IconButton icon="plus" label="Add a company" size="small" iconSize={14} onClick={props.onAdd} />}
+      {props.onAdd && <IconButton icon="plus" label={inNativeApp() ? 'Add a company' : 'Add'} size="small" iconSize={14} onClick={props.onAdd} />}
     </div>
   );
 }
@@ -219,7 +219,6 @@ export function UserBar(props: { face: ComponentChildren; name: string; account:
 export function ProfileButton(props: { size?: number; placement?: 'right-end' | 'bottom-end' }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [form, showForm] = useState<'new' | 'join'>();
   const [adding, setAdding] = useState(false);
   const gear = useRef<HTMLSpanElement>(null);
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
@@ -248,17 +247,12 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const added = [...offerSteps.value.values()].filter(({ at }) => at === 'in').length;
   useEffect(() => { if (open && added && platform === 'desktop') loadCompanies(); }, [added]); // it stands in the list above then; the phone app sends its list itself
   const close = () => { my.end(); setOpen(false); };
-  // Only a PC with a real companies root and Local Users on offers this window, even while the company list is loading.
-  const showUsers = platform === 'desktop' && !phone ? bridge?.showLocalUsers : undefined;
-  const onUsers = showUsers && (() => {
-    close();
-    void showUsers().catch(() => pushToast({ tone: 'error', title: 'Could not open the list of users' }));
-  });
   const onJoin = platform === 'desktop' && canEditOwnerSettings() && otherProfiles(companies.value).length > 0 ? () => { close(); setJoining(true); } : undefined;
   // The PC's plus is missing only where the runtime says there is no list (a test profile), not while it is read or a read failed.
   const listed = platform === 'desktop' && (companies.value.length > 0 || !companyList.loaded.value);
   const editor = useCompanyEditor(open || !!acting || !!phoneActing || !!editing);
-  const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing, !!editor) : companyItems(companies.value, setActing);
+  const mine = userGroups(companies.value, pcUsers.value).find((user) => user.current);
+  const here = phone ? phoneItems(phoneCompanies.value, current?.person || name, setPhoneActing, !!editor) : companyItems(mine?.companies ?? [], name, setActing);
   const elsewhere = offered ? <CompanyTiles rows={offerRows.value} close={close} /> : undefined;
   const add = phone ? () => { close(); addCompany(); } : listed ? () => { close(); setAdding(true); } : undefined;
   return (
@@ -281,8 +275,8 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
           {my.notice}
           <BarLine onAdd={my.top ? undefined : add} />
         </>}
-        view={account ? <AccountView onBack={my.back} onUsers={onUsers} onJoin={onJoin} removeHere={removeHere(phone)} request={my.request} devices={my.devices} /> : my.body}
-        sections={[...(my.request ? [{ above: my.request, items: [] }] : []), ...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), ...my.sections, ...(isMobile.value && platform !== 'desktop' ? [] : [settingsSection()])]}
+        view={account ? <AccountView onBack={my.back} onJoin={onJoin} removeHere={removeHere(phone)} request={my.request} devices={my.devices} /> : my.body}
+        sections={[...(my.request ? [{ above: my.request, items: [] }] : []), ...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), ...(phone ? [] : otherUsers(companies.value, setActing)), ...my.sections, ...(isMobile.value && platform !== 'desktop' ? [] : [settingsSection()])]}
       />
       <Menu anchor={ref.current} open={!!phoneActing} onClose={() => setPhoneActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={phoneActing ? companyMenuName(phoneActing.name) : undefined}
         header={phoneActing && <div class="company-head"><span class="profile-name">{companyMenuName(phoneActing.name)}</span>{phoneActing.person && <span class="profile-company">{phoneActing.person}</span>}</div>}
@@ -296,8 +290,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         }) })) }] : []} />
       {editor && <CompanyPanel editor={editor} open={editing === editor} onClose={() => setEditing(null)} />}
       {joining && <JoinProfileForm entries={companies.value} close={() => setJoining(false)} />}
-      {form && <ProfileForm mode={form} entries={companies.value} close={() => showForm(undefined)} />}
-      <Menu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement ?? 'right-end'} width={300} label="Add a company" sections={[{ title: 'Add a company', items: addItems(showForm) }]} />
+      <AddMenu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement} />
     </>
   );
 }

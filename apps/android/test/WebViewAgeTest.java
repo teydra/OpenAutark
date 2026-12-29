@@ -52,11 +52,11 @@ public final class WebViewAgeTest {
         String main = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/MainActivity.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         String start = main.substring(main.indexOf("private void start(Bundle state) {"));
         check(start.indexOf("WebViewScreen.missing(this)") < start.indexOf("port = new NativePort("), "a missing WebView is asked for before anything needs one");
-        String load = main.substring(main.indexOf("private void loadPage() {"), main.indexOf("web.loadUrl(origin + \"/\")"));
+        String load = main.substring(main.indexOf("private void loadPage() {"), main.indexOf("web.loadUrl(origin + path)"));
         check(load.contains("if (tooOld()) return;"), "the page never starts on one too old");
-        check(main.contains("private void showPair(String code, boolean adding) {\n        if (tooOld()) return;"), "nor does a pairing, which would only end there");
+        check(main.contains("private void showPair(String code, boolean adding, Runnable back) {\n        if (tooOld()) return;"), "nor does a pairing, which would only end there");
         check(main.contains("Intent first = state == null ? getIntent() : state.getParcelable(UNHANDLED);") && main.contains("out.putParcelable(UNHANDLED, waits);")
-                && main.contains("new Arrivals<>(() -> started && !moving && !WebViewScreen.on(content) && java.util.Objects.equals(AgentScreen.sign(this), companies.screen()), this::arrive)") && start.indexOf("else showPair(null, false);") > 0 && start.indexOf("else showPair(null, false);") < start.indexOf("arrivals.pass()"), "a pair link, share or notice waits for a WebView that can show it, and is handled once (Arrivals)");
+                && main.contains("new Arrivals<>(() -> started && !moving && !WebViewScreen.on(content) && java.util.Objects.equals(AgentScreen.sign(this), companies.screen()), this::arrive)") && start.indexOf("else showStart(null);") > 0 && start.indexOf("else showStart(null);") < start.indexOf("arrivals.pass()"), "a pair link, share or notice waits for a WebView that can show it, and is handled once (Arrivals)");
         check(main.contains("if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)) return;") && main.indexOf("if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)) return;") < main.indexOf("arrivals.came(intent, "), "one that comes in meanwhile waits too; the app's icon does not take its place");
         check(main.contains("if (state != null && state.getBoolean(SENT)) sent = first;") && main.contains("out.putBoolean(SENT, waits == sent);"), "a link just tapped stays a fresh one for ConnectionAddress.follows");
         String look = main.substring(main.indexOf("private void lookAgain() {"), main.indexOf("private void resumed() {"));

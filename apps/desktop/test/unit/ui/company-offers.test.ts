@@ -18,8 +18,9 @@ const names = () => offerRows.value?.map((row) => row.name);
 
 beforeEach(() => {
   resetNativePort();
-  offerRows.value = undefined;
   offerSteps.value = new Map();
+  takeOffers([]); // the order of the last test's rows goes too
+  offerRows.value = undefined;
   offersFailed.value = null;
   leaveOffers();
 });
@@ -46,6 +47,17 @@ test('rows hold still: a new one comes last, a gone one goes, one just added sta
   assert.deepEqual(keepRows([SHOP, LAB], [LAB, { ...SHOP, off: true }, { key: 'c', name: 'Winery' }], new Map()).map((row) => [row.key, row.off ?? false]),
     [['b', true], ['a', false], ['c', false]]);
   assert.deepEqual(keepRows([LAB, SHOP], [], new Map([['b', { at: 'in', id: 'x' }]])), [SHOP]);
+});
+
+test('a shifted offer keeps its ID kind on the way back to the phone app', async () => {
+  const sent: unknown[] = [];
+  adoptPort({ postMessage: (data: string) => sent.push(JSON.parse(data)), close: () => undefined, onmessage: null } as unknown as MessagePort);
+  startOffers();
+  const rows = parseOffers({ list: [{ ...LAB, shifted: true }] });
+  takeOffers(rows);
+  sent.length = 0;
+  await addOffer(rows[0]!);
+  assert.deepEqual(sent, [{ t: 'offerAdd', key: 'a', shifted: true }]);
 });
 
 test('a tap is one message to the app; a second tap while it runs is none; "ok" keeps the row with Open until the page opens anew', async () => {

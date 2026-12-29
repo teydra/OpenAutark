@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CallVoiceState, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import { Menu, Popover } from '../lib/popover.tsx';
+import { settings } from '../lib/store.ts';
 import { Icon, Spinner } from '../lib/ui.tsx';
 import { loadEngines, pickEngine, pickedEngine } from './call-live-store.ts';
 import { engineLabel } from './call-sheet-model.ts';
@@ -70,7 +71,7 @@ export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceSta
               {!offer.available && <span class="muted">{offer.why ?? 'Not available now'}</span>}
             </button>
           ))}
-          {voice && chosenOffer && chosenOffer.id !== voice.engine && <p class="muted">
+          {voice && chosenOffer && chosenOffer.id !== voice.engine && !(voice.engine === 'codex-live' && chosenOffer.id === 'gpt-live' && settings.value?.voice?.apiVideo) && <p class="muted">
             {chosenOffer.available ? 'Your pick takes over when you call next.' : `Meanwhile: ${engineBadge(voice)}.`}
           </p>}
         </div>

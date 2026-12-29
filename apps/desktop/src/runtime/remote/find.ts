@@ -11,7 +11,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { b64url } from '../../shared/bytes.ts';
-import { bindOf, certOk, companyIdOf, personalIdOf, type Cert } from '../../shared/company/index.ts';
+import { bindOf, certOk, companyIdMatches, isNewCompanyId, personalIdOf, type Cert } from '../../shared/company/index.ts';
 import type { HeldHere, JoinKind } from '../../shared/model/remote.ts';
 import { SEVERAL_COMPANIES, type FindBy } from '../devices/rendezvous/relay-shapes.ts';
 
@@ -54,7 +54,8 @@ export function notFoundText(meeting?: string): string {
 export async function proves(found: Found, code: string): Promise<Proven | undefined> {
   const cert = await certOk(found.cert, found.pub);
   if (!cert) return undefined;
-  if ((await companyIdOf(cert.company)) === code) return { ...found, proof: cert, kind: 'company' };
+  if (await companyIdMatches(cert.company, code)) return { ...found, proof: cert, kind: 'company' };
+  if (isNewCompanyId(code)) return undefined; // never a Personal ID
   for (const n of new Set([...(found.as !== undefined ? [found.as] : []), ...(found.users ?? [])].slice(0, 257))) {
     if ((await personalIdOf(cert.company, n)) === code) return { ...found, proof: cert, kind: 'personal', user: n };
   }

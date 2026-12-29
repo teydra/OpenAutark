@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'n
 import path from 'node:path';
 import { appRunning, companyGone, dueDelay, DUE_TICK_MS, launchOnce, otherHelper } from '../../../src/runtime/devices/sleeper-life.ts';
 import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
-import { keepWakeFile, wakeHelperOn, WAKE_KEEP_AGAIN_MS, WAKE_KEEP_DELAY_MS } from '../../../src/runtime/devices/wake-keeper.ts';
+import { currentWakeFile, keepWakeFile, wakeHelperOn, WAKE_KEEP_AGAIN_MS, WAKE_KEEP_DELAY_MS } from '../../../src/runtime/devices/wake-keeper.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 import { parseWakeFile, WAKE_FILE, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
@@ -169,6 +169,21 @@ test('keepWakeFile: a failed removal is retried until the old file is gone', (t)
   timers.shift()!.fn();
   assert.equal(existsSync(target), false);
   assert.equal(timers.length, 0);
+});
+
+test('the closed app respects disabled WebRTC and an empty STUN list', (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  const s = f.services;
+  new DevicesRepo(s.db).upsert(tower() as never);
+  s.settings.update({ devices: { relay: 'wss://meet.example/autark', rtc: false } } as never);
+  const schedule = currentWakeFile(s);
+  assert.ok(schedule?.pins.length);
+  assert.equal(schedule.relay, undefined, 'only scheduled work');
+  s.settings.update({ devices: { rtc: true, stun: [] } } as never);
+  const direct = parseWakeFile(JSON.stringify(currentWakeFile(s)));
+  assert.equal(direct?.relay, 'wss://meet.example/autark');
+  assert.deepEqual(direct?.stun, []);
 });
 
 test('keepWakeFile with the real writer: the file on disk is the helper file', (t) => {

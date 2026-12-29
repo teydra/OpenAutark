@@ -60,7 +60,9 @@ final class Companies {
         Object gone = parse(store.get("forgotten"));
         if (gone instanceof List) for (Object pub : (List<?>) gone) if (pub instanceof String) forgotten.add((String) pub);
         if (store.get("list") == null) migrate(pairing);
-        if (byId(current) == null) current = list.isEmpty() ? null : (String) list.get(0).get("id");
+        // A saved empty choice means the user removed their last company. Older installs had no such marker.
+        if ("".equals(current)) current = null;
+        else if (byId(current) == null) current = list.isEmpty() ? null : (String) list.get(0).get("id");
     }
 
     private void migrate(Store pairing) {
@@ -78,6 +80,14 @@ final class Companies {
         }
         save();
         for (String key : OLD_KEYS) pairing.put(key, null);
+    }
+
+    /** Stored in the same write as the pairing. Legacy rows stay with this installation's original My ID. */
+    int owner(String id) { return owner(byId(id)); }
+    private static int owner(Map<String, Object> row) { return row == null ? 0 : (int) num(row.get("owner"), 0); }
+    boolean accepts(PhoneConnection.Paired paired, int user) {
+        Map<String, Object> same = stored(paired);
+        return same == null || owner(same) == user;
     }
 
     String currentId() { return screen == null ? current : bySign(screen); }
@@ -122,10 +132,51 @@ final class Companies {
 
     int size() { return list.size(); }
 
+    int countFor(int slot) {
+        int n = 0;
+        for (Map<String, Object> row : list) if (owner(row) == slot) n++;
+        return n;
+    }
+
+    /** The public keys of the companies of `slot`; null: one was paired before this phone was told its key. */
+    List<String> keysFor(int slot) {
+        List<String> out = new ArrayList<>();
+        for (Map<String, Object> row : list) {
+            if (owner(row) != slot) continue;
+            PhoneConnection.Paired kept = paired(row);
+            if (kept == null || kept.company == null) return null;
+            out.add(kept.company.companyPub);
+        }
+        return out;
+    }
+
+    /** Native user picker only. The company's page can switch only within the current user. */
+    String firstFor(int slot) {
+        String id = currentId();
+        if (id != null && owner(id) == slot) return id;
+        if (screen == null) for (Map<String, Object> row : list) if (owner(row) == slot) return (String) row.get("id");
+        return null;
+    }
+
+    boolean belongsTo(String id, int user) {
+        return shows(id) && byId(id) != null && owner(id) == user;
+    }
+
+    boolean onPage(String id) {
+        return currentId() != null && belongsTo(id, owner(currentId()));
+    }
+
     /** The name the company list shows for company `id` (Stanislaus 21.12.2026: what a Delete… says), or null: no such company. */
     String nameOf(String id) {
         Map<String, Object> row = byId(id);
         return row == null ? null : shownName(row);
+    }
+
+    /** A pairing keeps its own port and owner for its lifetime (add/accepts); a new one gets a new port. */
+    String nameAt(String origin) {
+        for (Map<String, Object> row : list)
+            if (com.teydralab.autark.android.relay.Entrance.originOf((int) num(row.get("port"), FIRST_PORT)).equals(origin)) return shownName(row);
+        return null;
     }
 
     /** A row's name as the page shows it: the card's, else the company's own, else its first PC's. */
@@ -177,9 +228,12 @@ final class Companies {
     }
 
     /** The accounts on this phone: each person's name in the companies it is in, once. */
-    List<String> users() {
+    List<String> users() { return users(owner(currentId())); }
+
+    List<String> users(int slot) {
         List<String> names = new ArrayList<>();
         for (Map<String, Object> row : list) {
+            if (owner(row) != slot) continue;
             PhoneConnection.Paired kept = paired(row);
             Object user = kept == null || kept.company == null ? null : kept.company.row.get("user");
             // The card follows a rename; the pairing's own record keeps the name of that day ("CEO").
@@ -194,7 +248,10 @@ final class Companies {
      *  picture come from the new page), else a new one. Becomes current; returns its id. */
     String add(PhoneConnection.Paired paired) { return add(paired, false); }
 
-    String add(PhoneConnection.Paired paired, boolean extra) {
+    String add(PhoneConnection.Paired paired, boolean extra) { return add(paired, extra, owner(currentId())); }
+
+    String add(PhoneConnection.Paired paired, boolean extra, int user) {
+        if (!accepts(paired, user)) return null;
         Map<String, Object> same = stored(paired);
         LeaveWishes wishes = new LeaveWishes(store);
         // An extra grant must never take over an existing origin, stand beside a record without a key that may be its company, or bring back a company the person is leaving.
@@ -212,6 +269,7 @@ final class Companies {
             current = "c" + n;
             list.add(record(current, FIRST_PORT + n - 1, paired));
         }
+        if (user != 0) byId(current).put("owner", user);
         if (paired.company != null) forgotten.remove(paired.company.companyPub);
         if (!extra) save();
         return current;
@@ -326,19 +384,29 @@ final class Companies {
         save();
     }
 
-    /** Removes one company; the first remaining one becomes current. Returns the new current id or null. */
+    /** Keep the choice inside the departing company’s user, or go back to the picker.
+     *  Use the saved choice, not an agent screen's temporary company. */
+    private void removeRow(String id) {
+        Map<String, Object> row = byId(id);
+        if (row == null) return;
+        drop(row);
+        if (!id.equals(current)) return;
+        current = null;
+        for (Map<String, Object> other : list) if (owner(other) == owner(row)) {
+            current = (String) other.get("id");
+            break;
+        }
+    }
+
     String remove(String id) {
-        drop(byId(id));
-        if (id != null && id.equals(current)) current = list.isEmpty() ? null : (String) list.get(0).get("id");
+        removeRow(id);
         save();
         return current;
     }
 
-    /** "Forget this phone": removes one company like remove(), and the list is on the disk before this returns – true once
-     *  it is; false leaves the removal in memory only, and the Forget's journal open for the next start (B2). */
+    /** The Forget journal stays open if this write fails. */
     boolean removeNow(String id) {
-        drop(byId(id));
-        if (id != null && id.equals(current)) current = list.isEmpty() ? null : (String) list.get(0).get("id");
+        removeRow(id);
         return store.putNow(saved());
     }
 
@@ -348,7 +416,7 @@ final class Companies {
         String shown = currentId();
         for (Map<String, Object> row : list) {
             String id = (String) row.get("id");
-            if (!shows(id)) continue;
+            if (!onPage(id)) continue;
             Map<String, Object> item = Json.map("id", id, "name", shownName(row));
             for (String field : new String[] {"avatar", "person", "logo"}) {
                 if (row.get(field) instanceof String) item.put(field, row.get(field));
@@ -410,7 +478,7 @@ final class Companies {
     private Map<String, String> saved() {
         Map<String, String> out = new LinkedHashMap<>();
         out.put("list", Json.write(list));
-        out.put("current", current);
+        out.put("current", current == null && !list.isEmpty() ? "" : current);
         out.put("next", String.valueOf(next));
         out.put("forgotten", forgotten.isEmpty() ? null : Json.write(forgotten));
         return out;

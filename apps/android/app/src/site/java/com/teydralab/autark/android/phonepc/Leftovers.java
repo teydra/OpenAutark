@@ -24,17 +24,20 @@ final class Leftovers {
     }
 
     private Leftovers() {}
+    // Only the very first clean, before any Machine.prepare, may identify a shared loader by name.
+    // The lock spans that pass: a second worker cannot enter its Linux while the first is looking.
+    private static boolean cold = true;
 
     /** Those of `all` that are from the Linux in `linux`; `self` is this process. */
-    static List<Integer> among(Map<Integer, One> all, int self, String linux) {
+    static List<Integer> among(Map<Integer, One> all, int self, String linux, boolean first) {
         List<Integer> found = new ArrayList<>();
-        for (Map.Entry<Integer, One> one : all.entrySet()) if (one.getKey() != self && ours(one.getValue().program, linux) && !below(all, one.getKey(), self)) found.add(one.getKey());
+        for (Map.Entry<Integer, One> one : all.entrySet()) if (one.getKey() != self && ours(one.getValue().program, linux, first) && !below(all, one.getKey(), self)) found.add(one.getKey());
         return found;
     }
 
     /** Every program in there runs as proot or proot's loader from the APK, whose folder changes with each update of the app. */
-    private static boolean ours(String program, String linux) {
-        return program.startsWith(linux + "/") || program.substring(program.lastIndexOf('/') + 1).startsWith("libproot");
+    private static boolean ours(String program, String linux, boolean first) {
+        return program.startsWith(linux + "/") || first && program.substring(program.lastIndexOf('/') + 1).startsWith("libproot");
     }
     private static boolean below(Map<Integer, One> all, int pid, int above) {
         One one = all.get(pid);
@@ -43,11 +46,13 @@ final class Leftovers {
     }
 
     /** Where proot itself still lives, the runtime is saving since its input ended: that gets `grace`. Nothing found costs one look. */
-    static void end(File proc, int self, File linux, long grace, Kill kill) {
+    static synchronized void end(File proc, int self, File linux, long grace, Kill kill) {
+        boolean first = cold;
+        cold = false;
         long until = System.nanoTime() + grace * 1_000_000L;
         while (true) {
             Map<Integer, One> all = read(proc);
-            List<Integer> found = among(all, self, linux.getPath());
+            List<Integer> found = among(all, self, linux.getPath(), first);
             if (found.isEmpty()) return;
             boolean saves = false;
             for (int pid : found) saves |= all.get(pid).program.contains("/libproot.so");

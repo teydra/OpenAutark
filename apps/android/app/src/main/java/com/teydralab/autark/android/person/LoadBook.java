@@ -3,6 +3,7 @@
 // - It belongs to one list and one key of this phone. With another one it begins empty.
 // - A tap keeps its own key for the company, sealed. Without it a second try would be a second device to the PC that gives.
 // - The file decides nothing: one that is gone or cannot be read costs rows until the devices are heard again.
+// - Also the one wish for a new company on a PC (NewCompany), until that company is here.
 // Owns: that file and the form of a row, a picture and a notice. Never: who is in the list, when to ask, the page.
 package com.teydralab.autark.android.person;
 
@@ -29,19 +30,22 @@ final class LoadBook {
     /** A company on another device. `digest`: of its picture, or null. */
     static final class Row {
         final String key, name, digest;
-        final boolean here;
-        Row(String key, String name, String digest, boolean here) { this.key = key; this.name = name; this.digest = digest; this.here = here; }
+        final boolean here, shifted;
+        Row(String key, String name, String digest, boolean here, boolean shifted) { this.shifted = shifted; this.key = key; this.name = name; this.digest = digest; this.here = here; }
 
         static Row of(Object value) {
             if (!(value instanceof Map)) return null;
             Map<?, ?> row = (Map<?, ?>) value;
             Object key = row.get("key"), name = row.get("name"), digest = row.get("digest"), state = row.get("state");
             boolean fits = is(key, KEY) && label(name) && (digest == null || is(digest, "[a-f0-9]{64}")) && ("here".equals(state) || "loading".equals(state));
-            return fits ? new Row((String) key, ((String) name).trim(), (String) digest, "here".equals(state)) : null;
+            boolean shifted = Boolean.TRUE.equals(row.get("shifted"));
+            if (row.containsKey("shifted") && !shifted) return null;
+            return fits ? new Row((String) key, ((String) name).trim(), (String) digest, "here".equals(state), shifted) : null;
         }
 
         Map<String, Object> map() {
             Map<String, Object> row = Json.map("key", key, "name", name, "state", here ? "here" : "loading");
+            if (shifted) row.put("shifted", true);
             if (digest != null) row.put("digest", digest);
             return row;
         }
@@ -52,25 +56,39 @@ final class LoadBook {
         final String company, name;
         byte[] seed;
         String ref, holder;
+        /** The asks with this key that `holder` gave no answer to. The file keeps only whether there is one. */
+        int unanswered;
         /** When it was pressed, and whether that press still runs. */
         long at;
         boolean open;
         Tap(String company, String name) { this.company = company; this.name = name; }
     }
 
-    /** What another device said it has: its nonce for this line, its companies, and what it gave. Null: not in form, and all of it falls. */
+    /** A company one of the person's PCs is to make. `id` stands for it there: asked again with it, no second one is made. */
+    static final class Wish {
+        final String id, name;
+        /** Who was asked, and the company's key once it is made; else null. */
+        String holder, key;
+        long at;
+        boolean open;
+        Wish(String id, String name) { this.id = id; this.name = name; }
+    }
+
+    /** What another device said it has: its nonce for this line, its companies, what it gave, and the person (or null). Null: not in form, and all
+     *  of it falls. */
     static final class Said {
         final String n;
         final List<Row> rows;
         final Object loads;
-        private Said(String n, List<Row> rows, Object loads) { this.n = n; this.rows = rows; this.loads = loads; }
+        final Profile profile;
+        private Said(String n, List<Row> rows, Object loads, Profile profile) { this.n = n; this.rows = rows; this.loads = loads; this.profile = profile; }
 
         static Said of(Object value) {
             if (!(value instanceof Map)) return null;
             Map<?, ?> said = (Map<?, ?>) value;
             if (!is(said.get("n"), SHORT) || Json.write(value).getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) return null;
             List<Row> rows = rowsOf(said.get("rows"));
-            return rows == null ? null : new Said((String) said.get("n"), rows, said.get("loads"));
+            return rows == null ? null : new Said((String) said.get("n"), rows, said.get("loads"), Profile.of(said.get("profile")));
         }
     }
 
@@ -81,6 +99,7 @@ final class LoadBook {
     final Map<String, List<Row>> rows = new LinkedHashMap<>();
     final Map<String, List<Map<String, Object>>> given = new LinkedHashMap<>();
     final Map<String, Tap> taps = new LinkedHashMap<>();
+    Wish wish;
     /** By digest. Only while the app runs: the devices tell them again. */
     final Map<String, String> pictures = new LinkedHashMap<>();
 
@@ -133,7 +152,7 @@ final class LoadBook {
     void of(String root, String me) {
         if (!read) { read(); read = true; }
         if (this.root.equals(root) && this.me.equals(me)) return;
-        boolean kept = !(rows.isEmpty() && given.isEmpty() && taps.isEmpty());
+        boolean kept = !(rows.isEmpty() && given.isEmpty() && taps.isEmpty() && wish == null);
         clear();
         this.root = root;
         this.me = me;
@@ -143,13 +162,13 @@ final class LoadBook {
     /** This phone is in no list any more. */
     void end() {
         if (!read) { read(); read = true; }
-        if (this.root.isEmpty() && rows.isEmpty() && given.isEmpty() && taps.isEmpty()) return;
+        if (this.root.isEmpty() && rows.isEmpty() && given.isEmpty() && taps.isEmpty() && wish == null) return;
         clear();
         root = me = "";
         try { disk.delete(FILE); } catch (Exception later) { write(); }
     }
 
-    private void clear() { rows.clear(); given.clear(); taps.clear(); pictures.clear(); }
+    private void clear() { rows.clear(); given.clear(); taps.clear(); pictures.clear(); wish = null; }
 
     /** Only devices that are in the list stay. True: something went. */
     boolean only(Collection<String> devices) {
@@ -165,6 +184,8 @@ final class LoadBook {
         write();
     }
 
+    void wish(Wish wish) { this.wish = wish; write(); }
+
     /** A disk that takes nothing costs the rows after the next start, nothing now. */
     void write() {
         try {
@@ -176,13 +197,14 @@ final class LoadBook {
             }
             List<Object> open = new ArrayList<>();
             for (Tap tap : taps.values()) {
-                Map<String, Object> row = Json.map("company", tap.company, "name", tap.name, "ref", tap.ref, "at", tap.at, "open", tap.open, "seed", Crypto.b64url(seal.seal(tap.seed)));
+                Map<String, Object> row = Json.map("company", tap.company, "name", tap.name, "ref", tap.ref, "at", tap.at, "open", tap.open, "unanswered", tap.unanswered > 0, "seed", Crypto.b64url(seal.seal(tap.seed)));
                 if (tap.holder != null) row.put("holder", tap.holder);
                 open.add(row);
             }
             all.put("rows", told);
             all.put("given", given);
             all.put("taps", open);
+            if (wish != null) all.put("wish", Json.map("id", wish.id, "name", wish.name, "holder", wish.holder, "key", wish.key, "at", wish.at, "open", wish.open));
             disk.write(NEXT, Crypto.utf8(Json.write(all)));
             disk.move(NEXT, FILE);
         } catch (Exception notNow) { /* the next change writes it all again */ }
@@ -204,6 +226,14 @@ final class LoadBook {
         }
         if (all.get("given") instanceof Map) for (Map.Entry<?, ?> one : ((Map<?, ?>) all.get("given")).entrySet())
             if (is(one.getKey(), KEY)) given.put((String) one.getKey(), givenBy((String) one.getKey(), one.getValue(), 0));
+        Map<?, ?> made = all.get("wish") instanceof Map ? (Map<?, ?>) all.get("wish") : Collections.emptyMap();
+        if (is(made.get("id"), SHORT) && label(made.get("name")) && made.get("at") instanceof Number) {
+            wish = new Wish((String) made.get("id"), (String) made.get("name"));
+            wish.holder = is(made.get("holder"), KEY) ? (String) made.get("holder") : null;
+            wish.key = is(made.get("key"), KEY) ? (String) made.get("key") : null;
+            wish.at = ((Number) made.get("at")).longValue();
+            wish.open = Boolean.TRUE.equals(made.get("open"));
+        }
         for (Object one : all.get("taps") instanceof List ? (List<?>) all.get("taps") : Collections.emptyList()) {
             Map<?, ?> row = one instanceof Map ? (Map<?, ?>) one : Collections.emptyMap();
             if (!is(row.get("company"), KEY) || !label(row.get("name")) || !(row.get("ref") instanceof String) || !(row.get("at") instanceof Number) || !(row.get("seed") instanceof String)) continue;
@@ -211,6 +241,7 @@ final class LoadBook {
             try { tap.seed = seal.open(Crypto.fromB64url((String) row.get("seed"))); } catch (Exception shut) { continue; } // without its key it is a new tap
             tap.ref = (String) row.get("ref");
             tap.holder = is(row.get("holder"), KEY) ? (String) row.get("holder") : null;
+            tap.unanswered = tap.holder != null && !Boolean.FALSE.equals(row.get("unanswered")) ? 1 : 0; // a file from before this word does not know
             tap.at = ((Number) row.get("at")).longValue();
             tap.open = Boolean.TRUE.equals(row.get("open"));
             taps.put(tap.company, tap);

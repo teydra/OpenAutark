@@ -1,5 +1,5 @@
 // Test rig for the meeting server: two (or more) PCs with real device identities, meshes and Meeting
-// services against the real self-hostable server (services/remote-relay) on loopback. Direct dials fail
+// services against the real self-hostable server (services/remote-relay) on loopback. Address dials fail
 // unless a test opens them (`reachable`); the connect flow is a small fake that records what arrives.
 // No Electron, no runtime process.
 
@@ -16,10 +16,10 @@ import { Meeting, type MeetingDeps } from '../../../src/runtime/devices/rendezvo
 import { systemClock } from '../../../src/runtime/system/clock.ts';
 import { fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
 
-export interface RelayHandle { port: number; url: string; stats(): { connections: number; devices: number; tunnels: number; pairs: number }; close(): Promise<void> }
+export interface RelayHandle { port: number; url: string; stats(): { connections: number; devices: number; introductions: number; directOnly: boolean; numbersOn: boolean }; close(): Promise<void> }
 
 /** The real server (TypeScript under services/, loaded by URL so the desktop typecheck stays apart; this package's `ws`). */
-/** `options`: more of the relay's own (services/remote-relay/src/relay.ts RelayOptions), e.g. `turn`. */
+/** `options`: more of the relay's own (services/remote-relay/src/relay.ts RelayOptions), e.g. `limits`. */
 export async function startRelay(port = 0, options: object = {}): Promise<RelayHandle> {
   const file = path.resolve(import.meta.dirname, '../../../../../services/remote-relay/src/relay.ts');
   const relay = await (await import(pathToFileURL(file).href)).createRelay({ port, host: '127.0.0.1', WebSocketServer, ...options });
@@ -34,7 +34,7 @@ export interface Pc {
   meeting: Meeting;
   db: ReturnType<typeof memoryDb>;
   relayUrl?: string;
-  /** Direct dials to this PC work (else they fail like a blocked network). */
+  /** Address dials to this PC work (else they fail like a blocked network). */
   reachable: boolean;
   /** Its peer listener port as told to the server. */
   port?: number;
@@ -75,6 +75,7 @@ export async function makePc(name: string, relayUrl?: string, more: Partial<Meet
     findable: () => pc.findable,
     port: () => pc.port,
     outsidePort: () => pc.outsidePort,
+    stun: () => [], // only local candidates in tests
     ...more,
   });
   pcs.set(pc.address, pc);

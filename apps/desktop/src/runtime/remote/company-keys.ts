@@ -11,7 +11,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { companyOwnership } from '../../host/company-ownership.ts';
 import { unprepared } from '../../host/follow-legacy.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
-import { pubIn } from '../company/keys.ts';
+import { isNewCompanyId } from '../../shared/company/codes.ts';
+import { companyIdIn, pubIn } from '../company/keys.ts';
 import { Db } from '../db/database.ts';
 import { userEntries } from '../numbers/entries.ts';
 import { selfNumbers } from '../numbers/store.ts';
@@ -24,15 +25,23 @@ type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 export type KeyRead = string | undefined | null;
 
 /** The company key a folder holds: undefined without a database or a key in it, null while its database cannot be read. */
-export const storedKey = (dir: string): KeyRead => readKey(dir, false);
+export const storedKey = (dir: string): KeyRead => readKey(dir, false, pubIn);
 
 /**
  * The same as the question "is this company on this PC?": undefined too when the folder's device was removed from it
  * (devices/removed-here.ts), so it can be added again. The folder still has its files: whether it is empty asks storedKey.
  */
-export const heldKey = (dir: string): KeyRead => readKey(dir, true);
+export const heldKey = (dir: string): KeyRead => readKey(dir, true, pubIn);
 
-function readKey(dir: string, held: boolean): KeyRead {
+// A pending key still counts for duplicate checks, but cannot yet be offered to another device.
+export function offeredKey(dir: string): { key: string; shifted?: true } | undefined {
+  return readKey(dir, true, (row) => {
+    const key = pubIn(row), id = companyIdIn(row);
+    return key && id ? { key, ...(isNewCompanyId(id) ? { shifted: true as const } : {}) } : undefined;
+  }) ?? undefined;
+}
+
+function readKey<T>(dir: string, held: boolean, read: (row: unknown) => T): T | null | undefined {
   const file = path.join(dir, DB_FILE);
   if (!existsSync(file)) return undefined;
   try {
@@ -40,9 +49,8 @@ function readKey(dir: string, held: boolean): KeyRead {
     using db = new DatabaseSync(file, { readOnly: true, timeout: 1000 });
     if (unprepared(db)) return undefined;
     const row = db.prepare("SELECT value FROM kv WHERE ns = 'company' AND key = 'key'").get();
-    const pub = row ? pubIn(JSON.parse(String(row.value))) : undefined;
     if (held && db.prepare("SELECT 1 FROM kv WHERE ns = 'company' AND key = 'removed-here'").get()) return undefined;
-    return pub;
+    return row ? read(JSON.parse(String(row.value))) : undefined;
   } catch { return null; }
 }
 

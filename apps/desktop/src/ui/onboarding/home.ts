@@ -10,6 +10,7 @@ import { platform } from '../lib/platform.ts';
 import { settings } from '../lib/store.ts';
 import { myIdHere } from '../shell/my-id/door.ts';
 import { leaveRequest, myId, myIdUnread, useMyId } from '../shell/my-id/state.ts';
+import { phoneHome } from './phone-home.ts';
 import { homeStage, isHome, type HomePress, type HomeStage } from './home-model.ts';
 
 const pressed = signal<HomePress | undefined>(undefined);
@@ -18,8 +19,9 @@ export const typedUser = signal<{ name: string; photo?: string }>({ name: '' });
 /** The chosen picture is being made small. It goes on after Back, so the card that opens again waits for it too. */
 export const photoReading = signal(false);
 
-/** Not once the setup is done: from then on the folder is a company, also while My ID still tells the older state. */
-const homesHere = (): boolean => userHomes.on && platform === 'desktop' && settings.value?.onboarding.step !== 'done' && myIdHere();
+/** Not once the setup is done: from then on the folder is a company, also while My ID still tells the older state. On a phone the
+ *  app says it (phone-home.ts). */
+const homesHere = (): boolean => userHomes.on && myIdHere() && (phoneHome.value || (platform === 'desktop' && settings.value?.onboarding.step !== 'done'));
 
 /** The screen of this window now (reactive). */
 export const homeNow = (): HomeStage => homeStage(homesHere(), myId.value, myIdUnread.value, pressed.value);

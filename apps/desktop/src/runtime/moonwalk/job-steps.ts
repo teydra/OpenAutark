@@ -23,11 +23,8 @@ export function typesText(keys = ''): boolean {
 
 export const openingStep = (address: string): string => `opening ${said(siteOf(address)) || 'the page'}`;
 export const readingStep = (host: string): string => `reading ${said(host) || 'the page'}`;
+export const LISTENING_STEP = 'listening for the rest';
 export const signingInStep = (host: string): string => `signing in on ${said(host)}`;
-
-/** The second look before a press that may matter. An address can carry more than its site, so only the site is named. */
-export const checkingStep = (c: MoonLine, name: string): string =>
-  `checking ${c.do === 'address' ? said(siteOf(c.whole ?? '')) || 'the address' : named(name, 'this step')} first`;
 
 /** Said just before the hands move. The names are those on the page; what goes into a field is not named. */
 export function stepOf(c: MoonLine, name: string, onto = ''): string {
@@ -52,6 +49,14 @@ export function stepOf(c: MoonLine, name: string, onto = ''): string {
   }
 }
 
+// ---- on a PC ----
+
+/** As in a browser, but with a program in place of an address and a window in place of the page. */
+export function pcStepOf(c: MoonLine, name: string, onto = ''): string {
+  if (c.do === 'address') return `opening ${named(c.text ?? '', 'a program')}`;
+  return stepOf(c, name, onto).replace(/the page$/, 'the window');
+}
+
 // ---- on a phone ----
 
 /** Names that every app gives its own buttons. On a phone the things to tap are mostly people, messages and files, and nothing in a
@@ -66,9 +71,6 @@ const own = (name: string): string => (OWN_WORDS.has(name.trim().toLowerCase()) 
 const KINDS: Record<string, string> = { field: 'a field', box: 'a switch', pick: 'a choice' };
 
 export const PHONE_READING = 'reading the screen';
-
-export const phoneCheckingStep = (c: MoonLine, name: string): string =>
-  (c.do === 'address' ? 'checking the app first' : `checking ${own(name) || 'the next tap'} first`);
 
 /** `kind`: what the look calls the thing (types.ts MoonPage.kinds). */
 export function phoneStepOf(c: MoonLine, name: string, kind = ''): string {

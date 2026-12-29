@@ -51,9 +51,9 @@ test('another program has the mark open for a moment: it is read all the same', 
   assert.deepEqual(readHome(dir), { user: ADA });
 });
 
-test('there are homes only together with My ID, and today there are none', () => {
-  assert.equal(homeOn(), false, 'the change that turns it on changes this line');
-  assert.equal(homeOn({ myId: true }), false, 'My ID alone brings no homes');
+test('there are homes only together with My ID, and both are on', () => {
+  assert.equal(homeOn(), true);
+  assert.equal(homeOn({ home: false, myId: true }), false, 'My ID alone brings no homes');
   assert.equal(homeOn({ home: true, myId: false }), false, 'no home without My ID');
   assert.equal(homeOn({ home: true, myId: true }), true);
 });

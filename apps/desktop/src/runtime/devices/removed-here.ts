@@ -19,7 +19,8 @@ export const REMOVED_REASON = 'This device was removed from the company.';
 /** Why a call or a ring does not begin here. */
 export const NO_CALLS_HERE = 'This device was removed from the company, so it can make no calls there.';
 
-export type RemovedHere = Pick<Removal, 'key' | 'at' | 'by'>;
+/** `first`: the device that said it first, where another one passed it on. `heard`: when it came, by the clock here. Neither: from an app before 28.12.2026. */
+export interface RemovedHere extends Pick<Removal, 'key' | 'at' | 'by'> { first?: string; heard?: number }
 
 /** When and by which device (its key) this device was removed from the company; undefined: it was not. */
 export function removedHere(db: Db): RemovedHere | undefined {
@@ -39,12 +40,12 @@ export function whileHere(db: Db): AbortSignal {
   return stay.signal;
 }
 
-export function setRemovedHere(db: Db, { key, at, by }: RemovedHere, now: number): void {
-  new KvRepo(db).set(NS, KEY, { key, at, by }, now);
+export function setRemovedHere(db: Db, { key, at, by, first, heard }: RemovedHere, now: number): void {
+  new KvRepo(db).set(NS, KEY, { key, at, by, ...(first ? { first } : {}), ...(heard === undefined ? {} : { heard }) }, now);
   const stay = stays.get(db);
   stays.delete(db);
   stay?.abort();
 }
 
-/** This device is in a company again. */
+/** This device is in a company again, or a person here said that it never left (company/asks.ts). */
 export function clearRemovedHere(db: Db): void { new KvRepo(db).delete(NS, KEY); }

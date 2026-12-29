@@ -74,7 +74,7 @@ function whatChat(services: Services, chat: ConversationSummary, agentId: string
 /** Where a meeting also takes place: its own link on Google Meet, Teams, Zoom … (settings.outsideLink). */
 const outside = (chat: ConversationSummary, agentId: string): string => {
   if (!isMeeting(chat.settings) || !chat.settings.outsideLink) return '';
-  if (meetingLink(chat.settings.outsideLink)?.service === 'zoom') return ' · Zoom link for people only: calls and agents cannot join';
+  if (meetingLink(chat.settings.outsideLink)?.service === 'zoom') return ' · has a Zoom link: a call here joins it once a person presses "Finish joining"; agents get no seat of their own there';
   if (chat.settings.outsideAgents && !chat.settings.outsideAgents.includes(agentId)) return ' · has an outside link that only other agents may join'; // b2 G6
   return ` · this meeting's outside link (call.outside joins it): ${chat.settings.outsideLink}`;
 };

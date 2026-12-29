@@ -48,6 +48,7 @@ test('phone: swipe a message to reply pulls it along with an arrow; feedback cel
   const shot = async (name) => { await page.waitForTimeout(150); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
   /** One touch step, then a frame or three: the page gets moves once per frame (a second move in the same frame replaces the first). */

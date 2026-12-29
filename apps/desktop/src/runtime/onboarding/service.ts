@@ -19,6 +19,7 @@
 // the start line, writes as the Manager anything but its first message, wakes anyone, invents profile facts, changes
 // accounts or a SYSTEM.md.
 
+import { markNewCompany } from '../company/keys.ts';
 import { leaveHome } from './user-home.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../../shared/model/onboarding.ts'; // the first-run methods (module augmentation)
@@ -54,13 +55,18 @@ export class Onboarding {
   /**
    * The layer is through: onboarding done, the Manager's first chat and its two opening lines there – the start line as
    * the person's, the Manager's first message below it (once, also when asked twice: the chat ends with that message
-   * already); nobody wakes.
+   * already); nobody wakes. A Start that broke off before its end, or one pressed again after it (a phone's company ends its
+   * first run by itself, remote/asked-company.ts), greets nobody a second time, also when the words or the last line are others.
    */
   start(): { conversationId: string } {
     const s = this.deps.services();
     const begin = (home: boolean) => {
-      const { managerId, conversationId, guided } = firstChat(s);
-      if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
+      const { completed, step } = s.settings.get().onboarding;
+      const { managerId, conversationId, guided } = firstChat(s, (completed && step === 'done') || !isSetUp(s));
+      if (!isSetUp(s)) { // "Set up team again" changes neither the room nor the ID format
+        createCompanyRoom(s);
+        markNewCompany(s.db);
+      }
       if (home) noteStart(s.db, s.host.app.dataDir, s.clock.now());
       // The greeting, not meeting creation, starts the question: a standalone phone already has its meeting
       // before its first Start. Never seed the shared user setting with a question in place of a real answer.
@@ -115,6 +121,7 @@ export function resumeStart(s: RuntimeServices): 'made' | 'failed' | undefined {
     const { managerId, conversationId } = s.db.tx(() => {
       const chat = firstChat(s);
       createCompanyRoom(s);
+      markNewCompany(s.db);
       keepStart(s.db, id, s.clock.now());
       return chat;
     });
@@ -144,15 +151,17 @@ function untouched(s: RuntimeServices): boolean {
   return !hadCompanyRoom(s) && !s.db.get('SELECT 1 FROM messages LIMIT 1');
 }
 
-/** The Manager, his first chat and its two opening lines; what is there already stays as it is. */
-function firstChat(s: RuntimeServices): { managerId: string; conversationId: string; guided: boolean } {
+/** The Manager, his first chat and its two opening lines; what is there already stays as it is. `once`: any line of his there is that greeting. */
+function firstChat(s: RuntimeServices, once = false): { managerId: string; conversationId: string; guided: boolean } {
   const manager = managerAgent(s.org.list()) ?? s.org.ensureSeed(); // none yet: made to connect, then set up as its own
   if (!manager) throw new WorkforceError('not_found', agentsCome(s.db) ? 'This device has joined a company. Its agents are on their way here.' : 'There is no Manager on the team.');
   const conversationId = managerFirstChat(withoutOthers(s, s.chats.list()), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
   const { start, answer } = setupLines(s);
   const guided = Boolean(answer && setupBrief(s)); // the greeting asks about the devices, and the reply to it follows model-only instructions
   const last = s.chats.messages(conversationId, { limit: 1 }).at(-1);
-  if (answer && !(last?.authorId === manager.id && last.body === answer)) {
+  const greeted = (last?.authorId === manager.id && last.body === answer)
+    || (once && s.db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND author_id = ? LIMIT 1', [conversationId, manager.id]) !== undefined);
+  if (answer && !greeted) {
     // The start note and greeting appear together or not at all.
     s.db.tx(() => {
       if (start) s.chats.send({ conversationId, body: start, authorId: HUMAN_ID, authorKind: 'human', deliver: false, meta: { via: 'start' } }); // a note in every view; the agent still reads it as the person's line

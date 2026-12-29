@@ -233,7 +233,7 @@ function stoppedChats(s: HandlerContext['services'], runId: string, bar: boolean
 type StopServices = Pick<HandlerContext['services'], 'runs' | 'dispatcher' | 'db' | 'bus'>;
 
 /**
- * The Stop of a run (runs.cancel): stopped here, or by the PC whose live state names it (F21); `shown` (the live bar's
+ * The Stop of a run (runs.cancel): stopped here, or by the PC whose live state names it (F21); `shown` (the work view's
  * Stop: its agent and chat) – when that run is over or unknown, the agent's run of the same job that chat's bar shows now,
  * here or on its PC (27.12.2026: one agent has several jobs in a chat, and a late Stop of one never ends another);
  * when nothing of it runs any more, the bar hears so again and the Stop is done. False: no PC knows the run.

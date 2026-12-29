@@ -24,7 +24,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
-import { connect } from '../e2e/lib/runtime-client.mjs';
+import { connect, runEndedAfter } from '../e2e/lib/runtime-client.mjs';
 import { expectStable } from './lib/stable.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
@@ -230,6 +230,47 @@ test('call cell: two voice conversations, the focused chat listens, End per chat
   await talk.waitFor({ timeout: 15_000 });
   await waitTitles((now) => now.length === 2 && now.every((title) => /^Call · .+ · \d+:\d{2}$/.test(title)), 'talking again was a second call, ended by the dictation');
   assert.ok((await callRows()).every((row) => typeof row.meta.call.endedAt === 'number'));
+
+  // Two real turns on the demo engine, neither ends by itself. Stop one from the PC panel,
+  // then the other from the full-screen phone layout. Neither tap ends the call.
+  const quill = await rpc.call('agents.create', { name: 'Quill', role: 'Writer', managerId: manager.id });
+  const team = [manager, quill];
+  const review = await rpc.call('chats.create', { title: 'Review', agentIds: team.map((agent) => agent.id) });
+  await rpc.call('events.subscribe', { topics: ['org', 'system', ...team.map((agent) => 'runs:' + agent.id)] });
+  await open(review);
+  await cell.locator('button[aria-label="Join"]').click({ timeout: 10_000 });
+  await barShows('Review', 'review call');
+  const callId = await panel.getAttribute('data-call');
+  assert.ok(callId);
+  // A group starts with the lead in and the other agent listening.
+  await panel.locator('.call-listening').click({ timeout: 10_000 });
+  await page.locator('.call-listening-list').getByRole('button', { name: 'Bring in' }).click({ timeout: 10_000 });
+  await panel.locator('.call-in').nth(1).waitFor({ timeout: 10_000 });
+  assert.equal(await panel.locator('.stop-run').count(), 0, 'idle faces have no Stop');
+  for (const agent of team) await rpc.call('tasks.create', { conversationId: review.id, title: agent.name + ' reviews the layout [[hang:bash]]', to: agent.id });
+  const working = (event, agent) => event.active.find((run) => run.agentId === agent.id && run.chats?.includes(review.id) && run.taskId && run.runId && !run.split);
+  const both = await rpc.waitFor('agent.activity', (event) => team.every((agent) => working(event, agent)), 60_000);
+  const stop = (view, agent) => view.locator('.call-in[data-agent="' + agent.id + '"]').getByRole('button', { name: 'Stop ' + agent.name, exact: true });
+  const press = async (view, agent) => {
+    const runId = working(both, agent).runId;
+    const ended = await runEndedAfter(rpc, (run) => run.id === runId, () => stop(view, agent).click({ timeout: 10_000 }), 15_000);
+    assert.equal(ended.status, 'interrupted');
+    await view.locator('.call-in[data-agent="' + agent.id + '"] .stop-run').waitFor({ state: 'detached', timeout: 10_000 });
+    assert.equal(await view.getAttribute('data-call'), callId);
+    assert.equal(await view.getByRole('button', { name: 'Hang up', exact: true }).isVisible(), true);
+  };
+  for (const agent of team) await stop(panel, agent).waitFor({ timeout: 10_000 });
+  await shot('call-stop-pc');
+  await press(panel, manager);
+  assert.ok(await stop(panel, quill).isVisible(), 'other agent still working');
+  await size(390, 844);
+  const phone = page.locator('.in-call.phone');
+  await stop(phone, quill).waitFor({ timeout: 10_000 });
+  await shot('call-stop-phone');
+  assert.ok((await stop(phone, quill).boundingBox()).height >= 44);
+  await press(phone, quill);
+  await phone.getByRole('button', { name: 'Hang up', exact: true }).click();
+  await phone.waitFor({ state: 'detached', timeout: 10_000 });
 
   // B-082: a conversation loads its turn models from app://app/turn/ and leaves out one that is not downloaded – that
   // route answers 404 then (main/protocols/handlers.ts), as in this fresh profile; the detector keeps its level fallback

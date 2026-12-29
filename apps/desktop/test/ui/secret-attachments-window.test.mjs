@@ -39,6 +39,7 @@ test('secret attachment: desktop capture, durable draft, send, four layouts and 
   await page.waitForSelector('.shell', { timeout: 60_000 });
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, PERSON_TOKEN, 'cli'); // FX1: the person's own token (runtime.json's launch token is no person)
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const manager = (await rpc.call('agents.list')).find(agent => agent.template === 'manager');
   const chat = await rpc.call('chats.create', { agentIds: [manager.id] });
   await page.evaluate(id => { location.hash = `#/chat/${id}`; }, chat.id);

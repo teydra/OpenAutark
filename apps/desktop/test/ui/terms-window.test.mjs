@@ -9,6 +9,7 @@
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { OFFLINE_MY_ID } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -40,6 +41,9 @@ test('the terms come first and once; Full Autark is signed and switched off in S
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.waitForSelector('.shell', { timeout: 60_000 });
+  await page.addInitScript(OFFLINE_MY_ID);
+  await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
 
   const WIDTHS = [[1280, 820, 'pc'], [640, 480, 'small'], [420, 860, 'phone']];

@@ -2,7 +2,7 @@
 // QR code, and under it the number as text. Code and number are one button, which shows both large (qr.tsx). They stand below
 // the name, so a long name may shorten and never touches the number. While there is no QR code in this build (door.ts qrOn) the
 // number stands there alone. Where this device has no My ID to show: what is the case, with its question or button.
-// Owns: these parts and the pieces the My ID views share (Back, Show, the two choices, a sentence). Never: which view stands (menu.tsx).
+// Owns: these parts and the pieces the My ID views share (Back, Show, the older code's row, the two choices, a sentence). Never: which view stands (menu.tsx).
 
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
@@ -11,10 +11,11 @@ import { Icon } from '../../lib/icons.tsx';
 import { Button } from '../../lib/ui.tsx';
 import { groupDigits } from '../../settings/connect-text.ts';
 import { useSubmit } from '../../settings/controls.tsx';
+import { RegistrationNote } from '../LocalProfile.tsx';
 import { onPhone, qrOn } from './door.ts';
 import { beFirst, loadMyId, myId, myIdQr, qrFailed } from './state.ts';
 import { Whose } from './whose.tsx';
-import { asksFirst, FIRST_HELP, FIRST_QUESTION, givesUp, noticeLine, numberLine } from './words.ts';
+import { asksFirst, comesLine, FIRST_HELP, FIRST_QUESTION, givesUp, goneLabel, noticeLine, numberLine, OLD_ROW, TWIN_BUTTON, twinLine } from './words.ts';
 
 /** The window that speaks for this device's key, when it is another one: only there the buttons that sign work. */
 export interface Speaker { name?: string; show: () => void }
@@ -30,6 +31,11 @@ export function freshKey(event: KeyboardEvent): void {
 
 export function BackRow(props: { onBack: () => void }) {
   return <button type="button" class="menu-item" onClick={props.onBack}><Icon name="arrow-left" size={18} /><span class="menu-label">Back</span></button>;
+}
+
+/** To the open company's own code (company-code.tsx), which an iPhone and an older app ask for. */
+export function OldRow(props: { button?: RefObject<HTMLButtonElement>; onPress: () => void }) {
+  return <button ref={props.button} type="button" class="menu-item" onClick={props.onPress}><span class="menu-label">{OLD_ROW}</span><Icon name="caret-right" size={14} /></button>;
 }
 
 /** Brings the window to the front that can do it. */
@@ -93,6 +99,7 @@ export function Choices(props: { state: MyId; onFirst: () => void; onConnect: ()
     <div class="my-id-choices" role="group" aria-label={FIRST_QUESTION}>
       <p class="my-id-question">{FIRST_QUESTION}</p>
       {props.state.is === 'ask' && <p class="my-id-small">{FIRST_HELP}</p>}
+      <RegistrationNote kind="yes" />
       <Button busy={form.busy} onClick={yes}>Yes</Button>
       <Button disabled={form.busy} onClick={props.onConnect}>No, connect it to my other device</Button>
       {form.error && <p class="my-id-error" role="alert">{form.error}</p>}
@@ -100,13 +107,39 @@ export function Choices(props: { state: MyId; onFirst: () => void; onConnect: ()
   );
 }
 
-/** Where My ID would stand while this device shows none; nothing on a device that is in one. */
-export function Notice(props: { state: MyId | null; speaker?: Speaker; onFirst: () => void; onConnect: () => void; onSetUpAgain: () => void }) {
+/** Its My ID comes from another own device: which one, and what helps. The first question stays one step behind. */
+function Comes(props: { from: NonNullable<MyId['from']>; speaker?: Speaker; onConnect: () => void; onGone: () => void }) {
+  const { from, speaker } = props;
+  return (
+    <>
+      <p role="status">{whole(comesLine(from))}</p>
+      {speaker ? from.name && <ShowButton speaker={speaker} /> : <>
+        {from.there && <Button onClick={props.onConnect}>Type My ID</Button>}
+        {from.name && <button type="button" class="my-id-quietly" onClick={props.onGone}>{goneLabel(from.name)}</button>}
+      </>}
+    </>
+  );
+}
+
+/** Where My ID would stand while this device shows none. On a device that is in one: only that another own device has a different one. */
+export function Notice(props: { state: MyId | null; speaker?: Speaker; onFirst: () => void; onConnect: () => void; onSetUpAgain: () => void; onOther: () => void }) {
   const { state, speaker } = props;
   const form = useSubmit();
+  const [gone, setGone] = useState(''); // the device the person says will not come back
   if (!state) return null;
   const joins = !!speaker && !!state.joining;
-  if (state.is === 'in' && !joins) return null;
+  if (state.is === 'in' && !joins) {
+    return state.twin ? (
+      <div class="my-id-notice" role="group" aria-label="My ID">
+        <p>{whole(twinLine(state.twin))}</p>
+        {speaker ? <ShowButton speaker={speaker} /> : <Button class="small" onClick={props.onOther}>{TWIN_BUTTON}</Button>}
+      </div>
+    ) : null;
+  }
+  if (state.is === 'ask' && state.from && !joins && !state.incomplete && (!gone || state.from.name !== gone)) {
+    const { from } = state;
+    return <div class="my-id-notice" onKeyDownCapture={freshKey} role="group" aria-label="My ID"><Comes from={from} speaker={speaker} onConnect={props.onConnect} onGone={() => setGone(from.name ?? '')} /></div>;
+  }
   const line = joins ? 'This device is connecting to your My ID.' : noticeLine(state);
   const asks = !joins && asksFirst(state);
   const open = async () => { await loadMyId(); if (myId.peek()?.is === 'sealed') throw new Error('It still does not open.'); };

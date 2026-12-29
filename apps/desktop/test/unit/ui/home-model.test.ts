@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLine, homeStage, isHome, isUnknown, joinHolds, NAME_MAX, typedName } from '../../../src/ui/onboarding/home-model.ts';
+import { connectLine, homeStage, isHome, isUnknown, joinHolds, resumeSetup, NAME_MAX, typedName } from '../../../src/ui/onboarding/home-model.ts';
 import type { MyId } from '../../../src/shared/model/my-id.ts';
 
 const state = (part: Partial<MyId>): MyId => ({ is: 'none', devices: [], ...part }) as unknown as MyId;
@@ -70,4 +70,19 @@ test('the connect row says how the request stands', () => {
   assert.equal(connectLine({ status: 'waiting' }, false), 'Waiting for the company');
   assert.equal(connectLine({ status: 'confirm' }, false), 'Waiting for your yes');
   assert.equal(connectLine({ status: 'accepted' }, false), 'Joining the company');
+});
+
+test('only an explicitly requested New company resumes after My ID confirms and no company is joining', () => {
+  const home = { begin: 'connect', setup: true } as const;
+  const linked = state({ home, is: 'in' });
+  assert.equal(resumeSetup(null, true), false);
+  assert.equal(resumeSetup(state({ home, joining: joining({ proved: true }) }), true), false);
+  const unnamed = state({ home: { ...home, needsName: true }, is: 'in' });
+  assert.equal(homeStage(true, unnamed, false, 'who'), 'create');
+  assert.equal(resumeSetup(unnamed, true), false);
+  assert.equal(resumeSetup(linked, false), false);
+  assert.equal(resumeSetup(linked, true, 'joins'), false);
+  assert.equal(resumeSetup(linked, true), true);
+  assert.equal(resumeSetup(state({ home: { begin: 'connect' }, is: 'in' }), true), false);
+  assert.equal(resumeSetup(state({ home: {}, is: 'in' }), true), false);
 });

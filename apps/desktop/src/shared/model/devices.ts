@@ -88,9 +88,11 @@ export function compareAppVersions(a: string, b: string): number {
 /**
  * Why a device waits here (runtime/company/heard.ts): it came into the company after another one was removed, maybe through it. Nothing
  * runs on it from here and nothing is sent to it. `of`: that removed device. `waits`: the PCs whose word is still missing – theirs lets
- * it go by itself. `keep`: a person may let it go on this PC (devices.keep).
+ * it go by itself. `keep`: a person may let it go on this PC (devices.keep). `pair`: two removals speak against each other, so a person
+ * is asked whether it is still theirs (runtime/company/asks.ts): `by` took it out, `other` took that one out, `out` goes when they
+ * keep it. Such a device may be removed here already, or be this one.
  */
-export interface DeviceHold { of?: string; waits: string[]; keep: boolean }
+export interface DeviceHold { of?: string; waits: string[]; keep: boolean; pair?: { by?: string; other?: string; out?: string } }
 
 export interface Device {
   id: string;

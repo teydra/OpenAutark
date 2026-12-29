@@ -127,7 +127,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
       await page.keyboard.press('Enter');
       await panel.waitFor({ timeout: 10_000 });
       assert.equal(await panel.locator('.details-member').count() > 0, true, 'who is in the meeting');
-      for (const label of ['Name', 'Notifications', 'Google Meet, Teams or Zoom', 'Delete meeting']) assert.equal(await panel.locator('.set-row-label', { hasText: label }).count(), 1, label);
+      for (const label of ['Name', 'Notifications', 'Outside meeting', 'Delete meeting']) assert.equal(await panel.locator('.set-row-label', { hasText: label }).count(), 1, label);
       assert.equal(await panel.evaluate((node) => node.contains(document.activeElement)), true, 'the keyboard is in the settings');
       assert.equal(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), true, 'nothing is wider than the panel');
       await shot(`${kind}-settings-${from === '#/calls' ? 'list' : 'meeting'}`);
@@ -154,7 +154,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
         await link.press('Enter');
         await page.waitForFunction(([input, value]) => input.value === value, [await link.elementHandle(), kept], { timeout: 10_000 });
         if (typed === '81234567890') {
-          await panel.getByText('Open the link yourself. Calls and agents cannot join Zoom.').waitFor({ timeout: 10_000 });
+          await panel.getByText('Calls here join this Zoom meeting. Press “Finish joining” in the call.').waitFor({ timeout: 10_000 });
           assert.equal(await panel.getByText('May join the meeting link').count(), 0);
         } else if (kept) await shot(`${kind}-link-${from === '#/calls' ? 'list' : 'meeting'}`);
       }

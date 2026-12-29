@@ -16,6 +16,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -102,6 +104,35 @@ test('computer use on a disposable window: UIA, OCR, close (keyboard and mouse w
   t.diagnostic(`computer-use live${input ? '' : ' (no keyboard/mouse)'}: ${numbers.join(', ')}`);
 });
 
+test('a save window takes the name set in its field, and a press does not wait for the question it opens', { skip: !live, timeout: 90_000 }, async (t) => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'wf-cu-save-'));
+  await writeFile(path.join(folder, 'wanted.txt'), 'old');
+  const form = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'fixtures', 'cu-save.ps1'), folder], { stdio: 'ignore' });
+  const log = new MemoryLogger();
+  const helper = new WindowsHelper({ supervisor: new Supervisor({ log }), scriptPath: path.join(root, 'resources', 'computer', 'windows-helper.ps1'), log, appPids: () => [process.pid] });
+  t.after(async () => { await helper.dispose(); form.kill(); await rm(folder, { recursive: true, force: true, maxRetries: 5 }); });
+
+  /** An element of the save window or of a question in front of it, by its automation id. */
+  const find = async (aid: string, role: string): Promise<{ hwnd: number; rid: string }> => {
+    for (let i = 0; i < 40; i++) {
+      for (const win of (await helper.call<(Win & { pid?: number })[]>('windows', {}, { timeoutMs: 60_000 })).filter((w) => w.pid === form.pid)) {
+        const { nodes } = await helper.call<{ nodes: (Node & { aid?: string })[] }>('tree', { hwnd: win.hwnd, depth: 40, maxNodes: 2000, job: true });
+        const found = nodes.find((n) => n.aid === aid && n.role === role);
+        if (found) return { hwnd: win.hwnd, rid: found.rid };
+      }
+      await delay(250);
+    }
+    throw new Error(`no ${role} with the id ${aid}`);
+  };
+  await helper.call('act', { ...(await find('1001', 'edit')), action: 'set_value', value: path.join(folder, 'wanted.txt') });
+  const save = await find('1', 'button');
+  const [, pressMs] = await timed(() => helper.call('act', { ...save, action: 'invoke', settleMs: 0 }));
+  await helper.call('act', { ...(await find('CommandButton_6', 'button')), action: 'invoke', settleMs: 0 });
+  for (let i = 0; i < 40 && form.exitCode === null; i++) await delay(250);
+  assert.equal(await readFile(path.join(folder, 'result.txt'), 'utf8'), 'OK wanted.txt');
+  assert.ok(pressMs < 3000, `the press came back after ${pressMs} ms`);
+  t.diagnostic(`press with a question behind it: ${pressMs} ms`);
+});
 test('B-044: a guarded control of the app\'s own window refuses an agent, the rest of it stays operable (real click with WORKFORCE_LIVE_COMPUTER=1)', { skip: !live, timeout: 120_000 }, async (t) => {
   const form = spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'fixtures', 'cu-form.ps1')], { stdio: 'ignore' });
   const log = new MemoryLogger();
@@ -160,4 +191,45 @@ test('B-044: a guarded control of the app\'s own window refuses an agent, the re
     assert.ok(asked.some((query) => query.keyboard === true), 'keys into the app window were checked too');
   });
   await computer.act({ ref: ref(/window "WF-CU-Check" \[ref=(e\d+)\]/) ?? field, action: 'window_close' });
+});
+
+test('Autark in front: a click on a normal window behind it brings that window forward and lands, all else stays refused', { skip: input ? false : 'moves the real mouse and keyboard: set WORKFORCE_LIVE=1 and WORKFORCE_LIVE_COMPUTER=1', timeout: 120_000 }, async (t) => {
+  const open = (...args: string[]) => spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'fixtures', 'cu-form.ps1'), ...args], { stdio: 'ignore' });
+  // "Own" stands in for Autark's window, "Other" is an ordinary app window, "Overlay" is kept on top like a touch keyboard.
+  const own = open('-Title', 'WF-CU-Own', '-Normal', '-Left', '40', '-Top', '60');
+  const other = open('-Title', 'WF-CU-Other', '-Normal', '-Left', '40', '-Top', '320');
+  const overlay = open('-Title', 'WF-CU-Overlay', '-Left', '40', '-Top', '540');
+  const log = new MemoryLogger();
+  const helper = new WindowsHelper({ supervisor: new Supervisor({ log }), scriptPath: path.join(root, 'resources', 'computer', 'windows-helper.ps1'), log });
+  t.after(async () => { await helper.dispose(); for (const form of [own, other, overlay]) form.kill(); });
+
+  const windows = () => helper.call<Win[]>('windows', {}, { timeoutMs: 60_000 });
+  const found = async (title: string): Promise<{ hwnd: number; mark: { x: number; y: number } }> => {
+    for (let i = 0; i < 60; i++) {
+      const win = (await windows()).find((w) => w.title === title);
+      const rect = win && (await helper.call<{ nodes: Node[] }>('tree', { hwnd: win.hwnd, depth: 4, max: 80 })).nodes.find((n) => n.role === 'button' && n.name === 'Mark')?.rect;
+      if (win && rect) return { hwnd: win.hwnd, mark: { x: Math.round(rect[0] + rect[2] / 2), y: Math.round(rect[1] + rect[3] / 2) } };
+      await delay(500);
+    }
+    throw new Error(`window "${title}" did not appear`);
+  };
+  const [mine, app, top] = [await found('WF-CU-Own'), await found('WF-CU-Other'), await found('WF-CU-Overlay')];
+  const inFront = async () => (await windows()).find((w) => w.foreground)?.hwnd;
+  const title = async (hwnd: number) => (await windows()).find((w) => w.hwnd === hwnd)?.title;
+  const ownInFront = async () => { await helper.call('focus_window', { hwnd: mine.hwnd }); assert.equal(await inFront(), mine.hwnd); };
+  const wayOn = /steps with focus_window first/;
+  await helper.call('config', { appPids: [own.pid!], apps: null, front: true, again: true });
+
+  await ownInFront();
+  await helper.call('click', app.mark);
+  await delay(400);
+  assert.match(await title(app.hwnd) ?? '', /^Done 1/, 'the click landed');
+  assert.equal(await inFront(), app.hwnd, 'and its window is in front');
+
+  await ownInFront();
+  await assert.rejects(helper.call('type', { text: 'x' }), wayOn);
+  await assert.rejects(helper.call('click', mine.mark), wayOn);
+  await assert.rejects(helper.call('click', top.mark), wayOn);
+  await delay(400);
+  assert.deepEqual([await title(mine.hwnd), await title(top.hwnd)], ['WF-CU-Own', 'WF-CU-Overlay'], 'nothing was pressed there');
 });

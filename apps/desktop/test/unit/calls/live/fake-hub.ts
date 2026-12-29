@@ -72,9 +72,9 @@ export class FakeHub implements CallLiveHub {
     if (call.voice) this.put({ ...call, voice: { ...call.voice, mode } });
   }
 
-  setVoiceModel(callId: string, model: string): void {
+  setVoiceModel(callId: string, model: string, route?: CallVoiceState): void {
     const call = this.calls.get(callId);
-    if (call?.voice) this.put({ ...call, voice: { ...call.voice, model } });
+    if (call?.voice) this.put({ ...call, voice: { ...call.voice, ...route, model } });
   }
 
   setGate(callId: string, gate: { pending: boolean }): void { this.put({ ...this.require(callId), gate }); }

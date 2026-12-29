@@ -55,7 +55,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $dir = 'apps/desktop/dist/win-unpacked'
-          foreach ($name in 'Autark.exe','resources/app.asar','resources/elevate.exe','resources/app.asar.unpacked/resources/broker/AutarkDesktopBroker.exe','resources/app.asar.unpacked/resources/broker/AutarkWakeHelper.exe') {
+          foreach ($name in 'Autark.exe','resources/app.asar','resources/elevate.exe','resources/app.asar.unpacked/resources/broker/AutarkDesktopBroker.exe','resources/app.asar.unpacked/resources/broker/schedule/AutarkWakeHelper.exe') {
             if (!(Test-Path -LiteralPath (Join-Path $dir $name) -PathType Leaf)) { throw "Missing payload: $name" }
           }
           if ((Get-AuthenticodeSignature -LiteralPath "$dir/Autark.exe").Status -ne 'NotSigned') { throw 'Unexpected signature' }
@@ -97,10 +97,20 @@ jobs:
           $md = @("### SignPath test signing", "", "Signing request: $env:SIGNING_REQUEST_URL", "", "| file | status | signer |", "| --- | --- | --- |")
           $md += $rows | ForEach-Object { "| ``$($_.file)`` | $($_.status) | $($_.signer) |" }
           $md | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
-          $own = $rows | Where-Object { $_.file -eq 'Autark.exe' }
-          # The test policy signs with SignPath's self-signed "Test certificate for 'OpenAutark [OSS]'" (status UnknownError is
-          # expected: it is not trusted by Windows); the release policy will show "SignPath Foundation" and status Valid.
-          if (!$own -or $own.status -eq 'NotSigned' -or $own.signer -notmatch "Test certificate for 'OpenAutark \[OSS\]'|SignPath Foundation") { throw 'Autark.exe is not signed with a SignPath certificate' }
+          # Only the test policy uses a self-signed certificate (UnknownError on the runner).
+          # Require the same certificate for both files, including the helper at its packaged path.
+          $thumb = $null
+          foreach ($name in 'Autark.exe','resources/app.asar.unpacked/resources/broker/schedule/AutarkWakeHelper.exe') {
+            $own = @($rows | Where-Object { $_.file.Replace('\','/') -eq $name })
+            if ($own.Count -ne 1) { throw "Expected one signed file: $name" }
+            $sig = $own[0]
+            $test = $sig.signer -match "Test certificate for 'OpenAutark \[OSS\]'" -and $sig.status -in 'Valid','UnknownError'
+            $production = $sig.signer -match 'SignPath Foundation' -and $sig.status -eq 'Valid'
+            if (!($test -or $production) -or !$sig.thumbprint -or ($thumb -and $sig.thumbprint -ne $thumb)) {
+              throw "Unexpected signature on ${name}: $($sig.status)"
+            }
+            $thumb = $sig.thumbprint
+          }
         env:
           SIGNING_REQUEST_URL: ${{ steps.signpath.outputs.signing-request-web-url }}
       - name: Upload the signature report

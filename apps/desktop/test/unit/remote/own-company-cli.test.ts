@@ -75,7 +75,7 @@ test('the first start of a phone alone, everything written at once; the next sta
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
   const company = (await first.heard('company')).company;
-  assert.equal(typeof company, 'string');
+  assert.equal(company, null, 'offline: no unconfirmed number');
   // `awake` may come before it: "awake all day on mains" holds until the start has switched it off, for a joined phone too. `due` does: the clock runs first.
   assert.deepEqual(first.said().filter((line) => !('awake' in line) && !('due' in line)).slice(0, 2).map((line) => Object.keys(line)), [['ready', 'port'], ['company']], 'today\'s order');
   assert.equal(first.said().filter((line) => 'awake' in line).at(-1)?.awake ?? false, false, 'nothing works, so the phone may sleep');

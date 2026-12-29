@@ -1,6 +1,6 @@
 // "Add to this device" on a PC that several people use (runtime/remote/profile-pc.ts followCompany): the company is added for
 // the user of the company that asks, and for nobody when that one goes to somebody else in the same moment. Two made-up PCs
-// (account-rig.ts); Kim uses the Laptop too.
+// (account-rig.ts); Kim is a second legacy profile of the same local user. A separately registered user cannot receive the company.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -11,11 +11,11 @@ import { createForProfile, joinProfile, localProfile, profileEntries } from '../
 import { twoPcs } from './account-rig.ts';
 
 /** On the Laptop: the person's first company, which asks, Kim's company-2 and one more of that person, company-3. */
-async function shared(label: string) {
+async function shared(label: string, registered = false) {
   const { two, a2Dir, b } = await twoPcs(label);
   const app = two.app(a2Dir);
   const entries = () => profileEntries(app, listCompanies(app));
-  const kim = localProfile(two.app(two.dir(createForProfile(app, entries(), { company: 'Kims', name: 'Kim' }))))!.id;
+  const kim = localProfile(two.app(two.dir(createForProfile(app, entries(), { company: 'Kims', name: 'Kim', own: !registered }))))!.id;
   const person = localProfile(app)!.id;
   two.later('Studio');
   return {
@@ -49,6 +49,13 @@ function beforeOwnerWrite(t: TestContext, work: () => void): void {
 
 test('a company added from the other PC goes to the user of the company that asked', async () => {
   const { add, users } = await shared('for-user');
+  assert.deepEqual(await add(), { ok: true, id: 'company-4' });
+  assert.deepEqual(users(), ['person', 'Kim', 'person', 'person']);
+});
+
+test('a different registered user cannot take the requesting company or its addition', async () => {
+  const { give, add, users } = await shared('separate-user', true);
+  assert.throws(give, { code: 'not_found' });
   assert.deepEqual(await add(), { ok: true, id: 'company-4' });
   assert.deepEqual(users(), ['person', 'Kim', 'person', 'person']);
 });

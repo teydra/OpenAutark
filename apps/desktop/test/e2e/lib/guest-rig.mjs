@@ -31,13 +31,14 @@ export const bridge = (relay) => (page) => {
 
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
 const assets = await guestAssets(website);
-/** The website's /meet folder as its build makes it. */
+/** The website's /meet folder as its build makes it: the older hosts' page as it lies there, the current one under 2/. */
 function guestFile(name) {
-  const file = name || 'index.html';
+  const file = !name || name.endsWith('/') ? name + 'index.html' : name;
   const contentType = TYPES[file.split('.').pop()];
-  if (file === 'index.html') return { contentType, body: readFileSync(path.join(website, 'public/meet/index.html'), 'utf8') };
-  if (assets[file]) return { contentType, body: assets[file] };
-  const module = file.replace(/\.js$/, '');
+  if (!file.startsWith('2/') || file === '2/index.html') return { contentType, body: readFileSync(path.join(website, 'public/meet', file), 'utf8') };
+  const own = file.slice(2);
+  if (assets[own]) return { contentType, body: assets[own] };
+  const module = own.replace(/\.js$/, '');
   return { contentType, body: guestModule(readFileSync(path.join(src, module + '.ts'), 'utf8'), module) };
 }
 
@@ -47,8 +48,12 @@ export const watchPeers = () => {
   window.testPeers = [];
   window.RTCPeerConnection = class extends Peer { constructor(...args) { super(...args); window.testPeers.push(this); } };
 };
-/** What a page's open connections decoded so far: one entry per connection. */
-export const received = (page) => page.evaluate(async () => Promise.all(window.testPeers.filter((peer) => peer.connectionState === 'connected').map(async (peer) => {
+/** The waiting room needs exactly one control channel, and no media. */
+export async function waitingForAdmission(page) {
+  assert.deepEqual(await page.evaluate(() => window.testPeers.map(peer => [peer.sctp?.state, peer.getTransceivers().length])), [['connected', 0]]);
+}
+/** Only the media connections: the separate guest control channel never decodes sound or pictures. */
+export const received = (page) => page.evaluate(async () => Promise.all(window.testPeers.filter((peer) => peer.connectionState === 'connected' && peer.getTransceivers().length).map(async (peer) => {
   const sum = { audio: 0, energy: 0, frames: 0, width: 0 };
   for (const one of (await peer.getStats()).values()) {
     if (one.type !== 'inbound-rtp') continue;

@@ -8,6 +8,7 @@
 // Run: npm run build && node --test test/ui/backup-move-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { showCompany } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
@@ -56,6 +57,7 @@ test('backups go to the data folder without Electron\'s own entries; the next st
   // 1. Back up: into <data>/backups.
   current = await launch(profile);
   let { page, size } = current;
+  await showCompany(page, profile);
   const shot = async (name) => { await page.waitForTimeout(400); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
   await page.evaluate(() => { location.hash = '#/settings/about'; });
   const backupRow = page.locator('#settings-about .set-row', { has: page.locator('.set-row-label', { hasText: /^Back up$/ }) });

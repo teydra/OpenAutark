@@ -69,7 +69,7 @@ import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { relayAddressFile } from './rendezvous/relay-dial.ts';
 import { Courier } from './rendezvous/courier.ts';
-import { PhoneLinks, phoneGone, phoneHeld, phoneScope } from './phones/index.ts';
+import { PhoneLinks, phoneGone, phoneHeld, phoneRemoved, phoneScope } from './phones/index.ts';
 import { ownDevice } from './phones/whose.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
@@ -111,6 +111,8 @@ export interface DevicesInput {
    * the port it asked for there, open for seconds (`door`).
    */
   peerMode?: PeerMode | 'self';
+  /** False: this device takes no join request and shows no code, whatever the settings say (a phone that joined its person's company). */
+  findable?: false;
   /** 2.1.87: the meeting server of this process (the headless CLI's `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
   relay?: string;
 }
@@ -167,7 +169,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   let vapid: Promise<VapidKeys> | undefined;
   const mine = (deviceId: string): boolean => ownDevice({ db: s.db, numbers: () => s.numbers }, deviceId);
   const push = new PushService({
-    db: s.db, clock: s.clock, log: s.log, mine,
+    db: s.db, clock: s.clock, log: s.log, mine, held: (deviceId) => phoneHeld({ db: s.db, numbers: () => s.numbers }, deviceId),
     vapid: () => (vapid ??= VapidKeys.load({ db: s.db, host: s.host, clock: s.clock, log: s.log }).catch((error: unknown) => {
       s.log.warn('web-push key unavailable');
       throw error;
@@ -180,7 +182,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
 
   const selfOnly = input.peerMode === 'self';
   const peerMode = (): PeerMode => (input.peerMode === 'self' ? 'lan' : input.peerMode ?? s.settings.get().devices.peer);
-  const findable = () => !removedHere(s.db) && findableNow(s, peerMode()) && !loadingOf(s.host.app.dataDir);
+  const findable = () => input.findable !== false && !removedHere(s.db) && findableNow(s, peerMode()) && !loadingOf(s.host.app.dataDir);
   const responder = new DiscoveryResponder();
   let meeting: Meeting | undefined;
   let peer: PeerServer | undefined;
@@ -203,7 +205,12 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
     handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },
     alreadyHere: (key) => alreadyHere(s.host.app, key), // CEO 21.12.2026: a company once per PC
     adding: () => addingHere(s.host.app), byHand: () => useByHand(s.host.app), // 23.12.2026: a folder "Add to this device" made
-    removed: () => { const mark = removedHere(s.db), company = mark && explicitCompanyName(s.settings.get().profile?.company); return mark && { at: mark.at, ...(company ? { company } : {}) }; },
+    removed: () => {
+      const mark = removedHere(s.db);
+      if (!mark) return undefined;
+      const name = explicitCompanyName(s.settings.get().profile?.company), pair = company.holdOf(company.selfKey)?.pair, id = pair && s.numbers?.deviceByKey(company.selfKey)?.ref;
+      return { at: mark.at, ...(name ? { company: name } : {}), ...(id ? { ask: { id, ...pair } } : {}) };
+    },
     addPhone: (phone) => entries.paired(phone.publicKey, pwa.pairPhone(phone)), endPhones: entries.end, twins: (name) => pwa.twinsOf(name),
     mark: (key, mark) => entries.marks.says(key, mark), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key), ownRemoval: (row) => ownRemovals.by(row),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
@@ -278,9 +285,10 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
       if (!record?.publicKey) throw new WorkforceError('not_found', 'This phone is not in the devices list here.');
       return grantFor({ db: s.db, company, numbers: () => s.numbers, companyName: () => companyName(s) }, record.publicKey, deviceId);
     },
-    offers: (deviceId, mark) => offers.forPhone(deviceId, mark), add: (deviceId, tap) => offers.addToPhone(deviceId, tap),
+    offers: (deviceId, mark) => offers.forPhone(deviceId, mark), add: (deviceId, tap) => offers.addToPhone(deviceId, tap), create: (deviceId, ask) => offers.createForPhone(deviceId, ask),
     mark: entries.said,
     left: (key) => company.leaves.naming(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
+    removed: (key, claimedId) => !removedHere(s.db) && !company.removed.unsaid(key) && phoneRemoved({ ...whose, mergedAway: (of) => entries.marks.mergedAway(of) }, key, claimedId),
     carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now(), s.host.app.companies) : []; }, // 22.12.2026: and other companies of this PC
     carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
   });
@@ -314,7 +322,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
     port: () => (selfOnly ? undefined : listener.port()),
     outsidePort: () => (selfOnly ? undefined : listener.outsidePort()),
     phones: bridge,
-    company: { relay: () => company.relay(), onChange: (listener) => company.onChange(listener), pins: () => company.removed.pins() }, // P5: protocol 2
+    company: { companyNumber: (ask) => company.keys.reserve(ask), relay: () => company.relay(), onChange: (listener) => company.onChange(listener), pins: () => company.removed.pins() }, // P5: protocol 2
     stun, // 18.11.2026: PC ↔ PC over WebRTC too (rendezvous/pc-rtc.ts)
   });
   meeting = meet;

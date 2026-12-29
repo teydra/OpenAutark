@@ -31,10 +31,11 @@ public final class PairTarget {
         String key = hash < 0 ? null : value.substring(0, hash);
         if (key == null ? opened : !isKey(key)) throw new IllegalArgumentException(INCOMPLETE);
         String digits = value.substring(hash + 1).replaceAll("[\\s-]", "");
-        if (key != null && !Crypto.codeOk(digits)) throw new IllegalArgumentException(INCOMPLETE);
+        boolean valid = Crypto.codeOk(digits) || Crypto.shiftedCompanyId(digits);
+        if (key != null && !valid) throw new IllegalArgumentException(INCOMPLETE);
         if (!digits.matches("\\d+")) throw new IllegalArgumentException("Enter the 9-digit Company ID or My ID.");
         if (digits.length() != 9) throw new IllegalArgumentException("A code has 9 digits.");
-        if (!Crypto.codeOk(digits)) throw new IllegalArgumentException("This code has a typo. Check the digits.");
+        if (!valid) throw new IllegalArgumentException("This code has a typo. Check the digits.");
         return new PairTarget(digits, key, opened);
     }
 

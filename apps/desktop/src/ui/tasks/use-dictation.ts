@@ -14,6 +14,7 @@ import { dictationNote } from '../lib/dictation.ts';
 import { cancelDictation, cancelTranscribing, dictating, dictationStarting, offerRetry, retryField, startDictation, stopDictation, takeCancel, transcribing, uploadedChip } from '../chat/composer/voice.ts';
 import { fieldTake, keepOf, takeFieldWords } from '../chat/composer/field-words.ts';
 import { heldKey } from '../lib/take-store.ts';
+import { dropHearAsk } from '../settings/hear-choice.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { TakeCancel } from '../chat/composer/voice.ts';
 
@@ -53,6 +54,7 @@ export async function stopFieldTake(key: string, append: (said: string) => void)
 export function useFieldDictation(key: string, append: (said: string) => void): FieldDictation {
   const active = dictating.value === key;
   useLayoutEffect(() => () => {
+    dropHearAsk(key);
     if (keepOf(key)) { // its line stays: what was said still goes there
       if (dictating.peek() === key) void fieldTake(key, stopFieldTake(key, append), append);
       else if (dictationStarting.peek() === key) void cancelDictation();

@@ -15,9 +15,6 @@ import {
   powerSaveBlocker, protocol, safeStorage, screen, session, shell, utilityProcess, type MessagePortMain,
 } from 'electron';
 import { IPC } from '../shared/api/desktop.ts';
-import { LOCAL_USERS_ON } from '../shared/model/local-user-picker.ts';
-import { localUsersController } from './local-users-controller.ts';
-import { localUsersWindow } from './local-users-window.ts';
 import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
 import { copyAsFile, runHidden } from './clipboard-file.ts';
@@ -72,6 +69,7 @@ import { personalDownloads } from './workspace-downloads.ts';
 import { WorkStopControl, type WorkStopRpc } from './work-stop.ts';
 import { ScreenCursor, electronCursorOverlays } from './screen-cursor.ts'; // B-081
 import { loadWindowState, saveWindowState } from './window-state.ts';
+import { moonLayer } from './moon-layer.ts';
 import { wireBubble, type BubbleWiring } from './bubble-wiring.ts'; // owner 18.11.2026: the floating to-do button
 import { runsOnWayland } from './bubble-owner.ts'; // 08.12.2026: no bubble on Wayland
 import { updateLinkAddress } from './updates/update-link.ts';
@@ -337,9 +335,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
 
   // ---------------------------------------------------------------- window
-  const users = localUsersWindow(hiddenElectron, { enabled: LOCAL_USERS_ON, testMode, companies, link, preload: paths.localUsersPreload, controller: () => localUsersController(link.rpc) });
   const mainWindow = new MainWindow({
-    paths, title: title(), localUsers: !!users, company: () => companySeen(paths.data),
+    paths, title: title(), company: () => companySeen(paths.data),
     closing: () => stop.closing(), ending: () => stop.startAgain(true, true),
     platform, noBubble: wayland, // no pill would show a call: a close while voice is live minimizes
     devTools: !app.isPackaged,
@@ -387,7 +384,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
   const showOpenDialog = (dialogOptions: Electron.OpenDialogOptions) => (mainWindow.browserWindow ? dialog.showOpenDialog(mainWindow.browserWindow, dialogOptions) : dialog.showOpenDialog(dialogOptions));
   registerIpc(ipcMain, {
-    windowContentsId: () => mainWindow.contentsId, showLocalUsers: users?.show,
+    windowContentsId: () => mainWindow.contentsId,
     runtime: { desktopPort: () => link.desktopPort(), status: () => link.status },
     updates: { state: () => desktopUpdates.state(), apply: () => desktopUpdates.apply(), check: () => desktopUpdates.check(), defer: () => desktopUpdates.defer(), setRendererReady: ready => renderer.setReady(ready) },
     restartAck: (id, ok) => renderer.ack(id, ok),
@@ -415,7 +412,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- graceful quit
   const stop = desktopStop({
     marks: runMarks, updates: desktopUpdates, installLockTime, systemdEnds: () => systemdEnds(platform), log,
-    cleanup: [() => users?.dispose(), () => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); inCalls.dispose(); looks.dispose(); }, () => workspaceBrowser?.dispose()],
+    cleanup: [() => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => moonMarks.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); inCalls.dispose(); looks.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
     bye: (reason, ms, rests) => link.rpc.call('devices.bye', { reason, ...(rests ? { rests } : {}) }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),
@@ -430,8 +427,10 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   nativeUpdater.on('before-quit-for-update', stop.beforeUpdate);
   watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, () => stop.requestStop('system'), line => log.line(line));
 
+  const moonMarks = moonLayer({ electron: { BrowserWindow, session, screen }, platform, rpc: link.rpc,
+    follow: take => link.rpc.on('moonwalk.marks', take), panel: () => bubble.moonBounds(), log: line => log.line(line) });
   const bubble: BubbleWiring = wireBubble({ BrowserWindow, session, screen, globalShortcut, nativeImage }, {
-    rpc: link.rpc, followMoon: take => link.rpc.on('moonwalk.state', take), capture, window: mainWindow, renderer, tray, closing: () => stop.closing(), log: line => log.line(line), loaderCss: () => readFileSync(paths.loaderCss, 'utf8'), hey: { on: () => platform === 'win32' && settings.current?.voice?.hey === true, locked: () => !/^(active|idle)$/.test(powerMonitor.getSystemIdleState(1)), net: () => readFileSync(paths.heyNet) },
+    rpc: link.rpc, followMoon: take => link.rpc.on('moonwalk.state', take), moonSettings: () => settings.current?.moonwalk, capture, window: mainWindow, renderer, tray, closing: () => stop.closing(), log: line => log.line(line), loaderCss: () => readFileSync(paths.loaderCss, 'utf8'), hey: { on: () => platform === 'win32' && settings.current?.voice?.hey === true, locked: () => !/^(active|idle)$/.test(powerMonitor.getSystemIdleState(1)), net: () => readFileSync(paths.heyNet) },
     file: testMode ? path.join(paths.data, 'float-bar.json') : bubblePlaceFile(app.getPath('appData'), productName, app.isPackaged), // 18.12.2026: one place per person, as there is one bubble
     oldFile: path.join(companies?.first ?? paths.data, 'float-bar.json'), // the one from before
     lock: { platform, home: os.homedir(), product: productName, packaged: app.isPackaged }, first: !company, wayland, unseen: onOwnScreen(), testMode,
@@ -439,7 +438,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   if (options.background) home.shown();
   // ---------------------------------------------------------------- go
   runtimeHost.start(); tray.create();
-  watchRest({ packaged: app.isPackaged, waker, holds: () => helperRuns(waker.helper), wakeHelper: () => settings.current ? settings.current.devices?.wakeHelper !== false : undefined, window: () => !!users?.keeps() || mainWindow.keeps, bubble: () => bubble.keeps(), passingScreen: onPassingScreen(), unseen: onOwnScreen(), appImage: !!process.env.APPIMAGE, updating: () => desktopUpdates.phase !== 'active' || ['checking', 'downloading', 'installing'].includes(desktopUpdates.state().status) || installHoldOff(installLockTime(), Date.now()), ask: still => link.rpc.call('system.restReadiness', { still }), rest: awake => stop.rest(awake), log: line => log.line(line) }); // 23.12.2026: a still company gives its memory back
+  watchRest({ packaged: app.isPackaged, waker, holds: () => helperRuns(waker.helper), wakeHelper: () => settings.current ? settings.current.devices?.wakeHelper !== false : undefined, window: () => mainWindow.keeps, bubble: () => bubble.keeps(), passingScreen: onPassingScreen(), unseen: onOwnScreen(), appImage: !!process.env.APPIMAGE, updating: () => desktopUpdates.phase !== 'active' || ['checking', 'downloading', 'installing'].includes(desktopUpdates.state().status) || installHoldOff(installLockTime(), Date.now()), ask: still => link.rpc.call('system.restReadiness', { still }), rest: awake => stop.rest(awake), log: line => log.line(line) }); // 23.12.2026: a still company gives its memory back
   void sweepCompanies().then(() => wakes.leftovers()); // a company removed before this start, then folders and wake registrations without one
   desktopUpdates.start();
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers

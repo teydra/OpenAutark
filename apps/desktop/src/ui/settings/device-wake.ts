@@ -20,9 +20,9 @@ import { idbGet, idbSet } from '../pwa/idb.ts';
 import { inNativeApp } from '../pwa/native.ts';
 import { hasNativePort, onNative, sendNative } from '../pwa/native-port.ts';
 
-/** The list as shown: without removed or pairing rows; PCs first, then by name. The PC that answers has no place of its own: a kept list knows none, and the order stays when the connection goes. */
-export function shownDevices<T extends Pick<Device, 'kind' | 'name' | 'status'>>(list: readonly T[]): T[] {
-  return list.filter((device) => device.status !== 'revoked' && device.status !== 'pairing')
+/** The list as shown: without removed or pairing rows, but with a removed one its person is asked about (Device.held pair); PCs first, then by name. The PC that answers has no place of its own: a kept list knows none, and the order stays when the connection goes. */
+export function shownDevices<T extends Pick<Device, 'kind' | 'name' | 'status' | 'held'>>(list: readonly T[]): T[] {
+  return list.filter((device) => (device.status !== 'revoked' || device.held?.pair !== undefined) && device.status !== 'pairing')
     .sort((a, b) => Number(b.kind === 'pc') - Number(a.kind === 'pc') || a.name.localeCompare(b.name));
 }
 
@@ -48,8 +48,8 @@ export function ownWay(): OwnWay | undefined {
   return undefined;
 }
 
-/** How long the Android app may take for its answer (finding the helper and its reply: up to 10 s each). */
-export const ANDROID_WAKE_MS = 25_000;
+/** Allow for finding the helper (10 s), a direct WebRTC connection (up to 34 s on iOS) and its sealed reply (10 s). */
+export const ANDROID_WAKE_MS = 60_000;
 
 /** Asks the Android app to wake `device` with its own key; resolves on {t:'woken', id}, rejects with the app's sentence. */
 export function askAndroid(device: Pick<Device, 'id' | 'name'>, key: string, waitMs: number = ANDROID_WAKE_MS): Promise<void> {

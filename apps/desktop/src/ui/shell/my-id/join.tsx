@@ -5,6 +5,7 @@
 
 import { useState } from 'preact/hooks';
 import type { MyId, MyIdJoining } from '../../../shared/model/my-id.ts';
+import { isNewCompanyId } from '../../../shared/company/codes.ts';
 import { validRemoteId } from '../../../shared/model/remote.ts';
 import { isPersonNumber } from '../../../shared/person/proof.ts';
 import { time } from '../../lib/format.ts';
@@ -31,7 +32,7 @@ export function readMyNumber(value: string): { number?: string; problem?: string
   if (!/^\d*$/.test(digits) || digits.length > 9) return { problem: 'My ID has 9 digits' };
   if (digits.length < 9) return {};
   if (isPersonNumber(digits)) return { number: digits };
-  return { problem: validRemoteId(digits) ? NO_USER_NUMBER : 'A digit is off – check the number' };
+  return { problem: validRemoteId(digits) || isNewCompanyId(digits) ? NO_USER_NUMBER : 'A digit is off – check the number' };
 }
 
 function NumberForm(props: { state: MyId; said?: string }) {

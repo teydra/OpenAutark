@@ -134,7 +134,7 @@ jobs:
             Write-Host 'broker-build sampling=not_sampled'
             try {
               $brokerPs = (Get-Command powershell.exe -CommandType Application -TotalCount 1).Source
-              $brokerOutputs = @('AutarkDesktopBroker.exe','AutarkWakeHelper.exe') |
+              $brokerOutputs = @('AutarkDesktopBroker.exe','schedule/AutarkWakeHelper.exe') |
                 ForEach-Object { Join-Path $PWD.Path "resources/broker/$_" }
               foreach ($file in $brokerOutputs) {
                 if (Test-Path -LiteralPath $file -PathType Leaf) { [IO.File]::Delete($file) }
@@ -188,7 +188,7 @@ jobs:
             $phase = 'unsigned-unpacked'
             $builder = Join-Path $PWD.Path 'node_modules' 'electron-builder' 'cli.js'
             Invoke-QuietChild 'unsigned-unpacked' $node @($builder,'--win','nsis','--x64','--publish','never') $true
-            foreach ($file in 'Autark.exe','resources/app.asar','resources/elevate.exe','resources/app-update.yml','resources/app.asar.unpacked/resources/broker/AutarkDesktopBroker.exe','resources/app.asar.unpacked/resources/broker/AutarkWakeHelper.exe') {
+            foreach ($file in 'Autark.exe','resources/app.asar','resources/elevate.exe','resources/app-update.yml','resources/app.asar.unpacked/resources/broker/AutarkDesktopBroker.exe','resources/app.asar.unpacked/resources/broker/schedule/AutarkWakeHelper.exe') {
               if (!(Test-Path -LiteralPath (Join-Path 'dist/win-unpacked' $file) -PathType Leaf)) { throw 'Missing package component.' }
             }
             if ((Get-AuthenticodeSignature -LiteralPath 'dist/win-unpacked/Autark.exe').Status -ne 'NotSigned') { throw 'Unexpected application signature.' }

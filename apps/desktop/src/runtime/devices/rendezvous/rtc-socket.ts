@@ -5,9 +5,10 @@
 // fits any SCTP max-message-size) and joined again here, up to the channel's 8 MiB frame limit.
 // Until the link marks the socket trusted (the handshake done: mesh.ts accept, reach.ts), at most 16 KiB arrive in all and
 // binary data before the first text ends it – as on a tunnel (tunnel.ts). A piece out of shape ends it, and so does a
-// send buffer past 16 MiB: that way is too slow, and the mesh redials (a tunnel takes over).
+// send buffer past 16 MiB: that way is too slow, and the mesh redials (no fallback).
 // Owns: framing, those caps and the close semantics of one data channel. Never: ICE, signalling or trust decisions.
 
+import { PersonSetup, SETUP_MESSAGE } from '../person-setup.ts';
 import type { SocketLike } from '../channel.ts';
 
 /** The part of werift's RTCDataChannel this socket uses. */
@@ -25,7 +26,7 @@ const MORE = 1;
 const MAX_MESSAGE = 8 * 1024 * 1024 + 1024;
 /** Everything the other end may send before the handshake is done. */
 export const MAX_EARLY = 16 * 1024;
-/** Unsent bytes past which this way ends (the mesh redials, a tunnel takes over). */
+/** Unsent bytes past which this way ends (the mesh redials, no fallback). */
 export const MAX_BUFFERED = 16 * 1024 * 1024;
 
 export class RtcSocket implements SocketLike {
@@ -40,6 +41,15 @@ export class RtcSocket implements SocketLike {
   private early = 0;
   private spoke = false;
   private trust = false;
+  private texts = false;
+  /** A short, sealed pairing or My ID exchange. Never accepts binary, even after the first text. */
+  textOnly(): void { this.texts = true; }
+  private setup?: PersonSetup;
+  private first?: (data: Buffer) => boolean;
+  /** True replays this first frame to the handshake just installed. */
+  route(first: (data: Buffer) => boolean): void { this.first = first; }
+  person(mine: boolean): void { this.setup = new PersonSetup(this, mine); }
+  proved(): void { this.setup?.proved(); this.trusted(); }
 
   constructor(channel: DataChannelLike) {
     this.channel = channel;
@@ -53,9 +63,10 @@ export class RtcSocket implements SocketLike {
   /** A string (a handshake text) or a channel frame – the link core hands Uint8Arrays (identity-sync P3), not Buffers. */
   send(data: Uint8Array | string): void {
     if (this.closed) return;
+    if (this.texts && (typeof data !== 'string' || Buffer.byteLength(data) > MAX_EARLY)) return this.close(4000, 'bad text');
     if (this.channel.bufferedAmount > MAX_BUFFERED) { this.close(1006, 'send buffer full'); return; }
     try {
-      if (typeof data === 'string') { this.channel.send(data); return; }
+      if (typeof data === 'string') { this.channel.send(data); this.setup?.sent(); return; }
       let offset = 0;
       do {
         const chunk = data.subarray(offset, offset + PIECE);
@@ -74,13 +85,19 @@ export class RtcSocket implements SocketLike {
     if (this.closed) return;
     const isText = typeof data === 'string';
     const bytes = isText ? Buffer.from(data, 'utf8') : data;
-    if (!this.trust) {
+    if (this.texts && !isText) return this.close(4000, 'not text');
+    if (!this.trust && !this.texts) {
       this.early += bytes.length;
       if (this.early > MAX_EARLY || (!isText && !this.spoke)) return this.close(4000, 'not a handshake');
     }
     if (isText) {
       if (this.parts.length || bytes.length > MAX_EARLY) return this.close(4000, 'bad text');
       this.spoke = true;
+      if (this.first) {
+        const first = this.first;
+        this.first = undefined;
+        try { if (!first(bytes) || this.closed) return; } catch { return this.close(4000, 'bad opening'); }
+      }
       return this.emit(bytes, true);
     }
     const more = bytes.length > 0 && bytes[0] === MORE;
@@ -97,6 +114,16 @@ export class RtcSocket implements SocketLike {
   }
 
   private emit(data: Buffer, isText: boolean): void {
+    if (this.closed) return;
+    if (this.setup && !this.setup.done) {
+      // The next proof or very first secure frame can arrive while a signature is checked.
+      // Keep it within MAX_EARLY until Links has installed its listener.
+      if (this.setup.waiting) {
+        void this.setup.waiting.then(() => this.emit(data, isText));
+        return;
+      }
+      if (!isText || data.length > SETUP_MESSAGE) return this.close(4000, 'bad setup');
+    }
     for (const listener of [...this.messageListeners]) listener(data, isText);
   }
 

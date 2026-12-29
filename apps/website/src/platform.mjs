@@ -30,7 +30,7 @@ const facts = {
     lead: 'One universal app for Apple silicon and Intel, notarized by Apple. Free, no account.',
     needs: ['macOS on Apple silicon or Intel.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.'],
     // Shown only on this page, not in install.mjs: /access shares that file and stays unchanged.
-    after: 'After setup, macOS asks <em>Allow “Autark” to find devices on local networks?</em> Choose <em>Allow</em>: that is how Autark finds your phone and your other PCs in the same network. If you choose <em>Don’t Allow</em>, they still connect through the meeting server, only slower.',
+    after: 'After setup, macOS asks <em>Allow “Autark” to find devices on local networks?</em> Choose <em>Allow</em>: that is how Autark finds your phone and your other PCs in the same network. If you choose <em>Don’t Allow</em>, nearby devices may not be able to connect.',
     check: `shasum -a 256 ${release.macDownload.file}`,
     update: 'The app is built to replace itself at an update where macOS allows it; that path has not run on a real Mac yet, and otherwise the update icon leads to the download.',
   },
@@ -46,7 +46,7 @@ const facts = {
     title: `${site.name} for Android`,
     h1: `${site.name} for <em>Android.</em>`,
     lead: 'Your chats, tasks and calls on your phone. Free. You need Autark on a computer.',
-    needs: ['Android 8 or newer.', `${site.name} running on at least one of your computers. Agents and data stay there; the phone joins with your My ID or the Company ID, in any network.`],
+    needs: ['Android 8 or newer.', `${site.name} running on at least one of your computers. Your phone needs a direct connection to the computer. If it cannot connect, update both apps and try the same local network.`],
     check: `sha256sum ${files.android}`,
     updatePlay: 'Google Play updates the app you installed there. With the direct download: ',
     update: `You do not need this page again. When a new version exists, a line at the top of the app says so: tap <em>Update</em> and confirm. Android installs it over the old one, and your chats stay. The first time, Android asks you to allow installs from ${site.name}. Later updates may install by themselves while the app is idle (Android 12 or newer).`,
@@ -55,8 +55,8 @@ const facts = {
   iphone: {
     title: `${site.name} on iPhone`,
     h1: `${site.name} on <em>iPhone.</em>`,
-    lead: `Your company in your pocket, free in the App Store. The app joins your company with your My ID, in any network, end to end encrypted, with notifications and the microphone. Agents and data stay on your own computers.`,
-    needs: ['An iPhone with iOS 17 or newer.', `${site.name} running on at least one of your computers. The iPhone finds them with your My ID through the meeting server, in any network.`],
+    lead: `Your company in your pocket, free in the App Store. Use notifications and the microphone over an end-to-end encrypted connection. Agents and data stay on your own computers.`,
+    needs: ['An iPhone with iOS 17 or newer.', `${site.name} running on at least one of your computers. The iPhone needs a direct route to a computer. Older apps may not be able to link or reconnect with the direct-only service. Keep existing links and update both devices.`],
     update: 'Updates come through the App Store.',
     note: `The app is new: tell us what breaks on your iPhone.`,
   },

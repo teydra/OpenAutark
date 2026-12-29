@@ -21,10 +21,10 @@ import { fakeClock, fakeUpdater, harness, settle } from './update-fakes.ts';
 test('macOS: the state offers the manual download; the browser never opens by itself', async () => {
   const h = harness({ platform: 'darwin', arch: 'arm64', autoDownload: () => true });
   assert.equal(h.service.state.automaticInstall, false);
-  assert.equal(h.service.state.downloadURL, downloadURL('darwin', 'arm64'));
-  assert.match(h.service.state.downloadURL ?? '', /^https:\/\/github\.com\/.+\/releases\/latest\/download\/autark-mac-universal\.dmg$/);
+  assert.equal(h.service.state.downloadURL, undefined, 'before the check no version, so no file name');
   await h.service.check();
   await settle();
+  assert.equal(h.service.state.downloadURL, `${RELEASE_URL}/download/v0.3.0/Autark-0.3.0-mac-universal-notarized.dmg`);
   assert.equal(h.service.state.status, 'available');
   assert.equal(h.service.state.availableVersion, '0.3.0');
   assert.deepEqual(h.opened, [], 'auto-download on macOS does not open the browser');
@@ -36,7 +36,7 @@ test('macOS: apply() opens the download exactly once per click and keeps the sta
   const h = harness({ platform: 'darwin', arch: 'x64' });
   await h.service.check();
   const [first, second] = await Promise.all([h.service.apply(), h.service.apply()]);
-  assert.deepEqual(h.opened, [downloadURL('darwin', 'x64')], 'a double click opens one browser tab');
+  assert.deepEqual(h.opened, [downloadURL('darwin', 'x64', false, '0.3.0')], 'a double click opens one browser tab');
   assert.equal(first.status, 'available');
   assert.equal(second.status, 'available');
   assert.equal(h.calls.download, 0);
@@ -58,7 +58,7 @@ test('macOS: a failed open becomes a retryable error; apply() checks again and o
   fail = false;
   await h.service.apply();
   assert.equal(h.calls.check, 2, 'retry re-checks first');
-  assert.deepEqual(opened, [downloadURL('darwin', 'arm64')]);
+  assert.deepEqual(opened, [downloadURL('darwin', 'arm64', false, '0.3.0')]);
   assert.equal(h.service.state.status, 'available');
   h.service.dispose();
 });
@@ -228,7 +228,7 @@ test('desktop wiring: the manual download goes through the injected opener; only
   });
   await updates.service.check();
   await updates.apply();
-  assert.deepEqual(opened, [downloadURL('darwin', 'arm64')]);
+  assert.deepEqual(opened, [downloadURL('darwin', 'arm64', false, '0.3.0')]);
   assert.equal(updates.phase, 'active', 'a manual download never drains the app');
   updates.dispose();
   // The injected opener (desktop.ts passes electron's shell) only ever gets an https address.

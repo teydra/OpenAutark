@@ -447,13 +447,25 @@ test('the code typed under "+" › Connect goes along to the new company: handed
   await assert.rejects(submit({ start: 'join', profileId, code: link.replace('#482913076', '#4829') }), /not complete/);
 });
 
-test('a company made to connect that joins another profile first still connects, with its code', () => {
+test('a company made to connect that joins another profile of the same user still connects, with its code', () => {
   const { app, other, entries } = fixture('handed-join');
-  const made = other(createForProfile(app, entries(), { start: 'join', name: 'Jamie', code: '482913076' }));
+  const made = other(createForProfile(app, entries(), { start: 'join', name: 'Jamie', code: '482913076', own: true }));
   const profileId = localProfile(app)!.id;
   assert.notEqual(localProfile(made)!.id, profileId);
   joinProfile(made, entries(), profileId);
   assert.equal(localProfile(made)!.id, profileId);
+  assert.equal(madeToJoin(made), true);
+  assert.equal(handedCode(made), '482913076');
+});
+
+test('a company made to connect cannot switch to another registered user, and keeps its handoff', () => {
+  const { app, other, entries } = fixture('handed-other-user');
+  const made = other(createForProfile(app, entries(), { start: 'join', name: 'Jamie', code: '482913076' }));
+  const theirId = localProfile(made)!.id;
+  assert.notEqual(theirId, localProfile(app)!.id);
+  assert.throws(() => joinProfile(made, entries(), localProfile(app)!.id), { code: 'not_found' });
+  assert.throws(() => joinProfile(app, entries(), theirId), { code: 'not_found' });
+  assert.equal(localProfile(made)!.id, theirId);
   assert.equal(madeToJoin(made), true);
   assert.equal(handedCode(made), '482913076');
 });

@@ -14,7 +14,7 @@ source is named; what nobody has measured yet says so.
 | **iPhone** | **Not on the iPhone itself; a home beside it, and the iPhone is its screen** | iOS lets an app start no program, so no Claude Code, and it stops an app that nobody uses, so no agent there can wake for a task or a message. The company lives on an Android phone or a small Linux server instead ("iPhone: the company on …"; the Android home is built and not yet tried with an iPhone, the server is not built). A prototype was built for Apple's simulator: API-key agents with a small shell and git inside an iPhone app while it is open; no real iPhone was used. What it showed, and why it is not built into Autark, stands under "iPhone, plainly". |
 
 Three stages are built, in the app from the website. A switch, off by default, makes the phone one of the person's PCs ("The switch"
-below). A phone without a company offers "Start without a PC" and holds a company alone ("A company that lives only on the phone").
+below). A phone can host companies without a separate PC ("A company that lives only on the phone").
 Claude Code and Codex run in both, and both come back by themselves ("It keeps going").
 Before the person taps one of the two the app fetches nothing and starts nothing. The Play version
 contains none of it.
@@ -89,10 +89,11 @@ the company's keys and the agents' files off the phone. "Licences" in the same m
 Settings page ──remote.invite──▶ the person's PC (the one the phone is connected to)
      │  one-time code, 30 minutes, only for this company
      ▼  the app's own message port (NativePort 'phonePc')
-PhonePc ──▶ PhonePcService ──▶ PcRun ──stdin──▶ runtime-cli --attended   (joins, then answers over the peer link like any PC)
+PhonePc ──▶ PhonePcService ──▶ PcRun ──stdin──▶ runtime-cli --attended --peer self   (joins, then answers over the peer link like any PC)
+                                 ◀── {"peer": port on 127.0.0.1, "fp": its device key's fingerprint}   (relay/OnThisPhone.beside)
 ```
 
-- `PhonePc` holds the switch and the one company it belongs to, `PhonePcService` the notice, the wake lock and the network,
+- `PhonePc` routes each company to its `HostedPc`, which holds its switch. `PhonePcService` manages their notices, wake locks and network,
   `PcRun` the process: it starts the runtime, sees it end, and starts it again after 2 s, 10 s, 30 s, 2 min and 10 min. One that
   still ends within ten minutes of its start then stays off, and a notice says so; without a connection it goes on waiting. What only
   the person can solve (no room, wrong processor, a refused code) stops at once with the reason and what helps. What it does with a start
@@ -112,8 +113,10 @@ Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothin
   was used it is gone, and the person taps once more.
 - **An employee's phone** joins as that member's device and gets what a member's PC gets: the member's own things, no stored secrets of
   the company. The CEO's phone PC is a PC of the CEO and gets what those get, stored model keys among them.
-- **No port that stays open.** The runtime runs with `--peer off`: it calls out to the company's PCs, listens only on the phone itself, and
-  nobody can join the company through it.
+- **No port to the outside.** The runtime runs with `--peer self`: it calls out to the company's PCs, and its one listener is on 127.0.0.1
+  only. Nobody can find it or join the company through it, and it is told to no other device (`findable: false` in `cli.ts`). Another app on the phone
+  can reach the port and gets nothing: both ends prove their pinned device key first, the runtime talks only to devices of the company,
+  and the app only to the runtime whose fingerprint came over its own stdout.
 - **The phone's networks.** Android hides them from the Linux, so the app tells them: `{"nets":[{"name","kind","addresses","gateway"}]}`
   right after the key, with `{"reconnect":true}` when the network, its name servers or an IPv4 address changed, alone when only an IPv6
   address did or when the last network ended, and as the answer to the runtime's `{"nets":true}` – Android reports no hotspot, so what
@@ -146,6 +149,26 @@ The person can move them to the phone meanwhile. Nothing moves by itself.
 **The phone's screen.** The Linux has none, but the phone does. Where the person allowed phone use in the app, an agent uses the
 phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
 so not for several agents side by side, until the person switches on Full access ("A screen of their own" below).
+
+**Moonwalk runs in the phone.** A Moonwalk job from the bubble runs in the runtime inside the phone when that is on and has a plan or key
+that can do the work: the engine there, the model's calls straight from the phone to its provider, the presses through the app's hands
+over 127.0.0.1. No PC and no server in between, and no sign-in is moved for it (28.12.2026).
+
+- **Who chooses.** The app, by itself (`phoneuse/MoonWay`, `UseLink.routed`): the phone first; when it says no before the job began (no
+  account that can work, phone use not ready) the PC the app is linked to, as before. When the answer to a start was lost it is not
+  started again, because it may have begun. When neither can, the bubble says in one sentence what to turn on.
+- **A running job stays where it began**, also when the page moves to another PC: the words the person adds in the live session (`MoonSession`),
+  their answers to its question (`ask`) and stop take the way of its id. The session hears the jobs of both runtimes together, so it
+  never takes a job for over because the other runtime does not know it. What it does in the PC's browser stays the PC's.
+- **The way.** While the page rides a channel to a PC, `PhoneConnection.openBeside` holds a second, direct one to the runtime inside the phone.
+  The page never gets its frames. In a company that lives only on the phone the page's own channel is that way already.
+- **One at a screen.** While one runtime's Moonwalk job works, steps that come from the other are refused; after a minute without a sign of
+  life they are not.
+- **Warm.** Under proot a program's start costs more than a question. So `moonwalk.warm` starts the plan's program when the session opens, and again after each job
+  (`runtime/phone/moon-ahead.ts`); the job takes it over, and nobody's is closed after two minutes. A key needs no program.
+- **Where the seconds go.** The runtime that does the job writes the times into its own `logs/runtime.log`, here under `~/.autark` in the
+  phone's Linux: `moonwalk warm` once (`start` the program's start, `saved` the part of it that was over before the job) and
+  `moonwalk step` for each step (`thinking`, `first`, `doing`, `rest`, in ms). Numbers only, nothing of the job or the screen.
 
 **A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) and the company in
 Trust AI, an agent on the phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
@@ -207,16 +230,16 @@ gives as `shortcut`. It is the same on a phone a PC reaches (`runtime/phone/shor
 
 ## A company that lives only on the phone
 
-**What the person sees.** A phone without a company offers a third way in beside "Enter ID" and "Scan QR code": **Start without a PC**.
-It names the size once (45 MB to fetch, 125 MB kept) and asks; one line shows each step, and Cancel takes everything away again. Then the
+**What the person sees.** In the website APK, on first start or with **+**, choose a user, then **New company**.
+Each new company asks before setting up its own Linux (45 MB to fetch, 125 MB kept); one line shows each step, and Cancel takes everything away again. Then the
 ordinary page of a new company opens at its first card, "AI": an API key, or Claude Code or Codex after "Get". From there it is the
 company everybody knows, with its Manager, chats, tasks and settings.
 
 **Who does what.** The app shows its page itself, as it always did, and only needs a PC to talk to. Here that PC is the runtime inside it.
 
 ```
-Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runtime-cli --attended --own --key-in --peer self
-                          │   the key first, then {"phone": this phone's id, name and public key}
+New company        ──▶ OwnStart ──▶ PcRun ──stdin──▶ runtime-cli --attended --own --key-in --peer self
+                          │   the key first, then {"name", "company"} only with --founder-in, then {"phone": …}
                           ◀── {"grant": …}: this phone is the owner's device     {"peer": port on 127.0.0.1}
                           ▼
                   the pairing a typed Company ID would have made; relay/OnThisPhone says where its PC is
@@ -226,13 +249,17 @@ Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runti
   devices of the company, as on every PC. The runtime adds a phone without a second Accept only over its own stdin, which only the app holds.
 - **Without the internet.** A PC that runs on this phone counts as online while it runs, whatever the meeting server says or when it cannot
   be reached. The page opens; what then still needs a network is the model.
-- **Off and on.** "Stop" in Android's notice ends it, also over a restart of the phone, and opening the app again starts it.
+- **Off and on.** "Stop" in a company’s Android notice ends that runtime, also over a restart of the phone. Opening that company starts it again.
   There is no switch in Settings for it, because those Settings come from the runtime that would be off. It does not hang on "Agents may work on this phone" either.
-- **One company of this kind per phone.** While it is there, "Run agents on this phone" in another company says so and stays off.
+- **Several companies.** Host zero keeps the original installation (preferences, Linux, key box, Keystore alias and Files root).
+  Later hosts use monotonically increasing suffixes. A deletion never gives an older Files grant access to new work. Only the APK assets
+  and native libraries are shared; each host has its own Linux, home, alarm, port, running process and Stop action. These directories
+  separate data but are not an OS sandbox: programs run under the same Android app user.
+  A confirmed but interrupted setup belongs to the selected local user and can be continued by that user alone.
 - **It exists once.** A lost phone, an uninstalled app or cleared app data is a lost company, until a PC is added as a further device and
   has its copy. There is no backup in this stage. So every Forget, Delete or Remove asks one question that names the company and says
   whether there is another copy. If the phone falls out of the app's list in any other way, the company stays, and the start screen
-  offers "Open your company on this phone".
+  offers "Open company on this phone".
 - **After a restart** of the phone, an update of the app, or when Android ended the app, it is back by itself, see the next section.
 
 ## It keeps going
@@ -339,24 +366,48 @@ it; both of these makers' phones and what they changed in Android's service code
 Android 17 brings, and a night on battery. The update of the app is
 tried only when `switch.mjs` is run by hand with `--before`, which the workflow does not do.
 
-## Claude Code and Codex on the phone
+## The plans' programs on the phone
 
-The phone's Linux starts without them: each is about 160 MB on somebody's data plan, so neither is ever fetched
-by itself: the person taps "Get", or in Trust mode an agent does it for them. Adding a plan only says that its program is missing.
+Six plans run on the phone with their maker's own program; API keys need none. The sizes are of 28 December 2026 (`PHONE_CLI_DOWNLOADS`):
 
-**What the person sees.** While "Run agents on this phone" is on, two rows stand beneath it, "Claude Code" and "Codex". "Get" names the
+| Plan | Program | Download | Why it runs in Alpine |
+| --- | --- | --- | --- |
+| Claude | Claude Code | 160 MB | a build for musl |
+| ChatGPT | Codex | 155 MB | linked statically |
+| GitHub Copilot | Copilot CLI | 180 MB | a build for musl |
+| Grok | Grok Build | 56 MB | linked statically; packed once more with brotli |
+| Kimi | Kimi Code | 17 MB | a script, started by this runtime's Node.js |
+| Google, Code Assist Standard or Enterprise | Gemini CLI | 25 MB | a script, started by this runtime's Node.js |
+
+A personal Google plan does not run there: Google moved those from Gemini CLI to Antigravity (June 2026), whose program needs glibc and
+refuses musl. A Gemini API key works. Ollama and other models on the machine itself do not run there either.
+
+The phone's Linux starts without all six: they are a lot of somebody's data plan, so none is ever fetched by itself. The person
+taps "Get", or in Trust mode an agent does it for them.
+
+**What the person sees.** While "Run agents on this phone" is on, a row for each program stands beneath it. "Get" names the
 download and what stays on the phone and asks; then the row counts the megabytes, also while the app is in the background, until it says "On this
-phone". A PC of the company need not be there for it, and the rows mean this phone also while the page is connected to a PC. On the page of
-the phone's own runtime (no other PC there) Settings › Models offers the same two, and only these and API keys, because nothing else runs there.
+phone". Once the maker has a newer release, "Update" stands there with the size of its download, and asks before it fetches (28.12.2026). A PC
+of the company need not be there for it, and the rows mean this phone also while the page is connected to a PC. On the page of
+the phone's own runtime (no other PC there) Settings › Models offers these six and API keys; adding a plan there asks for its program first,
+with the size, and signs in once it is there.
+
+Models names the place of every plan and key (28.12.2026, `ui/settings/plan-place.ts`): "My plans on this phone" are the phone's own, "My plans on
+Studio" are a PC's. When that PC does not answer, its list stays with the time it is from, says that nothing was signed out, and its switches rest.
+"Sign out" leaves a row that says whose plan it is and where, until the person signs in again or removes it.
 
 **Signing in.** Mostly there is nothing to do: a plan's login already goes to every PC of the person (`devices/sync/kinds/logins.ts`), and the phone's
 PC is one. Where no PC has one, "Sign in" on the phone's own runtime opens the maker's page in the phone's browser; the page comes back to the
-program's own listener on the same phone, so confirming is all, and no code is typed.
+program's own listener on the same phone, so confirming is all, and no code is typed. Grok, Kimi and Copilot show a page with a code instead.
 
 **Who does what.** The app's page says `{t:'phonePc', get:'claude'}` to the app, the app says `{"get":"claude"}` to its runtime
 (`remote/phone-programs.ts`), and `accounts/phone-install.ts` fetches the maker's own package from the npm registry: the newest release, the build
-for this processor (Claude Code's for musl, Codex' static one), checked against the sha512 the registry names, started once before it
-counts. A lost connection goes on where it stopped. It lies in `home`, so a new Linux leaves it alone. Nothing updates it by itself yet.
+for this processor, checked against the sha512 the registry names, started once before it
+counts. A lost connection goes on where it stopped. It lies in `home`, so a new Linux leaves it alone. Nothing updates it by itself:
+the makers' own updaters are off there (`PHONE_CLI_ENV`) and Autark's starts none (`engines/cli-update.ts`, `phone`), because each would be such a
+download without a question. At its start and once a day the runtime asks the registry for the newest version number, a few KB, and offers it in the
+program's row. A tap fetches it beside the old copy, which takes no new session from then on and goes once nothing runs from it; an update that
+fails leaves the old copy in use.
 
 **What holds them.** Codex' own sandbox cannot run in an app (below), so on the phone it is off. In Secure mode both
 programs ask the person before they change a file outside the open folders and before a command (Codex skips the ones it knows as
@@ -525,7 +576,7 @@ into. The arm64 Linux machine finishes the same turn through proot in 0.5 to 1.9
   for it, and the build fails if they are not.
 - **Codex' sandbox** needs Linux features (namespaces of its own) that an app does not get: Codex starts in the app, but `codex sandbox`
   ends with "cannot establish app-server socket mount isolation". A plain container without proot refuses it as well. So on the
-  phone Codex works with its own sandbox switched off; what holds it instead stands under "Claude Code and Codex on the phone".
+  phone Codex works with its own sandbox switched off; what holds it instead stands under "The plans' programs on the phone".
 - **Speed.** proot stops each program at many system calls. Calculating is as fast as without it, short programs take about three times
   as long, git over many files four to eleven times (table above). With 1000 files that is two to four seconds; a very
   large repository will be felt.
@@ -736,7 +787,8 @@ tested on an arm64 Linux machine with the same proot, not inside Android. Nobody
   nobody has tried whether "Old kernels" above was the reason there;
 - the limit on processes with several CLIs at once, screen off;
 - whether an agent's second screen goes on when the phone's own goes dark: it does on the emulator, and Buddy names a phone where it slept;
-- signing in to Claude Code and Codex through the phone's browser;
+- signing in to the plans' programs through the phone's browser, and a turn of Copilot CLI, Grok Build, Kimi Code or Gemini CLI there:
+  the proof starts these four and asks their version;
 - the Keystore of a real phone's own chip, after an update of Android too: the emulator's is made of software.
 
 ## Next stages
@@ -748,8 +800,7 @@ anywhere else in the Linux.
 1. **This phone as one of your PCs.** Built, see "The switch". *The phone appears under Devices as a PC; agents that work on it go on
    while the PC is off.*
 2. **A company that lives only on the phone.** Built, see the section of that name. *No PC needed any more.*
-3. **Claude Code and Codex on the phone.** Built, see "Claude Code and Codex on the
-   phone". *Your own plan works on the phone.*
+3. **The plans' programs on the phone.** Built, see the section of that name. *Your own plan works on the phone.*
 4. **It keeps going.** Back after a restart, an update and an ended process, the question about battery saving, a time limit for a start
    that hangs, a cap on processes that respects Android's limit. Built, see the section of that name.
    *It is back by itself after a restart.*
@@ -813,6 +864,14 @@ anywhere else in the Linux.
   notification either way, and it goes with the answer, given once on the PC that holds the request and once on the other. With the app
   in front there is no notification: the page says it, as a row in Settings › Devices and elsewhere as a toast. How often Android
   called for attention is only reported;
+- on Android 16, My ID (`my-id.mjs`): PCs, each the desktop's own My ID service, join the person's devices by the phone's number and by the
+  QR code on its screen. A program's taps and wrong digits let nobody in, the right two digits under a finger do; a removed PC is out on
+  both sides; and with the meeting server cut off a PC still gets in over the phone's own network. The app is built with a meeting server
+  of the test machine. Then the phone goes over into the My ID of another PC: its camera reads that PC's code, which the emulator hangs
+  before the lens (`-camera-back virtualscene`), and a code that is no My ID is refused first. Last, a company of another of the person's
+  devices comes onto the phone with one tap, opens with its chat and is deleted from the phone again, while its PC keeps it: once from the PC
+  the phone is paired with, once from a PC that only My ID links with it. A real lens, a real Wi-Fi, a PC that finds the phone in it by
+  itself are not tried; a phone without any company has a proof of its own (`first-start.mjs`), which needs an app built with the first start on;
 - on Android 16, the plan bubble in the top row (`bubble.mjs`): the PC holds three made-up plans, and in light and in dark the points of the
   picture the WebView draws are read, not what the page says of itself: the bubble has its colour and the words of every plan that fits, and the
   title and the icons of the row are drawn before it opens and after Back. It is the emulator's WebView, a phone's can be newer;

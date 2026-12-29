@@ -26,7 +26,7 @@ import { absolutePaths, hasOutputRefs, hasRelativePaths, importOutputs, saveOutp
 import { APP_FILES_NS } from '../tasks/app-files.ts';
 import { OLD_READ, type ConversationRepo } from './conversation-repo.ts';
 import type { MessageRepo } from './message-repo.ts';
-import { OF_CHAT_MESSAGE, canReclaim, chatAppTakes, queueReclaim } from './reclaim.ts';
+import { OF_CHAT_MESSAGE, canReclaim, chatAppTakes, forgetOldLines, queueReclaim } from './reclaim.ts';
 import { KvRepo } from '../store/kv.ts';
 import { forgetHad } from './had-line.ts';
 
@@ -98,8 +98,9 @@ export function watchHumanTodos(core: ChatCore): () => void {
 
 /**
  * Deletes a conversation with its message index rows, mini-app state and mini-app takes before the
- * cascade; the takes go to the clean-up (X03). Its tasks are detached (chat-free, the chat's space,
- * no anchor; rev bumped so a stale copy cannot write the old chat back).
+ * cascade; the takes and the files its old, gone messages held go to the clean-up (X03). Its tasks are
+ * detached (chat-free, the chat's space, no anchor; rev bumped so a stale copy cannot write the old
+ * chat back).
  */
 export function removeConversation(core: ChatCore, id: string): void {
   let takes: string[] = [];
@@ -119,7 +120,10 @@ export function removeConversation(core: ChatCore, id: string): void {
     if (canReclaim(core.s.files)) takes = chatAppTakes(core.s.db, id);
     for (const ns of [BLOCK_STATE, APP_FILES_NS]) core.s.db.run(`DELETE FROM kv WHERE ns = ? AND ${OF_CHAT_MESSAGE}`, [ns, id]);
     forgetHad(core.s.db, id);
-    if (conversation?.chatRef) for (const ns of [OLD_GONE, OLD_READ]) new KvRepo(core.s.db).delete(ns, conversation.chatRef);
+    if (conversation?.chatRef) {
+      takes.push(...forgetOldLines(core.s.db, { chatRef: conversation.chatRef }));
+      for (const ns of [OLD_GONE, OLD_READ]) new KvRepo(core.s.db).delete(ns, conversation.chatRef);
+    }
     core.convs.delete(id);
   });
   queueReclaim(core.s.files, takes);

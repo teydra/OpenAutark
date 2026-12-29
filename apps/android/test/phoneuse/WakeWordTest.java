@@ -395,16 +395,20 @@ public final class WakeWordTest {
                 && wakeHost.contains("private final MicDraft visibleDraft;")
                 && wakeHost.contains("visibleDraft = wakeFieldVisible && wakeFrom == Look.PANEL ? new MicDraft(link) : null;"),
                 "the field already in sight gets a snapshot, even an empty chat, never a later panel");
+        String foreign = part(sends, "if (!shared.maySubmit(link.origin()) && visibleDraft != null && !dark()) {", "\n            }");
+        check(foreign.contains("mayUseDraft(link);") && foreign.contains("waitAlone(link.origin(), request.text,") && foreign.contains("return;")
+                && !foreign.contains("putWords(") && !foreign.contains("submit("), "a foreign draft stays put and only the new spoken words wait with their own company");
+        String fieldSend = part(sends, "BubbleNow.Row before = visibleDraft", "handsFree = false;");
         check(snapshot.contains("final String text = currentText();") && snapshot.contains("final List<TodoPost.Item> files = post.files();")
                 && snapshot.contains("final List<TodoPost.Shot> shots = post.shots();") && snapshot.contains("return matches(currentText())")
-                && snapshot.contains("text.equals(now)") && snapshot.contains("!joining.isEmpty()")
+                && snapshot.contains("!shared.maySubmit(link.origin())") && snapshot.contains("text.equals(now)") && snapshot.contains("!joining.isEmpty()")
                 && sends.contains("boolean current = visibleDraft == null ? draftEmpty() && joining.isEmpty() : visibleDraft.current();")
-                && sends.contains("boolean mayUseField = words() != null && current && (draftEmpty() || !request.separate(visibleDraft != null, before));")
-                && sends.indexOf("visibleDraft.current()") < sends.indexOf("wakeEnded();"),
+                && sends.contains("boolean mayUseField = shared.maySubmit(link.origin()) && words() != null && current && (draftEmpty() || !request.separate(visibleDraft != null, before));")
+                && fieldSend.indexOf("visibleDraft.current()") < fieldSend.indexOf("wakeEnded();"),
                 "a PC edit, a changed screenshot or a file still arriving keeps the draft out of every spoken send");
         String draftOrder = part(button, "        private void sendDraft(", "\n        }");
         check(sends.contains("if (request.text.isEmpty()) { sendDraft(request); return; }") && draftOrder.contains("drafted() && link == UseLink.linked()")
-                && draftOrder.indexOf("drafted()") < draftOrder.indexOf("wakeEnded();") && draftOrder.contains("if (!goes) { say("),
+                && draftOrder.indexOf("drafted()") < draftOrder.indexOf("wakeEnded();") && draftOrder.contains("if (!goes) { if (mayUseDraft(link)) say(\"Not sent. The draft changed.\"); return; }"),
                 "a spoken order for the draft alone takes it only as he saw it");
         check(snapshot.contains("final BubbleNow.Row row = openRow;")
                 && sends.contains("BubbleNow.Row before = visibleDraft == null ? null : visibleDraft.row;")
@@ -440,8 +444,8 @@ public final class WakeWordTest {
                 "another person gets the words alone: no picture, no word about one");
         check(alone.contains("if (look != Look.PANEL) holdSent();") && alone.contains("clockLine()") && away.contains("|| ticking ||"), "and he sees that it was noted, also with the PC away and with a bubble the words called out");
         // the same run, Android 12: after the panel's first opening Android gives no picture until a restart, and the note waited for a tap
-        String submits = part(button, "    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at, Map<String, Object> state, boolean same) {", "\n    }");
-        check(sends.contains("handsFree = true;\n            submit(false, request);\n            handsFree = false;") && submits.contains("boolean spoken = handsFree;") && submits.contains("if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, marks, at, state, false); return; }")
+        String submits = part(button, "    private void submit(UseLink pc, String text, TodoPost.Page picture, BubbleNow.Row to, List<String> tapped, long at, Map<String, Object> state, boolean same) {", "\n    }");
+        check(sends.contains("handsFree = true;\n            submit(false, request);\n            handsFree = false;") && submits.contains("boolean spoken = handsFree;") && submits.contains("if (spoken && error instanceof NoPicture) { submit(pc, BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, marks, at, state, false); return; }")
                 && alone.contains("pictureIfAny(picture)") && button.contains("BubbleChat.withNote(text, NO_PAGE_NOTE)"),
                 "a spoken note goes without a picture that cannot be taken, and says so");
         check(away.contains("!draftEmpty() && !currentText().equals(leftDraft)"), "and it keeps no called-out bubble on the screen");
@@ -462,7 +466,7 @@ public final class WakeWordTest {
                 && tapped.indexOf("if (!joining.isEmpty()") < tapped.indexOf("captureAtSend()")
                 && tapped.contains("boolean dark = locked();") && tapped.contains("to.people || dark ? TodoPost.Page.none()"),
                 "no delayed Send after a failed or changed pick, nor a picture of the unlocked phone");
-        check(heardWords.contains("List<String> marks = sendMarks;") && heardWords.contains("submit(words, picture, to, toPlace, marks, 0);") && submits.contains("Outbox.stricter(tapped, Outbox.marks(lockChoiceNow(), locked()));"), "they come through the hearing, and only become stricter");
+        check(heardWords.contains("List<String> marks = sendMarks;") && heardWords.contains("submit(pc, words, picture, to, toPlace, marks, 0);") && submits.contains("Outbox.stricter(tapped, Outbox.marks(lockChoiceNow(), locked()));"), "they come through the hearing, and only become stricter");
         check(part(button, "    private void dropSend() {", "\n    }").contains("sendMarks = null;"), "a dropped Send leaves none");
         // silent or do not disturb: no voice, but the line on the lock screen; no tone either
         String talk = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java");

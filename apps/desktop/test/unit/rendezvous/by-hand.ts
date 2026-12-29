@@ -1,15 +1,16 @@
 // Test rig: the meeting server's side of the protocol spoken by hand, so a test decides frame by frame what a device is
-// told – who is online with which certificate, addresses, tunnels, sealed pairing messages, broken frames. The device is
+// told – who is online with which certificate, addresses, introductions, broken frames. The device is
 // built like the app builds it (the company rig's device with its real row check, and a Meeting around it).
 // Owns: the rig only.
 
+import { LocalRtc } from './local-rtc.ts';
 import type { TestContext } from 'node:test';
 import { once } from 'node:events';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { b64url, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { Meeting } from '../../../src/runtime/devices/rendezvous/service.ts';
 import { REMOTE_KINDS } from '../../../src/runtime/remote/service.ts';
-import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxText, fromSender, newBox, openJson, sealJson, toBox, tunnelText } from '../../../src/shared/link/index.ts';
+import { PAIR_INFO, boxText, fromSender, newBox, openJson, sealJson, toBox } from '../../../src/shared/link/index.ts';
 import { World, settle, type Dev } from '../company/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
 
@@ -49,18 +50,15 @@ export const certOf = (dev: Dev, who: Pick<Actor, 'pub'>, n = 9): Record<string,
 export class Seat {
   /** Every control frame the device sent after its hello. */
   readonly frames: Array<Record<string, unknown>> = [];
-  readonly tunnels = new Map<number, Tunnel>();
-  /** Tunnels the device closed (`{t:'close'}`). */
-  readonly closed: number[] = [];
-  /** The test's own answer to a frame of the device (a search, a pairing message to another device). */
+  /** The test's own answer to a frame of the device (a search, an introduction). */
   on?: (frame: Record<string, unknown>) => void;
   private readonly replies = new Map<number, (frame: Record<string, unknown>) => void>();
-  private nextTid = 100;
+  readonly rtc: LocalRtc;
   private nextRef = 1;
   readonly ws: WebSocket;
   readonly hello: Record<string, unknown>;
 
-  constructor(ws: WebSocket, hello: Record<string, unknown>) { this.ws = ws; this.hello = hello; }
+  constructor(ws: WebSocket, hello: Record<string, unknown>, rtc: LocalRtc) { this.rtc = rtc; this.ws = ws; this.hello = hello; }
 
   /** The device's box key and fingerprint, as its hello gave them. */
   get box(): string { return this.hello.box as string; }
@@ -73,39 +71,42 @@ export class Seat {
     this.send({ t: 'presence', online: true, fp: who.fp, pub: who.pub, box: who.box, boxSig: who.boxSig, addrs: [], ...extra });
   }
 
-  /** A tunnel to the device, opened in `who`'s name (signed with its key, sealed to the device's box key). */
-  async tunnel(who: Actor): Promise<Tunnel> {
-    const tid = this.nextTid++;
-    const { e, cipher } = await toBox(this.box, TUNNEL_INFO);
-    const tunnel = new Tunnel(tid, this.fp, { send: (frame) => { this.ws.send(frame, { binary: true }); }, close: () => { if (this.tunnels.delete(tid)) this.send({ t: 'closed', tid, code: 'closed' }); } }, cipher);
-    this.tunnels.set(tid, tunnel);
-    this.send({ t: 'incoming', tid, from: who.fp, e, es: who.sign(tunnelText(e, this.box)) });
-    return tunnel;
+  /** Offer an introduction as a peer; only the offer/answer use the WebSocket. */
+  async introduce(who: { fp: string; pub: string }, sdp: string): Promise<string> {
+    const ref = this.nextRef++;
+    this.send({ t: 'intro', op: 'offer', ref, from: who.fp, pub: who.pub, src: '0123456789abcdef', sdp });
+    const answer = await new Promise<Record<string, unknown>>((resolve) => this.replies.set(ref, resolve));
+    if (answer.op !== 'answer' || typeof answer.sdp !== 'string') throw new Error('introduction refused');
+    return answer.sdp;
   }
 
-  /** A sealed pairing message as from fingerprint `from`; the opened answer, or `{ error }` as the device said it. */
-  async pair(from: string, body: unknown, src = '0123456789abcdef'): Promise<unknown> {
-    const ref = this.nextRef++;
-    const { e, cipher } = await toBox(this.box, PAIR_INFO);
-    const reply = new Promise<Record<string, unknown>>((resolve) => this.replies.set(ref, resolve));
-    this.send({ t: 'pair', ref, from, src, e, c: await sealJson(cipher, body) });
-    const frame = await reply;
-    return frame.c === undefined ? { error: frame.error } : openJson(cipher, frame.c);
+  direct(who: Actor) { return this.rtc.dial((sdp) => this.introduce(who, sdp)); }
+
+  async pair(who: Actor, body: unknown): Promise<unknown> {
+    const socket = await this.direct(who);
+    try {
+      const { e, cipher } = await toBox(this.box, PAIR_INFO);
+      const reply = new Promise<Record<string, unknown>>((resolve) => {
+        socket.onMessage((data) => resolve(JSON.parse(data.toString())));
+        socket.onClose(() => resolve({ error: 'closed' }));
+      });
+      socket.send(JSON.stringify({ t: 'pair', e, c: await sealJson(cipher, body) }));
+      const frame = await reply;
+      return frame.c === undefined ? { error: frame.error } : openJson(cipher, frame.c);
+    } finally { socket.close(); }
   }
 
   text(frame: Record<string, unknown>): void {
     this.frames.push(frame);
     this.on?.(frame);
-    if (frame.t === 'close' && typeof frame.tid === 'number') { this.closed.push(frame.tid); this.tunnels.get(frame.tid)?.ended(); this.tunnels.delete(frame.tid); }
-    if (frame.t === 'pairReply' && typeof frame.ref === 'number') { this.replies.get(frame.ref)?.(frame); this.replies.delete(frame.ref); }
-  }
-
-  binary(data: Buffer): void {
-    if (data.length >= 4) this.tunnels.get(data.readUInt32BE(0))?.receive(data);
+    if (frame.t === 'intro' && frame.op !== 'offer' && typeof frame.ref === 'number') {
+      this.replies.get(frame.ref)?.(frame);
+      this.replies.delete(frame.ref);
+    }
   }
 }
 
-export interface ByHand { url: string; port: number; seats: Seat[]; seat(): Promise<Seat>; close(): Promise<void> }
+export interface ByHand { rtc: LocalRtc; url: string; port: number; seats: Seat[]; seat(): Promise<Seat>; close(): Promise<void> }
 
 /** The server: every device that connects gets a challenge and, after its hello, "ready" with nobody online. */
 export async function byHand(): Promise<ByHand> {
@@ -113,6 +114,7 @@ export async function byHand(): Promise<ByHand> {
   await once(wss, 'listening');
   const port = (wss.address() as { port: number }).port;
   const seats: Seat[] = [];
+  const rtc = new LocalRtc();
   const waiting: Array<(seat: Seat) => void> = [];
   let taken = 0;
   wss.on('connection', (ws) => {
@@ -120,26 +122,26 @@ export async function byHand(): Promise<ByHand> {
     ws.send(JSON.stringify({ t: 'challenge', v: 1, n: 'challenge-by-hand', max: 2 }));
     let seat: Seat | undefined;
     ws.on('message', (data, isBinary) => {
-      if (isBinary) { seat?.binary(data as Buffer); return; }
+      if (isBinary) { ws.close(); return; }
       let frame: Record<string, unknown>;
       try { frame = JSON.parse(String(data)) as Record<string, unknown>; } catch { return; }
       if (seat) { seat.text(frame); return; }
       if (frame.t !== 'hello') return;
-      seat = new Seat(ws, frame);
-      seat.send({ t: 'ready', fp: seat.fp, online: [] });
+      seat = new Seat(ws, frame, rtc);
+      seat.send({ t: 'ready', directOnly: true, fp: seat.fp, online: [] });
       seats.push(seat);
       waiting.shift()?.(seat);
     });
   });
   return {
-    url: `ws://127.0.0.1:${port}`, port, seats,
+    rtc, url: `ws://127.0.0.1:${port}`, port, seats,
     seat: () => (seats.length > taken ? Promise.resolve(seats[taken++]) : new Promise((resolve) => { taken++; waiting.push(resolve); })),
     close: async () => { for (const client of wss.clients) client.terminate(); await new Promise((resolve) => wss.close(() => resolve(undefined))); },
   };
 }
 
 /** The Meeting the app builds around a device (devices/connect.ts): its company, carried leaves, pairing requests and, with `stun`, the WebRTC way. */
-export function meetingOf(dev: Dev, url: string, options: { stun?: () => readonly string[] | undefined } = {}): Meeting {
+export function meetingOf(dev: Dev, server: ByHand, options: { stun?: () => readonly string[] | undefined } = {}): Meeting {
   const meeting = new Meeting({
     db: dev.db, bus: dev.bus, log: silentLog, clock: dev.clock, identity: dev.identity, mesh: dev.mesh,
     remote: {
@@ -147,11 +149,13 @@ export function meetingOf(dev: Dev, url: string, options: { stun?: () => readonl
       wellKnown: () => dev.remote.wellKnown(),
       kinds: REMOTE_KINDS,
     },
-    relayUrl: () => url, findable: () => dev.findable, port: () => undefined,
+    relayUrl: () => server.url, findable: () => dev.findable, port: () => undefined,
     company: { relay: () => dev.company.relay(), onChange: (listener) => dev.company.onChange(listener) },
     carried: ({ left, rows, told }, answered) => dev.company.takeCarried(left, rows, told, answered),
-    ...(options.stun ? { stun: options.stun } : {}),
+    stun: options.stun ?? (() => []), // only local candidates in tests
   });
+  // The hand-written server stands in for signalling; only the RTC transport is simulated.
+  server.rtc.install(meeting.relay);
   meeting.start();
   return meeting;
 }
@@ -163,7 +167,7 @@ export async function atServer(t: TestContext, before?: (dev: Dev, world: World)
   const dev = await world.add('Alpha', 'http://10.0.0.1:47812');
   await settle();
   await before?.(dev, world);
-  const meeting = meetingOf(dev, server.url, options);
+  const meeting = meetingOf(dev, server, options);
   t.after(async () => { meeting.stop(); dev.mesh.close(); await server.close(); });
   const seat = await server.seat();
   await until(() => meeting.relay.state().status, (status) => status === 'connected', 'the device at the server');

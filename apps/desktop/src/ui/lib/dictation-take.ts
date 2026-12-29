@@ -74,6 +74,17 @@ export type Cutter = Pick<PieceCutter, 'push' | 'flush'>;
 /** F23: one piece of the latest take once heard, in order – its words, or why it was not heard; `ms`: its length. */
 export interface HeardPiece { ms: number; text?: string; error?: string }
 
+/** Something that listens by itself at this PC while the take is recorded (settings/claude-ear.ts); live-ear.ts asks it. */
+export interface LiveEar {
+  /** Before the microphone opens. false: it does not listen, and the take is heard the usual way; DictationCancelled: nothing else hears, the person is being asked. */
+  start(): Promise<boolean>;
+  /** Its words ('' when it heard none). */
+  stop(): Promise<string>;
+  cancel(): void;
+  /** Neither it nor anything else heard the take; `kept`: the recording is still there. */
+  missed(kept: boolean): void;
+}
+
 /** How a take is heard: the language hint, the local preview key and original chat reference, the draft its held pieces belong to, who records it. */
 export interface HearOptions {
   language?: string;
@@ -85,6 +96,8 @@ export interface HearOptions {
   author?: string;
   /** false: pieces are only stored while recording (nothing can hear right now); finish() still hears them. */
   hear?: boolean;
+  /** Listens beside the recording: its words are the take's; the pieces are heard only when it has none. */
+  live?: LiveEar;
 }
 
 export type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };

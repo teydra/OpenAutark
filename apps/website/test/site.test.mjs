@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -43,6 +44,34 @@ test('My ID is in the profile menu and the Company ID under Team; the older plac
     assert.match(text, /Back on the (computer|PC), open Settings [›→] Devices, type the full code/, kind);
   }
 });
+test('phone overviews distinguish the newer Android flow from the iPhone company code', async () => {
+  const how = (await import('../src/pages/how-it-works.mjs')).default(rel);
+  assert.match(how, /On Android, link your user with My ID, then add a company separately/);
+  assert.match(how, /On iPhone, use the code for <em>iPhone or older Autark app<\/em> to connect to one company/);
+  assert.match(download(rel), /connect it to your company using the code for <em>iPhone or older Autark app<\/em>/);
+});
+test('My ID product copy explains the number and no longer claims no server holds data', async () => {
+  const { faq } = await import('../src/data/faq.mjs');
+  const said = (words) => faq.find(({ q }) => q === words).a;
+  assert.match(said('What is My ID?'), /number alone does not sign you in, approve a device or grant access to a company/);
+  assert.match(said('Does my data go to your servers?'), /keeps a registration record/);
+  const access = (await import('../src/pages/access.mjs')).default(rel);
+  assert.match(access, /href="\/privacy\/#meeting-server"/);
+  assert.doesNotMatch(access, /server holds your data/);
+});
+
+test('direct-only connections: no hosted fallback or universal reachability in product or install copy', async () => {
+  const { faq } = await import('../src/data/faq.mjs');
+  const pages = [home(rel), download(rel), ...platformPages(rel).map(p => p.html), ...faq.map(entry => entry.a)];
+  for (const page of ['access', 'how-it-works']) {
+    const html = (await import(`../src/pages/${page}.mjs`)).default(rel);
+    assert.match(html, /reserves IDs and introduces devices/);
+    assert.match(html, /linked company PC|PC linked to the company/);
+    pages.push(html);
+  }
+  for (const html of pages) assert.doesNotMatch(html, /in any network|from anywhere you are|can forward encrypted|forwards encrypted|whether direct or through|through the meeting server, only slower|traffic forwarded by the server/i);
+});
+
 const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 
 test('Search Console: every built page of the site carries the one verification tag in its <head>', () => {
@@ -157,6 +186,28 @@ test('/pair/ stays out of search, keeps the typed ID and offers the Android app 
   assert.ok(js.includes("link.slice(link.lastIndexOf('#') + 1)"), 'the code shown stands behind the last # of the link');
   assert.ok(js.includes('${location.pathname}#${link') && !js.includes('?id='), 'the app gets the whole link');
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
+});
+
+test('/my-id/ is a browser help page, not a way to connect or pass a QR code to an app', async () => {
+  const start = /SCAN_START = '([^']+)'/.exec(readFileSync(join(root, '..', 'desktop', 'src', 'shared', 'person', 'scan-code.ts'), 'utf8'))?.[1];
+  assert.equal(new URL(start).pathname, '/my-id/', 'the address in the QR code is this page');
+  const html = (await import('../src/pages/my-id.mjs')).default(rel);
+  assert.match(html, /noindex/);
+  assert.match(html, /<em>Who uses this device\?<\/em>.*<em>Connect with My ID<\/em>.*tap <em>\+<\/em>/);
+  assert.match(html, /Tap <em>Scan<\/em>.*in-app camera at the original QR code/);
+  assert.match(html, /<em>Use another My ID<\/em>.*<em>No, connect it to my other device<\/em>/);
+  assert.match(html, /<em>On your other devices<\/em>.*<em>Add to this device<\/em>/);
+  assert.match(html, /<h2>On iPhone<\/h2>\s*<p>.*<em>iPhone or older Autark app<\/em>.*<em>Scan QR code<\/em>.*<em>Enter a code instead<\/em>.*accept the request/);
+  assert.match(html, /Enter the two numbers shown on the phone on the device that displayed the QR code/);
+  assert.doesNotMatch(html, /data-pair|intent:/);
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  const from = js.indexOf("const pairId = $('[data-pair-id]');");
+  assert.notEqual(from, -1);
+  const block = js.slice(from, js.indexOf('/* ── hero: the company at work', from));
+  new Function('$', 'location', block)(() => null, {
+    get hash() { assert.fail('the My ID landing page must not read the QR fragment'); },
+  });
+  assert.match(readFileSync(join(root, 'src', 'config.mjs'), 'utf8'), /export const unlisted = \[[^\]]*'my-id'/);
 });
 
 test('/pair/ Copy: the nine digits, which every app\'s code field takes, also from a link with the company\'s key', async () => {
@@ -277,29 +328,45 @@ test('the build keeps the site\'s hosting headers: no camera or microphone anywh
   assert.ok(!readFileSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'sitemap.xml'), 'utf8').includes('/app/'));
 });
 
-test('the guest page is whole: every module, style and icon it names is there, and nothing comes from elsewhere', () => {
+test('both guest pages are whole: every module, style and icon they name is there, and nothing comes from elsewhere', () => {
   execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
-  const meet = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'meet');
-  const html = readFileSync(join(meet, 'index.html'), 'utf8');
-  const named = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(named, ['./app.css', './ui/meeting/guest-page.js']);
-  const seen = new Set();
-  const walk = (file) => {
-    if (seen.has(file)) return;
-    seen.add(file);
-    const code = readFileSync(file, 'utf8');
-    for (const [, , spec] of code.matchAll(/(^import\s*|\bfrom\s*)['"]([^'"]+)['"]/gm)) {
-      assert.match(spec, /^\.{1,2}\/.+\.js$/, file + ' loads ' + spec);
-      walk(join(file, '..', spec));
+  const old = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'meet');
+  // start.js sends a marked link to 2/ and opens the older hosts' page for every other
+  assert.match(readFileSync(join(old, 'start.js'), 'utf8'), /startsWith\('#2-'\)\) location\.replace\('\.\/2\/' \+ location\.hash\);\nelse void import\('\.\/ui\/meeting\/guest-page\.js'\);/);
+  for (const [meet, script] of [[old, './start.js'], [join(old, '2'), './ui/meeting/guest-page.js']]) {
+    const html = readFileSync(join(meet, 'index.html'), 'utf8');
+    const named = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
+    assert.deepEqual(named, ['./app.css', script]);
+    const seen = new Set();
+    const walk = (file) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      const code = readFileSync(file, 'utf8');
+      for (const [, , spec] of code.matchAll(/(^import\s*|\bfrom\s*)['"]([^'"]+)['"]/gm)) {
+        assert.match(spec, /^\.{1,2}\/.+\.js$/, file + ' loads ' + spec);
+        walk(join(file, '..', spec));
+      }
+    };
+    walk(join(meet, 'ui/meeting/guest-page.js'));
+    assert.ok(seen.size > 20, 'walked ' + seen.size);
+    const code = readFileSync(join(meet, 'ui/meeting/guest-page.js'), 'utf8') + readFileSync(join(meet, 'ui/meeting/stage.js'), 'utf8');
+    for (const icon of ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
+      assert.ok(code.includes("'" + icon + "'") && existsSync(join(meet, 'icons', icon + '.svg')), icon);
     }
-  };
-  walk(join(meet, 'ui/meeting/guest-page.js'));
-  assert.ok(seen.size > 20, 'walked ' + seen.size);
-  const code = readFileSync(join(meet, 'ui/meeting/guest-page.js'), 'utf8') + readFileSync(join(meet, 'ui/meeting/stage.js'), 'utf8');
-  for (const icon of ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
-    assert.ok(code.includes("'" + icon + "'") && existsSync(join(meet, 'icons', icon + '.svg')), icon);
+    assert.doesNotMatch(readFileSync(join(meet, 'app.css'), 'utf8'), /@import|url\((?!["']?(?:data:|#))/, 'the style loads nothing');
   }
-  assert.doesNotMatch(readFileSync(join(meet, 'app.css'), 'utf8'), /@import|url\((?!["']?(?:data:|#))/, 'the style loads nothing');
+});
+
+test('the page for hosts older than 0.3.77-beta.6 is byte for byte the one that was online with 0.3.77-beta.5', () => {
+  const meet = join(root, 'public', 'meet');
+  const files = readdirSync(meet, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name).slice(meet.length + 1).replaceAll('\\', '/')).filter((file) => file !== 'start.js' && !file.startsWith('2/')).sort();
+  const sum = createHash('sha256');
+  for (const file of files) {
+    const text = readFileSync(join(meet, file), 'utf8').replaceAll('\r\n', '\n');
+    sum.update(file + '\n' + (file === 'index.html' ? text.replace('./start.js', './ui/meeting/guest-page.js') : text));
+  }
+  assert.deepEqual([files.length, sum.digest('hex')], [49, '49da7a895c5023cdea349da42c3667036328c0c13e4216bfc4f56537ddb91e84']);
 });
 
 // A version switch once left the version beside the home button and on /compare/ behind: every built text names the

@@ -51,15 +51,15 @@ const bundle = async (on: boolean): Promise<string> => (await build({
         return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
       });
       esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: path.join(UI, path.dirname(args.path)) }));
-      if (on) esbuild.onLoad({ filter: /[\\/]shared[\\/]model[\\/]my-id\.ts$/ }, ({ path: file }) => {
+      esbuild.onLoad({ filter: /[\\/]shared[\\/]model[\\/]my-id\.ts$/ }, ({ path: file }) => {
         const parts = readFileSync(file, 'utf8').split(SWITCH);
         assert.equal(parts.length, 2, 'the switch stands there once');
-        return { contents: parts.join(SWITCH.replace('false', 'true')), loader: 'ts' };
+        return { contents: parts.join(`export const MY_ID_ON: boolean = ${on};`), loader: 'ts' };
       });
     },
   }],
 })).outputFiles[0]!.text;
-const SWITCH = 'export const MY_ID_ON: boolean = false;';
+const SWITCH = /export const MY_ID_ON: boolean = (?:true|false);/;
 const OFF = await bundle(false);
 const ON = await bundle(true);
 
@@ -138,7 +138,7 @@ test('Settings › Devices has no companies: the profile menu and the menu of a 
   for (const file of readdirSync(UI, { recursive: true }) as string[]) {
     if (/\.tsx?$/.test(file) && /\b(useOffers|offerRows)\b/.test(readFileSync(path.join(UI, file), 'utf8'))) users.push(file.split(path.sep).join('/'));
   }
-  assert.deepEqual(users.sort(), ['onboarding/HomeMenu.tsx', 'settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
+  assert.deepEqual(users.sort(), ['onboarding/HomeMenu.tsx', 'onboarding/PhoneHomeMenu.tsx', 'settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
   assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies/);
   const leadsTo = (section: string, words: string) => searchSections(words).some(({ id }) => id === section);
   assert.ok(leadsTo('team', 'company id') && !leadsTo('devices', 'company id'), 'the Company ID stands under Team, at its +');

@@ -103,6 +103,12 @@ function companyInside(dir: string): boolean {
     OR (ns = 'company.state' AND key = 'setUp')`).get());
 }
 
+/** A folder named for a company, a join or a code, and none in it yet. The binding keeps those words for good, so what was
+ * set up there decides. Throws on doubt. */
+export function onlyMeant(dir: string): boolean {
+  return Boolean(bindingIn(dir)?.reserved) && !becameCompany(dir);
+}
+
 /** For main, which waits in a home: a folder it cannot read has not become a company. The settings it knows from the runtime. */
 export function holdsCompany(dir: string): boolean {
   try { return companyInside(dir); } catch { return false; }

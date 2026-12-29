@@ -3,7 +3,7 @@ description: "I open this when I show several computers and phones, synced folde
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.6
 -->
 
 # Several devices, and other people
@@ -14,9 +14,19 @@ and others can join with their own view. A device means a computer or a phone.
 ## Show these
 
 - **One company on all their devices.** Chats, tasks and what I know are the same everywhere, and each change arrives
-  on the others. Try: enter My ID from the profile menu on the new device, then in Settings › Devices on
-  a device already in the company, type the code the new device shows and choose Accept. I: `devices.connect`, `devices/linking-pcs`. Needs: their My ID, one ID per
-  person by which their devices know each other.
+  on the others. Devices linked before share one My ID by themselves after the update. On a new one, under **Who uses this device?**, choose **Connect to my other device** on PC or **Connect with My ID**
+  on Android. To use a user who is already on the device, select their name.
+  Enter the My ID from the other device's profile menu, then enter the two numbers shown on the new device on the
+  other one. Pick the company under "On your other devices", then **Add to this device**.
+  I: `devices.add_mine`, `devices/linking-pcs`, `devices/phone-app`.
+- **Another user or a new company.** The profile menu shows the users of this device, each with their companies.
+  On a PC **+** there offers **New company** (it asks who it is for), **New user** and **Connect my other device**.
+  On an Android phone **+** asks for the user first: choose one, **Create a new user** or **Connect with My ID**.
+  Adding a user alone creates no company. With **New company** the app continues to company setup once the user is
+  ready; a linked user needs their own name, not the device's name. Only the Android app from the website hosts a company
+  itself. In the app from Google Play and on the iPhone, a PC of that same user creates it, and it opens on the phone:
+  the PC is on, with Autark open and up to date. On the iPhone it is **+**, then **New company**, for the user
+  whose company is open.
 - **I work on their other computer.** The files are on the other one? I go there. Try: "What is in the Downloads folder
   on my other computer?" I: `devices.list`, then the tool with `device`. Needs: a second computer that is on.
 - **A file sent across.** Try: "Send this file to my laptop." I: `files.send`.
@@ -46,5 +56,7 @@ and others can join with their own view. A device means a computer or a phone.
   Team). The owner keeps the company's data on their computer, so I promise nobody privacy from the owner.
 - **Roles:** several CEOs are possible; a person can be cut off at once and removed for good.
 - **Several companies** side by side, each in its own window (`companies.list`); they can be left or removed.
-- **A company that lives on a phone alone,** without any computer (Android).
+- **Companies that live on a phone alone** (Android app from the website): with **+**, choose **New company**,
+  then its user. Each has its own Linux, files and keys. Show switching back to the first;
+  stopping or deleting one leaves the others in place. Never use Delete for the demonstration.
 - **Backup:** a whole company exported and imported (`tour/safety`).

@@ -24,6 +24,7 @@ public final class WorkFoldersTest {
     public static void main(String[] args) throws Exception {
         Path base = Files.createTempDirectory("work-folders");
         try {
+            twoCompanies(base);
             nothingWithoutALinux(base.resolve("a"));
             onlyTheWork(base.resolve("b"));
             links(base.resolve("c"));
@@ -34,6 +35,38 @@ public final class WorkFoldersTest {
             LinuxFiles.remove(base);
         }
         System.out.println("WorkFoldersTest: " + checks + " checks passed" + (WINDOWS ? " (without links to files and pipes: Windows)" : ""));
+    }
+
+    private static void twoCompanies(Path base) throws Exception {
+        equal("phonepc", Hosts.folder(0));
+        equal("phonePc", Hosts.prefs(0));
+        equal("autark-phonepc-key", Hosts.alias(0));
+        equal("phonepc-key/box", Hosts.box(0));
+        equal("work", Hosts.root(0));
+        check(Hosts.next(-1, false) == 0 && Hosts.next(-1, true) == 1, "fresh install versus upgrade");
+        check(Hosts.next(0, false) == 1 && Hosts.next(1, false) == 2, "a deleted Files grant is never reused");
+        check(Hosts.next(Integer.MAX_VALUE, false) < 0, "a broken counter cannot wrap around to zero");
+        check(Hosts.resumable(0, 0, true, false, false) && Hosts.resumable(2, 2, true, false, false), "a pending setup resumes for its owner");
+        check(!Hosts.resumable(0, 2, true, false, false) && !Hosts.resumable(2, 2, true, true, false)
+            && !Hosts.resumable(2, 2, true, false, true), "another user's, a listed or a deleting company never takes a new setup");
+        for (String id : new String[] { null, "other", "work-0", "work--1", "work-01/name", "work-9999999999", "work-1.." })
+            check(Hosts.ofDocument(id) == -1, "no fallback for " + id);
+        check(Hosts.ofDocument("work/old") == 0 && Hosts.ofDocument("work-1/new") == 1, "Files routes old and new names");
+        check(!Hosts.box(0).equals(Hosts.box(1)) && !Hosts.alias(0).equals(Hosts.alias(1))
+            && !Hosts.prefs(0).equals(Hosts.prefs(1)), "independent boxes, keys and preferences");
+        Path a = base.resolve(Hosts.folder(0)), b = base.resolve(Hosts.folder(1));
+        WorkFolders first = set(a);
+        set(b);
+        WorkFolders second = new WorkFolders(b.toFile(), Hosts.root(1));
+        String old = first.create("work", "same.txt", false), next = second.create("work-1", "same.txt", false);
+        file(first.of(old), "first");
+        file(second.of(next), "second");
+        refused(() -> first.of(next), "first cannot open the second's document");
+        refused(() -> second.of(old), "second cannot open the first's document");
+        refused(() -> first.move(old, "work-1"), "no cross-company move");
+        LinuxFiles.remove(a);
+        check(!first.there() && second.there(), "only the first was removed");
+        equal("second", Files.readString(new WorkFolders(b.toFile(), Hosts.root(1)).of(next)));
     }
 
     private static void nothingWithoutALinux(Path phonepc) throws Exception {

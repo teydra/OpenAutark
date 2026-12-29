@@ -21,7 +21,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 /** The page's own audio graph: what is said into the stream, one processor per listener. */
 const processors: Array<{ onaudioprocess: ((event: unknown) => void) | null }> = [];
 class FakeContext {
-  readonly sampleRate = 16_000;
+  readonly sampleRate = pageRate;
   readonly destination = {};
   createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
   createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
@@ -31,7 +31,8 @@ class FakeContext {
 }
 
 let sent: Array<{ t: string; id?: string }> = [];
-let opens = true;
+let opens: boolean | 'wait' = true;
+let pageRate = 16_000;
 let port: { onmessage: (event: { data: unknown }) => void; postMessage(data: string): void; close(): void };
 const say = (msg: Record<string, unknown>) => port.onmessage({ data: msg });
 const starts = () => sent.filter((msg) => msg.t === 'mic.start');
@@ -40,7 +41,7 @@ const before = { agent: Object.getOwnPropertyDescriptor(globalThis, 'navigator')
 const asked: unknown[] = [];
 
 beforeEach(() => {
-  sent = []; opens = true; processors.length = 0; asked.length = 0;
+  sent = []; opens = true; pageRate = 16_000; processors.length = 0; asked.length = 0;
   const stream = { getTracks: () => [], getAudioTracks: () => [] };
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: APP, maxTouchPoints: 5, mediaDevices: { getUserMedia: async (wanted: { audio: unknown }) => { asked.push(wanted.audio); return stream; } } } });
   Object.defineProperty(globalThis, 'AudioContext', { configurable: true, writable: true, value: FakeContext });
@@ -49,7 +50,7 @@ beforeEach(() => {
     postMessage(data) {
       const msg = JSON.parse(data) as { t: string; id?: string };
       sent.push(msg);
-      if (msg.t === 'mic.start') say(opens ? { t: 'mix.started', id: msg.id, phone: false } : { t: 'mix.failed', id: msg.id });
+      if (msg.t === 'mic.start' && opens !== 'wait') say(opens ? { t: 'mix.started', id: msg.id, phone: false } : { t: 'mix.failed', id: msg.id });
     },
     close() {},
   };
@@ -181,4 +182,90 @@ test('beside the app\'s microphone the take\'s stream only shares the call\'s; a
 test('the page keeps whether a call\'s voice runs here (source level)', () => {
   const boot = readFileSync(new URL('../../../src/ui/boot/desktop.ts', import.meta.url), 'utf8');
   assert.match(boot, /follow\(voice\.kind, \(kind\) => \{ callVoiceHere\.value = kind === 'call'; \}\);\s+if \(platform === 'pwa'\)/);
+});
+
+function pageBlock(value: number) {
+  processors[0].onaudioprocess!({ inputBuffer: { getChannelData: () => new Float32Array(pageRate / 10).fill(value) } });
+}
+
+for (const rate of [16_000, 48_000]) test('a running take and its live words follow a call and back, one feed at a time: page rate ' + rate, async () => {
+  pageRate = rate;
+  const one = await take();
+  const heard: number[] = [];
+  const words = await liveDeps(one.stream).openMicrophone((block, hz) => {
+    assert.equal(hz, 16_000);
+    heard.push(...block);
+  }, new AbortController().signal, () => undefined);
+  try {
+    pageBlock(0.25);
+    callVoiceHere.value = true;
+    await settle();
+    assert.equal(starts().length, 1);
+    const id = starts()[0].id;
+    pageBlock(0.375); // still on the page until the first native sound
+    pcm(id, 16_384);
+    pageBlock(0); // silent Samsung stream must not double the length
+    callVoiceHere.value = false;
+    await settle();
+    assert.deepEqual(sent.at(-1), { t: 'mix.stop', id });
+    pcm(id, -8000);
+    pageBlock(0.75);
+    one.recorder.stop();
+    const samples = await one.samples();
+    for (const data of [samples!, heard]) {
+      assert.ok(Math.abs(data.length - 6400) <= 2, 'four blocks, not ' + data.length + ' samples');
+      assert.deepEqual([800, 2400, 4000, 5600].map((at) => Math.round(data[at] * 8)), [2, 3, 4, 6]);
+    }
+    callVoiceHere.value = true;
+    assert.equal(starts().length, 1);
+  } finally { words.close(); one.recorder.stop(); }
+});
+
+test('a take started on the app microphone returns to the page and follows the next call', async () => {
+  callVoiceHere.value = true;
+  const one = await take();
+  pcm(starts()[0].id, 16_384);
+  callVoiceHere.value = false;
+  await settle();
+  pageBlock(0.25);
+  callVoiceHere.value = true;
+  await settle();
+  pcm(starts()[1].id, 8192);
+  one.recorder.stop();
+  assert.equal((await one.samples())?.length, 4800);
+});
+
+test('a refused switch keeps the page; hangup and Stop cancel a pending switch', async () => {
+  const one = await take();
+  opens = false;
+  callVoiceHere.value = true;
+  await settle();
+  pageBlock(0.25);
+  callVoiceHere.value = false;
+  opens = 'wait';
+  for (const stop of [false, true]) {
+    callVoiceHere.value = true;
+    await settle();
+    const id = starts().at(-1)!.id;
+    if (stop) one.recorder.stop(); else callVoiceHere.value = false;
+    assert.deepEqual(sent.at(-1), { t: 'mix.stop', id });
+    say({ t: 'mix.started', id });
+    pcm(id, -8000);
+    if (!stop) pageBlock(0.5);
+  }
+  assert.equal(starts().length, 3);
+  assert.equal((await one.samples())?.length, 3200);
+});
+
+test('Stop while the initial app microphone is opening releases it without waiting for Android', async () => {
+  opens = 'wait';
+  callVoiceHere.value = true;
+  const one = await take();
+  let stops = 0;
+  one.recorder.onstop = () => { stops++; };
+  one.recorder.stop();
+  assert.deepEqual(sent.at(-1), { t: 'mix.stop', id: starts()[0].id });
+  await settle();
+  assert.equal(stops, 1);
+  assert.equal(processors.length, 0);
 });

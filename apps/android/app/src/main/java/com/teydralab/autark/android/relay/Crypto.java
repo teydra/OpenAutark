@@ -104,6 +104,21 @@ public final class Crypto {
     /** The Company ID of a company key (raw Ed25519 public key, base64url): the Remote ID of its fingerprint. */
     public static String companyId(String companyPub) { return remoteId(fingerprint(fromB64url(companyPub))); }
 
+    /** Only new companies use the +2 check digit. The key alone cannot tell which number it owns. */
+    public static String companyId(String companyPub, boolean shifted) {
+        if (!shifted) return companyId(companyPub);
+        String code = codeOf("wf-company-id-v2|" + fingerprint(fromB64url(companyPub)));
+        return code.substring(0, 8) + ((code.charAt(8) - '0' + 2) % 10);
+    }
+
+    static boolean shiftedCompanyId(String digits) {
+        return digits != null && digits.matches("[0-9]{9}") && (luhn(digits.substring(0, 8)) + 2) % 10 == digits.charAt(8) - '0';
+    }
+
+    static boolean companyMatches(String pub, String digits) {
+        return companyId(pub, shiftedCompanyId(digits)).equals(digits);
+    }
+
     /** The Personal ID ("My ID") of user `n` in the company with this key. */
     public static String personalId(String companyPub, long n) { return codeOf("wf-personal-id-v1|" + companyPub + "|" + n); }
 

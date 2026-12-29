@@ -20,21 +20,24 @@ public final class LeftoversTest {
         all.put(120, new Leftovers.One(APP, APK + "libproot.so"));
         all.put(121, new Leftovers.One(120, APK + "libproot-loader.so"));
         all.put(122, new Leftovers.One(121, APK + "libproot-loader.so"));
-        same("[]", Leftovers.among(all, APP, LINUX), "a run that lives, and what is not from the Linux, stays");
+        same("[]", Leftovers.among(all, APP, LINUX, true), "a run that lives, and what is not from the Linux, stays");
 
         all.remove(120); // Android ended proot alone
         all.put(121, new Leftovers.One(1, APK + "libproot-loader.so"));
         all.put(123, new Leftovers.One(1, LINUX + "/root/usr/bin/node"));
-        same("[121, 122, 123]", Leftovers.among(all, APP, LINUX), "what ran in it is left over");
+        same("[121, 122, 123]", Leftovers.among(all, APP, LINUX, true), "what ran in it is left over");
 
         all.put(130, new Leftovers.One(APP, APK + "libproot.so"));
         all.put(131, new Leftovers.One(130, APK + "libproot-loader.so"));
         all.put(140, new Leftovers.One(1, APK.replace("x==", "old==") + "libproot.so"));
-        same("[121, 122, 123, 140]", Leftovers.among(all, APP, LINUX), "beside a new run, and from the app before its update");
+        same("[121, 122, 123, 140]", Leftovers.among(all, APP, LINUX, true), "beside a new run, and from the app before its update");
 
         all.put(150, new Leftovers.One(151, APK + "libproot-loader.so"));
         all.put(151, new Leftovers.One(150, APK + "libproot-loader.so"));
-        same("[121, 122, 123, 140, 150, 151]", Leftovers.among(all, APP, LINUX), "numbers that changed while they were read lead to no endless search");
+        same("[121, 122, 123, 140, 150, 151]", Leftovers.among(all, APP, LINUX, true), "numbers that changed while they were read lead to no endless search");
+        all.put(160, new Leftovers.One(1, LINUX + "-1/root/usr/bin/node"));
+        same("[123]", Leftovers.among(all, APP, LINUX, false), "a later cleanup leaves the shared loader and other company alone");
+        same("[160]", Leftovers.among(all, APP, LINUX + "-1", false), "only this company's runtime is left over");
         System.out.println("LeftoversTest: " + checks + " checks passed.");
     }
 

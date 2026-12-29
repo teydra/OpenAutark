@@ -82,6 +82,8 @@ const NOT_SENT = 'The step was not sent.';
 
 /** Without a phone step of its run for this long (and none waiting), the phone hears 'done' – the AI is thinking or finished (owner 24.11.2026). */
 export const PHONE_IDLE_MS = 15_000;
+/** The person's own job has no next step after its end: the phone hears it at once. */
+const PERSONAL_IDLE_MS = 300;
 /** How long a life sign waits for its answer; the next one comes anyway. */
 const ALIVE_MS = 6_000;
 
@@ -396,13 +398,13 @@ export class AppPhones implements PhoneDriver {
   private idleSoon(job: string): void {
     this.unidle(job);
     if ([...this.moonJobs.values()].some((one) => one.job === job) || this.steps.waiting().some(({ meta }) => meta.job === job)) return;
+    const personal = job.startsWith('moonwalk:');
     this.idle.set(job, (this.deps.timers ?? realTimers).set(() => {
       this.idle.delete(job);
       // A personal job reaches idle only after release and its last bubble line. No run.upserted will end its relock hold.
-      const personal = job.startsWith('moonwalk:');
       if (personal) this.inputs.finished(job);
       this.finished(job, personal);
-    }, this.deps.idleMs ?? PHONE_IDLE_MS));
+    }, this.deps.idleMs ?? (personal ? PERSONAL_IDLE_MS : PHONE_IDLE_MS)));
   }
 
   private answer(reply: PhoneUseReply & { deviceId: string }): void {

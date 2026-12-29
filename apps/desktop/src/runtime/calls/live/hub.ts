@@ -24,6 +24,7 @@ import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
 import { focusVideo } from './voice-focus.ts';
+import { otherVoice } from './voice-sight.ts';
 import { stopDirect } from './direct-live.ts';
 import { joinedVoiceSeat } from '../voice/hang-up.ts';
 import { drained } from '../voice/last-words.ts';
@@ -272,10 +273,10 @@ export class CallLive implements CallLiveHub {
     this.touch(entry, true);
   }
 
-  setVoiceModel(callId: string, model: string): void {
+  setVoiceModel(callId: string, model: string, route?: CallVoiceState): void {
     const entry = this.entries.get(callId);
-    if (!entry?.state.voice || entry.state.voice.model === model) return;
-    entry.state = { ...entry.state, voice: { ...entry.state.voice, model } };
+    if (!entry?.state.voice || (!route && entry.state.voice.model === model)) return;
+    otherVoice(entry, model, route);
     this.touch(entry, true);
   }
 

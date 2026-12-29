@@ -13,9 +13,10 @@
 @import "./calls.css"; /* Calls rebuilt 07.12.2026: the call sheet, in-call screen, pill, incoming card, Calls page */
 @import "./call-floor.css"; /* Meetings with AIs F2: who is next and who wants to speak in a call */
 @import "./meeting.css"; /* 3.1.184: a room's meeting screen, its bar in the chat, the meeting cards */
+@import "./camera.css"; /* the own camera's picture: turn, mirror, zoom */
 @import "./chat-tree.css"; /* B-078: sub-chats under their parent */
 @import "./chat-area.css"; /* B-072: a chat's area – its tabs above the messages */
-@import "./live-bar.css"; /* 13.11.2026: who works for the chat, above the composer */
+@import "./work-view.css"; /* who works for the chat: the last lines of its messages */
 @import "./composer.css";
 @import "./held-step.css"; /* the held step card above the composer */
 @import "./pc-off.css"; /* an agent's PC is off: the person's one-click move */
@@ -39,7 +40,7 @@
 @import "./tasks-page.css"; /* Quests round 20.11.2026: the Tasks page */
 @import "./tasks-detail.css"; /* a task's facts (TaskFacts) and the Tasks page's quest detail */
 @import "./team.css";
-@import "./who-works.css"; /* who is working: its line above the tab bar and its view; after mobile.css and live-bar.css */
+@import "./who-works.css"; /* who is working: its line above the tab bar and its view; after mobile.css and work-view.css */
 @import "./profile.css";
 @import "./activity.css";
 @import "./people.css"; /* F-52: people of the organisation */

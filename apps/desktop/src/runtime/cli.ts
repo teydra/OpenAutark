@@ -41,15 +41,18 @@ import { createRuntime } from './main.ts';
 import { LEFT } from './devices/away.ts';
 import { defaultPcName } from './devices/identity.ts';
 import { createPhoneNets, usePhoneNets } from './devices/phone-nets.ts';
+import { PHONE_CLI_ENV } from './accounts/phone-install.ts';
 import { adbAlone } from './phone/adb-here.ts';
 import { attend, awakeHolds, readKey, tolerateHiddenInterfaces, type AttendedSay } from './remote/attended.ts';
-import { checkOwnFolder, linkOwnPhone, startOwn, tellPeerPort } from './remote/own-company.ts';
+import { checkOwnFolder, linkOwnPhone, readFounder, startOwn, tellPeerPort } from './remote/own-company.ts';
 import { phonePrograms } from './remote/phone-programs.ts';
 import { joinOnStart } from './remote/headless-join.ts';
 
 declare const __APP_VERSION__: string | undefined;
 
 type PeerMode = 'lan' | 'tailscale' | 'self' | 'off';
+/** So often a phone asks whether its plan programs have a newer release (a few KB each). */
+const PROGRAMS_EVERY_MS = 24 * 60 * 60_000;
 const PEER_MODES: readonly string[] = ['lan', 'tailscale', 'self', 'off'];
 const USAGE = 'usage: runtime-cli --data <dir> [--workspace <dir>] [--resources <dir>] [--ui <dir>] [--port <n>] [--peer lan|tailscale|self|off] [--relay <wss://…>|off] [--inside <shell file>] [--fake] [--log] [--join <code> | --attended [--own] [--key-in] [--name <name>] [--phone <device id>]]\n'
   + '       runtime-cli --cloud-bundle <dir> [--relay <wss://…>|off] [--join <code>]';
@@ -130,7 +133,7 @@ async function main(): Promise<void> {
   }
   if (own) checkOwnFolder(path.resolve(dataDir));
   const phone = attended ? arg('phone')?.trim() : undefined;
-  if (phone) Object.assign(process.env, await adbAlone()); // before anything here can start adb
+  if (phone) Object.assign(process.env, await adbAlone(), PHONE_CLI_ENV); // before anything here can start adb or a plan's program
   const nets = attended ? createPhoneNets(() => say({ nets: true })) : undefined;
   usePhoneNets(nets); // before anything looks for this device's addresses
   const host = createNodeHost({
@@ -141,7 +144,7 @@ async function main(): Promise<void> {
     host, dataDir: path.resolve(dataDir), resourcesDir, staticDir, launchToken: token, personToken, version,
     workspaceDir: workspace ? path.resolve(workspace) : undefined,
     fakeEngine: fake, port: arg('port') ? Number(arg('port')) : undefined,
-    peer: peer as PeerMode | undefined, consoleLog: process.argv.includes('--log'),
+    peer: peer as PeerMode | undefined, ...(attended && !own ? { findable: false as const } : {}), consoleLog: process.argv.includes('--log'),
     ...(relay !== undefined ? { relay } : {}),
   });
   if (!attended) process.stdout.write(`${JSON.stringify({ port: runtime.port, token: personToken })}\n`);
@@ -160,24 +163,28 @@ async function main(): Promise<void> {
   const name = arg('name')?.trim().slice(0, 60);
   if (phone) mesh.updateSelf({ caps: { onPhone: phone } });
   if (name && self.name === defaultPcName()) mesh.rename(self.id, name); // a person's own name for it stays
-  await remote.keyReady?.().catch(() => false); // a joined runtime's key, before its Company ID is read
-  const company = own ? await startOwn({ s: runtime.services, remote }) : remote.ids().companyId ?? null;
+  const hasKey = await remote.keyReady?.().catch(() => false); // a joined runtime's key, before its Company ID is read
+  const founder = own && keyed && process.argv.includes('--founder-in') ? readFounder((await keyed.next()).value) : undefined;
+  const company = own ? await startOwn({ s: runtime.services, remote, founder }) : remote.ids().companyId ?? null;
   // Awake only while agents work (day/keep-awake.ts): "awake all day on mains" is a PC's default, and the runtime cannot see
   // here that the phone runs on battery. Before the join, so a person's later choice stands.
-  if (!company) runtime.services.settings.update({ preferences: { keepPcAwake: false } });
+  if (!own && !hasKey && !company) runtime.services.settings.update({ preferences: { keepPcAwake: false } });
   const log = (text: string) => console.error(text);
   // Everything here opened with the app's key, so the file an earlier start kept the same key in has done its work.
   try { if (key && dropKeyFile(path.resolve(dataDir), key)) log('[own] the key file is gone, the app keeps the key'); }
   catch (error) { log(`[own] the key file could not be deleted, the next start tries again: ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}`); }
   say({ ready: true, port: runtime.port });
   say({ company });
-  const offPeer = peer === 'self' ? tellPeerPort(runtime.network.peer, say) : undefined;
+  const offPeer = peer === 'self' ? tellPeerPort(runtime.network.peer, self.fingerprint, say) : undefined;
   const programs = phone ? phonePrograms({ accounts: runtime.services.accounts, bus: runtime.services.bus, say, log }) : undefined;
   void programs?.tell();
+  const looks = setInterval(() => void programs?.tell(), PROGRAMS_EVERY_MS); // a newer release is offered on the phone's page
+  looks.unref();
   await attend({
     lines: keyed ?? appLines(), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), due: () => runtime.services.scheduler.tick(), nets: nets?.take, get: programs?.get, log,
     ...(own ? { phone: (value: unknown) => linkOwnPhone(remote, value, log) } : {}),
   });
+  clearInterval(looks);
   offPeer?.();
   await mesh.bye('quit').catch(() => undefined); // switched off: the other devices know why it is away
   stop();

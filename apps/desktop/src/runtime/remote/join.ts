@@ -237,7 +237,7 @@ export class RemoteJoiner {
   }
 
   private async sendName(out: Outgoing, name: string): Promise<void> {
-    await this.call(out, { kind: 'remoteName', session: out.session, name, mac: await sas.mac(out.key, 'remote-name', out.session, name) }, STEP_TIMEOUT_MS);
+    await this.call(out, { kind: 'remoteName', session: out.session, name, mac: await sas.mac(out.key, 'remote-name', out.session, name) }, STEP_TIMEOUT_MS, out.abort.signal);
   }
 
   // ---------------------------------------------------------------- the exchange
@@ -298,7 +298,7 @@ export class RemoteJoiner {
     const nb = sas.newNonce();
     if (out.typed && out.types) out.mine = String(randomInt(10_000)).padStart(4, '0');
     const proof = { nb: b64url(nb), sig: b64url(this.deps.signer.sign(sas.signedBytes('B', out.t))) };
-    const second = await this.call(out, { kind: 'remote2', session: out.session, ...proof, ...(out.mine ? { digits: 8 } : {}) }, STEP_TIMEOUT_MS);
+    const second = await this.call(out, { kind: 'remote2', session: out.session, ...proof, ...(out.mine ? { digits: 8 } : {}) }, STEP_TIMEOUT_MS, out.abort.signal);
     const na = sas.bytesOf(second.na, 16);
     if (!na || (await sas.commitment(out.ephA, out.ephB, na)) !== out.commit || !(await sas.verifySide(out.info.pub, 'A', out.t, second.sig))) {
       throw new WorkforceError('forbidden', IDENTITY_FAILED);
@@ -320,7 +320,7 @@ export class RemoteJoiner {
   private async prove(out: Outgoing): Promise<void> {
     const secret = out.invite!.secret;
     out.invite = undefined; // it goes once
-    const reply = await this.call(out, { kind: 'remoteInvite', session: out.session, sealed: await sealInvite(out.key, out.t, secret) }, STEP_TIMEOUT_MS);
+    const reply = await this.call(out, { kind: 'remoteInvite', session: out.session, sealed: await sealInvite(out.key, out.t, secret) }, STEP_TIMEOUT_MS, out.abort.signal);
     if (reply.status !== 'accepted') throw new WorkforceError('bad_request', 'Update Autark on the device that made the join code.');
     out.view = { ...out.view, status: 'waiting', expiresAt: this.deps.now() + REQUEST_TTL_MS };
     this.deps.log.info('pairing request sent with a join code', { id: out.view.id });

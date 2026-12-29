@@ -160,6 +160,7 @@ final class WhoJoinsTests: XCTestCase {
     func testCallerWithoutAQuestionCanStillSendItsKnownName() throws {
         let result = try pair(key: company.pub, person: "Ana", expecting: "Ana")
         XCTAssertEqual(result.by, pc.fingerprint)
-        XCTAssertEqual(relay.finds.count, 1)
+        XCTAssertEqual(relay.finds.filter { $0["fp"] == nil }.count, 1)
+        XCTAssertEqual(Set(relay.finds.dropFirst().compactMap { Json.str($0, "fp") }), [pc.fingerprint])
     }
 }

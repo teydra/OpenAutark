@@ -35,7 +35,7 @@ final class PhonePairing {
             pairing.nobody = found.isEmpty();
             if (found.isEmpty()) throw new IOException("No device with this code is online. Open Autark on a device of that company and check the code there.");
             // The certificate says what the code means before anything is asked: a Company ID needs to know who joins.
-            String account = pairing.whoJoins != null && target.digits.equals(Crypto.companyId(found.get(0).cert.company)) ? pairing.account() : null;
+            String account = pairing.whoJoins != null && Crypto.companyMatches(found.get(0).cert.company, target.digits) ? pairing.account() : null;
             if (account != null) { // choosing takes its time: the link may have ended, and only the devices there now count
                 found = way.find(target);
                 if (found.isEmpty()) throw new IOException("No device of that company is online any more. Try again.");
@@ -57,7 +57,7 @@ final class PhonePairing {
                     if (exchange.revealed) exchange.cancel(); // it may hold the request already: no row waits there for a code nobody has
                     if (error instanceof RemotePair.AccountRefused) throw error; // the company's answer, not this device's: an older one might take the name
                     if (exchange.digitsAlone && exchange.revealed) throw error; // a device took it up: no other one is asked
-                    if (first == null) first = error;
+                    if (first == null || error instanceof RelayLink.UpdateRequired) first = error;
                     continue;
                 }
                 if (pairing.cancelled) break; // no code on a screen that was left

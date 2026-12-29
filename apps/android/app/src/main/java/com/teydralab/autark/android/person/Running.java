@@ -36,6 +36,9 @@ final class Running {
 
     Running(boolean on, Supplier<Made> made) { this.on = on; this.made = made; }
 
+    /** A slot may be forgotten only once even the service giving back its key has ended. */
+    synchronized boolean idle() { return one == null && ending == null && holders.isEmpty(); }
+
     /** `who` needs My ID from now on. True: it ran already. */
     synchronized boolean hold(String who) {
         if (!on) return false;

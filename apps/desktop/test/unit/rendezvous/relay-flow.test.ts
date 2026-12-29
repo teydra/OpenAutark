@@ -1,79 +1,67 @@
-// Linked PCs and the meeting server (devices/rendezvous/service.ts against the real services/remote-relay
-// on loopback): when no address a PC told answers, a tunnel carries the link, and the addresses told over it make it
-// straight again; revoking cuts it; a lookup by code while the server is still connecting waits for it; off or not
-// reachable, the lookup says so. (identity-sync P5: finding a device under the Company ID
-// or a Personal ID, and the sealed pairing steps to it, need a registered company certificate – tested against the server in
-// services/remote-relay and in test/unit/company; chains and per-device Remote IDs are gone.)
-
+// Direct-only end to end, with the real local introduction server. No STUN traffic.
+import { PhoneBridge } from '../../../src/runtime/devices/rendezvous/phone.ts';
+import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
+import { connectSecure } from '../../../src/runtime/devices/channel.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { silentLog } from '../devices/fakes.ts';
+import WebSocket from 'ws';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MEETING_OFF, MEETING_UNREACHABLE } from '../../../src/runtime/remote/find.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { link, makePc, reset, startRelay, stopAll, until } from './rig.ts';
 
-test('a PC whose address changed while the two had no link: a tunnel brings the link, and the address told over it makes it straight', async (t) => {
+test('two pinned PCs: failed TCP, direct WebRTC RPC, no server data, then revoke', async (t) => {
   reset();
   const relay = await startRelay();
   t.after(() => relay.close());
-  const real = { set: (fn: () => void, ms: number) => setTimeout(fn, ms), clear: (handle: unknown) => clearTimeout(handle as NodeJS.Timeout) };
-  const laptop = await makePc('Laptop', relay.url, {}, real);
-  const tower = await makePc('Tower', relay.url, {}, real);
-  t.after(() => stopAll([laptop, tower]));
-  const now = tower.address;
-  tower.port = 47999; // told to the server, which names it with the address it sees; tower's own list does not hold that one
-  tower.reachable = true;
-  tower.mesh.updateSelf({ addresses: [now] });
-  tower.address = 'http://10.99.0.2:47812'; // what laptop stored: tower's address on the network it left
-  link(laptop, tower);
-  laptop.meeting.start();
-  tower.meeting.start();
-  await until(() => laptop.meeting.state().peersOnline, (n) => n === 1, 'tower online at the server');
-  await laptop.mesh.connect(tower.identity.deviceId);
-  assert.equal(relay.stats().tunnels, 1, 'a tunnel brings the link');
-  const via = (pc: typeof laptop, other: typeof laptop) => pc.mesh.list().find(({ id }) => id === other.identity.deviceId)?.via;
-  await until(() => [via(laptop, tower), via(tower, laptop)].join(), (both) => both === 'direct,direct', 'the straight link', 20_000);
-  assert.ok(laptop.dialed.includes(now), 'over the address tower told');
-  assert.equal(laptop.dialed.includes('http://127.0.0.1:47999'), false, 'an address the server names is not dialed');
-  await until(() => relay.stats().tunnels, (n) => n === 0, 'the tunnel ends once the straight link carries everything', 40_000);
-});
-
-test('the media relay\'s login: a PC gets it checked; none at the server, or none for this PC, is an error', async (t) => {
-  reset();
-  let servers: unknown[] = [];
-  const relay = await startRelay(0, { turn: async () => servers });
-  t.after(() => relay.close());
-  const laptop = await makePc('Laptop', relay.url);
-  t.after(() => stopAll([laptop]));
-  laptop.meeting.start();
-  await until(() => laptop.meeting.state().status, (status) => status === 'connected', 'connected');
-  await assert.rejects(laptop.meeting.mediaRelay(), /refused this \(forbidden\)/, 'a device of no company gets none');
-  const client = (laptop.meeting as unknown as { relay: { turn(): Promise<object> } }).relay;
-  client.turn = async () => ({ servers, ttl: 14_400 });
-  await assert.rejects(laptop.meeting.mediaRelay(), /no media relay/);
-  const login = { username: 'login', credential: 'word' };
-  servers = [{ urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'turn:relay.test:3478', 'http://turn.cloudflare.com'], ...login }, { urls: ['turn:192.168.1.1:3478'], ...login }, { urls: ['stun:turn.cloudflare.com'] }];
-  assert.deepEqual(await laptop.meeting.mediaRelay(), { servers: [{ urls: ['turn:turn.cloudflare.com:3478?transport=udp'], ...login }], ttl: 14_400 }, 'only on a host such a server really names');
-  servers = [{ urls: ['turn:relay.test:3478'], ...login }];
-  await assert.rejects(laptop.meeting.mediaRelay(), /no media relay/, 'none of these is left');
-});
-
-test('blocked direct addresses: the link runs through a tunnel; revoke cuts it', async (t) => {
-  reset();
-  const relay = await startRelay();
-  t.after(() => relay.close());
-  const laptop = await makePc('Laptop', relay.url);
-  const tower = await makePc('Tower', relay.url);
+  const frames: string[] = [];
+  const controls: Record<string, unknown>[] = [];
+  const socket = (url: string) => {
+    const ws = new WebSocket(url);
+    const send = ws.send.bind(ws);
+    ws.send = ((data: string) => {
+      const frame = JSON.parse(data);
+      frames.push(frame.t);
+      if (frame.t === 'intro') controls.push(frame);
+      send(data);
+    }) as WebSocket['send'];
+    return ws;
+  };
+  const options = { stun: () => [], socket };
+  const laptop = await makePc('Laptop', relay.url, options);
+  const tower = await makePc('Tower', relay.url, options);
   t.after(() => stopAll([laptop, tower]));
   link(laptop, tower);
-  laptop.meeting.start();
-  tower.meeting.start();
-  await until(() => laptop.meeting.state().peersOnline, (n) => n === 1, 'tower online at the server');
   tower.mesh.register('echo', async (params) => params);
-  assert.deepEqual(await laptop.mesh.call(tower.identity.deviceId, 'echo', { x: 1 }), { x: 1 });
-  assert.equal(relay.stats().tunnels, 1, 'one tunnel carries it');
-  await until(() => laptop.meeting.state().relayed.length, (n) => n === 1, 'relayed shown');
+  laptop.meeting.start();
+  tower.meeting.start();
+  await until(() => laptop.meeting.state().peersOnline, (n) => n === 1, 'presence');
+  const value = { x: 'private rpc'.repeat(5000) };
+  assert.deepEqual(await laptop.mesh.call(tower.identity.deviceId, 'echo', value), value);
+  assert.equal(laptop.mesh.list().find(({ id }) => id === tower.identity.deviceId)?.via, 'rtc');
+  assert.deepEqual(laptop.meeting.state().relayed, []);
+  assert.ok(frames.includes('intro'));
+  for (const frame of controls) assert.deepEqual(Object.keys(frame).sort(), frame.op === 'offer' ? ['op', 'ref', 'sdp', 't', 'to'] : ['op', 'ref', 'sdp', 't']);
+  assert.ok(frames.every((t) => ['hello', 'intro', 'update'].includes(t)), frames.join(','));
   laptop.mesh.revoke(tower.identity.deviceId);
-  await until(() => relay.stats().tunnels, (n) => n === 0, 'the tunnel closes when unpinned');
+  await until(() => tower.mesh.online(laptop.identity.deviceId), (online) => !online, 'direct link closed');
+});
+
+test('blocked TCP with RTC off: no fallback', async (t) => {
+  reset();
+  const relay = await startRelay();
+  t.after(() => relay.close());
+  const laptop = await makePc('Laptop', relay.url, { stun: () => undefined });
+  const tower = await makePc('Tower', relay.url, { stun: () => undefined });
+  t.after(() => stopAll([laptop, tower]));
+  link(laptop, tower);
+  laptop.meeting.start();
+  tower.meeting.start();
+  await until(() => laptop.meeting.state().peersOnline, (n) => n === 1, 'presence');
+  await assert.rejects(laptop.mesh.connect(tower.identity.deviceId));
+  assert.equal(laptop.mesh.online(tower.identity.deviceId), false);
+  assert.deepEqual(laptop.meeting.state().relayed, []);
 });
 
 test('a lookup while the server is still connecting waits for it; off or not reachable it says so', async (t) => {
@@ -98,4 +86,43 @@ test('a lookup while the server is still connecting waits for it; off or not rea
   const started = Date.now();
   await assert.rejects(away.meeting.find('482913071', AbortSignal.timeout(400)), unavailable(MEETING_UNREACHABLE), 'not up before the deadline');
   assert.ok(Date.now() - started < 3_000, 'it waits only until its signal ends');
+});
+
+test('pinned phone wire: ordered autark channel, hello, then encrypted multi-piece RPC', { timeout: 25_000 }, async (t) => {
+  reset();
+  const relay = await startRelay();
+  t.after(() => relay.close());
+  const mobile = await makePc('Phone');
+  const phone = mobile.identity;
+  let bridge: PhoneBridge;
+  const pc = await makePc('Desktop', relay.url, {
+    stun: () => [],
+    phones: { acceptDirect: (socket, only) => bridge.acceptDirect(socket, only), closeAll: () => bridge.closeAll() },
+  });
+  const record = {
+    id: phone.deviceId, name: 'Phone', kind: 'phone', role: 'client', self: false,
+    fingerprint: phone.fingerprint, publicKey: phone.publicKey.toString('base64url'), addresses: [], caps: {}, status: 'offline',
+  } as const;
+  new DevicesRepo(pc.db).upsert({ ...record, addresses: [] });
+  bridge = new PhoneBridge({
+    identity: pc.identity, log: silentLog, phone: (fp) => fp === phone.fingerprint ? { ...record, addresses: [] } : undefined,
+    links: { add: (channel) => { channel.onMessage((data) => { void channel.send(data); }); return true; } },
+  });
+  const client = new RelayClient({
+    identity: phone, stun: () => [], log: silentLog,
+    events: { changed() {}, presence() {}, incoming: (s) => s.close(), pair: async () => ({}) },
+  });
+  t.after(() => { client.stop(); return stopAll([pc, mobile]); });
+  client.setPeers([{ fp: pc.identity.fingerprint, pub: pc.identity.publicKey.toString('base64url') }], false);
+  pc.meeting.start();
+  client.configure(relay.url);
+  await until(() => client.online(pc.identity.fingerprint), Boolean, 'PC introduced');
+  const socket = await client.open(pc.identity.fingerprint);
+  const channel = await connectSecure(socket, phone, pc.identity.fingerprint);
+  socket.trusted();
+  const reply = new Promise((resolve) => channel.onMessage(resolve));
+  const call = { id: 1, method: 'test.echo', params: { x: 'x'.repeat(50_000) } };
+  await channel.send(call);
+  assert.deepEqual(await reply, call);
+  channel.close();
 });

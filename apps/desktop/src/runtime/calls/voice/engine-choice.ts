@@ -146,6 +146,15 @@ export function tryOrder(candidates: EngineCandidate[], transports: VoiceTranspo
 }
 
 /**
+ * The person chose the API's voice for its sight: it talks on their plan and goes there only to look (voice-route.ts). Without a
+ * plan voice that can run, or without that choice, the order stands.
+ */
+export function talkFirst(order: EngineCandidate[]): EngineCandidate[] {
+  const plan = order[0]?.apiVideo ? order.find((candidate) => candidate.offer.id === 'codex-live') : undefined;
+  return plan ? [plan, ...order.filter((candidate) => candidate !== plan)] : order;
+}
+
+/**
  * The engines for an agent's own mouth (F3) beside the call's other `voices`: the person's plan voice only – an API voice
  * bills its open time –, none beyond MAX_MOUTHS, and none without a live shared voice to stand beside (a late offer after
  * the voice ended would open a mouth nobody plays).

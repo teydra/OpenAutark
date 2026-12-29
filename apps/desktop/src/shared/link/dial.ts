@@ -37,7 +37,7 @@ export interface AnswerOptions {
    * The known device id for the other side's key (and the id it claims), else undefined: refused. P5: `rows` – the signed
    * list rows the hello carried, for a device not in the list yet (runtime/company/trust.ts); the answer may wait for that check.
    */
-  trust(peerPub: Uint8Array, claimedId: string, rows: unknown[]): string | undefined | Promise<string | undefined>;
+  trust(peerPub: Uint8Array, claimedId: string, rows: unknown[], removed: unknown[]): string | undefined | Promise<string | undefined>;
   /** What a refused device is told before the close (refusal.ts); its key is only claimed at that point. Absent or undefined: nothing. */
   refusal?(peerPub: Uint8Array, peer: PeerVersion): object | undefined;
   signal?: Deadline;
@@ -132,7 +132,7 @@ export async function answer(wire: Wire, self: Signer, options: AnswerOptions): 
   const early: Uint8Array[] = [];
   let ready = false;
   wire.onMessage((data, isText) => { if (!isText && !ready) early.push(data); });
-  const deviceId = await options.trust(server.peerPub, server.peerId, server.rows);
+  const deviceId = await options.trust(server.peerPub, server.peerId, server.rows, server.removed);
   if (!deviceId) {
     const said = options.refusal?.(server.peerPub, server.peer);
     const text = said && refusalText(said);

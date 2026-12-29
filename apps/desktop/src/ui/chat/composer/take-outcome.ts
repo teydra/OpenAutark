@@ -23,6 +23,15 @@ export type TakeEnd = 'cancelled' | 'left';
  */
 export interface DictationOutcome { text?: string; marks?: TextMarks; sound?: TakeFile; recording?: Attachment; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number; /** Nothing here can hear: `kept` is the whole take, and a toast said so. */ unheard?: true; /** `failed` because its author left: the recording waits for them, and nobody was told. */ left?: true }
 
+export interface StopDictationOptions {
+  /** false: the field cannot take an attachment – unheard pieces come back in `kept` for a toast, not as chips. */
+  attach?: boolean;
+  /** The take goes out as a voice message: `recording` holds all of it, when every word was heard (`sound` otherwise). */
+  voiceMessage?: boolean;
+  /** 2.1.114: the caller keeps the take's sound (`sound`) although it takes no attachment: the Tasks line. */
+  sound?: boolean;
+}
+
 /** The whole take as a chip held on this device for its author (the chat's outbox uploads it with the line); none when it cannot be held – then the words go alone. */
 export async function recordingChip(sound: TakeFile, owner: string, author: string, chatRef?: string): Promise<Attachment | undefined> {
   return takeStore.hold(sound.blob, sound.name, owner, author, chatRef).then(heldAttachment, () => undefined);

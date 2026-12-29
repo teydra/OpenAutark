@@ -68,14 +68,14 @@ jobs:
             -1L
           }
           function Clear-BrokerOutputs {
-            foreach ($n in 'AutarkDesktopBroker.exe','AutarkWakeHelper.exe') {
+            foreach ($n in 'AutarkDesktopBroker.exe','schedule/AutarkWakeHelper.exe') {
               $f = Join-Path $brokerDir $n
               if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) }
             }
           }
 
           function Test-FreshBrokerOutputs {
-            foreach ($exe in 'AutarkDesktopBroker.exe','AutarkWakeHelper.exe') {
+            foreach ($exe in 'AutarkDesktopBroker.exe','schedule/AutarkWakeHelper.exe') {
               $file = Join-Path $brokerDir $exe
               if ((Get-FileBytes $file) -lt 64 -or
                   ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint)) { return $false }
@@ -117,7 +117,7 @@ jobs:
             if ($cls.Count -eq 0 -and $Code -ne 0) { $cls.Add('unclassified') }
             Say ('WBD-{0} exit={1} wall_ms={2} out_bytes={3} err_bytes={4} hash_lines={5} csc_exit=[{6}] cs=[{7}] class=[{8}] broker_exe_bytes={9} wake_exe_bytes={10}' -f
               $Id, $Code, $Ms, (Get-FileBytes $OutFile), (Get-FileBytes $ErrFile), $hashLines, $cscExit, $cs, ($cls -join ','),
-              (Get-FileBytes (Join-Path $brokerDir 'AutarkDesktopBroker.exe')), (Get-FileBytes (Join-Path $brokerDir 'AutarkWakeHelper.exe')))
+              (Get-FileBytes (Join-Path $brokerDir 'AutarkDesktopBroker.exe')), (Get-FileBytes (Join-Path $brokerDir 'schedule/AutarkWakeHelper.exe')))
           }
 
           # Exactly the measure workflow's Invoke-QuietChild (ProcessStartInfo, redirected to files, async copy, 1 s wait loop),

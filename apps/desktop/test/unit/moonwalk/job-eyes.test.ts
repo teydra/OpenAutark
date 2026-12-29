@@ -9,8 +9,6 @@ interface Eyes {
   setItems(items: unknown[]): void;
   set(i: number, text: string): { missing?: boolean; all?: string[]; off?: boolean; many?: string[] };
   searching(field: unknown): boolean;
-  enterOf(field: unknown): unknown;
-  easy(form: unknown): string;
   inWindow(element: unknown): boolean;
 }
 
@@ -20,7 +18,7 @@ const box = {
   performance, addEventListener: () => {}, document: { createElement: () => ({ getContext: () => ({}) }) },
   Event: class {}, setTimeout, AbortController,
 };
-const script = MOON_EYES.replace('globalThis.__moon = {', 'globalThis.__moon = { setItems: (x) => { items = x; }, searching, enterOf, easy, inWindow,');
+const script = MOON_EYES.replace('globalThis.__moon = {', 'globalThis.__moon = { setItems: (x) => { items = x; }, searching, inWindow,');
 const eyes = runInNewContext(`globalThis.window = globalThis.top = globalThis;\n${script}\nglobalThis.__moon`, box) as Eyes;
 
 // ---- the second look: a choice list ----
@@ -121,30 +119,4 @@ for (const [title, cross, closes] of crosses) {
   test(`${closes ? 'control' : 'point 1'}: the cross of ${title} closes ${closes ? 'it' : 'nothing'}`, () => assert.equal(eyes.inWindow(cross), closes));
 }
 
-// ---- ways of pressing: Enter in a field and the button of its form ----
-function form(label: string, button: string, type = 'text') {
-  const input = { ...field('', 'q', '', type), getAttribute: (a: string) => a === 'aria-label' ? label : null };
-  const submit = { tagName: 'BUTTON', type: 'submit', getAttribute: (a: string) => a === 'aria-label' ? button : null };
-  const elements = [input, submit];
-  const page = { elements, closest: () => null, ownerDocument: { querySelectorAll: () => [] }, getRootNode: () => ({ querySelectorAll: () => elements }) };
-  Object.assign(input, { form: page });
-  Object.assign(submit, { form: page });
-  return { input, page };
-}
-test('point 7: Enter in "Quantity" with name="q" tells its button', () => {
-  assert.equal(eyes.enterOf(form('Quantity', 'Buy now 129.00 EUR').input), 'Buy now 129.00 EUR');
-});
-test('point 7: Enter in a search field beside "Pay now" tells its button', () => {
-  assert.equal(eyes.enterOf(form('Search', 'Pay now', 'search').input), 'Pay now');
-});
-test('point 7: a form with "Quantity" and name="q" is no search', () => assert.equal(eyes.easy(form('Quantity', 'Submit').page), ''));
-for (const name of ['Search', 'Suchen', 'Go']) {
-  test(`point 13: Enter in a search tells its button "${name}"`, () => {
-    assert.equal(JSON.stringify(eyes.enterOf(form('Search', name).input)), JSON.stringify({ name, how: 'search' }));
-  });
-}
-test('control: the form of a search is known', () => assert.equal(eyes.easy(form('Search', 'Go').page), 'search'));
-test('control: Enter beside "Extend now" in the form of a search tells a plain button', () => {
-  assert.equal(eyes.enterOf(form('Search', 'Extend now', 'search').input), 'Extend now');
-});
 test('point 7: a number is no search', () => assert.equal(eyes.searching(field('Quantity', 'q', '', 'number')), false));

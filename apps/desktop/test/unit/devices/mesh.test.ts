@@ -97,7 +97,7 @@ test('a dropped link: both ids retry, once each, with backoff – the higher one
   assert.equal(low.timers.count() + high.timers.count(), 0);
 });
 
-test('B-077: network errors and code-less tunnel closes are retryable; only 4003 is refusal', async () => {
+test('B-077: network errors and code-less direct closes are retryable; only 4003 is refusal', async () => {
   const { openChannel } = await import('../../../src/runtime/devices/reach.ts');
   const signer = (await makeNode('Solo', 'http://10.9.9.9:1')).identity;
   // The other end closes right after our hello, before any answer – with this code.
@@ -120,11 +120,14 @@ test('B-077: network errors and code-less tunnel closes are retryable; only 4003
 
 test('5.1.19: what refusing devices say is heard one by one until one is believed; believed by nobody it ends no retry, and a way that works is taken', async () => {
   const { low, high } = await linkedPair({ connectOnPair: false });
-  high.down = true;
-  const wrong = (await makeNode('Wrong', 'http://10.9.9.8:1')).identity;
-  const saying = (n: number) => async () => {
+  const wrong = await makeNode('Wrong', 'http://10.9.9.8:1');
+  // The saved address now reaches another PC. Both the socket and direct RTC can answer
+  // with a refusal proof; neither is authoritative until the company checks it.
+  new DevicesRepo(low.db).patch(idOf(high), { addresses: [wrong.address] });
+  wrong.mesh.setCompany({ rows: () => [], admit: async () => false, refusal: () => ({ removed: 1 }) });
+  const denyingRtc = async () => {
     const [mine, theirs] = socketPair();
-    void acceptSecure(theirs, wrong, () => undefined, undefined, () => ({ removed: n })).catch(() => undefined);
+    void acceptSecure(theirs, wrong.identity, () => undefined, undefined, () => ({ removed: 2 })).catch(() => undefined);
     return mine;
   };
   const heard: unknown[] = [];
@@ -135,15 +138,19 @@ test('5.1.19: what refusing devices say is heard one by one until one is believe
     const error = await low.mesh.connect(idOf(high)).then(() => undefined, (failure: unknown) => failure as WorkforceError);
     return [error?.details?.refused === true, [...heard], low.timers.count()];
   };
-  low.mesh.setMeeting({ rtc: saying(1), tunnel: saying(2) });
+  low.mesh.setMeeting({ rtc: denyingRtc });
   assert.deepEqual(await dial(), [false, [1, 2], 1], 'none believed: dialed again later');
   believed = 2;
   assert.deepEqual(await dial(), [true, [1, 2], 0], 'the first one does not hide the true one');
   believed = undefined;
-  low.mesh.setMeeting({ rtc: saying(1), tunnel: async () => { const [mine, theirs] = socketPair(); void high.mesh.accept(theirs); return mine; } });
-  assert.deepEqual(await dial(), [false, [], 1]);
-  assert.equal(low.timers.delays.at(-1), 4_000, 'no retry: the next look for a direct way beside the tunnel (16.1.4)');
-  await until(() => linkedBoth(low, high), 'the other end of that way');
+  low.mesh.setMeeting({ rtc: async () => {
+    const [mine, theirs] = socketPair();
+    void high.mesh.accept(theirs, low.identity.fingerprint, 'rtc').catch(() => undefined);
+    return mine;
+  } });
+  assert.deepEqual(await dial(), [false, [], 0], 'a working direct RTC route supersedes the earlier refusal');
+  await until(() => linkedBoth(low, high), 'both ends of the direct RTC route');
+  assert.equal(low.mesh.list().find(({ id }) => id === idOf(high))?.via, 'rtc');
 });
 
 test('revoke stops: the revoking PC never retries, the revoked one is refused', async () => {

@@ -1,7 +1,7 @@
 // Owns: what a check of the phone's sockets does to them (the app comes to the front, the network changed; 25.12.2026, Probe), on a
 // host JVM over real sockets (LanFirstTest's rig): a PC or a meeting server that answers after 3 s keeps its channel and its link,
 // and so does one whose big frame is still on its way; a dead one is replaced, on the PC's address after about 2 s, through the
-// tunnel as soon as before on another network and within 7 s on the PC's own; calls that run survive the move; whoever answers at
+// RTC channel as soon as before on another network and within 7 s on the PC's own; calls that run survive the move; whoever answers at
 // the kept address by then learns nothing.
 // Never: a real phone, radio or Wi-Fi (the emulator jobs do that).
 package com.teydralab.autark.android.relay;
@@ -49,10 +49,10 @@ public final class ProbeTest {
         }
     }
 
-    /** The meeting server does nothing for 3 s: the link and the tunnel on it stay. */
+    /** The meeting server does nothing for 3 s: both signalling and the independent RTC channel stay. */
     private static void busyServer() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting(); LanFirstTest.Try t = new LanFirstTest.Try(meeting.url(), false)) {
-            tunnel(t, meeting);
+            introduced(t, meeting);
             meeting.busy(3_000);
             t.connection.check();
             stays(t, meeting);
@@ -62,7 +62,7 @@ public final class ProbeTest {
     /** The same, and a new connection is refused meanwhile: the old one is still the phone's link when it answers. */
     private static void busyServerTakesNobodyNew() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting(); LanFirstTest.Try t = new LanFirstTest.Try(meeting.url(), false)) {
-            tunnel(t, meeting);
+            introduced(t, meeting);
             meeting.server.close();
             meeting.busy(3_000);
             t.connection.check();
@@ -72,7 +72,7 @@ public final class ProbeTest {
 
     private static void stays(LanFirstTest.Try t, FakeMeeting meeting) throws Exception {
         Thread.sleep(6_500);
-        check(meeting.registered.get() == 1 && t.pc.channels.get() == 1 && ended(t) == 0, "the server answered after 3 s and keeps the link and its tunnel: " + t.said);
+        check(meeting.registered.get() == 1 && t.pc.channels.get() == 1 && ended(t) == 0, "the server answered after 3 s and keeps the link and its RTC channel: " + t.said);
         check(t.up() && quiet(t), "the page heard nothing: " + t.states);
     }
 
@@ -106,22 +106,22 @@ public final class ProbeTest {
             check(until(MUST_MS, () -> again(t)) && t.direct(), "the page starts anew on it, for the dead channel may have swallowed something: " + t.states);
             check(until(MUST_MS, () -> ended(t) == 1), "the dead one ends: " + t.said);
             Thread.sleep(500);
-            check(peer.stood.get() == 2 && t.pc.channels.get() == 0 && t.direct(), "one new channel, and no tunnel beside it: " + t.said);
+            check(peer.stood.get() == 2 && t.pc.channels.get() == 0 && t.direct(), "one new channel, and no RTC channel beside it: " + t.said);
         }
     }
 
-    /** Nothing answers on the PC's address any more, in the PC's own network: the tunnel follows before the page gives the line up. */
+    /** Nothing answers on the PC's address any more, in the PC's own network: the RTC channel follows before the page gives the line up. */
     private static void deadPcAtHome() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting(); LanFirstTest.Try t = new LanFirstTest.Try(meeting.url(), true)) {
             FakePeer peer = direct(t, meeting, true);
             peer.server.close();
             peer.lose();
             t.connection.check();
-            check(until(PAGE_MS, () -> t.pc.channels.get() == 1 && again(t)), "the page is on the tunnel: " + t.said);
+            check(until(PAGE_MS, () -> t.pc.channels.get() == 1 && again(t)), "the page is on the RTC channel: " + t.said);
         }
     }
 
-    /** The phone left the PC's network: the tunnel does not wait until the dead channel has ended. */
+    /** The phone left the PC's network: the RTC channel does not wait until the dead channel has ended. */
     private static void outOfTheWifi() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting(); LanFirstTest.Try t = new LanFirstTest.Try(meeting.url(), true)) {
             FakePeer peer = direct(t, meeting, true);
@@ -129,22 +129,22 @@ public final class ProbeTest {
             peer.lose();
             Door.nets = Collections::emptyList;
             t.connection.check();
-            check(until(PAGE_MS, () -> t.pc.channels.get() == 1) && ended(t) == 0, "the tunnel stands while the dead channel has its time left: " + t.said);
+            check(until(PAGE_MS, () -> t.pc.channels.get() == 1) && ended(t) == 0, "the RTC channel stands while the dead channel has its time left: " + t.said);
             check(until(MUST_MS, () -> again(t)), "and the page is on it: " + t.states);
         }
     }
 
-    /** The socket to the meeting server is dead: a new link and a new tunnel, and the old link ends. */
+    /** The socket to the meeting server is dead: the old link ends, the direct channel is independent. */
     private static void deadSocketToTheServer() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting(); LanFirstTest.Try t = new LanFirstTest.Try(meeting.url(), false)) {
-            tunnel(t, meeting);
+            introduced(t, meeting);
             meeting.lose();
             t.connection.check();
             check(until(4_500, () -> meeting.registered.get() == 2), "the phone registers anew after about 2 s: " + t.said);
-            check(until(PAGE_MS, () -> t.pc.channels.get() == 2 && again(t)), "and the page has a new tunnel: " + t.said);
+            check(until(PAGE_MS, () -> lostLinks(t) != 0), "the old link ends");
             Thread.sleep(1_000);
-            check(meeting.registered.get() == 2 && t.up(), "once: " + t.said);
-            check(t.said.stream().filter(line -> line.startsWith("meeting-server link ended")).count() == 1, "the dead link ended: " + t.said);
+            check(meeting.registered.get() == 2 && t.up() && quiet(t) && t.pc.channels.get() == 1, "no channel or page restart: " + t.said);
+            check(lostLinks(t) == 1, "the dead link ended: " + t.said);
         }
     }
 
@@ -196,7 +196,7 @@ public final class ProbeTest {
                 LanFirstTest.plain(t, hello);
                 Thread.sleep(1_500);
                 check(peer.stood.get() == 1 && peer.frames.isEmpty(), "it gets no proof and no frame (at home: " + home + "): " + peer.frames);
-                if (!home) check(until(PAGE_MS, () -> t.pc.channels.get() == 1), "the PC is reached through the server: " + t.said);
+                if (!home) check(until(PAGE_MS, () -> t.pc.channels.get() == 1), "the PC is reached on an introduced channel: " + t.said);
             }
         }
     }
@@ -213,12 +213,16 @@ public final class ProbeTest {
         return peer;
     }
 
-    /** The page is up on a tunnel; nothing listens at the PC's address. */
-    private static void tunnel(LanFirstTest.Try t, FakeMeeting meeting) throws Exception {
+    /** The page is up on an RTC channel; nothing listens at the PC's address. */
+    private static void introduced(LanFirstTest.Try t, FakeMeeting meeting) throws Exception {
         meeting.online(t.pc);
         t.connection.start();
-        check(until(MUST_MS, () -> t.up() && t.pc.channels.get() == 1), "the page starts on a tunnel: " + t.said);
+        check(until(MUST_MS, () -> t.up() && t.pc.channels.get() == 1), "the page starts on an RTC channel: " + t.said);
         Thread.sleep(PcLinks.SHORT_LIVED_MS + 200);
+    }
+
+    private static long lostLinks(LanFirstTest.Try t) {
+        synchronized (t.said) { return t.said.stream().filter(line -> line.startsWith("meeting-server link ended")).count(); }
     }
 
     /** Channels to the PC that ended so far. */

@@ -4,11 +4,11 @@
 //   offer, hold, end – to a PC that may relay: would it, these are the meeting's logins, the meeting is over.
 // Only linked PCs reach it, and this company's database links only this company's PCs: another company on this same PC has
 // a runtime, links and a relay of its own.
-// Owns: that wiring and the window's question (calls.relay). Never: a port, a login or a choice of its own.
+// Owns: that wiring and the window's question (calls.pcRelay). Never: a port, a login or a choice of its own.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callDevices, callHolder, callState } from '../../../shared/model/call.ts';
-import type { MediaRelayAnswer, MediaRelayLogin } from '../../../shared/model/media-relay.ts';
+import type { MediaRelayAnswer } from '../../../shared/model/media-relay.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { watchNetwork } from '../../devices/net-change.ts';
 import { EVERY_LINK } from '../../devices/mesh-methods.ts';
@@ -31,10 +31,8 @@ const METHOD = 'calls.relay';
 const LOGIN_MS = 25_000;
 /** So long after the start the firewall's rules are read ahead of the first meeting. */
 export const READ_AHEAD_MS = 20_000;
-/** After a no of the meeting server it is not asked again for so long. */
-const REFUSED_MS = 5 * 60_000;
 
-interface Parts { host: RelayHost; desk: RelayDesk; log: CallLog; rings: Rings; stop: () => void; server?: { until: number; login?: MediaRelayLogin } }
+interface Parts { host: RelayHost; desk: RelayDesk; log: CallLog; rings: Rings; stop: () => void }
 const wired = new WeakMap<object, Parts>();
 
 /** The address a test profile relays at; without one it never relays, so that no test opens a port or asks a router. */
@@ -135,11 +133,8 @@ function callOf(s: RuntimeServices, { log, rings }: Parts, key: string): { conve
   return undefined;
 }
 
-/**
- * A window's login for the call it is in (`guests`: whom it let in, each gets one of their own): at a PC of the company, else
- * at the meeting server's relay (`server`), kept while it is good. An error: neither relays now.
- */
-export async function relayLogin(s: RuntimeServices, key: string, guests: readonly string[] | undefined, server: () => Promise<MediaRelayLogin>): Promise<MediaRelayAnswer> {
+/** Only a company PC may supply a login, and only for a live call. Otherwise the window uses direct ICE alone. */
+export async function relayLogin(s: RuntimeServices, key: string, guests: readonly string[] | undefined): Promise<MediaRelayAnswer> {
   const parts = wired.get(s);
   const pc = thisPc(s);
   const call = parts && pc ? callOf(s, parts, key) : undefined;
@@ -147,15 +142,7 @@ export async function relayLogin(s: RuntimeServices, key: string, guests: readon
     const ask: LoginAsk = { conversationId: call.conversationId, callId: call.callId, leg: callHolder({ pc, participant: `device:${key}` }), ...(guests ? { guests } : {}) };
     const answer = call.pc === pc ? await parts.desk.login(ask)
       : await Promise.resolve().then(() => s.devices.call(call.pc, METHOD, { op: 'login', ...ask }, undefined, LOGIN_MS)).catch(() => undefined) as MediaRelayAnswer | undefined;
-    if (answer?.servers?.length) return answer;
+    if (answer?.pcRelay === true && answer.servers?.length) return answer;
   }
-  if (!parts) return server();
-  const now = s.clock.now();
-  if (!parts.server || now >= parts.server.until) {
-    parts.server = { until: now + REFUSED_MS };
-    const login = await server().catch(() => undefined);
-    if (login) parts.server = { until: now + login.ttl * 750, login };
-  }
-  if (!parts.server.login) throw new WorkforceError('unavailable', 'No relay for this call now.');
-  return parts.server.login;
+  throw new WorkforceError('unavailable', 'No relay for this call now.');
 }

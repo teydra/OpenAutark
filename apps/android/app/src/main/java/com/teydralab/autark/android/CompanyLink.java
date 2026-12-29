@@ -18,11 +18,14 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
 import com.teydralab.autark.android.pair.DeviceMark;
+import com.teydralab.autark.android.person.MyIdService;
+import com.teydralab.autark.android.person.Start;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Entrance;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.NetworkWake;
+import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.relay.UiFiles;
 import java.io.IOException;
@@ -53,6 +56,8 @@ final class CompanyLink {
     private final UseLink use;
     /** The connection on screen, for a kept wish that shares its device key (sharing). */
     private static volatile PhoneConnection live;
+    /** The user of this phone whose company that is. */
+    private static volatile int liveSlot;
 
     private CompanyLink(String company, String origin, PhoneConnection connection, UseLink use) {
         this.company = company; this.origin = origin; this.connection = connection; this.use = use;
@@ -81,6 +86,20 @@ final class CompanyLink {
         return now != null && LeaveWishes.oneKey(now.paired(), paired) ? now : null;
     }
 
+    /** What My ID may ask the PC on screen (person/Linked), for the user whose company it is; null: there is none. */
+    static MyIdService.Pc pc(int slot) {
+        PhoneConnection now = live;
+        if (now == null || liveSlot != slot) return null;
+        PageLink.Pinned line = now.pageLink().pinned();
+        return new MyIdService.Pc() {
+            @Override public String name() {
+                String name = now.pcName();
+                return name != null || now.pcs().isEmpty() ? name : now.pcs().get(0).name;
+            }
+            @Override public void call(String method, Map<String, Object> params, PageLink.Answer answer) { line.call(method, params, answer); }
+        };
+    }
+
     /** The local entrance's secret cookie value (one for all companies' origins), made once. */
     static String gate(SharedPreferences pairing) {
         String gate = pairing.getString("gate", "");
@@ -106,7 +125,7 @@ final class CompanyLink {
     }
 
     /** Starts the company's connection on its own port (an IOException when that stays taken) and its phone-use socket. */
-    static CompanyLink open(Context context, String company, PhoneConnection.Paired paired, int port, String gate, Events events) throws IOException {
+    static CompanyLink open(Context context, String company, PhoneConnection.Paired paired, int port, String gate, Events events, int slot) throws IOException {
         Context app = context.getApplicationContext();
         PhoneConnection.Status status = new PhoneConnection.Status() {
             @Override public void changed(String text, boolean connected) { events.status(text, connected); }
@@ -118,9 +137,10 @@ final class CompanyLink {
             if (mark != null) connection.pageLink().tell(Json.map("t", "mark", "mark", mark)); // the PC knows this device again after a reinstall; an older one does not listen
             events.linked();
             LeaveLook.look(app, events);
+            Start.linked();
         });
         connection.onEnrolled(next -> events.enrolled(company, next));
-        connection.offers((Build.MANUFACTURER + " " + Build.MODEL).trim(), mark, CompanyOffers.listener(app));
+        connection.offers((Build.MANUFACTURER + " " + Build.MODEL).trim(), mark, CompanyOffers.listener(app, connection, slot));
         connection.onLeft(heard -> events.left(app, company, heard));
         connection.onOthers((left, heard) -> events.carried(app, left, heard));
         connection.guests(wishes(app).guests(paired));
@@ -131,10 +151,13 @@ final class CompanyLink {
             connection.updatePcs(pcs);
             events.pcs(company, connection.paired().pcs);
         }, connection.pageLink(), connection::probe, connection::usedPc); // P8: the app's calls share the page's link
+        connection.onUnlisted(use::listAgain); // "Run agents on this phone" made it one more PC of the company while the link stood
         connection.onRemoved(() -> use.hearing().removed()); // the company removed this phone: its login goes
         connection.onTurnedAway((pc) -> use.hearing().turnedAway(pc)); // it was off then: the PC that gave the login ends each handshake
         connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
+        liveSlot = slot;
         live = connection;
+        Start.linked(); // its line may have come up before
         use.start();
         NetworkWake.register(app, connection);
         return new CompanyLink(company, origin, connection, use);
@@ -145,6 +168,7 @@ final class CompanyLink {
     void stop(Context context) {
         if (live == connection) live = null;
         NetworkWake.register(context, null);
+        use.depart(); // company navigation must stop offering this link before the next page or profile opens
         connection.closeEntrance();
         Thread closer = new Thread(() -> {
             try { use.stop(); connection.stop(); }
@@ -210,6 +234,8 @@ final class CompanyLink {
 
     /** Konrad #1425: when the meeting server's daily limit ends at the latest while it holds, else 0. */
     long limitUntil() { return connection.limitUntil(); }
+
+    String connectionHint() { return connection.connectionHint(); }
 
     /** Floor hint 0.3.29: why a PC gave this app no channel, or null. */
     com.teydralab.autark.android.relay.PhoneFloor floor() { return connection.floor(); }

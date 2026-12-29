@@ -81,7 +81,8 @@ test('the words of the phone’s dialogs come from androidDialogs, in the order 
   const steps = main.slice(main.indexOf('id="steps"'));
   inOrder(steps, ['keep', 'open', 'settings', 'allow', 'install', 'scan'].map((w) => `>${androidDialogs[w][0]}`));
   assert.ok(steps.includes('If Chrome asks') && !steps.includes('Chrome warns about every app'));
-  inOrder(steps, ['Enter ID', 'My ID', 'Connect', 'Company ID']);
+  inOrder(steps, ['Connect with My ID', 'On the computer, enter the two digits shown on the phone', 'On your other devices', 'Add to this device', 'Enter ID', 'My ID', 'Connect', 'Company ID']);
+  assert.doesNotMatch(steps, /Connect to my other device/);
   const was = androidDialogs.keep;
   androidDialogs.keep = ['Keep this file', 'Behalten'];
   try { assert.ok(!pages('').android.includes(was[0]) && pages('').android.includes('Keep this file')); } finally { androidDialogs.keep = was; }

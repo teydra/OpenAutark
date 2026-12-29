@@ -66,7 +66,6 @@ export const IPC = {
   macRightsGet: 'mac-rights:get', // renderer → main (invoke): MacRightsStatus | null
   macRightsShow: 'mac-rights:show', // renderer → main (invoke)
   macRightsState: 'mac-rights:state', // main → renderer: MacRightsStatus
-  showLocalUsers: 'local-users:show', // renderer → main (invoke): no arguments or data in return
 } as const;
 
 /** The desktop broker as this PC's app knows it (main/broker-setup.ts). 'unavailable': not a Windows install;
@@ -120,7 +119,7 @@ export type FolderSelection<P extends FolderPurpose> = P extends 'agent-home' ? 
 
 /** Where the app window opens: a chat or a task; `call` (the floating to-do button, owner 18.11.2026) starts the chat's call there.
  * When supplied, chatRef binds the call to that chat even if the number changes hands while the window loads. */
-export interface NavigateRequest { moonTab?: string; conversationId?: string; chatRef?: string; taskId?: string; call?: true; view?: 'tasks' | 'chats' | 'my-id'; meeting?: true } // meeting: that chat's meeting screen (a reminder's click); view: the bubble's quick area (float-quick.ts); my-id: a new device asks to join (host-services.ts)
+export interface NavigateRequest { moonTab?: string; moonSettings?: true; hear?: true; conversationId?: string; chatRef?: string; taskId?: string; call?: true; view?: 'tasks' | 'chats' | 'my-id'; meeting?: true } // hear: what should turn speech into text (moon-hears.ts); meeting: that chat's meeting screen (a reminder's click); view: the bubble's quick area (float-quick.ts); my-id: a new device asks to join (host-services.ts)
 
 /**
  * `window.workforce` (desktop only; the PWA has no such object).
@@ -131,8 +130,6 @@ export interface NavigateRequest { moonTab?: string; conversationId?: string; ch
  * connect again.
  */
 export interface WorkforceDesktopApi {
-  /** Show the separate local user picker. This window cannot read or set its selection. */
-  showLocalUsers?(): Promise<void>;
   /** This app is not packaged (a development or test run): the UI may show its demo states (ui/calls/call-live-store.ts). */
   development?: boolean;
   /** This window's folder held a company when the window opened. Only a hint for the first paint, before the settings are

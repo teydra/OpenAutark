@@ -38,31 +38,42 @@ public final class WorkFiles extends DocumentsProvider {
 
     private static String authority(Context context) { return context.getPackageName() + ".work"; }
     /** The app's other process runs an agent's code (code/CodeService): with the app's own rights, but none to these files. */
-    private WorkFolders work() {
+    private void checkCaller() {
         if (Binder.getCallingUid() == Process.myUid() && Binder.getCallingPid() != Process.myPid()) throw new SecurityException("not from an agent's code");
-        return new WorkFolders(new File(getContext().getNoBackupFilesDir(), "phonepc"));
+    }
+
+    private WorkFolders work(String id) throws FileNotFoundException {
+        checkCaller();
+        HostedPc pc = PhonePc.host(getContext(), Hosts.ofDocument(id));
+        if (pc == null || !pc.visible(getContext())) throw new FileNotFoundException();
+        return new WorkFolders(pc.folder(getContext()), Hosts.root(pc.id));
     }
 
     @Override public boolean onCreate() { return true; }
 
     @Override public Cursor queryRoots(String[] projection) {
         MatrixCursor rows = new MatrixCursor(projection == null ? ROOT : projection);
-        if (work().there()) rows.newRow()
-            .add(Root.COLUMN_ROOT_ID, WorkFolders.TOP).add(Root.COLUMN_DOCUMENT_ID, WorkFolders.TOP)
-            .add(Root.COLUMN_TITLE, "Autark").add(Root.COLUMN_SUMMARY, "Your agents' work on this phone")
-            .add(Root.COLUMN_ICON, R.mipmap.autark_launcher).add(Root.COLUMN_MIME_TYPES, "*/*")
-            .add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY | Root.FLAG_SUPPORTS_CREATE | Root.FLAG_SUPPORTS_IS_CHILD);
+        checkCaller();
+        for (HostedPc pc : PhonePc.all(getContext())) {
+            String id = Hosts.root(pc.id);
+            if (!pc.visible(getContext()) || !new WorkFolders(pc.folder(getContext()), id).there()) continue;
+            rows.newRow()
+                .add(Root.COLUMN_ROOT_ID, id).add(Root.COLUMN_DOCUMENT_ID, id)
+                .add(Root.COLUMN_TITLE, "Autark").add(Root.COLUMN_SUMMARY, PhonePcService.title(getContext(), pc))
+                .add(Root.COLUMN_ICON, R.mipmap.autark_launcher).add(Root.COLUMN_MIME_TYPES, "*/*")
+                .add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY | Root.FLAG_SUPPORTS_CREATE | Root.FLAG_SUPPORTS_IS_CHILD);
+        }
         return rows;
     }
 
     @Override public Cursor queryDocument(String id, String[] projection) throws FileNotFoundException {
         MatrixCursor rows = new MatrixCursor(projection == null ? DOCUMENT : projection);
-        row(rows, id, work().of(id));
+        row(rows, id, work(id).of(id));
         return rows;
     }
 
     @Override public Cursor queryChildDocuments(String parent, String[] projection, String order) throws FileNotFoundException {
-        WorkFolders work = work();
+        WorkFolders work = work(parent);
         MatrixCursor rows = new MatrixCursor(projection == null ? DOCUMENT : projection);
         try {
             for (String name : work.within(parent)) {
@@ -76,7 +87,7 @@ public final class WorkFiles extends DocumentsProvider {
 
     private static void row(MatrixCursor rows, String id, Path path) {
         File file = path.toFile();
-        boolean top = id.equals(WorkFolders.TOP), folder = top || file.isDirectory();
+        boolean top = id.indexOf('/') < 0, folder = top || file.isDirectory();
         int flags = folder ? Document.FLAG_DIR_SUPPORTS_CREATE : Document.FLAG_SUPPORTS_WRITE;
         if (!top) flags |= Document.FLAG_SUPPORTS_RENAME | Document.FLAG_SUPPORTS_MOVE;
         if (!top && !(folder && WorkFolders.repository(path))) flags |= Document.FLAG_SUPPORTS_DELETE; // without it Android offers neither "Delete" nor "Cut"
@@ -94,19 +105,19 @@ public final class WorkFiles extends DocumentsProvider {
     }
 
     @Override public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal) throws FileNotFoundException {
-        Path path = work().of(id);
+        Path path = work(id).of(id);
         if (!Files.isRegularFile(path)) throw new FileNotFoundException("not a file");
         return ParcelFileDescriptor.open(path.toFile(), ParcelFileDescriptor.parseMode(mode));
     }
 
     @Override public boolean isChildDocument(String parent, String id) {
         if (!WorkFolders.isBelow(parent, id)) return false;
-        try { work().of(id); return true; } catch (FileNotFoundException e) { return false; }
+        try { work(id).of(id); return true; } catch (FileNotFoundException e) { return false; }
     }
 
     @Override public String createDocument(String parent, String type, String name) throws FileNotFoundException {
         try {
-            String id = work().create(parent, name, Document.MIME_TYPE_DIR.equals(type));
+            String id = work(parent).create(parent, name, Document.MIME_TYPE_DIR.equals(type));
             tell(parent);
             return id;
         } catch (IOException e) { throw failed(e); }
@@ -114,7 +125,7 @@ public final class WorkFiles extends DocumentsProvider {
 
     @Override public String renameDocument(String id, String name) throws FileNotFoundException {
         try {
-            String now = work().rename(id, name);
+            String now = work(id).rename(id, name);
             tell(WorkFolders.parent(id));
             return now;
         } catch (IOException e) { throw failed(e); }
@@ -122,7 +133,8 @@ public final class WorkFiles extends DocumentsProvider {
 
     @Override public String moveDocument(String id, String from, String into) throws FileNotFoundException {
         try {
-            String now = work().move(id, into);
+            if (!WorkFolders.parent(id).equals(from)) throw new FileNotFoundException();
+            String now = work(id).move(id, into);
             tell(WorkFolders.parent(id));
             tell(into);
             return now;
@@ -131,7 +143,7 @@ public final class WorkFiles extends DocumentsProvider {
 
     @Override public void deleteDocument(String id) throws FileNotFoundException {
         try {
-            work().delete(id);
+            work(id).delete(id);
             tell(WorkFolders.parent(id));
         } catch (IOException e) { throw failed(e); }
     }

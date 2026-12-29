@@ -35,7 +35,7 @@ const short = [
   ['bolt', 'You choose one of two modes', 'Trust AI: agents may do everything your user account can. Secure, preselected: the app asks you before every command and refuses stored cards and the pay or order buttons it recognises in its browser. A purchase or post it cannot see or recognise is not stopped by code. You can switch later in Settings › Security.'],
   ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier. Three switches can make the app ask before its own tools spend, send messages or publish, and before the pay, send or post buttons it recognises in its browser. They do not catch what it cannot see or recognise.'],
   ['key', 'Secret values stay out of prompts', 'Agents refer to a secret by its ID and the app fills the value in at the last moment. That protects against leaks, not against an agent set on getting a value.'],
-  ['pc', 'Your data is stored on your PC', `No ${site.name} server holds your data, and there is no account with us. What your agents read for a task goes to the AI providers you connect.`],
+  ['pc', 'Your work is stored on your devices', 'Chats, tasks and memory stay on your own devices. What your agents read for a task goes to the AI providers you connect.'],
   ['hash', 'Windows is signed; the Mac DMG is notarized', 'The Windows installer is code-signed, though SmartScreen may warn once. The Mac DMG is notarized; the ZIP is not.'],
 ];
 
@@ -157,8 +157,9 @@ ${pageHero({
         ${release.renamed ? '' : `<p>The data folder still carries the working name. The rename release is built to move it once, in place, so there is no second app and no second folder ${statusPill('next')}. That move has been tested in code, not yet through a real update.</p>`}
 
         ${h2('leaves')}
-        <p>No ${site.name} server holds your data, and the app does not track you. The one thing it reports about its use is an <a href="/privacy/#counts">anonymous count</a>: plain counters with no ID, no cookie and no content. Our meeting server only connects your devices and passes end-to-end encrypted traffic. Things do leave your PC, though, and these are the places:</p>
+        <p>Chats, tasks and memory live on your own devices, not on a ${site.name} server. The app reports an <a href="/privacy/#counts">anonymous count</a> of use: plain counters with no ID, no cookie and no content. Things do leave your PC, though, and these are the places:</p>
         <dl class="kv">
+          <dt>Device connections and My ID</dt><dd>In the direct-only version the meeting server reserves IDs and introduces devices. It does not carry chats, files or calls. New companies can register a Company ID with their chosen server; existing IDs stay the same. The desktop app can register My ID automatically, including after an update. Our server keeps the registration record indefinitely, even if you use your own company server. <a href="/privacy/#meeting-server">See what is looked up and what is stored.</a></dd>
           <dt>Your AI provider</dt><dd>Everything an agent works with: your messages, its instructions, what it read, including private files if it opened them. That provider’s terms apply. With a local model it stays on your hardware.</dd>
           <dt>Model downloads</dt><dd>Speech models come from huggingface.co or github.com when you pick them.</dd>
           <dt>Search tags</dt><dd>To tag old chats for search, a cheap model of a provider you connected reads their lines. Nothing goes to a separate search service.</dd>
@@ -196,9 +197,9 @@ ${pageHero({
         ${h2('others')}
         <ul>
           <li><strong>Programs on this PC.</strong> The running app answers on a local port, with a token in <code>runtime.json</code>. Any program running under your user can read that file and control the app. This is how scripts and bridges work.</li>
-          <li><strong>Your phone</strong>${st('phone')}: a phone joins with your My ID; you type the code it shows on one of your devices and accept there. It then belongs to your whole company and sees what you see. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it.</li>
+          <li><strong>Your phone</strong>${st('phone')}: on Android, linking with My ID adds the phone to your user after you confirm the code. Then you can add a company separately. On iPhone, use the code for <em>iPhone or older Autark app</em> to add the phone to one company. Once added to a company, the phone sees what you see there. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it.</li>
           <li><strong>Colleagues</strong>${st('people')} join with your Company ID, and you accept each one as a person of the company. They see the chats and tasks they belong to.</li>
-          <li><strong>Other PCs</strong>${st('remote')}: another PC can ask to join with a code, and you accept each one by typing the code it shows. A linked PC’s agent can then run tools here like one of your own. Our meeting server helps your devices find each other by the Company ID and My ID; what passes through it is end-to-end encrypted, and you can set your own or none.</li>
+          <li><strong>Other PCs</strong>${st('remote')}: another PC can ask to join with a code, and you accept each one by typing the code it shows. A linked PC’s agent can then run tools here like one of your own. You can choose your own meeting server for company connections or turn them off. My ID still uses our server. Your devices need a direct connection to exchange data. In meetings, a PC linked to the company can pass on encrypted sound, video and screen sharing.</li>
         </ul>
 
         ${h2('unsigned')}

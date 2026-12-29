@@ -31,6 +31,7 @@ public final class CrashReport extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
+        com.teydralab.autark.android.relay.RtcMeet.use(new com.teydralab.autark.android.relay.rtc.WebRtc(this));
         File file = new File(getFilesDir(), FILE);
         String version;
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception unknown) { version = "?"; }

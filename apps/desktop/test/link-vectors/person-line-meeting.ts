@@ -42,7 +42,7 @@ interface Meeting extends Case {
 }
 
 const challenge = (more: object = {}) => ({ t: 'challenge', v: 1, n: NONCE, max: 2, numbers: 1, ...more });
-const ready = (me = 'A') => ({ t: 'ready', fp: fpOf(known(me)), online: [] });
+const ready = (me = 'A') => ({ t: 'ready', directOnly: true, fp: fpOf(known(me)), online: [] });
 const number = (ref: number, yes: boolean) => ({ t: 'number', ref, yes });
 const error = (ref: number, code: string, wait?: number) => ({ t: 'error', ref, code, ...(wait === undefined ? {} : { wait }) });
 /** The connection stands: the challenge and, after the hello, `ready`. */

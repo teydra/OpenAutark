@@ -14,8 +14,8 @@ import java.util.Map;
 public final class Wake {
     private Wake() {}
 
-    /** How long the helper's answer may take (as the desktop's WAKE_REPLY_MS). */
-    static final long REPLY_MS = 10_000;
+    /** How long the direct dial and the helper's answer may take (as the desktop's WAKE_REPLY_MS). */
+    static final long REPLY_MS = 20_000;
 
     /** The text a waker signs. */
     public static String text(String wakeFp, String box, long at, String nonce) {

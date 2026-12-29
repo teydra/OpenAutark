@@ -1,13 +1,13 @@
 // The real check of My ID on Android: this phone's own code (PersonWithPc.java, on the JDK) and the PC's own code (apps/desktop's
-// MyIdService with its line, its near network and its handshake) talk with each other through the real meeting server's code
+// MyIdService with its line, its near network and its handshake) talk directly after an introduction by the meeting server
 // (services/remote-relay), each in an empty place of its own. How the joining will let a device in stands here step by step, on both
 // sides with the code of the side itself; everything else goes over the lines.
 //
 // usage: node apps/android/test/person/with-pc.mjs <java> <classpath> [<repo>]
 //   <classpath>: the compiled app classes and tests (test.ps1 leaves them in app/build/host-tests) with BouncyCastle.
 //   <repo>: another checkout whose PC code is to talk; without it this one.
-//   apps/desktop needs its node_modules (ws). Exit 0: every talk went as it must.
-// Owns: these talks. Never: a real server, a real network (all on 127.0.0.x), or a key, a number or a list in what it prints.
+//   apps/desktop needs its node_modules (ws and werift). Exit 0: every talk went as it must.
+// Owns: these talks. Never: an external server (ICE uses local host addresses), or a key, a number or a list in what it prints.
 
 import assert from 'node:assert/strict';
 import { createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
@@ -93,7 +93,7 @@ test('the phone is the first device: a number, two PCs, lists, one removed, a st
   assert.equal(number, await personNumberOf(long), 'both sides make the same number of the same My ID');
   assert.deepEqual(at.records.get(number), { long, state: 'set up' }, 'the server holds it');
 
-  // The first PC, over the meeting server alone.
+  // The first PC, over WebRTC alone (no LAN discovery).
   const desk = await home(t, 'Desk', at);
   await comesInByPhone(desk, mobile, () => mobile.start(at.url));
   for (const [who, one] of [['the phone', mobile], ['the PC', desk]]) { await sees(who, one, 'Desk,Pocket'); await online(who, one, 1); }
@@ -121,7 +121,7 @@ test('the phone is the first device: a number, two PCs, lists, one removed, a st
 
   // A stranger who knows the number, the My ID and the phone's key.
   const other = await stranger(t, at.url);
-  assert.equal((await other.ask({ t: 'open', to: fp, e: 'x', es: 'y' })).t, 'error', 'no way to the phone at the server');
+  assert.equal((await other.ask({ t: 'open', to: fp, e: 'x', es: 'y' })).code, 'direct_only', 'the server refuses legacy tunnels');
   const had = JSON.stringify(sent((await mobile.get()).devices.map(({ key, name }) => [key, name])));
   assert.deepEqual(await answersTo(t, port, long, fingerprintOf(randomBytes(32))), [], 'no answer in the own network to a key it does not know');
   const doors = await answersTo(t, port, long, fingerprintOf(fromB64url(desk.pc.me)));
@@ -133,7 +133,7 @@ test('the phone is the first device: a number, two PCs, lists, one removed, a st
   assert.equal(JSON.stringify((await mobile.get()).devices.map(({ key, name }) => [key, name])), had);
   assert.equal(await lines(mobile), 1, 'the line to the PC stands');
 
-  // The internet goes, both start again: they find each other in the own network alone.
+  // The meeting server goes, both start again: they find each other in the own network alone.
   await at.close();
   await mobile.ask('end');
   await desk.restart({ ...near(DESK, port), relay: { url: NOBODY, random: () => 0 } });

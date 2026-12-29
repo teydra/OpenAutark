@@ -8,7 +8,19 @@ import type { JoinStop, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, M
 import { groupDigits } from '../../settings/connect-text.ts';
 
 export const FIRST_QUESTION = 'Is this your first device?';
-export const FIRST_HELP = 'Choose Yes on just one device. On the others, use My ID from its profile menu. Update Autark on all of them first.';
+export const FIRST_HELP = 'Choose Yes on just one device. The devices linked with it follow by themselves; on any other, use My ID from its profile menu. Update Autark on all of them first.';
+/** Its My ID comes from another own device by itself (runtime/person/linked.ts). `there`: that one has it and other people are in the
+ *  company they share, so the number is typed. Without a name the other devices are being asked right now. */
+export function comesLine(from: NonNullable<MyId['from']>): string {
+  if (!from.name) return 'Your My ID appears here by itself in a moment.';
+  return from.there ? `${from.name} has your My ID. Type its number here.`
+    : `Your My ID comes from ${from.name} by itself. Update Autark there and leave it on.`;
+}
+/** The way out when that device never comes back. */
+export const goneLabel = (name: string): string => `${name} is gone for good`;
+/** Two My IDs of one person never become one by themselves: it would open the companies of both everywhere. */
+export const twinLine = (name: string): string => `${name} is yours too and has another My ID.`;
+export const TWIN_BUTTON = 'Use one My ID for both';
 export const TYPE_THEM = 'Type them on your other device yourself. Don’t give them to other people.';
 export const nothingArrives = (qr: boolean): string => `Nothing arrives? Open ${qr ? 'the QR code' : 'the profile menu'} on your other device.`;
 /** Over My ID in its large view. */
@@ -19,7 +31,15 @@ export const whoseQuestion = (profiles: number): string =>
 export const whoseLabel = (name: string | undefined, companies: string): string =>
   `${name?.trim() ? `Yes, I am ${name.trim()}` : 'Yes, it is mine'}${companies ? ` (${companies})` : ''}`;
 export const WHAT_JOINS = 'With Yes, this company goes to that profile and shares its name, calendar, phones and plan sign-ins. Every device of that My ID can then open it.';
+/** Under My devices, on a PC that offers users of its own (runtime/root/local-users.ts). */
+export const EACH_USER = 'Each user of this PC has a My ID of their own.';
 export const JOINED_PROFILE = 'Done. Your My ID appears here in a moment.';
+/** The way to the open company's own code, which an iPhone and an older app still ask for (company-code.tsx). */
+export const OLD_ROW = 'iPhone or older Autark app';
+/** What that code is called on the screens: My ID is only ever the person's one number. */
+export const DEVICE_CODE = 'Device code';
+export const oldLine = (company?: string): string => `On an iPhone or in an older Autark app, scan or type this${company ? ` to open ${company} there` : ''}.`;
+export const NO_OLD_CODE = 'This code is not here right now. Go back and try again.';
 export const NO_CODE = 'The code is not here yet. Type My ID instead.';
 export const NOT_YOURS = 'Only if you are adding a device right now. Not yours? Tap Decline.';
 /** After requests nobody answered. Opening the code makes them ring again; without one they stand in the menu, still silent. */
@@ -89,7 +109,7 @@ export function stopOf(stop: JoinStop, scans: boolean, when?: string, left = fal
     case 'scan': return { line: scan('Scan the code again.', 'Your other device did not answer. Type its My ID again.'), next: 'type' };
     case 'offline': return { line: scan('Connect to the internet first, or scan the QR code on your other device.', 'Connect to the internet first.'), next: 'again', button: 'Try again' };
     case 'busy': return { line: when ? `Could not connect. Try again at ${when}.` : 'Could not connect. You can try again now.', next: 'again', button: 'Try again' };
-    case 'old-app': return { line: 'Update Autark on the other device.', next: 'again', button: 'Try again' };
+    case 'old-app': return { line: 'Update Autark on both devices, then try again. Keep your existing companies and pairings.', next: 'again', button: 'Try again' };
     case 'removed': return { line: `The device that answered has removed this one.${now} Try with another of your devices.`, next: 'type' };
     case 'finished': return { line: `That My ID has reached its limit.${now} Take another one.`, next: 'type' };
   }

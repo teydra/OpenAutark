@@ -30,6 +30,15 @@ export interface PersonDeps {
 /** A local profile's id, as root/person.ts writes it; it becomes part of a file name here. */
 const PERSON = /^(legacy|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
+const recordBase = (dir: string, person: string) => path.join(dir, '.profiles', `${person}.my-id`);
+
+/** Read only: a device that has received its list has a current key, not just a pending join. */
+export function hasLinkedId(dir: string, person: string): boolean {
+  if (!PERSON.test(person)) return false;
+  const looked = new PersonRecord(recordBase(dir, person), verify).look();
+  return looked.is === 'here' && !!looked.snapshot.now;
+}
+
 export class PersonStore {
   readonly #deps: PersonDeps;
   readonly #base: string;
@@ -38,7 +47,7 @@ export class PersonStore {
   constructor(deps: PersonDeps) {
     if (!PERSON.test(deps.person)) throw new WorkforceError('conflict', 'Unreadable local profile.');
     this.#deps = deps;
-    this.#base = path.join(deps.dir, '.profiles', `${deps.person}.my-id`);
+    this.#base = recordBase(deps.dir, deps.person);
     this.#record = new PersonRecord(this.#base, verify);
   }
 

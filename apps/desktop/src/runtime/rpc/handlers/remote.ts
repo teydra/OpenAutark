@@ -29,7 +29,7 @@ const NAME = { type: ['string', 'null'], maxLength: 200 };
 const CODES_MS = 3_000;
 
 /** The folder a refusal of remote.find names to this caller: one of this company's own user to everyone, another user's only
- * to the person at this PC, whose picker asks here. Undefined: the refusal leaves the field out (null is the first folder). */
+ * to the person at this PC. Undefined: the refusal leaves the field out (null is the first folder). */
 function folderFor({ scope, services }: Pick<HandlerContext, 'scope' | 'services'>, id: string | null | undefined): string | null | undefined {
   if (id === undefined || sameUser(services.host.app, id)) return id;
   return scope.kind === 'owner' && isPersonScope(scope) ? id : undefined;
@@ -54,7 +54,7 @@ export function register(table: HandlerTable): void {
     const { digits: code, company } = pair;
     await remote.keyReady();
     const { companyId, myId } = remote.ids();
-    // each refusal names the folder that holds the company (HeldHere, folderFor): the picker of this PC's users says whose it is by it
+    // each refusal names the folder that holds the company (folderFor), so the asking window can say whose it is
     const ours = !company || company === ctx.extras.company.keys.pub(); // another company can have the same nine digits
     if (ours && (code === companyId || code === myId)) throw new WorkforceError('conflict', 'This is your own code: it lets others join you. Enter the code the other side shows.', { details: { heldBy: heldBy(app) } });
     const here = await companyWithCode(app, pair, { signal: ctx.signal, timeoutMs: CODES_MS });
@@ -276,5 +276,8 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: 'Owner on a CEO\'s device: a new Company ID (for someone who left on bad terms) – every device takes the new key.',
     properties: {},
-  } }, async (_params, ctx) => ({ companyId: await ctx.extras.remote.newCompanyId() }));
+  } }, async (_params, ctx) => {
+    const companyId = await ctx.extras.remote.newCompanyId();
+    return companyId ? { companyId } : { pending: true as const };
+  });
 }

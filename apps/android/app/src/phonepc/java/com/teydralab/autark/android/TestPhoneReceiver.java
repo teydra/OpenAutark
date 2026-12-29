@@ -47,8 +47,8 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
             case "relay": said(no, relay(app, relay)); return;
             case "devtools": WebView.setWebContentsDebuggingEnabled(true); said(no, "on"); return;
             case "on": PhonePc.on(app, companies.currentId(), companies.current().deviceId, code); said(no, "asked"); return;
-            case "off": PhonePc.off(app); said(no, "asked"); return;
-            case "remove": PhonePc.remove(app); said(no, "asked"); return;
+            case "off": PhonePc.off(app, companies.currentId()); said(no, "asked"); return;
+            case "remove": PhonePc.remove(app, companies.currentId()); said(no, "asked"); return;
             case "state": said(no, Json.write(PhonePc.state(app, companies.currentId()))); return;
             case "agents": said(no, Json.write(AgentsHere.state(app))); return;
             case "received": said(no, String.valueOf(TrafficStats.getUidRxBytes(Process.myUid()))); return;
@@ -145,14 +145,29 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
         } catch (IOException | RuntimeException error) { shown = null; said(no, "failed: " + error); }
     }
 
-    /** settings.json of the phone's runtime before its first start; it adds the rest itself. */
+    // SharedPreferences keeps only a weak reference. Both switch paths (WebMessagePort and this receiver)
+    // run on the main thread: the listener runs in PhonePc.reserve's first host commit, before HostedPc starts.
+    private static SharedPreferences.OnSharedPreferenceChangeListener installRelay;
+
+    /** Fresh emulator only. Creating phonepc/ before the switch would mark host zero as an existing
+     * installation and send the new runtime to phonepc-1/, away from its test meeting server. */
     private static String relay(Context app, String relay) {
-        File data = new File(app.getNoBackupFilesDir(), "phonepc/home/.autark");
-        try {
-            Files.createDirectories(data.toPath());
-            Files.write(new File(data, "settings.json").toPath(), Json.write(Json.map("devices", Json.map("relay", relay))).getBytes(StandardCharsets.UTF_8));
-            return "written";
-        } catch (IOException error) { return "failed: " + error; }
+        SharedPreferences first = app.getSharedPreferences("phonePc", Context.MODE_PRIVATE);
+        File host = new File(app.getNoBackupFilesDir(), "phonepc");
+        if (host.exists() || !first.getAll().isEmpty() || installRelay != null) return "failed: expected a fresh first host";
+        installRelay = (prefs, key) -> {
+            if (!"company".equals(key)) return;
+            prefs.unregisterOnSharedPreferenceChangeListener(installRelay);
+            installRelay = null;
+            File data = new File(host, "home/.autark");
+            try {
+                Files.createDirectories(data.toPath());
+                Files.write(new File(data, "settings.json").toPath(), Json.write(Json.map("devices", Json.map("relay", relay))).getBytes(StandardCharsets.UTF_8),
+                    java.nio.file.StandardOpenOption.CREATE_NEW);
+            } catch (IOException error) { throw new IllegalStateException("Cannot configure the test meeting server", error); }
+        };
+        first.registerOnSharedPreferenceChangeListener(installRelay);
+        return "armed";
     }
 
     /** Twice: Android drops a line of the log when it is busy, and the test would wait for it in vain (25.12.2026: End was pressed and the call over, its answer in no log). */

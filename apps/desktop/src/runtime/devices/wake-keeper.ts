@@ -28,8 +28,9 @@ export const wakeHelperOn = (settings: Pick<Settings, 'devices'>): boolean => se
 export function currentWakeFile(s: Pick<RuntimeServices, 'settings' | 'db' | 'clock'>): WakeFile | undefined {
   const settings = s.settings.get();
   if (!wakeHelperOn(settings) || removedHere(s.db)) return undefined;
-  const relay = relayAddress(meetingAddress(settings.devices.relay) ?? '');
-  return wakeFileFor({ relay, key: wakeKey(s.db, s.clock.now()), devices: new DevicesRepo(s.db).list({ kinds: ['pc', 'phone'] }).filter((record) => ownRow(s.db, record.id)) }); // W: my phones wake it too
+  const relay = settings.devices.rtc === false ? undefined : relayAddress(meetingAddress(settings.devices.relay) ?? '');
+  const devices = new DevicesRepo(s.db).list({ kinds: ['pc', 'phone'] }).filter((record) => ownRow(s.db, record.id));
+  return wakeFileFor({ relay, stun: settings.devices.stun, key: wakeKey(s.db, s.clock.now()), devices });
 }
 
 export interface WakeKeeperDeps {

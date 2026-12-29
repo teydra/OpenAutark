@@ -12,7 +12,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 
-const METHODS = ['moonwalk.clear', 'moonwalk.start', 'moonwalk.state', 'moonwalk.stop'];
+const METHODS = ['moonwalk.clear', 'moonwalk.marks', 'moonwalk.say', 'moonwalk.start', 'moonwalk.state', 'moonwalk.stop', 'moonwalk.unmark', 'moonwalk.warm'];
 const OWNER: ClientScope = { kind: 'owner', person: true };
 const AGENT: ClientScope = { kind: 'owner', agentId: 'ag_bo' };
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
@@ -40,7 +40,7 @@ test('the owner and their phone on a secure line reach every method, nobody else
     for (const other of [{ kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true }, { kind: 'peer', deviceId: 'pc' }, { kind: 'agent', agentId: 'a', runId: 'r' }] as ClientScope[]) {
       assert.equal(scopeDenial(rule, other), 'scope', `${method}: ${other.kind}`);
     }
-    await assert.rejects(run(method, method === 'moonwalk.start' ? { job: 'x' } : {}, AGENT), { code: 'forbidden' }, `${method}: an agent on the owner's line`);
+    await assert.rejects(run(method, ({ 'moonwalk.start': { job: 'x' }, 'moonwalk.say': { id: 'x', text: 'x' } } as Record<string, object>)[method] ?? {}, AGENT), { code: 'forbidden' }, `${method}: an agent on the owner's line`);
   }
 });
 

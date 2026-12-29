@@ -89,7 +89,7 @@ export function elementTool(computer: ComputerService, refLabels: RefLabels, app
       // A step that can bring another window to the front forgets the front window (tools.ts "Resource").
       if (ACTIVATING.has(args.action) || args.action.startsWith('window_')) apps.front = undefined;
       const typed = args.action === 'set_value' && args.value !== undefined ? await typedText(ctx, args.value) : undefined;
-      const result = await computer.act({ ...args, ...(typed ? { value: typed.text } : {}), action: args.action, signal: ctx.signal, caller: callerOf(ctx) });
+      const { now: _raw, ...result } = await computer.act({ ...args, ...(typed ? { value: typed.text } : {}), action: args.action, signal: ctx.signal, caller: callerOf(ctx) });
       refLabels.learn(result.after, hwnd);
       const lines = [`${result.action} → ${result.target}: done.`];
       if (result.note) lines.push(result.note);

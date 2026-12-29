@@ -12,6 +12,10 @@ export interface MeetingWords {
   waiting: string; refused: string; ended: string; signin: string; passcode: string; noShare: string;
   /** A way out can already show in front of the door: with a name field or a join button still there, the seat is not in. */
   door?: true;
+  /** The page's words while it is still on its way in, though the meeting's bar already shows: the seat is not in yet. */
+  busy?: string;
+  /** A person joins in this window: the page is only read, and an empty name field filled once. */
+  byHand?: true;
 }
 
 export const ROBOT = "not a robot|verify (that )?you('re| are) (a )?human|characters you see";
@@ -47,7 +51,9 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
     leave: '^leave$', confirm: '^leave meeting$',
     present: ['^share( screen)?$'],
     camera: '^start (my )?video',
-    waiting: 'host (will|has not|to) (let you in|start|joined)[^.]{0,40}|waiting for the host|please wait[^.]{0,60}host|(meeting|webinar) has not started',
+    // Zoom shows its meeting bar for a moment before the waiting room or the meeting is there.
+    busy: 'joining meeting',
+    waiting: 'host (will|has not|to) (admit you|let you in|start|joined)[^.]{0,40}|we.ve let them know you.re here|waiting for the host|please wait[^.]{0,60}host|(meeting|webinar) has not started',
     refused: 'maximum number of attendees|(meeting|link) (id )?is (not valid|invalid)|invalid meeting|has expired|host has another meeting|automated bots aren.?t allowed',
     ended: '(meeting|it) (has been|was|is) ended|ended (this|the) meeting|removed (you )?(by|from)[^.]{0,30}|you have been removed',
     signin: 'sign in to join|authorized attendees|requires? authentication', passcode: '(incorrect|wrong|enter (the )?(meeting )?)passcode|passcode (wrong|incorrect)',
@@ -57,13 +63,13 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
     door: true, // Jitsi's pre-join page has "Leave the meeting"
     name: 'input:is(:not([type]), [type=text]):is([aria-label*="name" i], [placeholder*="name" i], [autocomplete=name i], [autocomplete=nickname i], [name*="displayname" i], [id*="displayname" i])'
       + ':not([aria-label*="room" i], [placeholder*="room" i], [aria-label*="meeting" i], [placeholder*="meeting" i], [aria-label*="mail" i], [placeholder*="mail" i])',
-    enter: '^(join( (now|meeting|the meeting|call|the call|room|conference|as (a )?guest|anyway|from (your )?browser|in (the )?browser))?|ask to join|enter (room|meeting)|continue (in|on) (this |the )?browser)$',
-    leave: '^(leave( (the )?(meeting|call|room|conference))?|hang ?up|end call|disconnect)$', confirm: '^(leave( (the )?(meeting|call|room|conference))?|yes, leave)$',
+    enter: '^(join( (now|meeting|the meeting|call|the call|room|studio|the studio|conference|as (a )?guest|anyway|from (your )?browser|in (the )?browser))?|ask to join|enter (room|meeting)|continue (in|on) (this |the )?browser)$',
+    leave: '^(leave( (the )?(meeting|call|room|studio|conference))?|hang ?up|end call|disconnect)$', confirm: '^(leave( (the )?(meeting|call|room|studio|conference))?|yes, leave)$',
     present: ['^(present( now)?|share( (your )?screen)?|start (screen ?shar(e|ing)|sharing (your )?screen)|screen ?shar(e|ing))$', '^(your entire screen|entire screen|screen|a window|window)$'],
     camera: '^(start|turn on) (my )?(camera|video)',
     waiting: 'waiting for (the |a |an )?(host|moderator)|(host|moderator) (will|has to|needs to) (let you in|admit)|asking to (join|be let in)|waiting to be (let in|admitted)|(you are|wait) in the lobby|knocking',
     refused: "(request to join (was )?(denied|declined|rejected))|join request was (denied|declined|rejected)|you (can't|cannot) join|(meeting|room|conference) (is full|not found|does not exist)|invalid (meeting|room) (link|id|code)|maximum number of (participants|users)|you have been (banned|blocked)",
-    ended: "you('ve)? (have )?left the (meeting|call|room|conference)|you (have been|were) (removed|kicked)|kicked you out of the (meeting|call|room|conference)|(meeting|call|conference) (has )?(been )?ended|you have been disconnected",
+    ended: "you('ve)? (have )?left the (meeting|call|room|studio|conference)|you (have been|were) (removed|kicked)|kicked you out of the (meeting|call|room|conference)|(meeting|call|conference) (has )?(been )?ended|you have been disconnected",
     signin: 'sign[ -]?in to join|log[ -]?in to join|(need|must|have) to (sign|log) ?in|must be (signed|logged)[ -]in|authentication required',
     passcode: '(enter|incorrect|wrong|invalid) (the )?(meeting |room )?(passcode|password)|(meeting|room|passcode|password) (is )?required',
     noShare: "(screen ?)?sharing (is )?(disabled|not allowed)[^.]{0,60}|(can't|cannot|not allowed to) (present|share)[^.]{0,60}",
@@ -253,6 +259,8 @@ export function lookAtMeeting(words: MeetingWords, robot: string, name: string, 
       const found = says(words[phase], leave ? dialogs : read(document.body));
       if (found) return { phase, words: found };
     }
+    const back = leave ? undefined : says(words.waiting, read(document.body)); // the host sent the guest back to the door
+    if (back) return { phase: 'waiting', words: back };
     return { phase: leave ? 'in' : 'ended' };
   }
   const text = read(document.body);
@@ -270,12 +278,14 @@ export function lookAtMeeting(words: MeetingWords, robot: string, name: string, 
   const field = [...document.querySelectorAll<HTMLInputElement>(words.name)].find((input) => input.checkVisibility());
   const joins = buttons.filter((one) => matches(words.enter, one.label) && one.element.checkVisibility());
   const bars = (...texts: string[]): boolean => matches(rules.forbidden, ...texts.map((text) => text.replace(new RegExp(rules.declined, 'gi'), ' ')));
-  if (leave && !(words.door && (field || joins.length))) return { phase: 'in' };
-  if (field && field.value !== name) {
+  if (leave && !(words.door && (field || joins.length)) && !(words.busy && says(words.busy, text))) return { phase: 'in' };
+  if (field && (words.byHand ? !field.value && !field.dataset.autark : field.value !== name)) {
+    if (words.byHand) field.dataset.autark = 'named'; // once: what the person types there stays
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, name); // React sees only the native setter
     field.dispatchEvent(new Event('input', { bubbles: true }));
-    return { phase: 'joining' }; // the button wakes up after the name
+    return { phase: words.byHand ? 'person' : 'joining' }; // the button wakes up after the name
   }
+  if (words.byHand) return { phase: 'person' };
   const lang = (document.documentElement?.lang ?? '').trim();
   // On a stranger's page a join button may carry more than one name ("Join" over "Accept and join"). The known services'
   // own buttons are matched whole, so those are not filtered. A consent ticked beside them is a person's to give.

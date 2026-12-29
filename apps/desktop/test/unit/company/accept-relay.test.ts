@@ -1,18 +1,18 @@
-// The accepted answer of a pairing request through the real meeting server (services/remote-relay on loopback, its default
-// limits): grants made by the real Accept of real companies – one, and an account with several. Found 18.12.2026: from about
+// The accepted answer of a pairing request: real loopback discovery, then a direct RTC channel for each exchange.
+// Grants made by the real Accept of real companies – one, and an account with several. Found 18.12.2026: from about
 // three used companies on, the answer needed a frame over the server's 16 KB (22,555 bytes for 3, 44,667 for 6), the server
 // dropped it and the phone kept showing the code. A phone and a PC of 0.3.68 collect it in pieces; an older one hears at once.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { sign } from 'node:crypto';
-import WebSocket from 'ws';
+import { RtcSocket } from '../../../src/runtime/devices/rendezvous/rtc-socket.ts';
 import { b64url, fingerprintOf, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { openGrant } from '../../../src/shared/company/index.ts';
 import { sas } from '../../../src/shared/link/index.ts';
-import { startRelay } from '../rendezvous/rig.ts';
+import { startRelay, until } from '../rendezvous/rig.ts';
 import { acceptOn, World, linkedIds, settle, shows, type Dev, type HandTimers } from './rig.ts';
 
 type Body = Record<string, unknown>;
@@ -20,7 +20,7 @@ type Grant = { company: { name: string }; companies?: Array<{ company: { name: s
 interface Size { people: number; pcs: number; removed: number }
 const SMALL: Size = { people: 2, pcs: 2, removed: 1 };
 const USED: Size = { people: 4, pcs: 4, removed: 6 };
-const FRAME_MAX = 16 * 1024; // services/remote-relay/src/protocol.ts MAX_CONTROL_BYTES
+const FRAME_MAX = 16 * 1024; // direct text limit (rtc-socket.ts)
 const NOT_LINKED = 'pairing request not linked';
 /** So many signed removals make a grant longer than the 400,000 sealed characters openGrant takes. */
 const HUGE = 1_450;
@@ -49,33 +49,36 @@ const account = (count: number, size: Size) => Promise.all(Array.from({ length: 
 const phonesOf = (dev: Dev) => dev.repo.list({ kinds: ['phone'] }).length;
 const peopleOf = (dev: Dev) => dev.db.all('SELECT id FROM people').length;
 
-/** The desk and a phone on one meeting server; `sent`: the size of every text frame the desk sends. */
+/** A phone finds the desk by its Personal ID on the loopback meeting server. */
 async function meet(t: TestContext, desk: Dev) {
-  const relay = await startRelay();
-  const sent: number[] = [];
+  // Space successive searches on the discovery clock only. Keep real ICE and exchange deadlines.
+  let at = Date.now();
+  const now = () => at;
+  const relay = await startRelay(0, { now });
+  const network = { now, stun: () => [] };
   const warned: string[] = [];
   const log = { debug: () => undefined, info: () => undefined, error: () => undefined, warn: (message: string) => { warned.push(message); } } as never;
   (desk.remote as unknown as { target: { deps: { log: unknown } } }).target.deps.log = log;
   const quiet = { changed: () => undefined, presence: () => undefined, incoming: () => undefined };
   const deskClient = new RelayClient({
-    identity: desk.identity, log,
-    socket: (url) => {
-      const ws = new WebSocket(url);
-      const send = ws.send.bind(ws) as (data: unknown) => void;
-      ws.send = ((data: unknown) => { if (typeof data === 'string') sent.push(Buffer.byteLength(data)); send(data); }) as never;
-      return ws;
-    },
+    ...network, identity: desk.identity, log,
     events: { ...quiet, pair: async (_from, message, source) => desk.remote.handle((message as { body: Body }).body, { address: `relay:${source}` }) }, // as rendezvous/service.ts pairIn
   });
   const keys = generateEd25519();
-  const phoneClient = new RelayClient({ identity: { publicKey: rawPublic(keys.publicKey), sign: (data) => signEd25519(keys.privateKey, data) }, log, events: { ...quiet, pair: async () => ({}) } });
+  const phoneClient = new RelayClient({ ...network, identity: { publicKey: rawPublic(keys.publicKey), sign: (data) => signEd25519(keys.privateKey, data) }, log, events: { ...quiet, pair: async () => ({}) } });
   t.after(async () => { deskClient.stop(); phoneClient.stop(); await relay.close(); });
-  deskClient.setPeers([], true);
+  deskClient.setPeers([], true, undefined, desk.company.relay());
   for (const client of [deskClient, phoneClient]) client.configure(relay.url);
-  for (let i = 0; i < 400 && !(deskClient.state().status === 'connected' && phoneClient.state().status === 'connected'); i++) await new Promise((resolve) => setTimeout(resolve, 10));
-  const box = (await (deskClient as unknown as { box: Promise<{ pub: string }> }).box).pub;
-  const send = (body: Body) => phoneClient.request(desk.identity.fingerprint, box, { op: 'pair', body }, { timeoutMs: 3_000 }) as Promise<Body>;
-  return { send, sent, warned, keys };
+  for (const client of [deskClient, phoneClient]) await until(() => client.state().status, (s) => s === 'connected', 'registered');
+  const code = await until(() => desk.company.ids().myId, Boolean, 'My ID');
+  const [entry] = await phoneClient.find(code!);
+  assert.equal(entry?.fp, desk.identity.fingerprint);
+  const send = async (body: Body) => {
+    const reply = await phoneClient.request(entry.fp, entry.box, { op: 'pair', body }, { timeoutMs: 12_000 });
+    at += 10_000;
+    return reply as Body;
+  };
+  return { send, warned, keys };
 }
 
 /** A phone's remote1 and remote2 with the desk's My ID, then Accept there for the account's other companies too. */
@@ -103,22 +106,26 @@ async function accepted(t: TestContext, [desk, ...others]: Dev[], siblings?: () 
   };
   assert.equal((await part(0)).status, 'expired', 'no piece before a person accepts');
   acceptOn(desk, desk.shown[0].id, siblings ? { accountLink: siblings } : others.length ? { accountLink: async (phone) => Promise.all(others.map((other) => other.remote.linkPhone(phone))) } : {});
-  line.sent.length = 0;
   return { ...line, wait, part, collect, secret, transcript, session };
 }
 
 for (const [count, size, pieces] of [[1, SMALL, false], [1, USED, false], [3, SMALL, false], [3, USED, true], [6, SMALL, true], [6, USED, true]] as const) {
-  test(`a phone gets the whole account through the server: ${count} ${size === USED ? 'used' : 'small'}`, async (t) => {
+  test(`a phone gets the whole account over a direct channel: ${count} ${size === USED ? 'used' : 'small'}`, async (t) => {
     const devs = await account(count, size);
     const phone = await accepted(t, devs);
+    const wire = t.mock.method(RtcSocket.prototype, 'send');
     const first = await phone.collect();
     assert.equal(first.reply.status, 'accepted');
     assert.equal(first.reply.parts !== undefined, pieces);
     assert.equal(first.reply.mac, await sas.mac(phone.secret, 'remote-accept', first.reply.device, b64url(phone.transcript)));
     assert.equal(first.grant?.company.name, 'Firma 1 Co');
     assert.deepEqual(first.grant?.companies?.map((entry) => entry.company.name) ?? [], devs.slice(1).map((dev) => `${dev.name} Co`));
-    assert.ok(Math.max(...phone.sent) <= FRAME_MAX, `frames ${phone.sent.join(', ')}`);
-    t.diagnostic(`sealed grant ${first.sealed!.length} characters, longest frame ${Math.max(...phone.sent)} of ${FRAME_MAX}`);
+    const sent = wire.mock.calls.map((call) => call.arguments[0])
+      .filter((data) => typeof data === 'string' && JSON.parse(data).t === 'pairReply')
+      .map((data) => Buffer.byteLength(data));
+    assert.equal(sent.length, 1 + Number(first.reply.parts ?? 0), 'one direct reply to the wait and to each part request');
+    assert.ok(Math.max(...sent) <= FRAME_MAX, `frames ${sent.join(', ')}`);
+    t.diagnostic(`sealed grant ${first.sealed!.length} characters, longest frame ${Math.max(...sent)} of ${FRAME_MAX}`);
     const again = await phone.collect();
     assert.equal(again.sealed, first.sealed, 'a repeated wait gets the same answer');
     assert.deepEqual(devs.map(phonesOf), devs.map(() => 1), 'each company linked it once');

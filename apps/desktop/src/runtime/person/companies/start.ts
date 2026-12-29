@@ -13,7 +13,8 @@ import type { PersonStore } from '../store.ts';
 import { loadRows } from '../../remote/load-rows.ts';
 import { Book } from './book.ts';
 import { Exchange } from './exchange.ts';
-import { belongs, companiesHere, currentHere, type App } from './rows.ts';
+import { adoptCard, cardHere } from './profile.ts';
+import { belongs, companiesHere, companiesToOffer, currentHere, type App } from './rows.ts';
 import { halfTie, tieOf, type Tie } from './ties.ts';
 
 declare module '../../contracts.ts' {
@@ -49,7 +50,8 @@ export class PersonCompanies {
     this.#book = new Book(store.companies);
     const exchange = this.#exchange = new Exchange({
       ...(deps.loads ? { loads: deps.loads } : {}),
-      book: this.#book, here: () => companiesHere(app, person), keep: () => this.#keep(),
+      book: this.#book, here: () => companiesToOffer(app, person), card: (pictures) => cardHere(app, person, pictures),
+      adopt: (said, picture, gone) => adoptCard(app, person, said, picture, gone), keep: () => this.#keep(),
       wire: (key) => {
         if (this.#stopped || !myId.links || !own.trusts(key) || !belongs(app, person)) return undefined;
         // The first complete snapshot can arrive before the first timer, also after a change of speaker.
@@ -114,7 +116,7 @@ export class PersonCompanies {
     if (!myId.links) { this.began(); return; }
     const devices = own.devices();
     if (!devices.length && !identity) return;
-    const here = companiesHere(app, person);
+    const here = companiesToOffer(app, person);
     if (identity && here.current) this.#book.publish(identity, here.current, me);
     if (!myId.links) return;
     for (const { key } of here.rows) this.#book.sign(key, me, (data) => myId.sign(data));
@@ -191,13 +193,13 @@ export class PersonCompanies {
     const online = (device: OwnDevice) => (device.online ?? this.#book.online.has(device.key)) ? 0 : 1;
     for (const device of own.devices().sort((a, b) => online(a) - online(b))) {
       if (!own.trusts(device.key)) continue;
-      for (const { key, name, digest, state } of this.#book.of(me, device.key)) {
+      for (const { key, name, digest, state, shifted } of this.#book.of(me, device.key)) {
         if (state !== 'here' || held.has(key)) continue;
         const old = companies.get(key);
         const on = device.name || 'Another device';
-        if (old) { (old.also ??= []).push(on); continue; }
+        if (old) { if (shifted) old.shifted = true; (old.also ??= []).push(on); continue; }
         const icon = digest && this.#book.picture(digest);
-        companies.set(key, { key, name, on, ...(icon ? { icon } : {}), ...(online(device) ? { off: true } : {}) });
+        companies.set(key, { key, name, on, ...(shifted && { shifted }), ...(icon ? { icon } : {}), ...(online(device) ? { off: true } : {}) });
       }
     }
     // The local mark still owns Stop when its issuer has gone away. A legacy add stays on its own path.

@@ -102,6 +102,10 @@ test('devices.list: a device on hold is not pinged and says what it waits for; t
   assert.deepEqual(out.devices.filter((device) => device.onHold).map((device) => [device.name, device.onHold]), [['Notebook', words('Attic')]]);
   assert.deepEqual(out.phones?.map((phone) => [phone.n, phone.onHold]), [[5, words('another device')]]);
   assert.equal(pinged.includes('dev_n'), false);
+  const doubt = async (pair: { by?: string; other?: string }) => ((await devicesList().run({}, ctxOf(holding(services, { dev_n: { waits: [], keep: true, pair } }).services, manager.id))).structured as { devices: Array<{ onHold?: string }> }).devices.flatMap((device) => device.onHold ?? []);
+  const until = 'Nothing runs there and nothing is sent to it until a person presses Keep in Settings › Devices.';
+  assert.deepEqual(await doubt({ by: 'Beta', other: 'Delta' }), [`Beta removed it, and Delta removed Beta. ${until}`], 'its removal is in doubt');
+  assert.deepEqual(await doubt({ by: 'Beta' }), [`Beta removed it, and that is in doubt. ${until}`]);
 });
 
 test('STATUS.md: a device with agents off an agent still runs on needs a person or an agent; the prompt line names it', () => {

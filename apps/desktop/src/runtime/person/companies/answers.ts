@@ -31,7 +31,7 @@ function reason(body: Record<string, unknown>, key: string): MyLoadNo | 'ended' 
     case 'gone': case 'claim': case 'loading': case 'busy': case 'late': return { reason };
     case 'accept': case 'removed': case 'below': case 'rights':
       return {
-        reason, ...(typeof code === 'string' && code === companyIdOfKey(key) ? { code: codeLink(code, key) } : {}),
+        reason, ...(typeof code === 'string' && (code === companyIdOfKey(key) || code === companyIdOfKey(key, true)) ? { code: codeLink(code, key) } : {}),
         ...(typeof at === 'number' && Number.isFinite(new Date(at).getTime()) ? { at } : {}),
         ...(typeof above === 'string' && above.length <= 60 ? { above } : {}),
       };

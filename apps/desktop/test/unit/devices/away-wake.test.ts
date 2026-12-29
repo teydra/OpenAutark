@@ -2,7 +2,7 @@
 // - device.bye (src/runtime/devices/away.ts, mesh.ts): a goodbye before a deliberate stop is Device.away on the other PC –
 //   kept while the link is down, gone once it is back;
 // - the wake (wake.ts, wake-sign.ts, sleeper.ts): a PC announces its wake key, its helper's file pins only my own PCs, and
-//   a Wake from a linked own PC reaches the helper through a played meeting server, is checked (signer, freshness, once)
+//   a Wake from a linked own PC reaches the helper on a played direct channel, is checked (signer, freshness, once)
 //   and starts the app; anything else is refused, and 4009 ends the helper. A wake a PC sends by itself is marked in its signed
 //   text and starts only a company that rests, asked at that wake; one a person closed answers so and stays closed.
 // Owns: these assertions only. Never: network, Electron, real timers for the helper.
@@ -17,6 +17,7 @@ import { awayOf, BYE_METHOD, sayBye, storedAway } from '../../../src/runtime/dev
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { PAIR_INFO, TakenKeys, helloText, openJson, sealJson, toBox } from '../../../src/shared/link/index.ts';
+import { RtcSocket } from '../../../src/runtime/devices/rendezvous/rtc-socket.ts';
 import { Sleeper, type SleeperSocket } from '../../../src/runtime/devices/sleeper.ts';
 import { helperWaits, sendWake, wakeFileFor, wakeKey, writeWakeFile, type Waker } from '../../../src/runtime/devices/wake.ts';
 import { checkWake, parseWakeFile, signWake, wakeable, WAKE_FILE, WAKE_FRESH_MS, wakeFpOf, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
@@ -119,22 +120,35 @@ test('checkWake: that a PC asks by itself is signed – nobody on the way adds o
   assert.equal(check({ ...plain, auto: true }), false, 'put on');
 });
 
-/** A helper on a played meeting server: hello, ready, and the requests the waker sends as sealed 'pair' frames. */
+/** A helper on a played meeting server: hello, ready, introduction. Only the data channel carries the sealed request. */
 async function playedHelper(file: WakeFile, now: () => number, gone?: () => boolean, rests?: () => boolean) {
   const sent: Array<Record<string, unknown>> = [];
-  let sockets = 0;
+  let sockets = 0, closed = 0;
   const listeners = new Map<string, (...args: unknown[]) => void>();
   const socket: SleeperSocket = {
     on: ((event: string, listener: (...args: unknown[]) => void) => { listeners.set(event, listener); }) as SleeperSocket['on'],
     send: (data) => { sent.push(JSON.parse(data) as Record<string, unknown>); },
-    close: () => undefined,
+    close: () => { closed++; },
     terminate: () => { terminated++; },
   };
   let terminated = 0;
   const timers: Array<{ fn: () => void; ms: number }> = [];
   const started: number[] = [];
   let exited = 0;
+  let receive!: (message: string | Buffer) => void;
+  const replies: Array<Record<string, unknown>> = [];
   const sleeper = new Sleeper({
+    rtc: {
+      stop: () => {},
+      answer: (_from, { reply, accept }) => {
+        if (!reply('direct answer')) return;
+        accept(new RtcSocket({
+          bufferedAmount: 0, close() {}, stateChanged: { subscribe() {} },
+          onMessage: { subscribe(listener) { receive = listener; } },
+          send(data) { replies.push(JSON.parse(data.toString())); },
+        }));
+      },
+    },
     file, socket: () => { sockets++; return socket; }, startApp: () => started.push(now()), exit: () => { exited++; }, now, gone, rests,
     timers: { set: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clear: () => undefined },
   });
@@ -145,15 +159,28 @@ async function playedHelper(file: WakeFile, now: () => number, gone?: () => bool
   const next = async () => { for (let i = 0; i < 400 && !sent.length; i++) await new Promise((resolve) => setTimeout(resolve, 5)); return sent.shift()!; };
   frame({ t: 'challenge', n: 'n1' });
   const hello = await next();
-  frame({ t: 'ready', fp: wakeFpOf(file.key.pub), online: [] });
-  /** What the meeting server's 'pair' carries from `from` – sealed to the helper's box – and the opened reply. */
+  frame({ t: 'ready', directOnly: true, fp: wakeFpOf(file.key.pub), online: [] });
+  const direct = (from: string, message: Record<string, unknown>) => {
+    frame({ t: 'intro', op: 'offer', ref: 9, from, pub: file.pins.find((pin) => pin.fp === from)?.pub, sdp: 'direct offer' });
+    const answer = sent.shift();
+    assert.ok(answer);
+    assert.equal(answer.t, 'intro');
+    if (answer.op === 'no') return false;
+    assert.deepEqual(answer, { t: 'intro', op: 'answer', ref: 9, sdp: 'direct answer' });
+    receive(JSON.stringify(message));
+    return true;
+  };
+  const received = async () => {
+    for (let i = 0; i < 400 && !replies.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(sent.length, 0, 'no reply on the meeting socket');
+    return replies.shift()!;
+  };
   const request = async (from: string, body: unknown): Promise<unknown> => {
     const { e, cipher } = await toBox(hello.box as string, PAIR_INFO);
-    frame({ t: 'pair', ref: 9, from, src: '0123456789abcdef', e, c: await sealJson(cipher, body) });
-    const reply = await next();
-    return openJson(cipher, reply.c);
+    if (!direct(from, { t: 'pair', e, c: await sealJson(cipher, body) })) return undefined;
+    return openJson(cipher, (await received()).c);
   };
-  return { sleeper, next, terminated: () => terminated, hello, request, started, exited: () => exited, sockets: () => sockets, timers, sent, frame, ping: () => listeners.get('ping')!(), close: (code: number) => listeners.get('close')!(code) };
+  return { sleeper, next, direct, received, closed: () => closed, terminated: () => terminated, hello, request, started, exited: () => exited, sockets: () => sockets, timers, sent, frame, ping: () => listeners.get('ping')!(), close: (code: number) => listeners.get('close')!(code) };
 }
 
 test('identity-sync P1: the helper echoes the meeting server\'s beat; its watchdog is 60 s', async () => {
@@ -167,12 +194,28 @@ test('identity-sync P1: the helper echoes the meeting server\'s beat; its watchd
   assert.ok(!helper.timers.some((timer) => timer.ms === 90_000));
 });
 
+test('a meeting server without direct introductions cannot register the helper or deliver a wake', async () => {
+  const { a } = await linkedPair();
+  const file = wakeFileFor({ relay: 'wss://meet.example', key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() });
+  const helper = await playedHelper(file, Date.now);
+  helper.close(1006);
+  helper.timers.find((timer) => timer.ms >= 800 && timer.ms <= 1_200)!.fn();
+  helper.frame({ t: 'challenge', n: 'n2' });
+  assert.equal((await helper.next()).directOnly, true);
+  helper.frame({ t: 'ready' });
+  assert.equal(helper.closed(), 1);
+  const { fp: from, pub } = file.pins[0];
+  helper.frame({ t: 'intro', op: 'offer', ref: 9, from, pub, sdp: 'direct offer' });
+  assert.deepEqual(helper.sent, []);
+});
+
 test('Wake from a linked own PC: found under the helper\'s key, checked, the app starts and the helper ends', async () => {
   const { a, b } = await linkedPair();
   a.mesh.start(); // Laptop announces its wake key; Tower hears it
   await settle();
   const file = wakeFileFor({ relay: 'wss://meet.example', key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() })!;
   const helper = await playedHelper(file, () => b.clock.now());
+  assert.equal(helper.hello.directOnly, true);
   assert.equal(helper.hello.findable, true);
   assert.deepEqual(helper.hello.peers, [], 'pins nobody at the meeting server');
   assert.ok(verifyEd25519(fromB64url(file.key.pub), Buffer.from(helloText('n1'), 'utf8'), fromB64url(helper.hello.sig as string)), 'registered under the helper key');
@@ -229,7 +272,8 @@ test('the helper refuses a stranger, a stale or replayed wake; 4009 ends it; ano
   const fp = wakeFpOf(file.key.pub);
   const stranger = generateEd25519();
   const strangerBody = signWake((data) => signEd25519(stranger.privateKey, data), fp, box, now, b64url(randomBytes(18)));
-  assert.deepEqual(((await helper.request(fingerprintOf(rawPublic(stranger.publicKey)), strangerBody)) as { ok: boolean }).ok, false);
+  assert.equal(await helper.request(fingerprintOf(rawPublic(stranger.publicKey)), strangerBody), undefined, 'no introduction');
+  assert.deepEqual((await helper.request(b.identity.fingerprint, strangerBody) as { ok: boolean }).ok, false, 'wrong signature');
   const body = signWake((data) => b.identity.sign(data), fp, box, now - WAKE_FRESH_MS - 1, b64url(randomBytes(18)));
   assert.equal(((await helper.request(b.identity.fingerprint, body)) as { ok: boolean }).ok, false, 'stale');
   assert.deepEqual(helper.started, []);
@@ -270,7 +314,7 @@ test('a removed company ends the helper: at its start, at a server ping, and ins
   assert.equal(dropped.sockets(), 1);
 });
 
-test('sendWake: only my own linked PC with a wake key, through a meeting server, found there', async () => {
+test('sendWake: only my own linked PC with a wake key, found at the meeting server', async () => {
   const { a, b } = await linkedPair({ personOfTower: 'pe_1' });
   const unavailable = (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable';
   const notFound = (error: unknown) => error instanceof WorkforceError && error.code === 'not_found';
@@ -320,22 +364,27 @@ test('the helper answers each request once; a box that took its fill gets a succ
   const file = wakeFileFor({ relay: 'wss://meet.example', key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() })!;
   const helper = await playedHelper(file, () => 1);
   const box = helper.hello.box as string;
-  const message = async (to: string) => { const { e, cipher } = await toBox(to, PAIR_INFO); return { t: 'pair', from: 'c'.repeat(64), src: '0123456789abcdef', e, c: await sealJson(cipher, { op: 'other' }) }; };
+  const from = file.pins[0]!.fp;
+  const message = async (to: string) => {
+    const { e, cipher } = await toBox(to, PAIR_INFO);
+    return { t: 'pair', e, c: await sealJson(cipher, { op: 'other' }) };
+  };
   const one = await message(box);
-  helper.frame({ ...one, ref: 1 });
-  assert.equal(typeof (await helper.next()).c, 'string', 'refused, sealed');
-  for (const e of [one.e, `${one.e}=`]) {
-    helper.frame({ ...one, e, ref: 2 });
-    assert.deepEqual(await helper.next(), { t: 'pairReply', ref: 2, error: 'stale' }, 'the same message again');
-  }
+  helper.frame({ ...one, from, ref: 1 });
+  helper.frame({ t: 'beat' });
+  assert.deepEqual(await helper.next(), { t: 'beat' });
+  helper.direct(from, one);
+  assert.equal(typeof (await helper.received()).c, 'string', 'only the direct channel consumed the request');
+  helper.direct(from, one);
+  assert.deepEqual(await helper.received(), { t: 'pairReply', error: 'stale' });
   (helper.sleeper as unknown as { taken: TakenKeys }).taken = new TakenKeys(0);
-  helper.frame({ ...await message(box), ref: 3 });
-  for (let i = 0; i < 400 && !helper.terminated(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  helper.direct(from, await message(box));
+  assert.deepEqual(await helper.received(), { t: 'pairReply', error: 'stale' });
   assert.equal(helper.terminated(), 1, 'a full box ends its connection');
   helper.frame({ t: 'challenge', n: 'n2' });
   const hello = await helper.next();
-  assert.equal(hello.t, 'hello', 'a full box answers nothing more');
+  assert.equal(hello.t, 'hello');
   assert.notEqual(hello.box, box);
-  helper.frame({ ...await message(hello.box as string), ref: 4 });
-  assert.equal(typeof (await helper.next()).c, 'string');
+  helper.direct(from, await message(hello.box as string));
+  assert.equal(typeof (await helper.received()).c, 'string');
 });

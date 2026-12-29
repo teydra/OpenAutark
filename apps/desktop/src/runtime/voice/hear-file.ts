@@ -12,9 +12,9 @@
 
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { loginChoice, useValue, USE_AUTO, USE_LOCAL, USE_OFF, PLAN_DICTATION } from '../../shared/model/models-uses.ts';
+import { loginChoice, useValue, USE_AUTO, USE_LOCAL, USE_OFF, PLAN_DICTATION, HEAR_CLAUDE } from '../../shared/model/models-uses.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import type { Account } from '../../shared/model/providers.ts';
+import { NO_TRANSCRIPTION, type Account } from '../../shared/model/providers.ts';
 import { functionStatus, loginsFor, STT_LOGINS, type SttLogin } from '../models/functions.ts';
 import { listenerBills } from './listen-transcribe.ts';
 import { markedForAgent, spansFromInline, type SpanMark, type Stamp } from '../../shared/voice/marks.ts';
@@ -67,7 +67,7 @@ export type HearingWay = 'plan' | 'listener' | 'login' | 'service' | 'linked' | 
  * The ways in the order the person's choice (routing.stt) makes:
  *   "local" – this device's own model, and nothing else (privacy or cost: never local and listening against each other);
  *   "off" – none;
- *   "auto" / "codex" – the ChatGPT plan's endpoint, a listening model, the configured transcription endpoint, another
+ *   "auto" / "codex" / "claude" (it takes no recordings) – the ChatGPT plan's endpoint, a listening model, the configured transcription endpoint, another
  *     plan login that hears (models/functions.ts STT_LOGINS), the local model when one is downloaded. The login is
  *     included in a plan, so it comes before the endpoint when that one bills per use (`paidService`) and before the
  *     listening model when only a pay-per-use key listens (`paidListener`; a free endpoint then comes first too);
@@ -79,7 +79,7 @@ export type HearingWay = 'plan' | 'listener' | 'login' | 'service' | 'linked' | 
 export function hearingOrder(choice: string, paidService = false, paidListener = false): HearingWay[] {
   if (choice === USE_OFF) return [];
   if (choice === USE_LOCAL) return ['local'];
-  if (choice === USE_AUTO || choice === PLAN_DICTATION) {
+  if (choice === USE_AUTO || choice === PLAN_DICTATION || choice === HEAR_CLAUDE) {
     // the four orders (the login goes before what bills per use; a free listener or endpoint goes before the login)
     if (paidListener) return paidService ? ['plan', 'login', 'listener', 'service', 'linked', 'local'] : ['plan', 'service', 'login', 'listener', 'linked', 'local'];
     return paidService ? ['plan', 'listener', 'login', 'service', 'linked', 'local'] : ['plan', 'listener', 'service', 'login', 'linked', 'local'];
@@ -106,6 +106,15 @@ export function hearingLogin(s: Hears): { login: SttLogin; account: Account; bef
   const pick = at < 0 ? undefined : loginsFor(s, STT_LOGINS, 'stt').picks[0];
   if (!pick) return undefined;
   return { ...pick, beforeListener: at < order.indexOf('listener'), beforeService: at < order.indexOf('service') || !functionStatus(s, 'stt').choice };
+}
+
+/** An account that hears is set up and only rests (a limit, a passing failure): nobody is asked what to use then. */
+export function hearerRests(s: Pick<RuntimeServices, 'accounts' | 'settings'>): boolean {
+  try {
+    if (useValue(s.settings.get().routing, 'stt') === USE_LOCAL) return false;
+    return s.accounts.list().some((account) => account.enabled && ['cooling', 'error', 'unreachable'].includes(account.state)
+      && (['codex', 'antigravity', 'google'].includes(account.provider) || !NO_TRANSCRIPTION.has(account.provider)));
+  } catch { return false; }
 }
 
 /** Tries a hearing job again at most this many times (a failure that may pass: busy, no network, a limit). */

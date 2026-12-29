@@ -1,6 +1,6 @@
 // A stand-in for Google Meet's page, answered for https://meet.google.com/… inside the test's own app: no request leaves the PC.
 // It asks for a name, lets a guest wait at its door, and then connects them with one person outside: a second connection in the
-// same page that says a tone, measures what it hears and shows the guest's camera. Codes choose how it ends: "rob-…" asks
+// same page that says a tone, measures what it hears, shows the guest's camera and, on `filmOutside`, films itself in orange. Codes choose how it ends: "rob-…" asks
 // whether a person is joining, "den-…" turns the guest away.
 // Owns: that page and reading it through the app's main process. Never: the real service.
 
@@ -26,7 +26,7 @@ function meet(tone) {
     client.onicecandidate = ({ candidate }) => person.addIceCandidate(candidate ?? undefined);
     person.onicecandidate = ({ candidate }) => client.addIceCandidate(candidate ?? undefined);
     client.addTrack(mine.getAudioTracks()[0], mine);
-    const camera = client.addTransceiver('video', { direction: 'sendonly' });
+    const camera = client.addTransceiver('video', { direction: 'sendrecv' });
     const voice = ctx.createOscillator();
     const loud = ctx.createGain();
     const out = ctx.createMediaStreamDestination();
@@ -48,6 +48,14 @@ function meet(tone) {
     };
     await client.setLocalDescription(await client.createOffer());
     await person.setRemoteDescription(client.localDescription);
+    const theirs = person.getTransceivers().find(({ receiver }) => receiver.track.kind === 'video');
+    theirs.direction = 'sendrecv';
+    me.film = async () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 360 });
+      const pen = canvas.getContext('2d');
+      setInterval(() => { pen.fillStyle = '#e07000'; pen.fillRect(0, 0, 640, 360); }, 100);
+      await theirs.sender.replaceTrack(canvas.captureStream(10).getVideoTracks()[0]);
+    };
     await person.setLocalDescription(await person.createAnswer());
     await client.setRemoteDescription(person.localDescription);
     const bye = () => { client.close(); person.close(); say("You've left the meeting"); };
@@ -87,6 +95,9 @@ export const meetings = (app) => app.evaluate(async ({ BrowserWindow }) => {
 /** The loudest of each tone (dB) the person outside heard in `ms`. */
 export const heardOutside = (app, tones, ms = 3_000) => app.evaluate(({ BrowserWindow }, [code]) => BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().startsWith('https://meet.google.com/')).webContents.executeJavaScript(code, true),
   [`(${listen})(standIn.spectrum, ${JSON.stringify(tones)}, ${ms})`]);
+
+/** The person outside switches a camera on: an orange picture. */
+export const filmOutside = (app) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().startsWith('https://meet.google.com/')).webContents.executeJavaScript('standIn.film()', true));
 
 /** The guest's camera as the person outside sees it: a PNG. */
 export const pictureOutside = async (app) => Buffer.from((await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().startsWith('https://meet.google.com/')).webContents.executeJavaScript(`(() => {

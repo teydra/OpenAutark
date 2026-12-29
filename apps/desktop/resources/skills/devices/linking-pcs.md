@@ -3,15 +3,27 @@ description: "I open this when I link another PC to the company (devices.connect
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.6
 -->
 
 # PCs in different networks: the meeting server
-Linking a PC: `devices.connect` with a code – the person's My ID for one of their own PCs, the Company ID for a new
-person's (on a device of the company: My ID in the profile menu, the Company ID under Team, +; before 0.3.77 both in
-Settings › Devices). The new PC then shows a code: 4 digits after the
+PCs and Android phones of one person that already share a company, with nobody else in it, come to one My ID by themselves
+once all are updated: the first PC takes the number, the others get it over the link they have. The first PC has to be on.
+A person's **own** new PC joins with their one My ID: on the new PC they choose **Connect to my other device** on
+**Who uses this device?**, type the nine digits of My ID and choose **Connect**. It shows two numbers. They type them
+on a device they already have, where the profile menu opens with
+**A new PC wants to join** – or, in Trust AI mode, tell me the two numbers they see, and I let it in with
+`devices.add_mine`. That one joining links the person's devices; their companies then stand in the company list under
+"On your other devices" in the profile menu. Pick one and choose **Add to this device**. A PC that has no other
+device takes its My ID by itself; if the app asks "Is this your first device?", choose **Yes** on one device only.
+For another user on this PC, use **+** in the profile menu, then **Link with My ID**. To change the current user's
+My ID instead, use the gear › **Use another My ID** › **No, connect it to my other device**.
+
+Anybody else's PC, or one company alone: `devices.connect` with a code – the Company ID for a new person's (on a device of the
+company under Team, +), the link behind **iPhone or older Autark app** (profile menu, My ID large) for one of the person's
+own. The new PC then shows a code: 4 digits after the
 link of the QR code, which names the company, 8 after the plain digits. It is typed on a device of the company, in the
-row that asks to join, and Accept lets the PC in. In Secure mode the person enters the Company ID or My ID on the new PC
+row that asks to join, and Accept lets the PC in. In Secure mode the person enters the code on the new PC
 themselves; in Trust AI mode my request goes out at once and `devices.connect` returns the code (from another caller the
 person here says yes first). On the company's side a person types it, or its own agent in Trust AI mode with
 `devices.requests` and `devices.decide`. That agent is the company's own on the other side, not me: it needs the code
@@ -22,8 +34,8 @@ asks again. When the device of the company still runs an older Autark, that one 
 and the person types them on the new PC, in its own window; for a PC nobody sits at I take the link or a join code
 (`devices.invite`), which needs no code typed. On the same network the devices find each
 other directly. In different networks they find each other by the code at the meeting server (`devices.relay`; by default Autark's own,
-`wss://telecoding-relay.onrender.com/autark`) and then talk directly where they can; a sealed tunnel through it is the
-last way and cannot read anything. The Android app and the iPhone app use the same server. `devices.list` shows `meetingServer`.
+`wss://telecoding-relay.onrender.com/autark`) and then talk directly. The server introduces them but cannot carry the connection.
+If a network blocks the direct path, I try a different network or the same Wi-Fi on both devices. The Android app and the iPhone app use the same server. `devices.list` shows `meetingServer`.
 - Setting it: `"devices": { "relay": "wss://<host>" }` on every PC ("" = off; phones then have no way in).
 - Running one on a PC with a public address: the app carries it as `app/meet.mjs` (in an installed app under
   `resources/app.asar.unpacked/app/meet.mjs`). `ELECTRON_RUN_AS_NODE=1 <the Autark program> <meet.mjs>` runs it with

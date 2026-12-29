@@ -11,9 +11,10 @@ import type { RawRecording } from '../secrets/input-sequence.ts';
 import type { IphoneEntry } from './iphone-entries.ts';
 
 /** What phone.open opens: a link, a package, or the name under an app's icon (`app`, through the Autark app). `screen: 'main'`: in front of
- *  the person instead of on the agent's second screen (second-screen.ts). `shortcut`: an entry of the phone's own list (shortcuts.ts), alone.
+ *  the person instead of on the agent's second screen (second-screen.ts). `second`: no fallback to theirs.
+ *  `shortcut`: an entry of the phone's own list (shortcuts.ts), alone.
  *  `iphone`: the id of an entry an iPhone listed (iphone-entries.ts), alone too. */
-export interface PhoneOpenTarget { url?: string; package?: string; app?: string; shortcut?: PhoneEntry; iphone?: string; screen?: 'main' }
+export interface PhoneOpenTarget { url?: string; package?: string; app?: string; shortcut?: PhoneEntry; iphone?: string; screen?: 'main' | 'second' }
 
 /** One thing the phone listed that can be opened in one step; only shortcuts.ts makes one, out of `PhoneEntries`. `intent`: a shortcut's
  *  own, as the Autark app read it. `page`: the app that shows a settings page. `way`: only ADB listed it, so the Autark app cannot open it. */
@@ -134,6 +135,8 @@ export interface PhoneDriver {
 
 /** What the layer with the second screens adds (second-screen.ts). */
 export interface PhoneSecondScreen {
+  /** Stay off the person's screen for this run, even if opening fails before a display exists. */
+  requireSecond?(step: PhoneStepOptions): void;
   /** The next step of `step` on this phone goes to a second screen, not to the one the person holds. */
   onSecond?(serial: string | undefined, step?: PhoneStepOptions): Promise<boolean>;
 }

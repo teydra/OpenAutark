@@ -293,7 +293,8 @@ test('5.1.19: the removed PCs cannot be read for a moment: they are read again b
   assert.deepEqual([waits(), server.again(), server.warned.length], [false, 0, 2]);
 });
 
-test('a list that cannot be read takes no phone out; one taken out meanwhile still hears why once it can be read', async (t) => {
+// 28.12.2026: a removed phone stays named for 30 days by its removal (company/removed.ts pins), so that one that was off hears it.
+test('a list that cannot be read takes no phone out; one taken out meanwhile can still come and hear why, for 30 days', async (t) => {
   const relay = await startRelay();
   t.after(() => relay.close());
   const { a, b } = await companyOf(new World({ realNumbers: true }));
@@ -310,10 +311,13 @@ test('a list that cannot be read takes no phone out; one taken out meanwhile sti
   a.dev.company.remove(a.dev.numbers.device(goes)!.key!);
   await level(a, b);
   for (let i = 0; i < 6; i++) server.again();
-  await until(() => server.peers().length, (count) => count === 0, 'the bridge to end: no phone is named, neither as linked nor as taken out');
+  await until(phones, (all) => !all.includes(kept), 'the bridge to end: no phone is named as linked');
+  assert.deepEqual(phones(), [gone], 'the one that was taken out is named by its removal, which can be read');
   server.fails.now = false;
   server.again();
   assert.deepEqual(phones(), [kept, gone].sort(), 'both again: the one that was taken out hears why');
-  await until(phones, (all) => all.length === 1, 'the one that was taken out to go');
+  a.dev.clock.advance(KEEP_MS + PINS_LOOK_MS);
+  server.look();
+  await until(phones, (all) => !all.includes(gone), 'the one that was taken out to go after 30 days');
   assert.deepEqual(phones(), [kept]);
 });

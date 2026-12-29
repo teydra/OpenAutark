@@ -20,7 +20,6 @@ import { DevicesRepo } from '../devices/repo.ts';
 import { deviceKey, givenAt } from '../devices/sync/kinds/assigned.ts';
 import { followHolds } from './held-links.ts';
 import { noticeHolds } from './held-notice.ts';
-import { holdOf } from './held-view.ts';
 import { Company } from './index.ts';
 import { interrupted } from '../../host/follow-legacy.ts';
 import { commitStop, loadingOf, readMark } from '../../host/company-loading.ts';
@@ -41,7 +40,7 @@ import { explicitCompanyName } from '../../shared/model/companies.ts';
 export interface CompanyInput {
   s: RuntimeServices;
   identity: DeviceIdentity;
-  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit' | 'unlink' | 'linked'>;
+  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit' | 'unlink' | 'linked' | 'reconnect'>;
   /** This folder is a company (its first run is done). */
   setUp(): boolean;
   /** A removed phone or browser: its tokens and row go (pwa/service.ts revoke). */
@@ -76,7 +75,9 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
       if (!record) return;
       if (record.kind === 'pc') mesh.revoke(record.id, at, removed.lastWord(key)); else input.removePhone(record.id, at);
     },
-    removedHere: (removal) => removed.here(removal),
+    removedHere: (removal, first) => removed.here(removal, first),
+    backHere: () => removed.back(),
+    ...(input.mergedAway ? { mergedAway: input.mergedAway } : {}),
   });
   const endAll = (reason: string) => { // agents that fail to stop keep neither the calls nor the links open
     try { endWork(s, reason); } catch (error) { s.log.warn('agent work did not end', { error: String(error) }); }
@@ -112,11 +113,13 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     refused: (said) => removed.hear(said).catch((error: unknown) => { s.log.warn('a refusal was not read', { error: String((error as Error)?.message ?? error) }); return false; }),
     removed: () => removedHere(s.db) !== undefined,
     held: (key) => s.numbers !== undefined && heldDevice(s.numbers, key) !== undefined,
-    hold: (key) => holdOf(s.numbers, company.selfKey, key),
+    hold: (key) => company.holdOf(key),
+    told: () => company.state.hello(),
+    contrary: (values) => company.hearHello(values).catch((error: unknown) => { s.log.warn('a hello\'s removals were not read', { error: String((error as Error)?.message ?? error) }); }),
   });
   const numbers = () => s.numbers; // both before the start, which works out who is held
   const endLinks = followHolds({ bus: s.bus, numbers, mesh });
-  const notices = noticeHolds({ db: s.db, clock: s.clock, bus: s.bus, numbers, selfKey: company.selfKey, notify: (note) => s.notifications.notify(note), warn: (message, facts) => s.log.warn(message, facts) });
+  const notices = noticeHolds({ db: s.db, clock: s.clock, bus: s.bus, numbers, selfKey: company.selfKey, asks: () => company.asks(), onAsks: (listener) => company.onChange(listener), notify: (note) => s.notifications.notify(note), warn: (message, facts) => s.log.warn(message, facts) });
   void company.start().catch((error: unknown) => s.log.warn('company island not started', { error: String((error as Error)?.message ?? error) }));
   const self = new RemoveSelf({ s, company, mesh });
   const stop = company.stop.bind(company);

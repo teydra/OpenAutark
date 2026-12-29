@@ -17,6 +17,8 @@ import { Button, IconButton } from '../../lib/ui.tsx';
 import { pickFiles } from '../../lib/field/pick-files.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { duration } from '../ask.ts';
+import { CameraPicture } from '../../camera/CameraPicture.tsx';
+import { mirroredForAll } from '../../camera/camera-picture.ts';
 import { takeExtension } from '../../lib/take-name.ts';
 import { Markdown } from '../markdown.tsx';
 import type { AskWidgetProps } from './ask-types.ts';
@@ -181,7 +183,7 @@ function PlainRecordWidget(props: AskWidgetProps) {
   const resumable = rec.state === 'idle' ? rec.resumable : null;
   const showPrompter = (script || bullets.length > 0) && rec.state !== 'recorded' && !resumable;
   // A selfie view is mirrored; a camera facing away (or asked for as 'back') is not.
-  const mirrored = mode === 'video' && (rec.facing ? rec.facing === 'user' : camera !== 'back');
+  const mirrored = mode === 'video' && (rec.facing ? rec.facing === 'user' : camera !== 'back') && !(rec.stream && mirroredForAll(rec.stream));
 
   const send = async () => {
     const take = rec.take;
@@ -241,6 +243,7 @@ function PlainRecordWidget(props: AskWidgetProps) {
           <>
             <Button variant="primary" onClick={rec.start}>Record</Button>
             <Button variant="ghost" onClick={rec.reset}>Cancel</Button>
+            {mode === 'video' && <CameraPicture stream={rec.stream} says="This is how it is recorded." />}
             {mode !== 'screen' && <RecordDevice mode={mode} choice={rec.devices} onChoose={rec.chooseDevice} />}
           </>
         )}

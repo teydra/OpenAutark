@@ -41,6 +41,7 @@ final class MemoryPipe: LinkPipe {
     private var listener: PipeListener?
     private var closedFlag = false
     var isDirect = false
+    var small = false
 
     static func pair() -> (MemoryPipe, MemoryPipe) {
         let a = MemoryPipe(), b = MemoryPipe()
@@ -92,13 +93,16 @@ final class FakeCompany {
     let pub: String
     let name: String
 
-    init(seed: Bytes = Crypto.newSeed(), name: String = "Teydra Lab") {
+    let shifted: Bool
+
+    init(seed: Bytes = Crypto.newSeed(), name: String = "Teydra Lab", shifted: Bool = false) {
+        self.shifted = shifted
         self.seed = seed
         self.pub = Crypto.b64url(Crypto.ed25519Public(seed: seed))
         self.name = name
     }
 
-    var companyId: String { Crypto.companyId(pub) }
+    var companyId: String { Crypto.companyId(pub, shifted: shifted) }
     func personalId(_ user: Int) -> String { Crypto.personalId(pub, user) }
 
     /// The certificate of device `device` of user `user` holding `key`.
@@ -116,9 +120,11 @@ final class FakeCompany {
     /// The grant a device of the company hands a phone on Accept (runtime/remote/grant.ts): its numbers, certificate, row, the company
     /// key and name, the company's devices and removals, and its id there.
     func grant(phonePub: String, phoneId: String, device: Int, user: Int, by: String, devices: [JSONObject], removed: [JSONObject] = []) -> JSONObject {
-        ["v": 1, "me": ["user": user, "device": device] as JSONObject, "cert": cert(key: phonePub, device: device, user: user),
+        var key: JSONObject = ["pub": pub, "pkcs8": "MC4CAQAwBQYDK2VwBCIEI" + pub.prefix(20)]
+        if shifted { key["shifted"] = true }
+        return ["v": 1, "me": ["user": user, "device": device] as JSONObject, "cert": cert(key: phonePub, device: device, user: user),
          "row": row(key: phonePub, ref: phoneId, device: device, user: user, by: by),
-         "company": ["key": ["pub": pub, "pkcs8": "MC4CAQAwBQYDK2VwBCIEI" + pub.prefix(20)] as JSONObject, "name": name] as JSONObject,
+         "company": ["key": key, "name": name] as JSONObject,
          "devices": devices as [Any], "removed": removed as [Any], "phone": ["deviceId": phoneId] as JSONObject]
     }
 
@@ -620,8 +626,15 @@ final class FakeRelay: WebSocketConnector {
     private var devices = [String: Device]()
     private var sockets = [FakeSocket]()
     var pcs = [String: Pc]()
-    private var tunnels = [Int: (phone: FakeSocket, pcEnd: Tunnel, tid: Int)]()
-    private var nextTunnel = 1
+    var directOnly = true
+    var companyNumbers = false
+    var confirmsNumber = true
+    var omitKind = false
+    let legacyPeer = Locked(false)
+    var wrongAnswer = false
+    var rtcStatus = false // Old Door/upgrade tests still exercise the lower-priority pipe.
+    let controls = Locked<[JSONObject]>([])
+    private var pipes = [(FakeSocket, MemoryPipe)]()
     private var connectsStore = 0
     private var lastSocketStore: FakeSocket?
     var connects: Int { lock.lock(); defer { lock.unlock() }; return connectsStore }
@@ -631,6 +644,8 @@ final class FakeRelay: WebSocketConnector {
     var helloCount: Int { lock.lock(); defer { lock.unlock() }; return helloCountStore }
     /// The hellos the phones sent (their v, cert, users).
     var hellos: [JSONObject] { lock.lock(); defer { lock.unlock() }; return hellosStore }
+    var onFind: (() -> Void)?
+    var failIntroduction: Int?
     private var findsStore = [JSONObject]()
     /// The searches the phones sent. Like an older server this one passes over what a search adds to its digits.
     var finds: [JSONObject] { lock.lock(); defer { lock.unlock() }; return findsStore }
@@ -721,6 +736,7 @@ final class FakeRelay: WebSocketConnector {
     fileprivate func control(_ socket: FakeSocket, _ frame: JSONObject) {
         lock.lock(); defer { lock.unlock() }
         let type = Json.str(frame, "t") ?? ""
+        controls.with { $0.append(frame) }
         if socket.device == nil {
             guard type == "hello", let pub = Crypto.fromB64url(Json.str(frame, "pub") ?? ""), pub.count == 32,
                   Crypto.verify(publicKey: pub, message: Crypto.utf8("wf-relay-v1|hello|" + socket.challenge), signature: Crypto.fromB64url(Json.str(frame, "sig") ?? "")),
@@ -735,16 +751,24 @@ final class FakeRelay: WebSocketConnector {
             lock.lock(); helloCountStore += 1; hellosStore.append(frame); devices[device.fp] = device; socket.device = device
             let online: [Any] = pcs.values.filter { devices[$0.fingerprint] != nil && visible(device, $0) }.sorted { $0.fingerprint < $1.fingerprint }.map { entry($0, for: device) }
             lock.unlock()
-            socket.deliver(["t": "ready", "fp": device.fp, "online": online] as JSONObject)
+            var ready: JSONObject = ["t": "ready", "fp": device.fp, "online": online]
+            if directOnly { ready["directOnly"] = true }
+            socket.deliver(ready)
             return
         }
         let ref = frame["ref"]
         func error(_ code: String) { var f: JSONObject = ["t": "error", "code": code]; if let r = ref { f["ref"] = r }; socket.deliver(f) }
         switch type {
+        case "company":
+            guard companyNumbers, Json.str(frame, "op") == "have", let claim = frame["claim"] as? JSONObject,
+                  Set(claim.keys) == ["company", "number"], let pub = socket.device?.company, Json.str(claim, "company") == pub,
+                  Json.str(claim, "number") == Crypto.companyId(pub, shifted: true) else { return error("bad_request") }
+            socket.deliver(["t": "number", "ref": ref ?? NSNull(), "yes": confirmsNumber] as JSONObject)
         case "find":
             guard let id = Json.str(frame, "id") else { return error("bad_request") }
             lock.lock()
             findsStore.append(frame)
+            onFind?()
             if tellsSeveral, frame["company"] == nil, frame["fp"] == nil {
                 var plain = [Any]()
                 for pc in pcs.values where pc.company == nil { plain.append(["pub": pc.pubText, "box": pc.boxPub, "boxSig": pc.boxSig] as JSONObject) }
@@ -762,107 +786,119 @@ final class FakeRelay: WebSocketConnector {
                     _ = company
                 } else if pc.remoteId != id { continue }
                 entries.append(out)
+                socket.grants.insert(pc.fingerprint)
             }
             lock.unlock()
-            socket.deliver(["t": "found", "ref": ref ?? NSNull(), "entries": entries] as JSONObject)
-        case "pair":
-            guard let to = Json.str(frame, "to"), let pc = pcs[to], let e = Json.str(frame, "e"), let c = Json.str(frame, "c"),
-                  let eRaw = Crypto.fromB64url(e), let sealed = Crypto.fromB64url(c) else { return error("unavailable") }
-            guard let shared = try? Crypto.x25519(secret: pc.box.secret, peerPublic: eRaw) else { return error("bad_request") }
-            let okm = Crypto.hkdf(ikm: shared, salt: Crypto.concat(eRaw, pc.box.pub), info: RelayLink.pairInfo, length: 64)
-            guard let plain = Crypto.open(key: Bytes(okm[0..<32]), counter: 0, sealed: sealed), let request = try? Json.object(Crypto.string(plain)) else { return error("failed") }
-            let key = Bytes(okm[32..<64])
-            if request["op"] as? String == "wake" { // the wake helper's request: the body itself, signed by the phone's device key
-                let phonePub = socket.device?.pub ?? Bytes()
-                spawn("fake-relay-wake") {
-                    let reply = pc.wakeHandler?(request, phonePub) ?? ["ok": false, "error": ["code": "forbidden"] as JSONObject] as JSONObject
-                    guard let out = try? Crypto.seal(key: key, counter: 0, plain: Crypto.utf8(Json.write(reply))) else { return }
-                    socket.deliver(["t": "pairReply", "ref": ref ?? NSNull(), "c": Crypto.b64url(out)] as JSONObject)
-                }
-                return
-            }
-            guard request["op"] as? String == "pair", let body = request["body"] as? JSONObject else { return error("failed") }
-            if losesCancels > 0, body["kind"] as? String == "remoteCancel" {
-                losesCancels -= 1
-                spawn("fake-relay-lost") { socket.kill() }
-                return
-            }
-            if let company = pc.company, body["kind"] as? String == "remote1" { pc.remote.otherDevices = companyRows(company).filter { Json.str($0, "key") != pc.pubText } }
-            spawn("fake-relay-pair") { // the real server holds the request open until the device answers: the same, off this thread
-                let reply = pc.remote.handle(body)
-                guard let out = try? Crypto.seal(key: key, counter: 0, plain: Crypto.utf8(Json.write(reply))) else { return }
-                socket.deliver(["t": "pairReply", "ref": ref ?? NSNull(), "c": Crypto.b64url(out)] as JSONObject)
-            }
-        case "open":
-            if let to = Json.str(frame, "to") {
-                lock.lock(); attemptsByPc[to, default: 0] += 1; let refuse = failOpenTo.contains(to); lock.unlock()
-                if refuse { return error("unavailable") } // a device that is online but does not take the tunnel
-                if pcs[to]?.frozen == true { return }
-            }
-            guard let to = Json.str(frame, "to"), let pc = pcs[to], let device = socket.device, visible(device, pc), devices[to] != nil,
-                  let e = Json.str(frame, "e"), let es = Json.str(frame, "es"), let eRaw = Crypto.fromB64url(e),
-                  Crypto.verify(publicKey: device.pub, message: Crypto.utf8("wf-relay-v1|tunnel|\(e)|\(pc.boxPub)"), signature: Crypto.fromB64url(es)) else { return error("unavailable") }
-            guard let shared = try? Crypto.x25519(secret: pc.box.secret, peerPublic: eRaw) else { return error("bad_request") }
-            let okm = Crypto.hkdf(ikm: shared, salt: Crypto.concat(eRaw, pc.box.pub), info: RelayLink.tunnelInfo, length: 64)
-            lock.lock(); let tid = nextTunnel; nextTunnel += 1; lock.unlock()
-            let end = Tunnel(tid: tid, peer: device.fp, link: PcEndLink(relay: self, phone: socket, tid: tid), sendKey: Bytes(okm[32..<64]), receiveKey: Bytes(okm[0..<32]))
-            let peer = FakePcPeer(pipe: end, seed: pc.seed, trustedPhone: device.pub, linkProtocol: pc.linkProtocol)
-            let frames = FakePcFrames(peer: peer, name: pc.remote.name)
-            frames.attachPcs = attachPcs
-            lock.lock(); tunnels[tid] = (socket, end, tid); peersStore.append(peer); frameSidesStore.append(frames); lock.unlock()
-            pc.onPeer?(peer, frames)
-            var opened: JSONObject = ["t": "opened", "ref": ref ?? NSNull(), "tid": tid]
-            if let held = held { opened["held"] = held }
-            socket.deliver(opened)
-        case "close":
-            let tid = Json.num(frame, "tid", -1)
-            lock.lock(); let t = tunnels.removeValue(forKey: tid); lock.unlock()
-            t?.pcEnd.ended()
-        default:
-            error("bad_request")
+            var found: JSONObject = ["t": "found", "ref": ref ?? NSNull(), "entries": entries]
+            if Json.str(frame, "kind") == "company", !omitKind { found["kind"] = "company" }
+            socket.deliver(found)
+        case "intro":
+            guard Set(frame.keys) == ["t", "op", "ref", "to", "sdp"], Json.str(frame, "op") == "offer",
+                  let to = Json.str(frame, "to"), let pc = pcs[to], let device = socket.device, devices[to] != nil,
+                  socket.grants.remove(to) != nil || visible(device, pc) else { return error("unavailable") }
+            if legacyPeer.value { return error("update_required") }
+            attemptsByPc[to, default: 0] += 1
+            if failOpenTo.contains(to) || (failIntroduction != nil && attemptsByPc[to] == failIntroduction) { return error("unavailable") }
+            if pc.frozen { return }
+            socket.deliver(["t": "intro", "ref": ref ?? NSNull(), "from": to, "pub": wrongAnswer ? "" : pc.pubText,
+                            "op": "answer", "sdp": FakeSocket.sdp("active")])
+        case "beat": return
+        default: XCTFail("Unexpected meeting server command: " + type); error("bad_request")
         }
     }
 
-    fileprivate func binary(_ socket: FakeSocket, _ data: Bytes) {
-        guard data.count >= 5 else { return }
-        let tid = (Int(data[0]) << 24) | (Int(data[1]) << 16) | (Int(data[2]) << 8) | Int(data[3])
-        lock.lock(); let t = tunnels[tid]; lock.unlock()
-        t?.pcEnd.receive(data)
+    private final class PairEnd: PipeListener {
+        let handle: (JSONObject) -> Void
+        init(_ handle: @escaping (JSONObject) -> Void) { self.handle = handle }
+        func message(_ data: Bytes, text: Bool) {
+            guard text, let frame = try? Json.object(Crypto.string(data)) else { return XCTFail("Invalid pair message") }
+            handle(frame)
+        }
+        func closed() {}
+    }
+
+    fileprivate func peerPipe(_ socket: FakeSocket, _ fp: String, _ pairing: Bool) throws -> LinkPipe {
+        lock.lock(); defer { lock.unlock() }
+        guard let pc = pcs[fp], let device = socket.device else { throw AutarkError("offline") }
+        let (phone, end) = MemoryPipe.pair()
+        pipes.append((socket, end))
+        phone.isDirect = rtcStatus
+        if pairing {
+            end.listen(PairEnd { [weak self, weak end] frame in
+                if let end { self?.pair(socket, pc, end, frame) }
+            })
+        } else {
+            phone.small = held != nil
+            let peer = FakePcPeer(pipe: end, seed: pc.seed, trustedPhone: device.pub, linkProtocol: pc.linkProtocol)
+            let frames = FakePcFrames(peer: peer, name: pc.remote.name)
+            frames.attachPcs = attachPcs
+            peersStore.append(peer)
+            frameSidesStore.append(frames)
+            pc.onPeer?(peer, frames)
+        }
+        return phone
+    }
+
+    private func pair(_ socket: FakeSocket, _ pc: Pc, _ end: MemoryPipe, _ frame: JSONObject) {
+        lock.lock(); defer { lock.unlock() }
+        func error(_ code: String) { end.sendText(Json.write(["t": "pairReply", "error": code])) }
+        guard Set(frame.keys) == ["t", "e", "c"], Json.str(frame, "t") == "pair", let e = Json.str(frame, "e"), let c = Json.str(frame, "c"),
+              let eRaw = Crypto.fromB64url(e), let sealed = Crypto.fromB64url(c) else { return error("unavailable") }
+        guard let shared = try? Crypto.x25519(secret: pc.box.secret, peerPublic: eRaw) else { return error("bad_request") }
+        let okm = Crypto.hkdf(ikm: shared, salt: Crypto.concat(eRaw, pc.box.pub), info: RelayLink.pairInfo, length: 64)
+        guard let plain = Crypto.open(key: Bytes(okm[0..<32]), counter: 0, sealed: sealed), let request = try? Json.object(Crypto.string(plain)) else { return error("failed") }
+        let key = Bytes(okm[32..<64])
+        if request["op"] as? String == "wake" { // the wake helper's request: the body itself, signed by the phone's device key
+            let phonePub = socket.device?.pub ?? Bytes()
+            spawn("fake-relay-wake") {
+                let reply = pc.wakeHandler?(request, phonePub) ?? ["ok": false, "error": ["code": "forbidden"] as JSONObject] as JSONObject
+                guard let out = try? Crypto.seal(key: key, counter: 0, plain: Crypto.utf8(Json.write(reply))) else { return }
+                end.sendText(Json.write(["t": "pairReply", "c": Crypto.b64url(out)]))
+            }
+            return
+        }
+        guard request["op"] as? String == "pair", let body = request["body"] as? JSONObject else { return error("failed") }
+        if losesCancels > 0, body["kind"] as? String == "remoteCancel" {
+            losesCancels -= 1
+            spawn("fake-relay-lost") { socket.kill() }
+            return
+        }
+        if let company = pc.company, body["kind"] as? String == "remote1" { pc.remote.otherDevices = companyRows(company).filter { Json.str($0, "key") != pc.pubText } }
+        spawn("fake-peer-pair") { // the real peer holds the request open until the device answers: the same, off this thread
+            let reply = pc.remote.handle(body)
+            guard let out = try? Crypto.seal(key: key, counter: 0, plain: Crypto.utf8(Json.write(reply))) else { return }
+            end.sendText(Json.write(["t": "pairReply", "c": Crypto.b64url(out)]))
+        }
     }
 
     fileprivate func socketClosed(_ socket: FakeSocket) {
         lock.lock()
-        let mine = tunnels.filter { $0.value.phone === socket }
-        for key in mine.keys { tunnels[key] = nil }
+        let mine = pipes.filter { $0.0 === socket && !rtcStatus }
+        pipes.removeAll { $0.0 === socket && !rtcStatus }
         if let device = socket.device, devices[device.fp]?.socket === socket { devices[device.fp] = nil }
         lock.unlock()
-        for t in mine.values { t.pcEnd.ended() }
+        for (_, end) in mine { end.close() }
     }
 
-    /// The PC's end of a tunnel sends its frames to the phone's socket.
-    private final class PcEndLink: TunnelLink {
-        weak var relay: FakeRelay?
-        let phone: FakeSocket
-        let tid: Int
-        init(relay: FakeRelay, phone: FakeSocket, tid: Int) { self.relay = relay; self.phone = phone; self.tid = tid }
-        func send(_ frame: Bytes) { phone.deliverBinary(frame) }
-        func close(_ tid: Int) {
-            relay?.lock.lock(); relay?.tunnels[tid] = nil; relay?.lock.unlock()
-            phone.deliver(["t": "closed", "tid": tid, "code": "closed"] as JSONObject)
-        }
-    }
-
-    /// The relay ends every tunnel towards the phones (the PCs went away).
     func closeTunnels() {
-        lock.lock(); let all = tunnels; tunnels.removeAll(); lock.unlock()
-        for (tid, t) in all {
-            t.phone.deliver(["t": "closed", "tid": tid, "code": "closed"] as JSONObject)
-            t.pcEnd.ended()
-        }
+        lock.lock(); let all = pipes; pipes.removeAll(); lock.unlock()
+        for (_, end) in all { end.close() }
     }
 }
 
-final class FakeSocket: WebSocketLink {
+final class FakeSocket: WebSocketLink, DirectDialer {
+    var grants = Set<String>()
+    static func sdp(_ setup: String) -> String {
+        ["v=0", "o=- 123 2 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0",
+         "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "c=IN IP4 0.0.0.0",
+         "a=mid:0", "a=ice-ufrag:abcd", "a=ice-pwd:abcdefghijklmnopqrstuv",
+         "a=fingerprint:sha-256 " + String(repeating: "AB:", count: 31) + "AB", "a=setup:" + setup,
+         "a=sctp-port:5000", "a=candidate:1 1 udp 100 192.0.2.1 5000 typ host", "a=end-of-candidates", ""].joined(separator: "\r\n")
+    }
+    func dial(_ fp: String, pairing: Bool, exchange: (String) throws -> String) throws -> LinkPipe {
+        _ = try exchange(Self.sdp("actpass"))
+        return try relay.peerPipe(self, fp, pairing)
+    }
     private let relay: FakeRelay
     private weak var listener: WebSocketListener?
     private let queue = DispatchQueue(label: "fake-socket")
@@ -885,7 +921,9 @@ final class FakeSocket: WebSocketLink {
 
     func start() {
         lock.lock(); started = true; lock.unlock()
-        deliver(["t": "challenge", "v": 1, "n": challenge, "max": relay.max] as JSONObject)
+        var challengeFrame: JSONObject = ["t": "challenge", "v": 1, "n": challenge, "max": relay.max]
+        if relay.companyNumbers { challengeFrame["companyNumbers"] = 1 }
+        deliver(challengeFrame)
     }
 
     var isClosed: Bool { lock.lock(); defer { lock.unlock() }; return closedFlag }
@@ -904,7 +942,7 @@ final class FakeSocket: WebSocketLink {
 
     func sendBinary(_ data: Bytes) throws {
         if isClosed { throw AutarkError("closed") }
-        queue.async { [self] in relay.binary(self, data) }
+        XCTFail("Binary to introduction service")
     }
 
     func ping() throws {

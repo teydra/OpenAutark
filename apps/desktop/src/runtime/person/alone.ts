@@ -1,25 +1,49 @@
-// Whether this PC may take a number by itself after the update (My ID, 23.12.2026). Only a device that has no other own device
-// beside it in any of its companies does; everybody else is asked "Is this your first device?", because two devices of one
-// person that both took a number would be two people from then on. A company that cannot be read now counts as "maybe", and
-// maybe means ask: a wrong question costs one tap, a wrong number costs a second My ID.
+// Which of a person's PCs takes a number by itself after the update (My ID, 23.12.2026; since 28.12.2026 also with others beside it).
+// Two devices of one person that both took a number would be two people from then on, and they can update days apart or without
+// ever meeting. So the rule needs no meeting: in a company every device has a number, and one that comes in gets it from one that is
+// there and knows of that one. The person's PC with the lowest number begins; every other one knows a lower one, waits and joins it
+// (linked.ts). A phone or a browser never begins by itself, so it holds no PC back.
+// PCs that come first in one company and later in another both wait: then the person says which is the first. A company that cannot
+// be read now counts as "maybe", and maybe means ask: a wrong question costs one tap, a wrong number costs a second My ID.
 // Owns: that rule. Never: who the devices of a company are (numbers/), how another company is asked.
 
 /** One company as far as this PC knows it: the device entries, and which of them is this one. */
 export interface Beside {
   self(): { user: number; device: number } | undefined;
   /** Without `withRemoved` neither the removed ones nor those on hold (numbers/types.ts). */
-  devices(options?: { withRemoved?: boolean }): ReadonlyArray<{ n: number; user: number; removedAt?: unknown }>;
+  devices(options?: { withRemoved?: boolean }): ReadonlyArray<{ n: number; user: number; kind?: string; name?: string; removedAt?: unknown }>;
+}
+
+/** What one company says about the person's other PCs. */
+export interface Before {
+  /** The ones this PC waits for. */
+  others: number;
+  /** The first of them, by name. */
+  from?: string;
+  /** That one has its My ID, and here only the person can say that it is theirs too. */
+  there?: true;
+  /** There are more. */
+  after?: true;
+  /** They are being asked just now whether one of them has a My ID (linked.ts). */
+  asks?: true;
+  /** One of them has another My ID than this PC, by name. */
+  twin?: string;
 }
 
 /** Undefined: this company does not say. */
-export function othersOf(numbers: Beside): number | undefined {
+export function beforeIn(numbers: Beside): Before | undefined {
   try {
     const self = numbers.self();
     if (!self) return undefined;
     if (!numbers.devices().some(({ n, user }) => n === self.device && user === self.user)) return undefined; // it does not even list this one
-    // One on hold may still turn out to be the person's own: it counts until it is removed
-    return numbers.devices({ withRemoved: true }).filter((device) => device.user === self.user && device.n !== self.device && !device.removedAt).length;
+    // One on hold may still turn out to be the person's own: it counts until it is removed. So does one that does not say what it is.
+    const more = numbers.devices({ withRemoved: true })
+      .filter(({ n, user, kind, removedAt }) => user === self.user && n !== self.device && kind !== 'web' && !removedAt);
+    const first = more.filter(({ n, kind = 'pc' }) => n < self.device && kind === 'pc').sort((a, b) => a.n - b.n);
+    return { others: first.length, ...(first[0]?.name ? { from: first[0].name } : {}), ...(more.length > first.length ? { after: true } : {}) };
   } catch { return undefined; }
 }
 
-export const alone = (companies: ReadonlyArray<number | undefined>): boolean => companies.length > 0 && companies.every((others) => others === 0);
+/** `soon`: also while its others are still being asked. */
+export const alone = (companies: ReadonlyArray<Before | undefined>, soon = false): boolean =>
+  companies.length > 0 && companies.every((company) => company?.others === 0 && (soon || !company.asks));

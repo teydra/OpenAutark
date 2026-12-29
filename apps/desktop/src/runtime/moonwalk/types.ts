@@ -3,7 +3,6 @@
 // panel's tab or the agent's own browser), and the model it asks (a MoonAsk: a plan's or a key's account).
 // Owns: the shapes only. Never: behaviour, or an import from a half – each half can be tested with a stand-in.
 
-import type { MoonPermit } from '../../shared/model/moon-permit.ts';
 
 /** One command for the hands. The loop reads it from a line of the model (words.ts parse). */
 export interface MoonCommand {
@@ -17,10 +16,6 @@ export interface MoonCommand {
   enter?: boolean;
   /** key: the separate Enter of a type-and-submit command. */
   submit?: boolean;
-  /** press: the one final press the agent allowed. It goes only when the page proves that button, content and recipient fit. */
-  permit?: MoonPermit;
-  /** With `permit`: how many milliseconds the job still has. When they are over, the press does not go any more. */
-  within?: number;
   keys?: string;
   /** drag: the thing it is dropped on, and beside which edge. */
   to?: number;
@@ -31,7 +26,7 @@ export interface MoonCommand {
   /** secret: the only host the value may be written on; open: a field that is no password field (a user name). */
   host?: string;
   open?: boolean;
-  /** address: the whole address that was checked. It is the one that is opened. */
+  /** address: the whole address, as the program reads it out of the words. It is the one that is opened. */
   whole?: string;
 }
 
@@ -40,11 +35,9 @@ export interface MoonDialog { type: string; text: string; value?: string; id?: n
 
 /** One tab, and what that tab opens itself (a new tab, a dialog, an upload). Nothing else of the PC or of other tabs. */
 export interface MoonPage {
-  /** Opaque stamps for routes and exact form state. Never model input. */
-  binding?: { route: string; values: string } | undefined;
   /** The page as text; the same thing keeps its number on every page. It fills the fields below. */
   look(): Promise<MoonLook>;
-  /** One command. null: done; else one line that says why not. With `permit` a line means that the press did not go, an error that nobody knows. */
+  /** One command. null: done; else one line that says why not. */
   do(command: MoonCommand): Promise<string | null>;
   /** Waits until the page answered the last command and stands still. Whether anything changed. */
   settle(): Promise<boolean>;
@@ -71,28 +64,23 @@ export interface MoonPage {
   kinds: Record<number, string>;
   state: Record<number, string>;
   names: Record<number, string>;
-  /** What a reader hears a button called, where that is less than its name: "Send message" for one that also holds a hidden "Sending...". */
-  labels?: Record<number, string>;
   /** The name with the place it stands in. */
   what: Record<number, string>;
-  how: Record<number, string>;
   /** Where a link leads. */
   to: Record<number, string>;
-  /** What Enter does in a field. */
-  enter: Record<number, unknown>;
-  /** What a press on it, or Enter in it, does at the least, where the page's reader knows more than its name says: a phone. */
-  floors?: Record<number, 'final' | 'money' | null>;
   /** Files handed over for an upload: name → path. */
   files: Record<string, string>;
   /** A phone: `u` names an app, not an address. */
   readonly apps?: boolean;
+  /** A PC, with `apps`: what is opened is a program, and a step is told in the words of a mouse. */
+  readonly pc?: boolean;
 }
 
 /** What one call to a model used. `dollars` is left out when a plan pays and no price is known. */
-export interface MoonBill { model: string; in: number; write: number; read: number; out: number; dollars?: number; first: number; ms: number; check?: boolean; cut?: boolean }
+export interface MoonBill { model: string; in: number; write: number; read: number; out: number; dollars?: number; first: number; ms: number; cut?: boolean }
 
 /** Which kind of thinking a call needs; the model line chooses the model for it from the company's accounts. */
-export type MoonRole = 'work' | 'check' | 'second-check' | 'pick-login';
+export type MoonRole = 'work' | 'pick-login';
 
 export interface MoonQuestion {
   role: MoonRole;

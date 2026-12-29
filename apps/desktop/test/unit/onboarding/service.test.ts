@@ -14,6 +14,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { COMPANY_ROOM_ID } from '../../../src/runtime/chat/company-room.ts';
 import { isSetUp, markSetUp } from '../../../src/runtime/devices/connect.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -48,6 +49,7 @@ test('start(): step done and completed, the Manager\'s first chat and its first 
   const { conversationId } = onboarding.start();
   const chat = h.chats.list().find((entry) => entry.id === conversationId);
   assert.ok(chat, 'a chat with the Manager was made (there was none)');
+  assert.equal(new KvRepo(h.db).get('company.state', 'new-number'), true);
   assert.deepEqual(chat.members.filter((member) => member.kind === 'agent').map((member) => member.memberId), [manager.id]);
   assert.deepEqual(h.settings.get().onboarding, { completed: true, step: 'done', deviceSetup: true }, 'the first run completes the onboarding itself');
 
@@ -155,4 +157,5 @@ test('a company set up before 2.1.157 without that meeting gets none from "Set u
   onboarding.reset();
   onboarding.start();
   assert.equal(h.chats.get(COMPANY_ROOM_ID), undefined);
+  assert.equal(new KvRepo(h.db).has('company.state', 'new-number'), false, 'a legacy company keeps its ID format');
 });

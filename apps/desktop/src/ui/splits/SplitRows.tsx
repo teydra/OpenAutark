@@ -3,7 +3,7 @@
 // live activity's while it runs; a narrow row shows the effort alone, splits.css) and the duration in a
 // fixed slot after it; a row click opens that split's own steps right below it (team/run-items.tsx, the parent
 // agent's run stream). Used by the parent's step line "Split · 3 of 5 done" (SplitStep, in run item lists), by a split
-// part's line in a chat's live bar (SplitGroupRows, LiveBarMore.tsx); the agent's activity log (Team › agent) shows the same step line, open
+// part's job in a chat's work view (SplitGroupRows, chat/WorkMore.tsx); the agent's activity log (Team › agent) shows the same step line, open
 // from the start and as columns – one per running part (SplitColumns, SplitLanes.tsx).
 // A part that waits for a command it left running says for what and since when in a muted line under its row, closed or
 // open (2.1.189: a phone has no tooltip); long words wrap there, so that row is taller for as long as it waits.
@@ -106,8 +106,8 @@ function SplitList(props: { group: SplitGroupView }) {
   );
 }
 
-/** A split part's line in a chat's live bar, opened (chat/LiveBarMore.tsx): its group's rows, read as they open – what this
- *  window knew shows at once, but may be from before a part ended (closed, the bar holds no runs:<agentId>). */
+/** A split part's job in a chat's work view, opened (chat/WorkMore.tsx): its group's rows, read as they open – what this
+ *  window knew shows at once, but may be from before a part ended (closed, the view holds no runs:<agentId>). */
 export function SplitGroupRows(props: { groupId: string }) {
   const group = splitGroups.value.get(props.groupId);
   useEffect(() => watchSplits({ groupId: props.groupId }), [props.groupId]);

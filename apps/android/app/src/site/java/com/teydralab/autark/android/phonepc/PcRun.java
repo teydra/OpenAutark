@@ -33,6 +33,10 @@ final class PcRun {
         void prepare(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException;
         /** The key that opens the runtime's stored secrets (KeyBox), or null when this phone keeps it and can no longer read it. */
         String key() throws IOException;
+        /** Optional second private line for --founder-in. */
+        default String founder() { return null; }
+        /** This run started with --own: even without a confirmed number it has a company. */
+        default boolean own() { return false; }
         Process start() throws IOException;
         void stop(Process process);
         /** Ends the Linux programs of a start that is over: when Android ends proot alone, what ran in it stays and counts against its limit. */
@@ -51,17 +55,20 @@ final class PcRun {
         void joined();
         /** The answer to phone(), the runtime's whole line: this phone's place in the company, with the company's private key. */
         void grant(String line);
-        /** The runtime takes this phone's own app at 127.0.0.1 and this port; 0: not now. At each change, and when it ended. */
-        void peer(int port);
+        /** The runtime takes this phone's own app at 127.0.0.1 and this port; 0: not now. At each change, and when it ended.
+         *  `fp`: the runtime's own fingerprint, empty from one that does not say it yet. */
+        void peer(int port, String fp);
         /** When the runtime's next work is due, in milliseconds since 1970; 0: none is. At each change. What it said last holds after it ended, too. */
         void due(long at);
-        /** Claude Code or Codex in there: how it stands now. */
+        /** A plan's program in there: how it stands now. */
         void program(Program now);
         void log(String line, Throwable why);
     }
 
-    /** Claude Code or Codex in the phone's Linux, as the runtime says it (apps/desktop remote/phone-programs.ts). A number is 0 where it names none. */
+    /** A plan's program in the phone's Linux, as the runtime says it (apps/desktop remote/phone-programs.ts). A number is 0 where it names none. */
     static final class Program {
+        /** PHONE_CLIS of apps/desktop shared/model/detection.ts: nothing else gets into the runtime's stdin. */
+        private static final java.util.Set<String> KNOWN = new java.util.HashSet<>(java.util.Arrays.asList("claude", "codex", "copilot", "grok-cli", "kimi-cli", "gemini-cli"));
         private static final Pattern TEXT = Pattern.compile("\"(program|state|error)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
         private static final Pattern NUMBER = Pattern.compile("\"(done|total|fetchMb|keepMb)\"\\s*:\\s*(\\d{1,15})");
         final String name, state, error; final long done, total, fetchMb, keepMb;
@@ -83,7 +90,7 @@ final class PcRun {
             Program now = new Program(line);
             return known(now.name) && now.state != null ? now : null;
         }
-        static boolean known(String name) { return "claude".equals(name) || "codex".equals(name); }
+        static boolean known(String name) { return KNOWN.contains(name); }
         long percent() { return total > 0 ? 100 * done / total : -1; }
     }
 
@@ -127,7 +134,7 @@ final class PcRun {
     private static final Pattern FLAG = Pattern.compile("\"(ready|left|awake)\"\\s*:\\s*(true|false)");
     /** Known by how they begin: a grant holds names a person wrote and most words of the patterns above. */
     private static final String GRANT = "{\"grant\":", PEER = "{\"peer\":", DUE = "{\"due\":", NETS = "{\"nets\":";
-    private static final Pattern PORT = Pattern.compile("\\{\"peer\":\\s*(\\d{1,5})\\s*\\}");
+    private static final Pattern PORT = Pattern.compile("\\{\"peer\":\\s*(\\d{1,5})\\s*(?:,\\s*\"fp\":\\s*\"([^\"\\\\]{1,200})\"\\s*)?\\}");
     private static final Pattern TIME = Pattern.compile("\\{\"due\":\\s*(\\d{1,15})\\s*\\}");
 
     private final Machine machine;
@@ -143,6 +150,7 @@ final class PcRun {
     private boolean online = true;
     private boolean settingUp, working, awake; // run()'s thread only
     private int peer, hangs; // run()'s thread only
+    private String fp = ""; // as `peer`: whose port it is
     private long alive, limit; // the last sign of life, and how long until the next one; no limit: nobody waits for one
     private boolean hung;
     /** One list after another, so the last one the runtime hears is the last one read; `ended` is touched only under it. */
@@ -237,7 +245,11 @@ final class PcRun {
     private End live(Process started, String key) throws InterruptedException {
         try {
             // The runtime reads its key before anything else, so nothing may come earlier: tell() finds no process until this is out.
-            try { write(started.getOutputStream(), "{\"key\":\"" + key + "\"}"); }
+            try {
+                write(started.getOutputStream(), "{\"key\":\"" + key + "\"}");
+                String founder = machine.founder();
+                if (founder != null) write(started.getOutputStream(), founder);
+            }
             catch (IOException e) { watcher.log("the runtime took no key", e); } // how it ended says the rest
             synchronized (this) { process = started; }
             if (ends()) return null;
@@ -306,7 +318,9 @@ final class PcRun {
         if (line.startsWith(GRANT)) { watcher.grant(line); return null; }
         if (line.startsWith(PEER)) {
             Matcher port = PORT.matcher(line);
-            peer(port.matches() ? Integer.parseInt(port.group(1)) : 0);
+            boolean open = port.matches();
+            if (open) fp = port.group(2) == null ? "" : port.group(2);
+            peer(open ? Integer.parseInt(port.group(1)) : 0);
             return null;
         }
         if (line.startsWith(DUE)) {
@@ -332,7 +346,7 @@ final class PcRun {
                 default: why = value;
             }
         }
-        if (asked && company == null) {
+        if (asked && company == null && !machine.own()) {
             String now;
             synchronized (this) { now = code; }
             if (now == null) return new End(Why.CODE, true, 0, 0, null);
@@ -405,7 +419,7 @@ final class PcRun {
     /** This phone's app wants its place in the company the runtime holds itself (OwnCompany makes the line); grant() brings the answer. */
     void phone(String line) { tell(line); }
 
-    /** The person wants Claude Code or Codex in there; the runtime answers with program lines. */
+    /** The person wants a plan's program in there; the runtime answers with program lines. */
     void get(String program) { if (Program.known(program)) tell("{\"get\":\"" + program + "\"}"); }
 
     /** The time the runtime named has come, by Android's clock: its own timer may have stood still. */
@@ -432,7 +446,7 @@ final class PcRun {
     private void peer(int port) {
         if (peer == port) return;
         peer = port;
-        watcher.peer(port);
+        watcher.peer(port, fp);
     }
 
     private void say(Status next) { synchronized (this) { status = next; } watcher.changed(next); }

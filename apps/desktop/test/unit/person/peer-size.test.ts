@@ -1,4 +1,4 @@
-// My ID peer openings on memory streams and a fake meeting connection. Never opens a port or needs a device.
+// My ID peer openings on memory streams and a fake ordered WebRTC channel. Never opens a port or needs a device.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage } from 'node:http';
@@ -6,8 +6,7 @@ import { Duplex } from 'node:stream';
 import { test, type TestContext } from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { type WebSocket, WebSocketServer } from 'ws';
-import { HEADER, type CounterCipher } from '../../../src/shared/link/index.ts';
-import { PersonTunnel } from '../../../src/runtime/devices/rendezvous/person-tunnel.ts';
+import { pair } from '../rendezvous/local-rtc.ts';
 import { personSocket } from '../../../src/runtime/person/person-socket.ts';
 
 const SMALL = 4096;
@@ -108,64 +107,52 @@ test('the whole setup has its own budget even when every text fits', async (t) =
   assert.equal(stream.destroyed, true);
 });
 
-/** A fake seal stands for its tag; the tunnel still opens it asynchronously. */
-function meeting(mine: boolean) {
-  const calls = { opens: 0, paused: false };
-  const cipher = {
-    seal: async (bytes: Uint8Array) => bytes,
-    open: async (bytes: Uint8Array) => { calls.opens++; return bytes.subarray(16); },
-  } as unknown as CounterCipher;
-  const tunnel = new PersonTunnel(mine, 1, 'peer', { close() {}, send() {} }, cipher);
-  const ws = { pause() { calls.paused = true; }, resume() { calls.paused = false; } };
-  const heard: [number, boolean][] = [];
-  tunnel.onMessage((bytes, text) => { heard.push([bytes.length, text]); });
-  const part = (flags: number, bytes: number) => {
-    const data = Buffer.alloc(HEADER + bytes);
-    data[4] = flags;
-    return tunnel.part(ws, data);
-  };
-  return { calls, tunnel, part, heard };
-}
-
-test('the tunnel counts the whole setup message before joining or opening it', async () => {
+test('a direct My ID setup message cannot exceed the opening budget', async () => {
   for (const mine of [true, false]) {
-    const { tunnel, calls, part } = meeting(mine);
-    await part(3, SMALL + 16); // text and more
-    assert.equal(tunnel.closed, false);
-    await part(1, 1);
-    assert.equal(tunnel.closed, true);
-    assert.equal(calls.opens, 0);
-  }
-});
-
-test('both tunnel directions wait for proof, then the first list uses the connected limit', async () => {
-  for (const mine of [true, false]) {
-    const { tunnel, calls, part, heard } = meeting(mine);
-    if (mine) tunnel.send('hello'); // the dialing side speaks first (shared/link/dial.ts)
-    else {
-      const first = part(1, 16 + 5);
-      await tick();
-      tunnel.send('welcome');
-      await first;
-    }
-    const proof = part(1, 16 + SMALL);
-    const list = Promise.resolve(proof).then(() => part(0, LIST.length));
+    const [peer, wire] = pair();
+    wire.person(mine);
+    peer.send('a'.repeat(SMALL + 1));
     await tick();
-    assert.equal(calls.paused, true);
-    assert.deepEqual(heard.at(-1), [SMALL, true]);
-    tunnel.proved();
-    await list;
-    assert.equal(calls.paused, false);
-    assert.deepEqual(heard.at(-1), [LIST.length, false]);
-    assert.equal(tunnel.closed, false);
+    assert.equal(wire.closed, true);
   }
 });
 
-test('ending a tunnel during setup frees the meeting connection', async () => {
-  const { tunnel, calls, part } = meeting(true);
-  const proof = part(1, 16 + 3);
-  assert.equal(calls.paused, true);
-  tunnel.close();
-  await proof;
-  assert.equal(calls.paused, false);
+test('both direct directions wait for proof, then the first list uses the connected limit', async () => {
+  for (const mine of [true, false]) {
+    const [peer, wire] = pair();
+    wire.person(mine);
+    const heard: [number, boolean][] = [];
+    wire.onMessage((bytes, text) => heard.push([bytes.length, text]));
+    if (mine) wire.send('hello');
+    else {
+      peer.send('hello');
+      await tick();
+      wire.send('welcome');
+    }
+    peer.send('p'.repeat(SMALL));
+    peer.send(Buffer.alloc(50));
+    await tick();
+    assert.deepEqual(heard.at(-1), [SMALL, true]);
+    wire.proved();
+    await tick();
+    assert.deepEqual(heard.at(-1), [50, false]);
+    peer.send(LIST);
+    await tick();
+    assert.deepEqual(heard.at(-1), [LIST.length, false]);
+    assert.equal(wire.closed, false);
+  }
+});
+
+test('closing a direct channel during setup discards queued messages', async () => {
+  const [peer, wire] = pair();
+  wire.person(true);
+  const heard: string[] = [];
+  wire.onMessage(bytes => heard.push(bytes.toString()));
+  peer.send('welcome');
+  peer.send('queued');
+  await tick();
+  wire.close();
+  await tick();
+  assert.equal(peer.closed, true);
+  assert.deepEqual(heard, ['welcome']);
 });

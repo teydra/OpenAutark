@@ -3,11 +3,17 @@
 // request has even begun.
 
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { realTimers } from '../../../src/runtime/flow/timers.ts';
 import { PersonStore } from '../../../src/runtime/person/store.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { codeLink } from '../../../src/shared/company/index.ts';
+import { readHome } from '../../../src/host/user-home.ts';
+import { userHomes } from '../../../src/shared/model/my-id.ts';
+import { listLocalUsers } from '../../../src/runtime/root/local-users.ts';
+import { bound } from '../../../src/runtime/root/person.ts';
+import { linkHome } from '../../../src/runtime/root/profiles.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { MyId, MyIdEntered, MyIdQr } from '../../../src/shared/model/my-id.ts';
 import { readScan } from '../../../src/shared/person/index.ts';
@@ -53,8 +59,70 @@ test('two PCs, by the calls alone: the number typed on one, the digits on the ot
   assert.ok(answer.joining, 'the answer says at once that it asks');
   const digits = await shows(laptop);
   assert.deepEqual(await asked(office).then(({ count, kind }) => ({ count, kind })), { count: 1, kind: 'pc' });
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
   await both(office, laptop);
+});
+
+test('a PC link draft survives restart privately, rejects late approval after Back, and asks for a real name after linking', async (t) => {
+  const prior = userHomes.on;
+  userHomes.on = true;
+  t.after(() => { userHomes.on = prior; });
+  const server = await meetingServer(t, { limits: LIMITS });
+  const office = open(t, root(t), { server, start: { timers: quick } });
+  const nine = await number(office);
+  const at = root(t);
+  const launcher = open(t, at, { seed: TWO });
+  const desktop: ClientScope = { kind: 'owner', desktop: true, person: true };
+  const names = () => listLocalUsers(launcher.s.host.app).map(({ name }) => name).sort();
+
+  const draft = (setup: boolean) => {
+    const id = linkHome(launcher.s.host.app, 'connect', setup);
+    const person = readHome(path.join(at.dir, id))!.user;
+    const restart = () => {
+      const pc = open(t, at, { id, person, seed: TWO, server, start: { timers: quick } });
+      Object.assign(pc.s, { settings: { update: () => {} } });
+      return pc;
+    };
+    return { id, person, restart };
+  };
+
+  const cancelled = draft(true);
+  const old = cancelled.restart();
+  await old.call('myId.connect', { number: nine });
+  const oldDigits = await shows(old);
+  const group = (await asked(office)).entry!.group;
+  assert.deepEqual((await old.call<MyId>('myId.cancel')).home, {});
+  const late = await office.call<MyIdEntered>('myId.enter', { digits: oldDigits, group });
+  assert.ok('no' in late);
+  old.wiring.stop();
+  assert.deepEqual((await cancelled.restart().get()).home, {});
+  assert.deepEqual(names(), ['Test']);
+
+  for (const setup of [false, true]) {
+    const { id, person, restart } = draft(setup);
+    const pc = restart();
+    assert.equal(bound(pc.s.host.app)?.id, person);
+    assert.deepEqual((await pc.get()).home, { begin: 'connect', ...(setup ? { setup: true } : {}) });
+    await pc.call('myId.connect', { number: nine });
+    const digits = await shows(pc);
+    await asked(office);
+    assert.ok('ok' in await office.call<MyIdEntered>('myId.enter', { digits }));
+    await until('the new PC is in My ID', async () => (await pc.get()).is === 'in');
+    assert.deepEqual((await pc.call<MyId>('myId.cancel')).home, { begin: 'connect', needsName: true, ...(setup ? { setup: true } : {}) });
+    const before = await number(pc);
+    pc.wiring.stop();
+    const restarted = restart();
+    assert.equal((await restarted.get()).home?.needsName, true);
+    assert.ok(names().includes(''), 'the confirmed user can reopen the name form');
+    let reopened: unknown;
+    launcher.s.host.openCompany = async input => { reopened = input; return { ok: true, id: input.id ?? null }; };
+    await launcher.call('profiles.open', { profileId: person }, desktop);
+    assert.deepEqual(reopened, { id }, 'their row in the menu opens the window they began in');
+    const made = await restarted.call<MyId>('myId.newUser', { name: setup ? 'Chris' : 'Ada' });
+    assert.deepEqual(made.home, { begin: 'connect', name: setup ? 'Chris' : 'Ada', ...(setup ? { setup: true } : {}) });
+    assert.equal(await number(restarted), before);
+  }
+  assert.deepEqual(names(), ['Ada', 'Chris', 'Test']);
 });
 
 test('a joining PC without the meeting server finds the scanned PC on its own network, as the app is wired', async (t) => {
@@ -71,7 +139,7 @@ test('a joining PC without the meeting server finds the scanned PC on its own ne
   await laptop.call('myId.connect', { url });
   const digits = await shows(laptop);
   assert.equal((await asked(office)).scanned, true);
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
   await until('the new one is in', async () => { const { is, joining } = await mine(laptop); return is === 'in' && !joining; });
   assert.deepEqual(await devices(laptop), await devices(office));
   assert.equal((await devices(laptop)).length, 2);
@@ -102,7 +170,7 @@ test('the answering window can take back a wait; an old press does not follow a 
   assert.ok(scan && scan !== group);
   assert.equal((await office.call<MyId>('myId.cancel', { waiting })).asking?.scanned, true);
   assert.deepEqual(await office.call('myId.enter', { digits: first, group }), { no: 'none' });
-  assert.deepEqual(await office.call('myId.enter', { digits, group: scan }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call('myId.enter', { digits, group: scan }), { ok: true, device: 'Notebook' });
   await both(office, laptop);
 });
 
@@ -117,7 +185,7 @@ test('the same with the code instead of the number: the request is marked as sca
   const digits = await shows(laptop);
   assert.equal((await mine(laptop)).joining?.scanned, true);
   assert.equal((await asked(office)).scanned, true);
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
   await both(office, laptop);
 });
 
@@ -132,7 +200,7 @@ test('a wrong entry lets nobody in, and "New numbers" shows new ones that do', a
   assert.equal((await laptop.call<MyId>('myId.again')).joining?.stop, undefined);
   const digits = await shows(laptop);
   await asked(office);
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
   await both(office, laptop);
 });
 
@@ -181,7 +249,7 @@ test('only two digits are an entry; the refusal does not repeat them', async (t)
     await assert.rejects(async () => office.call('myId.enter', { digits: typed }), (error: unknown) => code('bad_request')(error) && !(error as Error).message.includes(typed));
   }
   assert.equal((await mine(office)).asking?.count, 1, 'none of them counted as a try');
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
 });
 
 // ------------------------------------------------------------------ the code

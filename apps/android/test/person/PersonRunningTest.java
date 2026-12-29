@@ -97,7 +97,9 @@ public class PersonRunningTest {
         equal("in", app.is(), "one of two is gone: it goes on");
         equal(1, app.made, "one service");
         app.running.let("keep");
+        check(!app.running.idle(), "switching back must still wait for the previous service");
         app.settle();
+        check(app.running.idle(), "this slot can be forgotten now");
         check(!app.running.with(service -> {}), "the last one is gone: there is none");
         equal("end 1", app.said.get(app.said.size() - 1), "its thread ends last");
         app.time.until(app.time.at + 3_600_000);

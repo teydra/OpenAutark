@@ -12,7 +12,7 @@ import path from 'node:path';
 import { acceptOn, ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
 import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
 import { startRelay } from '../unit/rendezvous/rig.ts';
-import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, watchPeers } from './lib/guest-rig.mjs';
+import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, waitingForAdmission, watchPeers } from './lib/guest-rig.mjs';
 
 const shots = process.env.WORKFORCE_SHOTS || process.env.SCREENSHOTS;
 
@@ -99,7 +99,7 @@ async function meetingWithGuest(t, access) {
     await jo.locator('.guest-preview video').waitFor();
     await jo.getByRole('button', { name: 'Join', exact: true }).click();
     await jo.getByText('Waiting to be let in').waitFor();
-    assert.equal(await jo.evaluate(() => window.testPeers.length), 0);
+    await waitingForAdmission(jo);
     assert.equal(await jo.locator('.meeting-grid').count(), 0);
     await shot(jo, 'guest-waiting');
     await host.getByRole('group', { name: 'Jo (guest) wants to join' }).getByRole('button', { name: 'Let in' }).click();

@@ -1,7 +1,7 @@
 // The short progress line of a job in its chat (runtime/chat/glance.ts): the helper is asked only when somebody looks,
 // something new was said and its own pause is over; it reads what the workers and their parts said, never a tool's output or
 // work the chat's people may not read; a number shows only when a worker wrote it or this PC counted it; without a helper,
-// or when it fails, the line keeps the run's own step.
+// or when it fails, the line keeps the run's own step, and the log says why.
 // Owns: these assertions only. Never: an engine, a timer or a real helper.
 
 import { test } from 'node:test';
@@ -193,10 +193,14 @@ test('no helper, one that fails or answers nonsense: the step stays, and a faili
   f.s.splitHelper = false;
   assert.equal(await f.look(), false);
   let tries = 0;
+  const logged: string[] = [];
+  f.s.log = { ...f.s.log, warn: (text: string, data?: unknown) => { logged.push(`${text} ${JSON.stringify(data)}`); } };
   f.s.splitHelper = async () => { tries++; throw new Error('quota'); };
   assert.equal(await f.look(), false);
   assert.equal(await f.look(), false);
   assert.equal(tries, 1);
+  assert.equal(logged.length, 1, 'a failure can be found later');
+  assert.match(logged[0]!, /no progress line.*quota/);
   assert.equal(f.glance('run_a'), undefined);
   assert.equal(f.live.of(f.chat.id)[0]!.step ?? 'Reading form.tsx', 'Reading form.tsx');
   f.h.clock.advance(FAIL_MS);

@@ -252,11 +252,26 @@ for (const gap of [0, 1_000]) test(`a restored PC gives a second chat the same n
   net.calls.length = 0;
   a.h.chats.remove(id);
   await settled();
-  assert.equal(c.h.chats.get(id), undefined);
+  for (const pc of [a, c]) assert.deepEqual([refOn(pc, id), ...said(pc, id), getNotes(pc.h.services, id).text], [first.ref, 'First', 'First'], 'the one that lives has the number now, on every PC');
   if (gap) assert.ok(net.calls.some(call => call.method === 'rows' && call.from === c.id && call.to === b.id && unitsIn(call, 'conversations').includes(null)));
   check(b, first, 'First draft');
 });
 
+for (const first of ['the PC that deleted it', 'the PC that still has it'] as const) {
+  test(`a chat deleted on a PC whose clock is behind stays deleted, although the other one knows it under a reference from its upgrade: ${first} asks first`, async () => {
+    const { net, a, b, id } = await twoWithAChat(undefined, '1.1.100');
+    updatedAlone(a, id, '9_ff');
+    updatedAlone(b, id, '1_aa');
+    a.h.clock.advance(-7 * 24 * 3_600_000);
+    a.h.chats.remove(id);
+    const [from, to] = first === 'the PC that deleted it' ? [b, a] : [a, b];
+    await to.sync.receive([(await from.sync.core.itemOf('conversations', id))!], from.id);
+    net.up = true;
+    relink(net);
+    await settled();
+    for (const pc of [a, b]) assert.equal(pc.h.chats.get(id), undefined, `gone on ${pc.id}`);
+  });
+}
 test('a shared note written during an upgrade reaches the PC that kept the original reference first', async () => {
   const { a, b, id } = await twoWithAChat(undefined, '1.1.100');
   const ref = refOn(a, id);

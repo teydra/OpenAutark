@@ -24,11 +24,27 @@ public final class OnThisPhoneTest {
 
     public static void main(String[] args) throws Exception {
         theHolder();
+        twoHostedCompanies();
         meetingServerAway();
         meetingServerBlocked();
         comesUpWhileBlocked();
         anotherKeyOnThePort();
+        besideAPc();
         System.out.println("OnThisPhoneTest: " + assertions + " assertions passed.");
+    }
+
+    private static void twoHostedCompanies() {
+        List<String> none = Collections.emptyList();
+        OnThisPhone.at("first", 40300);
+        OnThisPhone.at("second", 40301);
+        check(OnThisPhone.addresses("first", none).equals(List.of("http://127.0.0.1:40300")), "opening the second leaves the first port");
+        OnThisPhone.stopped("second", "Stopped");
+        check(OnThisPhone.waiting(List.of("second")).equals("Stopped") && OnThisPhone.up("first"), "only the second stopped");
+        OnThisPhone.at("second", 40302);
+        OnThisPhone.gone("first");
+        check(!OnThisPhone.belongs("first") && OnThisPhone.addresses("second", none).equals(List.of("http://127.0.0.1:40302")),
+            "the first was deleted; the second keeps its new port");
+        OnThisPhone.gone("second");
     }
 
     private static void theHolder() {
@@ -150,6 +166,44 @@ public final class OnThisPhoneTest {
                 Thread.sleep(1_500);
                 check(connection.used() == null && said.stream().noneMatch(line -> line.startsWith("true")), "a wrong key on the port carries nothing: " + said);
             } finally { connection.stop(); OnThisPhone.gone(); }
+        }
+    }
+
+    /** The company lives on a PC and this phone runs one more: the page stays on the PC, what works on the phone's screen goes in here. */
+    private static void besideAPc() throws Exception {
+        byte[] pcSeed = Crypto.newSeed(), pcPub = Crypto.ed25519Public(pcSeed), seed = Crypto.newSeed(), pub = Crypto.ed25519Public(seed);
+        String pcFp = Crypto.fingerprint(pcPub), fp = Crypto.fingerprint(pub);
+        try (FakeWs relay = new FakeWs(FakeWs.Mode.REFUSE); FakePeer pc = new FakePeer(pcSeed); FakePeer inside = new FakePeer(seed); FakePeer other = new FakePeer(Crypto.newSeed())) {
+            List<PhoneConnection.Pc> pcs = Arrays.asList(
+                new PhoneConnection.Pc(pcFp, Crypto.b64url(pcPub), "The PC", "dev_pc", List.of("http://127.0.0.1:" + pc.port())),
+                new PhoneConnection.Pc(fp, Crypto.b64url(pub), "This phone", "dev_here", Collections.<String>emptyList()));
+            PhoneConnection connection = new PhoneConnection(new PhoneConnection.Paired(relay.url(), Crypto.b64url(Crypto.newSeed()), "dev_phone", pcs), (text, connected) -> {});
+            PageLink link = connection.pageLink();
+            List<String> pageHears = Collections.synchronizedList(new ArrayList<>()), hereHears = Collections.synchronizedList(new ArrayList<>());
+            link.onLive((event, data) -> pageHears.add(event));
+            link.onHereLive((event, data) -> hereHears.add(event));
+            connection.start();
+            try {
+                check(until(MUST_MS, () -> pcFp.equals(connection.usedPc())), "the page is on the PC");
+                check(link.herePeer() == null, "nothing runs in here yet");
+                OnThisPhone.beside(fp, other.port());
+                check(until(MUST_MS, () -> other.dialed.get() > 0), "its port is dialed");
+                Thread.sleep(500);
+                check(link.herePeer() == null, "another app on that port carries nothing: the key decides");
+                OnThisPhone.beside(fp, inside.port());
+                check(until(MUST_MS, () -> link.herePeer() != null), "a way of its own to the runtime inside this phone");
+                check(((PeerChannel) link.herePeer()).direct() && pcFp.equals(connection.usedPc()) && !link.pageIsHere(), "a direct one, and the page stays on the PC");
+                int before = pc.frames.size();
+                link.hereCall("moonwalk.start", Json.map("phone", true), null);
+                java.util.Map<String, Object> came = null;
+                for (int n = 0; n < 20 && (came == null || !"moonwalk.start".equals(came.get("method"))); n++) came = inside.frames.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+                check(came != null && pc.frames.size() == before, "a job for this phone goes to it and nothing of it to the PC");
+                inside.say.accept(Json.map("event", "moonwalk.state", "data", Json.map("jobs", new ArrayList<>())));
+                check(until(MUST_MS, () -> hereHears.contains("moonwalk.state")) && !pageHears.contains("moonwalk.state"), "its live words are the bubble's, not the page's");
+                OnThisPhone.notBeside(fp);
+                inside.close();
+                check(until(MUST_MS, () -> link.herePeer() == null) && pcFp.equals(connection.usedPc()), "switched off, the PC is what is left");
+            } finally { connection.stop(); OnThisPhone.gone(fp); }
         }
     }
 

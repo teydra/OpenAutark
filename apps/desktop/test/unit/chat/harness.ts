@@ -127,7 +127,7 @@ export function harness(options: { decisions?: DecisionService; maxPerMinute?: n
 
   const wakes = new WakeQueueImpl({ db, clock });
   services.wakes = wakes;
-  const chats = new ChatServiceImpl(services, { liveGapMs: 0 }); // every live-bar announcement at once (chat/live.ts)
+  const chats = new ChatServiceImpl(services, { liveGapMs: 0 }); // every live announcement at once (chat/live.ts)
   services.chats = chats;
   const delivery = new DeliveryServiceImpl(services, { maxPerMinute: options.maxPerMinute });
   services.delivery = delivery;

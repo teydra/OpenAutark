@@ -1,0 +1,148 @@
+// A Windows program as the hands of a Moonwalk job (src/runtime/computer/moon-side.ts), with pretend windows and a pretend clock.
+// Owns: how often a window is read around a step. Never: retests the loop, the rows of a reading, or a real window.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { MoonPcSide, type PcHands } from '../../../src/runtime/computer/moon-side.ts';
+
+/** One window with a button; the press shows its words after `late` ms. A reading takes `slow` ms. */
+function rig({ late = 0, slow = 0 } = {}) {
+  let now = 1000;
+  let shows = Infinity;
+  const at: number[] = [];
+  const computer = {
+    windows: async () => [{ hwnd: 7, title: 'Notes', process: 'Notes', pid: 7, rect: [0, 0, 800, 600], minimized: false, foreground: true, app: false }],
+    nodes: async () => {
+      at.push(now);
+      now += slow;
+      return { hwnd: 7, title: 'Notes', popups: [], truncated: false, nodes: [
+        { d: 0, p: -1, rid: '1', role: 'window', name: 'Notes', rect: [0, 0, 800, 600] },
+        { d: 1, p: 0, rid: '2', role: 'button', name: 'Save', rect: [10, 10, 80, 20], patterns: ['invoke'] },
+        ...(at.at(-1)! >= shows ? [{ d: 1, p: 0, rid: '3', role: 'text', name: 'Saved', rect: [10, 40, 80, 20] }] : []),
+      ] };
+    },
+    refTo: () => 'ref',
+    act: async () => { shows = now + late; return {}; },
+  } as unknown as PcHands;
+  const side = new MoonPcSide({ computer, caller: {} as never, signal: new AbortController().signal, launch: async () => false, wait: async (ms) => { now += ms; }, now: () => now });
+  const words = (screen: { nodes: { text?: string }[] } | null) => JSON.stringify(screen?.nodes ?? []);
+  const press = async () => {
+    const { screen } = await side.step({ still: true });
+    const row = screen!.nodes.findIndex((node) => node.text === 'Save' || JSON.stringify(node).includes('"Save"'));
+    now += 5000; // the model thinks
+    await side.step({}); // the look right before a press
+    at.length = 0;
+    return side.step({ act: 'tap', row, seen: side['count'] as number });
+  };
+  return { side, at, words, press, pass: (ms: number) => { now += ms; } };
+}
+
+test('a step that showed what it did and stands still is not read again at once, but later it is', async () => {
+  const { side, at, words, press, pass } = rig();
+  assert.match(words((await press()).screen), /Saved/);
+  assert.equal(at.length, 2);
+  assert.match(words((await side.step({ still: true })).screen), /Saved/);
+  await side.step({});
+  assert.equal(at.length, 2);
+  pass(400);
+  await side.step({});
+  assert.equal(at.length, 3);
+});
+
+test('a step that shows nothing yet is looked at further, so what comes late is found', async () => {
+  const { side, words, press } = rig({ late: 250 });
+  assert.doesNotMatch(words((await press()).screen), /Saved/);
+  assert.match(words((await side.step({ still: true })).screen), /Saved/);
+});
+
+test('a window that takes long to read is read once when it shows the change, else again without a pause on top', async () => {
+  const once = rig({ slow: 400 });
+  assert.match(once.words((await once.press()).screen), /Saved/);
+  assert.equal(once.at.length, 1);
+  const late = rig({ slow: 400, late: 300 });
+  assert.match(late.words((await late.press()).screen), /Saved/);
+  assert.deepEqual(late.at.map((ms) => ms - late.at[0]!), [0, 400]);
+});
+
+/** A window with two fields that take a value by themselves; what is done there is noted. */
+function fields() {
+  let now = 1000;
+  let looks = 0;
+  const did: string[] = [];
+  const nodes = [
+    { d: 0, p: -1, rid: '1', role: 'window', name: 'Save as', rect: [0, 0, 800, 600] },
+    { d: 1, p: 0, rid: '2', role: 'edit', name: 'File name', value: 'Milk', focused: true, patterns: ['value'], rect: [10, 10, 80, 20] },
+    { d: 1, p: 0, rid: '3', role: 'edit', name: 'Tags', value: 'food', patterns: ['value'], rect: [10, 40, 80, 20] },
+  ] as { d: number; p: number; rid: string; role: string; name: string; rect: number[]; patterns?: string[]; value?: string; focused?: boolean }[];
+  const computer = {
+    windows: async () => [{ hwnd: 7, title: 'Save as', process: 'Notes', pid: 7, rect: [0, 0, 800, 600], minimized: false, foreground: true, app: false }],
+    nodes: async () => { looks += 1; return { hwnd: 7, title: 'Save as', popups: [], truncated: false, nodes: nodes.map((node) => ({ ...node })) }; },
+    refTo: ({ rid }: { rid: string }) => rid,
+    act: async ({ ref, action, value }: { ref: string; action: string; value?: string }) => {
+      const node = nodes.find((one) => one.rid === ref)!;
+      if (action === 'set_value') node.value = value;
+      if (action === 'focus') for (const one of nodes) one.focused = one === node;
+      did.push(`${action} ${node.name}${value === undefined ? '' : `: ${value}`}`);
+      return { now: { ...node } };
+    },
+    key: async ({ combo }: { combo: string }) => { did.push(combo); },
+  } as unknown as PcHands;
+  const side = new MoonPcSide({ computer, caller: {} as never, signal: new AbortController().signal, launch: async () => false, wait: async (ms) => { now += ms; }, now: () => now });
+  const row = (screen: { nodes: object[] } | null, name: string) => screen!.nodes.findIndex((node) => JSON.stringify(node).includes(name));
+  const seen = () => side['count'] as number;
+  return { side, did, row, seen, looks: () => looks };
+}
+
+test('what is written after everything in a field was marked takes its place, in that field only', async () => {
+  const { side, did, row, seen } = fields();
+  await side.step({});
+  let { screen } = await side.step({ act: 'key', keys: 'ctrl+a', seen: seen() });
+  await side.step({ act: 'text', mode: 'add', text: 'list.txt', row: row(screen, 'File name'), seen: seen() });
+  ({ screen } = await side.step({ act: 'key', keys: 'ctrl+a', seen: seen() }));
+  await side.step({ act: 'text', mode: 'add', text: ' and drink', row: row(screen, 'Tags'), seen: seen() });
+  assert.deepEqual(did, ['ctrl+a', 'set_value File name: list.txt', 'ctrl+a', 'set_value Tags: food and drink']);
+});
+
+test('a field says by itself what it holds and that it has the cursor: no window is read for that', async () => {
+  const { side, did, row, seen, looks } = fields();
+  const { screen } = await side.step({});
+  let before = looks();
+  await side.step({ act: 'text', mode: 'set', text: 'list.txt', row: row(screen, 'File name'), seen: seen() });
+  assert.equal(looks() - before, 2);
+  before = looks();
+  await side.step({ act: 'enter', row: row(screen, 'Tags'), seen: seen() });
+  assert.equal(looks() - before, 2);
+  assert.deepEqual(did, ['set_value File name: list.txt', 'focus Tags', 'enter']);
+});
+
+/** Ctrl+S opens a save window while the slow look at the note is still under way. */
+function saves() {
+  let now = 1000;
+  let opens = Infinity;
+  const keys: string[] = [];
+  const window = (hwnd: number, title: string, foreground: boolean) => ({ hwnd, title, process: 'Notes', pid: 7, rect: [0, 0, 800, 600], minimized: false, foreground, app: false });
+  const computer = {
+    windows: async () => (now < opens ? [window(7, 'Notes', true)] : [window(8, 'Save as', true), window(7, 'Notes', false)]),
+    nodes: async ({ window: hwnd }: { window: number }) => {
+      const late = now > 2000 && hwnd === 7;
+      if (late) now += 1500;
+      const title = hwnd === 8 ? 'Save as' : 'Notes';
+      return { hwnd, title, popups: [], truncated: false, nodes: [
+        { d: 0, p: -1, rid: '1', role: 'window', name: title, rect: [0, 0, 800, 600] },
+        { d: 1, p: 0, rid: '2', role: 'button', name: 'Close', ...(late ? { disabled: true } : {}), rect: [10, 10, 80, 20], patterns: ['invoke'] },
+      ] };
+    },
+    key: async ({ combo }: { combo: string }) => { keys.push(combo); if (combo === 'ctrl+s') { now = 3000; opens = 3500; } },
+  } as unknown as PcHands;
+  const side = new MoonPcSide({ computer, caller: {} as never, signal: new AbortController().signal, launch: async () => false, wait: async (ms) => { now += ms; }, now: () => now });
+  return { side, keys, seen: () => side['count'] as number };
+}
+
+test('a window that opens while the old one is still being read is what the step shows, as lying in front, and esc closes it', async () => {
+  const { side, keys, seen } = saves();
+  assert.equal((await side.step({})).screen!.front, undefined);
+  const { screen } = await side.step({ act: 'key', keys: 'ctrl+s', seen: seen() });
+  assert.equal(screen!.title, 'Save as');
+  assert.equal(screen!.front, true);
+  await side.step({ act: 'back', seen: seen() });
+  assert.deepEqual(keys, ['ctrl+s', 'esc']);
+});

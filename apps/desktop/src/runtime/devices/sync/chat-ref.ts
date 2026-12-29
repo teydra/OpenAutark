@@ -1,12 +1,14 @@
 // A chat's number routes a row; only its reference identifies it across number changes.
-// Owns: one reference for the same chat on every PC, its draft kept with it, and re-offering history with its parent.
+// Owns: one reference for the same chat on every PC, its draft and what its old messages left kept with it, and re-offering history with its parent.
 // Never: hands a draft, pending send, recording or receipt to another chat.
 
 import { isStamp } from '../../../shared/stamp.ts';
 import { taskRoom } from './deleted-chats.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
-import { ConversationRepo } from '../../chat/conversation-repo.ts';
+import { ConversationRepo, OLD_READ } from '../../chat/conversation-repo.ts';
 import { laterKeep } from '../../chat/keep.ts';
+import { OLD_GONE } from '../../chat/lifecycle.ts';
+import { moveOldLines, oldLineChat } from '../../chat/reclaim.ts';
 import { SKEW_MS } from '../../company/heard.ts';
 import { json, type Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -33,7 +35,7 @@ export function removedChat(line: Entry): Pick<Wire, 'chatRef' | 'chatCreatedAt'
 
 /** A removal passed on to a third PC keeps its identity. If the sender knew none,
  * keep what the delete trigger noted here or what a previous removal already said. */
-export function removedChatMark(wire: Wire, feed: Feed): string {
+export function removedChatMark(wire: Wire, feed?: Feed): string {
   if (wire.k === 'tasks') {
     if (Number.isSafeInteger(wire.roomTaskAt)) return 'task:' + wire.roomTaskAt;
   } else if (!chatLine(wire.k)) return '';
@@ -42,8 +44,37 @@ export function removedChatMark(wire: Wire, feed: Feed): string {
     const mark = `chat:${wire.chatCreatedAt}:${wire.chatRef}${task}`;
     if (markOf.test(mark)) return mark;
   }
-  const line = feed.get(wire.k, wire.id);
+  const line = feed?.get(wire.k, wire.id);
   return line && removedChat(line) ? line.h : '';
+}
+
+/** What tells one task or chat from another under its number. */
+export type Thing = Pick<Wire, 'chatRef' | 'chatCreatedAt' | 'roomTaskAt'>;
+
+/** A reference derived at an upgrade can differ from PC to PC for one chat, which then began at the same time; two minted
+ * when a chat was made never name the same one. */
+const sameChat = (a: Thing, b: Thing): boolean => (Boolean(a.chatRef) && a.chatRef === b.chatRef)
+  || (Number.isSafeInteger(a.chatCreatedAt) && a.chatCreatedAt === b.chatCreatedAt && !(a.chatRef?.startsWith('c_') && b.chatRef?.startsWith('c_')));
+
+/** Whether two names under number `id` mean one thing; undefined: they do not say. A room can be opened twice for its task,
+ * so where one side does not know the task, two references alone make no two rooms. */
+export function sameThing(db: Db, kind: string, id: string, a: Thing, b: Thing): boolean | undefined {
+  const [one, other] = [a.roomTaskAt, b.roomTaskAt];
+  if (Number.isSafeInteger(one) && Number.isSafeInteger(other)) return one === other;
+  if (kind === 'tasks') return undefined;
+  if (sameChat(a, b)) return true;
+  if (Number.isSafeInteger(one) || Number.isSafeInteger(other) || taskRoom(db, id)) return undefined;
+  return a.chatRef && b.chatRef ? false : undefined;
+}
+
+/** The task or chat that has this number here. */
+export function thingHere(db: Db, kind: string, id: string): Thing | undefined {
+  if (kind === 'tasks') {
+    const task = db.get<{ created_at: number }>('SELECT created_at FROM tasks WHERE id = ?', [id]);
+    return task && { roomTaskAt: task.created_at };
+  }
+  const chat = localChat(db, id);
+  return chat && { chatRef: chat.chat_ref, chatCreatedAt: chat.created_at, roomTaskAt: taskAt(db, id) ?? null };
 }
 
 /** kv sync.room: only while the room is here without its task. Its immutable reference, not the
@@ -76,12 +107,21 @@ function madeBefore(db: Db, { k, id, at, s, chatRef, roomTaskAt }: Wire): boolea
 
 /** The other way round: a task or chat that comes and began after the one removed here is another one under its number.
  * That removal says nothing about it, whatever the versions say, and must not go out again above it. A removal that names
- * this very one is about it, however far a clock is off; a room opened twice is named by its task's beginning. */
+ * this very one is about it, however far a clock is off; a room opened twice is named by its task's beginning.
+ * The notes of a chat have its number, so those that went with another chat say nothing about the notes of the one here. */
 export function laterOne(db: Db, { k, id, s: row, roomTaskAt }: Wire, line: Entry): boolean {
+  if ((k === 'chat_notes' || k === 'messages') && row && line.gone) {
+    const chat = String(row.conversation_id), went = removedChat(line), here = went && thingHere(db, 'conversations', chat);
+    if (!here) return false;
+    const same = sameThing(db, 'conversations', chat, went, here);
+    // Where the names do not say, as between a room and a chat: a chat that began after that removal is another one.
+    const began = here.roomTaskAt ?? (roomTaskAt === undefined && taskRoom(db, chat) ? undefined : here.chatCreatedAt);
+    return same === false || (same === undefined && Number(began ?? 0) > line.at + SKEW_MS);
+  }
   if ((k !== 'tasks' && k !== 'conversations') || !row || !line.gone || !isStamp(id)) return false;
   const named = removedChat(line);
   if (named && k === 'tasks' && named.roomTaskAt === row.created_at) return false;
-  if (named && k !== 'tasks' && (row.chat_ref ? named.chatRef === row.chat_ref : named.chatCreatedAt === row.created_at)) return false;
+  if (named && k !== 'tasks' && sameChat(named, { chatRef: typeof row.chat_ref === 'string' ? row.chat_ref : undefined, chatCreatedAt: Number(row.created_at) })) return false;
   if (named && k !== 'tasks' && Number.isSafeInteger(roomTaskAt) && named.roomTaskAt === roomTaskAt) return false;
   // Another CEO's PC does not say when a room's task began, and the room itself can be opened long after that: with the
   // task unknown here too, only the versions decide.
@@ -127,7 +167,7 @@ export function otherChat(db: Db): (wire: Wire) => boolean {
     if (k === 'messages') {
       if (!chatRef) return false;
       const message = db.get<{ conversation_id: string }>('SELECT conversation_id FROM messages WHERE id = ?', [id]);
-      if (!message) return false;
+      if (!message) return (oldLineChat(db, id) ?? chatRef) !== chatRef; // it went here as an old one
       id = message.conversation_id;
     }
     const parent = k === 'conversations' && row;
@@ -197,6 +237,9 @@ export function writeChat(db: Db, row: State, existed: boolean, put: (chat: Stat
       [ref, id, here.chat_ref],
     );
     db.run('DELETE FROM held_drafts WHERE conversation_id = ? AND chat_ref = ?', [id, here.chat_ref]);
+    // What its old messages left here: how far they went, the read mark on one of them, the files they held.
+    for (const ns of [OLD_GONE, OLD_READ]) db.run('UPDATE OR REPLACE kv SET key = ? WHERE ns = ? AND key = ?', [ref, ns, here.chat_ref]);
+    moveOldLines(db, here.chat_ref, ref);
     // Committed history only. Re-sample those lines for phones; don't turn them into
     // new edits or translate the original sender's proof in message.meta.chatRef.
     db.run(

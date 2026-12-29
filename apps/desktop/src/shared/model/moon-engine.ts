@@ -14,12 +14,6 @@ import { MoonTab } from './moon-tab.ts';
 const ERROR_LENGTH = 300;
 const WHY_LENGTH = 2000;
 
-/** A call that failed before its engine had it. The one allowed press certainly did not go then, and that is the answer; any other call fails. */
-export function unreached(call: MoonCall, error: unknown): MoonAnswer {
-  if (call.op !== 'do' || !call.step.permit) throw error;
-  return { why: (error instanceof Error ? error.message : String(error)).slice(0, ERROR_LENGTH) };
-}
-
 export class MoonEngine {
   private readonly tab: MoonTab;
   private readonly pointer: MoonPointer;

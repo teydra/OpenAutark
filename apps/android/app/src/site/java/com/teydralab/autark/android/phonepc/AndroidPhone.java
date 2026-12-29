@@ -23,9 +23,9 @@ final class AndroidPhone implements LinuxHome.Phone {
     private AndroidPhone(Context context) { this.context = context; }
 
     /** The phone's Linux in the app's own folder, outside backups. */
-    static LinuxHome linux(Context any) throws IOException {
+    static LinuxHome linux(Context any, int id) throws IOException {
         Context context = any.getApplicationContext();
-        return new LinuxHome(new File(context.getNoBackupFilesDir(), "phonepc"), new File(context.getApplicationInfo().nativeLibraryDir), new AndroidPhone(context));
+        return new LinuxHome(new File(context.getNoBackupFilesDir(), Hosts.folder(id)), new File(context.getApplicationInfo().nativeLibraryDir), new AndroidPhone(context));
     }
 
     @Override public String[] abis() { return Build.SUPPORTED_ABIS; }

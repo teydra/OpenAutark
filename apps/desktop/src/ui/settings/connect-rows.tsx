@@ -16,7 +16,7 @@ import type { RelayState } from '../../shared/model/relay.ts';
 import { codeText, type RemoteOutgoing, type RemoteSelf } from '../../shared/model/remote.ts';
 import { inTime } from '../lib/in-time.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
+import { can, negotiated, sessionConnection } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
@@ -89,7 +89,7 @@ function EnterCode({ given, hint, home, starting }: { given?: string; hint?: str
   }, [given, code.code]);
   return (
     <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status" title={says}>{says}</span>}>
-      <input class="set-input remote-code-input" aria-label={inMenu ? 'Code' : 'Company ID or My ID'} placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
+      <input class="set-input remote-code-input" aria-label={inMenu ? 'Code' : 'Company ID or device code'} placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
         readOnly={looks} onInput={(event) => { setTyped(typedCode((event.currentTarget as HTMLInputElement).value)); form.clear(); joinFailed.value = null; }}
         onKeyDown={(event) => { if (event.key === 'Enter') join(); }} />
       <Button variant="primary" class="small" busy={form.busy || looks} disabled={!code.code} onClick={join}>Join</Button>
@@ -154,14 +154,22 @@ function JoinAs(props: { out: RemoteOutgoing }) {
 
 /** The Company ID and My ID (each once this device has it), each with its QR on show and Copy; `only` shows just one of them.
  *  Where My ID stands in the profile menu, nothing here shows or names it. */
-export function IdRows(props: { self?: RemoteSelf; relay?: RelayState; only?: 'company' | 'my' }) {
+export function IdRows(props: IdRowsProps) {
+  void negotiated.value; // drawn again when the link is cut or a new one has answered
+  return <LinkIdRows key={sessionConnection()} {...props} />;
+}
+
+interface IdRowsProps { self?: RemoteSelf; relay?: RelayState; only?: 'company' | 'my' }
+
+/** The rows of one link: a QR code goes with the link that gave it. */
+function LinkIdRows(props: IdRowsProps) {
   const self = props.self;
   const inMenu = myIdHere();
   const qr = useAsync(() => (can('remote.qr') ? rpc.call('remote.qr') : Promise.resolve(undefined)), [self?.companyId, self?.myId]);
   return (
     <>
       {self?.companyId && props.only !== 'my' && <IdRow label="Company ID" id={self.companyId} hint={qr.error ?? idHint(props.relay, self.findable, COMPANY_ID_HINT)} url={qr.data?.companyId?.qrDataUrl} loading={qr.loading && !qr.data} />}
-      {self?.myId && !inMenu && props.only !== 'company' && <IdRow label="My ID" id={self.myId} hint={qr.error ?? MY_ID_HINT} url={qr.data?.myId?.qrDataUrl} loading={qr.loading && !qr.data} />}
+      {self?.myId && !inMenu && props.only !== 'company' && <IdRow label="Device code" id={self.myId} hint={qr.error ?? MY_ID_HINT} url={qr.data?.myId?.qrDataUrl} loading={qr.loading && !qr.data} />}
     </>
   );
 }

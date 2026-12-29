@@ -1,4 +1,4 @@
-// What the guest page (/meet) takes from the app beside its modules: a module with its types stripped, the app's own
+// What the guest page (/meet/2) takes from the app beside its modules: a module with its types stripped, the app's own
 // styles and icons, and Preact. build.mjs writes them; the app's browser test serves the very same files.
 // Owns: that list and the rewriting. Never: a second copy of the app's look – it is read from apps/desktop at each build.
 
@@ -8,14 +8,14 @@ import { join } from 'node:path';
 
 const ICONS = ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x'];
 
-/** A desktop module as the browser loads it from /meet/<module>.js. */
+/** A desktop module as the browser loads it from /meet/2/<module>.js. */
 export function guestModule(source, module) {
   const up = '../'.repeat(module.split('/').length - 1);
   return stripTypeScriptTypes(source).replaceAll(".ts'", ".js'")
     .replaceAll("from 'preact'", `from '${up}vendor/preact.js'`).replaceAll("from 'preact/hooks'", `from '${up}vendor/hooks.js'`);
 }
 
-/** Every other file of /meet by its path there. `root`: apps/website. */
+/** Every other file of /meet/2 by its path there. `root`: apps/website. */
 export async function guestAssets(root) {
   const read = (file) => readFile(join(root, file), 'utf8');
   const styles = (name) => read(`../desktop/src/ui/styles/${name}.css`);

@@ -116,7 +116,8 @@ export class Page {
   }
   /** Taps what `spot` found last. Gives how many pixels it had moved away when the tap missed it (the keyboard slides in, the page
    *  gets shorter), else 0: also for a tap that came and did nothing, which is a fault of the app and not of the finger. A tap that gave
-   *  no click anywhere never came: at least 1, also when the keyboard slid out again and the button stands where it stood. */
+   *  no click anywhere never came: at least 1, also when the keyboard slid out again and the button stands where it stood, or the page has
+   *  drawn itself anew and the button is another element (28.12.2026: frames of 1 s, the tap on plus was lost and counted as done). */
   async tapAimed({ x, y }) {
     await this.eval(`void (() => { const came = window.tapCame = { on: null }; addEventListener('click', (event) => { came.on = event.composedPath().includes(window.aimedAt); }, { capture: true, once: true }); })()`);
     await this.tap(x, y);
@@ -127,10 +128,10 @@ export class Page {
       await sleep(200);
     }
     return this.eval(`(() => {
-      const el = window.aimedAt;
-      if (!el?.isConnected || !el.getClientRects().length) return 0;
+      const el = window.aimedAt, lost = window.tapCame?.on === null ? 1 : 0;
+      if (!el?.isConnected || !el.getClientRects().length) return lost;
       const box = el.getBoundingClientRect(), far = Math.hypot(box.left + box.width / 2 - ${x}, box.top + box.height / 2 - ${y});
-      return far > 2 ? Math.round(far) : window.tapCame?.on === null ? 1 : 0;
+      return far > 2 ? Math.round(far) : lost;
     })()`);
   }
   /** Into the field that has the focus, in place of what stands there, as a keyboard's word comes; gives what the field holds then. */

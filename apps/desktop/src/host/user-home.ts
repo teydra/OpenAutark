@@ -24,6 +24,8 @@ export interface UserHome {
   /** The person's id, as in the folder's binding (runtime/root/person.ts). */
   user: string;
   begin?: HomeBegin;
+  /** Open setup after linking, never before. Cleared on Back or on entering setup. */
+  setup?: true;
 }
 
 /** A mark has about 90 bytes. What is larger is something else and is not opened. */
@@ -41,9 +43,9 @@ export function markIn(dir: string): UserHome | undefined {
   if (!found?.isFile() || found.size > LARGEST) return undefined;
   const text = again(() => readFileSync(file, 'utf8'));
   try {
-    const { version, user, begin } = JSON.parse(text);
+    const { version, user, begin, setup } = JSON.parse(text);
     if (version !== 1 || typeof user !== 'string' || !personId(user)) return undefined;
-    return { user, ...(begin === 'new' || begin === 'connect' ? { begin } : {}) };
+    return { user, ...(begin === 'connect' && setup === true ? { setup: true as const } : {}), ...(begin === 'new' || begin === 'connect' ? { begin } : {}) };
   } catch { return undefined; }
 }
 
@@ -68,12 +70,12 @@ export function homeOf<F extends { dir: string }>(folders: readonly F[], same: (
 }
 
 /** Writes the mark whole or not at all; without `begin` it takes that word out of an older one. Throws when it cannot: the folder is then listed. */
-export function writeHome(dir: string, { user, begin }: UserHome): void {
+export function writeHome(dir: string, { user, begin, setup }: UserHome): void {
   if (!personId(user)) throw new TypeError('A home needs the id of a person.');
   const file = path.join(dir, USER_HOME_FILE);
   const temp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(temp, `${JSON.stringify({ version: 1, user, begin })}\n`, { mode: 0o600 });
+    writeFileSync(temp, `${JSON.stringify({ version: 1, user, begin, setup })}\n`, { mode: 0o600 });
     again(() => renameSync(temp, file));
   } finally {
     rmSync(temp, { force: true });

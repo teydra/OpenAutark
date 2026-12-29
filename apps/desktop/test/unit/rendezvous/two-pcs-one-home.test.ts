@@ -41,7 +41,7 @@ const options = { skip: PORT ? false : 'no 127.0.0.2 on this machine' };
 /** The home router: an outside port belongs to the PC that asked first; another PC's request for it is refused (718). */
 function router() {
   const table = new Map<number, { client: string; port: number }>();
-  const state = { table, off: false };
+  const state = { table, off: false, tried: 0 };
   const fetch = (async (_url: string, init?: { headers?: Record<string, string>; body?: string }) => {
     if (state.off) throw new Error('the router does not answer');
     if (!init?.headers) return new Response('<root><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl</controlURL></service></root>');
@@ -63,7 +63,11 @@ function router() {
     close: () => undefined, unref: () => undefined,
   }) as unknown as Socket;
   const interfaces = (lan: string) => () => ({ wifi: [{ address: lan, netmask: '255.255.255.0', family: 'IPv4', internal: false } as never] });
-  return Object.assign(state, { portmap: (lan: string) => peerPortMap({ log: () => silentLog, routes: async () => ['192.168.1.1'], fetch, udp, interfaces: interfaces(lan) }) });
+  const portmap = (lan: string) => {
+    const map = peerPortMap({ log: () => silentLog, routes: async () => ['192.168.1.1'], fetch, udp, interfaces: interfaces(lan) });
+    return { map: (port: number) => map.map(port).finally(() => { state.tried++; }) };
+  };
+  return Object.assign(state, { portmap });
 }
 
 /** One PC of the home: its listener behind that router, told to its meeting service as devices/connect.ts does. */
@@ -146,6 +150,9 @@ test('an opening that comes, and one the router takes back, reach the PC that wa
   await soon(() => hint(desk), (ports) => ports[0] === PORT, 'its own port while the router gives none');
   const again = async (ms: number, what: string, ok: (port: number) => boolean) => { t.mock.timers.tick(ms); return (await soon(() => hint(desk), (ports) => ports.length > 0 && ok(ports[0]), what))[0]; };
 
+  // The next try's timer stands only once the first try has ended: a clock moved on before that would never reach it.
+  await soon(() => home.tried, (tried) => tried > 0, 'the end of the first try');
+  await new Promise((resolve) => setImmediate(resolve));
   home.off = false;
   const outside = await again(60_000, 'the port the router gave', (port) => port !== PORT);
   assert.equal(home.table.get(outside)?.client, '192.168.1.37');

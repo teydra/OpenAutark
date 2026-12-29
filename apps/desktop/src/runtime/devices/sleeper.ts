@@ -1,8 +1,8 @@
 // The wake helper ("sleeper"): what runs while this PC's app is closed, so my other devices can start it again. The same
 // Autark.exe as Node (ELECTRON_RUN_AS_NODE, sleeper-main.ts – Smart App Control blocks every new unsigned executable),
 // without window, runtime or database: one outbound WebSocket to the meeting server under the helper's own key
-// (wake-sign.ts; findable, pinning nobody), and one message it takes: a sealed 'pair' request carrying a wake signed by
-// one of my own linked PCs, fresh and once (checkWake). Then it answers and starts the app (in the background);
+// (wake-sign.ts; findable, pinning nobody). Only a pinned device's introduction can open a direct WebRTC
+// channel. It carries one sealed 'pair' request: a fresh, signed wake. The helper answers there and starts the app;
 // anything else is refused. A wake a PC sent by itself (`auto`) starts the app only while the company rests (deps.rests); else the
 // helper answers that it was closed and waits on. It ends too when the server hands its key to another helper (close 4009) or the app starts
 // by itself (run-state.json), and quietly once its company is gone (deps.gone, 21.12.2026: a removed company's folder came back).
@@ -17,7 +17,9 @@ import { importPrivate, signEd25519, b64url } from './keys.ts';
 import { PAIR_INFO, TakenKeys, boxText, fromSender, helloText, newBox, openJson, sealJson, type Box } from '../../shared/link/index.ts';
 import { byItself, checkWake, wakeable, wakeFpOf, type WakeFile } from './wake-sign.ts';
 import { againIn, jittered, PACE } from '../../shared/flow/again.ts';
-import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
+import { DirectWire, only, word, type Frame } from './rendezvous/direct-wire.ts';
+import { PcRtc } from './rendezvous/pc-rtc.ts';
+import { DEFAULT_STUN, RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
 import { WAKE_CLOSED } from '../../shared/model/wake.ts';
 
 /** The part of a `ws` WebSocket the helper uses. */
@@ -33,6 +35,7 @@ export interface SleeperSocket {
 
 export interface SleeperDeps {
   file: WakeFile;
+  rtc?: Pick<PcRtc, 'answer' | 'stop'>;
   socket(url: string): SleeperSocket;
   /** Starts in the background. For an automatic wake the app must still be resting when it takes the start. */
   startApp(restOnly: boolean): void;
@@ -68,7 +71,9 @@ export class Sleeper {
   /** The senders' keys this box has taken: each request is answered once. */
   private taken = new TakenKeys();
   private readonly seen = new Set<string>();
+  private readonly rtc: Pick<PcRtc, 'answer' | 'stop'>;
   private ws?: SleeperSocket;
+  private ready = false;
   private attempt = 0;
   private watchdog?: unknown;
   private retry?: unknown;
@@ -77,6 +82,11 @@ export class Sleeper {
   constructor(deps: SleeperDeps) {
     this.deps = deps;
     this.timers = deps.timers ?? realTimers;
+    const log = deps.log ?? (() => {});
+    this.rtc = deps.rtc ?? new PcRtc({
+      stun: () => deps.file.stun ?? DEFAULT_STUN,
+      log: { debug: log, info: log, warn: log, error: log },
+    });
     this.key = importPrivate(deps.file.key.pkcs8);
     this.fp = wakeFpOf(deps.file.key.pub);
   }
@@ -88,6 +98,7 @@ export class Sleeper {
   end(): void {
     if (this.ended) return;
     this.ended = true;
+    this.rtc.stop();
     for (const handle of [this.watchdog, this.retry]) if (handle !== undefined) this.timers.clear(handle);
     try { this.ws?.close(); } catch { /* closing */ }
     this.deps.exit();
@@ -107,11 +118,11 @@ export class Sleeper {
     this.ws = ws;
     this.arm();
     ws.on('message', (data, isBinary) => {
-      if (this.ws !== ws) return;
+      if (this.ended || this.ws !== ws) return;
       this.arm();
       if (isBinary) return; // no tunnels here
-      let frame: Record<string, unknown>;
-      try { frame = JSON.parse(data.toString('utf8')) as Record<string, unknown>; } catch { return; }
+      let frame: Frame;
+      try { frame = JSON.parse(data.toString('utf8')) as Frame; } catch { return; }
       if (frame && typeof frame === 'object') void this.control(ws, frame).catch((error: unknown) => this.deps.log?.(`a meeting server frame failed: ${String(error)}`));
     });
     ws.on('ping', () => { if (this.ws === ws && !this.goneNow()) this.arm(); });
@@ -119,36 +130,67 @@ export class Sleeper {
     ws.on('error', () => undefined);
   }
 
-  private async control(ws: SleeperSocket, frame: Record<string, unknown>): Promise<void> {
+  private async control(ws: SleeperSocket, frame: Frame): Promise<void> {
     if (frame.t === 'challenge' && typeof frame.n === 'string' && frame.n.length <= 64) {
       const sign = (text: string) => b64url(signEd25519(this.key, Buffer.from(text, 'utf8')));
       const box = (await this.box).pub;
-      send(ws, { t: 'hello', v: 1, pub: this.deps.file.key.pub, sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [], findable: true });
+      if (this.ws !== ws || this.ended) return;
+      send(ws, { t: 'hello', directOnly: true, v: 1, pub: this.deps.file.key.pub, sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [], findable: true });
     } else if (frame.t === 'ready') {
+      if (frame.directOnly !== true) { this.ready = false; ws.close(); return; }
+      this.ready = true;
       this.attempt = 0;
-      if (this.ws === ws) this.deps.ready?.();
-      this.deps.log?.('waiting for a wake at the meeting server');
-    } else if (frame.t === 'pair') {
-      await this.pair(ws, frame);
+      this.deps.ready?.();
+      this.deps.log?.('waiting for a direct wake');
+    } else if (frame.t === 'intro' && frame.op === 'offer' && this.ready && Number.isSafeInteger(frame.ref)) {
+      this.offer(ws, frame);
     } else if (frame.t === RELAY_BEAT) {
       send(ws, { t: RELAY_BEAT });
     }
   }
 
-  /** A sealed request: a wake from one of my own PCs starts the app, one it sent by itself only a resting company's; anything else is refused. */
-  private async pair(ws: SleeperSocket, frame: Record<string, unknown>): Promise<void> {
-    const ref = frame.ref;
-    const box = await this.box;
+  private offer(ws: SleeperSocket, { from, pub, sdp, ref }: Frame): void {
+    const reply = (answer?: string) => this.ws === ws && this.ready && !this.ended
+      && send(ws, { t: 'intro', ref, ...(answer ? { op: 'answer', sdp: answer } : { op: 'no' }) });
+    // No ICE work or public address disclosure for a stranger. The signature is still mandatory on the channel.
+    if (typeof from !== 'string' || typeof sdp !== 'string' || !this.deps.file.pins.some((pin) => pin.fp === from && pin.pub === pub)) {
+      reply();
+      return;
+    }
+    this.rtc.answer(from, {
+      sdp, reply,
+      accept: (socket) => {
+        if (this.goneNow()) return socket.close();
+        const wire = new DirectWire(this.timers, 10_000, () => {});
+        if (!wire.attach(socket)) return;
+        wire.receive = (first) => {
+          wire.receive = undefined;
+          if (first.t !== 'pair' || !only(first, 'e', 'c') || !word(first.e) || first.e.length !== 43 || !word(first.c)) return wire.close();
+          void this.pair(wire, from, first).catch(() => wire.close());
+        };
+      },
+    });
+  }
+
+  private async pair(wire: DirectWire, from: string, frame: Frame): Promise<void> {
+    const session = this.box;
+    const box = await session;
     const cipher = await fromSender(box, frame.e, PAIR_INFO);
     const body = cipher ? await openJson(cipher, frame.c) : undefined;
-    const taken = cipher && body !== undefined ? this.taken.take(frame.e as string) : undefined;
-    if (taken === 'full') { this.box = newBox(); this.taken = new TakenKeys(); ws.terminate(); return; } // the next hello announces the new box
-    if (!cipher || taken !== 'first') { send(ws, { t: 'pairReply', ref, error: 'stale' }); return; }
-    const mine = !this.ended && checkWake(body, frame.from, this.deps.file.pins, { wakeFp: this.fp, box: box.pub }, (this.deps.now ?? Date.now)(), this.seen);
+    if (!wire.active || this.goneNow()) return;
+    const taken = cipher && body !== undefined && session === this.box ? this.taken.take(frame.e as string) : undefined;
+    if (taken === 'full') {
+      this.box = newBox();
+      this.taken = new TakenKeys();
+      this.seen.clear();
+      this.ws?.terminate(); // announce the new box
+    }
+    if (!cipher || taken !== 'first') { wire.last({ t: 'pairReply', error: 'stale' }); return; }
+    const mine = checkWake(body, from, this.deps.file.pins, { wakeFp: this.fp, box: box.pub }, (this.deps.now ?? Date.now)(), this.seen);
     const restOnly = mine && byItself(body);
     const woken = mine && (!restOnly || this.deps.rests?.() === true);
-    send(ws, { t: 'pairReply', ref, c: await sealJson(cipher, woken ? { ok: true } : mine ? CLOSED : REFUSED) });
-    if (!woken) return;
+    wire.last({ t: 'pairReply', c: await sealJson(cipher, woken ? { ok: true } : mine ? CLOSED : REFUSED) });
+    if (!woken || this.goneNow()) return;
     this.deps.log?.('woken by a linked PC: starting the app');
     this.deps.startApp(restOnly);
     // A rest-only start can still be declined. Keep listening until the app really runs.
@@ -156,6 +198,7 @@ export class Sleeper {
   }
 
   private closed(code: number, relay: string): void {
+    this.ready = false;
     this.ws = undefined;
     if (this.watchdog !== undefined) this.timers.clear(this.watchdog);
     this.watchdog = undefined;
@@ -178,6 +221,6 @@ export class Sleeper {
   }
 }
 
-function send(ws: SleeperSocket, frame: Record<string, unknown>): void {
-  try { ws.send(JSON.stringify(frame)); } catch { /* closing: the close handler reconnects */ }
+function send(ws: SleeperSocket, frame: Frame): boolean {
+  try { ws.send(JSON.stringify(frame)); return true; } catch { return false; /* closing: the close handler reconnects */ }
 }

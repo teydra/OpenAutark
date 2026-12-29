@@ -13,7 +13,7 @@ import { mayKeep } from '../../../src/runtime/company/rules.ts';
 import type { NotificationInput } from '../../../src/runtime/contracts.ts';
 import { DEVICES_ROUTE } from '../../../src/runtime/devices/connect-signals.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
-import { companyOf, Fresh, holding, how, keyOf, knowsBy, later, live, tells } from './outsiders.ts';
+import { companyOf, Fresh, hears, holding, HOUR, how, keeps, keyOf, knowsBy, later, live, saysOut, tells } from './outsiders.ts';
 import { company, join, level, makePc, pair, type Pc } from './pcs.ts';
 import { phoneKeys } from './phone.ts';
 import { settle, World, type Dev } from './rig.ts';
@@ -149,6 +149,26 @@ test('with nobody left who could settle it the notice comes after a few minutes;
   page.look();
   assert.deepEqual(page.said.map(({ kind, title, route, tag }) => ({ kind, title, route, tag })), [{ kind: 'important', title: '2 devices are on hold', route: DEVICES_ROUTE, tag: 'devices-on-hold' }]);
   assert.match(page.said[0]!.body!, /Mia phone/);
+});
+
+test('a person is told once about each device that is asked about (asks.ts), with who took out whom, and no more after the answer', async (t) => {
+  const devs = await five();
+  const [a, b, c, d] = devs as [Dev, Dev, Dev, Dev, Dev];
+  knowsBy(c, keyOf(d), keyOf(a)); // so Delta waits with Alpha, and its word is one against Beta's
+  const page = notices(c, { asks: () => c.company.asks() });
+  t.after(page.stop);
+  await hears(c, saysOut(b, keyOf(a), c.numbers.deviceByKey(keyOf(a))!.addedAt + 1));
+  assert.deepEqual(page.told(), [], 'one word alone is no question');
+  await hears(d, saysOut(d, keyOf(b)));
+  await tells(d, c);
+  page.look();
+  assert.deepEqual(page.said.splice(0).map(({ kind, title, body, route, tag }) => ({ kind, title, body, route, tag })), [{
+    kind: 'important', title: 'Is Alpha still yours?', body: 'Beta removed it, and Delta removed Beta. Answer in Settings › Devices.', route: DEVICES_ROUTE, tag: 'devices-asked',
+  }]);
+  assert.deepEqual([page.told(), notices(c, { asks: () => c.company.asks() }).told()], [[], []], 'also after a restart');
+  keeps(c, keyOf(a));
+  later(HOUR, ...devs);
+  assert.deepEqual(page.told(), []);
 });
 
 test('no notice for one that is kept or removed in time, nor on a PC that may not keep it', async (t) => {

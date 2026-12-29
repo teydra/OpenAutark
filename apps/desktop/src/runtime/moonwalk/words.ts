@@ -33,8 +33,11 @@ export const bare = (s: string): string => s
   .replace(/\[(?:(?:field|box|pick|choice|item|upload|drawing field|open) )?\d{3,4} ?/g, '')
   .replace(/[\]|#]/g, ' ').replace(/["“”„']/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
+/** A Windows path written as it is, C:\notes\new.txt or \\server\share: its backslashes are its own. Doubled ones are read as escaped. */
+const PATH = /^(?:[a-z]:\\(?!\\)|\\\\[^\\"])/i;
+
 /** The text in a quoted piece: \n is a new line, any other sign after a backslash stands for itself. */
-export const un = (s: string | null | undefined): string => (s ?? '').replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c));
+export const un = (s: string | null | undefined): string => (PATH.test(s ?? '') ? s!.replace(/\\"/g, '"') : (s ?? '').replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c)));
 
 // ---- addresses ----
 
@@ -69,10 +72,11 @@ export function address(a: string | null | undefined, here: string | null | unde
 
 /**
  * One line of the model. Beside what the hands can do (MoonCommand) there are lines only the job loop answers:
- * ready = the costly press is left to the other AI, lines = show lines with these words, done and stop = the end.
+ * ask = the person is asked and answers, lines = show lines with these words, more = the JOB breaks off and its rest
+ * is still being spoken, done and stop = the end.
  */
 export interface MoonLine extends Omit<MoonCommand, 'do'> {
-  do: MoonCommand['do'] | 'ready' | 'lines' | 'done' | 'stop';
+  do: MoonCommand['do'] | 'ask' | 'lines' | 'more' | 'done' | 'stop';
   /** press: words after the number that belong to no command. */
   tail?: string;
   /** The model marked the step itself as one that can't be taken back, and what it said about it. */
@@ -94,7 +98,7 @@ export function parse(line: string): MoonLine | null {
   let r: RegExpExecArray | null;
   if ((r = m('(\\d{3,4})(?: (.*))?'))) return { do: 'press', n: +r[1], ...(r[2] ? { tail: r[2] } : {}) };
   if ((r = m(`! ?(\\d{3,4})(?: ${Q})?`))) return { do: 'press', n: +r[1], final: un(r[2]) };
-  if ((r = m(`\\$ ?(\\d{3,4})(?: ${Q})?`))) return { do: 'ready', n: +r[1], text: un(r[2]) };
+  if ((r = m(`\\? ?${Q}`))) return { do: 'ask', text: un(r[1]) };
   if ((r = m(`([tas]) (\\d{3,4}) ${Q}`))) return { do: r[1] === 'a' ? 'add' : 'type', n: +r[2], text: un(r[3]), enter: r[1] === 's' };
   if ((r = m(`c (\\d{3,4}) ${Q} ${Q}`))) return { do: 'change', n: +r[1], old: un(r[2]), text: un(r[3]) };
   if ((r = m('p (\\d{3,4}) "?@?([\\w-]+\\.\\w+)"?'))) return { do: 'secret', n: +r[1], ref: `@${r[2]}` };
@@ -117,6 +121,7 @@ export function parse(line: string): MoonLine | null {
   if ((r = m('v(?: (\\d{3,4}))?( up)?'))) return { do: 'scroll', ...(r[1] ? { n: +r[1] } : {}), ...(r[2] ? { up: true } : {}) };
   if ((r = m(`l ${Q}`))) return { do: 'lines', text: un(r[1]) };
   if (s === 'b') return { do: 'back' };
+  if (s === '...' || s === '…') return { do: 'more' };
   if ((r = m(`u ${Q}`) ?? m('u (\\S+)'))) return { do: 'address', text: un(r[1]) };
   if ((r = m(`([=x]) ${Q}(?: ${Q})?`) ?? /^([=x]) "(.*?)"(?: "(.*)")?$/.exec(s))) return { do: r[1] === '=' ? 'done' : 'stop', text: un(r[2]), shown: un(r[3]) };
   return null;

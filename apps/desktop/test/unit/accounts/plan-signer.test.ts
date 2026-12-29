@@ -363,7 +363,7 @@ test('a CLI that only renews the login it found does not make it the person\'s',
   hooks.signing(at); // Max's, from his phone: it wrote his login, then she began one of her own
   write('max');
   hooks.signing(at);
-  assert.equal(renewed('  '), 'unclear');
+  assert.equal(renewed('    '), 'unclear'); // two spaces more would be as long as "mine": written in the same clock tick, the file looks untouched
   write('mine');
   writeNote(at.home, { signer: 'own' });
   await takeArrived(here, at, { signer: max, from: max }, false, 1, async () => { hooks.signing(at); write('max'); }, async () => true);

@@ -24,7 +24,28 @@ public final class Start {
     public static final String KEEP = "keep";
 
     private static Running running;
-    private static Parts parts;
+    private static final java.util.Map<Integer, Running> runs = new java.util.HashMap<>();
+    private static final java.util.Set<String> holders = new java.util.HashSet<>();
+    private static volatile int selected;
+
+    /** Slot zero keeps the original installation. Every later user has independent notes, requests, key and company book. */
+    public static int selected() { return selected; }
+    public static File folder(Context app, int slot) {
+        File root = app.getNoBackupFilesDir();
+        return slot == 0 ? root : new File(root, "users/" + slot);
+    }
+
+    /** Called with the previous page detached. An ending service retains only its own folder and callbacks. */
+    public static synchronized void select(Context context, int slot, Shelf companies) {
+        if (!Parts.ON || (selected == slot && running != null)) return;
+        if (running != null) for (String who : holders) running.let(who);
+        notice.accept(null);
+        runs.values().removeIf(Running::idle);
+        selected = slot;
+        running = null;
+        Running next = at(context.getApplicationContext(), companies);
+        for (String who : holders) next.hold(who);
+    }
     /** The page hears here that there is something new; on My ID's thread. */
     private static volatile Runnable changed = () -> {};
 
@@ -35,26 +56,40 @@ public final class Start {
 
     /** This phone's companies as far as My ID may know them; asked on My ID's thread. */
     public interface Shelf {
-        int count(Context app);
+        int currentUser(Context app);
+        int count(Context app, int slot);
         /** The public keys of the held ones. */
         Collection<String> held(Context app);
         /** A company another device gave, `seed` being this phone's key for it and `ref` its place there. Answers its id here, null: not stored. */
-        void store(Context app, Object grant, String company, byte[] seed, String ref, Consumer<String> stored);
+        void store(Context app, int slot, Object grant, String company, byte[] seed, String ref, Consumer<String> stored);
+        /** The PC of the company on screen, if that company is one of `slot`; and the keys of all of this user's (MyIdService.Host). */
+        default MyIdService.Pc pc(Context app, int slot) { return null; }
+        default Collection<String> mine(Context app, int slot) { return null; }
+        /** Who the person is, as another of their devices says; true: the picture of its digest is wanted (MyIdService.Host). */
+        default boolean person(Context app, Profile said, String picture, int slot) { return false; }
     }
 
     /** A page that comes back finds connections that may have slept. */
-    public static void hold(Context context, String who, Shelf companies, Consumer<String> ring) {
-        if (Parts.ON) notice = ring;
+    public static synchronized void hold(Context context, String who, Shelf companies, Consumer<String> ring) {
+        if (Parts.ON) {
+            if (running == null && KEEP.equals(who)) selected = companies.currentUser(context);
+            notice = ring;
+            holders.add(who);
+        }
         if (Parts.ON && at(context.getApplicationContext(), companies).hold(who) && PAGE.equals(who)) wake();
     }
 
-    public static void let(String who) {
+    public static synchronized void let(String who) {
+        holders.remove(who);
         Running here = here();
         if (here != null) here.let(who);
     }
 
     /** The phone woke, or its network changed. */
     public static void wake() { with(MyIdService::wake); }
+
+    /** The company on screen has its PC. */
+    public static void linked() { with(MyIdService::linked); }
 
     /** False: My ID is off or does not run now, and `work` never runs. */
     public static boolean with(Consumer<MyIdService> work) {
@@ -70,33 +105,34 @@ public final class Start {
     private static synchronized Running here() { return running; }
 
     private static synchronized Running at(Context app, Shelf companies) {
-        if (running == null) running = new Running(Parts.ON, () -> made(app, companies));
+        if (running == null) running = runs.computeIfAbsent(selected, slot -> new Running(Parts.ON, () -> made(app, companies, slot)));
         return running;
     }
 
-    private static Running.Made made(Context app, Shelf companies) {
+    private static Running.Made made(Context app, Shelf companies, int slot) {
         Loop loop = new Loop();
         NetworkWake.also(app, Start::wake);
         MyIdService.Host host = new MyIdService.Host() {
             @Override public Notes.Card card() { return new Notes.Card(name(), Notes.Card.PHONE); }
-            @Override public int companies() { return companies.count(app); }
+            @Override public int companies() { return companies.count(app, slot); }
             @Override public Collection<String> held() { return companies.held(app); }
-            @Override public void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { companies.store(app, grant, company, seed, ref, stored); }
-            @Override public void changed() { changed.run(); }
-            @Override public void ring(String kind) { notice.accept(kind); }
+            @Override public void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { if (selected == slot) companies.store(app, slot, grant, company, seed, ref, stored); else stored.accept(null); }
+            @Override public MyIdService.Pc pc() { return companies.pc(app, slot); }
+            @Override public Collection<String> mine() { return companies.mine(app, slot); }
+            @Override public boolean person(Profile said, String picture) { return companies.person(app, said, picture, slot); }
+            @Override public void changed() { if (selected == slot) changed.run(); }
+            @Override public void ring(String kind) { if (selected == slot) notice.accept(kind); }
         };
         return new Running.Made(loop, () -> {
             WifiManager.MulticastLock lock = lock(app);
-            return new MyIdService(parts(app), System::currentTimeMillis, loop, Crypto::random, Math::random, host,
+            return new MyIdService(parts(app, slot), System::currentTimeMillis, loop, Crypto::random, Math::random, host,
                 Meeting.over(ConnectionAddress.DEFAULT_RELAY, loop, loop.io()),
                 () -> new LanNet(loop, loop.io(), LanNet.Where.PHONE, () -> held(lock, true), () -> held(lock, false)));
-        }, () -> { NetworkWake.also(app, null); loop.stop(); });
+        }, () -> { synchronized (Start.class) { if (selected == slot) NetworkWake.also(app, null); } loop.stop(); });
     }
 
-    /** One for the process, whichever start comes first: a second would be a second that speaks for the key. */
-    private static synchronized Parts parts(Context app) {
-        if (parts == null) parts = Parts.open(Parts.ON, () -> new FolderDisk(new File(app.getNoBackupFilesDir(), FolderDisk.FOLDER)), KeystoreSeal::new, System::currentTimeMillis, Crypto::random);
-        return parts;
+    private static Parts parts(Context app, int slot) {
+        return Parts.open(Parts.ON, () -> new FolderDisk(new File(folder(app, slot), FolderDisk.FOLDER)), () -> new KeystoreSeal(slot), System::currentTimeMillis, Crypto::random);
     }
 
     private static String name() { return (Build.MANUFACTURER + " " + Build.MODEL).trim(); }

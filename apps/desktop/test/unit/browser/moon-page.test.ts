@@ -9,7 +9,6 @@ import type { TargetRead } from '../../../src/shared/model/commit-target.ts';
 import type { MoonCall, MoonSeat } from '../../../src/shared/model/moon-call.ts';
 import { MoonEngine } from '../../../src/shared/model/moon-engine.ts';
 import type { EyesRead } from '../../../src/shared/model/moon-look.ts';
-import { TIME_OVER } from '../../../src/shared/model/moon-permit.ts';
 import { HiddenFields } from '../../../src/shared/secrets/hidden-fields.ts';
 import { MoonRefused } from '../../../src/runtime/moonwalk/job-refused.ts';
 import type { MoonCommand } from '../../../src/runtime/moonwalk/types.ts';
@@ -29,17 +28,16 @@ function tab(id = 'first') {
   const page: EyesRead = {
     title: 'Basket', url, focus: 1, lines: [['Cart: ', 0, ' ', 1]],
     items: [
-      { kind: '', name: 'Pay', state: '', about: 'Basket', how: 'pay', to: '/pay' },
-      { kind: 'field', name: 'Password', state: 'empty', about: '', enter: 'Submit' },
+      { kind: '', name: 'Pay', state: '', about: 'Basket', to: '/pay' },
+      { kind: 'field', name: 'Password', state: 'empty', about: '' },
     ],
   };
   const state = {
-    unchanged: true, spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1,
-    focused: true, moveOnKey: false, tag: 'INPUT', focusTarget: null as TargetRead | null, onProof: () => {}, onDown: () => {},
+    spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1,
+    focused: true, moveOnKey: false, tag: 'INPUT', focusTarget: null as TargetRead | null, onDown: () => {},
     timer: false, // the safety timer of a click ends before the browser answers
   };
   function evaluate(script: string): unknown {
-    if (script === '__moon.unchanged()') return state.unchanged;
     if (script === '__moon.read()') return structuredClone(page);
     if (script === 'document.readyState') return 'complete';
     if (script === 'location.hostname') return 'shop.example';
@@ -49,7 +47,6 @@ function tab(id = 'first') {
     if (script.startsWith('__moon.kind(')) return { tag: state.tag, type: 'password' };
     if (script.startsWith('__moon.cursor(')) return { had: 1 };
     if (script.startsWith('__moon.holds(')) return state.focused;
-    if (script.startsWith('__moon.permits(')) { state.onProof(); return null; }
     if (script.startsWith('__moon.landed(')) return null;
     if (script === 'globalThis.__moon?.end?.()') return undefined;
     if (script.includes('__moon.hand()')) return state.focusTarget;
@@ -108,9 +105,7 @@ test('one look fills the loop; a change costs one settle and no extra trip to lo
   assert.equal(page.names[101], 'Password');
   assert.equal(page.state[101], 'empty');
   assert.equal(page.what[100], 'Pay in "Basket"');
-  assert.equal(page.how[100], 'pay');
   assert.equal(page.to[100], '/pay');
-  assert.equal(page.enter[101], 'Submit');
   assert.equal(page.raw, url);
   assert.equal(page.url, url);
   assert.equal(page.ask || page.pending, false);
@@ -123,16 +118,6 @@ test('one look fills the loop; a change costs one settle and no extra trip to lo
   assert.deepEqual(trips, ['begin', 'look', 'settle']);
   await page.close();
   assert.equal(one.events.size, 0);
-});
-
-test('a late change without an approval prompt stops clicks and Enter before input', async () => {
-  const { one, page } = await setup();
-  one.state.unchanged = false;
-  assert.match(String(await page.do({ do: 'press', n: 100 })), /page changed/);
-  assert.match(String(await page.do({ do: 'key', keys: 'enter' })), /page changed/);
-  assert.equal(one.mouse().some((m) => m.type === 'mousePressed'), false);
-  assert.equal(one.sent.some((s) => s.method === 'Input.dispatchKeyEvent'), false);
-  await page.close();
 });
 
 test('a closed address opens neither as the start, nor typed, nor by a link or a key on it', async () => {
@@ -367,102 +352,6 @@ test('a stale target can be read again; after approval, the same button must sti
   assert.match(String(await page.do({ do: 'press', n: 100 })), /not what was agreed/);
   assert.equal(one.mouse().some((m) => m.type === 'mousePressed'), false);
   await page.close();
-});
-
-test('the allowed press stays out once an approval or a slow page has used up the time of the job', async () => {
-  const permit = { button: 'Pay', to: 'Ben', fields: [{ text: 'Hi' }] };
-  for (const [where, spent, goes] of [['approval', 1500, false], ['approval', 500, true], ['proof', 1500, false], ['proof', 500, true]] as const) {
-    let wait: (ms: number) => void = () => {};
-    const made = await setup(false, async () => { if (where === 'approval') wait(spent); return {}; });
-    wait = made.wait;
-    if (where === 'proof') made.one.state.onProof = () => { wait(spent); };
-    assert.equal(await made.page.do({ do: 'press', n: 100, permit, within: 1000 }), goes ? null : TIME_OVER, `${where} ${spent}`);
-    assert.equal(made.one.mouse().filter((m) => m.type === 'mousePressed').length, goes ? 1 : 0, `${where} ${spent}`);
-    await made.page.close();
-  }
-});
-
-const PERMIT = { button: 'Pay', to: 'Ben', fields: [{ text: 'Hi' }] };
-const downs = (one: { mouse(): Record<string, unknown>[] }): number => one.mouse().filter((m) => m.type === 'mousePressed').length;
-
-test('a wait on the way to the tab counts against the time of the allowed press, thinking before it does not', async () => {
-  for (const [thought, way, goes] of [[0, 1500, false], [0, 500, true], [60_000, 1500, false], [60_000, 500, true]] as const) {
-    const made = await setup(false, undefined, (call, wait) => { if (call.op === 'do') wait(way); });
-    made.wait(thought);
-    assert.equal(await made.page.do({ do: 'press', n: 100, permit: PERMIT, within: 1000 }), goes ? null : TIME_OVER, `${thought} ${way}`);
-    assert.equal(downs(made.one), goes ? 1 : 0, `${thought} ${way}`);
-    await made.page.close();
-  }
-});
-
-test('whatever ends the allowed press before it touches the page is a reason; for any other command it is an error', async () => {
-  type Made = Awaited<ReturnType<typeof setup>>;
-  const cases: [string, RegExp, (stop: () => void) => MoonGate | undefined, (made: Made) => void][] = [
-    ['the approval breaks', /no answer from the app/, () => async () => { throw new Error('no answer from the app'); }, () => {}],
-    ['a stop while the approval is open', /job is over/, (stop) => async () => { stop(); return {}; }, () => {}],
-    ['the tab breaks during the proof', /the page does not answer/, () => undefined, (made) => { made.one.state.onProof = () => { throw new Error('Target closed'); }; }],
-  ];
-  for (const [title, why, gate, prepare] of cases) {
-    for (const permit of [PERMIT, undefined]) {
-      if (!permit && title.includes('proof')) continue; // only the allowed press is proved
-      let made: Made | undefined;
-      made = await setup(false, gate(() => { void made!.page.close(); }));
-      prepare(made);
-      const going = made.page.do({ do: 'press', n: 100, permit, within: 1000 });
-      if (permit) assert.match(String(await going), why, title);
-      else await assert.rejects(going, why, title);
-      assert.equal(downs(made.one), 0, title);
-      await made.page.close();
-    }
-  }
-  const asked: string[] = [];
-  const refused = await setup(false, decliningGate(asked));
-  await assert.rejects(refused.page.do({ do: 'press', n: 100, permit: PERMIT, within: 1000 }), (error) => error instanceof MoonRefused);
-  await refused.page.close();
-});
-
-test('an error once the allowed press has begun stays an error: nobody knows whether it went', async () => {
-  for (const [human, timer] of [[false, false], [false, true], [true, true]]) {
-    const made = await setup(human);
-    made.one.state.timer = timer!;
-    made.one.state.onDown = () => { throw new Error('Target closed'); };
-    await assert.rejects(made.page.do({ do: 'press', n: 100, permit: PERMIT, within: 5000 }), /Target closed/, `${human} ${timer}`);
-    assert.equal(downs(made.one), 1);
-    await made.page.close();
-  }
-});
-
-test('a tab or a job that ends while the allowed press goes leaves it uncertain; any other press goes on as before', async () => {
-  type Made = Awaited<ReturnType<typeof setup>>;
-  const ends: [string, (made: Made) => void][] = [
-    ['its tab closes', (made) => made.engine.gone('first')],
-    ['the job is stopped', (made) => { void made.page.close(); }],
-    ['its window closes and the tab behind it is next', (made) => made.engine.gone('window')],
-  ];
-  for (const [title, end] of ends) {
-    for (const permit of [PERMIT, undefined]) {
-      const made = await setup();
-      let { one } = made;
-      if (title.includes('window')) {
-        one = tab('window');
-        made.engine.follow(one.seat);
-        await made.page.look();
-      }
-      one.state.onDown = () => end(made);
-      const going = made.page.do({ do: 'press', n: made.page.order[0], permit, within: 1000 });
-      if (permit) await assert.rejects(going, /ended while it was pressed/, title);
-      else assert.equal(await going, null, title);
-      assert.equal(downs(one), 1, title);
-      await made.page.close();
-    }
-  }
-});
-
-test('a window that the allowed press opens shows that it arrived', async () => {
-  const made = await setup();
-  made.one.state.onDown = () => made.one.emit('Page.javascriptDialogOpening', { type: 'alert', message: 'Sent' });
-  assert.equal(await made.page.do({ do: 'press', n: 100, permit: PERMIT, within: 1000 }), null);
-  await made.page.close();
 });
 
 test('a password stays on its host and is hidden in the address, the page, the loop and the next dialog', async () => {

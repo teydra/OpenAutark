@@ -95,7 +95,8 @@ async function main() {
   const part = (title, work, must) => step(title, async () => { try { await work(); } catch (error) { await phone.failed?.(title); throw error; } }, must);
   const messages = () => phone.call('messages.list', { conversationId: phone.chat, limit: 50 });
   let manager, company;
-  const companyId = async () => (await phone.call('remote.state')).self.companyId;
+  // The person's own ID here, not the company's: that one exists once a meeting server confirmed it, and this phone has none.
+  const myId = async () => (await until(() => phone.call('remote.state'), (state) => Boolean(state?.self?.myId), 'the company to have its key')).self.myId;
 
   /** A message to the Manager and its whole turn: one turn, every step right, the answer in the chat, the file and the commit on the
    *  phone's disk, where there was none before. The seconds it took. */
@@ -116,7 +117,7 @@ async function main() {
   };
   /** The company as it was: the same ID, and the chat with what was said in it. */
   const theSame = async (tag) => {
-    need(await companyId() === company, 'another company is open than before');
+    need(await myId() === company, 'another company is open than before');
     need((await messages()).some((message) => message.authorId === manager.id && message.body?.includes(wrote(tag))), 'the chat does not hold what was said before');
   };
 
@@ -124,8 +125,8 @@ async function main() {
 
   await part('the Manager works on the phone', async () => {
     manager = (await phone.call('agents.list')).find((agent) => agent.template === 'manager');
-    company = await companyId();
-    need(manager && company, 'the company has no Manager or no ID');
+    company = await myId();
+    need(manager && company, 'the company has no Manager or no key');
     const devices = (await phone.call('devices.list')).filter((device) => device.status !== 'revoked');
     fact(`the company's devices: ${devices.map((device) => `${device.name} (${device.kind}, ${device.status})`).join('; ')}`);
     need(devices.filter((device) => device.kind === 'pc').length === 1, 'the company has another PC than this phone');
