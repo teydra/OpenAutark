@@ -79,7 +79,7 @@ async function own(conversationId: string, callId: string, share: ReturnType<typ
 }
 
 /** Room for the check words of a picture that goes to the live voice, large enough to survive its shrinking. */
-const CHECK_STRIP = 64;
+export const CHECK_STRIP = 64;
 
 /** The tiles in one picture; one whose video does not come is left out, and `drawn` says which are in it. `into`: the live voice's canvas, with its check words above (voice-sight.ts); nothing is painted once `still` says the choice has changed. */
 export async function composed(callId: string, conversationId: string, tiles: readonly LookTile[], into?: { canvas: HTMLCanvasElement; check: string; still(): boolean }): Promise<Taken | null> {

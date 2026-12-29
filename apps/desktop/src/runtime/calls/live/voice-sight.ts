@@ -42,6 +42,10 @@ export function voiceVideo(hub: CallLive, entry: LiveEntry, video: VoiceVideo): 
   const check = wordsOf(video.check ?? '');
   const on = video.videos > 0 && check.length > 0;
   const sight = sights.get(entry);
+  if (video.changed) {
+    if (on && sight?.check.join(' ') === check.join(' ')) entry.session?.otherPicture?.();
+    return;
+  }
   if (!on && (!sight || (check.length && check.join(' ') !== sight.check.join(' ')))) return;
   if (on) sights.set(entry, { check, since: hub.nowMs(), open: sight?.open ?? false });
   else sights.delete(entry);

@@ -43,8 +43,9 @@ The search shows these first where they fit.
 - Garden: `mein-schoener-garten.de` `rhs.org.uk` `gardening.stackexchange.com`
 
 ## Left out of the search
-Shops, picture walls, closed networks and paid copies: a program gets no text there, or a text that only sells.
+Shops, picture walls, closed networks, paid copies and copies of GitHub: a program gets no text there, a text that only sells, or one whose original is better.
 - `amazon.com` `amazon.de` `ebay.com` `ebay.de` `etsy.com` `aliexpress.com` `temu.com` `fiverr.com` `udemy.com` `apps.apple.com` `play.google.com`
 - `pinterest.com` `pinterest.de` `dribbble.com` `behance.net` `99designs.com` `99designs.de` `freepik.com` `shutterstock.com` `canva.com`
 - `facebook.com` `instagram.com` `tiktok.com` `x.com` `twitter.com` `linkedin.com` `quora.com` `youtube.com`
 - `scribd.com` `studylib.net` `coursehero.com` `chegg.com` `slideshare.net` `issuu.com` `eduki.com` `template.net`
+- `upd.dev` `source.tanstack.com` `github.fgcndigital.com`

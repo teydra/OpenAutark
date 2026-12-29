@@ -43,9 +43,10 @@ export interface LookTile { pictureAgent?: string; kind?: CallShareKind; from?: 
 /**
  * The chosen videos on their way to the call's live voice, as its window says it (calls.voiceVideo): how many are in the
  * picture (0: none goes out any more), its size, `check`: the two words at its top edge – never told to the voice, so only
- * one that sees the picture can say them –, and at the end what left (getStats).
+ * one that sees the picture can say them –, and at the end what left (getStats). `changed`: the same videos have just become
+ * another picture (another page, another window).
  */
-export interface VoiceVideo { revision?: string; videos: number; check?: string; width?: number; height?: number; sent?: { frames: number; keyframes: number; kB: number; codec: string } }
+export interface VoiceVideo { revision?: string; videos: number; check?: string; changed?: boolean; width?: number; height?: number; sent?: { frames: number; keyframes: number; kB: number; codec: string } }
 /** The ChatGPT plan route. The public route also needs a video-enabled model and explicit opt-in. */
 export const VOICE_VIDEO_ENGINE = 'codex-live';
 
