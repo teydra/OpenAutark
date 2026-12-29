@@ -121,6 +121,7 @@ import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
+import com.teydralab.autark.android.relay.PageTexts;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.shell.FullAccess;
 import com.teydralab.autark.android.usage.UsageCount;
@@ -539,7 +540,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed, String connectionHint) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("texts", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             status.put("dictationMic", true);
@@ -707,6 +708,7 @@ final class NativePort {
             case "home": if (atHome()) home.heard(in, origin.get(), this::send); else if (home != null) HomePage.refuse(in, this::send); break;
             case "myId": case "myId.pad": if (myId != null) myId.heard(in, data); break;
             case "link": linkFrame(data); break;
+            case "texts": texts(data); break;
             case "sync.ready": syncReady(in.optInt("probe", 0)); break;
             case "sync.lists-received": if (attached != null) attached.listsReceived(in.optLong("id", -1), syncGeneration, listener.inFront()); break;
             case "frame": frame(text(in, "key"), text(in, "html"), text(in, "policy")); break;
@@ -818,6 +820,8 @@ final class NativePort {
             }
         };
         attached.attach(sink);
+        PageTexts texts = current.texts();
+        if (texts != null) texts.page(said -> sendText(mine, Json.write(said)));
     }
 
     /** A press in the app's window, on its way to the page (MainActivity). Of the keys only those that press what has the focus. */
@@ -852,6 +856,14 @@ final class NativePort {
             if (by != null) map.put("tap", by); else map.remove("tap");
             target.fromPage(map);
         }
+    }
+
+    /** The page's chat lines while no link stands, and what it took of those that came so (relay/PageTexts). */
+    private void texts(String data) {
+        PhoneConnection current = connection.get();
+        PageTexts texts = current == null ? null : current.texts();
+        if (texts == null) return;
+        try { texts.said(Json.object(data)); } catch (IllegalArgumentException error) { /* not a word of the page */ }
     }
 
     /** P8: an ```app frame the page fetched over the link: the entrance keeps it; the page hears where. */
