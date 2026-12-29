@@ -65,7 +65,7 @@ function known(to: To): { secret: Bytes; sought: Sought } {
   if ('number' in to) return { secret: digitsSecret(to.digits), sought: { number: to.number } };
   if ('qr' in to) return { secret: to.qr, sought: { fingerprint: to.fingerprint } };
   const parts = codeParts(to.code);
-  if (!parts) throw new WorkforceError('invalid', 'This is no whole join code.');
+  if (!parts) throw new WorkforceError('bad_request', 'This is no whole join code.');
   return { secret: parts.secret, sought: { bind: parts.bind } };
 }
 

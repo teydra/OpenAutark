@@ -17,6 +17,7 @@ import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { broadcastAddresses } from '../devices/discovery.ts';
 import type { Finding } from '../devices/finding.ts';
+import type { Pairing } from '../devices/typed.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { PersonCompanies } from './companies/start.ts';
@@ -56,7 +57,7 @@ declare module '../contracts.ts' {
 }
 
 /** Tests turn it on here, never by changing the constant. */
-export interface MyIdStart { mesh?: Pick<DeviceMesh, 'call' | 'online' | 'register'>; identity?: DeviceIdentity; finding?: Finding; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
+export interface MyIdStart { mesh?: Pick<DeviceMesh, 'call' | 'online' | 'register'>; identity?: DeviceIdentity; finding?: Finding; pairing?: Pairing; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
 
 /** An address on this PC where nobody answers: a test profile must not knock at our server. */
 const NOWHERE = 'ws://127.0.0.1:9';
@@ -165,7 +166,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         if (tried) changed();
         return tried;
       },
-      store, clock: s.clock, timers, log: s.log, ...(start.finding ? { finding: start.finding } : {}), host: s.host, company, card, changed, kinds: own.kinds,
+      store, clock: s.clock, timers, log: s.log, ...(start.finding ? { finding: start.finding } : {}), ...(start.pairing ? { pairing: start.pairing } : {}), host: s.host, company, card, changed, kinds: own.kinds,
       alone: () => begins(),
       linked: (is) => {
         if (is !== 'in' && is !== 'ask') return {};
