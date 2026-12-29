@@ -9,8 +9,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -22,7 +24,7 @@ public final class Found {
         void ready(String fp);
         /** The other device made this connection and expects this side's answer. */
         void came(String fp, Pipe pipe);
-        /** `stored` once it is kept, or needs no keeping: then the other device stops saying it. */
+        /** Any but `text` (Texts). `stored` once it is kept, or needs no keeping: then the other device stops saying it. */
         void word(String fp, Map<String, Object> word, Runnable stored);
         /** Someone unknown shows its rows; `stored` once the device is in the list. */
         default void row(String key, List<Object> rows, Runnable stored) {}
@@ -54,6 +56,9 @@ public final class Found {
 
     private static final class One {
         final String key, fp;
+        final boolean texts;
+        /** What is said to it of the texts that wait; the finder's thread only. */
+        Set<String> saying = Collections.emptySet();
         /** `known`: heard over the relays at some time; `heard`: in this run. */
         boolean known, heard, linked;
         long since;
@@ -63,9 +68,10 @@ public final class Found {
         /** Its offers that are being answered now. */
         int answers;
 
-        One(String key, String fp) {
+        One(String key, String fp, boolean texts) {
             this.key = key;
             this.fp = fp;
+            this.texts = texts;
         }
     }
 
@@ -74,9 +80,14 @@ public final class Found {
     private final String me;
     private final Finder finder;
     private final Map<String, One> byKey = new HashMap<>(), byFp = new HashMap<>();
+    /** What follow() and writes() said last. */
+    private Collection<Peer> peers = Collections.emptyList();
+    private Collection<String> friends = Collections.emptyList();
+    private final Runnable due = this::due;
+    private volatile Texts texts;
     private boolean closed;
 
-    private Found(Finding finding, DeviceKey key, boolean door, Side side) {
+    Found(Finding finding, DeviceKey key, boolean door, Side side) {
         this.finding = finding;
         this.side = side;
         me = Crypto.b64url(key.pub());
@@ -91,13 +102,30 @@ public final class Found {
 
     // ------------------------------------------------------------------ what its owner says
 
+    /** The texts that go this way, and who reads those that come; once, before the first follow(). */
+    public void carries(Texts box) {
+        texts = box;
+        box.onChange(due);
+        due();
+    }
+
     /** All devices to find, as the list is now. */
-    public void follow(Collection<Peer> peers) {
+    public void follow(Collection<Peer> peers) { list(new ArrayList<>(peers), null); }
+
+    /** The keys of all devices to write with that are not in that list: they get texts and never a link. */
+    public void writes(Collection<String> keys) { list(null, new ArrayList<>(keys)); }
+
+    /** Null: as before. */
+    private void list(Collection<Peer> follows, Collection<String> writes) {
         List<Finder.Other> others = new ArrayList<>();
         List<Pipe> old = new ArrayList<>();
         synchronized (this) {
             if (closed) return;
+            if (follows != null) peers = follows;
+            if (writes != null) friends = writes;
             Map<String, One> now = new HashMap<>();
+            Set<String> listed = new HashSet<>();
+            for (Peer peer : peers) listed.add(peer.key);
             for (Peer peer : peers) {
                 if (peer.key.equals(me)) continue;
                 if (peer.gone != null) {
@@ -105,15 +133,18 @@ public final class Found {
                     continue;
                 }
                 One one = byKey.get(peer.key);
-                if (one == null) {
-                    byte[] pub;
-                    try { pub = Crypto.fromB64url(peer.key); } catch (IllegalArgumentException bad) { continue; }
-                    one = new One(peer.key, Crypto.fingerprint(pub));
-                    one.known = finding.memory.has(pair(one));
-                    one.since = finding.time.elapsed();
-                }
+                if (one == null || one.texts) one = one(peer.key, false);
+                if (one == null) continue;
                 now.put(one.key, one);
                 others.add(Finder.Other.listed(one.key, peer.phone, one.known, peer.rows));
+            }
+            for (String key : friends) {
+                if (key.equals(me) || listed.contains(key)) continue;
+                One one = byKey.get(key);
+                if (one == null || !one.texts) one = one(key, true);
+                if (one == null) continue;
+                now.put(key, one);
+                others.add(Finder.Other.texts(key));
             }
             for (One one : byKey.values()) {
                 if (now.get(one.key) == one || one.pipe == null) continue;
@@ -129,6 +160,35 @@ public final class Found {
             finder.others(others);
         }
         for (Pipe pipe : old) pipe.close();
+        due();
+    }
+
+    /** Null: no key. */
+    private One one(String key, boolean texts) {
+        byte[] pub;
+        try { pub = Crypto.fromB64url(key); } catch (IllegalArgumentException bad) { return null; }
+        One one = new One(key, Crypto.fingerprint(pub), texts);
+        one.known = finding.memory.has(pair(one));
+        one.since = finding.time.elapsed();
+        return one;
+    }
+
+    /** Says what waits for these devices, and no longer what went from the box. */
+    private void due() {
+        Texts box = texts;
+        if (box != null) finding.post(() -> {
+            List<One> all;
+            synchronized (this) { all = new ArrayList<>(byKey.values()); }
+            for (One one : all) {
+                Set<String> now = new HashSet<>();
+                for (Texts.Out out : box.due(one.key, finding.wall() / 1000)) {
+                    now.add(out.doc);
+                    finder.say(one.key, out.doc, out.word, out.told); // once more is nothing new
+                }
+                for (String doc : one.saying) if (!now.contains(doc)) finder.drop(one.key, doc);
+                one.saying = now;
+            }
+        });
     }
 
     private String pair(One one) { return Crypto.fingerprint(Crypto.utf8(me + "|" + one.key)).substring(0, 32); }
@@ -207,6 +267,7 @@ public final class Found {
             byKey.clear();
             byFp.clear();
         }
+        if (texts != null) texts.offChange(due);
         finding.gone(this);
         finder.close();
         for (Pipe pipe : old) pipe.close();
@@ -218,7 +279,7 @@ public final class Found {
     public synchronized boolean server(String fp) { return serverIn(byFp.get(fp)) <= 0; }
 
     private long serverIn(One one) {
-        if (one == null || !one.known || one.linked) return 0;
+        if (one == null || !one.known || one.linked || one.texts) return 0;
         return one.since + (finder.standing() ? SERVER_MS : NO_LINE_MS) - finding.time.elapsed();
     }
 
@@ -329,7 +390,10 @@ public final class Found {
 
         @Override public void word(String key, Map<String, Object> word, Runnable stored) {
             String fp = fpOf(key);
-            if (fp != null) side.word(fp, word, stored);
+            if (fp == null) return;
+            if (!"text".equals(word.get("w"))) side.word(fp, word, stored);
+            else if (texts == null) stored.run(); // nobody here reads texts
+            else texts.take(key, word, finding.wall() / 1000, stored);
         }
 
         @Override public boolean knows(String key) { return fpOf(key) != null || side.knows(key); }
