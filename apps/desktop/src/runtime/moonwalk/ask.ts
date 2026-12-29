@@ -1,7 +1,8 @@
 // Moonwalk's line to the models, over the company's own accounts: a job asks, hears commands as they become final, and
 // gets one bill line for each time a model was asked. One line belongs to one job; close() ends the conversation it kept.
 // A question that breaks before its first command is sent again. Once a command went out it was pressed already, so a later
-// break ends the question with the commands that came. When an account fails (its limit, its sign-in), another one goes on, once.
+// break ends the question with the commands that came. When an account fails (its limit, its sign-in) or the worker's model never
+// answers, the next one that is connected goes on, for as long as there is a next one (ask-seats.ts).
 // A try ends in its time whatever the engine does: the caller hears it at once, and the call is stopped behind it.
 // Owns: the tries, their time, the bill, and what the account services hear of a failure. Never: chooses the model
 // (ask-seats.ts), speaks a provider's language (ask-key.ts, ask-plan.ts), or reads what a line means.
@@ -51,6 +52,7 @@ interface Tried { text: string; given: boolean; late: boolean; stop: MoonTry['st
 export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}): MoonLine {
   const plan = options.plan ?? planLine(s);
   const last = new Map<MoonRole, MoonSeat>();
+  const hung = new Map<MoonRole, Set<string>>(); // accounts that never answered in this job, while another one could go on
   const pause = options.pause ?? ((ms: number) => new Promise<void>((done) => { setTimeout(done, ms); }));
 
   const report = (seat: MoonSeat, usage: TokenUsage) => {
@@ -61,7 +63,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
     const started = performance.now();
     // Only who works the page issues independent commands. A login choice needs its whole answer.
     const give = works(question.role) ? question.onLine : undefined;
-    question.onModel?.(seat.model.model, seat.model.provider === 'codex');
+    question.onModel?.(seat.model.model, !/claude/i.test(seat.model.model)); // Claude alone was seen to write no line twice by mistake
     const reader = lineReader(give);
     const used: MoonUsed = {};
     const stop = new AbortController();
@@ -108,8 +110,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
 
   const ask: MoonAsk = async (question, bill) => {
     const tries = Math.max(1, question.tries ?? TRIES);
-    const out = new Set<string>();
-    let moved = false;
+    const out = new Set<string>(hung.get(question.role));
     let broke = 0; // on this seat
     let seat = pickSeat(s, question.role, out, last.get(question.role));
     for (let at = 1; ; at++) {
@@ -125,12 +126,13 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
       }
       const goOn = at < tries && !tried.late;
       if (goOn && breaks(tried.error, failure) && broke++ === 0) { await pause(PAUSE_MS * at); continue; }
-      const next = goOn && failure && !moved ? other(seat, question.role, failure, out) : undefined;
+      const next = failure || (tried.late && works(question.role)) ? other(seat, question.role, failure, out) : undefined;
       if (next) {
-        note(seat, tried);
+        if (failure) note(seat, tried);
+        else hung.set(question.role, new Set(out)); // no question of this job waits for it again
         seat = next;
-        moved = true;
         broke = 0;
+        at = 0; // the next one has all its tries; `out` grows with each, so this ends
         continue;
       }
       // Nobody else can: a break is tried again here, and so is a key's limit, which is often one of a few seconds.
@@ -148,7 +150,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
   };
 
   /** The next seat without what just failed: the model there when the provider no longer has it, else the account with its twins. */
-  const other = (seat: MoonSeat, role: MoonRole, failure: AccountFailure, out: Set<string>): MoonSeat | undefined => {
+  const other = (seat: MoonSeat, role: MoonRole, failure: AccountFailure | undefined, out: Set<string>): MoonSeat | undefined => {
     if (failure === 'gone') out.add(seat.model.id);
     else for (const one of [seat.account, ...twins(s.accounts, seat.account)]) out.add(one.id);
     try { return pickSeat(s, role, out); } catch { return undefined; }

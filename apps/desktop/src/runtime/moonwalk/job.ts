@@ -99,7 +99,7 @@ class Walk extends JobState {
         const unseated = error instanceof WorkforceError && error.details?.moonwalk === 'no_account';
         this.end = {
           end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). The step under way may have gone through; what stands below was done before it, nothing after it.`,
-          plain: unseated ? 'I had to stop here: no account can go on right now, its limit may be reached.' : `Something went wrong: ${why.slice(0, 200)}`,
+          plain: unseated ? 'I had to stop here: none of your connected AI accounts can go on right now. You can connect another one in Settings › Models.' : `Something went wrong: ${why.slice(0, 200)}`,
         };
       }
     }
