@@ -10,12 +10,14 @@
 // explain choice adds "reason" and "second" {choice, reason} to the schema and the answer.
 // The same class serves a second way on another runner (compose/decisions.ts: the ChatGPT plan's lean call, which also reads
 // a request's files) – one prompt, one schema, one parsing for both; id names the way in `by` and in the log.
+// An option a strict schema refuses (a quote, a line break) is asked by its letter (option-keys.ts, 29.12.2026).
 // Owns: the decision prompt + JSON schema per type, answer parsing and that one escalation.
 // Never: free-form text answers; it returns only what the schema allows; never a third call.
 
 import type { DecisionRequest, DecisionResult } from '../contracts.ts';
 import type { DecisionBackend, StructuredRunner } from './types.ts';
 import { clampEffort } from '../models/efforts.ts';
+import { optionKeys } from './option-keys.ts';
 
 /** Below this confidence a low-effort answer is asked again at medium (service.ts SURE_CONFIDENCE). */
 export const ESCALATE_BELOW = 0.55;
@@ -36,6 +38,9 @@ export function systemFor(request: Pick<DecisionRequest, 'instructions' | 'expla
   const own = request.instructions?.trim();
   return [SYSTEM, ...(own ? ['', own] : []), ...(request.explain && request.type === 'choice' ? ['', EXPLAIN] : [])].join('\n');
 }
+
+/** Options that stand behind letters: how the answer names one. */
+const LETTERS = 'Each option stands behind its letter. "choice" is the letter alone; in a "reason" I name an option by its words.';
 
 export function schemaFor(request: DecisionRequest): Record<string, unknown> {
   const confidence = { type: 'number', minimum: 0, maximum: 1 };
@@ -66,12 +71,12 @@ function parse(result: { text: string; structured?: unknown }): Record<string, u
 }
 
 /** An explain answer's raw reason and second (the hub checks and trims them). */
-function explainOf(answer: Record<string, unknown>): Pick<DecisionResult, 'reason' | 'second'> {
+function explainOf(answer: Record<string, unknown>, back: (choice: string) => string): Pick<DecisionResult, 'reason' | 'second'> {
   const second = answer.second && typeof answer.second === 'object' ? answer.second as Record<string, unknown> : undefined;
   const choice = typeof second?.choice === 'string' ? second.choice.trim() : '';
   return {
     ...(typeof answer.reason === 'string' && answer.reason.trim() ? { reason: answer.reason } : {}),
-    ...(choice ? { second: { choice, ...(typeof second?.reason === 'string' && second.reason.trim() ? { reason: second.reason } : {}) } } : {}),
+    ...(choice ? { second: { choice: back(choice), ...(typeof second?.reason === 'string' && second.reason.trim() ? { reason: second.reason } : {}) } } : {}),
   };
 }
 
@@ -97,13 +102,17 @@ export class LlmDecisionBackend implements DecisionBackend {
 
   async decide(request: DecisionRequest, signal: AbortSignal, onModel?: (modelId: string) => void): Promise<DecisionResult> {
     const lines = [`Question: ${request.question}`];
-    if (request.options?.length) lines.push('Options:', ...request.options.map(option => `- ${option}`));
+    const letters = request.type === 'choice' ? optionKeys(request.options ?? []) : undefined;
+    const back = (choice: string) => letters?.back(choice) ?? choice;
+    const schema = schemaFor(letters ? { ...request, options: letters.keys } : request);
+    if (request.options?.length) lines.push('Options:', ...(letters?.lines ?? request.options).map(option => `- ${option}`));
+    if (letters) lines.push(LETTERS);
     if (request.context) lines.push('', 'Context:', request.context);
     if (request.type === 'score') lines.push('', '"score" is between 0 and 1.');
     const started = this.now();
     const budget = request.timeoutMs !== undefined && Number.isFinite(request.timeoutMs) && request.timeoutMs > 0 ? request.timeoutMs : undefined;
     const deadline = () => (budget === undefined ? {} : { deadlineMs: Math.max(0, budget - (this.now() - started)) });
-    const ask = (effort?: 'medium') => this.run({ purpose: 'decision', system: systemFor(request), prompt: lines.join('\n'), schema: schemaFor(request), signal, ...(onModel ? { onModel } : {}), ...(request.files?.length ? { files: request.files } : {}), ...(request.avoid?.length && this.routes ? { exclude: request.avoid } : {}), ...(effort ? { effort } : {}), ...deadline() });
+    const ask = (effort?: 'medium') => this.run({ purpose: 'decision', system: systemFor(request), prompt: lines.join('\n'), schema, signal, ...(onModel ? { onModel } : {}), ...(request.files?.length ? { files: request.files } : {}), ...(request.avoid?.length && this.routes ? { exclude: request.avoid } : {}), ...(effort ? { effort } : {}), ...deadline() });
     const sureness = (value: Record<string, unknown> | undefined) => (typeof value?.confidence === 'number' ? value.confidence : value ? 0.5 : 0);
     let result = await ask();
     let answer = parse(result);
@@ -116,7 +125,7 @@ export class LlmDecisionBackend implements DecisionBackend {
     const confidence = typeof answer?.confidence === 'number' ? answer.confidence : 0.5;
     const by = `${this.id}:${result.by}`;
     if (!answer) return { confidence: 0, by };
-    if (request.type === 'choice') return { choice: typeof answer.choice === 'string' ? answer.choice : undefined, confidence, by, ...(request.explain ? explainOf(answer) : {}) };
+    if (request.type === 'choice') return { choice: typeof answer.choice === 'string' ? back(answer.choice) : undefined, confidence, by, ...(request.explain ? explainOf(answer, back) : {}) };
     if (request.type === 'predicate') return typeof answer.value === 'boolean' ? { value: answer.value, confidence, by } : { confidence: 0, by };
     return typeof answer.score === 'number' ? { score: answer.score, confidence, by } : { confidence: 0, by };
   }
