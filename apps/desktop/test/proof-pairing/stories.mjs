@@ -5,10 +5,24 @@
 
 // ---------------------------------------------------------------- shared steps
 
+/** The terms a person accepts once, wherever in the first run they come. */
+async function acceptTerms(side, ms) {
+  if (!await side.has('termsAccept', ms)) return;
+  await side.shot('terms');
+  await side.click('termsAccept');
+}
+
+/** A first start, up to the first question after the terms. */
+async function begin(side) {
+  await side.launch();
+  await acceptTerms(side, 15_000);
+  await side.has('firstRunCard', 10_000);
+  await side.shot('first-run');
+}
+
 /** A first start, and the first run skipped: the person has a company of their own. */
 async function openAndSetUp(side) {
-  await side.launch();
-  await side.shot('first-run');
+  await begin(side);
   await side.setUp();
   await side.see('app');
   await side.shot('app');
@@ -25,7 +39,7 @@ async function showMyId(old) {
   await openProfile(old);
   await old.shot('profile-menu');
   if (await old.has('firstDeviceYes', 8_000)) await old.click('firstDeviceYes');
-  const number = await old.until('a My ID number', async () => (await old.rpc('myId.get')).number, 90_000);
+  const number = await old.until('My ID number', async () => (await old.rpc('myId.get')).number, 90_000);
   await openProfile(old);
   await old.see('myIdShow');
   await old.shot('my-id-menu');
@@ -35,10 +49,15 @@ async function showMyId(old) {
   return number;
 }
 
-/** The new device's field for My ID, a link or a QR code's text. */
+/** The new device's field for My ID, a link or a QR code's text: from My ID's question, else from the Add menu. */
 async function openConnectField(fresh) {
   await openProfile(fresh);
-  await fresh.click('connectToOther');
+  if (await fresh.has('connectToOther', 3_000)) await fresh.click('connectToOther');
+  else {
+    await fresh.click('addButton');
+    await fresh.shot('add-menu');
+    await fresh.click('addConnectDevice');
+  }
   await fresh.see('typeMyId');
   await fresh.shot('field-to-connect');
 }
@@ -69,7 +88,7 @@ async function today({ old, fresh }) {
   await old.shot('profile-menu');
   await old.tried('its My ID', async () => {
     if (await old.has('firstDeviceYes', 8_000)) await old.click('firstDeviceYes');
-    await old.until('a My ID number', async () => (await old.rpc('myId.get')).number, 30_000);
+    await old.until('My ID number', async () => (await old.rpc('myId.get')).number, 30_000);
     await openProfile(old);
     await old.shot('my-id-menu');
     await old.click('myIdShow');
@@ -77,33 +96,16 @@ async function today({ old, fresh }) {
     await old.shot('shows-my-id');
   });
   await old.shot('my-id-as-it-stands');
-  await old.press('Escape');
-  await old.press('Escape');
-  await old.click('addButton');
-  await old.shot('add-menu');
-  await old.tried('"Connect my other device"', async () => {
-    await old.click('addConnectDevice');
-    await old.pause(1_500);
-    await old.shot('connect-my-other-device');
-  });
 
-  await fresh.launch();
-  await fresh.shot('first-run');
-  await fresh.click('firstRunConnect');
-  await fresh.see('firstRunConnectCard');
-  await fresh.shot('connect-card');
+  await joinerAtConnectCard(fresh);
   await fresh.click('back');
   await fresh.setUp();
   await fresh.see('app');
   await fresh.shot('app');
   await openProfile(fresh);
   await fresh.shot('profile-menu');
-  await fresh.tried('the field for My ID', async () => {
-    await fresh.click('connectToOther');
-    await fresh.see('typeMyId');
-    await fresh.shot('field-to-connect');
-  });
-  await fresh.shot('profile-as-it-stands');
+  await fresh.tried('the field for My ID', () => openConnectField(fresh));
+  await fresh.shot('connect-as-it-stands');
 }
 
 // ---------------------------------------------------------------- an own device
@@ -171,9 +173,9 @@ async function byLink({ old, fresh }) {
 // ---------------------------------------------------------------- joining a company
 
 async function joinerAtConnectCard(fresh) {
-  await fresh.launch();
-  await fresh.shot('first-run');
+  await begin(fresh);
   await fresh.click('firstRunConnect');
+  await acceptTerms(fresh, 2_000);
   await fresh.see('firstRunConnectCard');
   await fresh.shot('connect-card');
 }
@@ -230,7 +232,7 @@ async function joinByCode({ old: company, fresh }) {
   await openAndSetUp(company);
   const { code } = await company.rpc('remote.invite', {});
   await fresh.headless(code);
-  await fresh.until('the company on the new PC', async () => (await fresh.rpc('devices.list')).some((device) => !device.self), 120_000);
+  await fresh.until('company on the new PC',async () => (await fresh.rpc('devices.list')).some((device) => !device.self), 120_000);
   await company.click('companyIdOpen');
   await company.see('companyDeviceAdded', 60_000);
   await company.shot('has-the-new-device');

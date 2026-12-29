@@ -138,7 +138,7 @@ export class Side {
     let last;
     for (;;) {
       try { const found = await look(); if (found) return found; } catch (error) { last = error; }
-      if (Date.now() > end || this.gone) throw new Error(`no ${what} after ${ms / 1000} s${last ? ` (${last.message})` : ''}`);
+      if (Date.now() > end || this.gone) throw new Error(`after ${ms / 1000} s still no ${what}${last ? ` (${last.message})` : ''}`);
       await this.pause(500);
     }
   }

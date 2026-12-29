@@ -10,6 +10,9 @@ export const screens = {
   // ---------------------------------------------------------------- there today
 
   firstRun: '.first-run-view',
+  /** The terms a person accepts once, and the card of the first run behind them. */
+  termsAccept: 'role=button[name="Accept and continue"]',
+  firstRunCard: '.first-run-card',
   firstRunConnect: 'button.first-run-choice:has-text("Connect to an existing company")',
   firstRunConnectCard: '.first-run-card[data-card="first-run-connect"]',
   /** The field a company's ID, QR text or link goes into during the first run, and its button. */
