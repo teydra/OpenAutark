@@ -35,7 +35,7 @@ final class JoinRun {
         /** Devices of that number on the own network; null: there is no own network. */
         JoinFinds.Around near(JoinRequest.To to);
         /** The way without the server; null: there is none, and it asks the old way alone. */
-        default JoinLanes.Door door() { return null; }
+        default JoinLanes.Door door(JoinRequest.To to) { return null; }
         /** This device is in another My ID: it leaves that one now, unless its key there is silent. `then` hears once: null, or what went wrong. */
         void leave(Consumer<RuntimeException> then);
         /** It is in, through `by`. `card` null: that one sent none. */
@@ -229,7 +229,7 @@ final class JoinRun {
             @Override public String key() { return key; }
             @Override public String sign(String text) { return speaker.sign(text.getBytes(StandardCharsets.UTF_8), Speaker.As.NEXT); }
         };
-        mine.lanes = new JoinLanes(mine.to, key, me, host.door(), tries, clock, timers, digits, new JoinLanes.Runner() {
+        mine.lanes = new JoinLanes(mine.to, key, me, host.door(mine.to), tries, clock, timers, digits, new JoinLanes.Runner() {
             @Override public JoinFinds.Server line() {
                 if (mine.line == null) mine.line = host.line(speaker, key);
                 return mine.line;

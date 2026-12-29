@@ -4,6 +4,8 @@ package com.teydralab.autark.android.person;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class OwnInput {
     private String action, value, group;
@@ -19,6 +21,18 @@ public final class OwnInput {
         this.instead = instead;
     }
 
+    private static final Pattern LINK = Pattern.compile("https://openautark\\.com/my-id/#id2\\.[\\w-]{91}\\.id(?![\\w-])");
+    private static final Pattern NUMBER = Pattern.compile("\\d{3}[\\s-]?\\d{3}[\\s-]?\\d{3}");
+
+    /** What a pasted text brings: the link of a My ID, the nine digits, or null. */
+    public static String pasted(CharSequence text) {
+        if (text == null || text.length() > 4000) return null;
+        Matcher link = LINK.matcher(text);
+        if (link.find()) return link.group();
+        String typed = text.toString().trim();
+        return NUMBER.matcher(typed).matches() ? typed.replaceAll("\\D", "") : null;
+    }
+
     public boolean takes(String name, Map<String, Object> params) {
         String was = action, digits = value, entry = group;
         clear();
@@ -26,7 +40,7 @@ public final class OwnInput {
             case "enter":
                 return name.equals(was) && entry != null && entry.equals(params.get("group")) && Objects.equals(digits, params.get("digits"));
             case "connect":
-                if (!Objects.equals(digits, params.get("number"))) return false;
+                if (!Objects.equals(digits, params.get(params.containsKey("url") ? "url" : "number"))) return false;
                 // fall through
             case "scan":
                 return name.equals(was) && instead == Boolean.TRUE.equals(params.get("instead"));

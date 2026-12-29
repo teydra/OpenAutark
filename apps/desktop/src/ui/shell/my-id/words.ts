@@ -21,6 +21,8 @@ export const goneLabel = (name: string): string => `Don’t wait for ${name}`;
 /** Two My IDs of one person never become one by themselves: it would open the companies of both everywhere. */
 export const twinLine = (name: string): string => `${name} is yours too and has another My ID.`;
 export const TWIN_BUTTON = 'Use one My ID for both';
+/** After a scan or a pasted link: a copied link needs a yes on the device it came from, a scan none, and which one it was this device can't tell. */
+export const WAITS_THERE = 'Waiting for your other device. If it asks, say yes there.';
 export const TYPE_THEM = 'Type them on your other device yourself. Don’t give them to other people.';
 /** Under four digits: an older version there asks for two. `holds`: one of them has the request, so it is no question any more. */
 export const olderLine = (holds: boolean): string => (holds ? 'Your other device has an older version. Type the first two.' : 'Older version? Type the first two.');

@@ -213,6 +213,25 @@ test('the phone pad follows just its current entry, including a wait or a commit
     { group, checking: 'true' }, { group, waiting, checking: true }]) assert.equal(read(bad), undefined);
 });
 
+test('the phone app’s four digits, the tries left, the copied link and its yes', () => {
+  const read = (more: object) => readMyId({ is: 'in', devices: [], companies: 1, news: [], ...more });
+  const asking = (more: object) => read({ asking: { count: 1, kind: 'phone', until: 9, ...more } })?.asking;
+  assert.deepEqual(asking({ digits: 4, left: 2 }), { count: 1, kind: 'phone', until: 9, digits: 4, left: 2 });
+  assert.deepEqual(asking({ tap: { id: 'one', name: 'Phone', key: 'k' } })?.tap, { id: 'one', name: 'Phone' });
+  for (const bad of [{ digits: 2 }, { digits: '4' }, { left: 'two' }, { tap: {} }, { tap: { id: 7 } }, { tap: 'one' }]) assert.deepEqual(asking(bad), { count: 1, kind: 'phone', until: 9 });
+  assert.deepEqual(read({ joining: { digits: '4071', until: 9, older: true } })?.joining, { digits: '4071', until: 9, older: true });
+  for (const digits of ['407', '40717', 4071]) assert.equal(read({ joining: { digits, until: 9 } })?.joining?.digits, undefined);
+  const url = `https://openautark.com/my-id/#id2.${'a'.repeat(91)}.id`;
+  assert.deepEqual(readAnswer('myId.link', { url, more: 1 }), { url });
+  assert.equal(readAnswer('myId.link', null), null, 'no link yet');
+  for (const bad of [{}, { url: 7 }, { url: 'https://example.org/#id2.a' }]) assert.equal(readAnswer('myId.link', bad), undefined);
+  for (const call of ['myId.enter', 'myId.own'] as const) {
+    assert.deepEqual(readAnswer(call, { no: 'no-match', left: 1 }), { no: 'no-match', left: 1 });
+    assert.deepEqual(readAnswer(call, { ok: true, device: 'Phone' }), { ok: true, device: 'Phone' });
+    assert.equal(readAnswer(call, { yes: true }), undefined);
+  }
+});
+
 test('the phone app may say every state of the contract, also that this device is a copy', () => {
   for (const is of EVERY_IS) assert.equal(readMyId({ is, devices: [], companies: 0, news: [] })?.is, is);
   assert.equal(readMyId({ is: 'mine', devices: [], companies: 0, news: [] }), undefined);

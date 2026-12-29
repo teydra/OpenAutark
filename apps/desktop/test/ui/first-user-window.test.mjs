@@ -250,7 +250,7 @@ test('the first start asks for the user, then shows the menu without a company',
     await button('Connect').last().click();
     await page.getByLabel('Your two numbers').waitFor({ timeout: 5000 });
     await page.evaluate(() => window.put({ joining: { proved: true } }));
-    await page.getByText('Connected. Your name and devices are on their way. This can take a moment.').waitFor({ timeout: 5000 });
+    await page.getByText('Your other device said yes. Connecting… This can take a moment.').waitFor({ timeout: 5000 });
     assert.equal(await button('Back').count(), 0, 'a proved connection cannot be taken back');
     await page.evaluate((state) => window.put({ ...state, joining: undefined }), alex);
     await menu();

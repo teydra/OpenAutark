@@ -299,6 +299,11 @@ public final class MyIdService {
     /** "Not yours?": ends every request that waits here. */
     public void decline() { joining.decline(); }
 
+    /** The page comes from an app that knows two digits alone: this phone then asks as such an app does. A scan needs no digits. */
+    public void pageIsOlder(boolean older) { joining.older = older; }
+
+    /** The nine digits; null: none yet. */
+    public String number() { return joining.number(); }
     /** What the QR code says; null: there is no number yet. */
     public String openCode() { return joining.openCode(); }
     /** The link to copy as text; null: there is none. Who comes with it needs a yes here (`own`). */

@@ -98,6 +98,8 @@ final class Joining {
     }
 
     final JoinRun run;
+    /** The page cannot show four digits (MyIdService.pageIsOlder). */
+    boolean older;
     private final Parts parts;
     private final LongSupplier clock;
     private final Ways ways;
@@ -222,7 +224,7 @@ final class Joining {
     String waits() { return open == null ? null : open.desk.waits(); }
     boolean checking() { return four() != null ? open.arrivals.checking() : open != null && open.desk.checking(); }
 
-    /** Four digits stand on a device that asks without the server, two on one that asks through it. */
+    /** Four digits stand on a device that asks without the server, two on one that asks through it. An older page takes the first two of four. */
     void enter(String digits, Desk.Then then) {
         if (open == null || digits.length() > 2 && open.arrivals == null) then.entered(Desk.Entered.no(Desk.No.NONE));
         else if (digits.length() > 2) open.arrivals.enter(digits, then);
@@ -286,7 +288,7 @@ final class Joining {
     }
 
     private final class Runs implements JoinRun.Host {
-        @Override public JoinLanes.Door door() { return ways.doors.asks(); }
+        @Override public JoinLanes.Door door(JoinRequest.To to) { return older && to.qr == null ? null : ways.doors.asks(); }
         @Override public Notes.Card card() { return host.card(); }
         @Override public Speaker speaker(boolean resumes) { return host.speaker(resumes); }
         @Override public JoinFinds.Server line(Speaker speaker, String key) {

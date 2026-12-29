@@ -413,7 +413,11 @@ final class Desk {
     /** What the person sees. */
     private List<Held> shown() { return only(held, (one) -> !one.hidden); }
 
-    private List<Held> open() { return only(shown(), (one) -> !one.tried); }
+    /** On an older page two digits are typed while the device's other request stands there: then they are for the hidden one. */
+    private List<Held> open() {
+        List<Held> shown = shown();
+        return only(shown.isEmpty() ? held : shown, (one) -> !one.tried);
+    }
 
     private void enter(String digits, List<Held> open, Then then) {
         if (open.isEmpty()) { no(then, No.NONE); return; }

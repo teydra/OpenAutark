@@ -1,5 +1,5 @@
 // This device joins a My ID (design 1.4 and 1.7): first the number, with what every device of that My ID can then open here,
-// then the four digits to type on the other device (two on a phone still). A PC also takes the link another device copied. A request that stands still says why and what helps; where this device can't
+// then the four digits to type on the other device (two where an older version is on either side), or the link another device copied. A request that stands still says why and what helps; where this device can't
 // scan (door.ts canScan) nothing here offers or names it. Back ends the request, closing the menu does not.
 // Owns: the view of the new device and the one behind "Use another My ID" and "Set up again". Never: joining by itself.
 
@@ -15,10 +15,10 @@ import { useSubmit } from '../../settings/controls.tsx';
 import { DigitBoxes } from './ask.tsx';
 import { BackRow, Choices, whole } from './bar.tsx';
 import { plainDigits } from './digits.ts';
-import { canScan, onPhone, ownPad, qrOn } from './door.ts';
+import { canScan, fourHere, ownPad, qrOn } from './door.ts';
 import { PhonePad } from './pad.tsx';
 import { connectTo, digitsSince, newNumbers, scanTo, usePassed } from './state.ts';
-import { companiesLine, givesUp, nothingArrives, olderLine, SET_UP_AGAIN, stopOf, TYPE_THEM } from './words.ts';
+import { companiesLine, givesUp, nothingArrives, olderLine, SET_UP_AGAIN, stopOf, TYPE_THEM, WAITS_THERE } from './words.ts';
 
 const ARRIVES_MS = 20_000;
 
@@ -31,7 +31,7 @@ const linkIn = (value: string): string | undefined => /^https:\/\/openautark\.co
 const NO_USER_NUMBER = 'This is a Company ID, or your other device needs an update.';
 /** What the field holds: a whole My ID or a copied link, or why it cannot be one (nothing while it is incomplete). */
 export function readMyNumber(value: string): { number?: string; url?: string; problem?: string } {
-  const url = onPhone() ? undefined : linkIn(value);
+  const url = fourHere() ? linkIn(value) : undefined;
   if (url) return { url };
   const digits = numberIn(plainDigits(value));
   if (!/^\d*$/.test(digits) || digits.length > 9) return { problem: 'My ID has 9 digits' };
@@ -55,9 +55,10 @@ function NumberForm(props: { state: MyId; said?: string }) {
       {props.state.home && <p>On your other device, open your profile and find My ID.</p>}
       {ownPad() ? <PhonePad mode="connect" instead={instead} busy={form.busy} press={(call, value) => {
         if (call === 'scan') { void form.submit(() => scanTo(instead)); return; }
-        const { number } = readMyNumber(value);
+        const { number, url } = readMyNumber(value);
+        const to = number ?? url;
         setTyped(value); form.clear();
-        if (number) void form.submit(() => connectTo(number, instead));
+        if (to) void form.submit(() => connectTo(to, instead));
       }} /> : <div class="my-id-field">
         <input data-first class="input" autoComplete="off" inputMode="numeric" aria-label="Type My ID" placeholder="Type My ID" value={typed} disabled={form.busy}
           onInput={(event) => { const field = event.currentTarget; const shown = readMyNumber(field.value).url ?? typedCode(plainDigits(field.value)); field.value = shown; setTyped(shown); form.clear(); }} />
@@ -116,9 +117,9 @@ export function ConnectView(props: { state: MyId; onBack: () => void }) {
       <div class="my-id-body">
         {types ? <NumberForm key={joining?.stop ?? ''} state={props.state} said={stop?.line} />
           : stop ? <Stopped joining={joining!} instead={givesUp(props.state)} left={left} />
-            : joining!.proved ? <p key="proved" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />{finishing ? 'Connected. Your name and devices are on their way. This can take a moment.' : 'Connected. Your devices are on their way.'}</p>
+            : joining!.proved ? <p key="proved" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />Your other device said yes. Connecting…{finishing ? ' This can take a moment.' : ''}</p>
               : joining!.digits ? <Digits digits={joining!.digits} older={!!joining!.older} />
-                : <p key="looks" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />{joining!.scanned ? 'Waiting for your other device' : 'Looking for your other device'}</p>}
+                : <p key="looks" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />{joining!.scanned ? WAITS_THERE : 'Looking for your other device'}</p>}
       </div>
     </>
   );

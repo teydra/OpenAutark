@@ -572,8 +572,8 @@ final class NativePort {
         boolean on = myId.ready();
         if (status.optBoolean("myId") == on) return false;
         try {
-            if (on) status.put("myId", true).put("myIdPad", true);
-            else { status.remove("myId"); status.remove("myIdPad"); }
+            if (on) status.put("myId", true).put("myIdPad", true).put("myIdFour", true);
+            else for (String name : new String[] { "myId", "myIdPad", "myIdFour" }) status.remove(name);
         } catch (JSONException ignored) { /* only booleans */ }
         return true;
     }
