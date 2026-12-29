@@ -112,6 +112,12 @@ public final class Found {
         due();
     }
 
+    /** Whether this device was heard over the relays in this run. */
+    synchronized boolean hears(String key) {
+        One one = byKey.get(key);
+        return one != null && one.heard;
+    }
+
     /** All devices to find, as the list is now. */
     public void follow(Collection<Peer> peers) { list(new ArrayList<>(peers), null); }
 
