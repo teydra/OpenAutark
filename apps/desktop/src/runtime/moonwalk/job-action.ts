@@ -81,7 +81,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
       }
     }
   }
-  walk.note({ line, name: label, ms: Math.round(performance.now() - from), ...(why ? { why } : {}) });
+  walk.note({ line, name: label, ms: Math.round(performance.now() - from), ...walk.by, ...(why ? { why } : {}) });
   if (why) await missed(walk, why);
 }
 
@@ -95,6 +95,7 @@ function keep(walk: JobState, c: MoonLine, label: string): void {
   const writes = /^(?:type|add|change|secret)$/.test(c.do);
   const kind = n === undefined || c.submit ? '' : page.kinds[n] ?? '';
   walk.dirty = !writes || !!c.enter;
+  if (writes && n !== undefined) walk.written.add(n);
   if (writes || /^(?:box|pick|choice|upload)$/.test(kind)) walk.wrote = true;
   walk.did.push(didOf(c, label, c.to === undefined ? '' : nameOf(page, c.to)));
 }

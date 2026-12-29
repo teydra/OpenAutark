@@ -59,8 +59,9 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
 
   const once = async (seat: MoonSeat, question: MoonQuestion, bill: MoonBill[]): Promise<Tried> => {
     const started = performance.now();
-    // Only the worker issues independent commands. A check or login choice needs its whole answer.
-    const give = question.role === 'work' ? question.onLine : undefined;
+    // Only who works the page issues independent commands. A login choice needs its whole answer.
+    const give = works(question.role) ? question.onLine : undefined;
+    question.onModel?.(seat.model.model, seat.model.provider === 'codex');
     const reader = lineReader(give);
     const used: MoonUsed = {};
     const stop = new AbortController();
@@ -85,7 +86,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
     let counted: TokenUsage | undefined;
     if (usage || reader.size()) {
       counted = cut || !usage ? guessed(usage, question, reader.size()) : usage; // some engines name no tokens
-      bill.push(billLine(s, seat, counted, { first: Math.round(first), ms: Math.round(performance.now() - started), ...(cut || end?.cut ? { cut: true } : {}) }));
+      bill.push({ ...billLine(s, seat, counted, { first: Math.round(first), ms: Math.round(performance.now() - started), ...(cut || end?.cut ? { cut: true } : {}) }), ...(question.role === 'help' ? { by: 'help' as const } : {}) });
     }
     // A plan's program names its tokens only when it has ended, which after a stop is a moment later; a key's are known now.
     if (!end && !usage) void run.then((after) => {
@@ -97,7 +98,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
     return {
       text: reader.end(!cut && !end?.cut),
       given: give !== undefined && reader.given() > 0,
-      ...(end?.cut && question.role !== 'work' ? { error: { code: 'unavailable' as const, message: 'The model gave only part of its answer.' } } : {}),
+      ...(end?.cut && !works(question.role) ? { error: { code: 'unavailable' as const, message: 'The model gave only part of its answer.' } } : {}),
       late,
       stop: end?.stop ?? 'interrupted',
       ...(end?.error ? { error: end.error } : {}),
@@ -159,12 +160,14 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
       try {
         const seat = pickSeat(s, role);
         last.set(role, seat);
-        await plan.warm(seat, system);
+        await plan.warm(seat, system, role);
       } catch { /* the first question says what is wrong */ }
     },
     close: () => plan.close(),
   };
 }
+
+const works = (role: MoonRole): boolean => role === 'work' || role === 'help';
 
 const stopped = () => new WorkforceError('cancelled', 'The job was stopped.');
 

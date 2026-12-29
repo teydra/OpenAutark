@@ -5,6 +5,7 @@
 // Never: reads agent orders or works a page or a program.
 import type { BrowserWindow, Session } from 'electron';
 import { MOON_KEYS } from '../shared/api/desktop.ts';
+import '../shared/api/methods-voice-line.ts'; // the method shape (module augmentation)
 import type { MoonwalkSettings, MoonwalkState } from '../shared/model/moonwalk.ts';
 import type { FloatRpc } from './float-bar-types.ts';
 import type { FloatElectron } from './float-bar-window.ts';
@@ -61,7 +62,7 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
   const heard = (on: boolean) => { if (on !== listening) { listening = on; deps.listening?.(on); } };
   const listen = () => { if (win?.webContents.isLoading()) toListen = true; else run('window.listen(true)'); };
   const talk = moonTalk({
-    start: job => deps.rpc.call('moonwalk.start', { job }),
+    start: job => deps.rpc.call('moonwalk.start', { job, pc: true }), // a person's job works on the whole device
     say: (id, text) => deps.rpc.call('moonwalk.say', { id, text }),
     stop: id => deps.rpc.call('moonwalk.stop', { id }),
     changed: draw,
@@ -90,7 +91,8 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
       else if (action.act === 'show' && job?.tab && action.id === job.id) { deps.show(job.tab); win?.destroy(); }
       else if (action.act === 'hear' && typeof action.wav === 'string') {
         return Response.json({ words: await deps.hear(action.wav, { before: String(action.before ?? ''), live: action.live === true }) });
-      } else throw Error('This job has changed.');
+      } else if (action.act === 'line' && action.step) return Response.json(await deps.rpc.call('voice.line', action.step, 10_000));
+      else throw Error('This job has changed.');
       return Response.json({});
     } catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'Try again.' }); }
   }

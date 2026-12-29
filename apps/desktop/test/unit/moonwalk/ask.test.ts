@@ -31,7 +31,7 @@ test('the request: streamed, short, cached on the standing text and the newest m
   assert.equal(url, 'https://api.anthropic.com/v1/messages');
   assert.equal(sentKey, 'key-of-acc_key');
   assert.deepEqual(body, {
-    model: 'claude-sonnet-5-6', max_tokens: 1200, stream: true,
+    model: 'claude-haiku-5-5', max_tokens: 1200, stream: true,
     system: [{ type: 'text', text: 'The rules.', cache_control }],
     messages: [
       { role: 'user', content: [{ type: 'text', text: 'one' }] },
@@ -61,7 +61,7 @@ test('one bill line and one usage report per call, with the cache and the dollar
   await t.ask();
   assert.equal(t.bill.length, 1);
   const { dollars, first, ms, ...rest } = t.bill[0];
-  assert.deepEqual(rest, { model: 'claude-sonnet-5-6', in: 10, write: 90, read: 900, out: 20 });
+  assert.deepEqual(rest, { model: 'claude-haiku-5-5', in: 10, write: 90, read: 900, out: 20 });
   assert.ok(dollars !== undefined && dollars > 0 && dollars < 0.01, `${dollars}`);
   assert.ok(first <= ms);
   assert.deepEqual(t.used, ['acc_key 1000/20']);

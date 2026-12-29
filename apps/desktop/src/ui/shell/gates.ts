@@ -6,6 +6,7 @@
 
 import { can, session } from '../lib/session.ts';
 import { canSendFeedback } from '../feedback/feedback.ts';
+import { canOpenMoonwalk } from '../workspace/moonwalk.ts';
 
 /** The palette's own actions (CommandPalette entry ids). */
 export type PaletteActionId = 'a:new-task' | 'a:tasks' | 'a:sidebar' | 'a:feedback' | 'a:work-stop' | 'a:work-resume' | 'a:moonwalk';
@@ -18,7 +19,7 @@ export function paletteActions(chatId?: string | null): Set<PaletteActionId> {
   if (canSendFeedback()) ids.push('a:feedback');
   if (can('work.stop')) ids.push('a:work-stop'); // the emergency stop (shell/work-stop.ts)
   if (can('work.resume')) ids.push('a:work-resume');
-  if (can('moonwalk.start')) ids.push('a:moonwalk'); // a job for the browser (workspace/MoonBar.tsx)
+  if (canOpenMoonwalk()) ids.push('a:moonwalk'); // the live panel (workspace/moonwalk.ts)
   return new Set(ids);
 }
 

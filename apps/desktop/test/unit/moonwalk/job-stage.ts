@@ -9,6 +9,7 @@ import type { MoonJob } from '../../../src/runtime/moonwalk/job.ts';
 import type { MoonResult } from '../../../src/runtime/moonwalk/job-result.ts';
 import type { MoonAsk, MoonCommand, MoonDialog, MoonLogins, MoonLook, MoonPage, MoonQuestion } from '../../../src/runtime/moonwalk/types.ts';
 import type { MoonHidden } from '../../../src/shared/model/moon-call.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { readKey } from '../../../src/shared/model/moon-keys.ts';
 import { MoonLooks } from '../../../src/shared/model/moon-look.ts';
 import type { EyesItem } from '../../../src/shared/model/moon-look.ts';
@@ -340,19 +341,24 @@ export interface Play {
   parts?: boolean;
   /** Which login the model picks. */
   small?: string;
+  /** What the stronger model answers when the worker is stuck. Without it none is connected. */
+  strong?: readonly Answer[];
+  quick?: MoonJob['quick'];
 }
 
-export interface Models { ask: MoonAsk; asked: string[]; questions: MoonQuestion[]; worker: () => number; open: () => number }
+export interface Models { ask: MoonAsk; asked: string[]; questions: MoonQuestion[]; worker: () => number; strong: () => number; open: () => number }
 
 /** The models: fixed answers, with the tries and the time limit the real line has. */
 export function models(answers: readonly Answer[], o: Play = {}): Models {
   let k = 0;
+  let helped = 0;
   let open = 0;
   const asked: string[] = [];
   const questions: MoonQuestion[] = [];
   const ask: MoonAsk = async (question, bill) => {
     const { role, messages, onLine, signal } = question;
     questions.push(question);
+    if (role === 'help' && !o.strong) throw new WorkforceError('unavailable', 'No stronger model.', { details: { moonwalk: 'no_account' } });
     const paid = (cut = false): void => {
       bill.push({ model: role, in: 1000, write: 0, read: 0, out: 10, dollars: 0.0001, first: 1, ms: 1, ...(cut ? { cut } : {}) });
     };
@@ -362,9 +368,10 @@ export function models(answers: readonly Answer[], o: Play = {}): Models {
       for (let left = question.tries ?? 4; left > 0; left -= 1) {
         if (signal?.aborted) throw new Error('cancelled');
         try {
-          if (role === 'work') {
-            const a = answers[k] ?? 'x "script over"';
-            k += 1;
+          if (role !== 'pick-login') {
+            const a = (role === 'work' ? answers[k] : o.strong?.[helped]) ?? 'x "script over"';
+            if (role === 'work') k += 1;
+            else helped += 1;
             await null;
             if (a instanceof Error) throw a;
             const text = typeof a === 'string' ? a : a.cut;
@@ -386,7 +393,7 @@ export function models(answers: readonly Answer[], o: Play = {}): Models {
       open -= 1;
     }
   };
-  return { ask, asked, questions, worker: () => k, open: () => open };
+  return { ask, asked, questions, worker: () => k, strong: () => helped, open: () => open };
 }
 
 // ---- one case ----
@@ -396,16 +403,18 @@ export interface Played extends MoonResult {
   asked: string[];
   /** How often the worker was asked. */
   worker: number;
+  /** How often the stronger model was asked. */
+  strong: number;
   /** What really reached the page. */
   done: string[];
 }
 
 export async function play(site: Site, answers: readonly Answer[], o: Play = {}): Promise<Played> {
-  const { ask, asked, worker } = models(answers, o);
+  const { ask, asked, worker, strong } = models(answers, o);
   const page = new StagePage(site, o.human);
-  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, onAsk, listen, parts } = o;
-  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, signal, log, onStep, onAsk, listen, parts });
-  return { ...r, asked, worker: worker(), done: site.done };
+  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, onAsk, listen, parts, quick } = o;
+  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, signal, log, onStep, onAsk, listen, parts, quick });
+  return { ...r, asked, worker: worker(), strong: strong(), done: site.done };
 }
 
 export const count = (r: Played, what: RegExp): number => r.done.filter((d) => what.test(d)).length;

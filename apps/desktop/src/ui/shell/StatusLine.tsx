@@ -4,7 +4,7 @@
 // emergency stop (Resume), an agent's ringing call (Accept, Decline) and a call on another device (Join –
 // chat/call/call-notices.ts), running voice conversations (Open/Talk, End) and realtime voice (Open, End) – B-085: a call
 // in the open chat shows on its call card (chat/call/CallCard.tsx) instead, a voice line stays only while it needs Talk –,
-// an agent using the computer (Watch – computer-notice.ts), the person's own Moonwalk job while its strip is closed
+// an agent using the computer (Watch – computer-notice.ts), the person's own Moonwalk job while it runs
 // (Show, Stop – moon-notice.ts) and the toasts (lib/toasts.ts, newest first; most expire by
 // themselves – an important message after 20 s –, those for to-dos and blockers stay until Open, Dismiss or until their
 // chat or the Tasks page is open; Open on a to-do's toast opens that to-do, on a toast of several due to-dos the page);

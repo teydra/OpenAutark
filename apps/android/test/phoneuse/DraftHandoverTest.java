@@ -357,7 +357,7 @@ public final class DraftHandoverTest {
         check(link.contains("if (\"task.draft\".equals(event)) return;"), "an older PC's event is nobody's");
         for (String word : new String[] { "DraftSync", "syncDraft", "\"tasks.saveDraft\"", "\"tasks.draft\"" }) check(!button.contains(word), "the bubble shares no line: " + word);
         String settle = between(button, "private void settleDraft()", "\n    }");
-        check(settle.contains("if (settling || !home.unsettled(link.origin())) return;") && settle.contains("home.settle(wire(link), link.origin())"), "one round at a time, only while there is something to settle");
+        check(settle.contains("if (settlesDraft || !home.unsettled(link.origin())) return;") && settle.contains("home.settle(wire(link), link.origin())"), "one round at a time, only while there is something to settle");
         check(between(button, "private void sync()", "\n    }").contains("settleDraft();"), "a link starts it");
         check(between(button, "private void setBusy(", "\n    }").contains("if (!on) { joinLater(); settleDraft(); }"), "what waited for a send goes on after it");
         check(button.contains("return closed || busy || !BubbleLock.readable(locked());"), "not on a locked phone");

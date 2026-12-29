@@ -171,11 +171,10 @@ public final class BubbleFoldTest {
         check(part(button, "private void sent() {", "DONE_MS);").contains("if (look == Look.PANEL) fold();"), "a sent task folds the panel too");
         check(part(button, "private void dropOver() {", "\n    }").contains("foldingOver = false;"), "a closed window leaves no fold behind");
         // whoever needs the page under the panel at once (the camera, the files, the app itself) never waits for an animation
-        String moon = part(button, "private void moonwalk() {", "\n    }");
-        check(moon.indexOf("if (problem != null) { say(problem); return; }") > 0
-                && moon.indexOf("if (problem != null) { say(problem); return; }") < moon.indexOf("draftSent();")
-                && moon.indexOf("draftSent();") < moon.indexOf("if (look == Look.PANEL) fold();"),
-                "only an open Moonwalk session takes the words and folds the panel");
+        String moon = part(button, "private void moonLive(Runnable there, int tries) {", "\n    }");
+        check(moon.indexOf("openMoon(pc, \"\")") > 0 && moon.indexOf("openMoon(pc, \"\")") < moon.indexOf("if (look == Look.PANEL) fold();")
+                && !moon.contains("draftSent()") && !moon.contains("currentText()"),
+                "only an open Moonwalk session folds the panel, and the written text stays in its field");
         check(part(button, "private void pick(Picker picker) {", "private BubblePick.Done pickResult()").contains("collapse();")
                 && button.split("[^.]fold\\(\\);", -1).length == 5, "only the two paths for a tap beside the panel, a sent task and an open Moonwalk session call fold directly");
         check(button.contains("if (look == Look.PANEL) collapse();\n        }\n    };"), "a window that went by itself closes at once");

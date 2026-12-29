@@ -34,6 +34,7 @@
 // page's 'usage' {on, set:true} – the person's tap – changes it. A 0.3.71/0.3.72 page's {on:true, carried:true} is dropped unanswered (an answer would loop).
 // The phone's "Hey Autark" switches stand in the bubble alone (23.12.2026, TodoButton.renderSettings): no 'hotword' goes to the page any
 // more, and a page that never hears it shows no row for it (ui/lib/hotword.ts).
+// 29.12.2026: the page's 'moon' {} is a tap on its header's moon (BubblePull.moon); 'status' says moon:true.
 // 22.12.2026 (AgentsHere, the website's whole version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
 // phone" or "Use its screen and apps"; {t:'agentsHere', on, asks, screen:'on'|'off'|'step', screenAsks} goes to every new page and whenever it changes.
 // 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
@@ -540,7 +541,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed, String connectionHint) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("texts", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("texts", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("moon", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             status.put("dictationMic", true);
@@ -787,6 +788,7 @@ final class NativePort {
             case "screen.next": screen.next(text(in, "id")); break;
             case "screen.stop": screen.stop(text(in, "id")); break;
             case "bubble.gear": BubblePull.gear(activity); break;
+            case "moon": BubblePull.moon(activity); break;
             case "bubble.hey": {
                 if (!com.teydralab.autark.android.phoneuse.Hotword.available(activity)) break;
                 try { send(new JSONObject().put("t", "bubble.hey").put("ready", com.teydralab.autark.android.phoneuse.Hotword.ready(activity))); }

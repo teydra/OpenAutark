@@ -17,6 +17,7 @@ import { MoonRefused } from './job-refused.ts';
 import type { MoonResult } from './job-result.ts';
 import type { MoonJob } from './job-state.ts';
 import { stepTimes } from './job-times.ts';
+import { RULES } from './rules.ts';
 import type { MoonPage } from './types.ts';
 
 export interface MoonWork {
@@ -41,6 +42,8 @@ export interface MoonWork {
   onAsk?: MoonJob['onAsk'];
   listen?: MoonJob['listen'];
   parts?: MoonJob['parts'];
+  /** Finds a press faster than the worker, where it is sure (types.ts). */
+  quick?: MoonJob['quick'];
   /** The page is open; from here on the job may act. */
   opened?(): void;
   /** What a stop leaves open: for the agent, and for the person who ordered the job. */
@@ -70,7 +73,7 @@ export function moonActive(signal: AbortSignal): void {
 }
 
 export async function workJob(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
-  const { job, url, page, signal, rules, limits, onStep, onAsk, listen, parts } = work;
+  const { job, url, page, signal, rules, limits, onStep, onAsk, listen, parts, quick } = work;
   moonActive(signal);
   moonWords(services, job);
   const prices: AttemptCost[] = [];
@@ -95,6 +98,7 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     const result = await moonwalk({
       job, url, page, signal, log: stepTimes(services.log, page),
       ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(listen ? { listen, parts } : {}),
+      ...(quick ? { quick } : {}), onTrouble: () => void line.warm('help', rules ?? RULES),
       ...(onAsk ? { onAsk: (text: string | null) => onAsk(text === null ? null : moonSafe(services, text)) } : {}),
       ...(onStep ? { onStep: (step: string) => onStep(moonSafe(services, step)) } : {}),
       ask: (question, bill) => line.ask({

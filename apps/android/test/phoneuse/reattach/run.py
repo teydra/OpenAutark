@@ -18,7 +18,7 @@ package = "com.teydralab.autark.android"
 # widget layout or AccessibilityService. Missing boundaries must fail compilation/setup.
 disclosure = (phone / "UseDisclosure.java").read_text(encoding="utf-8")
 start = disclosure.index("agree.setOnClickListener(")
-agree = disclosure[start:disclosure.index("buttons.addView(agree", start)]
+agree = disclosure[start:disclosure.index("buttons.addView(agree", start)].replace("AgentsHere.", package + ".AgentsHere.").replace("Toast.", "android.widget.Toast.")
 service = (phone / "UseService.java").read_text(encoding="utf-8")
 start = service.index("public static synchronized void onChange(")
 notify = service.index("public static void notifyChanged()", start)
@@ -76,6 +76,7 @@ stubs = {
         public static void link(Runnable listener) {}
         public static void unlink(Runnable listener) {}
         public static void tell() {}
+        public static void allowMoon(Object context) { throw new AssertionError("no moon was tapped"); }
     """,
     package + ".AppNotices": "public static void event(Object context, Object data) {}",
     package + ".CallNotice": "public static void restore(Object context, Object link) {}",
@@ -100,6 +101,8 @@ stubs = {
     """,
     package + ".phoneuse.UseDisclosure extends android.content.Context": """
         private java.util.function.Consumer<Object> listener;
+        private boolean moon, turnsOn; // opened without the moon
+        private final String section = "";
         void setOnClickListener(java.util.function.Consumer<Object> action) { listener = action; }
         void clickAgree() {
             UseDisclosure agree = this;
@@ -109,6 +112,9 @@ stubs = {
         void finish() {}
         void openSettings() { throw new AssertionError("service already connected"); }
     """,
+    package + ".phoneuse.BubblePull": "static void moonGoes() {}",
+    package + ".phoneuse.DisclosureText": 'static String moonSwitch(String section) { return ""; }',
+    "android.widget.Toast": "public static final int LENGTH_LONG = 1; public static Toast makeText(Object context, String words, int length) { return new Toast(); } public void show() {}",
     package + ".phoneuse.TodoButton": """
         static int starts;
         TodoButton(UseService service) {}

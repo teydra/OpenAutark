@@ -131,6 +131,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.AutarkLoader;
 import com.teydralab.autark.android.KeepAlive;
 import com.teydralab.autark.android.MainActivity;
@@ -245,7 +246,7 @@ final class TodoButton {
     }, this::onMain);
     private final Runnable settleRound = this::settleDraft;
     private UseLink settleLink;
-    private boolean settling;
+    private boolean settlesDraft;
     private int settleTries;
     private final Runnable tasksTold = BubbleTasks::changed;
     /** The unsent entries as the app's Tasks page lists them. */
@@ -708,6 +709,9 @@ final class TodoButton {
     private MoonSession moon;
 
     private void endMoon() { if (moon != null) moon.close(); }
+
+    /** It has the microphone again: the screen stays on for it, and "Hey Autark" rests. */
+    void moonListens() { keepAwake(); voiceChanged(); }
 
     /** The choice changed in the gear strip: the bubble follows, the quick area's row says it. */
     private void lockChoiceChanged() {
@@ -2291,6 +2295,8 @@ final class TodoButton {
         head.addView(headLabel, new LinearLayout.LayoutParams(0, -2, 1));
         callIcon = icon(R.id.autark_action_call, R.drawable.ic_todo_call, "Call", () -> { if (tooSoon()) return; if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });
         callIcon.setOnLongClickListener((v) -> { if (!busy && !DotCall.PHONE.active()) togglePick(); return true; });
+        // Beside Call and like it (Stanislaus, 29.12.2026: "Das ist wie ein Call"): one tap, and a small bubble listens.
+        head.addView(icon(R.id.autark_action_moonwalk, R.drawable.ic_todo_moon, "Moonwalk", this::moonwalk));
         head.addView(callIcon);
         // No x (Stanislaus, 20.12.2026): the bubble itself stays in the panel, a round of its own on the panel's ground, and its
         // mark stands turned a quarter while open. It closes this small window only; the dot stays (hiding it: the red drop target).
@@ -2360,7 +2366,6 @@ final class TodoButton {
         waves = new TakeWaves(service, ORANGE);
         input.addView(waves, new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
         mic = icon(R.id.autark_action_dictate, R.drawable.ic_todo_mic, "Dictate", this::dictate);
-        input.addView(icon(View.generateViewId(), R.drawable.ic_todo_moon, "Start Moonwalk on this phone", this::moonwalk));
         input.addView(mic);
         sendIcon = icon(R.id.autark_action_send_task, R.drawable.ic_todo_send, "Send task", () -> { if (!aiTap()) submit(); });
         input.addView(sendIcon);
@@ -4563,8 +4568,11 @@ final class TodoButton {
     }
 
     /** Something of the bubble or the page uses the microphone, or is about to. */
-    private boolean micBusy() {
-        return moon != null && moon.listens() || dictation != null || stopWord != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
+    private boolean micBusy() { return moon != null && moon.listens() || micTaken(); }
+
+    /** Something other than Moonwalk's session does (MoonSession listens again by itself only without it). */
+    boolean micTaken() {
+        return dictation != null || stopWord != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
                 || DotCall.PHONE.active() || KeepAlive.voiceLive() || micWatch.page(SystemClock.elapsedRealtime()) || UseService.pageTakes();
     }
 
@@ -5377,26 +5385,66 @@ final class TodoButton {
         } catch (RuntimeException shutDown) { /* the service went off */ }
     }
 
-    /** The moon opens a session that listens at once: what stands in the field are its first words, the rest is spoken (MoonSession).
-     *  Tapped again it ends, and its job with it. An AI's finger never starts a person's job. */
+    /** The panel's moon: one tap, and the small bubble listens (MoonSession). The draft has no part in it – its words and files stay
+     *  where they are, unsent (Stanislaus, 29.12.2026). Tapped again the session ends, and its job with it. An AI's finger never
+     *  starts a person's job. */
     private void moonwalk() {
         if (aiTap()) return;
         if (moon != null) { endMoon(); return; }
-        if (busy || asking || words() == null) return;
-        if (guarded()) { say("Unlock your phone to start Moonwalk."); return; }
-        UseLink pc = UseLink.linked();
-        if (!mayUseDraft(pc)) return;
-        if (dictation != null || recording != null) { say("Finish speaking first."); return; }
-        if (!joining.isEmpty() || shooting || shots.coming() || !post.bare() || home.offers(company(), false)) {
-            say("Moonwalk takes words only. Keep the attachments for a task."); return;
+        moonLive(null, 0);
+    }
+
+    /** The app's ways in (BubblePull.moon): its header's moon and Show on its line, also while the dot was never brought out. `there`
+     *  runs once the session is open: the app steps back then, not before. One that runs is shown, not ended: his job may be in it. */
+    void moonwalk(Runnable there) {
+        if (closed) return;
+        if (moon != null) { there.run(); return; }
+        moonLive(there, 0);
+    }
+
+    /** What it needed is on now (BubblePull.moonGoes). */
+    void moonOn(Runnable there) { moonLive(there, 0); }
+
+    /** What stands between the tap and the listening bubble is asked for right here, and then it goes on by itself. */
+    private void moonLive(Runnable there, int tries) {
+        if (closed || moon != null) return;
+        if (DotCall.PHONE.active()) { moonSays("The call has the microphone."); return; }
+        if (locked()) {
+            moonSays("Unlock the phone, then Moonwalk starts.");
+            whenOpen(() -> moonLive(there, 0));
+            return;
         }
-        if (pc == null || !pc.moonReach()) { say(UseLink.noMoon(service)); return; }
-        if (DotCall.PHONE.active()) { say("The call has the microphone."); return; }
-        if (!Mic.allowed(service)) { withMic(this::moonwalk); return; }
-        String problem = openMoon(pc, currentText());
-        if (problem != null) { say(problem); return; }
-        draftSent();
+        if (service.agentHolds()) { moonSays("An agent is working on this phone. Try again when it is done."); return; }
+        if (!AgentsHere.screen(service)) { if (look == Look.PANEL) collapse(); BubblePull.askMoon(service); return; }
+        UseLink pc = UseLink.linked();
+        if (pc == null || !pc.moonReach()) { moonSays(UseLink.noMoon(service)); return; }
+        if (!Mic.allowed(service)) {
+            if (look == Look.PANEL) collapse(); // Android's question stands under the panel else
+            BubblePick.microphone(service, dp(THUMB_DP), (none, problem) -> {
+                if (closed) return;
+                if (problem != null) moonSays(problem);
+                else if (Mic.allowed(service)) main.post(() -> moonLive(there, 0));
+            });
+            return;
+        }
+        // One microphone: a take he began goes into the draft, a recording is attached, a Call that listened for whom is off.
+        leaveCallTake();
+        if (dictation != null && !transcribing) finishDictation();
+        stopAudio(true);
+        String problem = openMoon(pc, "");
+        if (problem != null) {
+            if (tries < MOON_TRIES) main.postDelayed(() -> moonLive(there, tries + 1), MOON_AGAIN_MS); // the last take lets go of the microphone
+            else moonSays(problem);
+            return;
+        }
         if (look == Look.PANEL) fold();
+        if (there != null) there.run();
+    }
+
+    /** Beside an open panel its own line, else a short word at the screen's edge. */
+    private void moonSays(String text) {
+        if (look == Look.PANEL && line != null) say(text);
+        else Toast.makeText(service, text, Toast.LENGTH_LONG).show();
     }
 
     /** Opens the session; what went wrong, or null. */
@@ -5417,7 +5465,7 @@ final class TodoButton {
         return "The microphone did not open. Try again.";
     }
 
-    private static final int MOON_TRIES = 10;
+    private static final int MOON_TRIES = 5;
     private static final long MOON_AGAIN_MS = 200;
 
     /** "Hey Autark, Moonwalk …": the session opens as soon as the turn that heard it has let go of the microphone. */
@@ -5427,6 +5475,7 @@ final class TodoButton {
         String problem = dictation != null || DotCall.PHONE.active() ? "The microphone is in use. Try again." : openMoon(pc, first);
         if (problem != null) WakeLine.show(service, problem);
     }
+
     private void submit() { submit(false); }
 
     private void submit(boolean omitPage) { submit(omitPage, null); }
@@ -5797,15 +5846,15 @@ final class TodoButton {
         UseLink link = UseLink.linked();
         if (closed || link == null) return; // the next link starts one (sync)
         if (link != settleLink) { settleLink = link; home.linked(); }
-        if (settling || !home.unsettled(link.origin())) return;
-        settling = true;
+        if (settlesDraft || !home.unsettled(link.origin())) return;
+        settlesDraft = true;
         run(() -> {
             boolean later = true;
             try { later = home.settle(wire(link), link.origin()); }
             finally {
                 boolean again = later;
                 main.post(() -> {
-                    settling = false;
+                    settlesDraft = false;
                     settleTries = again ? settleTries + 1 : 0;
                     if (!closed && again) main.postDelayed(settleRound, Again.againIn(settleTries, Again.SEND));
                 });

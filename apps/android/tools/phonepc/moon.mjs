@@ -11,7 +11,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
-import { adb, look, shell } from './emulator-page.mjs';
+import { adb, APP, look, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
 import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
 
@@ -169,21 +169,28 @@ async function main() {
     await until(() => pc.devices(), (list) => list.some?.((device) => device.self && device.caps?.appPhones?.includes(row.id)), 'the app’s phone use at the PC', 90_000);
   }, true);
 
-  await step('the person gives a job in Autark, stops it in the shop, then gets an answer there', async () => {
-    // The first return after screen use is on asks about the battery. Do that before the film and decline with Back:
-    // behind Android's question the sheet still answered DevTools, but the next touch waited 120 s for a frame.
+  await step('one tap on the moon in Autark opens the bubble that listens; a job there is stopped, the next one answers there', async () => {
+    // The first return after screen use is on asks about the battery: that question comes before the film, declined with Back.
     await phone.home();
     await phone.launch();
     await phone.battery();
     await phone.attach();
+    await shell(`pm grant ${APP} android.permission.RECORD_AUDIO`); // asking for it is Android's own question, not this proof's
     const order = 'In Probe shop add one Tea and tell me what is in the basket.';
     const pill = (pattern) => until(() => phone.tell('moon-line'), (line) => pattern.test(line), String(pattern), 12_000);
-    const field = '.moon-sheet .moon-input';
-    const sheet = async () => {
-      await phone.openAt('#/chats');
-      const here = await until(async () => await phone.page.spot('.moon-sheet') ? 'sheet' : (await phone.page.find('button', 'Moonwalk'))?.hit ? 'button' : '', Boolean, 'the sheet or its button');
-      if (here === 'button') await phone.tap('button', 'Moonwalk');
-      await until(() => phone.page.spot(field), Boolean, 'the field for a job');
+    const listens = async () => {
+      await phone.tap('button', 'Moonwalk', 30_000, () => pill(/^\d+ \d+ /).then(() => true, () => false)); // the app steps back at once: the page may see no click
+      const line = await pill(/^\d+ \d+ Listening/);
+      need(!(await look('dumpsys window')).match(/mCurrentFocus=.*/)?.[0].includes(APP), 'Autark should have stepped back, and no field should be open');
+      return line;
+    };
+    /** Nobody can speak to the emulator: a long press on the bubble's words, the one way to write there. */
+    const write = async (line) => {
+      const [x, y] = line.split(' ').map(Number);
+      await shell(`input swipe ${x - 100} ${y} ${x - 100} ${y} 900`);
+      await until(() => look('dumpsys window'), (seen) => /mCurrentFocus=.*/.exec(seen)?.[0].includes(APP), 'the field in the bubble', 12_000);
+      await sleep(800);
+      await shell(`input text '${order.replaceAll(' ', '%s')}'`);
     };
     // Only the paired, throwaway company after setup. Never record pairing or its code.
     await phone.page.go('#/chats');
@@ -200,14 +207,15 @@ async function main() {
           return press;
         }, one] };
         playing = { job, asked: [] };
-        if (stop) await phone.tap('button', 'Moonwalk');
-        await phone.write(field, order);
-        await sleep(600); // the field already holds the words; give the emulator a frame to show them in the picture
-        await phone.picture(stop ? 'person-order' : 'person-again');
-        await phone.touch(() => phone.page.spot('.moon-sheet .moon-field button[type=submit]'), 'Start Moonwalk');
+        await phone.openAt('#/chats');
+        const open = await listens();
+        await phone.picture(stop ? 'person-listens' : 'person-again');
+        await write(open);
+        await phone.picture(stop ? 'person-order' : 'person-order-again');
+        await shell('input keyevent ENTER');
         await until(() => playing.asked.length, (n) => n >= 2, 'Moonwalk to reach the shop', 30_000);
         try {
-          const line = await pill(/^\d+ \d+ Moonwalk: /);
+          const line = await pill(/^\d+ \d+ (?!Listening|Starting)\S/);
           fact('In the shop: ' + line);
           await phone.picture(stop ? 'person-stop' : 'person-step');
           if (stop) {
@@ -218,19 +226,14 @@ async function main() {
           }
         } finally { resume(); }
         if (stop) {
-          await sleep(1800);
-          await sheet();
-          await until(() => phone.page.text(), (text) => text?.includes('You stopped it.'), 'the stopped job in Autark');
-          await phone.picture('person-stopped');
+          await sleep(1800); // the worker's late answer would press now
         } else {
-          // The pill goes with the job; the person is in the shop, so the answer comes as Android's notification.
-          fact('Answer over the shop: ' + await until(() => phone.says('moonwalk'), (text) => /One thing is in the basket now/.test(text), 'the answer as a notification', 20_000));
-          await pill(/^hidden$/);
-          await shell('cmd statusbar expand-notifications');
-          await sleep(1500);
+          const answer = await pill(/One thing is in the basket now/);
+          fact('Answer in the bubble: ' + answer);
           await phone.picture('person-answer');
-          await shell('cmd statusbar collapse');
-          await sleep(1800);
+          const [x, y] = answer.split(' ').map(Number);
+          await phone.press({ x, y });
+          await pill(/^hidden$/);
         }
         const adds = (await look('logcat -d -v brief -s PROBE:I')).match(/shop add .+/g) ?? [];
         need(adds.join(', ') === (stop ? '' : 'shop add Tea'), `after ${stop ? 'Stop' : 'the answer'} the shop recorded: ${adds.join(', ') || 'no additions'}`);

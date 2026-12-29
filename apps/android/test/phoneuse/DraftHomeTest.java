@@ -178,8 +178,6 @@ public final class DraftHomeTest {
         check(!round.contains("recoverTakes()") && !round.contains("setText(") && !round.contains("attach("), "nothing of a refused task flows back into the draft");
         String alone = between(button, "private void waitAlone(String company,", "\n    }");
         check(alone.indexOf("put(company, text, said, null, voice,") > 0 && alone.indexOf("put(company, text, said, null, voice,") < alone.indexOf("if (done && taken != null) taken.run();") && alone.indexOf("putWords(text)") > alone.indexOf("if (stands) waitsChanged();"), "its take goes once the entry stands, and the draft has the words only when it does not");
-        String moon = between(button, "private void moonwalk()", "\n    }");
-        check(moon.indexOf("if (!mayUseDraft(pc)) return;") > 0 && moon.indexOf("if (!mayUseDraft(pc)) return;") < moon.indexOf("openMoon(pc, currentText())"), "Moonwalk guards against the captured link before any RPC");
         String send = between(button, "private void submit(UseLink pc, String text,", "private Outbox.Entry put(");
         check(send.indexOf("!home.maySubmit(pc.origin())") > 0 && send.indexOf("if (pc != UseLink.linked()) throw") > 0
                 && send.indexOf("if (pc != UseLink.linked()) throw") < send.indexOf("entry = put("), "normal Send checks the captured link again after waiting for the screenshot");
