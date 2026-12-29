@@ -47,7 +47,7 @@ const STUBS: Record<string, string> = {
   'settings/DevicesGroup.tsx': 'export const useDevices = () => ({}); export const canRemove = () => false; export const deviceIcon = () => ""; export const removeQuestion = () => ({});',
   'lib/devices.ts': 'export const deviceList = { use() {} };',
   'settings/company-offers.ts': `import { signal } from '@preact/signals'; export const offerRows = signal(undefined); export const offerSteps = signal(new Map());
-    export const offersHere = () => false; export const useOffers = () => {};`,
+    export const offersHere = () => false; export const useOffers = () => {}; export const besideTiles = (list) => list;`,
   'shell/CompanyTiles.tsx': 'export const CompanyTiles = () => null;', // the tiles: test/ui/profile-menu.test.mjs
   'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';
     export const deleteQuestion = () => ({ title: '', message: '', options: [] }); export const phoneDeleteQuestion = () => ({ title: '', message: '', options: [] });

@@ -10,11 +10,14 @@ import { draftFor, updateDraft } from '../../../src/ui/chat/composer/draft.ts';
 import { keepTakes } from '../../../src/ui/chat/composer/field-words.ts';
 import { conversations } from '../../../src/ui/lib/chat-map.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { loaded } from '../../../src/ui/lib/store.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { askForMoon, closeHearAsk, dictateNow, downloadChoice, dropHearAsk, hearAsk, hearPull, pullToHear } from '../../../src/ui/settings/hear-choice.ts';
+import { askForMoon, closeHearAsk, dictateNow, downloadChoice, dropHearAsk, hearAsk, hearPull, pullToHear, registerHearing } from '../../../src/ui/settings/hear-choice.ts';
 import { localModels } from '../../../src/ui/settings/speech-models.ts';
 import type { LocalSpeechModels } from '../../../src/shared/model/local-speech-models.ts';
 
+/** The page's own way to the PC, before page() puts stand-ins in its place. */
+const { transcribe } = (dictation as unknown as { deps: DictationDeps }).deps;
 const timer = globalThis.setTimeout;
 (globalThis as { setTimeout: unknown }).setTimeout = (...args: Parameters<typeof timer>) => (timer(...args) as unknown as { unref(): unknown }).unref();
 (globalThis as { AudioContext: unknown }).AudioContext = class {};
@@ -210,6 +213,40 @@ test('Moonwalk could not hear: the same question, once, and only where nothing h
   answer = async () => found('ready');
   await askForMoon();
   assert.equal(hearAsk.peek(), null);
+});
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a take nothing could hear: what hears is read again, so the next tap asks', async () => {
+  const key = page('unheard', found('ready'), async () => found('missing'));
+  session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe', 'voice.localModels'] } as never;
+  answer = async (method) => { if (method === 'voice.transcribe') throw new Error('Speech to text is not set up yet.'); return found('missing'); };
+  await assert.rejects(transcribe({ fileId: 'f' }), /not set up yet/);
+  await settled();
+  await voice.startDictation(key, select);
+  assert.ok(hearAsk.peek());
+  assert.equal(opens, 0);
+});
+
+test('another PC comes, goes or says that nothing hears there: what hears is read again, and only then', async () => {
+  const told = new Map<string, (device: unknown) => void>();
+  const real = rpc.on;
+  (rpc as unknown as { on: unknown }).on = (event: string, run: (device: unknown) => void) => { told.set(event, run); return () => { told.delete(event); }; };
+  page('others', found('ready'));
+  session.value = { kind: 'owner', secure: true, allowedMethods: ['voice.localModels'] } as never;
+  loaded.value = true;
+  const off = registerHearing();
+  try {
+    await settled();
+    const reads = async (device: object) => { calls = []; told.get('device.upserted')!({ id: 'server', kind: 'pc', self: false, status: 'online', caps: {}, ...device }); await settled(); return calls.length; };
+    assert.equal(await reads({}), 1, 'it came');
+    assert.equal(await reads({ name: 'Server' }), 0, 'nothing about its hearing');
+    assert.equal(await reads({ caps: { hears: false } }), 1);
+    assert.equal(await reads({ status: 'offline', caps: { hears: false } }), 1);
+    assert.equal(await reads({ id: 'phone', kind: 'phone' }), 0);
+    assert.equal(await reads({ id: 'here', self: true }), 0);
+  } finally { off(); loaded.value = false; (rpc as unknown as { on: unknown }).on = real; }
+  assert.equal(told.has('device.upserted'), false);
 });
 
 // Last: from here on this window asks no more in a field that keeps recordings.
