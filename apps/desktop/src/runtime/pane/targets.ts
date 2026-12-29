@@ -48,7 +48,7 @@ export function defaultPc(pcs: readonly PanePc[], here?: string): PanePc | undef
  * known PC are left out: a tab for them would go to the company PC, where their own PC never sees it. Not the CEO there.
  */
 export function paneTargets(s: Services): PanePerson[] {
-  const people = (s.people?.list() ?? []).filter((person) => person.status !== 'revoked');
+  const people = (s.people?.list() ?? []).filter((person) => person.status !== 'revoked' && !person.nameOnly);
   const ids = [HUMAN_ID, ...people.map((person) => person.id).filter((id) => id !== HUMAN_ID)];
   return [...new Set(ids)].flatMap((id): PanePerson[] => {
     const person = people.find((one) => one.id === id);

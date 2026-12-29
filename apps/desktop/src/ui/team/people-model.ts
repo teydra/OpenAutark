@@ -30,7 +30,7 @@ export function statusLabel(person: Pick<Person, 'owner' | 'status'>): string {
 export function managerOptions(selfId: string | undefined, people: readonly Person[], agents: readonly Agent[]): Array<{ value: string; label: string }> {
   const out = [{ value: '', label: 'Nobody (top of the organisation)' }];
   for (const person of people) {
-    if (person.id === selfId || person.status === 'revoked' || (person.fromEmployer && person.id !== OWNER_ALIAS)) continue;
+    if (person.id === selfId || person.status === 'revoked' || person.nameOnly || (person.fromEmployer && person.id !== OWNER_ALIAS)) continue;
     out.push({ value: person.id, label: person.title ? `${person.name} · ${person.title}` : person.name });
   }
   for (const agent of agents) {
