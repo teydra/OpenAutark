@@ -25,18 +25,19 @@
 import { randomBytes } from 'node:crypto';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { maskedDigits, plainLabel, shownLabel } from '../../shared/text/device-label.ts';
+import { plainLabel, shownLabel } from '../../shared/text/device-label.ts';
 import { openAbout, openInvite, roleText, sealGrant } from '../../shared/company/index.ts';
-import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
+import { b64url } from '../devices/keys.ts';
 import { fail, parseJoiner, type Reply } from '../devices/pair-proof.ts';
 import { sas } from '../../shared/link/index.ts';
 import { REQUEST_TTL_MS, COMMIT_TTL_MS, MAX_OPEN, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, INVITE_INVALID, ADDRESS_WINDOW_MS, RequestHits, askAgainText, fitted, heldUntil, laneOf, roomOf, throughServer, unnamedText, type Way } from './request-limits.ts';
 import { CODE_TRIES, WRONG_CODES, compareTyped, endedThere, foundWrong, noMoreWord, notFinished, thirdWrong, typedAnswer, typedFor } from './typed-code.ts';
-import { clashOf, peopleCalled } from './request-people.ts';
+import { clashOf } from './request-people.ts';
+import { shownAs, userOf, viewOf } from './request-view.ts';
 import type { Naming, PairRequest as Request, Stage, TargetDeps } from './request-types.ts';
 
 export * from './request-limits.ts';
-export type { AccountLink, Naming, Meaning, Accepted, Timers, TargetDeps } from './request-types.ts';
+export type { AccountLink, Naming, Meaning, Accepted, Decided, Timers, TargetDeps } from './request-types.ts';
 
 const STOPPED = 'This device stopped accepting requests.';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -57,7 +58,19 @@ export class TargetRequests {
   /** Shown requests waiting for a person. */
   incoming(): RemoteIncoming[] {
     this.sweep();
-    return [...this.bySession.values()].filter((request) => request.stage === 'shown' && !request.quiet).map((request) => this.view(request));
+    return [...this.bySession.values()].filter((request) => this.waits(request)).map((request) => viewOf(this.deps, request));
+  }
+
+  /** A person can answer it: it is no phone that comes back by itself, and does not stand here as a request without the server (Twins). */
+  private waits(request: Request): boolean { return request.stage === 'shown' && !request.quiet && (!request.both || (this.deps.twin?.(request.both) ?? 'shown') === 'shown'); }
+
+  /** Asked again whenever something changed – what became of the same devices' requests without the server: one that is answered takes its old one along, one that fell silent leaves it to be shown. */
+  twins(): void {
+    for (const request of [...this.bySession.values()]) {
+      const twin = request.stage === 'shown' && request.both ? this.deps.twin?.(request.both) : undefined;
+      if (twin === 'over') this.end(request, 'declined', 'The other device declined.');
+      else if (twin === 'shown' && !request.told) this.tell(request);
+    }
   }
 
   /** POST /peer/pair with a pairing kind. Never throws. */
@@ -90,10 +103,10 @@ export class TargetRequests {
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
     this.sweep();
-    const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown' && !entry.quiet);
+    const request = [...this.bySession.values()].find((entry) => entry.id === id && this.waits(entry));
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
-    const user = this.userOf(request);
+    const user = userOf(this.deps, request);
     const refusal = this.deps.mayAccept(decider, user ?? 'new', personal, accept && naming.byAgent === true); // a decline is never an agent's Accept
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
@@ -101,7 +114,7 @@ export class TargetRequests {
     if (!personal && user === undefined && !request.proposedName) throw new WorkforceError('conflict', unnamedText(request.label));
     const clash = personal ? undefined : this.clash(request.info.pub, request.proposedName, request.newAccount);
     if (clash) throw new WorkforceError('conflict', clash);
-    if (naming.as !== undefined && naming.as !== this.shownAs(request)) {
+    if (naming.as !== undefined && naming.as !== shownAs(this.deps, request)) {
       this.deps.changed(); // the row as it is now
       throw new WorkforceError('conflict', 'Who joins has changed. Check the name and accept again.');
     }
@@ -113,15 +126,6 @@ export class TargetRequests {
     this.hold(request);
     this.end(request, 'accepted');
   }
-
-  /** Whose device Accept makes it – for decide and for every screen that shows the request; undefined: a new person. */
-  private userOf(request: Request): number | undefined {
-    if (request.meaning.kind === 'personal') return request.meaning.user;
-    return request.proposedName ? peopleCalled(this.deps, request.proposedName)[0]?.n : this.deps.listedUser(request.info.pub);
-  }
-
-  /** Who joins, as the row shows it; an Accept sends it back (Naming.as). */
-  private shownAs(request: Request): string { return `${this.userOf(request) ?? 'new'}:${request.proposedName ?? ''}`; }
 
   private clash(pub: string, name: string | undefined, newAccount?: boolean): string | undefined { return clashOf(this.deps, pub, name, newAccount); }
 
@@ -227,6 +231,7 @@ export class TargetRequests {
     }
     const proposedName = named ? plainLabel(body.name as string, 80) || undefined : undefined;
     if (body.digits === 8) request.digits = 8;
+    if (typeof body.ask2 === 'string' && body.ask2.length <= 100 && request.meaning.kind === 'company') request.both = body.ask2;
     request.back = body.back === true && !request.digits && request.info.kind === 'phone' && request.meaning.kind === 'company';
     const clash = this.clash(request.info.pub, proposedName, newAccount);
     request.quiet = request.back && (clash !== undefined || this.deps.now() >= this.openUntil); // a clash waits for letBack: a goodbye says whose it is
@@ -236,7 +241,7 @@ export class TargetRequests {
     }
     Object.assign(request, { t, key, code, proposedName, newAccount: named && newAccount, stage: 'shown' as Stage, expiresAt: this.deps.now() + REQUEST_TTL_MS });
     this.endsIn(request, COMMIT_TTL_MS); // its first wait follows at once and keeps it until expiresAt (onWait)
-    if (!request.quiet) this.tell(request);
+    if (this.waits(request)) this.tell(request);
     this.deps.log.info(request.quiet ? 'pairing request of a phone that was here' : 'pairing request shown', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
     return { ok: true, na: b64url(request.na), sig, ...(named ? { named: true } : {}) };
   }
@@ -274,7 +279,8 @@ export class TargetRequests {
   }
 
   private tell(request: Request): void {
-    try { this.deps.shown(this.view(request)); } catch { /* the request still shows on the Devices page */ }
+    request.told = true;
+    try { this.deps.shown(viewOf(this.deps, request)); } catch { /* the request still shows on the Devices page */ }
     this.deps.changed();
   }
 
@@ -434,15 +440,4 @@ export class TargetRequests {
 
   /** The name the device `id` asked with, as it is stored. The row shows it with dots where it looks like a code. */
   sentName(id: string): string { return plainLabel([...this.bySession.values()].find((request) => request.id === id)?.info.name); }
-
-  private view(request: Request): RemoteIncoming {
-    const user = this.userOf(request);
-    return {
-      id: request.id, kind: request.meaning.kind, deviceKind: request.info.kind, deviceId: request.info.id, name: request.label,
-      fingerprint: fingerprintOf(fromB64url(request.info.pub)), types: true, ...(request.digits ? { digits: request.digits } : {}), ...(request.wrong ? { left: CODE_TRIES - request.wrong } : {}), ...(request.address ? { address: request.address } : {}),
-      ...(request.account ? { account: true } : {}),
-      expiresAt: request.expiresAt, ...(request.proposedName ? { proposedName: maskedDigits(request.proposedName) } : {}), as: this.shownAs(request),
-      ...(user !== undefined ? { user: { n: user, name: plainLabel(this.deps.person(user), 80) || `Person ${user}` } } : {}),
-    };
-  }
 }

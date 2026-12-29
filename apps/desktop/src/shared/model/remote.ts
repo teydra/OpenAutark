@@ -76,6 +76,12 @@ export interface RemoteIncoming {
   types?: true;
   /** The new device shows eight digits; absent: four, or it did not say. */
   digits?: 8;
+  /** A request without the server: 'digits' – nobody knows yet who asks, the four digits come first; 'accept' – they were right, or it had the QR code: only Accept is left. */
+  typed?: 'digits' | 'accept';
+  /** Such a request by itself, the same on every PC that hears it. */
+  ask?: string;
+  /** Too many devices ask at once: digits are not taken now, the QR code still works. */
+  crowded?: true;
   /** A wrong code was typed for it: how many more it takes. */
   left?: number;
   /** Where the request came from (empty when it came through this device's own loopback). */
@@ -127,6 +133,8 @@ export interface RemoteOutgoing {
   /** The device that answered (plain text). Absent, like `company` and `person`, while eight digits show: nothing proves it yet. */
   name?: string;
   fingerprint: string;
+  /** What an older version on the other device asks for in place of `code`: its eight digits. */
+  older?: string;
   /** The code to type on the other device, 4 or 8 digits; '' until the exchange made it and while `check` is open. */
   code: string;
   /** The other device takes this code typed. Absent: an older version that only shows its own to compare. */
@@ -229,9 +237,9 @@ declare module '../api/methods.ts' {
     'profiles.undoLoad': { params: { ticket: string; folder: string }; result: { ok: true } };
     'profiles.useLine': { params: { ticket: string; folder: string }; result: LineGiven };
     'profiles.takeLine': { params: { ticket: string; folder: string }; result: LineWish };
-    /** Owner: accept (with the `code` the new device shows) or decline a request waiting here or on another device (`via`) – the joining side names its person. */
-    'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; code?: string; replace?: boolean; as?: string }; result: { ok: true } };
-    /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). */
+    /** Owner: accept (with the `code` the new device shows) or decline a request waiting here or on another device (`via`) – the joining side names its person; `name`: the person here does, where it named nobody. `next`: the digits were right, and Accept is still to come. */
+    'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; code?: string; replace?: boolean; as?: string; name?: string }; result: { ok: true; next?: 'accept' } };
+    /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). The company's code holds for one device and half an hour. */
     'remote.qr': { params: void; result: { companyId?: CodeQr; myId?: CodeQr } };
     /** Owner on a CEO's device: a new Company ID (for someone who left on bad terms) – every device takes the new key. */
     'remote.newCompanyId': { params: void; result: { companyId: string } | { pending: true } };

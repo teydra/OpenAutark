@@ -26,6 +26,8 @@ import { toErrorData, type WorkforceErrorData } from '../../../src/shared/errors
 import type { RemoteIncoming, RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
 import { socketPair } from '../devices/socket-pair.ts';
+import { Pairing } from '../../../src/runtime/devices/typed.ts';
+import type { Net, Spec } from '../link/find-net.ts';
 import { FakeNumbers } from './fake-numbers.ts';
 import { createNumbers, giveUser, type Numbers } from '../../../src/runtime/numbers/index.ts';
 
@@ -71,6 +73,8 @@ export interface Dev {
   /** Which devices their own person removed (company/own-removals.ts): its `remove` is that person's own press. */
   ownRemovals: OwnRemovals;
   remote: RemoteService;
+  /** In a world with `net`: its way to others without the server. */
+  pairing?: Pairing;
   repo: DevicesRepo;
   findable: boolean;
   /** Answers LAN probes (the responder's hello) while set. */
@@ -102,7 +106,7 @@ export function codeFor(at: Dev, id: string): string {
   return code;
 }
 /** The person at `at` types the code the asking device shows into its row there and accepts; a row that is gone is decide's to refuse. */
-export const acceptOn = (at: Dev, id: string, extra: Parameters<RemoteService['decide']>[2] = {}): void | Promise<void> => at.remote.decide(id, true, { code: extra.code ?? (rowOf(at, id) ? codeFor(at, id) : '0000'), ...extra });
+export const acceptOn = (at: Dev, id: string, extra: Parameters<RemoteService['decide']>[2] = {}): ReturnType<RemoteService['decide']> => at.remote.decide(id, true, { code: extra.code ?? (rowOf(at, id) ? codeFor(at, id) : '0000'), ...extra });
 
 /** A few event-loop turns: the link core's math is asynchronous WebCrypto. */
 export const settle = async (rounds = 12): Promise<void> => { for (let i = 0; i < rounds; i++) await new Promise((resolve) => setTimeout(resolve, 5)); };
@@ -115,17 +119,28 @@ const running = new Set<Dev>();
 /** Every company started so far stops, as when its app quits: what one still tells the others (company/index.ts TELL_MS) does not reach into the next test. */
 export function stopAll(): void { for (const dev of running) dev.company.stop(); running.clear(); }
 
+/** A device's clock in a world with `net`: that one's time. */
+class NetClock extends ManualClock {
+  private readonly net: Net;
+  constructor(net: Net) { super(net.time.at); this.net = net; }
+  override now(): number { return this.net.time.at; }
+}
+
 export class World {
   readonly devs = new Map<string, Dev>();
   private readonly realNumbers: boolean;
+  private readonly net?: Net;
+  /** Every device is in a network of its own: no LAN answer, no POST. */
+  private readonly apart: boolean;
 
-  constructor(options: { realNumbers?: boolean } = {}) { this.realNumbers = options.realNumbers === true; }
+  /** `net`: public relays (link/find-net.ts), whose time all devices then share; it moves with net.time.advance. */
+  constructor(options: { realNumbers?: boolean; net?: Net; apart?: boolean } = {}) { this.realNumbers = options.realNumbers === true; this.net = options.net; this.apart = options.apart === true; }
 
   /** A device; `ceo`: its user (1, the owner) is a CEO and its company exists (it makes the company key). */
-  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; /** the services this device runs with */ on?: On; companyHost?: Pick<Host, 'encrypt' | 'decrypt'>; /** where its pairing writes the log */ log?: RemoteDeps['log'] } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms' | 'timezone' | 'joinedCompany' | 'mergedAway' | 'isDevice' | 'mark' | 'adding' | 'byHand' | 'meeting'> & { /** the person's name, when it is not the device's */ owner?: string } = {}): Promise<Dev> {
+  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; /** the services this device runs with */ on?: On; companyHost?: Pick<Host, 'encrypt' | 'decrypt'>; /** where its pairing writes the log */ log?: RemoteDeps['log']; /** an Autark from before the ways without the server */ old?: boolean; /** how it stands in `net` */ spec?: Spec } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms' | 'timezone' | 'joinedCompany' | 'mergedAway' | 'isDevice' | 'mark' | 'adding' | 'byHand' | 'meeting'> & { /** the person's name, when it is not the device's */ owner?: string } = {}): Promise<Dev> {
     const db = options.on?.s.db ?? options.db ?? memoryDb(); // `db`: the same device started again (5.1.7)
     const bus = options.on?.s.bus ?? recordingBus().bus;
-    const clock = (options.on?.s.clock as ManualClock | undefined) ?? new ManualClock();
+    const clock = (options.on?.s.clock as ManualClock | undefined) ?? (this.net ? new NetClock(this.net) : new ManualClock());
     const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock, name });
     const timers = new HandTimers();
     const dev = { name, address, db, bus, clock, timers, identity, findable: true, off: false, shown: [], notes: [], refused: [], joined: [], rejoins: [], repo: new DevicesRepo(db) } as unknown as Dev;
@@ -147,8 +162,14 @@ export class World {
     if (on) await settle(); else await dev.company.start(); // createCompany starts it
     dev.ownRemovals = new OwnRemovals({ db, clock, log: silentLog, bus, numbers: () => dev.numbers, company: dev.company, mesh: dev.mesh, person: (ref) => new PeopleRepo(db).get(ref), proven: (key) => proven({ db, numbers: dev.numbers }, 'pc', key) });
     dev.ownRemovals.start();
+    const { net } = this;
+    if (net && !options.old) {
+      const finder = net.finder(name, options.spec);
+      dev.pairing = new Pairing({ finding: { way: (spec) => finder.way(spec), seconds: () => Math.floor(net.time.at / 1000), onChange: () => () => {} }, timers: net.time.timers, now: () => net.time.at });
+    }
     dev.remote = new RemoteService({
-      db, identity, clock, bus, log: options.log ?? silentLog, company: dev.company, numbers: () => dev.numbers, mesh: dev.mesh, timers,
+      db, identity, clock, bus, log: options.log ?? silentLog, company: dev.company, numbers: () => dev.numbers, mesh: dev.mesh, timers: net?.time.timers ?? timers,
+      ...(dev.pairing ? { pairing: dev.pairing, seal: fakeHost() } : {}),
       companyName: () => `${name} Co`,
       joinedCompany: options.joinedCompany ?? (() => undefined),
       joinedPc: (personId) => { dev.joined.push(personId); },
@@ -173,7 +194,7 @@ export class World {
       ...(options.alreadyHere ? { alreadyHere: options.alreadyHere } : {}), ...(options.trustAi ? { trustAi: options.trustAi } : {}), ...(options.terms ? { terms: options.terms } : {}), ...(options.timezone ? { timezone: options.timezone } : {}),
       ...(options.mergedAway ? { mergedAway: options.mergedAway } : {}), ...(options.isDevice ? { isDevice: options.isDevice } : {}), ...(options.mark ? { mark: options.mark } : {}),
       ...(options.adding ? { adding: options.adding } : {}), ...(options.byHand ? { byHand: options.byHand } : {}), ...(options.meeting ? { meeting: options.meeting } : {}),
-      lan: async () => [...this.devs.values()].filter((other) => other !== dev && !other.off && other.hello).map((other) => other.hello!()).filter((found): found is Candidate => Boolean(found)).map((found) => json(found)),
+      lan: async () => [...this.devs.values()].filter((other) => !this.apart && other !== dev && !other.off && other.hello).map((other) => other.hello!()).filter((found): found is Candidate => Boolean(found)).map((found) => json(found)),
       notify: (view) => { dev.shown.push(view); dev.tell?.(view); },
       linked: (note) => dev.notes.push(note),
       post: async (target, body) => {
@@ -190,7 +211,7 @@ export class World {
   /** A pairing POST reaching the device at `target` (JSON round trip). */
   async post(from: Dev, target: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const other = [...this.devs.values()].find((entry) => entry.address === target);
-    if (!other || other.off || from.off) throw new Error('unreachable');
+    if (!other || other.off || from.off || this.apart) throw new Error('unreachable');
     return json(await other.remote.handle(json(body), { address: from.address.replace(/^http:\/\/|:\d+$/g, '') }) as Record<string, unknown>);
   }
 

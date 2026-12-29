@@ -17,6 +17,7 @@ import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import type { Company } from '../company/index.ts';
 import type { FindBy } from '../devices/rendezvous/relay-shapes.ts';
 import type { Found } from './find.ts';
+import type { InviteDeps } from './invites.ts';
 import type { ShownMesh } from './shown.ts';
 import type { Timers } from './requests.ts';
 
@@ -35,6 +36,8 @@ export interface RemoteDeps {
   /** The linked devices: this device's info, storing a proven PC and dialing it; with peer methods the requests show on other devices too. */
   mesh: { selfInfo(): PeerInfo; add(info: PeerInfo, options: { side: 'joiner' | 'inviter'; personId?: string; joinedAs?: 'employee' | 'colleague'; user?: number }): Device; list(): Device[]; linked(deviceId: string, side: 'joiner' | 'inviter'): void }
     & Partial<Pick<ShownMesh, 'register' | 'call'>>;
+  /** Keeps the secret of an open join code (host encrypt): this device answers for it until it runs out, also after a restart. */
+  seal?: InviteDeps['seal'];
   /** This company's name (its profile), told to a device that asks to join ("Joining Dojo"). */
   companyName(): string;
   /** The person's time zone here, for a further PC of theirs that joins (devices/join-zone.ts; undefined: none to hand over). */
