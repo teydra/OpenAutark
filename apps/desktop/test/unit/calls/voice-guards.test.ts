@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isVoiceScript } from '../../../src/runtime/calls/voice-text.ts';
 import { REPEAT_MS, repeatsRecent } from '../../../src/runtime/calls/voice/voice-failures.ts';
-import { PRODUCT_WORDS, realtimeVocabulary, voiceNowLine } from '../../../src/runtime/calls/realtime/setup.ts';
+import { HEARD_RULE, PRODUCT_WORDS, realtimeInstructions, realtimeVocabulary, voiceNowLine } from '../../../src/runtime/calls/realtime/setup.ts';
 import { VOICE_RULES } from '../../../src/runtime/calls/live/voice-context.ts';
 import { callsChat, personMayJoin } from '../../../src/runtime/calls/live/calls-chat.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -30,8 +30,21 @@ test('7-6.10: a Company-ID person comes into a room call and becomes a member; a
   assert.equal(personMayJoin(h.services, calls), undefined, 'the owner is in');
 });
 
-test('7-8.1: garbled words get "I didn\u2019t understand", never a guess (the live voice\u2019s rules)', () => {
-  assert.ok(VOICE_RULES.some((rule) => /garbled/.test(rule) && /didn't understand/.test(rule) && /never a guess/.test(rule)));
+test('3.1.63: the voice understands every language, whatever it answers in, and asks again only once, in its own words', () => {
+  const h = harness();
+  h.org.add(agent('ag_cleo', 'Cleo'));
+  const chat = h.chats.create({ agentIds: ['ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_cleo' });
+  const said = realtimeInstructions(h.services, 'ag_cleo', chat.id);
+  assert.equal(said.split(HEARD_RULE).length, 2, 'the rule stands there once');
+  assert.match(said, /in the language the person speaks, unless the notes about them ask for another/);
+  assert.match(HEARD_RULE, /two mixed in one sentence/);
+  assert.match(HEARD_RULE, /a sentence in any of them gets an answer to what it says/);
+  assert.match(HEARD_RULE, /Noise, silence,.*talk between people in the room get no answer/);
+  assert.match(HEARD_RULE, /never twice in a row, never a guess/, '7-8.1: words that make no sense are still not guessed at');
+  // A sentence written out here is spoken word for word, in English, to a person who speaks German.
+  const rules = [said, ...VOICE_RULES].join('\n');
+  assert.doesNotMatch(rules, /didn.t understand/i);
+  assert.ok(!VOICE_RULES.some((rule) => /garbled/.test(rule)), 'said in one place only');
 });
 
 test('7-1.5: the transcription hint names the learned words first, then the team\u2019s agents and the product\u2019s words', () => {

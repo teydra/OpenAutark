@@ -18,6 +18,9 @@ public final class DotCall {
     public static final long QUIET_MS = 5_000;
     /** The page's voice may be off this long inside one call (the live voice hands over to the free one). */
     public static final long GAP_MS = 3_000;
+    /** End and Call are the same button of the panel. A tap on Call this soon after the call ended was meant to end it: on
+     *  29.12.2026 a new call began 1.4 s after the one before. The same on the page: call-origin.ts AGAIN_MS. */
+    static final long AGAIN_MS = 2_000;
 
     /** What the dot shows: no call, a call on its way (or between two voices), a connected call. */
     public enum Dot { NONE, CONNECTING, LIVE }
@@ -39,6 +42,7 @@ public final class DotCall {
     private long unwantedUntil; // a call the page brings until then is that one
     private long askedAt;
     private long goneAt = -1; // when the page's call went off (-1: not)
+    private long endedAt = -1; // when the last call ended (-1: none yet)
     private Runnable watcher;
 
     /** The bubble's own look follows (null: nobody watches). */
@@ -137,6 +141,12 @@ public final class DotCall {
     }
 
     boolean active() { return asked; }
+
+    /** A call ended, by the person or by itself. */
+    void ended(long now) { endedAt = now; }
+
+    /** It ended only a moment ago, and none has begun since. */
+    boolean justEnded(long now) { return !asked && endedAt >= 0 && now - endedAt < AGAIN_MS; }
 
     Dot dot() {
         if (!asked) return Dot.NONE;

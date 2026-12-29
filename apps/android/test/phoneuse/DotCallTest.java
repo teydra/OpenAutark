@@ -190,6 +190,18 @@ public final class DotCallTest {
             check(call.due(7_000 + DotCall.GAP_MS) == DotCall.Over.APP, "a new tap, and End for a different chat, keep a real retry");
         }
 
+        // 29.12.2026: a new call began 1.4 s after the one before had ended, on the button that had been End
+        call = new DotCall();
+        check(!call.justEnded(500), "no call ended yet: the first tap calls");
+        call.askQuiet("chat", 1_000);
+        call.heard(true, false, 1_400);
+        call.end();
+        call.ended(9_000);
+        check(call.justEnded(9_000) && call.justEnded(10_400), "a second tap on End starts no new call");
+        check(!call.justEnded(9_000 + DotCall.AGAIN_MS), "a moment later Call calls again");
+        call.askQuiet("chat", 9_500);
+        check(!call.justEnded(9_600), "a call on its way can be ended at once");
+
         // The wiring.
         String base = "app/src/main/java/com/teydralab/autark/android/";
         String button = source(base + "phoneuse/TodoButton.java");
@@ -205,6 +217,9 @@ public final class DotCallTest {
         check(asked.indexOf("DotCall.PHONE.ask(") < asked.indexOf("UnlockThen.open(service, intent)"), "before the app opens");
         check(asked.contains("callPanel = look == Look.PANEL && (!wakePanel || callAhead);") && button.contains("callAhead = before != null && !dark && canAppend(link.origin());") && asked.indexOf("callPanel = look == Look.PANEL") < asked.indexOf("collapse();") && method(button, "void callBack()").contains("if (callPanel"), "the panel that had to close is there again after the step back");
         check(button.contains("if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });"), "the open panel's call button ends its call");
+        check(button.contains("\"Call\", () -> { if (tooSoon()) return; if (DotCall.PHONE.active())"), "a tap right after End starts no new call");
+        check(method(button, "private void callEnded()").contains("DotCall.PHONE.ended("), "every end of a call is remembered");
+        check(!method(button, "private void call()").contains("tooSoon()"), "a call that goes on after an unlock is never held back");
         check(button.contains("view.setOnClickListener((v) -> { if (DotCall.PHONE.active()) endCall(); else open(); });"), "a tap on the dot during the call ends it");
         String end = method(button, "private void endCall()");
         String hangUp = method(button, "private void hangUp()");

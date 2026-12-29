@@ -2338,7 +2338,7 @@ final class TodoButton {
         headLabel.setEllipsize(TextUtils.TruncateAt.END);
         headLabel.setPadding(dp(4), dp(6), dp(4), dp(6));
         head.addView(headLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        callIcon = icon(R.id.autark_action_call, R.drawable.ic_todo_call, "Call", () -> { if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });
+        callIcon = icon(R.id.autark_action_call, R.drawable.ic_todo_call, "Call", () -> { if (tooSoon()) return; if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });
         callIcon.setOnLongClickListener((v) -> { if (!busy && !DotCall.PHONE.active()) togglePick(); return true; });
         head.addView(callIcon);
         // No x (Stanislaus, 20.12.2026): the bubble itself stays in the panel, a round of its own on the panel's ground, and its
@@ -6522,7 +6522,15 @@ final class TodoButton {
 
     /** Said over another app only: in Autark the page shows it. */
     private void callEnded() {
+        DotCall.PHONE.ended(SystemClock.elapsedRealtime());
         if (!appFront) Toast.makeText(service, "Call ended.", Toast.LENGTH_SHORT).show();
+    }
+
+    /** End became Call under the finger: this tap starts nothing and says so. */
+    private boolean tooSoon() {
+        if (!DotCall.PHONE.justEnded(SystemClock.elapsedRealtime())) return false;
+        say("Call ended. Tap Call again to start a new one.");
+        return true;
     }
 
     private void callFailure(String company, String target, String reason) {

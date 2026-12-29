@@ -25,7 +25,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { StopSignal } from '../../../shared/flow/pending.ts';
-import { ARRIVAL, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, type MouthControl, type VoiceMouth, type AudioSource, type CallLiveState, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer, personSource } from '../../../shared/model/call-live.ts';
+import { ARRIVAL, CALL_FROM, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, type MouthControl, type VoiceMouth, type AudioSource, type CallLiveState, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer, personSource } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG } from '../../../shared/model/call.ts';
 import { PERSON_CAN_ACT, fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -34,7 +34,7 @@ import { openingMouth } from '../live/mouths.ts';
 import { requireVoiceAdmission } from '../live/calls-chat.ts';
 import { leaveChat } from '../leave-rule.ts';
 import { requestRoomEnd } from '../topics/end-room.ts';
-import { RefusedModels } from '../realtime/newest.ts';
+import { RefusedModels, modelRefused } from '../realtime/newest.ts';
 import { whileHere } from '../../devices/removed-here.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { CallLimits, type MeetingSeat } from './call-limits.ts';
@@ -109,7 +109,7 @@ export class VoiceCalls {
 
   /** Every engine for a call now, in Auto's order. */
   candidates(): EngineCandidate[] {
-    return candidatesNow(this.s, [...this.places.voices(), ...this.places.onTheWay()].filter((held) => !held.leaving)); // one that leaves gives its place (parting.ts)
+    return candidatesNow(this.s, [...this.places.voices(), ...this.places.onTheWay()].filter((held) => !held.leaving), this.refused); // one that leaves gives its place (parting.ts)
   }
 
   /** calls.engines: the offers and Auto's pick. */
@@ -159,6 +159,7 @@ export class VoiceCalls {
     }, (candidate, caught) => {
       if (over()) { try { this.s.log.info('call voice no longer needed', { callId, engine: candidate.offer.id, why: caught.message }); } catch { /* no log */ } return true; }
       const why = voiceFailed(this.s, 'call voice engine failed', { callId, conversationId }, candidate.offer.id, caught);
+      if (candidate.offer.id === 'codex-live' && candidate.account && modelRefused(caught)) this.refused.add(candidate.account.id, candidate.model); // the next call goes straight to a voice that opens
       said ??= { why };
       return false;
     }).finally(() => pending?.release());
@@ -218,7 +219,7 @@ export class VoiceCalls {
     this.control(held, { type: OUTPUT_CUT, on });
   }
 
-  /** calls.voiceEvents: events of a voice from the device that holds it – its connection there is gone (session.closed), its sound stands still or plays again (PLAYBACK), somebody speaks there (MIC_LOUD), or how the phone's sound stands (PHONE_SOUND: for the log alone); `agentId`: of that mouth only. */
+  /** calls.voiceEvents: events of a voice from the device that holds it – its connection there is gone (session.closed), its sound stands still or plays again (PLAYBACK), somebody speaks there (MIC_LOUD), or how the phone's sound stands and what started the call (PHONE_SOUND, CALL_FROM: for the log alone); `agentId`: of that mouth only. */
   relayed(callId: string, legKey: string, events: unknown[], agentId?: string): void {
     const open = [...this.voices(callId), ...this.places.onTheWay(callId)].filter((one) => !one.closed && (!agentId || one.key === agentId));
     if (!open.length) throw new WorkforceError('not_found', 'No live voice runs in this call.', { details: { callId } });
@@ -230,6 +231,7 @@ export class VoiceCalls {
         quiet(() => this.s.log.info('call phone sound', { callId, ...Object.fromEntries(PHONE_SOUND_KEYS.map((key) => [key, String(event[key] ?? '').slice(0, 60)])) }), undefined);
         continue;
       }
+      if (event.type === CALL_FROM) { quiet(() => this.s.log.info('call started from', { callId, by: String(event.by ?? '').slice(0, 20) }), undefined); continue; }
       if (event.type === PLAYBACK) quiet(() => this.s.log.warn('call voice playback', { callId, still: event.still === true, ms: Number(event.ms) || 0, by: String(event.by ?? '').slice(0, 20) }), undefined);
       if (event.type === MIC_LOUD) this.hangUps.loud(held); else if (event.type === ARRIVAL) this.arrived(held, event.ms); else held.session?.feed?.(event);
     }

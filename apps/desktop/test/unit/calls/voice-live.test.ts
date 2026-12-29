@@ -18,10 +18,12 @@ import { autoEngine, engineCandidates, tryOrder, type ChoiceInput, type EngineCa
 import { chunks } from '../../../src/runtime/calls/voice/live-fields.ts';
 import { CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { BEGIN_WAIT_MS, HUSH_WAIT_MS, NEXT_ANSWER_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
-import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
+import { ModelRefused } from '../../../src/runtime/calls/realtime/engine.ts';
+import { modelRefused } from '../../../src/runtime/calls/realtime/newest.ts';
+import { LOGIN_NEEDS_SIGN_IN, NO_LIVE_VOICE, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { voiceFailed } from '../../../src/runtime/calls/voice/voice-failures.ts';
-import { CUT_MAX_MS, MIC_LOUD, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { CALL_FROM, CUT_MAX_MS, MIC_LOUD, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect } from './fake-socket.ts';
 
@@ -95,6 +97,7 @@ test('codex-live: 401/403 asks for a fresh sign-in, 429 says the plan has no voi
   await assert.rejects(open(401, '{}'), (error: Error) => error instanceof WorkforceError && error.message === LOGIN_NEEDS_SIGN_IN);
   await assert.rejects(open(403, '{}'), (error: Error) => error.message === LOGIN_NEEDS_SIGN_IN);
   await assert.rejects(open(429, '{}'), /no voice time left/);
+  await assert.rejects(open(404, '{"detail":"Not Found"}'), (error: Error) => error.message === NO_LIVE_VOICE && modelRefused(error), 'a login without live voice is no broken line');
   await assert.rejects(open(500, JSON.stringify({ error: { message: `bad bearer Bearer ${TOKEN} for ${LOGIN_ID}` } })), (error: Error) => {
     assert.ok(!error.message.includes(TOKEN) && !error.message.includes(LOGIN_ID), 'the provider text is redacted');
     assert.match(error.message, /ChatGPT Live didn't connect/);
@@ -762,14 +765,43 @@ test('VoiceCalls: a cut and the device\'s words about its sound are in the log, 
   voice.cut(callId, true);
   const still = { type: PLAYBACK, still: true, ms: 4000, by: 'samples', words: 'never logged' };
   const phone = { type: PHONE_SOUND, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(200), call: '3/7', media: '0/15', owner: 'telecom', routes: 'earpiece speaker', echo: 'no', mends: 4, words: 'never logged' };
-  voice.relayed(callId, device.key, [still, null, 'x', phone, { type: MIC_LOUD }]);
+  voice.relayed(callId, device.key, [still, null, 'x', phone, { type: MIC_LOUD }, { type: CALL_FROM, by: 'bubble', words: 'never logged' }]);
   assert.deepEqual(logged, [
     ['info', 'call voice cut', { callId, on: true }],
     ['warn', 'call voice playback', { callId, still: true, ms: 4000, by: 'samples' }],
     ['info', 'call phone sound', { callId, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(60), call: '3/7', media: '0/15', playing: '', owner: 'telecom', routes: 'earpiece speaker', echo: 'no', view: '', mends: '4' }],
+    ['info', 'call started from', { callId, by: 'bubble' }],
   ]);
   assert.deepEqual(fed, [still]);
   voice.stop();
+});
+
+test('3.1.63: a login OpenAI has no live voice for costs one failed try, not one in every call', async () => {
+  for (const paid of [true, false]) {
+    const { chat, services, log } = calls(paid);
+    const tried: string[] = [];
+    const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => {
+      tried.push(candidate.offer.id);
+      if (candidate.offer.id === 'codex-live') throw new WorkforceError('unavailable', NO_LIVE_VOICE, { cause: new ModelRefused('Not Found') });
+      return { session: session(), answer: ANSWER };
+    } });
+    const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine });
+    const device = { key: 'pc-1', name: 'PC' };
+    const callId = log.start(chat.id, device);
+    const connect = () => voice.connect(callId, device.key, OFFER);
+    if (paid) {
+      await connect();
+      assert.deepEqual(tried, ['codex-live', 'gpt-live']);
+      assert.equal(voice.engines().engines.find((offer) => offer.id === 'codex-live')?.why, NO_LIVE_VOICE);
+      await connect();
+      assert.deepEqual(tried, ['codex-live', 'gpt-live', 'gpt-live'], 'the next one goes straight to the voice that opens');
+    } else {
+      await assert.rejects(connect(), (error: Error) => error.message === NO_LIVE_VOICE);
+      await assert.rejects(connect(), (error: Error) => error.message === NO_LIVE_VOICE);
+      assert.deepEqual(tried, ['codex-live', 'codex-live'], 'without another voice it is asked again: the plan may have changed');
+    }
+    voice.stop();
+  }
 });
 
 test('VoiceCalls: with the cost lock on, a failing codex-live never falls to a paid engine', async () => {

@@ -14,28 +14,40 @@ import { agentNote, colleagueName, joinVoiceAgent, otherAgents, realtimeAgent, r
 import { personSource } from '../../../shared/model/call-live.ts';
 import { labelHeard, speakersNote, speakersOf } from '../live/speakers.ts';
 import { briefText, sectionSizes } from '../live/voice-context.ts';
-import { TRANSPORT, engineCandidates, type EngineCandidate } from './engine-choice.ts';
+import type { RefusedModels } from '../realtime/newest.ts';
+import { TRANSPORT, engineCandidates, tryOrder, type EngineCandidate } from './engine-choice.ts';
+import { CODEX_LIVE_MODEL } from './live-webrtc.ts';
+import { NO_LIVE_VOICE } from './login-token.ts';
 import { LIVE_ONLY_VOICES, speakAs } from '../../../shared/model/voice-catalog.ts';
 import { LIVE_VOICES, liveVoice } from './live-voices.ts';
 import { outsideInstructions } from './outside-leg.ts';
 import { isLinkedDeviceCall } from '../../../shared/text/chat-names.ts';
 import type { Held } from './voice-held.ts';
 
-/** Every engine for a call now, in Auto's order; `held`: every voice session running (they count for their login). */
-export function candidatesNow(s: RuntimeServices, held: Held[]): EngineCandidate[] {
+/**
+ * Every engine for a call now, in Auto's order; `held`: every voice session running (they count for their login); `refused`:
+ * the logins OpenAI lately had no live voice for. They stand back only while another voice can run: a refusal never leaves a call mute.
+ */
+export function candidatesNow(s: RuntimeServices, held: Held[], refused?: RefusedModels): EngineCandidate[] {
   const settings = quiet(() => s.settings.get(), undefined);
   const now = s.clock.now();
   const accounts = quiet(() => s.accounts.list(), []);
   const socket = realtimeChoice(s);
   const catalog = quiet(() => s.catalog.list(), []);
   const socketLocked = !socket && quiet(() => realtimeRefusal(s).message.startsWith('Paid use is off'), false);
-  return engineCandidates({
+  const all = (skip: boolean) => engineCandidates({
     accounts, realtime: settings?.voice?.realtime ?? 'off', pick: settings?.voice?.engine, apiVideo: settings?.voice?.apiVideo, socket, socketLocked,
     listed: (account) => catalog.filter((entry) => entry.provider === account.provider && (!entry.accounts.length || entry.accounts.includes(account.id))).map((entry) => entry.model),
     mayBill: (account) => withinPlan(s.settings, [account], now).length > 0,
     liveOn: (accountId) => held.filter((one) => one.accountId === accountId && one.engine === 'codex-live' && !one.closed).length,
-    held: (account) => { const hold = holdOf(account, now); return hold && `${hold.limited ? 'limit' : 'cooling'} until ${stampText(hold.until, profileZone(s), now)}`; },
+    held: (account) => {
+      const hold = holdOf(account, now);
+      if (hold) return `${hold.limited ? 'limit' : 'cooling'} until ${stampText(hold.until, profileZone(s), now)}`;
+      return skip && refused?.has(account.id, CODEX_LIVE_MODEL) ? NO_LIVE_VOICE : undefined;
+    },
   });
+  const out = all(true);
+  return tryOrder(out, ['webrtc']).length ? out : all(false);
 }
 
 /** The agent whose voice speaks in a chat's call. */
