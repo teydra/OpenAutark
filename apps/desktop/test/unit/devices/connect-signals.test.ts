@@ -21,6 +21,11 @@ test('a connect request\'s notice opens Settings › Devices, on the event and o
   assert.equal(notice.body, 'As a device of the company. To accept, type the code it shows in Settings › Devices.');
   assert.equal(connectNotice({ ...view, kind: 'personal', deviceKind: 'pc', name: 'Tower', user: { n: 2, name: 'Lena' } }).body, "As Lena's device. To accept, type the code it shows in Settings › Devices.");
 
+  // without the server: no name before the digits are right, nothing to type after them or with the QR code
+  assert.deepEqual(connectNotice({ ...view, typed: 'digits' }), { kind: 'important', title: 'Somebody wants to join', body: 'Type the four digits the new device shows: Settings › Devices.', route: DEVICES_ROUTE });
+  const right = connectNotice({ ...view, typed: 'accept' });
+  assert.deepEqual([right.title, right.body], ['The phone Pixel asks to join', 'As a device of the company. To accept, open Settings › Devices.']);
+
   const { bus, events } = recordingBus();
   const settings = { get: () => ({ notifications: { enabled: true, sound: true, pushFor: [] } }) };
   const service = new Notifications({ bus, host: { notify: async () => true }, settings: settings as never, clock: new ManualClock(), log: silentLog });

@@ -4,7 +4,7 @@
 // hints with the meeting server's state; what this device's own request shows while it runs and once it ended (the code to
 // type on the device that answered: "Type this code on Tower", "Joining Dojo as a device of Anna" with four digits; beside
 // eight stands no word of that device, only "Type this code on your other device"; an older device there shows the code
-// itself, and this one asks for it); the words of a device asking here ("Adds Pixel 8 as Anna's device", "waits on Tower")
+// itself, and this one asks for it; the four digits and the QR code of today: join-text.ts); the words of a device asking here ("Adds Pixel 8 as Anna's device", "waits on Tower")
 // and what its code field holds. Texts say "a device", never one device as the main one.
 // Also the two lines of each device row (2.1.163): `deviceState`, whether it is connected and else when it was seen (B-084 a
 // phone's dot, Sicher-Runde 19.11.2026 a PC that said goodbye, 23.12.2026 a PC that is on with Autark closed), and the quiet `deviceFacts`; whose it is stands above the row
@@ -19,10 +19,12 @@ import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
 import { isPersonNumber } from '../../shared/person/proof.ts';
 import { SCAN_START } from '../../shared/person/scan-code.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
-import { isNewCompanyId, pairText, readPairCode } from '../../shared/company/codes.ts';
+import { CUT_LINK, isCompanyQr, isNewCompanyId, pairText, readPairCode } from '../../shared/company/codes.ts';
+import { QR_START, readQr } from '../../shared/link/find/links.ts';
 import { fileSize } from '../lib/format.ts';
 import type { PushStatus } from '../pwa/install.ts';
 import { heldState } from './held-text.ts';
+import { joinWaits } from './join-text.ts';
 import { pcTitle } from './place.ts';
 
 /** How long after its last request a paired phone still counts as in use (its dot is green). */
@@ -51,14 +53,17 @@ const MY_ID_NUMBER = 'This is a My ID, not the code of a company. Use it under M
 
 /**
  * What the field holds: `code` once it is whole, as it is sent – the 9 digits, typed in groups (spaces or dashes), or the
- * QR's link when it names the company; `problem` when it cannot be one (nothing while it is incomplete).
+ * QR's link when it names the company, or a company's QR code as it is; `problem` when it cannot be one (nothing while it is incomplete).
  */
 export function readCode(value: string, inMenu = false): { code?: string; problem?: string } {
-  if (value.trim().startsWith(SCAN_START)) return { problem: inMenu ? NO_COMPANY_CODE : MY_ID_CODE };
+  const text = value.trim();
+  if (isCompanyQr(text)) return { code: text };
+  if (text.startsWith(QR_START) && !readQr(text)) return { problem: CUT_LINK };
+  if (text.startsWith(SCAN_START) || text.startsWith(QR_START)) return { problem: inMenu ? NO_COMPANY_CODE : MY_ID_CODE };
   if (/\/pair\b/.test(value)) {
     try { return { code: pairText(readPairCode(value)) }; } catch (error) { return { problem: (error as Error).message }; }
   }
-  const digits = value.trim().replace(/[\s-]/g, '');
+  const digits = text.replace(/[\s-]/g, '');
   if (!/^\d*$/.test(digits)) return { problem: 'A code has 9 digits – or paste the link of its QR' };
   if (digits.length < 9) return {};
   if (digits.length > 9) return { problem: 'A code has 9 digits' };
@@ -86,7 +91,7 @@ export const ADD_OWN_HINT = 'Your own phone or PC joins with the device code in 
 /** The same where that menu holds the one My ID: an Android phone without a company has no such menu yet. */
 export const addOwnHint = (inMenu: boolean): string => (inMenu ? 'Your own devices join with My ID in the profile menu. A new Android phone first joins with the Company ID' : ADD_OWN_HINT);
 export const ADD_PERSON_HINT = 'A new person joins with the Company ID: Settings › Team, Add a person';
-export const ADD_PERSON_HELP = 'A new person scans this QR or types the Company ID on their device. Their request shows up here – accept it with the code their device shows.';
+export const ADD_PERSON_HELP = 'A new person scans this QR or types the Company ID on their device. Their request shows up here: type the four digits their device shows, then press Accept. With the QR code there is nothing to type.';
 export const ADD_DEVICE_HELP = 'Another phone or PC of the same person scans this QR or types the device code. Its request shows up here – accept it with the code it shows.';
 export const ADD_DEVICE_ROW = 'Another phone or PC of yours – it uses the device code';
 export const TEAM_ADD_HELP = 'New people join with the Company ID (+). More devices of the same person join with that person’s device code – open your own entry.';
@@ -112,15 +117,15 @@ export function inviteHint(invite: InviteView, time: (at: number) => string, now
   return [`${INVITE_STATE[status]} ${at}`, invite.role === 'own' ? 'own device' : 'member', tries].filter(Boolean).join(' · ');
 }
 
-/** An ID row's hint with how other devices find this one: through the meeting server, or only on this network. */
+/** The Company ID row's hint with how older versions find this device: through the meeting server, or only on this network. */
 export function idHint(relay: RelayState | undefined, findable: boolean | undefined, base: string): string {
   if (findable === false) return 'This device takes no join requests (settings.json devices.findable)';
   if (!relay) return base;
   if (relay.status === 'connected') return `${base} · meeting server connected`;
-  if (relay.status === 'off') return `${base} · only this network (meeting server off)`;
+  if (relay.status === 'off') return `${base} · older versions only on this network (meeting server off)`;
   // 'error' retries: its own reason ("The meeting server refused this PC" …), lower-cased inside the brackets.
   const why = relay.status === 'connecting' ? 'meeting server connecting…' : relay.error ? relay.error.charAt(0).toLowerCase() + relay.error.slice(1) : 'meeting server not reachable';
-  return `${base} · only this network for now (${why})`;
+  return `${base} · older versions only on this network for now (${why})`;
 }
 
 /** What this device's own request shows in the place of "Enter a code" – while it runs, and once it ended until Close. */
@@ -130,7 +135,9 @@ export interface JoinLine {
   tone?: 'ok' | 'error';
   /** The code to type on the device that answered: 4 digits, or 8 after a typed ID. An older one shows the same 4 instead. */
   code?: string;
-  /** That device is an older one: the person types the 4 digits it shows. */
+  /** Below `code`: the eight digits an older version there asks for. */
+  older?: string;
+  /** That device is an older one: the person types the 4 digits it shows. Beside `code`: it may be one. */
   check?: true;
   /** confirm: Yes / Cancel (an agent asked first); cancel: it runs; close: it ended. */
   act: 'confirm' | 'cancel' | 'close';
@@ -149,7 +156,7 @@ const twoParts = (reason: string | undefined): string[] => /^(.+?)\. ([A-Z].*)$/
 export function joinLine(out: RemoteOutgoing, inMenu = false): JoinLine {
   switch (out.status) {
     case 'confirm': return { title: `An agent asks to join ${joins(out, inMenu)} with this device`, hint: 'Say yes only if this device should join – the code shows after it', act: 'confirm' };
-    case 'waiting': return out.check ? {
+    case 'waiting': return joinWaits(out) ?? (out.check ? {
       title: 'Which code does your other device show?',
       hint: 'Type the 4 digits you see there. Does it ask for a code instead, or show none? Then cancel and scan the QR code.',
       check: true, act: 'cancel',
@@ -159,12 +166,12 @@ export function joinLine(out: RemoteOutgoing, inMenu = false): JoinLine {
       title: out.code && out.types ? `Type this code on ${out.name}` : out.kind ? `Joining ${joins(out, inMenu)}` : `Looking for ${groupDigits(out.typed)}…`,
       hint: out.invite ? 'Joining with a join code – nobody needs to accept' : out.code ? out.types ? `Joining ${joins(out, inMenu)}` : `Now press Accept on ${out.name} where it shows this code` : 'Asking a device of the company…',
       ...(out.code ? { code: out.code } : {}), act: 'cancel',
-    };
+    });
     case 'accepted': return { title: `Joined ${joins(out, inMenu)}`, hint: 'This device is part of the company now', tone: 'ok', act: 'close' };
     case 'declined': {
       const [what = '', then] = twoParts(out.reason);
       if (what.startsWith('The other device did not accept')) return { title: what, hint: then ?? '', tone: 'error', act: 'close' }; // this device's own words
-      return { title: `Not accepted${because(out.reason)}`, hint: 'A device of the company declined this one', tone: 'error', act: 'close' };
+      return { title: `Not accepted${what || !/^The other device declined\.?$/.test(out.reason ?? '') ? because(out.reason) : ''}`, hint: 'A device of the company declined this one', tone: 'error', act: 'close' };
     }
     case 'expired': return { title: out.reason?.trim() || 'Nobody accepted in time', hint: 'Enter the code again and accept within a few minutes', tone: 'error', act: 'close' };
     case 'cancelled': return { title: 'Cancelled', hint: enterCodeHint(inMenu), act: 'close' };
@@ -193,9 +200,9 @@ export function incomingWords(request: Pick<RemoteIncoming, 'deviceKind' | 'name
 export const wrongCodeLine = (left: number): string => `That was not the right code. Type all of it again. ${left === 1 ? '1 try' : `${left} tries`} left.`;
 /** The code field while typing or after a paste: the digits alone, at most eight, in groups of four. */
 export const typedDigits = (value: string): string => codeDigits(value).slice(0, 8).replace(/(\d{4})(?=\d)/, '$1 ');
-/** The field holds a whole code: eight digits, or four from a device that did not say it shows eight. */
-export const wholeCode = (request: Pick<RemoteIncoming, 'digits'>, typed: string): boolean =>
-  codeDigits(typed).length === 8 || (codeDigits(typed).length === 4 && request.digits !== 8);
+/** The field holds a whole code: eight digits, or four from a device that did not say it shows eight. Nothing is left to type once its four digits were right. */
+export const wholeCode = (request: Pick<RemoteIncoming, 'digits' | 'typed'>, typed: string): boolean =>
+  request.typed === 'accept' || codeDigits(typed).length === 8 || (codeDigits(typed).length === 4 && request.digits !== 8);
 
 /** Accept says what it does: "Adds Pixel 8 as Anna’s device", or for a new person the joining device named (`fresh`): "Adds Pixel 8 for a new person, Anna". */
 export function acceptDeviceLine(request: { name: string; user?: { name: string } | undefined }, fresh?: string): string {

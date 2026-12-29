@@ -3,13 +3,13 @@
 // device joins as one of that person's devices), typed or scanned from the QR (shared/company/codes.ts). The new device
 // finds a device of the company (this network first, then the meeting server); every device that may accept shows the
 // request (a Company ID: every device of the company; a My ID: that person's devices and every CEO's); the first answer
-// wins. The new device shows a code, and Accept takes it typed: it alone tells the two devices that they talk to each other,
-// so no list and no notice carries it. Accept names the device and – for a Company ID – the person and where they stand in
+// wins. The new device shows four digits, typed there before Accept: they alone tell the two devices that they talk to each
+// other, so no list and no notice carries them. Accept names the device and – for a Company ID – the person and where they stand in
 // the org; the accepting device makes the numbers, signs the certificate and hands over the company key and the devices
 // list, sealed. The ninth digit is Luhn for legacy codes, Luhn + 2 for reserved companies (shared/company/codes.ts).
-// The QR's link names the company's key too, so only that company's devices are asked, and the new device shows four
-// digits; after typed digits it shows eight: the last four are its own, and the other device's answer proves that they were
-// typed there. With a PC of an older version that takes no code the new device asks for that PC's code (`check`).
+// Since 29.12.2026 it asks without the server as well (typed: 'digits', then 'accept'): the company's QR code (qr) leaves only
+// Accept, a join code (invite) nothing. The server is asked at the same time, for older versions: one of them asks for eight
+// digits (`older`, the last four are the same) or shows a code of its own, which the new device takes (`check`).
 // Owns: the shapes shared by runtime and UI for this flow, the check digit, the remote.* methods and the remote.updated
 // event (augmenting Methods / EventMap). Never: carries keys, session secrets, grants or tokens.
 

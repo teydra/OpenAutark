@@ -62,8 +62,8 @@ test('devices.connect only where pairing is wired; one code; it says what happen
   assert.deepEqual(Object.keys(schema.properties), ['code', 'name']);
   assert.ok(tool.description.length < 650);
   assert.match(tool.description, /^Asks to add this device to a company, by its 9-digit Company ID or a person's My ID\./);
-  assert.match(tool.description, /This device then shows a code – 4 digits with the link of the QR code, 8 after the plain digits – and a person there, or their agent in Trust AI mode with devices\.decide, accepts by typing it\./);
-  assert.match(tool.description, /Nobody is needed here, unless I gave plain digits and the other device runs an older Autark: then the person here types the code that one shows\. A join code needs no such code\.$/);
+  assert.match(tool.description, /This device then shows four digits; a person there, or their agent in Trust AI mode with devices\.decide, types them and accepts\. With the text of the QR code there are no digits, only the Accept; a join code needs neither\./);
+  assert.match(tool.description, /Nobody is needed here, unless the other device runs an older Autark and shows a code of its own: the person here types that one\.$/);
   assert.doesNotMatch(tool.description, /\byou may\b|\ballowed\b|\bonly if\b|\bask before\b/i);
   const out = await tool.run({ code: '482 913 076' }, ctx);
   assert.deepEqual(asked, [{ code: '482 913 076', agent: true }], 'the same remote.connect as the page, flagged as an agent\'s: no verified turn here');
@@ -91,6 +91,23 @@ test('an older device there shows its own code after the plain digits, and the p
   assert.equal('company' in result, false);
   assert.match(result.next, /^The other device runs an older Autark and shows a 4-digit code\. The person here reads it there and types it in this device's own window/);
   assert.match(result.next, /the link of the QR code or a join code/, 'the way on without a person here');
+});
+
+test('without the server: the four digits with what an older device asks for; the QR code, right digits and a join code leave nothing to type', async () => {
+  const { tools, ctx, answer } = rig();
+  const base: RemoteOutgoing = { id: 'ro_3', typed: '482913076', kind: 'company', deviceId: '', name: '', fingerprint: '', code: '4821', types: true, status: 'waiting', expiresAt: 1 };
+  const next = async (more: Partial<RemoteOutgoing>) => {
+    answer({ ...base, ...more });
+    return ((await tools.get('devices.connect')!.run({ code: '482913076' }, ctx)).structured as Record<string, string>).next!;
+  };
+  const both = await next({ older: '81274821', check: { left: 3 } });
+  assert.match(both, /^This device asks to join that company as a device of a person of that company\. Whoever accepts there types the code 4821: /);
+  assert.match(both, /An older Autark there asks for eight digits: 81274821\. If the other device shows a 4-digit code instead \(an older Autark\), the person here types it in this device's own window\./);
+  assert.match(await next({ right: true }), /^The digits were typed there and are right\. Now only the Accept is missing: a person of that company in Settings › Devices, or their agent/);
+  const qr = await next({ qr: true, code: '', types: undefined });
+  assert.match(qr, /with its QR code\. Now only the Accept is missing/);
+  assert.doesNotMatch(qr, /types the code/);
+  assert.match(await next({ invite: true, code: '', types: undefined }), /^This device joins with the join code: nobody types or accepts anything\./);
 });
 
 test('review H1: a My ID request says whose device this becomes, and the tool never says yes', async () => {

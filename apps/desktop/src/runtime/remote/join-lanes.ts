@@ -355,7 +355,7 @@ export class JoinLanes {
 function targetOf(typed: string): Target {
   const text = typed.replace(/\s+/g, '');
   const qr = readQr(text);
-  if (qr && qr.want !== 'company') throw new WorkforceError('bad_request', 'This QR code adds a device or a friend. For a company, use the one under “Add a device” there.');
+  if (qr && qr.want !== 'company') throw new WorkforceError('bad_request', 'This QR code adds a device or a friend. For a company, use the one under Settings › Team, “Add a person” there.');
   if (qr) return { code: '', by: {}, qr, text };
   const target = readTarget(typed);
   const at = target.invite ? undefined : readAddress(typed);

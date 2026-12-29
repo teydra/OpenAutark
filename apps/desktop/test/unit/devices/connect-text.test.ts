@@ -77,13 +77,13 @@ test('with My ID in the profile menu the code fields speak of the company alone,
   assert.equal(OWN_PHONE_HINT, 'Your own phone? Decline and scan the device code on it instead – it then uses your account.');
 });
 
-test('the ID rows: what the code is for, and how other devices find this one', () => {
+test('the ID rows: what the code is for, and how older versions find this device (the new way needs no meeting server)', () => {
   const relay = (status: 'off' | 'connecting' | 'connected' | 'error') => ({ status, peersOnline: 0, relayed: [] });
   assert.equal(idHint(undefined, true, COMPANY_ID_HINT), COMPANY_ID_HINT, 'not read yet: nothing claimed');
   assert.equal(idHint(relay('connected'), true, COMPANY_ID_HINT), `${COMPANY_ID_HINT} · meeting server connected`);
-  assert.equal(idHint(relay('off'), true, MY_ID_HINT), `${MY_ID_HINT} · only this network (meeting server off)`);
-  assert.match(idHint(relay('connecting'), true, 'x'), /only this network for now \(meeting server connecting…\)$/);
-  assert.match(idHint({ ...relay('error'), error: 'The meeting server refused this PC' }, true, 'x'), /only this network for now \(the meeting server refused this PC\)$/, 'its own reason');
+  assert.equal(idHint(relay('off'), true, COMPANY_ID_HINT), `${COMPANY_ID_HINT} · older versions only on this network (meeting server off)`);
+  assert.match(idHint(relay('connecting'), true, 'x'), / · older versions only on this network for now \(meeting server connecting…\)$/);
+  assert.match(idHint({ ...relay('error'), error: 'The meeting server refused this PC' }, true, 'x'), /older versions only on this network for now \(the meeting server refused this PC\)$/, 'its own reason');
   assert.match(idHint(relay('error'), true, 'x'), /\(meeting server not reachable\)$/);
   assert.match(idHint(undefined, false, 'x'), /^This device takes no join requests \(settings\.json devices\.findable\)$/);
 });

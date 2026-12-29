@@ -45,7 +45,7 @@ interface Row { id: string; asked: Asked; until: number; known?: Known; answered
 const QUIET_AFTER = 3;
 const QUIET_FOR = 60 * 60_000;
 const GONE = 'This request is no longer open: it was answered or has ended.';
-const BY_QR = 'Show the QR code instead (Settings › Devices) and scan it there.';
+const BY_QR = 'Use the QR code instead: Settings › Team, “Add a person”.';
 
 export class TypedRequests {
   readonly #deps: TypedDeps;
