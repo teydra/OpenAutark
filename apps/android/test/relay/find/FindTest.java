@@ -191,6 +191,7 @@ public final class FindTest {
         scenes.put("trickle", FindTest::trickle);
         scenes.put("first meeting", FindTest::firstMeeting);
         scenes.put("words", FindTest::words);
+        scenes.put("heard late", FindTest::heardLate);
         scenes.put("removed", FindTest::removed);
         scenes.put("wake", FindTest::wake);
         scenes.put("clock", FindTest::clock);
@@ -471,6 +472,37 @@ public final class FindTest {
                 limits(relays);
             }
         }
+    }
+
+    /** An app that opens just after the last try hears the word soon, and not only when it says something again. */
+    private static void heardLate() throws Exception {
+        Due due = new Due(new Fast(100));
+        List<Long> sent = new CopyOnWriteArrayList<>();
+        Words words = new Words(due, body -> sent.add(due.time.elapsed()), (word, stored) -> {});
+        try {
+            due.post(() -> words.say("00", Strict.map("w", "text", "msg", Strict.map("text", "hi")), null));
+            within(due.time, 40_000, () -> sent.size() == 4, "four tries: " + sent);
+            pass(due.time, 60_000);
+            that(sent.size() == 4, "then it waits: " + sent);
+            due.post(words::heard);
+            within(due.time, 40_000, () -> sent.size() == 8, "heard: four more " + sent);
+            due.post(words::heard);
+            due.post(words::heard);
+            within(due.time, 40_000, () -> sent.size() > 8, "heard right after the last one: again all the same " + sent);
+            that(sent.get(8) - sent.get(7) >= 29_000, "but not at once: " + sent);
+            due.post(() -> { words.heard(); words.got("00"); });
+            pass(due.time, 60_000);
+            that(sent.size() <= 9 + 1, "and never after it has arrived: " + sent);
+            sent.clear();
+            due.post(() -> words.say("01", Strict.map("w", "text", "msg", Strict.map("text", "one")), null));
+            pass(due.time, 20_000);
+            due.post(() -> words.say("02", Strict.map("w", "text", "msg", Strict.map("text", "two")), null));
+            within(due.time, 40_000, () -> sent.size() == 8, "two words of different age: " + sent);
+            due.post(words::heard);
+            within(due.time, 90_000, () -> sent.size() == 16, "both once more: " + sent);
+            pass(due.time, 300_000);
+            that(sent.size() == 16, "and they do not wake each other while nobody is heard: " + sent);
+        } finally { due.stop(); }
     }
 
     private static void removed() throws Exception {
