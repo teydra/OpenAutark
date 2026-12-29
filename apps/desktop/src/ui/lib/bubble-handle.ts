@@ -1,7 +1,11 @@
 // Owns: pointer capture and reporting the home position. Never: chooses native gestures.
 // Both native bubbles snap to their header button. Only the pointer that grabbed it may move or drop it.
+import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import type { BubbleHome } from '../../shared/api/desktop.ts';
+import type { BubbleHandleState, BubbleHome } from '../../shared/api/desktop.ts';
+
+/** What this PC says about its floating bubble and Moonwalk panel (shell/DesktopBubbleHandle.tsx follows it). */
+export const desktopBubble = signal<BubbleHandleState>({ available: false, out: false });
 
 interface Drag {
   move(x: number, y: number): void;
