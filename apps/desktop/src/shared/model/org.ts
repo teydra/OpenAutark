@@ -52,7 +52,16 @@ export interface Agent {
   createdAt: number;
   updatedAt: number;
   archivedAt?: number;
+  /** 29.12.2026: when a person last pressed Stop in a chat for it, and when one last asked it for something again (migration 162, runtime/agents/team-stop.ts). Read through stoppedNow and restsNow. */
+  stoppedAt?: number;
+  goesOnAt?: number;
 }
+
+/** Stopped by a person's Stop in a chat and not asked for anything since. */
+export const stoppedNow = (agent: Pick<Agent, 'stoppedAt' | 'goesOnAt'>): boolean => (agent.stoppedAt ?? 0) > (agent.goesOnAt ?? 0);
+
+/** Starts nothing: paused, or stopped. */
+export const restsNow = (agent: Pick<Agent, 'status' | 'stoppedAt' | 'goesOnAt'>): boolean => agent.status === 'paused' || stoppedNow(agent);
 
 /**
  * An edit of an agent (agents.update): its fields, and `instructions` – the whole new text of its SYSTEM.md, the one

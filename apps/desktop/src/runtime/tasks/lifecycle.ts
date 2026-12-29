@@ -24,7 +24,7 @@ import type { TaskServiceImpl } from './service.ts';
 import { stopRuns } from './owners.ts';
 import { releaseAppFiles } from './app-files.ts';
 import { waitsEnded } from './depends.ts';
-import { tell, tellGiven, withdrawWait } from './give.ts';
+import { tell, tellBy, tellGiven, withdrawWait } from './give.ts';
 import { giversNearestFirst, stoodStill } from './givers.ts';
 import { nameOf, noticeTitle } from './names.ts';
 import { endNote, endWaitOn, pieceEnded } from './transitions.ts';
@@ -85,7 +85,7 @@ export class TaskLifecycle {
       // here, never a line of theirs. The notice says the wait ended, not that what I waited for came; only their words do.
       const what = awaited ? waitEndedWords(task.title, task.createdBy)
         : `${isFinished(before.status) ? 'reopened' : 'opened'} my task ${saidTitle(task.createdBy, task.title, 120)} again.`;
-      tell(this.t.s, task.assigneeId, { reason: 'task', taskId: task.id, note: `${nameOf(this.t.s, by)} ${what}` });
+      tellBy(this.t.s, by, task.assigneeId, { reason: 'task', taskId: task.id, note: `${nameOf(this.t.s, by)} ${what}` });
     }
     if (task.kind === 'quest' && isFinished(before.status) && !isFinished(task.status)) this.questReopened(task, before.completedAt, by);
   }
@@ -103,7 +103,7 @@ export class TaskLifecycle {
     if (back.length) this.t.emit(this.t.repo.get(quest.id) ?? quest);
     for (const [owner, todos] of owners) {
       const list = todos.map((todo) => `${saidTitle(todo.createdBy, todo.title, 80)} (${todo.id})`).join(', ');
-      tell(this.t.s, owner, { reason: 'task', taskId: quest.id, note: `${nameOf(this.t.s, by)} opened the quest ${saidTitle(quest.createdBy, quest.title, 120)} again; my to-dos in it are open again: ${list}.` });
+      tellBy(this.t.s, by, owner, { reason: 'task', taskId: quest.id, note: `${nameOf(this.t.s, by)} opened the quest ${saidTitle(quest.createdBy, quest.title, 120)} again; my to-dos in it are open again: ${list}.` });
     }
   }
 

@@ -37,6 +37,7 @@ import type { RunItem, WakeReason } from '../../shared/model/runs.ts';
 import type { ActionCategory } from '../tools/types.ts';
 import { effectful } from '../agents/turn-types.ts';
 import { isPauseLine, pauseTeam } from './line-pause.ts';
+import { goOn } from '../agents/team-rest.ts';
 import { deafAgents } from '../calls/live/deaf-agents.ts';
 import { callHub } from '../calls/live/hub-of.ts';
 
@@ -273,6 +274,7 @@ export class DeliveryRouter {
     const evidence = thread === false && options.evidence?.memberId === message.authorId
       && options.evidence.messageId === message.id && options.evidence.messageSeq === message.seq ? options.evidence : undefined;
     const running = evidence && this.runningAgents();
+    if (message.authorKind === 'human' && message.meta?.via !== 'schedule') goOn(this.s, agentIds); // 3.1.65: stopped agents go on when a person writes to them
     for (const agentId of agentIds) {
       const waiting = message.authorId !== agentId ? this.waitingTask(message.conversationId, agentId, message.authorId) : undefined;
       const own = thread && !waiting ? this.taskIn(message, agentId) : undefined;

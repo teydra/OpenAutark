@@ -213,3 +213,10 @@ function orderedTurn(services: TurnServices, key: string, scope: 'company' | 'em
     return { ahead: 0, others: false };
   }
 }
+
+/** An agent row's Stop and what lifts it (agents/team-stop.ts) once two PCs' rows meet: the later time holds, whichever row is
+ *  newer. `ahead`: this PC's are later. A PC before migration 162 sends neither: its row changes none and gets none back. */
+export function stopTimes(came: Record<string, unknown>, local: Record<string, unknown> | undefined): { times: Record<string, number | null>; ahead: boolean } {
+  const times = Object.fromEntries(['stopped_at', 'goes_on_at'].map((key) => [key, Math.max(Number(came[key] ?? 0), Number(local?.[key] ?? 0)) || null]));
+  return { times, ahead: Object.keys(times).some((key) => Object.hasOwn(came, key) && Number(times[key] ?? 0) > Number(came[key] ?? 0)) };
+}

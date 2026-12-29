@@ -1,7 +1,7 @@
 // One chat: the chat header (ChatHeader.tsx) as one row over the whole view, under it the chat column
 // (the chat's area when open – ChatArea.tsx, its tabs –, the offer to remove old messages – KeepMessages.tsx –, message list,
 // at its end, scrolling with it, the work view of who works for the chat – WorkView.tsx –, under the list the card of a step held for the person's
-// "Allow once" – HeldStep.tsx –, composer) and the optional details panel –
+// "Allow once" – HeldStep.tsx –, who works and the one Stop for all of them – ChatStop.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
 // (lib/store.ts – in a phone app its local store, pwa/local-page.ts), loads the newest page on open (not in a phone app) and marks the chat read
 // while the person is at it (lib/at-device.ts). Chats the list leaves out (agent-only rooms, the To-do chat) are
@@ -33,6 +33,7 @@ import { MessageList } from './MessageList.tsx';
 import { Composer } from './Composer.tsx';
 import { WorkView } from './WorkView.tsx';
 import { HeldStep } from './HeldStep.tsx';
+import { ChatStop } from './ChatStop.tsx';
 import { PcOff } from './PcOff.tsx';
 import { ChatArea } from './ChatArea.tsx';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
@@ -140,6 +141,7 @@ function ChatBody(props: { conversationId: string; embedded?: boolean }) {
           <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} foot={<WorkView chat={chat} />} />
           <PcOff chat={chat} />
           <HeldStep conversationId={conversationId} />
+          <ChatStop chat={chat} />
           <Composer chat={chat} />
         </section>
         {panel && <ChatSidePanel chat={chat} panel={panel} onClose={() => setChatPanel(conversationId, null)} />}

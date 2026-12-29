@@ -38,10 +38,10 @@ test('what needs the person stands first and takes the lines\' room, so the view
   assert.deepEqual(stand([need, job('a'), job('b')]), { needs: 'n', lead: 'a', lines: 'b', rest: '', words: '' });
 });
 
-test('two questions fill the view; a third is told first in the last line, and an opened job stays in sight', () => {
+test('two questions never push running work out of sight; a third is told first in the last line', () => {
   const rows = [task('n', 'needs-you'), task('m', 'needs-you'), task('o', 'needs-you'), job('a'), job('b')];
-  assert.deepEqual(stand(rows), { needs: 'n m', lead: undefined, lines: '', rest: 'o a b', words: '1 more needs you\u00a0· 2 more' });
-  assert.equal(stand(rows, { opened: new Set(['b']) }).lead, 'b');
+  assert.deepEqual(stand(rows), { needs: 'n m', lead: 'a', lines: '', rest: 'o b', words: '1 more needs you\u00a0· 1 more' });
+  assert.equal(stand(rows, { opened: new Set(['b']) }).lines, 'b', 'an opened job stays in sight');
   assert.deepEqual(stand(rows, { all: true }), { needs: 'n m o', lead: 'a', lines: 'b', rest: '', words: '' });
 });
 

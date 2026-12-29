@@ -25,6 +25,7 @@ import { homeElsewhere } from '../devices/sync/home.ts';
 import { KvRepo } from '../store/kv.ts';
 import { roomOf } from '../tasks/thread.ts';
 import { rankOf } from '../wakes/rank.ts';
+import { goOn } from './team-rest.ts';
 import { AUTOMATIC_REASONS, groupWakes, isStaleMessageGroup, wakeIds, type WakeGroup } from './dispatch-groups.ts';
 import { hasPerson } from './dispatch-steer.ts';
 
@@ -105,6 +106,7 @@ export function takeUpHeld(s: RuntimeServices, message: Message, by: string): bo
   const { agentId, conversationId, taskId } = held;
   const agent = s.org.get(agentId);
   if (!agent || agent.archivedAt !== undefined) throw new WorkforceError('conflict', 'This agent is archived.', { details: { agentId } });
+  goOn(s, [agentId]);
   const freed = s.wakes.takeUp?.(agentId, held) ?? 0;
   // The agent works on another PC, and that one holds the work: a wake of the same chat, task or event goes there and frees it.
   if (!freed && homeElsewhere(s, agentId)) {

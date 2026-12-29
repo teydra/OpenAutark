@@ -22,7 +22,7 @@ import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { addFacts, takeInHand } from './changes.ts';
-import { giveTask, tell, withdrawWait } from './give.ts';
+import { giveTask, tell, tellBy, withdrawWait } from './give.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { endPause, heldBy } from './depends.ts';
 import { goesOn, stoodStill } from './givers.ts';
@@ -141,7 +141,7 @@ export function resumeTask(t: TaskServiceImpl, id: string, by: string): Task | u
   goesOn(t, task);
   t.line(task, { type: 'note', text: `Resumed: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
   if (task.status === 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
-    tell(t.s, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task ${saidTitle(task.createdBy, task.title, 120)}.` });
+    tellBy(t.s, by, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task ${saidTitle(task.createdBy, task.title, 120)}.` });
   }
   return task;
 }

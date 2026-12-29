@@ -9,7 +9,7 @@
 // the `open` list of agent.activity; the agent.activity event line names who has work open.
 
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
-import type { Agent } from '../../shared/model/org.ts';
+import { stoppedNow, type Agent } from '../../shared/model/org.ts';
 import type { OpenWork } from '../../shared/api/events.ts';
 import { runsFor, type AgentActivity } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
@@ -192,7 +192,7 @@ export function formatAgents(agents: readonly Agent[], name: NameOf, active: rea
     const parts = [agent.name];
     if (agent.role && agent.role !== agent.name) parts.push(agent.role);
     const stopped = left.get(agent.id);
-    parts.push(agent.archivedAt ? 'archived' : agent.status === 'paused' ? 'paused' : working.has(agent.id) ? 'working' : stopped ? openWords(stopped) : 'idle');
+    parts.push(agent.archivedAt ? 'archived' : agent.status === 'paused' ? 'paused' : stoppedNow(agent) ? 'stopped' : working.has(agent.id) ? 'working' : stopped ? openWords(stopped) : 'idle');
     parts.push(`reports to ${agent.managerId ? name(agent.managerId) : 'You'}`);
     parts.push(agent.id);
     return parts.join(' · ');

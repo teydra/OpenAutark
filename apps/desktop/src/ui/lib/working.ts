@@ -11,6 +11,7 @@
 import { computed, signal } from '@preact/signals';
 import { runsFor, type AgentActivity } from '../../shared/model/runs.ts';
 import type { OpenWork } from '../../shared/api/events.ts';
+import { stoppedNow } from '../../shared/model/org.ts';
 import { activity } from './store.ts';
 
 const NONE: readonly AgentActivity[] = [];
@@ -72,18 +73,19 @@ export const PRESENCE_LABELS: Record<PresenceKey, string> = { working: 'Working'
 export interface ShownPresence { key: PresenceKey; label: string; tip?: string }
 
 /**
- * The agent's state in the four words: paused (the person's switch) · working (a running run) · not finished (stopped with
+ * The agent's state in the four words: paused (the person's switch, or their Stop in a chat) · working (a running run) · not finished (stopped with
  * work open) · free. A pure map of the runtime's lists – nothing is kept here.
  */
-export function shownPresence(agent: { status: string }, working: boolean, open: OpenWork | undefined): ShownPresence {
+export function shownPresence(agent: { status: string; stoppedAt?: number; goesOnAt?: number }, working: boolean, open: OpenWork | undefined): ShownPresence {
   if (agent.status === 'paused') return { key: 'paused', label: PRESENCE_LABELS.paused };
   if (working) return { key: 'working', label: PRESENCE_LABELS.working };
+  if (stoppedNow(agent)) return { key: 'paused', label: 'Stopped', tip: 'You stopped its work. It goes on when you write to it.' };
   if (open?.held) return { key: 'open', label: PRESENCE_LABELS.open, tip: `Waiting for an AI model. ${open.held.why}` };
   if (open) return { key: 'open', label: PRESENCE_LABELS.open, tip: 'Stopped with work open.' };
   return { key: 'idle', label: PRESENCE_LABELS.idle };
 }
 
 /** The agent's state now, from the signals above. */
-export function presenceOfAgent(agent: { id: string; status: string }): ShownPresence {
+export function presenceOfAgent(agent: { id: string; status: string; stoppedAt?: number; goesOnAt?: number }): ShownPresence {
   return shownPresence(agent, isWorking(agent.id), openByAgent.value.get(agent.id));
 }

@@ -38,8 +38,8 @@ import { nameOf, noticeTitle } from './names.ts';
 import { keepLine, keepTarget, type Keep } from './keep.ts';
 import { lineHeard } from './line-heard.ts';
 import { namedIn, NO_REQUEST, stepsOf, STEPS_ARE_WORK, tellNamed } from './named.ts';
-import { tell, withdrawWait } from './tell.ts';
-export { tell, withdrawWait } from './tell.ts';
+import { tell, tellBy, withdrawWait } from './tell.ts';
+export { tell, tellBy, withdrawWait } from './tell.ts';
 import '../contracts/open-fs.ts';
 
 /**
@@ -436,7 +436,7 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   if (task.assigneeKind === 'agent') {
     if (owner === by && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
     if (task.ledger.watch || (task.at !== undefined && task.at > t.s.clock.now())) return; // for later: its time or watch wakes its owner
-    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me ${title}.` }) });
+    tellBy(t.s, by, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me ${title}.` }) });
     return;
   }
   if (owner === by) return; // the person's own to-do

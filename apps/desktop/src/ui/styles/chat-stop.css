@@ -1,0 +1,16 @@
+/* The line right above the composer: who works for the chat and the one Stop for all of them (ui/chat/ChatStop.tsx). On the messages'
+   axis, no box of its own. The dot is work-view.css. Owns: .chat-stop*. Never: colours outside tokens.css. */
+.chat-stop {
+  --col-inset: clamp(16px, 5cqi, 24px);
+  flex: 0 0 auto; box-sizing: border-box; width: min(var(--message-max), calc((100cqi - 2 * var(--col-inset)) / var(--chat-zoom, 1)));
+  display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0 auto 6px;
+  color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: calc(18px * var(--ui-text, 1));
+}
+.chat-stop-words { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.chat-stop[data-state="works"] > .chat-stop-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-stop[data-state="left"] > .chat-stop-words { color: var(--warn); }
+.chat-stop > .work-dot { margin: 0 4px; } /* as wide as a mark of the work view, so the words of both start under each other */
+.chat-stop > .button { flex: none; }
+@media (hover: hover) { .chat-stop > .button:hover:not(:disabled) { color: var(--danger); } }
+@media (pointer: coarse) { .chat-stop { min-height: 44px; } }
+.mobile-shell .chat-stop { width: auto; margin: 0 10px 4px; padding: 0 6px 0 12px; }

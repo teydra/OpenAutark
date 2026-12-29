@@ -301,6 +301,12 @@ export class Org implements OrgService {
     return this.managers(targetId).some((boss) => boss.id === viewerId);
   }
 
+  /** The person's Stop of these agents, or its end (agents/team-stop.ts). No profile change: updated_at stays. */
+  mark(ids: readonly string[], at: { stoppedAt?: number; goesOnAt?: number }): void {
+    this.deps.db.tx(() => { for (const id of ids) this.agents.mark(id, at); });
+    for (const id of ids) this.deps.bus.emit('agent.upserted', this.require(id));
+  }
+
   // ---------------------------------------------------------------- helpers
 
   /** Validates and saves an edit (org/patch.ts); its instructions go to SYSTEM.md right after the row (one transaction). */

@@ -9,6 +9,7 @@
 //   * the header's live line opens both lines of the bar (their steps) and closes them again; the header and the
 //     composer do not move (20.11.2026: no popover draws the same rows a second time);
 //   * a click on a job opens it in place: its last steps and "Watch live", which leads to the agent's own area;
+//   * the one Stop stands above the composer, also in another chat of these agents; one press ends both jobs for good;
 //   * light, dark, 640×480 (no horizontal page scroll) and phone width 390; no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -219,6 +220,26 @@ test('work view: who works for the chat, above the composer; nothing in the hist
   await quillRow.locator('.work-more').waitFor({ state: 'detached' });
   assert.equal(await tap.getAttribute('aria-expanded'), 'false', 'a second tap closes it again');
 
+  // The one Stop (29.12.2026, ui/chat/ChatStop.tsx), at phone width and in the other chat of the same agents: in sight without a
+  // tap though nothing here comes from it, one press ends both runs, and nothing starts again by itself.
+  await size(390, 844);
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, quiet.id);
+  const stop = page.locator('.chat-stop');
+  const press = stop.getByRole('button', { name: 'Stop all' });
+  await press.waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(400);
+  const seen = await page.evaluate(() => ({ stop: document.querySelector('.chat-stop button').getBoundingClientRect(), composer: document.querySelector('.composer').getBoundingClientRect(), width: innerWidth }));
+  assert.ok(seen.stop.left >= 0 && seen.stop.right <= seen.width && seen.stop.bottom <= seen.composer.top + 1, `Stop all stands in sight above the composer: ${JSON.stringify(seen)}`);
+  await shot('work-view-08-phone-stop');
+  await expectStable(page, ['.composer'], async () => { await press.click(); await page.locator('.chat-stop[data-state="stopped"]').waitFor({ timeout: 20_000 }); });
+  assert.match((await stop.textContent()) ?? '', /Stopped\. Write to go on\./);
+  assert.equal(await stop.locator('button').count(), 0, 'nobody works: no button');
+  await page.waitForTimeout(3_000);
+  assert.equal(await page.locator('.chat-stop[data-state="stopped"]').count(), 1, 'it stays stopped');
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
+  await page.locator('.chat-stop[data-state="stopped"]').waitFor({ timeout: 10_000 });
+  assert.equal(await page.locator('.work-view .work-tap').count(), 0, 'the jobs of the first chat ended too');
+  await shot('work-view-09-phone-stopped');
   t.diagnostic(`screenshots: ${shots}`);
   const relevant = errors.filter((entry) => !/Autofill|DevTools|Electron Security Warning/i.test(entry));
   assert.deepEqual(relevant, [], 'no renderer errors');

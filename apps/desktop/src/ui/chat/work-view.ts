@@ -1,6 +1,6 @@
 // How the jobs of a chat stand in its work view, pure: first what needs the person, then the job that matters most (the lead) and
-// two more, each one line, and the rest in a few words. So the closed view is never higher than about four lines of text, whatever
-// is going on (Stanislaus 28.12.2026: "it can simply contain just what it needs right now"). The small helper proposes the places
+// two more, each one line, and the rest in a few words. So the closed view is never higher than a few lines of text, whatever
+// is going on, and always shows that somebody works (Stanislaus 28.12.2026: "it can simply contain just what it needs right now"). The small helper proposes the places
 // (runtime/chat/glance.ts); without it, or when its words no longer fit the jobs that are here, the view arranges itself. The lead
 // keeps its place while it works, so nothing changes places under the person's eyes.
 // Owns: which job stands where and the last line's words. Never: which jobs there are (jobs.ts), the store, the DOM or a clock.
@@ -59,8 +59,7 @@ export function arrange(source: WorkSource): Arranged {
   const { chatId, rows, folded, all = false, opened } = source;
   const asking = rows.filter((job) => job.state === 'needs-you');
   const working = rows.filter((job) => job.state !== 'needs-you');
-  // two questions fill the view: what else runs is told in the last line, unless the person opened it
-  const lead = !all && asking.length >= NEEDS ? leadOf(working.filter((job) => opened?.has(job.key)), chatId, source.lead) : leadOf(working, chatId, source.lead);
+  const lead = leadOf(working, chatId, source.lead); // however much is asked: that somebody works stays in sight (29.12.2026)
   const others = working.filter((job) => job !== lead);
   if (all) return { needs: asking, lead, lines: [...others, ...folded], rest: [], words: '' };
 
