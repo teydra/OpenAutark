@@ -1,16 +1,18 @@
 // Telling someone of their work: an agent by a wake, the person by a notification, a colleague by a push (tell), and a
-// colleague's unread request taken back when the wait on them ends (withdrawWait). tasks/give.ts re-exports both.
+// colleague's unread request taken back when the wait on them ends (withdrawWait). tellBy: a person's word that also ends
+// a Stop. tasks/give.ts re-exports them.
 // A notice names the task it is about: one a plugin made rings a person only so often (chat/plugin-account.ts PLUGIN_RINGS), and
 // the last one says that the next come without a notice. What a person took in hand (ledger.theirs) is theirs and always rings,
 // and so does what somebody else does with such a task: an agent that hands it on, an owner that is gone.
-// Owns: those two and that limit's one place (ringsStill). Never: changes a task.
+// Owns: those three and that limit's one place (ringsStill). Never: changes a task.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isPluginAuthor, pluginLimitKey } from '../../shared/model/external-contacts.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { NotificationInput, RuntimeServices } from '../contracts.ts';
+import { goOn } from '../agents/team-rest.ts';
 import { pluginAccount } from '../chat/plugin-account.ts';
 
 export type TellWake = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string };
@@ -69,4 +71,10 @@ export function tell(s: Tellers & Partial<Counting>, who: string, message: TellW
     else s.notifications?.notify(notice);
   }
   else if (isPersonId(who)) s.bus.emit('person.notice', { personId: who, ...notice });
+}
+
+/** Tells an agent of work `by` gave it: a person's word also lets a stopped agent and its team go on (29.12.2026, agents/team-stop.ts). */
+export function tellBy(s: Tellers & Parameters<typeof goOn>[0], by: string, who: string, message: TellWake): void {
+  if (isHumanActor(by)) goOn(s, [who]);
+  tell(s, who, message);
 }

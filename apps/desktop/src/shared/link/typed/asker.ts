@@ -12,7 +12,7 @@ import type { Ephemeral } from '../crypto.ts';
 import { readB64u, type Ask, type DeviceKind, type Take, type Want, type Word } from '../find/messages.ts';
 import { talkRoot, type Meeting } from '../find/roots.ts';
 import { checkDone, checkWho, concludeOf, joinText, pointOf, proofHolds, signedText, type Done, type Mine, type Session, type Sought, type Talk, type Taker, type Who } from './proof.ts';
-import { ASK_EVERY, LINGER, MOST_TAKES, PIECE_WITHIN, REQUEST_FOR, TRIES, type Carrier, type Line, type Self, type Tools } from './rules.ts';
+import { ASK_EVERY, ASK_SOON, LINGER, MOST_TAKES, PIECE_WITHIN, REQUEST_FOR, TRIES, type Carrier, type Line, type Self, type Tools } from './rules.ts';
 
 export interface AskerSpec {
   want: Want; kind: DeviceKind;
@@ -74,6 +74,8 @@ export class Asker {
     const ask: Ask = { t: 'ask', q: this.q, rk: this.rk, kind, want };
     const again = (): void => { if (!this.won) { this.carrier.send(ask); this.later(again, ASK_EVERY); } };
     again();
+    // Not once an answer is there: an `ask` goes out before the words of a talk and would hold them up.
+    for (const ms of ASK_SOON) this.later(() => { if (!this.won && !this.takes.size) this.carrier.send(ask); }, ms);
     this.later(() => this.finish({ ok: false, why: this.won ? 'late' : 'silent' }), REQUEST_FOR);
   }
 

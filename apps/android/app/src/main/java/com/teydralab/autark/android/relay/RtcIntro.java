@@ -3,6 +3,7 @@
 // the stored key, never a key supplied by the introduction.
 package com.teydralab.autark.android.relay;
 
+import com.teydralab.autark.android.relay.find.Pass;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -17,20 +18,29 @@ public final class RtcIntro {
     private RtcIntro() {}
 
     public static Pipe offer(RtcEngine engine, List<String> stun, Offer send) throws IOException {
-        return open(engine, stun, null, send, null);
+        return offer(engine, stun, null, send);
+    }
+
+    /** `pass`: the login to a company PC that passes on, for two whose networks block each other; null: straight only. */
+    static Pipe offer(RtcEngine engine, List<String> stun, Pass pass, Offer send) throws IOException {
+        return open(engine, stun, pass, null, send, null);
     }
 
     public static Pipe answer(RtcEngine engine, List<String> stun, String offer, Answer send) throws IOException {
-        return open(engine, stun, RtcSignal.description(offer, true), null, send);
+        return answer(engine, stun, null, offer, send);
     }
 
-    private static Pipe open(RtcEngine engine, List<String> stun, String offer, Offer ask, Answer reply) throws IOException {
+    static Pipe answer(RtcEngine engine, List<String> stun, Pass pass, String offer, Answer send) throws IOException {
+        return open(engine, stun, pass, RtcSignal.description(offer, true, pass != null), null, send);
+    }
+
+    private static Pipe open(RtcEngine engine, List<String> stun, Pass pass, String offer, Offer ask, Answer reply) throws IOException {
         Attempt attempt = new Attempt();
-        RtcEngine.Peer peer = engine.start(offer, RtcSignal.servers(stun), attempt);
+        RtcEngine.Peer peer = engine.start(offer, RtcSignal.servers(stun), pass, attempt);
         boolean handed = false;
         try {
-            String local = RtcSignal.description(peer.sdp(), offer == null);
-            if (offer == null) peer.accept(RtcSignal.description(ask.exchange(local), false));
+            String local = RtcSignal.description(peer.sdp(), offer == null, pass != null);
+            if (offer == null) peer.accept(RtcSignal.description(ask.exchange(local), false, pass != null));
             else reply.send(local);
             if (!attempt.ready.await(12, TimeUnit.SECONDS) || attempt.ended || attempt.pipe == null || attempt.pipe.isClosed())
                 throw new IOException("No direct data channel.");

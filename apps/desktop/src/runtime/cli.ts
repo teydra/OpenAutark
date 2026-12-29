@@ -32,6 +32,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { runInside } from '../host/inside-process.ts';
+import { onlyOwnArchives } from '../host/own-archives.ts';
 import { endWith } from '../host/process-end.ts';
 import { relayOverride } from '../shared/model/relay.ts';
 import { makeCloudBundle } from './cloud/bundle.ts';
@@ -49,6 +50,8 @@ import { phonePrograms } from './remote/phone-programs.ts';
 import { joinOnStart } from './remote/headless-join.ts';
 
 declare const __APP_VERSION__: string | undefined;
+
+onlyOwnArchives(); // the app's own program runs this too, as Node
 
 type PeerMode = 'lan' | 'tailscale' | 'self' | 'off';
 /** So often a phone asks whether its plan programs have a newer release (a few KB each). */

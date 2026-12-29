@@ -1,10 +1,12 @@
 // Owns: a single direct, ordered autark channel. The meeting server gets a complete
 // data-only offer and answer; it never sees the channel, its handshake or its data.
 // The channel alone proves nothing. Its user must check the pinned key or sealed exchange.
+// With a `pass` it may also run through a company PC that passes on (pass.ts).
 import type { RTCPeerConnection, RTCDataChannel } from 'werift';
+import type { Pass } from '../../../shared/link/find/messages.ts';
 import type { Logger } from '../../contracts.ts';
 import { RtcSocket } from './rtc-socket.ts';
-import { allowedCandidate, guardSctp, MAX_CANDIDATES, MAX_CONNECTIONS, MAX_TRIES, onlyFromPairs, patientChecks, peerConfig, splitCandidates, TRIES_WINDOW_MS } from './rtc.ts';
+import { allowedCandidate, guardSctp, MAX_CANDIDATES, MAX_CONNECTIONS, MAX_TRIES, onlyFromPairs, patientChecks, peerConfig, shortGathering, splitCandidates, TRIES_WINDOW_MS } from './rtc.ts';
 
 export const MAX_PC_SDP = 14 * 1024;
 export const DIAL_MS = 15_000;
@@ -22,6 +24,7 @@ interface Answer {
   sdp: string;
   reply(sdp?: string): boolean;
   accept(socket: RtcSocket): void;
+  pass?: Pass;
 }
 
 export class PcRtc {
@@ -36,19 +39,19 @@ export class PcRtc {
   constructor(deps: PcRtcDeps) { this.deps = deps; }
   stop(): void { this.stopAll.abort(); for (const pc of this.live) this.end(pc); }
 
-  dial(offer: Offer, signal?: AbortSignal): Promise<RtcSocket> {
-    return this.connect(offer, signal);
+  dial(offer: Offer, signal?: AbortSignal, pass?: Pass): Promise<RtcSocket> {
+    return this.connect(offer, signal, pass);
   }
 
   answer(fp: string, answer: Answer): void {
     const connected = this.deps.listed ? () => undefined : this.starts.take(fp, this.now());
     if (!connected) { answer.reply(); return; }
     let replied = false;
-    void this.connect({ ...answer, reply: (sdp) => { replied = true; return answer.reply(sdp); } })
+    void this.connect({ ...answer, reply: (sdp) => { replied = true; return answer.reply(sdp); } }, undefined, answer.pass)
       .then(connected, () => { if (!replied) answer.reply(); });
   }
 
-  private async connect(side: Offer | Answer, signal?: AbortSignal): Promise<RtcSocket> {
+  private async connect(side: Offer | Answer, signal?: AbortSignal, pass?: Pass): Promise<RtcSocket> {
     const started = this.now();
     const stun = this.deps.stun(), most = this.deps.listed ?? MAX_CONNECTIONS, counted = this.deps.listed ? this.tries : this.live;
     if (stun === undefined || this.loading + counted.size >= most) throw new Error('no direct path (unavailable)');
@@ -56,7 +59,7 @@ export class PcRtc {
     const { RTCPeerConnection } = await import('werift').finally(() => { this.loading--; });
     const stopped = this.stopAll.signal;
     if (signal?.aborted || stopped.aborted || counted.size >= most) throw new Error('no direct path (cancelled)');
-    const pc = new RTCPeerConnection(peerConfig(stun));
+    const pc = new RTCPeerConnection(peerConfig(stun, pass));
     this.live.add(pc);
     this.tries.add(pc);
     return new Promise<RtcSocket>((resolve, reject) => {
@@ -97,7 +100,7 @@ export class PcRtc {
           clean();
           socket = new RtcSocket(dc);
           this.keep(pc, socket);
-          this.opened(pc, 'direct rtc', started);
+          if (this.opened(pc, 'direct rtc', started)) socket.way = 'pc';
           if (typeof side !== 'function') {
             try { side.accept(socket); } catch { socket.close(); }
           }
@@ -109,12 +112,13 @@ export class PcRtc {
         if (typeof side === 'function') channel(pc.createDataChannel('autark', { ordered: true }));
         else {
           pc.onDataChannel.subscribe(channel);
-          await this.remote(pc, side.sdp, 'offer');
+          await this.remote(pc, side.sdp, 'offer', pass);
         }
         if (ended) return;
         const local = typeof side === 'function' ? await pc.createOffer() : await pc.createAnswer();
         if (ended) return;
         patientChecks(pc);
+        if (pass) shortGathering(pc);
         await pc.setLocalDescription(local);
         if (ended) return;
         if (!onlyFromPairs(pc) || !guardSctp(pc, () => fail('failed'))) {
@@ -125,19 +129,19 @@ export class PcRtc {
         if (!sdp || Buffer.byteLength(sdp) > MAX_PC_SDP) return fail('description');
         if (typeof side === 'function') {
           const answer = await side(sdp, asking.signal);
-          if (!ended) await this.remote(pc, answer, 'answer');
+          if (!ended) await this.remote(pc, answer, 'answer', pass);
         } else if (!side.reply(sdp)) fail('closed');
       })().catch((error: unknown) => fail('failed', error));
     });
   }
 
   /** The other side's description: candidates in it pass the same filter as the phone's, at most MAX_CANDIDATES. */
-  private async remote(pc: RTCPeerConnection, sdp: unknown, type: 'offer' | 'answer'): Promise<void> {
+  private async remote(pc: RTCPeerConnection, sdp: unknown, type: 'offer' | 'answer', pass?: Pass): Promise<void> {
     if (typeof sdp !== 'string' || Buffer.byteLength(sdp) > MAX_PC_SDP) throw new Error('bad description');
     const { description, candidates } = splitCandidates(sdp);
     await pc.setRemoteDescription({ type, sdp: description });
     for (const line of candidates.slice(0, MAX_CANDIDATES)) {
-      if (['host', 'srflx'].includes(allowedCandidate(line) ?? '')) await pc.addIceCandidate({ candidate: line, sdpMLineIndex: 0 }).catch(() => undefined);
+      if (['host', 'srflx', ...(pass ? ['relay'] : [])].includes(allowedCandidate(line) ?? '')) await pc.addIceCandidate({ candidate: line, sdpMLineIndex: 0 }).catch(() => undefined);
     }
     await pc.addIceCandidate().catch(() => undefined);
   }
@@ -153,9 +157,11 @@ export class PcRtc {
     });
   }
 
-  private opened(pc: RTCPeerConnection, line: string, started: number): void {
+  /** True: it runs through a PC that passes on. */
+  private opened(pc: RTCPeerConnection, line: string, started: number): boolean {
     const pair = pc.iceTransports[0]?.getSelectedCandidatePair();
     this.deps.log.info(line, { outcome: 'ok', ms: this.now() - started, local: pair?.local.type ?? undefined, remote: pair?.remote.type ?? undefined });
+    return pair?.local.type === 'relay' || pair?.remote.type === 'relay';
   }
 
   private end(pc: RTCPeerConnection): void {

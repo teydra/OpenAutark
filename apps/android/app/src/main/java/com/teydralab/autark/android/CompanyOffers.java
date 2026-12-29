@@ -116,7 +116,10 @@ final class CompanyOffers {
                 return;
             }
         }
-        say(key, "error", NOT_ADDED); // the page's list was older than this phone's
+        // The page's list was older than this phone's: the PC that offers it may be out of reach for a moment, and the tap waits for it.
+        PhoneConnection now = link.get();
+        if (now != null && showing(MainActivity.selectedUser()) && !HeldCompanies.keys(companies, CompanyLink.wishes(app)).contains(key)) now.addOffered(key);
+        else say(key, "error", NOT_ADDED);
         send();
     }
 

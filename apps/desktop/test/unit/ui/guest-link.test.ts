@@ -147,6 +147,34 @@ test('a network that blocks the call is named within 25 s, and the page gets in 
   for (const { seen } of [offline, noWay, noChannel]) assert.equal(seen.trouble.at(-1)!.what, undefined);
 });
 
+test('no direct way opens: the guest comes in through a PC of the company, which is let go when they leave', { timeout: 30_000 }, async (t) => {
+  const net = await rig(t);
+  const passages: { ended: boolean }[] = [];
+  const through = async () => {
+    const room = passages.push({ ended: false }) - 1;
+    const login = (user: string) => { net.traffic.rooms.set(user, room); return { urls: ['turn:203.0.113.9:47814?transport=tcp'], user, word: 'w', until: 2_000_000_000 }; };
+    return { logins: [login('own' + room), login('guest' + room)] as const, end: () => { passages[room]!.ended = true; } };
+  };
+  const { host } = await net.host(undefined, net.pc(undefined, through)).then((all) => { all.host.direct(true); return { ...all, host: all }; });
+  const near = await net.guest(host.fragment, 'Near');
+  await until('in directly', () => !!near.seen.inside);
+  assert.equal(passages.length, 0, 'no PC is asked while there is a direct way');
+
+  for (const strict of ['blocked', 'shut'] as const) {
+    net.traffic.blocked = strict === 'blocked';
+    net.traffic.shut = true;
+    const before: number = passages.length;
+    const far = await net.guest(host.fragment, strict);
+    await until('in through a PC', () => !!far.seen.inside);
+    assert.deepEqual([far.seen.trouble, passages.length, passages.at(-1)!.ended], [[], before + 1, false], strict);
+    const at = net.net.time.at;
+    await until('a minute later', () => net.net.time.at > at + 60_000);
+    assert.equal(passages.at(-1)!.ended, false, 'it is kept while they are in');
+    far.session.close();
+    await until('let go', () => passages.at(-1)!.ended);
+  }
+});
+
 test('who merely knows the link cannot stand in for the host: the page proves nothing to them', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const real = { listens: {} as Record<string, string> };

@@ -9,6 +9,8 @@
 // (shared/model/people.ts) – the identity rebuild merges both columns into one users reference.
 // F14: the list with archived agents leaves out those that left no trace (listWithArchived).
 // Umzug 21.11.2026: `homes` (migration 113, a JSON list of PC ids, default '[]') reads as Agent.homes – absent when empty.
+// `stopped_at` and `goes_on_at` (migration 163) are written by mark() alone: save() leaves them, since the Agent it is
+// given may be older than a Stop.
 // Never: validation, org rules or events (org/service.ts).
 
 import { toJson, type Db } from '../db/database.ts';
@@ -69,6 +71,14 @@ export class AgentRepo {
       this.saveRow({ ...agent, managerId: toPerson ? undefined : agent.managerId });
       this.db.run('UPDATE agents SET person_manager_id = ? WHERE id = ?', [toPerson ? agent.managerId! : null, agent.id]);
     });
+  }
+
+  /** The person's Stop in a chat, or what lifts it: each time only ever grows, so two PCs end on the same one. */
+  mark(id: string, at: { stoppedAt?: number; goesOnAt?: number }): void {
+    this.db.run(
+      'UPDATE agents SET stopped_at = MAX(COALESCE(stopped_at, 0), ?), goes_on_at = MAX(COALESCE(goes_on_at, 0), ?) WHERE id = ?',
+      [at.stoppedAt ?? 0, at.goesOnAt ?? 0, id],
+    );
   }
 
   private saveRow(agent: Agent): void {

@@ -12,6 +12,7 @@
 // Owns: those checks and their texts. Never: writes, starts or routes anything.
 
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
+import { stoppedNow } from '../../shared/model/org.ts';
 import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
 import { SPLIT_LIMITS, SPLIT_TERMINAL, type SplitContext, type SplitGroup, type SplitPartInput } from '../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../contracts/splits.ts';
@@ -118,6 +119,7 @@ export function checkCreate(core: SplitCore, ctx: SplitCreateContext, input: { g
   if (!agent) no(`No agent ${ctx.agentId}.`, 'not_found');
   if (agent!.archivedAt !== undefined) no(`${agent!.name} is archived.`, 'conflict');
   // S13: paused by the person (or a manager) while this turn ran – its splits would be stopped at once.
+  if (stoppedNow(agent!)) no(`${agent!.name} was stopped by the person, so it does not split now.`, 'conflict');
   if (agent!.status === 'paused') no(`${agent!.name} was paused, so it does not split now.`, 'conflict');
   const goal = textOf(input?.goal, 'The goal', SPLIT_LIMITS.goalChars, true)!;
   const given = input?.parts;

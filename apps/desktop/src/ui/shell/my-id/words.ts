@@ -8,11 +8,13 @@ import type { JoinStop, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, M
 import { groupDigits } from '../../settings/connect-text.ts';
 
 export const FIRST_QUESTION = 'Is this your first device?';
-export const FIRST_HELP = 'Choose Yes on just one device. The devices linked with it follow by themselves; on any other, use My ID from its profile menu. Update Autark on all of them first.';
+export const FIRST_HELP = 'Choose Yes on just one device. The devices linked with it follow by themselves; on any other, use My ID from its profile menu.';
 /** Its My ID comes from another own device by itself (runtime/person/linked.ts). `there`: that one has it and other people are in the
- *  company they share, so the number is typed. Without a name the other devices are being asked right now. */
+ *  company they share, so the number is typed. Without a name the other devices are being asked right now. `asks`: that one
+ *  has none yet and begins none by itself, so what it needs stands on its own screen. */
 export function comesLine(from: NonNullable<MyId['from']>): string {
   if (!from.name) return 'Your My ID appears here by itself in a moment.';
+  if (from.asks) return `Your My ID comes from ${from.name}. Open the profile menu there to see what it still needs.`;
   return from.there ? `${from.name} has your My ID. Type its number here.`
     : `Waiting for your My ID from ${from.name}. Update Autark there and leave it on.`;
 }

@@ -130,7 +130,7 @@ export interface Methods {
   'messages.send': { params: SendMessageInput; result: Message };
   'messages.edit': { params: { id: string; body: string }; result: Message };
   'messages.delete': { params: { id: string }; result: { ok: true } };
-  'messages.stop': { params: { conversationId: string; agentId?: string }; result: { ok: true } };
+  'messages.stop': { params: { conversationId: string; agentId?: string }; result: { ok: true; offline?: string[] } }; // offline: PCs that are off and stop once they are back
   'messages.retry': { params: { messageId: string }; result: { ok: true } };
   'blocks.answer': { params: { messageId: string; blockIndex: number; answer: unknown; clientId?: string }; result: { ok: true; taskId?: string; task?: TaskView } };
   'blocks.state': { params: { messageId: string; blockIndex: number; state?: unknown }; result: { state: unknown } };

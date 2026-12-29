@@ -320,13 +320,13 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
 }
 
 /**
- * A device row's second, quiet line: what it is and how its live link runs (7-2.4: straight between the PCs or through the
- * meeting server, devices/mesh.ts via). `added`: the day it was added, said when another device has the same name.
+ * A device row's second, quiet line: what it is and how its live link runs (7-2.4: straight between the PCs, through a
+ * company PC that passes it on or through the meeting server, devices/mesh.ts via). `added`: the day it was added, said when another device has the same name.
  * Files still to come over the meeting server (16.1.4) are told here, in the quiet line: they come by themselves.
  */
 export function deviceFacts(device: Device, page: { here?: boolean; added?: string } = {}): string[] {
   const what = device.kind === 'phone' ? 'Phone' : device.kind === 'browser' ? 'Browser' : device.self && !page.here ? pcTitle() : 'PC';
-  const via = device.kind !== 'pc' || device.self || device.status !== 'online' || !device.via ? '' : device.via === 'tunnel' ? 'Through the meeting server' : 'Direct link';
+  const via = device.kind !== 'pc' || device.self || device.status !== 'online' || !device.via ? '' : device.via === 'tunnel' ? 'Through the meeting server' : device.via === 'pc' ? 'Through a company PC' : 'Direct link';
   const files = device.waiting, waits = files ? `${files.files} ${files.files === 1 ? 'file' : 'files'} still to come (${fileSize(files.bytes)}), bit by bit or at once over a direct link` : '';
   return [what, page.added ? `Added ${page.added}` : '', via, waits, device.needsServer ? `Update Autark on ${device.name}` : ''].filter(Boolean);
 }

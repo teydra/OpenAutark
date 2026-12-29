@@ -142,6 +142,7 @@ public final class FriendTextsTest {
     private static void removed(App mia, App ben) throws Exception {
         mia.writes(ben, "hi");
         within(30_000, () -> ben.came.contains("hi"), "friends");
+        within(30_000, () -> mia.chat(ben).equals(Collections.singletonList(">+ hi")), "and she sees that it arrived");
         ben.on(() -> { ben.friends.remove(pub("Mia")); return null; });
         mia.writes(ben, "and now");
         Thread.sleep(4_000);

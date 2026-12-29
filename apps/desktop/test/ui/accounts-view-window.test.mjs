@@ -3,7 +3,8 @@
 // each provider's rows stand in the router's order (shared/model/account-order.ts) – the Claude plan whose week resets in 7 hours
 // first although its priority is 4, a used-up one after the usable ones –, the account that carries turns says "Running now ·
 // 2 turns" (accounts.running), and a switched-off plan with quota left says "Switched off" with only its Off switch (never a
-// quota). The demo engine has no plan accounts, so the page's answers for accounts.list / detect / running are replaced from a
+// quota). A plan with a share kept in reserve says so and when agents may use it again, and its Details hold the field
+// (29.12.2026, shared/model/plan-reserve.ts). The demo engine has no plan accounts, so the page's answers for accounts.list / detect / running are replaced from a
 // small in-page state (as accounts-consent-window.test.mjs does); nothing is switched on, signed in or changed.
 // Screenshots first (so the same file shows the old order on an older build), then the assertions.
 // Run: npm run build && node --test test/ui/accounts-view-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
@@ -35,7 +36,7 @@ const FAKE = `(() => {
       plan('acc-hello', 'claude', 'hello', 1, { email: 'hello@example.org', limits: read(['5h', 0, 5 * H], ['weekly', 55, 3 * D]) }),
       plan('acc-cc2', 'claude', 'Claude Code 2', 2, { email: 'two@example.org', limits: read(['5h', 30, 2 * H], ['weekly', 100, 21 * H]) }),
       plan('acc-cc5', 'claude', 'Claude Code 5', 4, { email: 'five@example.org', limits: read(['5h', 8, 4 * H], ['weekly', 81, 7 * H]) }),
-      plan('acc-codex', 'codex', 'Codex', 0, { limits: read(['5h', 20, 2 * H], ['weekly', 35, 5 * D]) }),
+      plan('acc-codex', 'codex', 'Codex', 0, { reservePercent: 31, limits: read(['5h', 20, 2 * H], ['weekly', 62, 5 * D]) }),
       plan('acc-codex2', 'codex', 'Codex 2', 1, { enabled: false, state: 'disabled', limits: read(['5h', 0, 5 * H], ['weekly', 10, 6 * D]) }),
     ],
     running: { 'acc-cc5': 2 },
@@ -91,11 +92,14 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   // the whole group in one picture: a window as tall as the screen allows (the group scrolls inside the page)
   const shot = async (name) => { await page.waitForTimeout(400); await group.screenshot({ path: path.join(shots, `${name}.png`) }); };
   await size(1280, 4000);
+  const kept = group.locator('.account-row.provider-codex').first();
+  await kept.locator('.account-details summary').click();
   await shot('accounts-1280-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('accounts-1280-dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await size(390, 4000);
+  if (!(await kept.locator('.account-reserve').isVisible())) await kept.locator('.account-details summary').click(); // the resize may remount the view
   await shot('accounts-390-light');
   await size(1280, 1000);
   // a resize remounts the view: the marker must stay (the last answer), not fall back to the state chip until a fresh one
@@ -115,5 +119,16 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   assert.equal(await off.locator('.account-power [role="switch"]').getAttribute('aria-checked'), 'false', 'the one switch');
   assert.match((await group.locator('.account-row.provider-claude').nth(3).locator('.state-chip').textContent()) ?? '', /^Used up until /);
   assert.deepEqual(await page.evaluate(() => window.__wfView.calls), [], 'looking changes nothing');
+  // the reserve: 38% left is under the 41% where agents stop, over the 31% where calls do
+  assert.match((await kept.locator('.state-chip').textContent()) ?? '', /^At its reserve until /);
+  assert.equal((await kept.locator('.account-paid').textContent())?.trim(), '31% kept in reserve');
+  if (!(await kept.locator('.account-reserve').isVisible())) await kept.locator('.account-details summary').click();
+  const field = kept.locator('.account-reserve');
+  assert.equal(await field.locator('input').inputValue(), '31');
+  assert.equal((await field.locator('.account-reserve-hint').textContent())?.trim(), 'Agents stop at 41% of the week left, calls at 31%. Dictation goes on.');
+  await field.locator('input').fill('33');
+  await field.locator('input').press('Enter');
+  await page.waitForFunction(() => window.__wfView.calls.length > 0, undefined, { timeout: 10_000 });
+  assert.deepEqual(await page.evaluate(() => window.__wfView.calls), [{ method: 'accounts.update', params: { id: 'acc-codex', reservePercent: 33 } }], 'a typed number is saved');
   assert.deepEqual(errors, [], 'no renderer errors');
 });

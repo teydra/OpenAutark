@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, choiceNow, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
 import { VOICE_ENDED, VOICE_RENEW, type CallLiveState } from '../../../src/shared/model/call-live.ts';
-import { ARRIVAL, CUT_MAX_MS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { ARRIVAL, CALL_FROM, CUT_MAX_MS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { cameFrom } from '../../../src/ui/chat/call/call-origin.ts';
 import { callMicrophone, microphoneChanges } from '../../../src/ui/chat/call/call-sound.ts';
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, METER_MS, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
@@ -300,6 +301,29 @@ test('startLive: the call card shows the live call, End ends it; a voice that ca
   assert.equal(realtimeChat.peek(), null);
   assert.ok(!failing.calls.some((one) => one.method === 'calls.end'), 'the fallback takes the call, it does not end');
   assert.equal(failing.mics[0].stream.tracks[0].stopped, true);
+});
+
+test('3.1.63: the PC hears once what started the call: the bubble, a button in Autark, or a call that ran already', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const by = async (joined?: string) => {
+    const h = harness();
+    await startLive(CHAT, () => undefined, null, joined, h.deps);
+    const told = h.calls.filter((one) => one.method === 'calls.voiceEvents').map((one) => one.params);
+    stopRealtime();
+    assert.equal(told.length, 1);
+    assert.equal(told[0].callId, CALL);
+    const [event] = told[0].events as Array<Record<string, unknown>>;
+    assert.equal(event.type, CALL_FROM);
+    return event.by;
+  };
+  assert.equal(await by(), 'page');
+  assert.equal(await by('call_ring'), 'answer');
+  cameFrom(CHAT, 'bubble');
+  assert.equal(await by(), 'bubble');
+  assert.equal(await by(), 'page', 'the next start is its own');
+  cameFrom(CHAT, 'spoken');
+  t.mock.timers.setTime(1_000_000 + 30_000);
+  assert.equal(await by(), 'page', 'a request that led to no call says nothing about a later one');
 });
 
 test('startLive: a call that takes the place of a running one and cannot start leaves no call shown, and nothing muted', async () => {

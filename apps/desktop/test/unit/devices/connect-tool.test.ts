@@ -2,7 +2,7 @@
 // pairing is wired and asks through the same remote.connect as the window's "Connect to an existing company" – a 9-digit Company ID or
 // My ID; a caller that is not this company's own agent in Trust AI mode (here: no verified turn) flags it as an agent's
 // request, so it stops at 'confirm' until the person says yes (requests-tool.test.ts has the trusted side); its description
-// says what happens in my own words, its refusal reaches the agent as is; devices.list adds the company's ID, my own ID and
+// says what happens in my own words, its refusal reaches the agent as is; devices.list adds the company's ID and
 // the meeting server in one word ('error' still retries, so it is 'connecting' with the reason) – and names both, and
 // devices.connect, in its description only there.
 
@@ -133,14 +133,14 @@ test('devices.connect passes the refusal through: the agent reads why', async ()
   await assert.rejects(tools.get('devices.connect')!.run({ code: '482913076' }, ctx), (error: unknown) => error instanceof WorkforceError && /Open Autark on one of its devices/.test(error.message));
 });
 
-test('devices.list: the company ID, my own ID and the meeting server in one word, and its description says so', async () => {
+test('devices.list: the company ID and the meeting server in one word, no code of this one company as My ID, and its description says so', async () => {
   const read = async (relay: RelayState) => {
     const { tools, ctx } = rig(relay);
     return (await tools.get('devices.list')!.run({}, ctx)).structured as Record<string, unknown>;
   };
   const connected = await read({ status: 'connected', peersOnline: 1, relayed: [] });
   assert.equal(connected.companyId, '482913076');
-  assert.equal(connected.myId, '123456782', 'the company ID and my own ID, not the device ID');
+  assert.doesNotMatch(JSON.stringify(connected), /myId|123456782/, 'a code of this one company is not the person\'s My ID');
   assert.equal(connected.meetingServer, 'connected');
   assert.equal('meetingServerError' in connected, false);
   assert.equal((await read({ status: 'off', peersOnline: 0, relayed: [] })).meetingServer, 'off');
@@ -148,7 +148,7 @@ test('devices.list: the company ID, my own ID and the meeting server in one word
   assert.deepEqual([failing.meetingServer, failing.meetingServerError], ['connecting', 'The meeting server is not reachable (ECONNREFUSED)']);
   assert.equal((await read({ status: 'connecting', peersOnline: 0, relayed: [] })).meetingServer, 'connecting');
   const { tools } = rig();
-  assert.match(tools.get('devices.list')!.description, /The Company ID, my ID and the meeting server stand there too\.$/);
+  assert.match(tools.get('devices.list')!.description, /The Company ID and the meeting server stand there too\. A person reads their My ID in the profile menu; no tool says it\.$/);
   assert.ok(tools.get('devices.list')!.description.length < 600); // with agentsOff (5addbbbdd) and the link hint
   const plain = new Map(deviceTools(stubs).map((tool) => [tool.name, tool]));
   const { ctx } = rig();

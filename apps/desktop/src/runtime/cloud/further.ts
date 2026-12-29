@@ -11,7 +11,7 @@
 
 import { CLOUD_FACTS, hasSession, type CloudJob, type CloudMachine } from '../../shared/model/cloud-machine.ts';
 import { holdRefusal, switchedOff, type Account } from '../../shared/model/providers.ts';
-import { CLOUD_TEXT, machineText, planOffText, planPauseText } from '../../shared/text/cloud-text.ts';
+import { CLOUD_TEXT, machineText, planOffText, planPauseText, planReserveText } from '../../shared/text/cloud-text.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
 import type { Logger } from '../contracts.ts';
 import type { KvRepo } from '../store/kv.ts';
@@ -72,6 +72,7 @@ export class FurtherMachines {
     if (!plan || plan.state === 'needs_login') return machineText({ state: 'signed_out', since: now, jobs: [] }, clock);
     if (switchedOff(plan)) return planOffText(plan.hold && holdRefusal(plan.hold).state);
     const hold = holdOf(plan, now, 'haiku');
+    if (hold?.reserve) return planReserveText(clock(hold.until));
     return hold && (hold.limited ? machineText({ state: 'limit', since: now, freeAt: hold.until, jobs: [] }, clock) : planPauseText(clock(hold.until)));
   }
 

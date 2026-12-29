@@ -12,7 +12,7 @@
 // Two IPv4-only networks behind carrier NAT still go through the tunnel: punching that needs ICE, which the phone app
 // left on purpose (WebRTC removed 02.12.2026). Everything here is best effort; one info line per changed result,
 // never with an address in it.
-// 22.12.2026: the meeting relay on a company PC (runtime/calls/relay) opens its port the same way while a meeting needs it, UDP and TCP.
+// 22.12.2026: the meeting relay on a company PC (runtime/calls/relay) opens its port the same way while the app runs, UDP and TCP.
 // Owns: asking the router to let inbound packets to one port through for this PC's own global IPv6 addresses.
 // Never: opens a port but the peer listener's and the meeting relay's, another host's pinhole, or changes this PC's own firewall.
 

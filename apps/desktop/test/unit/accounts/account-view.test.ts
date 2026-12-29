@@ -117,10 +117,10 @@ test('accounts.update: shows the order with what runs now, pauses or prefers one
   const missing = JSON.stringify(await tool.run({ account: 'acc_nope', enabled: false }, ctx));
   assert.match(missing, /No account \\"acc_nope\\"/);
   const nothing = JSON.stringify(await tool.run({ account: 'acc_hello' }, ctx));
-  assert.match(nothing, /Name priority or enabled/);
+  assert.match(nothing, /Name priority, enabled or reservePercent/);
   assert.equal(patches.length, 2);
   const schema = tool.inputSchema as { properties: Record<string, unknown> };
-  assert.deepEqual(Object.keys(schema.properties).sort(), ['account', 'enabled', 'priority'], 'never credentials, extra usage or credits');
+  assert.deepEqual(Object.keys(schema.properties).sort(), ['account', 'enabled', 'priority', 'reservePercent'], 'never credentials, extra usage or credits');
 });
 
 test('the order text in plain words', () => {

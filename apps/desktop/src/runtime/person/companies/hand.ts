@@ -1,6 +1,8 @@
 // The speaker hears taps on its own lines. The line's turn never waits for a company to start.
 // Owns: one load per peer and the final check before sending. Never: admits anyone to a company itself.
 
+import type { Logger } from '../../contracts.ts';
+import { errorText } from '../../devices/basics.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { No } from '../../remote/load-check.ts';
 import type { PcGrant } from '../../remote/profile-pc.ts';
@@ -33,6 +35,8 @@ export interface HandDeps {
   settle(load: Load): boolean;
   send(peer: string, kind: string, body: object): boolean;
   hold(): () => void;
+  /** Never a key or a name. */
+  log: Pick<Logger, 'info' | 'warn'>;
 }
 
 const WAIT_MS = 15_000;
@@ -69,7 +73,7 @@ export class Hand {
     if (ask || this.#closed || !d.trusts(from)) return;
     const me = d.me();
     const load = me && askOk(body, from, me, (body as Load | null)?.company ?? '', d.nonce(from));
-    if (!load) return;
+    if (!load) { d.log.info('a tap on another device did not fit its line'); return; }
     const { id, n } = load;
     const current = () => !this.#closed && d.trusts(from) && d.me() === me && d.nonce(from) === n;
     const wanted = () => current() && !d.claim(from);
@@ -77,7 +81,9 @@ export class Hand {
       if (!current()) return true;
       // The company code must not go out after a warning, either.
       const { reason, code, above, at }: No = d.claim(from) ? { reason: 'claim' } : why;
-      return d.send(from, 'no', { id, reason, code, above, at });
+      if (!d.send(from, 'no', { id, reason, code, above, at })) return false;
+      d.log.info('a tap on another device got no company', { reason });
+      return true;
     };
     const reply = (why: No) => this.#tries(() => no(why));
     const other = this.#busy.get(from);
@@ -98,7 +104,7 @@ export class Hand {
     if (d.claim(from)) { no({ reason: 'claim' }); return; }
 
     this.#busy.set(from, load);
-    const done = d.hold();
+    let done: (() => void) | undefined;
     let timer: ReturnType<Timers['set']> | undefined;
     let release: (() => void) | undefined;
     // On disk before the place is written: a crash, a lost line or a silent asker must not hide who got the company.
@@ -117,6 +123,7 @@ export class Hand {
       timer = d.timers.set(wait, WAIT_MS);
     };
     try {
+      done = d.hold();
       wait();
       ({ silent } = await d.fresh(from));
       if (!current()) return;
@@ -147,12 +154,18 @@ export class Hand {
           try { await undo(); stands = false; break; } catch (error) { if (!--left) throw error; }
         }
       }
+    } catch (error) {
+      d.log.warn('a tap on another device broke off', { error: errorText(error) });
+      if (!stands) await reply({ reason: 'busy' }); // surely no place: the asker tries again. Never a no while one can stand
     } finally {
       if (timer !== undefined) d.timers.clear(timer);
-      if (open) await this.#tries(() => d.end(load, stands)); // if all fail, the notice shows by itself after a while
-      release?.();
-      this.#busy.delete(from);
-      done();
+      try {
+        if (open) await this.#tries(() => d.end(load, stands)); // if all fail, the notice shows by itself after a while
+      } finally {
+        release?.();
+        this.#busy.delete(from);
+        done?.();
+      }
     }
   }
 }

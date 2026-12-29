@@ -5,6 +5,7 @@
 
 import type { Target } from '../router/context.ts';
 import type { TaskServiceImpl } from './service.ts';
+import { goOn } from '../agents/team-rest.ts';
 import { nameOf } from './names.ts';
 
 /** Build list 7-11.2 (a dictated "Antrag schicken, unten Zusatz dazuschreiben, in den Kalender eintragen" came back "Unsure – no clear request"). */
@@ -60,6 +61,7 @@ export function stepsOf(text: string): string[] {
 
 /** 4A7 ("only Leo got it"): every other agent the person's line named hears of the task its owner now has – one wake each, with the task. */
 export function tellNamed(t: TaskServiceImpl, taskId: string, ownerId: string, also: readonly string[] | undefined): void {
+  goOn(t.s, also ?? []);
   for (const agentId of also ?? []) {
     if (agentId === ownerId) continue;
     try {

@@ -1,8 +1,8 @@
 // Electron window check of the jobs at the end of a chat (27.12.2026: ui/chat/jobs.ts, work-view.ts, WorkView.tsx,
 // WorkRow.tsx, glance.ts) with the demo engine in an isolated profile. One agent has six jobs from one chat – its own turn, three parts, two
 // tasks that wait for their turn – and asks the person one question; a task from another chat runs on beside them:
-//   * the question and one running job stand there, a few words tell the rest and open them all; the other chat's task is nowhere;
-//   * the question stands first, the only one with the warm dot and with "Answer"; its tap shows that message; answered, it is gone;
+//   * the question and two running jobs stand there, a few words tell the rest and open them all; the other chat's task is nowhere;
+//   * the question stands first, the only one in the warm colour and with "Answer"; its tap shows that message; answered, it is gone;
 //   * Stop on one part ends that part alone; Pause and Resume of one task leave the others as they are;
 //   * while somebody looks, the helper's graphic says how far the work is beside two words, opened with its sentence and amount;
 //     the step stays in the title;
@@ -27,7 +27,7 @@ const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules',
 const tool = (name, args) => `[[tool:${name} ${JSON.stringify(args).split('[[').join('\\u005b\\u005b').split(']]').join('\\u005d\\u005d')}]]`;
 /** What the demo helper answers about the chat's first job. It stands first in the message: the helper reads only a line's beginning. */
 const STAGE = 'Checking that the booking page works with keyboard navigation';
-const GLANCE = `[[structured:${JSON.stringify({ jobs: [{ job: 'J1', show: 'count', place: 'lead', label: 'Booking page', stage: STAGE, done: 0, total: 3, unit: 'pages' }] })}]]`;
+const GLANCE = `[[structured:${JSON.stringify({ jobs: [{ job: 'J1', show: 'count', label: 'Booking page', stage: STAGE, done: 0, total: 3, unit: 'pages' }] })}]]`;
 /** A run gets no progress line before this age (runtime/chat/glance.ts FIRST_MS). */
 const FIRST_MS = 45_000;
 
@@ -100,10 +100,10 @@ test('six jobs of one agent: each its own entry and its own Stop or Pause; only 
   // ---- each job its line; the question first, the waiting ones folded, nothing of the other chat
   const fold = bar.locator('.work-rest');
   await fold.waitFor({ timeout: 15_000 });
-  const rows = () => bar.locator('.work-job').evaluateAll((all) => all.map((row) => ({ place: ['need', 'lead', 'line'].find((name) => row.classList.contains(name)), text: row.innerText.replace(/\s+/g, ' ').trim(), stop: Boolean(row.querySelector('.stop-run')) })));
+  const rows = () => bar.locator('.work-job').evaluateAll((all) => all.map((row) => ({ place: ['need', 'line'].find((name) => row.classList.contains(name)), text: row.innerText.replace(/\s+/g, ' ').trim(), stop: Boolean(row.querySelector('.stop-run')) })));
   const short = await rows();
-  assert.deepEqual(short.map((row) => row.place), ['need', 'lead'], `the question first, then the job that leads: ${JSON.stringify(short)}`);
-  await until('the rest in a few words', async () => /^3 more · 2 open$/.test((await fold.innerText()).replace(/\s+/g, ' ').trim()));
+  assert.deepEqual(short.map((row) => row.place), ['need', 'line', 'line'], `the question first, then two jobs: ${JSON.stringify(short)}`);
+  await until('the rest in a few words', async () => /^2 more · 2 open$/.test((await fold.innerText()).replace(/\s+/g, ' ').trim()));
   assert.ok((await bar.boundingBox()).height <= 110, 'closed it is no higher than about four lines');
   await shot('01-short');
   await fold.click();
@@ -111,7 +111,7 @@ test('six jobs of one agent: each its own entry and its own Stop or Pause; only 
   assert.match(await fold.innerText(), /Show less/);
   const every = await rows();
   const first = every.slice(0, 5);
-  assert.deepEqual(first.map((row) => row.place), ['need', 'lead', 'line', 'line', 'line'], 'only the question stands out, and first');
+  assert.deepEqual(first.map((row) => row.place), ['need', 'line', 'line', 'line', 'line'], 'only the question stands out, and first');
   assert.ok(every.slice(5).some((row) => row.text.includes('Design the flyer')) && every.slice(5).some((row) => row.text.includes('Write the menu card')), 'the two that are open stand last, by their names');
   assert.match(first[0].text, /Which logo goes on the new website\?/);
   assert.ok(first.slice(1).every((row) => row.stop), 'every running job has its own Stop');
@@ -119,10 +119,10 @@ test('six jobs of one agent: each its own entry and its own Stop or Pause; only 
   assert.doesNotMatch(await bar.innerText(), /Unrelated|nothing needed/i);
   const colours = await page.evaluate(() => {
     const fill = (el) => getComputedStyle(el).backgroundColor;
-    return { need: fill(document.querySelector('.work-job.need .work-ask')), others: document.querySelectorAll('.work-job:not(.need) .work-ask').length, boxes: [...document.querySelectorAll('.work-view, .work-job')].map(fill), chips: [...document.querySelectorAll('.work-chip')].map((el) => el.textContent.trim()) };
+    const ink = (el) => getComputedStyle(el).color;
+    return { need: ink(document.querySelector('.work-job.need .work-words')), others: [...document.querySelectorAll('.work-job:not(.need) .work-words')].map(ink), boxes: [...document.querySelectorAll('.work-view, .work-job')].map(fill), chips: [...document.querySelectorAll('.work-chip')].map((el) => el.textContent.trim()) };
   });
-  assert.notEqual(colours.need, 'rgba(0, 0, 0, 0)', 'the question has a colour');
-  assert.equal(colours.others, 0, 'no other job has one');
+  assert.ok(colours.others.length > 0 && !colours.others.includes(colours.need), `only the question has a colour of its own: ${JSON.stringify(colours)}`);
   assert.ok(colours.boxes.every((fill) => fill === 'rgba(0, 0, 0, 0)'), `nothing stands in a box: ${JSON.stringify(colours)}`);
   assert.deepEqual(colours.chips, ['Answer'], 'one visible way to the answer');
   await shot('01-light');
@@ -158,13 +158,13 @@ test('six jobs of one agent: each its own entry and its own Stop or Pause; only 
 
   // ---- while somebody looks: how far the work is, as a graphic beside two words; the step is in the title
   await sleep(Math.max(0, began + FIRST_MS + 4_000 - Date.now()));
-  await until('the progress line', async () => { await rpc.call('chats.look', { id: chat.id }); return bar.locator('.work-mini.dots').count(); }, 40_000).catch(async (err) => {
+  await until('the progress line', async () => { await rpc.call('chats.look', { id: chat.id }); return bar.locator('.work-mini.steps').count(); }, 40_000).catch(async (err) => {
     await shot('04-missing');
     throw new Error(err.message + ': ' + JSON.stringify(await rpc.call('agents.activity')));
   });
-  const drawn = bar.locator('.work-job', { has: page.locator('.work-mini.dots') });
+  const drawn = bar.locator('.work-job', { has: page.locator('.work-mini.steps') });
   assert.equal((await drawn.locator('.work-say').innerText()).trim(), 'Booking page');
-  assert.equal(await drawn.locator('.work-mini.dots > i').count(), 3, 'a dot for each page');
+  assert.equal(await drawn.locator('.work-mini.steps > i').count(), 3, 'a piece for each page');
   assert.match((await drawn.locator('.work-mini').getAttribute('aria-label')) ?? '', /0 of 3 pages/, 'the graphic says it to a screen reader too');
   await shot('04-graphic');
   const told = bar.locator('.work-job', { has: page.locator(`.work-tap[data-run-id="${await drawn.locator('.work-tap').getAttribute('data-run-id')}"]`) });
@@ -201,7 +201,7 @@ test('six jobs of one agent: each its own entry and its own Stop or Pause; only 
     return words.right <= job.getBoundingClientRect().right + 0.5 && words.height <= 32
       && getComputedStyle(job.querySelector('.work-end')).opacity === '0' && job.querySelector('.work-tap').title.includes('in all');
   });
-  assert.ok(titleFits, 'a long part name has the whole line; the time stays in the title');
+  assert.ok(titleFits, 'a long part name stays on its line; the time is in the title');
   await shot('05-phone');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('06-phone-dark');

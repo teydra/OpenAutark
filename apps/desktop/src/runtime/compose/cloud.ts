@@ -9,11 +9,12 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { jobWakeKey, OPEN_JOB, type CloudJob } from '../../shared/model/cloud-machine.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import { switchedOff } from '../../shared/model/providers.ts';
 import { SPLIT_TERMINAL } from '../../shared/model/splits.ts';
 import { KEY_PATTERNS } from '../../shared/secrets/token-patterns.ts';
 import { cleanText } from '../../shared/text/clean.ts';
-import { jobHeldNote, jobNote, jobStoppedNote } from '../../shared/text/cloud-text.ts';
+import { jobHeldNote, jobNote, jobStoppedNote, planReserveText } from '../../shared/text/cloud-text.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
 import { loginDir, storedHomes } from '../accounts/cli-homes.ts';
 import type { ExecutableFinder } from '../accounts/executables.ts';
@@ -41,12 +42,16 @@ import { tellStopped } from '../tasks/stop-notices.ts';
 const offs = new WeakMap<RuntimeServices, () => void>();
 const COLOURS = /\u001b\[[0-9;?]*[A-Za-z]/g;
 
-/** The Claude Code plan a new machine runs on: one that is signed in, first those with quota left, in the person's order. */
-export function cloudAccount(s: Pick<RuntimeServices, 'accounts' | 'clock'>): string | undefined {
+/** The Claude Code plan a new machine runs on: one that is signed in, first those with quota left, in the person's order;
+ *  never one down to the share its owner keeps (29.12.2026, shared/model/plan-reserve.ts): with only such plans it says so. */
+export function cloudAccount(s: Pick<RuntimeServices, 'accounts' | 'clock' | 'settings'>): string | undefined {
   const now = s.clock.now();
-  return s.accounts.list()
+  const [first] = s.accounts.list()
     .filter((one) => one.provider === 'claude' && one.auth === 'cli' && one.enabled && ['ok', 'cooling', 'unknown'].includes(one.state))
-    .sort((a, b) => Number(Boolean(holdOf(a, now))) - Number(Boolean(holdOf(b, now))) || a.priority - b.priority)[0]?.id;
+    .map((one) => ({ one, hold: holdOf(one, now) }))
+    .sort((a, b) => Number(Boolean(a.hold?.reserve)) - Number(Boolean(b.hold?.reserve)) || Number(Boolean(a.hold)) - Number(Boolean(b.hold)) || a.one.priority - b.one.priority);
+  if (first?.hold?.reserve) throw new WorkforceError('unavailable', `${planReserveText(stampText(first.hold.until, profileZone(s), now))}.`);
+  return first?.one.id;
 }
 
 /** Every Claude Code home on this PC: the plans', those that plans removed since left here, and the CLI's own, where a sign-in found

@@ -7,9 +7,11 @@
 // nothing until a request asks (AccessibilityService); its bubble names the agent of the step (`by`) and shows the AI's
 // line or question (op 'say', feedback 16.11.2026 F16). On the PC the request, its answer (phoneUse.reply) and
 // phoneUse.attached are bus events only (phone/app-driver.ts). phone.forget
-// removes the phone's own row when the person taps Forget there.
+// removes the phone's own row when the person taps Forget there; phone.pass gives it two logins at a company PC that passes on.
 // Handlers: runtime/rpc/handlers/phone-use.ts. Merged into Methods/EventMap by module augmentation.
 // Owns: these shapes and the pair link's prefix. Never: behaviour.
+
+import type { Pass } from '../link/find/messages.ts';
 
 /**
  * The QR of a code carries this, the company's key and the code's 9 digits (codeLink); Android App Links open the app for it,
@@ -142,6 +144,11 @@ export interface PhoneUseAttach {
   ready?: boolean;
 }
 
+/** `id`: the passage the phone has goes on, or with `end` is over; without it the phone asks for one. */
+export interface PhonePassAsk { id?: string; end?: boolean }
+/** `logins`: the first is the phone's own, the second the other phone's (shared/link/find/messages.ts). Empty: there is none. */
+export interface PhonePass { id?: string; logins?: readonly [Pass, Pass] }
+
 declare module '../api/methods.ts' {
   interface Methods {
     /** The Android app's own socket: phone use is reachable on this connection until it closes; the answer lists my PCs. */
@@ -180,6 +187,8 @@ declare module '../api/methods.ts' {
      * answered it – devices added since then stay.
      */
     'phone.leave': { params: { at?: number } | void; result: { ok: true } };
+    /** The phone app asks its PC for a room at a company PC, for its link to another phone that it can't reach directly. */
+    'phone.pass': { params: PhonePassAsk | void; result: PhonePass };
   }
 }
 

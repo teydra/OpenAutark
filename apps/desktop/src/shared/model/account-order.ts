@@ -14,6 +14,7 @@
 
 import type { Account, LimitWindow } from './providers.ts';
 import { extraUsageAllowed, quotaResetAt, weeklyWindow, windowApplies } from './plan-quota.ts';
+import { reserveUntil, type PlanUse } from './plan-reserve.ts';
 import { isUsableState } from './plan-roles.ts';
 import { accountCharge } from './charge.ts';
 
@@ -31,11 +32,13 @@ export function inOverage(account: Account, now: number, model?: string): boolea
   return extraUsageAllowed(account) && quotaResetAt(account.limits, now, model) !== undefined;
 }
 
-/** When the account can run `model` again (cooling or a used-up window); undefined = now. */
-export function blockedUntil(account: Account, now: number, model?: string): number | undefined {
+/** When the account can run `model` again (cooling, a used-up window or – extra usage or not – the share its owner keeps,
+ *  plan-reserve.ts); undefined = now. */
+export function blockedUntil(account: Account, now: number, model?: string, use: PlanUse = 'agents'): number | undefined {
   const cooling = isCooling(account, now) ? account.coolingUntil : undefined;
   const reset = extraUsageAllowed(account) ? undefined : quotaResetAt(account.limits, now, model);
-  return cooling === undefined ? reset : Math.max(cooling, reset ?? cooling);
+  const holds = [cooling, reset, reserveUntil(account, now, model, use)].filter((at) => at !== undefined);
+  return holds.length ? Math.max(...holds) : undefined;
 }
 
 export function isHealthy(account: Account, now: number, model?: string): boolean {

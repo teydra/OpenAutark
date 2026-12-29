@@ -32,11 +32,12 @@ export function sayBeside(folder: string, before: Before | undefined): void {
 
 export function besideIn(folder: string): Before | undefined {
   try {
-    const { v, others, from, there, after, asks, twin } = readJson(file(folder)) as Record<string, unknown>;
+    const { v, others, from, there, after, leads, unsure, asks, twin } = readJson(file(folder)) as Record<string, unknown>;
     if (v !== 1 || !Number.isSafeInteger(others) || (others as number) < 0) return undefined;
     const [first, other] = [plain(from), plain(twin)];
     return {
       others: others as number, ...(first ? { from: first } : {}), ...(there === true ? { there } : {}), ...(after === true ? { after } : {}),
+      ...(leads === true ? { leads } : {}), ...(unsure === true ? { unsure } : {}),
       ...(asks === true && Math.abs(Date.now() - fs.statSync(file(folder)).mtimeMs) < ASKS_MS ? { asks } : {}), ...(other ? { twin: other } : {}),
     };
   } catch { return fs.existsSync(file(folder)) ? undefined : storedIn(folder); }

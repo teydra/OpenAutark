@@ -9,6 +9,7 @@
 // Owns: this reading and its words. Never: routing or an account.
 
 import { holdRefusal, type Account } from '../../shared/model/providers.ts';
+import type { PlanUse } from '../../shared/model/plan-reserve.ts';
 import { blockedUntil } from './candidates.ts';
 import { stampText } from '../context/time.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -32,13 +33,17 @@ export function cleanLabel(label: string, email?: string): string {
 export function holdState(account: Account, now: number, zone?: string, model?: string): string | undefined {
   if (!account.enabled && account.hold?.reason === 'billing') return billingHoldText(account, now, zone);
   const hold = account.enabled ? holdOf(account, now, model) : undefined;
-  return hold && `${hold.limited ? 'at its limit' : 'cooling'} until ${stampText(hold.until, zone, now)}`;
+  return hold && `${hold.reserve ? 'at its reserve' : hold.limited ? 'at its limit' : 'cooling'} until ${stampText(hold.until, zone, now)}`;
 }
 
-/** What holds `account` back from `model` now: until when, and whether a used-up window does (`limited`) or only a cooling; undefined when it runs. */
-export function holdOf(account: Account, now: number, model?: string): { until: number; limited: boolean } | undefined {
-  const until = blockedUntil(account, now, model);
-  return until === undefined ? undefined : { until, limited: blockedUntil({ ...account, coolingUntil: undefined }, now, model) !== undefined };
+/** What holds `account` back from `model` now: until when, and whether its quota does (`limited`) or only a cooling – `reserve`:
+ *  the share its owner keeps (29.12.2026, shared/model/plan-reserve.ts), longer than anything else; undefined when it runs. */
+export function holdOf(account: Account, now: number, model?: string, use: PlanUse = 'agents'): { until: number; limited: boolean; reserve?: true } | undefined {
+  const until = blockedUntil(account, now, model, use);
+  if (until === undefined) return undefined;
+  const without = blockedUntil({ ...account, reservePercent: undefined }, now, model, use);
+  const limited = blockedUntil({ ...account, coolingUntil: undefined }, now, model, use) !== undefined;
+  return { until, limited, ...(without === undefined || without < until ? { reserve: true as const } : {}) };
 }
 
 /** 06.12.2026: "switched off: payment problem (billing) since 6 Dec 20:40 – <the provider's words>" (also tools/builtin/account-steer.ts). */

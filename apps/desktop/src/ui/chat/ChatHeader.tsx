@@ -4,15 +4,14 @@
 // live on the agent's page) and covers the whole cell, so the name, the line under it and the empty space beside them all
 // open the panel (chat.css), and the sub line, always reserved: while the connection is
 // away the PC's quiet state (shell/connection-line.ts connectionAway, owner 27.11.2026: no line over the chat) with Start where
-// this phone can start Autark on that PC (connectionStart), else who
-// is working (LiveLine.tsx – a click opens the jobs of the work view at the end of the messages, WorkView.tsx) or the chat's resting line.
+// this phone can start Autark on that PC (connectionStart), else the chat's resting line (an agent's role, a group's members). Who
+// works and how far it is stands in the piece above the composer alone (WorkView.tsx, 29.12.2026: the header said the same twice).
 // Desktop: a segmented row – the title track has one fixed width and right after it sit Call (the chat's voice
 // mode, call/CallHeader.tsx) and Chat tabs (opens and closes the chat's area above the messages, ChatArea.tsx; pressed
 // while open, a dot while an agent's new tab waits there – workspace/attention.ts), so nothing moves when the title, the
-// live line, the area or a panel changes; the open details panel's name and its X sit in the row above that panel (no
+// area or a panel changes; the open details panel's name and its X sit in the row above that panel (no
 // second header inside it). Phone: Back as the lead and the cells [call][chat tabs][feedback] at the row's end (the
-// feedback cell as on every phone row, feedback/cell.tsx; the details sheet keeps its own top line). Who works and what comes from the chat's running runs
-// (lib/working.ts runsIn) – the same line on every device –, a running split group as one entry (B-057).
+// feedback cell as on every phone row, feedback/cell.tsx; the details sheet keeps its own top line).
 // 04.12.2026 (a task opens as the normal chat): a task's room has Back as its lead on the desktop too (to where the person
 // came from – a chat, the page, a link, the side pane –, the Tasks page only on a cold start straight into the task:
 // tasks/jump.ts closeTask; a recording not sent yet asks first) and the task's state as its resting line
@@ -25,7 +24,7 @@ import { Icon } from '../lib/ui.tsx';
 import { ChatFace, chatPartner, chatSubtitle, chatTitle, partnerPage } from '../lib/chat-face.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import type { HeaderCell, HeaderProps } from '../lib/header.tsx';
-import { isMobile, knownAgentMap, route } from '../lib/store.ts';
+import { isMobile, route } from '../lib/store.ts';
 import { openMemberPage } from '../lib/member-page.ts';
 import { back } from '../lib/router.ts';
 import { type ChatPanel, chatAreaOpen, chatPanel, setChatPanel, showsGroupInfo, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
@@ -35,11 +34,7 @@ import { AskLine } from '../tasks/AskLine.tsx';
 import { closeTask } from '../tasks/jump.ts';
 import { menuOfTask } from '../tasks/task-menu.ts';
 import { letGoOfTake } from '../tasks/TodoWidget.tsx';
-import { LiveLine } from './LiveLine.tsx';
-import { linesOpen, toggleLines } from './WorkView.tsx';
 import { clock12 } from '../lib/format.ts';
-import { liveNames, liveShort, liveStatus } from './live-text.ts';
-import { runsIn } from '../lib/working.ts';
 import { useCallCell } from './call/CallHeader.tsx';
 import { chatAttention } from '../workspace/attention.ts';
 import { feedbackCells } from '../feedback/cell.tsx';
@@ -77,16 +72,11 @@ export function chatLead(chat?: Pick<ConversationSummary, 'task'>): HeaderCell |
 function ChatTitle(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const partner = chatPartner(chat);
-  const solo = partner?.kind === 'agent' ? partner.memberId : undefined; // a 1:1 names only what its agent does
-  const runs = runsIn(chat.id);
-  const nameOf = (id: string) => knownAgentMap.value.get(id)?.name;
-  const asking = chat.task && askFor(chat.id) !== undefined; // its agent's step waits for the person's click: said above the live line, one tap to the card
-  const status = asking ? '' : liveStatus(solo, runs, nameOf);
-  const resting = status ? '' : chatSubtitle(chat);
+  const asking = chat.task && askFor(chat.id) !== undefined; // its agent's step waits for the person's click: said here, one tap to the card
+  const resting = chatSubtitle(chat);
   const away = connectionAway.value; // the connection away: said here, in the line the header reserves (shell/connection-line.ts)
   const start = connectionStart.value;
   const open = chatPanel.value === 'details';
-  const runIds = runs.map((run) => run.runId); // F21: each agent's Stop sits at its line in the work view – one Stop per run in view
   const page = partnerPage(partner);
   const toggle = () => toggleChatPanel(chat.id, 'details');
   const onAvatar = page ? () => openMemberPage(page) : toggle;
@@ -104,10 +94,8 @@ function ChatTitle(props: { chat: ConversationSummary }) {
           {away ? <>
             <span class="chat-resting chat-away" title={away}><span class="away-long">{away}</span><span class="away-short" aria-hidden="true">{start === 'busy' ? STARTING : 'Offline'}</span></span>
             {start === 'offered' && <button type="button" class="chat-away-start" aria-label={connectionStartLabel.value} onClick={() => void CONNECTION_ACTIONS.start?.()}>{START}</button>}
-          </> : status
-            ? <LiveLine text={status} short={liveShort(solo, runs, nameOf)} names={liveNames(solo, runs, nameOf)} open={linesOpen(runIds)} onToggle={() => toggleLines(runIds)} />
-            : asking ? <AskLine taskId={chat.id} text={resting} class="chat-resting chat-ask" />
-              : resting && <span class="chat-resting">{resting}</span>}
+          </> : asking ? <AskLine taskId={chat.id} text={resting} class="chat-resting chat-ask" />
+            : resting && <span class="chat-resting">{resting}</span>}
         </div>
       </div>
     </div>

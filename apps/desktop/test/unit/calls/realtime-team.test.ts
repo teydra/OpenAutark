@@ -62,5 +62,5 @@ test('audit 20.12.2026: the voice answers in at most two sentences, promises not
   const text = realtimeInstructions(h.services, 'ag_ava', h.solo.id);
   assert.match(text, /at most two short (spoken )?sentences/);
   assert.match(text, /I promise no(thing I have not done| result or time)/);
-  assert.match(text, /a filler like "Mhm" or a broken fragment gets no answer/);
+  assert.match(text, /Noise, silence, a filler like "Mhm", a broken fragment, [^.:]* get no answer/);
 });

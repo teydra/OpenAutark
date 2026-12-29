@@ -2,7 +2,8 @@
 // (PeerChannel over a pipe that answers with link-v1.json's welcome): the question goes to one PC at a time, the next one after
 // an answer, a closed channel or WAIT_MS; an answer from a channel not asked is taken off it and never kept; offers add nothing
 // by themselves; a tap sends one signed `add` with a fresh key and counts only a grant for that company and that key; ask, off,
-// an error, a closed channel and TAP_MS end it; a grant after that still counts and the next tap has the same key. Also the
+// and TAP_MS end it, and so does nobody in reach for GONE_MS; a closed channel and a PC that cannot now are asked again by
+// itself; a second company waits for the first; a grant after the end still counts and the next tap has the same key. Also the
 // grant's `alone` mark: kept in the stored company. Never: a network test, or the company list (OfferRowsTest).
 package com.teydralab.autark.android.relay;
 
@@ -29,6 +30,9 @@ public final class OffersTest {
         tap();
         wrongGrants();
         otherEnds();
+        aLineThatDropped();
+        nobodyInReach();
+        notNow();
         late();
         aloneMark();
         System.out.println(assertions + " offered-company assertions passed.");
@@ -115,8 +119,8 @@ public final class OffersTest {
         check(add.get("company").equals(pub(SECOND)) && "mark_1".equals(add.get("mark")) && "Pixel".equals(device.get("name")), "two taps, one question: " + add.keySet());
         check(!fresh.equals(pub(SEED)) && Crypto.verify(Crypto.ed25519Public(SEED), Crypto.utf8("wf-add-v1|" + pub(SECOND) + "|" + fresh), Crypto.fromB64url(Json.str(add, "sig"))), "a fresh key, signed by this link's");
         phone.offers.tap(pub(THIRD));
-        equal("[failed " + pub(THIRD) + "]", phone.told.toString());
-        phone.told.clear();
+        phone.offers.turn(11);
+        check(pc.adds().size() == 1 && phone.told.isEmpty(), "the second company waits for the first");
         check(phone.offers.waitMs(10) == Offers.TAP_MS && phone.told.isEmpty(), "the connection wakes when its time is over");
         Map<String, Object> grant = granted(SECOND, grant(SECOND, fresh, "dev_bbbbbbbbbbbb"));
         check(phone.hears(new Rig(), grant) && phone.told.isEmpty(), "a grant from another channel counts for nothing");
@@ -125,10 +129,14 @@ public final class OffersTest {
         equal("[added " + pub(SECOND) + "]", phone.told.toString());
         PhoneConnection.Paired added = phone.added;
         check(pub(Crypto.fromB64url(added.seed)).equals(fresh) && "dev_bbbbbbbbbbbb".equals(added.deviceId) && added.relay.equals(LINK.relay) && added.company.companyPub.equals(pub(SECOND)) && added.pcs.size() == 1, "its own key, id, company and PCs, once");
-        phone.offers.turn(12 + Offers.TAP_MS);
-        check(phone.told.size() == 1 && phone.offers.waitMs(12) == Long.MAX_VALUE, "it is over");
+        check(phone.offers.waitMs(12) == 1, "the second one is next");
+        phone.offers.turn(12);
+        equal(pub(THIRD), pc.adds().get(1).get("company"));
+        phone.hears(pc, granted(THIRD, grant(THIRD, Json.str(cast(pc.adds().get(1).get("device")), "pub"), "dev_cccccccccccc")));
+        phone.offers.turn(13 + Offers.TAP_MS);
+        check(phone.told.size() == 2 && phone.offers.waitMs(12) == Long.MAX_VALUE, "both are over");
         phone.offers.tap(pub(FIRST));
-        equal("failed " + pub(FIRST), phone.told.get(1)); // nobody offers it
+        equal("failed " + pub(FIRST), phone.told.get(2)); // nobody ever offered it
     }
 
     private static void wrongGrants() throws Exception {
@@ -152,7 +160,6 @@ public final class OffersTest {
                 {Json.map("ask", true, "code", Crypto.companyId(key)), "ask " + key + " " + Crypto.companyId(key)},
                 {Json.map("ask", true, "code", "nonsense"), "failed " + key},
                 {Json.map("off", true, "on", "Laptop"), "off " + key + " Laptop"},
-                {Json.map("error", "no"), "failed " + key},
         };
         for (Object[] end : ends) {
             Phone phone = new Phone(null);
@@ -164,12 +171,72 @@ public final class OffersTest {
             phone.hears(pc, answer);
             equal("[" + end[1] + "]", phone.told.toString());
         }
+    }
+
+    /** The channel is gone before or after the question went out: the tap goes on over the next one, with the same key. */
+    private static void aLineThatDropped() throws Exception {
+        String key = pub(SECOND);
+        for (boolean sent : new boolean[] {true, false}) {
+            Phone phone = new Phone(null);
+            Rig pc = new Rig(), next = new Rig();
+            phone.asks(pc, offer(SECOND, "Second Lab"));
+            phone.told.clear();
+            if (sent) { phone.offers.tap(key); phone.offers.turn(10); }
+            pc.channel.close();
+            if (!sent) phone.offers.tap(key);
+            phone.offers.turn(11);
+            check(phone.told.isEmpty() && phone.offers.waitMs(11) == Offers.GONE_MS, "a line that dropped is no answer");
+            phone.asks(next, offer(SECOND, "Second Lab"));
+            phone.offers.turn(20);
+            equal(1, next.adds().size());
+            String fresh = Json.str(cast(next.adds().get(0).get("device")), "pub");
+            if (sent) equal(Json.str(cast(pc.adds().get(0).get("device")), "pub"), fresh);
+            phone.told.clear();
+            phone.hears(next, granted(SECOND, grant(SECOND, fresh, "dev_bbbbbbbbbbbb")));
+            equal("[added " + key + "]", phone.told.toString());
+        }
+    }
+
+    private static void nobodyInReach() throws Exception {
         Phone phone = new Phone(null);
         Rig pc = new Rig();
         phone.taps(pc);
         pc.channel.close();
         phone.offers.turn(11);
-        equal("[failed " + key + "]", phone.told.toString());
+        phone.offers.turn(10 + Offers.GONE_MS);
+        check(phone.told.isEmpty(), "a PC has its time to come back");
+        phone.offers.turn(11 + Offers.GONE_MS);
+        equal("[failed " + pub(SECOND) + "]", phone.told.toString());
+    }
+
+    /** A company that is just starting: its PC says it cannot now, and is asked again. */
+    private static void notNow() throws Exception {
+        String key = pub(SECOND);
+        Map<String, Object> no = Json.map("t", "added", "company", key, "error", "no");
+        Phone phone = new Phone(null);
+        Rig pc = new Rig();
+        String fresh = phone.taps(pc);
+        phone.hears(pc, no);
+        phone.hears(pc, no);
+        phone.offers.turn(100);
+        check(phone.told.isEmpty() && pc.adds().size() == 1 && phone.offers.waitMs(100) == Offers.AGAIN_MS, "not at once");
+        phone.offers.turn(100 + Offers.AGAIN_MS);
+        check(pc.adds().size() == 2 && fresh.equals(cast(pc.adds().get(1).get("device")).get("pub")), "the same question again");
+        phone.hears(pc, granted(SECOND, grant(SECOND, fresh, "dev_bbbbbbbbbbbb")));
+        equal("[added " + key + "]", phone.told.toString());
+
+        Phone never = new Phone(null);
+        Rig other = new Rig();
+        never.taps(other);
+        for (int i = 1; i <= Offers.AGAIN; i++) {
+            never.hears(other, no);
+            check(never.told.isEmpty(), "again " + i);
+            never.offers.turn(i * 100_000);
+            never.offers.turn(i * 100_000 + Offers.AGAIN_MS);
+        }
+        equal(1 + Offers.AGAIN, other.adds().size());
+        never.hears(other, no);
+        equal("[failed " + key + "]", never.told.toString());
     }
 
     private static void late() throws Exception {

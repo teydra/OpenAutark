@@ -3,7 +3,7 @@ description: "I open this when I link another PC to the company (devices.connect
 ---
 
 <!--
-minApp: 0.3.77-beta.6
+minApp: 0.3.77-beta.8
 -->
 
 # PCs in different networks: the meeting server
@@ -36,7 +36,7 @@ and the person types them on the new PC, in its own window; for a PC nobody sits
 (`devices.invite`), which needs no code typed. On the same network the devices find each
 other directly. In different networks they find each other by the code at the meeting server (`devices.relay`; by default Autark's own,
 `wss://telecoding-relay.onrender.com/autark`) and then talk directly. The server introduces them but cannot carry the connection.
-If a network blocks the direct path, I try a different network or the same Wi-Fi on both devices. The Android app and the iPhone app use the same server. `devices.list` shows `meetingServer`.
+If the networks block the direct path, two linked devices meet at a PC of the company that can be reached from the internet: it passes their sealed data on (`via: "pc"`; its router has to open a port by itself, `devices.meetingRelay: false` takes a PC out). Where no such PC runs, I try a different network or the same Wi-Fi on both devices. The Android app and the iPhone app use the same server. `devices.list` shows `meetingServer`.
 - Setting it: `"devices": { "relay": "wss://<host>" }` on every PC ("" = off; phones then have no way in).
 - Running one on a PC with a public address: the app carries it as `app/meet.mjs` (in an installed app under
   `resources/app.asar.unpacked/app/meet.mjs`). `ELECTRON_RUN_AS_NODE=1 <the Autark program> <meet.mjs>` runs it with

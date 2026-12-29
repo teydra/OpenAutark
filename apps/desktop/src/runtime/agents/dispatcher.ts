@@ -5,7 +5,7 @@
 
 import { endStoppedWork, keepWhole, saveClaim } from './turn-wakes.ts';
 import type { Dispatcher, RuntimeServices, SplitLane } from '../contracts.ts';
-import type { Agent } from '../../shared/model/org.ts';
+import { restsNow, type Agent } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import {
@@ -30,6 +30,7 @@ import { fromEmployer } from '../devices/sync/employee.ts';
 import { noteAway, settleAway } from './dispatch-wait-lines.ts'; // B-079: why a line waits, in its chat – until it is over (3.1.185)
 import { isArriving } from './move.ts'; // Umzug 21.11.2026
 import { endRemovedJobs, endRemovedWork, removesItself } from './removed.ts'; // 6.1.24
+import { StoppedWork } from './team-stop.ts'; // 3.1.65
 import { commOnlyHere } from '../devices/comm-only.ts'; // identity-sync P9
 import { RestartGuard, automaticGroup, countRestart, holdRestarts, type RestartLimit } from './restart-guard.ts'; // AF-001
 
@@ -47,6 +48,7 @@ export class DispatcherImpl implements Dispatcher {
   private told = 0; // B-083: each note its own fold (a retry re-sends that note only)
   private readonly restarts: RestartGuard; // AF-001: automatic restarts per agent and window
   private readonly live: LiveStatus;
+  private readonly rests: StoppedWork; // 3.1.65: the one Stop of a chat, on this PC
   private readonly lines: IncomingLines; // urgent/steer/hear/relay into a running turn (dispatch-incoming.ts)
   private readonly accounts: AccountGate; // Einfach-Runde 2 point 3: no claim while no account can run a turn (dispatch-gate.ts)
   private readonly unsubscribe: Array<() => void> = [];
@@ -69,6 +71,7 @@ export class DispatcherImpl implements Dispatcher {
       accounts: (agentId) => this.accounts.allows(agentId),
     });
     this.lines = new IncomingLines(deps, this.runs, this.folds, this.urgentPick);
+    this.rests = new StoppedWork(deps.services, (agentId) => this.runs.get(agentId)?.finished);
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -79,6 +82,7 @@ export class DispatcherImpl implements Dispatcher {
     const services = this.deps.services();
     this.shutdownRuns(services, []); // running again here: nothing is cut off any more
     this.accounts.start(); // Einfach-Runde 2 point 3: account and model events hand held agents back
+    this.rests.start(); // before anything runs
     // Immediate wakes (delivery → wakes.wake, due now) reach us through the scheduler's
     // wakes.onChange subscription in a microtask batch; future ones through its single timer.
     this.unsubscribe.push(services.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.pump(id); }));
@@ -305,8 +309,8 @@ export class DispatcherImpl implements Dispatcher {
       }
       return false;
     }
-    if (agent.status === 'paused') {
-      this.held.add(agentId); // paused by the human or a manager: wakes wait (onAgentChanged)
+    if (restsNow(agent)) {
+      this.held.add(agentId); // paused by the human or a manager, or stopped: wakes wait (onAgentChanged)
       return false;
     }
     const now = services.clock.now();
@@ -350,7 +354,7 @@ export class DispatcherImpl implements Dispatcher {
     try {
       const agent = services.org.get(agentId);
       if (homeElsewhere(services, agentId)) return; // its home PC picks up its quiet lines
-      if (agent && !agent.archivedAt && agent.status !== 'paused') pickUpQuiet(services, agentId, delayMs);
+      if (agent && !agent.archivedAt && !restsNow(agent)) pickUpQuiet(services, agentId, delayMs);
       else if (agent && !agent.archivedAt) this.held.add(agentId); // paused: its quiet lines wait for the un-pause (onAgentChanged)
     } catch (error) {
       services.log.warn('quiet pickup failed', { agentId, error: String(error) });
@@ -373,12 +377,13 @@ export class DispatcherImpl implements Dispatcher {
     endRemovedWork(services, agentId, entry?.finished);
   }
 
-  /** A removed agent's work ends; un-paused agents get their held wakes. */
+  /** A removed or stopped agent's work ends; agents that go on again get their held wakes. */
   private onAgentChanged(agent: Agent): void {
     if (!this.started) return;
     const id = agent.id;
     if (agent.archivedAt !== undefined) this.endRemoved(id);
-    if (this.held.has(id) && (agent.status !== 'paused' || agent.archivedAt)) {
+    else this.rests.changed(agent);
+    if (this.held.has(id) && (!restsNow(agent) || agent.archivedAt)) {
       this.held.delete(id);
       queueMicrotask(() => { if (!this.pump(id) && !this.runs.has(id)) this.idle(id, QUIET_DELAY_MS); this.lanes.fire(); }); // B-057: its waiting splits too
     }

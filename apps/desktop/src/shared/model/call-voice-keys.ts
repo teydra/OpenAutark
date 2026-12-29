@@ -40,6 +40,8 @@ export const MIC_LOUD = 'autark.mic_loud';
 export const PHONE_SOUND = 'autark.phone_sound';
 /** What a PHONE_SOUND event may say, all short words: what else is in it is dropped. */
 export const PHONE_SOUND_KEYS = ['why', 'focus', 'mode', 'route', 'call', 'media', 'playing', 'owner', 'routes', 'echo', 'view', 'mends'] as const;
+/** calls.voiceEvents event: what on this device started the call (`by`: ui/chat/call/call-origin.ts StartedBy), for the PC's log alone. */
+export const CALL_FROM = 'autark.call_from';
 /**
  * calls.voiceControl event for a device's WebRTC media leg (F3): open (`open: true`) an own voice session – a "mouth" –
  * for `agentId`, deaf (a disabled mic track), offered through calls.voiceOffer {agentId}; `open: false` closes its peer.

@@ -76,7 +76,7 @@ const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoini
 const home = (row?: Fields): MyIdHome | undefined => row && kept<MyIdHome>({ begin: undefined, name: text(row.name) });
 
 /** Which own device its My ID comes from. */
-const from = (row?: Fields): MyId['from'] => row && kept<NonNullable<MyId['from']>>({ name: text(row.name), there: row.there === true || undefined });
+const from = (row?: Fields): MyId['from'] => row && kept<NonNullable<MyId['from']>>({ name: text(row.name), there: row.there === true || undefined, asks: row.asks === true || undefined });
 
 export function readMyId(value: unknown): MyId | undefined {
   const row = fields(value);

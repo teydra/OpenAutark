@@ -10,6 +10,7 @@
 import type { RuntimeServices, Wake } from '../contracts.ts';
 import type { CallDeltaLine } from '../../shared/model/call-live.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { restsNow } from '../../shared/model/org.ts';
 import { oneLine } from '../../shared/text/step-label.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts';
 import { GROUP_NOTE, NUDGE_MS, nudgeKey } from '../chat/group-wake.ts';
@@ -130,7 +131,7 @@ export const newestAsk = (services: Pick<RuntimeServices, 'chats' | 'db'>, conve
 /** Where its turns do not run, its parts' do not either: the wakes wait as they are, for the un-pause or for its own PC. */
 export function worksHere(services: RuntimeServices, agentId: string): boolean {
   const agent = services.org.get(agentId);
-  return agent !== undefined && agent.archivedAt === undefined && agent.status !== 'paused'
+  return agent !== undefined && agent.archivedAt === undefined && !restsNow(agent)
     && !homeElsewhere(services, agentId) && !isArriving(services, agentId) && !commOnlyHere(services.db);
 }
 
