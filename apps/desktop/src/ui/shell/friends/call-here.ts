@@ -5,9 +5,9 @@
 import { signal } from '@preact/signals';
 import type { FriendCalled } from '../../../shared/model/friends.ts';
 import { FRIEND_RING_MS } from '../../../shared/model/friends.ts';
-import { DEFAULT_STUN } from '../../../shared/model/relay.ts';
 import { friendlyError } from '../../blocks/ui/recorder.ts';
 import { choiceNow, inputConstraints } from '../../chat/call/audio-devices.ts';
+import { stunServers } from '../../chat/call/media-relay.ts';
 import { playRing, stopRing } from '../../chat/call/ring-tone.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import { pushToast } from '../../lib/toasts.ts';
@@ -26,7 +26,7 @@ export function setBusy(busy: () => boolean): void { busyHere = busy; }
 const GATHER_MS = 3_000;
 
 function peer(mic: CallMic, heard: (state: PeerState) => void): CallPeer {
-  const pc = new RTCPeerConnection({ iceServers: [{ urls: DEFAULT_STUN }] });
+  const pc = new RTCPeerConnection({ iceServers: stunServers() });
   const player = new Audio();
   player.autoplay = true;
   const tracks = mic.stream.getAudioTracks();
