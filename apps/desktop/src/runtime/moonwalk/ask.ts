@@ -39,7 +39,7 @@ export interface MoonLine {
 export interface MoonLineOptions {
   /** Once for each time a model was asked and used something, as the helper calls report it (decision/engine-runner.ts). */
   onUsage?: (used: { account: Account; route: RouteDecision; usage: TokenUsage }) => void;
-  /** A plan's line that was opened ahead (phone/moon-ahead.ts); the job closes it like its own. */
+  /** A plan's line that was opened ahead (warm.ts); the job closes it like its own. */
   plan?: PlanLine;
   /** Tests: the request itself, and the wait between two tries. */
   fetch?: FetchFn;

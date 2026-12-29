@@ -8,11 +8,13 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { moonLiveOf } from '../../browser/moon-live.ts';
 import { startPersonMoon } from '../../browser/moon-person.ts';
 import { startPcMoon } from '../../computer/moon-person.ts';
+import { PC_RULES } from '../../computer/moon-rules.ts';
 import { placeNow } from '../../computer/moon-place.ts';
 import { maybePart, startInParts } from '../../computer/moon-start.ts';
 import { moonMarksOf } from '../../moonwalk/marks.ts';
-import { warmPhoneMoon } from '../../phone/moon-ahead.ts';
+import { warmMoon } from '../../moonwalk/warm.ts';
 import { startPhoneMoon } from '../../phone/moon-person.ts';
+import { PHONE_RULES } from '../../phone/moon-rules.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { input, onlyKeys, optBool, optId, optStrings, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -71,10 +73,13 @@ export function register(table: HandlerTable): void {
   });
 
   table.add('moonwalk.warm', { agent: 'person', secure: true, params: {
-    ...NONE, description: 'The person opened the moon on a phone: the model of the job they are about to say gets ready. ready false: no account here can work.',
-  } }, (_params, ctx) => {
+    type: 'object', description: 'The person opened the moon: the model of the job they are about to say gets ready, for a phone or with `pc` for this PC\'s programs. ready false: no account here can work.',
+    properties: { pc: { type: ['boolean', 'null'] } }, additionalProperties: false,
+  } }, (params, ctx) => {
     personsTabs(ctx);
-    return { ready: warmPhoneMoon(ctx.services) };
+    const o = input(params ?? {});
+    onlyKeys(o, ['pc']);
+    return { ready: warmMoon(ctx.services, optBool(o, 'pc') ? PC_RULES : PHONE_RULES) };
   });
 
   table.add('moonwalk.stop', { agent: 'person', secure: true, params: {

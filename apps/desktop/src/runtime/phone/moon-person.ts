@@ -13,12 +13,13 @@ import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { PHONE_READING } from '../moonwalk/job-steps.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
 import { withLateWords } from '../moonwalk/person-late.ts';
+import { takeWarm } from '../moonwalk/warm.ts';
 import { moonWords } from '../moonwalk/work.ts';
 import type { AppPhones } from './app-driver.ts';
 import { MOONWALK } from './bubble-input.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
-import { takeWarm } from './moon-ahead.ts';
 import { OWN_APP } from './old-app.ts';
+import { PHONE_RULES } from './moon-rules.ts';
 import { screenOf as readScreen } from './moon-run.ts';
 import { workPhoneMoon, type MoonDriver } from './moon-work.ts';
 
@@ -87,7 +88,7 @@ async function onPhone(services: RuntimeServices, screen: Screen, job: string, i
     job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, step, signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
     onAsk: live.ask, listen: live.listen, parts: true,
-  }, { plan: takeWarm(services), ...options });
+  }, { plan: takeWarm(services, PHONE_RULES), ...options });
   return endOf(services, worked, yours());
 }
 
