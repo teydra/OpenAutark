@@ -41,5 +41,5 @@ export function ensureSpaces(): void {
 /** People shown in Team: the owner sees everyone (removed access included), others the active and invited. */
 export const teamPeople = computed(() => {
   const admin = can('people.save');
-  return withSelf(people.value.filter((person) => admin || person.status !== 'revoked'), settings.value?.profile);
+  return withSelf(people.value.filter((person) => !person.nameOnly && (admin || person.status !== 'revoked')), settings.value?.profile);
 });
