@@ -79,9 +79,10 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
   const taskWorking = rpc.waitFor('agent.activity', (event) => event.active.some((run) => run.agentId === manager.id && run.chats?.includes(chat.id) && run.taskId), 30_000);
   const task = await rpc.call('tasks.create', { conversationId: chat.id, title: 'Ship the release [[hang:bash]]', to: manager.id });
   await taskWorking;
-  await page.locator('.chat-header .chat-live').waitFor({ timeout: 15_000 });
-  // 20.11.2026: the header's live line opens the work view's job; the task a run works on is a link there (no live block in the history).
-  await page.locator('.chat-header .chat-live').click();
+  const job = page.locator('.work-view .work-tap[data-run-id]');
+  await job.waitFor({ timeout: 15_000 });
+  // Its line above the composer opens the job; the task a run works on is a link there (no live block in the history).
+  await job.click();
   const taskLink = page.locator('.work-view .work-way.task', { hasText: task.title });
   await taskLink.waitFor();
   await taskLink.click();
@@ -173,7 +174,7 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
   const pill = page.locator('.status-host .status-note[data-notice="work-stop"]');
   await pill.waitFor({ timeout: 10_000 });
   assert.match((await pill.textContent()) ?? '', /Agent work stopped/);
-  await page.waitForFunction(() => !document.querySelector('.chat-header .chat-live'), undefined, { timeout: 15_000 });
+  await page.waitForFunction(() => !document.querySelector('.work-view .work-tap[data-run-id]'), undefined, { timeout: 15_000 });
   assert.equal(await actions.locator('[aria-label="Stop"]').count(), 0, 'still no Stop in the composer');
   await shot('no-stop-06-stopped-light');
   await page.emulateMedia({ colorScheme: 'dark' });

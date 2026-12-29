@@ -4,7 +4,7 @@
 // sent after it stands here with its first sentence, unless a number counts lines not read yet; the row's time, place and
 // number stay (shared/text/chat-marks.ts).
 // A last message without text yet (an agent still writing, or only tool steps so far) never shows a bare "Mira:": while
-// agents work the line says who and what in the chat header's own words (`live`: live-text.ts liveStatus over the chat's
+// agents work the line says who and what (`live`: live-text.ts liveStatus over the chat's
 // running runs – "Manager: running a command, Ava: running a command +2", '' while nobody works; one source for who is
 // working), otherwise it stays empty.
 // While a linked device's chats come in, a row keeps its line and time until its place changes too (rowLine).

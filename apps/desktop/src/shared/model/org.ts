@@ -52,7 +52,7 @@ export interface Agent {
   createdAt: number;
   updatedAt: number;
   archivedAt?: number;
-  /** 29.12.2026: when a person last pressed Stop in a chat for it, and when one last asked it for something again (migration 162, runtime/agents/team-stop.ts). Read through stoppedNow and restsNow. */
+  /** 29.12.2026: when a person last pressed Stop in a chat for it, and when one last asked it for something again (migration 163, runtime/agents/team-stop.ts). Read through stoppedNow and restsNow. */
   stoppedAt?: number;
   goesOnAt?: number;
 }

@@ -20,8 +20,10 @@ declare module '../api/methods.ts' {
     /**
      * Somebody at their device has this chat before them while work runs for it (ui/chat/glance.ts repeats it): its jobs may get
      * short progress lines now (runtime/chat/glance.ts); they come with the running runs (AgentActivity.glances).
+     * `asks`: the person's open to-dos that ask something here; back come the few words known for them so far, by to-do
+     * (runtime/chat/ask-words.ts). An older PC answers without them.
      */
-    'chats.look': { params: { id: string }; result: { ok: true } };
+    'chats.look': { params: { id: string; asks?: string[] }; result: { ok: true; asks?: Record<string, string> } };
   }
 }
 

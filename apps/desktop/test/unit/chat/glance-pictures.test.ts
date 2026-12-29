@@ -1,24 +1,37 @@
-// The pictures and places the small helper may choose for the work view (runtime/chat/glance.ts): milestones only under names
-// the job's own texts use, a chart only from one note that holds all of it, parts only as this PC knows them, one lead, and one
-// sentence for the small jobs only when there are many. Nothing it returns can be more than words and checked numbers.
+// The pictures the small helper may choose for the work view (runtime/chat/glance-answer.ts): steps that keep their names, an estimate
+// that only moves forward, a chart only from one note that holds all of it, parts only as this PC knows them, and each answer at its
+// job. Nothing it returns can be more than words and checked numbers.
 // Owns: these assertions only. Never: when the helper is asked (glance.test.ts), a window.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accepted, GLANCE_SCHEMA, placed, type GlanceJob } from '../../../src/runtime/chat/glance.ts';
+import { accepted, answersFor, GLANCE_SCHEMA, type GlanceJob } from '../../../src/runtime/chat/glance-answer.ts';
 
 const job = (patch: Partial<GlanceJob> = {}): GlanceJob => ({ notes: [], ...patch });
 const stage = 'Testing the new version';
 
-test('milestones show only under names the job itself uses, with the current one inside them', () => {
-  const release = job({ given: 'Done when: built, tested, signed and published\nNewest note: 31 of 48 checks are through', notes: ['31 of 48 checks are through'] });
+test('steps show under short, different names, with the current one inside them; a count needs somebody who named it', () => {
+  const release = job({ notes: ['31 of 48 checks are through'] });
   const steps = { show: 'steps', stage, names: ['Build', 'Test', 'Sign', 'Publish'], at: 2 };
   assert.deepEqual(accepted(steps, release), { stage, steps: { names: steps.names, at: 1 } });
   assert.deepEqual(accepted({ ...steps, done: 31, total: 48, unit: 'checks' }, release), { stage, steps: { names: steps.names, at: 1 }, done: 31, total: 48, unit: 'checks' });
   assert.deepEqual(accepted({ ...steps, done: 40, total: 48 }, release), { stage, steps: { names: steps.names, at: 1 } }, 'a count nobody named is left out');
-  for (const wrong of [{ at: 0 }, { at: 5 }, { at: null }, { names: ['Build'] }, { names: ['Build', 'Dance'] }, { names: ['Build', 'Build'] }, { names: ['Build', 'Test 2'] }, { names: null }]) {
+  assert.equal(accepted({ ...steps, at: 9 }, release)!.steps!.at, 3, 'past the end is the last one');
+  for (const wrong of [{ at: 0 }, { at: null }, { names: ['Build'] }, { names: ['Build', 'Build'] }, { names: ['Build', 'Test 2'] }, { names: null }]) {
     assert.deepEqual(accepted({ ...steps, ...wrong }, release), { stage }, JSON.stringify(wrong));
   }
+});
+
+test('for the same goal the steps keep their names and nothing goes back; an estimate fits its step and never says it is over', () => {
+  const steps = { show: 'steps', stage, names: ['Plan', 'Build', 'Test', 'Publish'], at: 3, percent: 60 };
+  const names = steps.names;
+  assert.deepEqual(accepted(steps, job()), { stage, steps: { names, at: 2 }, estimate: 60 });
+  assert.equal(accepted({ ...steps, percent: 20 }, job())!.estimate, 50, 'the third of four steps begins at half');
+  const last = { names, at: 2, estimate: 60 };
+  assert.deepEqual(accepted({ ...steps, names: ['Read', 'Write'], at: 1, percent: 10 }, job({ last })), { stage, steps: { names, at: 2 }, estimate: 60 });
+  assert.deepEqual(accepted({ ...steps, at: 4, percent: 100 }, job({ last })), { stage, steps: { names, at: 3 }, estimate: 95 });
+  assert.deepEqual(accepted({ ...steps, percent: null }, job({ last })), { stage, steps: { names, at: 2 }, estimate: 60 });
+  assert.deepEqual(accepted({ show: 'percent', stage, percent: 70 }, job({ notes: ['70 % copied'], last })), { stage, percent: 70 }, 'what a worker wrote is no estimate');
 });
 
 test('a chart needs one note that names every amount and what it is', () => {
@@ -38,30 +51,26 @@ test('parts come from this PC, the helper only chooses to show them', () => {
 });
 
 test('about two words name a graphic; a sentence is no label, and a label without a graphic is the line itself', () => {
-  const photos = job({ given: 'Back up the photos' });
+  const photos = job();
   assert.deepEqual(accepted({ show: 'flow', stage: null, label: 'Photo backup' }, photos), { label: 'Photo backup', flow: true });
   assert.deepEqual(accepted({ show: 'flow', stage, label: 'Photo backup' }, photos), { stage, label: 'Photo backup', flow: true });
   for (const label of ['Saving all of the photos', 'Datensicherungsvorbereitungen heute', '<b>Photos</b>', null]) assert.deepEqual(accepted({ show: 'flow', stage, label }, photos), { stage, flow: true }, String(label));
   assert.deepEqual(accepted({ show: 'stage', stage: null, label: 'Photo backup' }, photos), { stage: 'Photo backup' });
 });
 
-test('one job leads; small ones are told together only when there are many and the sentence may be shown', () => {
-  const at = (...places: string[]) => places.map((place) => ({ place }));
-  assert.deepEqual(placed(at('lead'), null), [{}], 'a single job needs no place');
-  assert.deepEqual(placed(at('line', 'lead', 'lead'), null), [{}, { place: 'lead' }, {}]);
-  assert.deepEqual(placed(at('lead', 'line', 'sum', 'sum'), 'Clara cuts the clips'), [{ place: 'lead' }, {}, {}, {}], 'four jobs each have a line');
-  const sum = 'Clara cuts the clips, Max answers the mail';
-  const many = at('lead', 'line', 'line', 'sum', 'sum');
-  assert.deepEqual(placed(many, sum), [{ place: 'lead' }, {}, {}, { place: 'sum', sum, of: 2 }, { place: 'sum', sum, of: 2 }]);
-  for (const bad of [null, '', 'You must answer Clara', 'See https://example.com', '<b>Clara</b>', 'All 9 are ready']) assert.deepEqual(placed(many, bad).at(-1), {}, String(bad));
-  assert.deepEqual(placed([undefined, null, 'x', {}, { place: 'huge' }], sum), [{}, {}, {}, {}, {}]);
+test('each answer finds its job: by its id, else by its title; a single job takes the only one there is', () => {
+  const jobs = [{ title: 'New login page' }, { title: 'Sort the mails' }];
+  const a = { job: 'J1' }, b = { job: 'j2' }, mails = { job: 'the mails' };
+  assert.deepEqual(answersFor(jobs, [b, a]), [a, b]);
+  assert.deepEqual(answersFor(jobs, [mails, null, 'x']), [undefined, mails]);
+  assert.deepEqual(answersFor([jobs[0]!], [{ job: 'login' }]), [{ job: 'login' }]);
+  assert.deepEqual(answersFor(jobs, 'all fine'), [undefined, undefined]);
 });
 
 test('text from outside stays text: no markup, link or address reaches a sentence, a name or a label', () => {
-  const given = 'build test <img src=x> https://a.example';
   for (const bad of ['<img src=x>', 'javascript:`x`', 'see www.a.example', '{test}', 'a@b.example']) {
-    assert.equal(accepted({ show: 'stage', stage: bad }, job({ given })), undefined, bad);
-    assert.deepEqual(accepted({ show: 'steps', stage, names: ['Build', bad], at: 1 }, job({ given })), { stage }, bad);
+    assert.equal(accepted({ show: 'stage', stage: bad }, job()), undefined, bad);
+    assert.deepEqual(accepted({ show: 'steps', stage, names: ['Build', bad], at: 1 }, job()), { stage }, bad);
   }
   assert.equal(accepted({ show: 'html', stage }, job()), undefined);
   assert.equal(GLANCE_SCHEMA.additionalProperties, false);

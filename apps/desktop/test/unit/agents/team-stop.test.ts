@@ -8,9 +8,11 @@ import { test, type TestContext } from 'node:test';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { stoppedNow, type Agent } from '../../../src/shared/model/org.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
+import { goOn } from '../../../src/runtime/agents/team-rest.ts';
 import { stopTeams } from '../../../src/runtime/agents/team-stop.ts';
 import type { RunJournal, RuntimeServices, SettingsService } from '../../../src/runtime/contracts.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
+import { withCaller } from '../../../src/runtime/rpc/caller.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { agent, type harness } from '../chat/harness.ts';
 import { link, makePc, Net, settle } from '../devices/sync-net.ts';
@@ -90,6 +92,21 @@ test('one Stop reaches everyone under the chat\'s agent, in other chats and on a
   await b.sync.catchUp('dev_a');
   await flush();
   assert.deepEqual(b.works(), [], 'she stops the moment it is back');
+
+  ask(b.h, 'ag_eva');
+  await settle();
+  await flush();
+  assert.deepEqual(b.works(), ['ag_eva']);
+  net.part(a, b);
+  a.h.clock.advance(5000);
+  await stopTeams(a.h.services, chat.id, HUMAN_ID);
+  a.h.clock.advance(1000);
+  a.h.chats.send({ conversationId: chat.id, body: 'Now the letters, please.', authorId: HUMAN_ID });
+  net.together(a, b);
+  await b.sync.catchUp('dev_a');
+  await flush();
+  assert.equal(stoppedNow(b.h.services.org!.get('ag_eva')!), false, 'the person let the team go on meanwhile');
+  assert.deepEqual(b.works(), [], 'the work from before the Stop ends all the same');
 });
 
 test('after Stop nothing starts again by itself: no waiting wake, no agent\'s line, no answer from below; a person\'s line lets that agent and its team go on', async (t) => {
@@ -124,5 +141,16 @@ test('after Stop nothing starts again by itself: no waiting wake, no agent\'s li
   h.chats.send({ conversationId: chat.id, body: 'You too.', authorId: HUMAN_ID });
   await flush();
   assert.equal(h.working('ag_mia'), true);
+  assert.deepEqual(stopped(), []);
+
+  const said = h.clock.now();
+  h.clock.advance(1000);
+  await stopTeams(h.services, chat.id, HUMAN_ID);
+  const all = ['ag_eva', 'ag_mia', 'ag_tom'];
+  goOn(h.services, ['ag_mia'], said);
+  assert.deepEqual(stopped(), all, 'words from before the Stop that arrive late');
+  withCaller({ scope: { kind: 'agent', agentId: 'ag_zoe' } as never }, () => goOn(h.services, ['ag_mia']));
+  assert.deepEqual(stopped(), all, 'an agent\'s own command line');
+  goOn(h.services, ['ag_mia']);
   assert.deepEqual(stopped(), []);
 });

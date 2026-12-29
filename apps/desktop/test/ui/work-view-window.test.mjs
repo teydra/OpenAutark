@@ -1,13 +1,11 @@
 // Electron window check of the chat's work view (13.11.2026, ui/chat/WorkView.tsx, runtime/chat/live.ts) with the demo
 // engine in an isolated profile. Two agents of a group chat work on hanging tasks ([[hang:bash]]):
-//   * the view is the last thing in the message list, one line for each job – a face, since two agents work, and what it does –,
-//     without a name in sight; the title and a screen reader have it, the title also the model · effort of the activity; no
+//   * the view stands above the composer, one line for each job – what it does and a small graphic –, without a name in sight; the title and a screen reader have it, the title also the model · effort of the activity; no
 //     run is a row in the history (no .working-message);
-//   * the person's newest message stays right above the view (the list keeps its end); further up in the chat the view is out
-//     of sight and nothing moves;
-//   * another chat of the same agent, where nothing comes from, shows no bar;
-//   * the header's live line opens both lines of the bar (their steps) and closes them again; the header and the
-//     composer do not move (20.11.2026: no popover draws the same rows a second time);
+//   * the person's newest message stays right above the view (the list keeps its end); further up in the chat the view stays in
+//     sight and nothing moves;
+//   * another chat of the same agents says only that they work elsewhere, and has the Stop;
+//   * a tap on each line opens it (its steps), a second one closes it again; the header and the composer do not move;
 //   * a click on a job opens it in place: its last steps and "Watch live", which leads to the agent's own area;
 //   * the one Stop stands above the composer, also in another chat of these agents; one press ends both jobs for good;
 //   * light, dark, 640×480 (no horizontal page scroll) and phone width 390; no renderer errors.
@@ -105,21 +103,19 @@ test('work view: who works for the chat, above the composer; nothing in the hist
   assert.equal(await page.locator('.working-message, .run-disclosure').count(), 0, 'no run is a row in the history');
   // Mika's pass 17.11.2026: a long text never squeezes out whose job it is.
   await page.evaluate(() => { for (const el of document.querySelectorAll('.work-say')) el.textContent = 'Running cd "./projects/company/workspace/a/very/long/path/that/keeps/going/and/going/and/going/on"'; });
-  assert.equal(await bar.locator('.work-job.lead').count(), 1, 'one job leads');
-  assert.equal(await bar.locator('.work-job.line').count(), 1, 'the other stands under it');
+  assert.equal(await bar.locator('.work-job.line').count(), 2, 'a line for each job');
   const long = await bar.locator('.work-job').evaluateAll((all) => all.map((el) => {
-    const face = el.querySelector('.work-mark .avatar')?.getBoundingClientRect();
-    return { face: face?.width ?? 0, wide: el.scrollWidth > el.clientWidth + 1, height: el.getBoundingClientRect().height };
+    return { graphic: el.querySelector('.work-mini')?.getBoundingClientRect().width ?? 0, wide: el.scrollWidth > el.clientWidth + 1, height: el.getBoundingClientRect().height };
   }));
-  assert.ok(long.every((job) => job.face >= 15 && !job.wide && job.height <= 32), `a long text keeps the face and its one line (${JSON.stringify(long)})`);
+  assert.ok(long.every((job) => job.graphic >= 40 && !job.wide && job.height <= 32), `a long text keeps the graphic and its one line (${JSON.stringify(long)})`);
 
-  // The view is the list's last thing, on the messages' own axis, right above the composer while the list is at its end.
+  // The view stands outside the list, right above the composer.
   const boxes = await page.evaluate(() => {
     const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
     const last = [...document.querySelectorAll('.message-scroller .message')].at(-1)?.getBoundingClientRect();
     return { inside: Boolean(document.querySelector('.message-scroller .work-view')), bar: box('.work-view'), composer: box('.composer-area') ?? box('.composer'), last };
   });
-  assert.ok(boxes.inside && boxes.bar.height <= 64 && boxes.bar.bottom <= boxes.composer.top + 1, `two lines in the list, above the composer: ${JSON.stringify(boxes)}`);
+  assert.ok(!boxes.inside && boxes.bar.height <= 64 && boxes.bar.bottom <= boxes.composer.top + 1, `two lines above the composer: ${JSON.stringify(boxes)}`);
   assert.ok(!boxes.last || boxes.last.bottom <= boxes.bar.top + 1, 'the messages end above it');
 
   // The person's newest line stays right above the view.
@@ -128,19 +124,20 @@ test('work view: who works for the chat, above the composer; nothing in the hist
   await page.waitForTimeout(500);
   const gap = await page.evaluate(() => {
     const own = [...document.querySelectorAll('.message.human')].at(-1)?.getBoundingClientRect();
-    const view = document.querySelector('.message-scroller .work-view')?.getBoundingClientRect();
+    const view = document.querySelector('.work-view')?.getBoundingClientRect();
     return own && view ? view.top - own.bottom : -1;
   });
   assert.ok(gap >= 0 && gap < 120, `the newest message stands right above the view (${gap}px)`);
-  // Further up it is out of sight, and what works there moves nothing under the reader's eyes.
+  // Further up it stays in sight, and what works there moves nothing under the reader's eyes.
   const place = () => page.evaluate(() => {
     const list = document.querySelector('.message-scroller');
-    return { top: list.scrollTop, below: document.querySelector('.work-view').getBoundingClientRect().top - list.getBoundingClientRect().bottom };
+    const view = document.querySelector('.work-view').getBoundingClientRect();
+    return { top: list.scrollTop, seen: view.height > 0 && view.bottom <= document.querySelector('.composer').getBoundingClientRect().top + 1 };
   });
   await page.evaluate(() => { document.querySelector('.message-scroller').scrollTop = 0; });
   await page.waitForTimeout(300);
   const up = await place();
-  assert.ok(up.below >= 0, `scrolled up, the view is out of sight (${JSON.stringify(up)})`);
+  assert.ok(up.seen, `scrolled up, the view stays in sight (${JSON.stringify(up)})`);
   await page.waitForTimeout(1_200);
   assert.equal((await place()).top, up.top, 'the reader stays where they are');
   await page.evaluate(() => { const list = document.querySelector('.message-scroller'); list.scrollTop = list.scrollHeight; });
@@ -150,13 +147,12 @@ test('work view: who works for the chat, above the composer; nothing in the hist
   await shot('work-view-02-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // The header's live line opens the bar's lines (both) and closes them again; the header and the composer stay.
+  // Each line opens and closes by its own tap; the header and the composer stay.
   const fixed = ['.chat-header', '.composer'];
-  await expectStable(page, fixed, async () => { await page.locator('.chat-header .chat-live').click(); await page.locator('.work-more').first().waitFor(); });
-  await page.waitForFunction(() => document.querySelectorAll('.work-view .work-more').length === 2, undefined, { timeout: 10_000 });
-  assert.equal(await page.locator('.chat-header .chat-live').getAttribute('aria-expanded'), 'true');
+  const both = async () => { for (const at of [0, 1]) await bar.locator('.work-tap').nth(at).click(); };
+  await expectStable(page, fixed, async () => { await both(); await page.locator('.work-more').nth(1).waitFor({ timeout: 10_000 }); });
   await shot('work-view-03-open');
-  await expectStable(page, fixed, async () => { await page.locator('.chat-header .chat-live').click(); await page.locator('.work-more').first().waitFor({ state: 'detached' }); });
+  await expectStable(page, fixed, async () => { await both(); await page.waitForFunction(() => !document.querySelector('.work-more')); });
   assert.equal(await page.locator('.work-view .work-more').count(), 0, 'closed again');
 
   // Hover only colours a line, once the view has glided to its closed height (useCalmHeight).
@@ -168,11 +164,12 @@ test('work view: who works for the chat, above the composer; nothing in the hist
   }, undefined, { timeout: 10_000, polling: 'raf' });
   await expectStable(page, ['.work-view', '.work-tap', '.composer'], () => page.locator('.work-tap').first().hover());
 
-  // A chat nothing comes from shows no bar.
+  // A chat nothing comes from says only that its agents work elsewhere.
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, quiet.id);
   await page.waitForFunction((title) => document.querySelector('.chat-header .chat-title')?.textContent?.trim() === title, 'Weekly video', { timeout: 10_000 });
   await page.waitForTimeout(400);
-  assert.equal(await page.locator('.work-view').count(), 0, 'an old chat shows nothing');
+  assert.equal(await bar.locator('.work-tap').count(), 0, 'no job of the other chat');
+  assert.equal((await bar.innerText()).trim(), 'Working elsewhere', 'and nothing of what it is about');
   await shot('work-view-04-other-chat');
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
   await bar.waitFor({ timeout: 10_000 });
@@ -224,20 +221,20 @@ test('work view: who works for the chat, above the composer; nothing in the hist
   // tap though nothing here comes from it, one press ends both runs, and nothing starts again by itself.
   await size(390, 844);
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, quiet.id);
-  const stop = page.locator('.chat-stop');
-  const press = stop.getByRole('button', { name: 'Stop all' });
+  const press = bar.locator('.work-stop');
+  const stopped = page.locator('.work-view[data-state="stopped"]');
   await press.waitFor({ timeout: 10_000 });
   await page.waitForTimeout(400);
-  const seen = await page.evaluate(() => ({ stop: document.querySelector('.chat-stop button').getBoundingClientRect(), composer: document.querySelector('.composer').getBoundingClientRect(), width: innerWidth }));
-  assert.ok(seen.stop.left >= 0 && seen.stop.right <= seen.width && seen.stop.bottom <= seen.composer.top + 1, `Stop all stands in sight above the composer: ${JSON.stringify(seen)}`);
+  const seen = await page.evaluate(() => ({ stop: document.querySelector('.work-stop').getBoundingClientRect(), composer: document.querySelector('.composer').getBoundingClientRect(), width: innerWidth }));
+  assert.ok(seen.stop.left >= 0 && seen.stop.right <= seen.width && seen.stop.bottom <= seen.composer.top + 1, `the Stop stands in sight above the composer: ${JSON.stringify(seen)}`);
   await shot('work-view-08-phone-stop');
-  await expectStable(page, ['.composer'], async () => { await press.click(); await page.locator('.chat-stop[data-state="stopped"]').waitFor({ timeout: 20_000 }); });
-  assert.match((await stop.textContent()) ?? '', /Stopped\. Write to go on\./);
-  assert.equal(await stop.locator('button').count(), 0, 'nobody works: no button');
+  await expectStable(page, ['.composer'], async () => { await press.click(); await stopped.waitFor({ timeout: 20_000 }); });
+  assert.match((await stopped.textContent()) ?? '', /Stopped\. Write to go on\./);
+  assert.equal(await stopped.locator('button').count(), 0, 'nobody works: no button');
   await page.waitForTimeout(3_000);
-  assert.equal(await page.locator('.chat-stop[data-state="stopped"]').count(), 1, 'it stays stopped');
+  assert.equal(await stopped.count(), 1, 'it stays stopped');
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
-  await page.locator('.chat-stop[data-state="stopped"]').waitFor({ timeout: 10_000 });
+  await stopped.waitFor({ timeout: 10_000 });
   assert.equal(await page.locator('.work-view .work-tap').count(), 0, 'the jobs of the first chat ended too');
   await shot('work-view-09-phone-stopped');
   t.diagnostic(`screenshots: ${shots}`);

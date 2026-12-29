@@ -125,9 +125,8 @@ test("lines and cells that come with a result are reserved: the dialog message, 
   assert.equal(footerMessage['-webkit-line-clamp'], '2');
   assert.equal(declarations('base.css', '.button')['min-height'], '36px', 'the buttons the two lines sit beside');
   assert.equal(declarations('overlays.css', '.dialog-footer').display, 'flex');
-  // the chat sub line (visual pass, round 3): the live line from its start, one column
+  // the chat sub line (visual pass, round 3): one column
   assert.equal(declarations('chat.css', '.chat-sub')['grid-template-columns'], 'minmax(0, 1fr)');
-  assert.equal(declarations('chat.css', '.chat-live')['grid-column'], '1');
   assert.equal(declarations('chat.css', '.chat-head-text')['grid-template-columns'], 'minmax(0, 1fr)', 'a long chat name ends in an ellipsis');
   // one fixed avatar cell: the chat name starts at the same x in a 1:1 and a group
   assert.equal(declarations('chat.css', '.chat-head-avatar').width, '36px');

@@ -9,7 +9,7 @@
 // (shared/model/people.ts) – the identity rebuild merges both columns into one users reference.
 // F14: the list with archived agents leaves out those that left no trace (listWithArchived).
 // Umzug 21.11.2026: `homes` (migration 113, a JSON list of PC ids, default '[]') reads as Agent.homes – absent when empty.
-// `stopped_at` and `goes_on_at` (migration 162) are written by mark() alone: save() leaves them, since the Agent it is
+// `stopped_at` and `goes_on_at` (migration 163) are written by mark() alone: save() leaves them, since the Agent it is
 // given may be older than a Stop.
 // Never: validation, org rules or events (org/service.ts).
 

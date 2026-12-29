@@ -7,6 +7,7 @@
 // groups (splits/watch.ts, on the same event) or a live call.
 
 import type { RuntimeServices } from '../contracts.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import { stoppedNow, type Agent } from '../../shared/model/org.ts';
 import { teamOf } from '../../shared/model/org-chain.ts';
 import { moonLiveOf } from '../browser/moon-live.ts';
@@ -54,9 +55,14 @@ export class StoppedWork {
       if (agent.stoppedAt === undefined) continue;
       this.done.set(agent.id, agent.stoppedAt);
       if (!stoppedNow(agent)) continue;
-      const before = s.wakes.list(agent.id).filter((wake) => wake.claimedAt === undefined && wake.createdAt <= agent.stoppedAt!);
-      if (before.length) s.wakes.done(before.map((wake) => wake.id));
+      this.dropBefore(s, agent.id, agent.stoppedAt);
     }
+  }
+
+  /** What waited when the Stop was pressed goes. */
+  private dropBefore(s: RuntimeServices, agentId: string, at: number): void {
+    const before = s.wakes.list(agentId).filter((wake) => wake.claimedAt === undefined && wake.createdAt <= at);
+    if (before.length) s.wakes.done(before.map((wake) => wake.id));
   }
 
   changed(agent: Agent): void {
@@ -66,7 +72,13 @@ export class StoppedWork {
     const s = this.services();
     const failed = (error: unknown) => s.log.warn('work of a stopped agent not ended', { agentId: agent.id, error: String(error) });
     if (!stoppedNow(agent)) { // this PC was away: the Stop and the go-ahead after it arrive together
-      for (const run of s.dispatcher.activity()) if (run.agentId === agent.id && run.startedAt <= at) s.dispatcher.cancelRun?.(run.runId).catch(failed);
+      const turns = s.dispatcher.activity().filter((run) => run.agentId === agent.id);
+      this.dropBefore(s, agent.id, at);
+      for (const run of turns) if (run.startedAt <= at) s.dispatcher.cancelRun?.(run.runId).catch(failed);
+      if (turns.some((run) => run.startedAt > at)) return; // asked again here meanwhile: its commands and parts may be the new work's
+      try { s.splits?.stop({ agentId: agent.id }, HUMAN_ID, 'Stopped: the person stopped its work.', true); } catch (error) { failed(error); }
+      endWorkOf(s, agent.id, 'the person stopped its work', () => false, Promise.resolve());
+      this.endMoonwalk(s, agent.id, failed);
       return;
     }
     const still = () => { const now = s.org.get(agent.id); return now !== undefined && stoppedNow(now); };
@@ -74,11 +86,15 @@ export class StoppedWork {
     s.wakes.cancel(agent.id);
     s.dispatcher.interrupt(agent.id).catch(failed);
     endWorkOf(s, agent.id, 'the person stopped its work', still, ended);
-    try {
-      const moon = moonLiveOf(s);
-      for (const job of moon.state().jobs) if (job.agentId === agent.id && !job.end) moon.stop(job.id);
-    } catch (error) { failed(error); }
+    this.endMoonwalk(s, agent.id, failed);
     // the paused tasks of the turns that ended told their givers, who may be stopped too: nobody starts on that by itself
     void ended.then(() => { if (still()) s.wakes.cancel(agent.id); }).catch(failed);
+  }
+
+  private endMoonwalk(s: RuntimeServices, agentId: string, failed: (error: unknown) => void): void {
+    try {
+      const moon = moonLiveOf(s);
+      for (const job of moon.state().jobs) if (job.agentId === agentId && !job.end) moon.stop(job.id);
+    } catch (error) { failed(error); }
   }
 }

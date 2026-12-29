@@ -172,8 +172,8 @@ test('the person sees which agent works on the phone with Moonwalk, at what step
   assert.equal(await row.count(), 1, 'one line for the one job');
   await until('the step while the model looks at the screen', async () => (await step()) === 'Reading the screen');
   await until('seconds that count', async () => /^[1-9]\d* s$/.test(await row.locator('.work-time').textContent()));
-  const head = win.locator('.chat-head .chat-live-text').first();
-  await until('the step in the chat header', async () => (await head.textContent().catch(() => ''))?.includes('Lena: reading the screen'));
+  const line = win.locator('.work-view .work-tap').first();
+  await until('the step in the title of her line above the composer', async () => (await line.getAttribute('title').catch(() => ''))?.toLowerCase().includes('reading the screen'));
   const [job, ...more] = (await rpc.call('moonwalk.state')).jobs;
   assert.equal(more.length, 0, 'one job in the list');
   assert.deepEqual([job.agent, job.phone, job.tab], ['Lena', PHONE, undefined], 'a job on a phone, in no tab');
