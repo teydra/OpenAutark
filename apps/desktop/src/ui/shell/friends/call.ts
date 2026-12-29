@@ -56,8 +56,10 @@ export interface FriendCalls {
   call: (friend: { id: string; name: string }) => Promise<void>;
   heard: (step: FriendCalled) => void;
   accept: () => Promise<void>;
-  /** Ends it from here, whatever it is at; one that rings is declined. */
-  hang: () => void;
+  /** Ends it from here, whatever it is at; one that rings is declined. Done once the other side was told, or could not be. */
+  hang: () => Promise<void>;
+  /** These are the friends now: a call with somebody who is none any more ends, for them as any call does. */
+  still: (friend: (id: string) => boolean) => void;
   /** The page goes: a call that runs ends, one that only rings goes on ringing elsewhere. */
   leave: () => void;
   mute: () => void;
@@ -103,7 +105,7 @@ export function friendCalls(deps: CallDeps): FriendCalls {
   const tell = (at: Live, step: FriendCallStep, more: { sdp?: string; why?: FriendCallEnd; to?: string } = {}) =>
     deps.tell({ id: at.view.id, call: at.view.call, do: step, ...more });
   /** An end nobody waits for: the other side has its own clock should it not arrive. */
-  const tellEnd = (at: Live, why: FriendCallEnd, to = at.device) => { tell(at, 'end', { why, ...(to ? { to } : {}) }).catch(() => {}); };
+  const tellEnd = (at: Live, why: FriendCallEnd, to = at.device): Promise<void> => tell(at, 'end', { why, ...(to ? { to } : {}) }).then(() => {}, () => {});
   const wait = (at: Live, ms: number, fn: () => void) => { at.off?.(); at.off = deps.after(ms, fn); };
 
   function start(view: CallView, mine: boolean, device?: string): Live {
@@ -256,6 +258,8 @@ export function friendCalls(deps: CallDeps): FriendCalls {
       finish(at, busy ? BUSY : declinedLine(at.view.name));
       return;
     }
+    // Taken or declined in another window of this device, or on another own one: whoever says so, it only rings here.
+    if (at.view.is === 'rings' && step.why === 'taken') { finish(at); return; }
     if (step.device !== at.device) return;
     if (at.view.is === 'rings') {
       finish(at);
@@ -266,18 +270,19 @@ export function friendCalls(deps: CallDeps): FriendCalls {
     finish(at, step.why === 'blocked' ? BLOCKED : CALL_ENDED);
   }
 
-  function hang(): void {
+  async function hang(said?: string): Promise<void> {
     const at = active();
     if (!at) return;
-    if (at.view.is === 'rings') tellEnd(at, 'declined');
-    else if (at.device || at.rang) tellEnd(at, 'hung');
-    finish(at);
+    const told = at.view.is === 'rings' ? tellEnd(at, 'declined') : at.device || at.rang ? tellEnd(at, 'hung') : undefined;
+    finish(at, said);
+    await told;
   }
 
   return {
     call,
-    hang,
-    leave() { const at = active(); if (at && at.view.is !== 'rings') hang(); },
+    hang: () => hang(),
+    still(friend) { const at = active(); if (at && !friend(at.view.id)) void hang(at.view.is === 'rings' ? undefined : CALL_ENDED); },
+    leave() { const at = active(); if (at && at.view.is !== 'rings') void hang(); },
     heard(step) {
       if (step.do === 'ring') { rang(step); return; }
       if (step.do === 'take') { void taken(step); return; }

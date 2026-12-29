@@ -89,7 +89,8 @@ export function AddView() {
   const [typed, setTyped] = useState('');
   const form = useSubmit();
   const { number, url, problem } = readMyNumber(typed);
-  const ask = (started: () => Promise<Friends | null>) => form.submit(async () => { const next = await started(); if (next) { show({ at: 'digits' }); put(next); } });
+  // A scanned friend may be added before this answer is here: then "was added" stands already and there are no digits.
+  const ask = (started: () => Promise<Friends | null>) => form.submit(async () => { const next = await started(); if (next) { put(next); if (next.adding) show({ at: 'digits' }); } });
   const add = () => { if (number || url) void ask(() => askMyId('myId.friendAdd', url ? { url } : { number })); };
   return (
     <form class="friends-body" onSubmit={(event) => { event.preventDefault(); add(); }}>

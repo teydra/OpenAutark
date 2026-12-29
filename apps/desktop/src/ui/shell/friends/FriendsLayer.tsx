@@ -14,7 +14,7 @@ import { isMobile } from '../../lib/platform.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { Button, IconButton } from '../../lib/ui.tsx';
 import { askMyId, friendsHere } from '../my-id/door.ts';
-import { callFriend, friendCall, setBusy } from './call-here.ts';
+import { callFriend, friendCall, hangUp, setBusy } from './call-here.ts';
 import { CallBar, RingCard } from './CallCard.tsx';
 import { ChatView } from './ChatView.tsx';
 import { AddedView, AddView, AskingView, CodeView, DigitsView, ListView } from './PeopleView.tsx';
@@ -26,6 +26,8 @@ const TITLES: Record<Exclude<PeopleView['at'], 'chat'>, string> = { list: say.PE
 
 async function remove(id: string, name: string) {
   if (!await confirm({ title: say.removeTitle(name), body: say.REMOVE_BODY, confirmLabel: 'Remove', danger: true })) return;
+  // A call with them ends first, while there still is a way to say so. A way that hangs is not waited for.
+  if (friendCall.peek()?.id === id) await Promise.race([hangUp(), new Promise((done) => setTimeout(done, 2_000))]);
   try {
     put(await askMyId('myId.friendRemove', { id }));
     drafts.delete(id);

@@ -307,3 +307,63 @@ test('a page that goes ends its call, but leaves one that only rings to the othe
   assert.equal(a.view, null);
   quiet([a, b]);
 });
+
+test('somebody removed in a call: the other side hears the plain end, and only then is hanging up done', async () => {
+  const [a, b] = line({ mia: ['a'], ben: ['b'] }) as [Device, Device];
+  await a.calls.call(ben);
+  await settle();
+  await b.calls.accept();
+  await settle();
+  await a.calls.hang(); // what the screen waits for before it removes the friend
+  assert.equal(a.sent.at(-1), 'end hung > b');
+  assert.equal(a.view, null);
+  assert.equal(b.view?.said, CALL_ENDED);
+  quiet([a, b]);
+});
+
+test('a friend gone from the list, removed on another device: the call with them ends here, one with somebody else goes on', async () => {
+  const [a, b] = line({ mia: ['a'], ben: ['b'] }) as [Device, Device];
+  await a.calls.call(ben);
+  await settle();
+  await b.calls.accept();
+  await settle();
+  a.calls.still((id) => id === 'ben');
+  assert.equal(a.view?.is, 'connects');
+  a.calls.still(() => false);
+  await settle();
+  assert.equal(a.view?.said, CALL_ENDED);
+  assert.equal(b.view?.said, CALL_ENDED);
+  quiet([a, b]);
+});
+
+test('a ring from somebody who is no friend any more stops without a word, and is no missed call', async () => {
+  const [a, b] = line({ mia: ['a'], ben: ['b'] }) as [Device, Device];
+  await a.calls.call(ben);
+  await settle();
+  assert.equal(b.rings, true);
+  b.calls.still(() => false);
+  await settle();
+  assert.equal(b.view, null);
+  assert.deepEqual(b.missed, []);
+  assert.equal(a.view?.is, 'over');
+  quiet([a, b]);
+});
+
+test('two windows of one PC ring: the one that picks up keeps the call, the other goes quiet without a word', async () => {
+  const [a, one, two] = line({ mia: ['a'], ben: ['one', 'two'] }) as [Device, Device, Device];
+  await a.calls.call(ben);
+  await settle();
+  const { call } = one.view!;
+  // Their engine tells every window of the PC, under the PC's own key and not the caller's.
+  const elsewhere: FriendCalled = { id: 'mia', name: 'mia', call, do: 'end', why: 'taken', device: 'this pc' };
+  const picked = one.calls.accept();
+  assert.equal(one.view?.is, 'connects', 'no longer rings before anybody is told');
+  for (const window of [one, two]) window.calls.heard(elsewhere);
+  assert.equal(two.view, null);
+  assert.deepEqual([two.rings, two.missed], [false, []]);
+  await picked;
+  await settle();
+  one.calls.heard(elsewhere);
+  one.heard?.('connected');
+  assert.equal(one.view?.is, 'on');
+});

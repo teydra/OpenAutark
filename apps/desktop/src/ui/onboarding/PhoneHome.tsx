@@ -11,6 +11,7 @@ import { Boundary } from '../blocks/Boundary.tsx';
 import { backLayerOpen, closeBackLayer } from '../lib/back-layers.ts';
 import { ContextMenuHost } from '../lib/context-menu.tsx';
 import { ConfirmHost } from '../lib/dialog.tsx';
+import { PanelHost } from '../lib/panel.tsx';
 import { ANSWER_MS } from '../lib/in-time.ts';
 import { setPhoneUsage, usePhoneUsage } from '../lib/phone-usage.ts';
 import { dismissToast, toastError, toasts } from '../lib/toasts.ts';
@@ -108,6 +109,7 @@ function PhoneHome() {
         </div>
       </main>
       <FriendsLayer phone />
+      <PanelHost />
       <ConfirmHost />
       <ContextMenuHost />
     </div>

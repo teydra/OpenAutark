@@ -8,7 +8,7 @@ import { computed, signal } from '@preact/signals';
 import type { FriendChat, FriendLine, Friends } from '../../../shared/model/friends.ts';
 import { pushToast } from '../../lib/toasts.ts';
 import { askMyId, friendsHere, onFriends, onMyIdChange } from '../my-id/door.ts';
-import { friendHeard } from './call-here.ts';
+import { callsStill, friendHeard } from './call-here.ts';
 import { added } from './words.ts';
 
 export type PeopleView = { at: 'list' | 'add' | 'digits' | 'asking' | 'code' | 'added' } | { at: 'chat'; id: string };
@@ -32,6 +32,7 @@ export function put(next: Friends): Friends {
   puts++;
   friends.value = next;
   unheard.value = false;
+  callsStill((id) => next.friends.some((friend) => friend.id === id));
   const at = view.peek();
   if (at?.at === 'chat' && !next.friends.some((friend) => friend.id === at.id)) view.value = { at: 'list' };
   if (next.added && next.added.id !== before?.added?.id) {

@@ -90,6 +90,7 @@ export function callFriend(friend: { id: string; name: string }): void {
 }
 export const acceptCall = (): void => { void calls.accept(); };
 export const hangUp = calls.hang;
+export const callsStill = calls.still;
 export const muteCall = calls.mute;
 
 if (typeof window !== 'undefined') window.addEventListener('pagehide', () => calls.leave());
