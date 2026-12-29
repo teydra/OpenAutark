@@ -148,6 +148,8 @@ export interface Device {
    * but carries only its update; `version` as it last said (absent: unknown). Memory only, while that link is up.
    */
   outdated?: { version?: string };
+  /** 29.12.2026: linked, but it cannot find this PC over the public relays before it is updated (floor.ts needsServer). Memory only, while that link is up. */
+  needsServer?: true;
   /** Round 16: its data is behind this PC's since then (runtime/devices/sync/health.ts behindSince). Read with the view, never stored. */
   behindSince?: number;
   /** 7-2.4: the route of the live link – straight (direct, WebRTC) or through the meeting server (tunnel). Read with the view, never stored. */

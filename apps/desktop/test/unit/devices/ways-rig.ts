@@ -25,8 +25,7 @@ type Rtc = Pick<PcRtc, 'dial' | 'answer' | 'stop'>;
 /** What stands between two PCs: `blocked` lets offer and answer pass and no connection open, as two strict networks do. */
 export class Air {
   blocked = false;
-  /** Connections that opened, by the PC that dialed. */
-  /** `cut`: both ends hear that it is gone; `asleep`: only the other end does, as when the PC that dialed was asleep. */
+  /** Connections that opened, by the PC that dialed. `cut`: both ends hear that it is gone; `asleep`: only the other end does, as when the PC that dialed was asleep. */
   readonly opened: { by: string; cut(): void; asleep(): void }[] = [];
   private readonly answered = new Map<string, (socket: RtcSocket) => void>();
   private next = 1000;
@@ -35,7 +34,7 @@ export class Air {
     return {
       dial: async (exchange, signal) => {
         const id = `u${this.next++}`;
-        await exchange(OFFER.replace(NAME, `a=ice-ufrag:${id}`));
+        await exchange(OFFER.replace(NAME, `a=ice-ufrag:${id}`), signal ?? new AbortController().signal);
         if (this.blocked) await new Promise((_resolve, reject) => { signal?.addEventListener('abort', () => reject(new Error('no way through')), { once: true }); });
         const [mine, theirs] = socketPair();
         let deaf = false;

@@ -66,11 +66,11 @@ test('the link drops, and one of them stands in another network: they link again
 test('only one of them hears that the link is gone: the other finds its own dead and takes the new one', async () => {
   const { net, air, low, high, both } = await two();
   await net.time.advance(10 * SECOND);
-  assert.equal(air.opened[0]!.by, low.name);
-  low.mesh.answers = async () => false; // the ping over the dead link runs out (real seconds, so it is said here)
+  const [slept, heard] = air.opened[0]!.by === low.name ? [low, high] : [high, low]; // who dials is the smaller `f`, not the smaller id
+  slept.mesh.answers = async () => false; // the ping over the dead link runs out (real seconds, so it is said here)
   air.opened[0]!.asleep();
   await net.time.advance(SECOND / 10);
-  assert.ok(low.mesh.online(idOf(high)) && !high.mesh.online(idOf(low)));
+  assert.ok(slept.mesh.online(idOf(heard)) && !heard.mesh.online(idOf(slept)));
   await net.time.advance(15 * SECOND);
   assert.ok(both());
   assert.equal(air.opened.length, 2);

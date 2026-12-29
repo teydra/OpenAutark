@@ -281,6 +281,7 @@ test('the quiet line: what it is, the day it was added beside a twin, and how a 
   assert.deepEqual(deviceFacts(row({ via: 'direct' })), ['PC', 'Direct link']);
   assert.deepEqual(deviceFacts(row({ via: 'rtc' })), ['PC', 'Direct link']);
   assert.deepEqual(deviceFacts(row({ via: 'tunnel' })), ['PC', 'Through the meeting server']);
+  assert.deepEqual(deviceFacts(row({ name: 'Office PC', via: 'direct', needsServer: true })), ['PC', 'Direct link', 'Update Autark on Office PC']);
   assert.deepEqual(deviceFacts(row({ via: 'tunnel', status: 'offline' })), ['PC'], 'no route without a live link');
   assert.deepEqual(deviceFacts(row({ via: 'tunnel', waiting: { files: 3, bytes: 13_002_342 } })), ['PC', 'Through the meeting server', '3 files still to come (12.4 MB), bit by bit or at once over a direct link']);
   assert.deepEqual(deviceFacts(row({ via: 'tunnel', waiting: { files: 1, bytes: 800 * 1024 } })).at(-1), '1 file still to come (800 KB), bit by bit or at once over a direct link');
