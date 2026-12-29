@@ -35,6 +35,7 @@ export class AppFinder implements Finding {
 
   constructor(deps: FindingDeps) { this.deps = deps; this.look(); }
 
+  get open(): boolean { return !!this.finder; }
   way(spec: WaySpec): Way | undefined {
     const { finder } = this;
     if (!finder) return undefined;

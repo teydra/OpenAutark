@@ -353,6 +353,14 @@ public final class Speaker {
         return own.sign(data);
     }
 
+    /** What that key and the other device's share, to find each other on the public relays. */
+    public synchronized byte[] pairRoot(byte[] theirs, As as) {
+        held();
+        Own own = as == As.NOW ? now : next;
+        if (own == null) throw PersonError.refuse("There is no key to find a device with.");
+        return own.pairRoot(theirs);
+    }
+
     // ------------------------------------------------------------------ how every step runs
 
     private void held() { if (released) throw PersonError.refuse("Another part of Autark speaks for this device now."); }

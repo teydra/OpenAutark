@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LINK_PROTOCOL, clientHello, peerVersionOf, serverWelcome } from '../../../src/shared/link/handshake.ts';
 import { generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
-import { LINK_FLOOR, belowFloor, outdatedText } from '../../../src/runtime/devices/floor.ts';
+import { LINK_FLOOR, belowFloor, needsServer, outdatedText } from '../../../src/runtime/devices/floor.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
 import { deviceState } from '../../../src/ui/settings/connect-text.ts';
 import { canWake } from '../../../src/ui/settings/device-wake.ts';
@@ -23,7 +23,7 @@ const signer = (app?: string) => {
 };
 
 test('the hello and the welcome name the link protocol and the app version; a side that names none is protocol 1', async () => {
-  assert.equal(LINK_PROTOCOL, 5, '18.12.2026: both sides say whose the two devices are before anything private goes');
+  assert.equal(LINK_PROTOCOL, 6, '29.12.2026: a PC finds the others over public relays');
   assert.equal(LINK_FLOOR, 5, 'this release links fully only with this release or newer');
   const hello = (await clientHello(signer('0.3.24'))).message;
   assert.equal(hello.v, 1, 'the handshake format stays 1: a PC from before still answers it');
@@ -40,6 +40,7 @@ test('the hello and the welcome name the link protocol and the app version; a si
   assert.equal(belowFloor({ p: 4 }), true, 'a PC before 18.12.2026 (0.3.67) links only for its update');
   assert.equal(belowFloor({ p: 5 }), false);
   assert.equal(belowFloor(undefined), true);
+  assert.deepEqual([5, 6].map((p) => needsServer({ p })), [true, false], 'a PC from before the public relays links as before and is to be updated');
 });
 
 /** Laptop (this release) and Tower – `towerOld`: a PC from before the floor, which Laptop learns from Tower's handshake. */

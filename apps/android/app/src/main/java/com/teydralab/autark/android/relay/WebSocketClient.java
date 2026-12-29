@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
@@ -33,6 +34,8 @@ public final class WebSocketClient {
         void text(String text);
         void binary(byte[] data);
         void closed(String reason);
+        /** The other side's ping came and is answered; the processor is awake for it. */
+        default void pinged() {}
         /** Asked on the reader thread as soon as the length of a message is known and before any memory is taken for it; false ends the connection. */
         default boolean takes(long bytes) { return true; }
     }
@@ -73,12 +76,12 @@ public final class WebSocketClient {
 
     /** The same with extra request header lines ("Cookie: …\r\n" – the phone's own socket through its local entrance). */
     public static WebSocketClient connect(String url, Listener listener, String headers) throws IOException {
-        return connect(url, listener, headers, MAX_MESSAGE, 10_000, 15_000, false);
+        return connect(url, listener, headers, MAX_MESSAGE, 10_000, 15_000, false, null);
     }
 
     /** F29: with the largest message taken and one bound for the TCP connect and the upgrade answer (ms). */
     public static WebSocketClient connect(String url, Listener listener, int maxMessage, int timeoutMs) throws IOException {
-        return connect(url, listener, "", maxMessage, timeoutMs, timeoutMs, false);
+        return connect(url, listener, "", maxMessage, timeoutMs, timeoutMs, false, null);
     }
 
     /** The same with their own bounds for the TCP connect and the upgrade answer (ms). */
@@ -86,12 +89,17 @@ public final class WebSocketClient {
         return connect(url, listener, maxMessage, connectMs, answerMs, false);
     }
 
-    /** The same; `waits`: nothing is read before read() is called, for a listener that is there only later. */
-    static WebSocketClient connect(String url, Listener listener, int maxMessage, int connectMs, int answerMs, boolean waits) throws IOException {
-        return connect(url, listener, "", maxMessage, connectMs, answerMs, waits);
+    /** The same; `dialling` gets the socket before the network is asked. The bounds are for each wait, so a server that answers byte by byte passes them all: closing the socket ends the try. */
+    public static WebSocketClient connect(String url, Listener listener, int maxMessage, int connectMs, int answerMs, Consumer<Socket> dialling) throws IOException {
+        return connect(url, listener, "", maxMessage, connectMs, answerMs, false, dialling);
     }
 
-    private static WebSocketClient connect(String url, Listener listener, String headers, int maxMessage, int connectMs, int answerMs, boolean waits) throws IOException {
+    /** The same; `waits`: nothing is read before read() is called, for a listener that is there only later. */
+    static WebSocketClient connect(String url, Listener listener, int maxMessage, int connectMs, int answerMs, boolean waits) throws IOException {
+        return connect(url, listener, "", maxMessage, connectMs, answerMs, waits, null);
+    }
+
+    private static WebSocketClient connect(String url, Listener listener, String headers, int maxMessage, int connectMs, int answerMs, boolean waits, Consumer<Socket> dialling) throws IOException {
         if (headers.indexOf('\n') >= 0 && !headers.endsWith("\r\n")) throw new IOException("Bad header lines");
         URI uri = URI.create(url);
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
@@ -101,6 +109,7 @@ public final class WebSocketClient {
         int port = uri.getPort() > 0 ? uri.getPort() : (tls ? 443 : 80);
         if (host == null) throw new IOException("Not a WebSocket address");
         Socket raw = new Socket();
+        if (dialling != null) dialling.accept(raw);
         try { return upgrade(raw, uri, host, port, tls, listener, headers, maxMessage, connectMs, answerMs, waits); }
         catch (IOException | RuntimeException error) { try { raw.close(); } catch (IOException ignored) { /* closing */ } throw error; } // a failed try leaves no socket open
     }
@@ -262,7 +271,7 @@ public final class WebSocketClient {
                 if (length == 126) length = in.readUnsignedShort();
                 else if (length == 127) length = in.readLong();
                 if (((second & 0x80) != 0) == dialled) throw new IOException(dialled ? "masked server frame" : "a frame without its mask");
-                if (length > maxMessage || length < 0 || !listener.takes(opcode == 0x0 ? message.size() + length : length)) throw new IOException("frame too large");
+                if (length > maxMessage || length < 0 || opcode >= 0x8 && (length > 125 || !fin) || !listener.takes(opcode == 0x0 ? message.size() + length : length)) throw new IOException("frame too large");
                 byte[] mask = new byte[dialled ? 0 : 4];
                 in.readFully(mask);
                 byte[] payload = new byte[(int) length];
@@ -274,7 +283,7 @@ public final class WebSocketClient {
                 }
                 arrived();
                 if (!dialled) payload = masked(payload, mask);
-                if (opcode == 0x9) { send(0xA, payload); continue; }
+                if (opcode == 0x9) { send(0xA, payload); listener.pinged(); continue; }
                 if (opcode == 0xA) continue;
                 if (opcode == 0x8) { reason = "server closed (" + (payload.length >= 2 ? ((payload[0] & 0xff) << 8 | (payload[1] & 0xff)) : 1005) + ")"; break; }
                 if (opcode == 0x1 || opcode == 0x2) { messageType = opcode; message.reset(); }

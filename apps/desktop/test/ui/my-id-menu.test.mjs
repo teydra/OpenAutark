@@ -1018,11 +1018,11 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   await both('a My ID that comes from another own device: which one, and the first question only behind it', async (phone, at) => {
     const { page, errors, button, open, see, fits, shoot, calls } = await start({ phone, mine: { ...none('ask'), from: { name: 'Tower' } } });
     await open();
-    await see('Your My ID comes from Tower by itself. Update Autark there and leave it on.');
+    await see('Waiting for your My ID from Tower. Update Autark there and leave it on.');
     assert.equal(await button('Yes').count(), 0, 'nothing here offers a second My ID');
     await fits('where it comes from');
     await shoot(`${at}-comes`);
-    await button('Tower is gone for good').click();
+    await button('Don’t wait for Tower').click();
     await see('Is this your first device?');
     assert.deepEqual(await calls('first'), []);
     assert.deepEqual(errors, []);

@@ -31,7 +31,7 @@ test('the bar: the number, or when it comes; nothing on a device without a My ID
 
 test('a My ID that comes from another own device: which one, and what helps there', () => {
   assert.equal(comesLine({}), 'Your My ID appears here by itself in a moment.');
-  assert.equal(comesLine({ name: 'Tower' }), 'Your My ID comes from Tower by itself. Update Autark there and leave it on.');
+  assert.equal(comesLine({ name: 'Tower' }), 'Waiting for your My ID from Tower. Update Autark there and leave it on.');
   assert.equal(comesLine({ name: 'Tower', there: true }), 'Tower has your My ID. Type its number here.');
   const from = (row: unknown) => readMyId({ is: 'ask', devices: [], companies: 1, news: [], from: row })?.from;
   assert.deepEqual(from({ name: 'Tower', there: true, root: 'x' }), { name: 'Tower', there: true });

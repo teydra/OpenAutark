@@ -7,6 +7,8 @@
 // pair (onlyFromPairs), as libwebrtc does; werift's SCTP receive runs without a catch, so one throw there would restart
 // the runtime and end every agent's turn – it is caught and ends that try (guardSctp). Without either guard (another
 // werift version) a way makes no offer and no answer (Noah's review 16.11.2026: fail-closed).
+// Each router lets the other side in only once its own PC has sent something out, and the two start seconds apart: with
+// patientChecks a check goes on for as long as the try lasts (29.12.2026; werift gives each up after 1.5 s).
 // Limits (Noah 16.11.2026): ≤ 8 peer connections, ≤ 32 candidates per try, at most 6 failed or pending tries per peer in 10 minutes.
 // Owns: these guards and limits. Never: signalling, trust (the handshake on the data channel) or a peer connection's life.
 
@@ -66,6 +68,18 @@ export function peerConfig(stun: readonly string[]) {
     iceFilterCandidatePair: (pair: { remoteCandidate: { host: string; port: number } }) => allowedAddress(pair.remoteCandidate.host, pair.remoteCandidate.port),
     iceFilterStunResponse: (_message: unknown, [host, port]: readonly [string, number]) => allowedAddress(host, port),
   };
+}
+
+/** A check is sent again after 50 ms, then after twice as long each time: 8 times are 25 s, longer than a try (pc-rtc.ts DIAL_MS). */
+const CHECK_AGAIN = 8;
+
+/** The checks of `pc` go on until its try ends. Called before they start; where werift's insides are elsewhere they stay short. */
+export function patientChecks(pc: RTCPeerConnection): void {
+  type Options = { retransmissions?: number };
+  const ice = pc.iceTransports[0]?.connection as unknown as { checkRequestOptions?(...args: unknown[]): Options } | undefined;
+  if (typeof ice?.checkRequestOptions !== 'function') return;
+  const own = ice.checkRequestOptions.bind(ice);
+  ice.checkRequestOptions = (...args) => { const options = own(...args); return options.retransmissions ? { ...options, retransmissions: CHECK_AGAIN } : options; };
 }
 
 /** The part of werift's ICE connection onlyFromPairs reaches into (werift is pinned exactly; the fuzz test checks it). */

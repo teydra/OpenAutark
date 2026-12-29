@@ -137,6 +137,7 @@ select.select:disabled { opacity: var(--disabled-opacity); }
   --hover: var(--elevated-hover); --selected: var(--elevated-selected); /* rows keep their contrast on the lifted surface */
 }
 .menu-section + .menu-section { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+.menu-section:empty { display: none; } /* one whose notices have nothing to say: no second line */
 .menu-title { padding: 6px 10px 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .menu-title + .menu-title { padding-top: 0; } /* a second line of one heading */
 /* a user of this PC over their companies (ProfileMenu.tsx) */

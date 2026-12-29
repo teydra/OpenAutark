@@ -3,19 +3,23 @@
 // without window, runtime or database: one outbound WebSocket to the meeting server under the helper's own key
 // (wake-sign.ts; findable, pinning nobody). Only a pinned device's introduction can open a direct WebRTC
 // channel. It carries one sealed 'pair' request: a fresh, signed wake. The helper answers there and starts the app;
-// anything else is refused. A wake a PC sent by itself (`auto`) starts the app only while the company rests (deps.rests); else the
+// anything else is refused. A wake a device sent by itself (`auto`) starts the app only while the company rests (deps.rests); else the
 // helper answers that it was closed and waits on. It ends too when the server hands its key to another helper (close 4009) or the app starts
 // by itself (run-state.json), and quietly once its company is gone (deps.gone, 21.12.2026: a removed company's folder came back).
 // Reconnects by shared/flow/again.ts (PACE.link); 60 s without a server ping ends the socket;
 // the server's text beat is echoed. Box key and seal: shared/link.
+// 29.12.2026: at the same time it waits at the public relays (sleeper-relays.ts), where a wake arrives without our server; the first
+// valid wake counts, and both ways share one decision (wake-judge.ts).
 // 12.1.21 (24.12.2026): when nobody could wake this PC (wake-sign.ts wakeable) it never connects – sleeper-main.ts then only keeps the time.
-// Owns: the helper's server connection and its one decision. Never: tunnels data, answers anything but a wake, starts
+// Owns: the helper's server connection and its app start. Never: tunnels data, answers anything but a wake, starts
 // anything but the app, or logs keys.
 
 import type { KeyObject } from 'node:crypto';
 import { importPrivate, signEd25519, b64url } from './keys.ts';
 import { PAIR_INFO, TakenKeys, boxText, fromSender, helloText, newBox, openJson, sealJson, type Box } from '../../shared/link/index.ts';
-import { byItself, checkWake, wakeable, wakeFpOf, type WakeFile } from './wake-sign.ts';
+import { waitAtRelays, type AtRelaysDeps } from './sleeper-relays.ts';
+import { WakeJudge, type Answer, type Verdict } from './wake-judge.ts';
+import { wakeable, wakeFpOf, type WakeFile } from './wake-sign.ts';
 import { againIn, jittered, PACE } from '../../shared/flow/again.ts';
 import { DirectWire, only, word, type Frame } from './rendezvous/direct-wire.ts';
 import { PcRtc } from './rendezvous/pc-rtc.ts';
@@ -44,6 +48,10 @@ export interface SleeperDeps {
   gone?(): boolean;
   /** Its company rests (shared/model/company-rest.ts resting): asked anew at each wake a PC sent by itself; missing = it does not. */
   rests?(): boolean;
+  /** Opens the lines to the public relays (lines.ts); without it the helper waits at the meeting server only. */
+  find?: AtRelaysDeps['open'];
+  /** The wakes taken so far (wake-judge.ts TAKEN_FILE). */
+  taken?: { read(): string; write(text: string): void };
   /** The meeting server took the connection of the last `socket` (sleeper-main.ts keeps its address). */
   ready?(): void;
   now?(): number;
@@ -56,6 +64,7 @@ const FLUSH_MS = 1_000;
 export const REFUSED = { ok: false, error: { code: 'forbidden', message: 'This PC wakes only for its own linked devices.' } };
 /** The answer to a wake a PC sent by itself while the company does not rest. */
 export const CLOSED = { ok: false, error: { code: WAKE_CLOSED, message: 'Autark was closed there, so only a person starts it.' } };
+const REPLIES: Readonly<Record<Answer, object>> = { ok: { ok: true }, closed: CLOSED, refused: REFUSED };
 
 const realTimers = {
   set: (fn: () => void, ms: number) => setTimeout(fn, ms),
@@ -70,7 +79,8 @@ export class Sleeper {
   private box: Promise<Box> = newBox();
   /** The senders' keys this box has taken: each request is answered once. */
   private taken = new TakenKeys();
-  private readonly seen = new Set<string>();
+  private readonly judge: WakeJudge;
+  private leaveRelays?: () => void;
   private readonly rtc: Pick<PcRtc, 'answer' | 'stop'>;
   private ws?: SleeperSocket;
   private ready = false;
@@ -89,16 +99,35 @@ export class Sleeper {
     });
     this.key = importPrivate(deps.file.key.pkcs8);
     this.fp = wakeFpOf(deps.file.key.pub);
+    this.judge = new WakeJudge({ wakeFp: this.fp, pins: deps.file.pins, rests: () => deps.rests?.() === true, ...deps.taken, log });
   }
 
-  /** Waits at the meeting server; without anyone who could wake this PC there is nothing to wait for there. */
-  start(): void { if (wakeable(this.deps.file)) this.connect(this.deps.file.relay); }
+  /** Waits at the meeting server and at the public relays; without anyone who could wake this PC there is nothing to wait for. */
+  start(): void {
+    const { file, find, log } = this.deps;
+    if (this.ended || !wakeable(file)) return;
+    if (file.relay !== undefined) this.connect(file.relay);
+    if (this.ended || !file.find || !find) return;
+    this.leaveRelays = waitAtRelays({ file, open: find, take: (...wake) => this.take(...wake), done: () => this.end(), log });
+  }
+
+  /** The one decision about a wake, whichever way it came; it starts the app. */
+  private take(...wake: Parameters<WakeJudge['judge']>): Verdict {
+    if (this.goneNow()) return { answer: 'refused' };
+    const verdict = this.judge.judge(...wake);
+    if (verdict.start) {
+      this.deps.log?.('woken by a linked device: starting the app');
+      this.deps.startApp(verdict.start.restOnly);
+    }
+    return verdict;
+  }
 
   /** Ends the helper: the socket closes and nothing reconnects. */
   end(): void {
     if (this.ended) return;
     this.ended = true;
     this.rtc.stop();
+    this.leaveRelays?.();
     for (const handle of [this.watchdog, this.retry]) if (handle !== undefined) this.timers.clear(handle);
     try { this.ws?.close(); } catch { /* closing */ }
     this.deps.exit();
@@ -182,19 +211,13 @@ export class Sleeper {
     if (taken === 'full') {
       this.box = newBox();
       this.taken = new TakenKeys();
-      this.seen.clear();
       this.ws?.terminate(); // announce the new box
     }
     if (!cipher || taken !== 'first') { wire.last({ t: 'pairReply', error: 'stale' }); return; }
-    const mine = checkWake(body, from, this.deps.file.pins, { wakeFp: this.fp, box: box.pub }, (this.deps.now ?? Date.now)(), this.seen);
-    const restOnly = mine && byItself(body);
-    const woken = mine && (!restOnly || this.deps.rests?.() === true);
-    wire.last({ t: 'pairReply', c: await sealJson(cipher, woken ? { ok: true } : mine ? CLOSED : REFUSED) });
-    if (!woken || this.goneNow()) return;
-    this.deps.log?.('woken by a linked PC: starting the app');
-    this.deps.startApp(restOnly);
+    const { answer, start } = this.take(body, from, box.pub, (this.deps.now ?? Date.now)());
     // A rest-only start can still be declined. Keep listening until the app really runs.
-    if (!restOnly) this.timers.set(() => this.end(), FLUSH_MS);
+    if (start && !start.restOnly) this.timers.set(() => this.end(), FLUSH_MS);
+    wire.last({ t: 'pairReply', c: await sealJson(cipher, REPLIES[answer]) });
   }
 
   private closed(code: number, relay: string): void {

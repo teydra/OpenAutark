@@ -14,10 +14,10 @@ export const FIRST_HELP = 'Choose Yes on just one device. The devices linked wit
 export function comesLine(from: NonNullable<MyId['from']>): string {
   if (!from.name) return 'Your My ID appears here by itself in a moment.';
   return from.there ? `${from.name} has your My ID. Type its number here.`
-    : `Your My ID comes from ${from.name} by itself. Update Autark there and leave it on.`;
+    : `Waiting for your My ID from ${from.name}. Update Autark there and leave it on.`;
 }
-/** The way out when that device never comes back. */
-export const goneLabel = (name: string): string => `${name} is gone for good`;
+/** The way out when that device never comes back, or is not the person's own: an older version gave every PC without a named person to user 1. */
+export const goneLabel = (name: string): string => `Don’t wait for ${name}`;
 /** Two My IDs of one person never become one by themselves: it would open the companies of both everywhere. */
 export const twinLine = (name: string): string => `${name} is yours too and has another My ID.`;
 export const TWIN_BUTTON = 'Use one My ID for both';

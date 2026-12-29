@@ -8,8 +8,10 @@
 // 23.12.2026: a device deleted alone ("Delete from this device") while no PC of the company answered goes the same way: its
 // file holds its goodbye (gone.ts) in place of a leave, for any one PC of the company – that one passes it on.
 // 27.12.2026: the goodbye of a stopped add lies in its removal mark first (host/stop-mark.ts), and main puts it here.
+// 29.12.2026: beside that key it holds this PC's public key and what this PC shares with each of the devices on the public relays (the
+// root of the two keys, shared/link/find/roots.ts), so they are told there too, without the meeting server (courier-way.ts).
 // Owns: these files (<companies>/.leaving, one per leave or goodbye, readable by this user only). Never: the company's name or data (the
-// rows name the signer's device and person, as they do in every hello), this PC's own key, or the delivery.
+// rows name the signer's device and person, as they do in every hello), this PC's own private key, or the delivery.
 
 import { createHash, createPublicKey } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -32,7 +34,7 @@ export const isGone = (parting: Parting): parting is Gone => 'ref' in parting;
 export const partingId = (parting: Parting): string => (isGone(parting) ? `gone|${parting.ref}|${parting.at}` : leaveId(parting));
 
 /** A device still to be told; `any`: a PC of another person, or any PC for a goodbye – once one of these has it, the others need no word. */
-export interface ParcelTarget { key: string; kind: 'pc' | 'phone'; any?: true }
+export interface ParcelTarget { key: string; kind: 'pc' | 'phone'; any?: true; /** What this PC and that device share on the public relays (base64url). */ root?: string }
 
 export interface Parcel {
   v: 1;
@@ -41,6 +43,8 @@ export interface Parcel {
   rows: SignedRow[];
   /** The company's meeting server. */
   relay: string;
+  /** The public key (base64url) this PC had in the company: its place on the public relays. */
+  from?: string;
   /** The one-purpose key (raw public key base64url, private pkcs8 base64) and the company's certificate for it. */
   key: { pub: string; pkcs8: string };
   cert: Cert;

@@ -29,6 +29,23 @@ export interface MeshMeeting {
   fresh?(device?: DeviceRecord): void;
 }
 
+/** The public relays (rendezvous/meet.ts). They open links to a linked PC by themselves; a dial only waits for what comes of it. */
+export interface MeshRelays {
+  /** Both have heard each other there once. From then on our server is asked only after the relays failed. */
+  known(device: DeviceRecord): boolean;
+  /** 'linked', or why no link came up. */
+  reach(device: DeviceRecord): Promise<string>;
+  /** A person or an agent does something that needs that PC now (NEEDS_PC), and no link stands. */
+  needed(device: DeviceRecord): void;
+  /** That PC answered on the relays a short time ago, but no way to it opens: it is on, and the networks are in the way. */
+  blocked(device: DeviceRecord): boolean;
+}
+
+/** What a person or an agent does on another PC. Everything else (sync, marks, cards) waits for the next link and starts no PC. */
+export const NEEDS_PC: ReadonlySet<string> = new Set([
+  'tools.call', 'files.put', 'computer.preview', 'phoneUse.request', 'calls.peer', 'pane.relay', 'side.pull', 'browser.pull', 'browser.takeover', 'files.path',
+]);
+
 /** identity-sync P5: the company's part of a link (runtime/company) – this device's signed rows for the hello, trust by a row, and removals (company/removed.ts). */
 export interface MeshCompany {
   rows(): readonly unknown[];
@@ -117,11 +134,13 @@ function whyOf(error: unknown): string {
 
 /**
  * Direct first: every address that PC told, in its pairing or over a link (one after the other in quick steps, firstOpen), then
- * WebRTC agreed on through the meeting server, without any server data path. B-087: never this PC's `own`
+ * WebRTC agreed on over the public relays or through the meeting server, without any server data path. Our server is only what
+ * the relays fall back on: before the two have heard each other there it is asked at once (that PC may run an older version),
+ * later only when the relays failed (`fellBack`). B-087: never this PC's `own`
  * addresses – the same adapter address on both PCs (VirtualBox, a hotspot) or the router's mapped address would reach this
  * PC itself first, and the real socket would close as the loser.
  */
-export function waysTo(record: DeviceRecord, own: readonly string[], dial: (address: string, to: string) => Promise<SocketLike>, meeting: MeshMeeting | undefined, _legacyFallback?: boolean): Ways {
+export function waysTo(record: DeviceRecord, own: readonly string[], dial: (address: string, to: string) => Promise<SocketLike>, meeting: MeshMeeting | undefined, relays?: MeshRelays, fellBack?: (reason: string) => void): Ways {
   const mine = new Set(own.filter(validAddress).map(originOf));
   const direct = [...new Set(record.addresses)].filter((address) => validAddress(address) && !mine.has(originOf(address)));
   const routes: Ways['routes'] = [], lost: string[] = [];
@@ -132,13 +151,22 @@ export function waysTo(record: DeviceRecord, own: readonly string[], dial: (addr
   };
   const next = (route: Via) => { way = route; if (opened) lost.push(`${opened}: not taken`); opened = undefined; }; // the handshake over the one before failed
   if (direct.length) routes.push(() => firstOpen(direct.map((address) => () => trying(kindOf(address), () => dial(address, record.fingerprint)))));
-  routes.push(() => {
+  let reason: string | undefined; // why the relays brought no link
+  const server = () => {
     next('rtc');
     const open = meeting?.rtc?.(record);
-    if (open) return trying('webrtc', () => open);
+    if (open) { if (reason) fellBack?.(reason); return trying('webrtc', () => open); }
     lost.push('webrtc: not now');
     return Promise.reject(new Error('no direct path'));
-  });
+  };
+  // A link that comes up over the relays ends the whole dial (mesh-dial.ts arrived), so this route never gives a socket.
+  const wait = async (): Promise<never> => {
+    dialed = true;
+    reason = await relays!.reach(record);
+    lost.push(`relays: ${reason}`);
+    throw new Error(`no link over the relays (${reason})`);
+  };
+  routes.push(...(!relays ? [server] : relays.known(record) ? [wait, server] : [server, wait]));
   return { routes, way: () => way, dialed: () => dialed, tried: (linked) => [...lost, ...(opened ? [`${opened}: ${linked ? 'linked' : 'not taken'}`] : [])].join(', ') };
 }
 

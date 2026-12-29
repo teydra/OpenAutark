@@ -221,6 +221,10 @@ public final class PhoneConnection {
     /** 24.12.2026: a device without an address (another phone that holds Autark) is asked over the tunnel for a port, and that is dialed. */
     private final Door door = new Door(pageLink::appCallOn, this::openAsked, this::nudge);
     private volatile boolean errand;
+    /** 29.12.2026: the PCs found on the public relays, without the meeting server (openFound). */
+    final FoundPcs relays;
+    /** What it uses there now (the loop's thread sets it); null: this phone has no relays. */
+    private volatile Found found;
     /** Why a PC gave this app no channel (floor hint 0.3.29), or null. */
     private volatile PhoneFloor floor;
     private volatile Runnable linked;
@@ -250,7 +254,7 @@ public final class PhoneConnection {
         this.paired = paired;
         this.seed = Crypto.fromB64url(paired.seed);
         this.enrol = new Enrol(seed);
-
+        this.relays = new FoundPcs(this, seed);
         this.status = status;
     }
 
@@ -273,6 +277,7 @@ public final class PhoneConnection {
         stopped = true;
         OnThisPhone.quiet(here);
         nudge();
+        relays.close();
         endLink(); // first: it ends the tunnels too and never waits for a stuck send (UI thread)
         closeChannels();
         closeEntrance();
@@ -345,7 +350,7 @@ public final class PhoneConnection {
     }
 
     /** The app came to the front (true) or went behind (false). */
-    public void front(boolean inFront) { front = inFront; }
+    public void front(boolean inFront) { front = inFront; relays.front(inFront); }
 
     /** The link and every direct channel are probed on the connection's own thread (a stuck send never blocks the caller). */
     public void probe() {
@@ -406,6 +411,7 @@ public final class PhoneConnection {
 
     /** PCs of other companies that a connection borrowing this link may reach (before start()); this one never dials them. */
     public void guests(List<Pc> pcs) { guests = pcs; }
+    List<Pc> guests() { return guests; }
 
     /** {t:'left'} from a PC this channel authenticated (desktop runtime/devices/rendezvous/phone.ts tellLeft): true when heard. */
     public static boolean heardLeft(Map<String, Object> message, Runnable listener) {
@@ -464,8 +470,31 @@ public final class PhoneConnection {
      *  meeting-server link (Wake) – no PC needs to be online. Any thread but the main one (network). */
     public void wake(String wakePub, String name) throws IOException {
         RelayLink current = link;
-        if (current == null || !current.isUp()) { nudge(); throw new IOException("This phone can't reach the meeting server right now – try again in a moment."); }
-        Wake.send(current, seed, wakePub, name, System.currentTimeMillis());
+        IOException failed;
+        if (current == null || !current.isUp()) {
+            nudge();
+            failed = new IOException("This phone can't reach the meeting server right now – try again in a moment.");
+        } else {
+            try { Wake.send(current, seed, wakePub, name, System.currentTimeMillis()); return; }
+            catch (IOException error) { failed = error; }
+        }
+        relays.wake(lender.get(), wakePub, name, failed);
+    }
+
+    /** A pinned PC says over the public relays that this phone was removed or its person left: what the same PC says on a
+     *  channel ({t:'removed'}, {t:'left'}), and here only with the signature. `stored` tells it that the phone has it. */
+    void heardGone(String by, Map<String, Object> entry, Runnable stored) {
+        if (stopped || !pinned(by)) return;
+        byte[] own = Crypto.ed25519Public(seed);
+        if (FoundPcs.removes(entry, Crypto.b64url(own))) {
+            Runnable gone = removed, out = letGo;
+            if (gone != null) gone.run();
+            if (out != null) out.run();
+            stored.run();
+        } else if (LeaveHeard.carried(entry, paired.pcs, own)) {
+            java.util.function.Consumer<Runnable> heardBy = left;
+            if (heardBy != null) heardBy.accept(stored);
+        } // any other device's: the PC goes on saying it until its link brings this phone the new list
     }
 
     /** The fingerprint of the PC the page uses now, or null while there is none. */
@@ -488,6 +517,7 @@ public final class PhoneConnection {
             try {
                 watch();
                 openHere();
+                openFound();
                 ensureLink();
                 RelayLink current = link;
                 List<String> order = order();
@@ -496,7 +526,7 @@ public final class PhoneConnection {
                 boolean portFirst = keptBack(order);
                 if (links.used() == null && links.live() > 0) settle(order, current, null); // the page's PC dropped: move now, not after this round's opens
                 Exception failure = null;
-                for (String fp : links.toOpen(order, current::online, System.currentTimeMillis())) {
+                for (String fp : links.toOpen(order, fp -> serverHas(current, fp), System.currentTimeMillis())) {
                     if (stopped || portFirst || door.keeps()) break; // the others open in the round that gives the kept tunnel to the page (keptBack), or in the next when a port is dialed first
                     progress("Connecting to " + nameOf(fp) + "…");
                     try { openChannel(fp, false); }
@@ -520,7 +550,9 @@ public final class PhoneConnection {
                 if (portFirst) nudge(); // the port is dialed: the others open now
                 long now = System.currentTimeMillis();
                 long rest = Math.min(Math.min(CHECK_MS, links.nextRetry(now)), Math.min(directAgain.waitMs(Door.nowMs()), door.waitMs()));
-                rest = Math.min(rest, Math.max(1_000, knownPcs.waitMs(links.toOpen(order, fp -> Known.dialable(fp, addressesOf(fp)) && !online(current, fp), now))));
+                rest = Math.min(rest, Math.max(1_000, knownPcs.waitMs(links.toOpen(order, fp -> Known.dialable(fp, addressesOf(fp)) && !OnThisPhone.up(fp) && !serverHas(current, fp), now))));
+                Found way = found;
+                if (way != null) rest = Math.min(rest, way.serverWaitMs());
                 rest = untilAsked(rest);
                 pause(asking == null ? rest : Math.min(rest, asking.waitMs(now)));
             } catch (IOException | RuntimeException error) {
@@ -664,7 +696,7 @@ public final class PhoneConnection {
         boolean up = serves(current);
         List<String> order = order();
         standIns(order, current, up);
-        for (String fp : links.toOpen(order, fp -> knownPcs.due(fp, addressesOf(fp), up, up && current.online(fp), late), System.currentTimeMillis())) {
+        for (String fp : links.toOpen(order, fp -> knownPcs.due(fp, addressesOf(fp), up, up && serverHas(current, fp), late), System.currentTimeMillis())) {
             if (stopped) return true;
             if (!up && links.used() == null && Known.near(addressesOf(fp))) progress("Connecting to " + nameOf(fp) + "…");
             knownPcs.begin(fp);
@@ -695,7 +727,7 @@ public final class PhoneConnection {
             List<String> addresses = addressesOf(fp);
             if (stopped || old == null || !old.direct() || !old.late() || !Known.dialable(fp, addresses)) continue;
             boolean near = Known.near(addresses);
-            if (!near && !(up && current.online(fp)) || !doubted.add(old)) continue;
+            if (!near && !(up && serverHas(current, fp)) || !doubted.add(old)) continue;
             try { standIn(fp, old, addresses, !near); }
             catch (IOException | RuntimeException error) {
                 if (old.late() || old.isClosed()) knownPcs.failed(fp);
@@ -741,6 +773,39 @@ public final class PhoneConnection {
     }
 
     /**
+     * 29.12.2026: what the public relays brought since the last look: a new address of a PC is dialed, or the connection made with
+     * its answer is taken. It takes the place of a tunnel; a direct channel that lives stays. A failure waits for the next knock
+     * (find.Pair) and holds back no other way to that PC. Also at each step of a try to reach the meeting server (reach).
+     */
+    private void openFound() {
+        found = relays.now(lender.get());
+        Found way = found;
+        if (way == null) return;
+        for (String fp : order()) {
+            if (stopped) return;
+            if (!pinned(fp) || OnThisPhone.belongs(fp)) continue;
+            PeerChannel old = links.open(fp);
+            boolean stands = old != null && old.direct() && !old.late() && !old.isClosed();
+            way.linked(fp, stands);
+            List<String> addresses = way.addresses(fp);
+            Pipe pipe = way.take(fp);
+            if (stands || (pipe == null && addresses.isEmpty())) {
+                if (pipe != null) pipe.close();
+                continue;
+            }
+            List<Route.Opener> ways = pipe != null ? Collections.singletonList(() -> pipe) : DirectPipe.openers(addresses, fp, DirectPipe.CONNECT_MS, DirectPipe.ownNets(addresses));
+            try { openChannel(fp, true, ways, Route.DIRECT_MS, () -> PeerChannel.HANDSHAKE_MS, rowOf(paired.company)); }
+            catch (IOException | RuntimeException error) {
+                if (pipe != null) pipe.close();
+                continue;
+            }
+            way.linked(fp, true);
+            settle(order(), link, null);
+            if (old != null) leaving.hold(fp, old);
+        }
+    }
+
+    /**
      * 28.12.2026: the runtime inside this phone, in a company that lives on other PCs. The page stays where it is; beside it
      * one direct channel to 127.0.0.1 carries what works on this phone's screen, and takes the place of a tunnel to it. It is
      * dialed only once a PC carries the page: a channel that is there first would get the page itself. Also from openHere, so
@@ -783,6 +848,12 @@ public final class PhoneConnection {
 
     /** Online at the meeting server, or running on this phone. */
     private static boolean online(RelayLink current, String fp) { return OnThisPhone.up(fp) || (current != null && current.online(fp)); }
+
+    /** The meeting server can make the link to `fp`, and the public relays do not come first (Found.server). */
+    private boolean serverHas(RelayLink current, String fp) {
+        Found way = found;
+        return current != null && current.online(fp) && (way == null || errand || OnThisPhone.belongs(fp) || way.server(fp));
+    }
 
     /** The pinned PCs' fingerprints in the phone's order, then (P5) the company's unpinned devices as a fallback (PhonePairing.order). */
     private List<String> order() {
@@ -944,6 +1015,7 @@ public final class PhoneConnection {
             if (serves(old) && next.takeBack()) return false;
             if (!registersAs(with, paired)) { if (!next.takeBack()) next.close(); return false; }
             openHere();
+            openFound();
             long left = attempt > 0 ? 0 : since + Known.SERVER_MS - Door.nowMs();
             openDirect(left <= 0);
             if (stopped) { next.close(); throw new IOException("Stopped."); }
@@ -999,7 +1071,9 @@ public final class PhoneConnection {
         byte[] pcPub = keyOf(fp);
         if (pcPub == null) throw new IOException("That PC is not one of yours.");
         RelayLink relay = link;
-        Route.Opener tunnel = directOnly ? null : () -> relay.open(fp);
+        Pipe[] byServer = { null };
+        boolean[] server = { false }; // the meeting server made this channel: a tunnel, or only the introduction to a direct one
+        Route.Opener tunnel = directOnly ? null : () -> byServer[0] = relay.open(fp);
         PeerChannel[] holder = new PeerChannel[1];
         LeaveHeard answer = new LeaveHeard();
         // 2.1.121: the PC may call the moment the handshake stands, before this thread has the channel. Such a call was dropped
@@ -1043,7 +1117,10 @@ public final class PhoneConnection {
         PeerChannel next;
         try {
             next = Route.open(direct, windowMs, tunnel,
-                    (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, row, welcomeMs.getAsLong()));
+                    (pipe) -> {
+                        server[0] = pipe == byServer[0];
+                        return PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, row, welcomeMs.getAsLong());
+                    });
             openedAt[0] = System.currentTimeMillis();
             // First on every supported channel, before even an answer to a PC that spoke during the handshake.
             if (next.peerProtocol() >= PeerChannel.PROTOCOL) {
@@ -1057,6 +1134,9 @@ public final class PhoneConnection {
         if (next.peerProtocol() < PeerChannel.PROTOCOL) { next.close(); floor = PhoneFloor.pcOld(fp, nameOf(fp)); throw new IOException(floor.text()); } // P8: no frames there
         if (next.small() && links.used() == null && asks(fp) && door.keep(fp, next)) return; // the page would use it up: the question goes first (keptBack)
         take(fp, next);
+        Found way = found;
+        String without = !server[0] || errand || way == null ? null : way.without(fp);
+        if (without != null) status.log("server-used, " + without);
     }
 
     /** The channel serves from now on; what it asks for itself follows. One to a PC that was taken off the list while it opened ends here. */

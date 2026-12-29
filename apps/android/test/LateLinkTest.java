@@ -47,7 +47,7 @@ public final class LateLinkTest {
         check("123456782".equals(late.own("482913076", came + 700)), "which says nothing about a link that stands on the person's screen");
 
         String main = source("MainActivity.java");
-        check(main.contains("private String ownCode() { return late.own(PairScreens.held(this), SystemClock.elapsedRealtime()); }")
+        check(main.contains("private String ownCode() { return late.own(atHome() ? HomePage.waiting() : PairScreens.held(this), SystemClock.elapsedRealtime()); }")
                 && main.contains("            String code = ownCode();\n            if (code != null) CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis());"), "asked when the app leaves the person's screen");
         String back = "        } else if (sign == null) {\n            String code = late.back(SystemClock.elapsedRealtime());\n            if (code != null) CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis());";
         String moved = main.substring(main.indexOf("private void screenMoved() {"));
