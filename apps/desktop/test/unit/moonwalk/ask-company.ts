@@ -22,6 +22,11 @@ const GPT = [
   { model: 'gpt-6-luna', name: 'GPT-6 Luna', efforts, vision: false },
 ];
 
+const GROK = [
+  { model: 'grok-4.7', name: 'Grok 4.7', efforts, vision: true },
+  { model: 'grok-4.7-mini', name: 'Grok 4.7 Mini', efforts, vision: true },
+];
+
 /** A plan with most of its week left. */
 export const plan = (id: string, provider: ProviderId, patch: Partial<Account> = {}): Account =>
   account(id, provider, { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] }, ...patch });
@@ -32,6 +37,8 @@ export async function company(accounts: Account[], options: { paid?: boolean } =
   h.engine('claude').lists.set('claude', CLAUDE);
   h.engine('anthropic').lists.set('anthropic', CLAUDE);
   h.engine('codex').lists.set('codex', GPT);
+  h.engine('openai').lists.set('openai', GPT);
+  h.engine('compatible').lists.set('xai', GROK);
   for (const one of accounts) h.accounts.upsert(one, false);
   Object.assign(h.accounts, { apiKey: async (id: string) => `key-of-${id}` });
   Object.assign(h.services, { paths: { temp: TEMP.dir, resources: RESOURCES }, notifications: { notify() {} } });

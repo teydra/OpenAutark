@@ -185,11 +185,14 @@ async function main() {
       return line;
     };
     /** Nobody can speak to the emulator: a long press on the bubble's words, the one way to write there. */
-    const write = async (line) => {
+    const field = async (line) => {
       const [x, y] = line.split(' ').map(Number);
       await shell(`input swipe ${x - 100} ${y} ${x - 100} ${y} 900`);
       await until(() => look('dumpsys window'), (seen) => /mCurrentFocus=.*/.exec(seen)?.[0].includes(APP), 'the field in the bubble', 12_000);
-      await sleep(800);
+      await until(() => look('dumpsys input_method'), (seen) => /mInputShown=true/.test(seen), 'the keyboard for that field', 12_000);
+    };
+    const write = async (line) => {
+      await field(line);
       await shell(`input text '${order.replaceAll(' ', '%s')}'`);
     };
     // Only the paired, throwaway company after setup. Never record pairing or its code.
@@ -238,6 +241,14 @@ async function main() {
         const adds = (await look('logcat -d -v brief -s PROBE:I')).match(/shop add .+/g) ?? [];
         need(adds.join(', ') === (stop ? '' : 'shop add Tea'), `after ${stop ? 'Stop' : 'the answer'} the shop recorded: ${adds.join(', ') || 'no additions'}`);
       }
+      // ✕ beside the open field ends the session too
+      await phone.openAt('#/chats');
+      const last = await listens();
+      await field(last);
+      await phone.picture('person-field');
+      const [x, y] = last.split(' ').map(Number);
+      await phone.press({ x, y });
+      await pill(/^hidden$/);
     } finally {
       playing = undefined;
       await shell('pkill -INT -x screenrecord || true');

@@ -231,6 +231,9 @@ final class UseBubble {
         return session != null && question == null && !stack.typing() && look != Look.DONE && (by == null || MOONWALK.equals(by));
     }
 
+    /** Their field stands open in their own session: ✕ still ends that one. */
+    boolean writesToSession() { return session != null && toSession && stack.typing(); }
+
     /** The run is over, the session is not: the bubble goes on listening. */
     private void rest() {
         setAside(false);
@@ -486,7 +489,8 @@ final class UseBubble {
         header.setVisibility(first.field() ? View.GONE : View.VISIBLE);
         if (!first.field()) {
             mark.setVisibility(first.mine ? View.GONE : View.VISIBLE);
-            primary.setVisibility(first.asks ? View.GONE : View.VISIBLE);
+            boolean nobody = writesToSession() && holder == null && look != Look.HELD; // nobody to pause
+            primary.setVisibility(first.asks || nobody ? View.GONE : View.VISIBLE);
             primary.setText(look != Look.HELD ? "Pause" : "Continue");
             close.setVisibility(View.VISIBLE);
             close.setContentDescription(first.asks ? "Not now" : "End");
@@ -601,7 +605,7 @@ final class UseBubble {
         }
 
         @Override public void resized() {
-            int width = activity.room()[0];
+            int width = activity.room()[2]; // left, top, width, height: the left edge here made a field 0 wide, with no keyboard
             activity.place(params, Math.min(params.width, width));
         }
 
@@ -729,7 +733,7 @@ final class UseBubble {
 
     private void tapClose() {
         if (pillAsks()) { reply(SayChoices.NO); return; }
-        if (talking()) { session.close(); return; }
+        if (talking() || writesToSession()) { session.close(); return; }
         person.end();
     }
 

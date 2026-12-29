@@ -13,9 +13,11 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
 import { withLateWords } from '../moonwalk/person-late.ts';
+import { takeWarm } from '../moonwalk/warm.ts';
 import { moonWords } from '../moonwalk/work.ts';
 import { callerOf } from './lease.ts';
 import { beginsIn, computerFor } from './moon-place.ts';
+import { PC_RULES } from './moon-rules.ts';
 import { workPcMoon, type PcMoonComputer } from './moon-work.ts';
 
 export const PC_READING = 'looking at the window';
@@ -57,7 +59,7 @@ async function work(services: RuntimeServices, computer: PcMoonComputer, job: st
     motion: MOTION[moonwalkSpeed(own)], pointer: own?.pointer,
     job: withInstructions(job, own), signal: live.signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: moonwalkLimits(own),
     onStep: live.step, onAsk: live.ask, listen: live.listen, parts: true,
-  }, line);
+  }, { plan: takeWarm(services, PC_RULES), ...line });
   at.window = worked.window;
   return endOf(services, worked);
 }

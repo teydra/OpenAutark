@@ -137,6 +137,8 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
 
   function open({ focus = true, listen: hears = true } = {}) {
     if (disposed) return;
+    // While they still speak, the model's program starts. A running job has its own, and the panel hears words for that one.
+    if (hears && !talk.running()) void deps.rpc.call('moonwalk.warm', { pc: true }).catch(() => {}); // the job says what is wrong
     if (!win) {
       const area = areaOf(electron.screen.getCursorScreenPoint());
       const width = Math.min(WIDTH, area.width);
