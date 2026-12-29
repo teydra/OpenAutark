@@ -1,4 +1,4 @@
-// What is left of the owner's one shared unsent task line. From 19.12.2026 to 29.12.2026 the Tasks page's field and the phone's
+// Owns: what is left of the owner's one shared unsent task line, and whose it is. From 19.12.2026 to 29.12.2026 the Tasks page's field and the phone's
 // bubble kept one line together on the PC; whatever stood in the bubble showed up in Tasks. Owner, 29.12.2026: it lands there only
 // when he sends it. Now each keeps its unsent text on its own device, and nothing is written to the shared line any more. A line
 // that stood there on that day may be the only copy of what he dictated, so the PC keeps it until it is sent, deleted or taken
