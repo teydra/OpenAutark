@@ -24,9 +24,8 @@ import type { Speaker } from './speaker.ts';
 import { speakingOf, type Speaking } from './speaking.ts';
 import { fallsOf, joinViewOf, viewOf } from './view.ts';
 
-const [BUSY_MS, SEALED_MS] = [30_000, 5_000];
-
 export type { MyIdDeps };
+const [BUSY_MS, SEALED_MS] = [30_000, 5_000];
 
 /** Who began this device's own request, for whom, and whether the person gives up the My ID it is in for that. */
 interface Joins { press: Press; to?: Target; instead?: boolean }

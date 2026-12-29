@@ -1,10 +1,11 @@
 // My ID large, in the place of the menu's rows (23. and 26.12.2026): the QR code, the number under it, and Copy. On a PC the
 // code's link can be copied as text, for a new device without a camera; who comes with it needs a yes here (own.tsx).
 // While My ID has no QR code in this build (door.ts qrOn) the number stands alone and nothing speaks of a code. While this
-// view is open, a new device's request shows at once in its place (menu.tsx). A code that can't be had is said in its place.
+// view is open, a new device's request shows at once in its place (menu.tsx). Who came in with the code asks nothing here, so
+// this view says that it was added. A code that can't be had is said in its place.
 // Owns: this view. Never: the code itself – the runtime or the phone app makes it, and it runs out once it leaves the screen.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MyIdAsking } from '../../../shared/model/my-id.ts';
 import { shortcutHint } from '../../lib/hotkeys.ts';
 import { Icon } from '../../lib/icons.tsx';
@@ -13,8 +14,8 @@ import { groupDigits } from '../../settings/connect-text.ts';
 import { useSubmit } from '../../settings/controls.tsx';
 import { BackRow, OldRow, whole } from './bar.tsx';
 import { askMyId, onPhone, qrOn } from './door.ts';
-import { qrFailed } from './state.ts';
-import { COPY_LINK, largeLine, LINK_COPIED, NO_CODE, NO_LINK, tooMany } from './words.ts';
+import { myId, qrFailed } from './state.ts';
+import { COPY_LINK, deviceName, largeLine, LINK_COPIED, NO_CODE, NO_LINK, tooMany } from './words.ts';
 
 /** Every press makes a link of its own; the one on the screen is never the one that travels through chats. */
 function CopyLink() {
@@ -35,9 +36,18 @@ function CopyLink() {
 
 const COPIED_MS = 1600;
 
+/** The newest device that came in while this view stands. The list may bring its name a moment later. */
+function useCame(): string {
+  const devices = (myId.value?.devices ?? []).filter((one) => !one.here && one.left === undefined);
+  const before = useRef(new Set(devices.map(({ key }) => key)));
+  const came = devices.filter(({ key }) => !before.current.has(key)).at(-1);
+  return came ? deviceName(came) : '';
+}
+
 /** `coming`: the code stands here or is on its way, so the sentence already speaks of it. `onOld`: to the code an older app asks for. */
 export function QrView(props: { number: string; qr?: string; coming: boolean; full?: MyIdAsking['kind']; onBack: () => void; onOld?: () => void; onSettings: () => void }) {
   const [copied, setCopied] = useState(false);
+  const came = useCame();
   const fallback = !props.coming && props.full ? tooMany(props.full, false) : '';
   const digits = groupDigits(props.number);
   useEffect(() => {
@@ -60,6 +70,7 @@ export function QrView(props: { number: string; qr?: string; coming: boolean; fu
           <span class="sr-only" role="status">{copied ? 'Copied' : ''}</span>
         </div>
       </div>
+      <div role="status">{came && <p class="my-id-added"><Icon name="check-circle" size={20} /><span>{came} was added.</span></p>}</div>
       <div class="menu-section my-id-steps">
         {props.qr && !onPhone() && <CopyLink />}
         {props.onOld && <OldRow onPress={props.onOld} />}

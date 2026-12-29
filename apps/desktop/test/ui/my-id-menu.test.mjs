@@ -1548,7 +1548,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await fits('four boxes');
     await shoot(`${at}-asks-four`);
     await shoot(`${at}-asks-four-dark`, 'dark');
-    await answer('enter', { result: { no: 'no-match', left: 2 } }, { result: { no: 'no-match', left: 1 } }, { result: { no: 'scan' } });
+    await answer('enter', { result: { no: 'no-match', left: 2 } }, { result: { no: 'no-match', left: 1 } }, { result: { no: 'scan' }, state: { asking: undefined } });
     await page.keyboard.type('407');
     assert.deepEqual(await calls('enter'), [], 'not before the fourth');
     await page.keyboard.type('2');
@@ -1564,6 +1564,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.keyboard.type('4074');
     await see('That did not match. Open the QR code here, copy its link and paste it on the new PC.');
     await fits('the third wrong entry');
+    assert.equal(await field.count(), 0, 'the request is over, so there is nothing left to type');
     await shoot(`${at}-asks-four-third`);
     await button('Open the QR code').click();
     await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
@@ -1574,6 +1575,27 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.keyboard.insertText('4 0 7 1\n');
     await see('New Laptop was added.');
     assert.deepEqual((await calls('enter')).at(-1).params, { group: 'typed-2', digits: '4071' });
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('the PC: who comes in with the code on the screen is named under it, and the code stays for the next one', async () => {
+    const { page, errors, button, open, see, put, fits, shoot, popover } = await start({ mine: inOne() });
+    await open();
+    await button(SMALL).click();
+    const code = page.getByRole('img', { name: 'QR code of My ID' });
+    await code.waitFor({ timeout: 5000 });
+    assert.equal(await popover.getByText(/was added/).count(), 0, 'the devices that were in before are no news');
+    await put({ devices: [...inOne().devices, { key: 'k-new', kind: 'pc' }] });
+    await see('PC was added.');
+    await put({ devices: [...inOne().devices, { key: 'k-new', name: 'New Laptop', kind: 'pc', online: true }] });
+    await see('New Laptop was added.');
+    assert.equal(await code.count(), 1);
+    await fits('a device came in with the code');
+    await shoot('pc-code-added');
+    await button('Back').click();
+    await button(SMALL).click();
+    await code.waitFor({ timeout: 5000 });
+    assert.equal(await popover.getByText(/was added/).count(), 0, 'said once');
     assert.deepEqual(errors, []);
   });
 

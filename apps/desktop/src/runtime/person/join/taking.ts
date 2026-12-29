@@ -84,7 +84,8 @@ export class Taking {
         if (this.#stopped) return;
         if (end.ok) { tries.agentsMay(); tries.loud(); } else tries.miss();
         twins.ended(bothOf(asked), end.ok || (end.why !== 'gone' && end.why !== 'late'));
-        this.#settle(asked.q, { no: 'no-match' });
+        // Heard only after right digits (#enter), so it must not say that they were wrong.
+        this.#settle(asked.q, new WorkforceError('unavailable', 'The new device did not finish. Tap New numbers on it.'));
       },
     }).then((listening) => { this.#typed = listening; }, () => {});
   }
@@ -198,6 +199,7 @@ export class Taking {
   async #enter({ q }: Asked, digits: string): Promise<Entered> {
     const { desk } = this.#typed!;
     const end = this.#end(q);
+    end.catch(() => {}); // after wrong digits nobody waits for it
     const said = await desk.enter(q, digitsSecret(digits));
     if (said === 'right') return end;
     this.#ends.delete(q);
