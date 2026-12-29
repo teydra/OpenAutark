@@ -83,5 +83,6 @@ export const screens = {
   companyAccept: '.add-panel .remote-request button:text-is("Accept")',
   /** Joiner: says it is in, or the company stands open. Company side: the second row in Settings › Devices. */
   joinConnected: '.remote-ok, .rail',
+  otherUsers: '#settings-devices .device-others .fold-head button', // another person's devices stand folded under it
   companyDeviceAdded: '#settings-devices .device-row >> nth=1',
 };

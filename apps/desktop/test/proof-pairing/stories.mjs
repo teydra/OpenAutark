@@ -230,6 +230,12 @@ async function accept(company, fresh) {
   await fresh.shot('joined');
   await company.press('Escape'); // closes Add a person
   await company.click('settingsDevices');
+  await seeTheNewDevice(company);
+}
+
+/** Settings › Devices, the company side: the new device belongs to somebody else, so their list is opened first. */
+async function seeTheNewDevice(company) {
+  await company.click('otherUsers');
   await company.see('companyDeviceAdded', 60_000);
   await company.shot('has-the-new-device');
 }
@@ -280,13 +286,12 @@ async function joinByCode({ old: company, fresh }) {
   await fresh.headless(code);
   await fresh.until('company on the new PC',async () => (await fresh.rpc('devices.list')).some((device) => !device.self), 120_000);
   await openSettings(company, 'settingsDevices');
-  await company.see('companyDeviceAdded', 60_000);
-  await company.shot('has-the-new-device');
+  await seeTheNewDevice(company);
 }
 
 // `needs`: the screens of screens.mjs a story cannot do without. While one of them is not there, the story is reported
 // as waiting. `relaysBlocked` and `together`: the network it runs in.
-const company = ['settingsRow', 'settingsDevices', 'companyDeviceAdded'];
+const company = ['settingsRow', 'settingsDevices', 'otherUsers', 'companyDeviceAdded'];
 const addPerson = [...company, 'settingsTeam', 'companyIdOpen', 'companyAccept', 'joinConnected'];
 const own = ['askRow', 'digitsInput', 'digitsConfirm', 'deviceAdded', 'newConnected'];
 
