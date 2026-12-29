@@ -64,6 +64,8 @@ final class FoundPcs implements Found.Side {
         if (own == null) {
             own = Found.of(DeviceKey.of(seed), false, this);
             if (own == null) return null;
+            PageTexts texts = phone.texts();
+            if (texts != null) own.carries(texts.box());
             own.looking(front);
         }
         PhoneConnection.Paired paired = phone.paired();
@@ -79,6 +81,8 @@ final class FoundPcs implements Found.Side {
         own.follow(peers);
         return own;
     }
+
+    synchronized boolean hears(String key) { return own != null && own.hears(key); }
 
     synchronized void front(boolean inFront) {
         front = inFront;

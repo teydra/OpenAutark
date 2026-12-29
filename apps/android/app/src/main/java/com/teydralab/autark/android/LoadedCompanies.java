@@ -1,7 +1,7 @@
 // Owns: what My ID may know of this phone's companies, in plain values: how many there are, the public keys of the held ones,
 // and the way into the list for one that another of the person's devices gave (person/TheirCompanies). It is stored as a company a
 // PC gave ("Add to this phone", CompanyOffers), also with no screen open; the company on screen stays there. Beside it the way to the person of
-// this phone (HomePage) for the name and the picture that such a device tells.
+// this phone (HomePage) for the name and the picture that such a device tells, and to the notices of their friends (FriendNotice).
 // Any thread; the list itself is changed on the main one.
 // Never: asks a device, decides whether a company may come, or gives My ID a name, a PC or a seed.
 package com.teydralab.autark.android;
@@ -39,4 +39,10 @@ final class LoadedCompanies implements Start.Shelf {
     }
 
     @Override public boolean person(Context app, Profile said, String picture, int slot) { return HomeRule.on() && HomePage.adopt(app, said, picture, slot, slot == 0 && count(app, slot) > 0); }
+
+    @Override public String name(Context app, int slot) { return HomePage.name(app, slot); }
+
+    @Override public void friends(Context app, int slot, boolean some) { FriendNotice.has(app, slot, some); }
+
+    @Override public void friendNotice(Context app, String kind, String friend, String name, String text) { FriendNotice.at(app, kind, friend, name, text); }
 }

@@ -15,6 +15,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -27,25 +28,31 @@ final class PlayedAir {
     boolean away;
     /** The word that lets in does not come back. */
     boolean losesDone;
+    /** The note a friend gives back does not arrive. */
+    boolean losesBack;
     /** What the next request shows. */
     String next = "4217";
     final List<Ear> ears = new ArrayList<>();
     final List<Request> requests = new ArrayList<>();
 
-    PlayedAir(Time time) { this.time = time; }
+    /** The messages between friends' devices. */
+    final FriendAir friends;
+
+    PlayedAir(Time time) { this.time = time; friends = new FriendAir(time); }
 
     Joining.Doors doors() {
         return new Joining.Doors() {
             @Override public JoinLanes.Door asks() {
                 return new JoinLanes.Door() {
                     @Override public String digits() { return next; }
-                    @Override public JoinLanes.Asked ask(Pairing.To to, List<String> places, Rules.Self me, Map<String, Object> about, Asker.App app) { return new Request(to, me, about, app); }
+                    @Override public JoinLanes.Asked ask(String want, Pairing.To to, List<String> places, Rules.Self me, Map<String, Object> about, Asker.App app) { return new Request(want, to, me, about, app); }
                 };
             }
+            @Override public FriendPost post(String me, FriendPost.To to) { return friends.post(me, to); }
             @Override public Arrivals.Door takes() {
                 return new Arrivals.Door() {
-                    @Override public Arrivals.Listening number(String number, Rules.Self me, Arrivals.App app) { return new Ear(plain(number), null, me, app); }
-                    @Override public Arrivals.Listening code(byte[] value, Rules.Self me, Arrivals.App app) { return new Ear(null, value, me, app); }
+                    @Override public Arrivals.Listening number(String number, List<String> takes, Rules.Self me, Arrivals.App app) { return new Ear(plain(number), null, takes, me, app); }
+                    @Override public Arrivals.Listening code(byte[] value, String takes, Rules.Self me, Arrivals.App app) { return new Ear(null, value, Collections.singletonList(takes), me, app); }
                 };
             }
         };
@@ -54,10 +61,10 @@ final class PlayedAir {
     private static String plain(String number) { return number.replaceAll("[^0-9]", ""); }
     private void soon(Runnable work) { if (slow > 0) time.set(() -> time.post(work), slow); else time.post(work); }
 
-    /** One device that wants in. */
+    /** One device that wants in, or a friend's that asks. */
     final class Request implements JoinLanes.Asked {
         final String q = Crypto.b64url(Crypto.random(16)), rk = Crypto.b64url(Crypto.random(32));
-        private final String number;
+        private final String want, number;
         private final byte[] secret;
         private final Rules.Self me;
         private final Map<String, Object> about;
@@ -66,7 +73,8 @@ final class PlayedAir {
         private Ear won;
         private boolean over;
 
-        Request(Pairing.To to, Rules.Self me, Map<String, Object> about, Asker.App app) {
+        Request(String want, Pairing.To to, Rules.Self me, Map<String, Object> about, Asker.App app) {
+            this.want = want;
             number = of(to, "number") == null ? null : plain((String) of(to, "number"));
             secret = (byte[]) of(to, "secret");
             this.me = me;
@@ -88,7 +96,10 @@ final class PlayedAir {
             if (over) return;
             over = true;
             app.end(why);
-            for (Ear ear : new ArrayList<>(ears)) if (why != null) soon(() -> ear.gone(this));
+            for (Ear ear : new ArrayList<>(ears)) {
+                if (why != null) soon(() -> ear.gone(this));
+                else if (ear != won) time.set(() -> ear.gone(this), 30_000); // the others notice that it asks no more
+            }
         }
 
         @Override public String both() { return q + "|" + rk; }
@@ -100,6 +111,7 @@ final class PlayedAir {
     final class Ear implements Arrivals.Listening {
         private final String number;
         private final byte[] value;
+        private final List<String> takes;
         private final Rules.Self me;
         private final Arrivals.App app;
         private Request held;
@@ -108,14 +120,15 @@ final class PlayedAir {
         private boolean closed;
         private final List<Request> had = new ArrayList<>();
 
-        Ear(String number, byte[] value, Rules.Self me, Arrivals.App app) { this.number = number; this.value = value; this.me = me; this.app = app; ears.add(this); }
+        Ear(String number, byte[] value, List<String> takes, Rules.Self me, Arrivals.App app) { this.number = number; this.value = value; this.takes = takes; this.me = me; this.app = app; ears.add(this); }
 
         private Rules.Asked asked(Request one) {
-            return (Rules.Asked) made(Rules.Asked.class, one.q, one.rk, ProofV2.DEVICE, String.valueOf(((Map<?, ?>) one.about.get("dev")).get("kind")), false, left, checking, false);
+            Object dev = one.about.get("dev");
+            return (Rules.Asked) made(Rules.Asked.class, one.q, one.rk, one.want, dev == null ? "phone" : String.valueOf(((Map<?, ?>) dev).get("kind")), false, left, checking, false);
         }
 
         void hears(Request one) {
-            if (closed || held != null || had.contains(one)) return;
+            if (closed || held != null || had.contains(one) || !takes.contains(one.want)) return;
             if (number == null ? one.number != null || !Arrays.equals(value, one.secret) : !number.equals(one.number)) return;
             had.add(one);
             held = one;
@@ -165,23 +178,34 @@ final class PlayedAir {
             Rules.Met met = (Rules.Met) made(Rules.Met.class, app.id(), me.key(), Crypto.random(32), Crypto.b64url(Crypto.random(16)), Crypto.random(16));
             one.app.found(met);
             entered.accept("right");
+            if (one.want.equals(ProofV2.PERSON)) { soon(() -> admits(one, met, one.about)); return; } // a friend signs into no list
             soon(() -> one.app.join(met, one.me, sig -> soon(() -> {
                 if (sig == null || one.over || held != one) { one.end("broken"); if (held == one) leaves(one, "ended"); return; }
-                app.admit(asked(one), Json.map("key", one.me.key(), "joinSig", sig, "dev", one.about.get("dev")), met, new Taker.Answer() {
-                    @Override public void done(Map<String, Object> fields) {
-                        time.post(() -> { if (held == one) leaves(one, null); });
-                        if (losesDone) return;
-                        soon(() -> {
-                            if (one.over) return;
-                            one.app.keep(fields, met, new Asker.Kept() {
-                                @Override public void yes(Map<String, Object> back) { time.post(() -> one.end(null)); }
-                                @Override public void no() { time.post(() -> one.end("broken")); }
-                            });
-                        });
-                    }
-                    @Override public void no(String why) { time.post(() -> { if (held == one) leaves(one, why); one.end(why); }); }
-                });
+                admits(one, met, Json.map("joinSig", sig, "dev", one.about.get("dev")));
             })));
+        }
+
+        private void admits(Request one, Rules.Met met, Map<String, Object> said) {
+            if (one.over || held != one) { if (held == one) leaves(one, "ended"); return; }
+            Map<String, Object> mine = new java.util.HashMap<>(said);
+            mine.put("key", one.me.key());
+            app.admit(asked(one), mine, met, new Taker.Answer() {
+                @Override public void done(Map<String, Object> fields) {
+                    time.post(() -> { if (held == one) leaves(one, null); });
+                    if (losesDone) return;
+                    soon(() -> {
+                        if (one.over) return;
+                        one.app.keep(fields, met, new Asker.Kept() {
+                            @Override public void yes(Map<String, Object> back) {
+                                if (back != null && !losesBack) soon(() -> app.back(back));
+                                time.post(() -> one.end(null));
+                            }
+                            @Override public void no() { time.post(() -> one.end("broken")); }
+                        });
+                    });
+                }
+                @Override public void no(String why) { time.post(() -> { if (held == one) leaves(one, why); one.end(why); }); }
+            });
         }
 
         @Override public void decline(String q) {

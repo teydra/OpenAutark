@@ -8,7 +8,8 @@
 //   by another way asks it here right before each send, never once at the start.
 // Owns: that door and who hears of a change. Never: who is in (shared/person), the lines (links.ts), what a kind means.
 
-import { WorkforceError } from '../../shared/errors.ts';
+import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
+import type { FriendCallName } from '../../shared/model/friends.ts';
 import type { LineGiven, LineWish, MyDeviceKind } from '../../shared/model/my-id.ts';
 import { standingOf } from '../../shared/person/index.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -39,6 +40,8 @@ export const FRESH_MS = 5_000;
 /** So long a message waits for a process that speaks, and how often it looks. */
 const CHANGE_MS = 8_000;
 const AGAIN_MS = 400;
+/** What a friend's screen asks can wait for the other person's device, which answers over the public relays. */
+const FRIEND_MS = 90_000;
 const NO: ReadonlySet<unknown> = new Set<NoAnswer>(['away', 'busy', 'unknown', 'failed', 'silent']);
 
 /** My ID as it runs in this process (start.ts). */
@@ -53,6 +56,8 @@ export interface Attached {
   /** Only in the process that speaks. */
   links(): Links | undefined;
   letIn?: MyIdService['letIn'];
+  /** What a window asks about the person's friends (friends/index.ts), in the process that speaks. */
+  friend?(call: FriendCallName, input: unknown): Promise<unknown>;
   call?: typeof callCompany;
 }
 
@@ -146,6 +151,14 @@ export class OwnDevices {
     return 'letIn' in given ? given.letIn ?? undefined : undefined;
   }
 
+  /** For the friends of this person (friends/index.ts), from a window whose process does not speak. */
+  async friend(call: FriendCallName, input: unknown): Promise<unknown> {
+    const given = await this.#line({ what: 'friend', call, input }, () => this.#at?.look().is === 'in', FRIEND_MS);
+    if ('friend' in given) return given.friend;
+    if ('friendNo' in given) throw new WorkforceError(given.friendNo.code as ErrorCode, given.friendNo.message);
+    throw new WorkforceError('unavailable', 'Friends are not ready on this PC yet. Try again in a moment.');
+  }
+
   /** One handler for each kind; what this gives takes it away. For an ask, what the handler gives back is the answer. */
   on(kind: string, handler: Handler): () => void { return this.kinds.on(kind, handler); }
 
@@ -221,6 +234,13 @@ export const ownDevices = (services: Pick<RuntimeServices, 'ownDevices'>): OwnDe
 
 async function done(at: Attached, links: Links, wish: LineWish): Promise<LineGiven> {
   if (wish.what === 'letIn') return { letIn: at.letIn?.(wish) ?? null };
+  if (wish.what === 'friend') {
+    if (!at.friend) return { not: true };
+    try { return { friend: await at.friend(wish.call, wish.input) }; } catch (error) {
+      if (error instanceof WorkforceError) return { friendNo: { code: error.code, message: error.message } };
+      throw error;
+    }
+  }
   if (wish.what === 'send') return { sent: links.send(wish.key, wish.kind, wish.body) };
   if (wish.what === 'ask') return { answer: await links.ask(wish.key, wish.kind, wish.body, wish.ms) };
   return { news: await links.refresh(FRESH_MS, wish.but) };

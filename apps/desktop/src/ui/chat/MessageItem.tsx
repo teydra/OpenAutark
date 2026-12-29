@@ -28,7 +28,7 @@
 // Owns: message chrome. Never: renders untrusted HTML itself (MessageBody sanitizes).
 
 import { memo } from 'preact/compat';
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { messageLevel, type Message } from '../../shared/model/chat.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { fullQuestion } from '../../shared/model/ask-view.ts';
@@ -75,6 +75,9 @@ import { modelLimitOf, modelLimitTitle, modelMissedOf, sizeLine } from './model-
 import { biggerModels } from '../lib/model-fit.ts';
 import { AgentModelPicker } from '../team/AgentModelPicker.tsx';
 import { can } from '../lib/session.ts';
+
+/** A link that comes right back is not worth a line. */
+const LINK_GONE_MS = 3000;
 
 /** A finished sign draws its check only while its message is this new, not each time the chat is opened. */
 const SIGN_DRAWN_MS = 4000;
@@ -159,6 +162,18 @@ function KeysLine(props: { message: Message; count: number; shown: boolean; onSh
   );
 }
 
+/** A file or a voice message needs a link: said once the link has been away for a moment, gone as soon as it stands. */
+function WaitsForLink() {
+  const away = rpc.status.value !== 'open';
+  const [said, setSaid] = useState(false);
+  useEffect(() => {
+    if (!away) { setSaid(false); return; }
+    const timer = setTimeout(() => setSaid(true), LINK_GONE_MS);
+    return () => clearTimeout(timer);
+  }, [away]);
+  return away && said ? <span class="pending-note">Will be sent when you two are connected.</span> : null;
+}
+
 /** A line on its way: the own bubble with a clock. Sent while dictating it shows the typed text and the words heard so far ("Transcribing…"). */
 function SendingLine(props: { message: Message }) {
   const { message } = props;
@@ -182,6 +197,7 @@ function SendingLine(props: { message: Message }) {
       </div>
       <div class="message-actions">
         {transcribing && (text || message.attachments.length > 0) && <span class="pending-note">Transcribing…</span>}
+        {!transcribing && files.length > 0 && <WaitsForLink />}
         <time class="tabular" dateTime={new Date(message.createdAt).toISOString()}>{time(message.createdAt)}</time>
         <ReceiptMark state={pending ?? 'sending'} />
       </div>

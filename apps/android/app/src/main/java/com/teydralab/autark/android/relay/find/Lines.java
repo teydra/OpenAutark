@@ -82,7 +82,8 @@ public final class Lines {
         void heard(Way way, byte[] json);
         /** The first line stands, or the last one is gone. */
         void stands(boolean stands);
-        /** Another line stands beside those there were, and of those none has shown since `sure` that it still brings anything. */
+        /** Another line stands beside those there were, and of those none has shown since `sure` that it still brings anything. One or two lines
+            alone make nothing sure: the other side may not reach just those relays, and its answer goes past them. */
         default void renewed(long sure) {}
         /** The time was moved: what was said until now nobody could read. */
         default void timed() {}
@@ -233,13 +234,16 @@ public final class Lines {
             Box box = entry.getValue();
             Map<String, Integer> standing = new HashMap<>();
             boolean fresh = false;
+            long sure = Long.MIN_VALUE / 2;
+            int kept = 0;
             for (String host : box.order) {
                 Line line = lines.get(host);
                 if (line == null || !line.stands || !wanted.containsKey(host)) continue;
                 standing.put(host, line.run);
-                if (Integer.valueOf(line.run).equals(box.lines.get(host))) box.sure = Math.max(box.sure, line.heardAt);
+                if (Integer.valueOf(line.run).equals(box.lines.get(host))) { kept++; sure = Math.max(sure, line.heardAt); }
                 else fresh = true;
             }
+            if (kept >= Relays.STAND) box.sure = Math.max(box.sure, sure);
             box.lines = standing;
             boolean stands = !standing.isEmpty();
             if (stands != box.stood) {
@@ -684,7 +688,7 @@ public final class Lines {
         void drop() {
             WebSocketClient old = socket;
             if (dialing) hangUp();
-            for (Box box : inboxes.values()) if (Integer.valueOf(run).equals(box.lines.get(host))) box.sure = Math.max(box.sure, heardAt);
+            for (Box box : inboxes.values()) if (box.lines.size() >= Relays.STAND && Integer.valueOf(run).equals(box.lines.get(host))) box.sure = Math.max(box.sure, heardAt);
             run++;
             socket = null;
             out = null;

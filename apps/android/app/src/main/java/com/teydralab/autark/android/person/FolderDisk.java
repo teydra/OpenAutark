@@ -30,6 +30,17 @@ public final class FolderDisk implements Disk {
         }
     }
 
+    @Override public void append(String name, byte[] bytes) throws IOException {
+        Files.createDirectories(folder);
+        try (FileOutputStream out = new FileOutputStream(folder.resolve(name).toFile(), true)) {
+            out.write(bytes);
+            out.getFD().sync();
+        }
+    }
+
+    @Override public Disk within(String name) { return new FolderDisk(folder.resolve(name).toFile()); }
+    @Override public File folder() { return folder.toFile(); }
+
     @Override public void move(String from, String to) throws IOException {
         Files.move(folder.resolve(from), folder.resolve(to), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         settle();
