@@ -84,6 +84,24 @@ test('a scanned code goes on by itself; stopped, the root can be opened again', 
   newer.stop();
 });
 
+test('the third wrong entry is known at once on both sides: the last word still goes out, then the sockets end', async () => {
+  const [older, newer] = [new Pc(), new Pc()];
+  const at = await older.open();
+  const { desk, close } = await listens(older, { number: NUMBER, whose: 'company' });
+  const asking = await asks(newer, { number: NUMBER, digits: '1234' }, [], [at]);
+  await until(() => desk.list().length);
+  const began = Date.now();
+  const said = [];
+  for (const typed of ['0000', '0001', '0002']) said.push(await desk.enter(asking.q, digitsSecret(typed)));
+  assert.deepEqual(said, ['wrong', 'wrong', 'over']);
+  assert.deepEqual(await asking.end, { ok: false, why: 'wrong' });
+  assert.ok(Date.now() - began < 10_000, 'nobody waits for a side that is gone');
+  await until(() => older.gone === 1);
+  close();
+  older.stop();
+  newer.stop();
+});
+
 test('no web page, no fifth socket from one address, no place outside the own network', async () => {
   const pc = new Pc();
   const at = await pc.open();

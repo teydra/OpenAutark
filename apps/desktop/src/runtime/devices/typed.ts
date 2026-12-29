@@ -110,7 +110,7 @@ export class Pairing {
     const paths = this.#paths({ began, takes: 'take', heard: (body) => { if (body.t === 'take') asker.heard(body); } });
     const dialer = this.#dialer();
     asker = new Asker(this.#tools, paths, { ...spec, ...secrets, began, place: placeOf(root) });
-    void asker.end.then(() => { dialer.stop(); this.#shut(paths); });
+    void asker.end.then(() => paths.end()).then(() => { dialer.stop(); this.#shut(paths); });
     for (const place of places) dialer.at(place);
     await asker.ready;
     return { q: asker.q, rk: asker.rk, end: asker.end, at: (place) => dialer.at(place), stop: () => asker.stop() };

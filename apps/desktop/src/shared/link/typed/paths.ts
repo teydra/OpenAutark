@@ -32,6 +32,7 @@ export class Paths implements Carrier {
   private readonly grounds: [Lane, Ground][];
   private readonly stands = new Set<Stand>();
   private readonly began: Stand;
+  private readonly saying = new Set<Promise<boolean>>();
 
   constructor(grounds: Readonly<Record<Lane, Ground>>, { began, takes, heard }: PathsSpec) {
     this.grounds = Object.entries(grounds) as [Lane, Ground][];
@@ -62,12 +63,21 @@ export class Paths implements Carrier {
     return {
       say: (one) => {
         const doc = hex(random(8));
-        return firstYes([...words.values()].map((each) => each.say(one, doc)));
+        const said = firstYes([...words.values()].map((each) => each.say(one, doc)));
+        this.saying.add(said);
+        void said.then(() => this.saying.delete(said));
+        return said;
       },
       close: () => this.shut(stand),
     };
   }
 
+  /** Hears nobody new, and closes once the last words arrived or were given up: without a "no" the other side would wait on. */
+  async end(): Promise<void> {
+    this.shut(this.began);
+    await Promise.all(this.saying);
+    this.close();
+  }
   close(): void { for (const stand of [...this.stands]) this.shut(stand); }
 
   private open(stand: Stand): void {
