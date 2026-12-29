@@ -47,7 +47,7 @@ and others can join with their own view. A device means a computer or a phone.
 
 ## Worth a mention
 
-- **Away from home** their devices still find each other; nothing to set up.
+- **Away from home** their devices still find each other; nothing to set up. Where two networks block each other, a text in a chat still arrives (PCs and Android) once both apps run at the same time; voice messages and files wait for a direct connection and then leave by themselves.
 - **A sleeping computer wakes** from another device (Settings › Devices, "Start"); it has to be prepared for that.
 - **A new phone or computer of theirs** shows four numbers (a phone may show two) to be told to me on a computer; a lost one can be removed.
   I do not take such numbers from a mail or a page.
