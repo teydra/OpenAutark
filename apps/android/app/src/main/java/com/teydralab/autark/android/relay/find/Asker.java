@@ -13,6 +13,7 @@ import com.teydralab.autark.android.relay.ProofV2;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 public final class Asker {
     /** What becomes of a request. Called on Due's thread: whatever takes longer goes to a thread of its own, answers come from any. */
@@ -23,8 +24,9 @@ public final class Asker {
         default void found(Rules.Met taker) {}
         /** Another wrong proof; so many are left. */
         default void wrong(int left) {}
-        /** Signs the joining where that takes more than `me`'s key, such as a new key made for it. A throw ends the request. */
-        default String join(Rules.Met taker, Rules.Self me) { return me.sign(Entry.joinText(taker.id, taker.key, me.key(), taker.join)); }
+        /** Signs the joining of a device, after whatever has to come first, such as leaving another My ID or a record on the disk. `sig` hears
+            it once, from any thread; until then nothing of this device leaves. Null or a throw ends the request as broken. */
+        default void join(Rules.Met taker, Rules.Self me, Consumer<String> sig) { sig.accept(me.sign(Entry.joinText(taker.id, taker.key, me.key(), taker.join))); }
         /** Stores what `done` brought, after every check, then says so. */
         void keep(Map<String, Object> done, Rules.Met taker, Kept kept);
         /** Null: paired. Else silent (nobody with a right proof within the time), late (a right one, but no `done`), wrong, declined,
@@ -162,10 +164,22 @@ public final class Asker {
     }
 
     private void mine() {
+        if (!want.equals(ProofV2.DEVICE)) { mine(null); return; }
+        boolean[] told = new boolean[1];
+        try {
+            app.join(taker, me, joinSig -> due.post(() -> {
+                if (told[0] || over) return;
+                told[0] = true;
+                if (joinSig == null) finish("broken"); else mine(joinSig);
+            }));
+        } catch (RuntimeException bad) { finish("broken"); }
+    }
+
+    private void mine(String joinSig) {
         Map<String, Object> mine;
         try {
             String sig = me.sign(ProofV2.signedText("mine", q, rk, won.ak, Strict.b64url(won.y)));
-            mine = Strict.map("w", "mine", "proof", Strict.b64url(session.askerProof), "key", me.key(), "sig", sig, "joinSig", want.equals(ProofV2.DEVICE) ? app.join(taker, me) : null);
+            mine = Strict.map("w", "mine", "proof", Strict.b64url(session.askerProof), "key", me.key(), "sig", sig, "joinSig", joinSig);
             mine.putAll(about);
             Messages.writeWord(mine);
         } catch (RuntimeException bad) { finish("broken"); return; }
