@@ -240,7 +240,8 @@ export class Tries {
     // Without a try: it answers the hello of this side's own knock.
     const own = run?.own ?? (this.spec.role === 'host' ? undefined : this.own);
     if (!own || offer.re !== own.n || (run && run.awaits !== 'offer')) return;
-    if (run?.pass && !own.logins && !offer.pass) return; // from before its login: the one that goes with it follows
+    // From before its login: the one that goes with it follows. A host takes no login from a guest, so it waits for none.
+    if (this.spec.role !== 'host' && run?.pass && !own.logins && !offer.pass) return;
     const sdp = checkSdp(offer.sdp, 'offer', offer.pass || own.logins ? 2 : run?.attempt ?? 1);
     if (sdp === undefined) return;
     run ??= this.begin(offer, f, own);
