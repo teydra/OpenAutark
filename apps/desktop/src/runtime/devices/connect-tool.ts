@@ -45,7 +45,7 @@ export function devicesConnect(link: DeviceLink): ToolDef {
     inputSchema: {
       type: 'object',
       properties: {
-        code: { type: 'string', minLength: 9, maxLength: 200, description: 'The text of the company\'s QR code (https://openautark.com/my-id/#id2.…, best: nothing to type; an older version\'s begins with …/pair/#), the 9-digit Company ID or My ID, or a join code (AJ1-…). Only for an older version on another subnet or a VPN: its IPv4 address after @ (e.g. \"123 456 789 @ 192.168.2.20\"). Where a person finds them: My ID in the profile menu, the Company ID in Settings › Team › Add a person; before 0.3.77 both in Settings › Devices.' },
+        code: { type: 'string', minLength: 9, maxLength: 200, description: 'The text of the company\'s QR code (https://openautark.com/pair/#id2.…, best: nothing to type; an older version\'s has nine digits at its end), the 9-digit Company ID or My ID, or a join code (AJ1-…). Only for an older version on another subnet or a VPN: its IPv4 address after @ (e.g. \"123 456 789 @ 192.168.2.20\"). Where a person finds them: My ID in the profile menu, the Company ID in Settings › Team › Add a person; before 0.3.77 both in Settings › Devices.' },
         name: { type: 'string', maxLength: 80, description: 'A Company ID: whom this device joins as – one of that company\'s people, or a new person\'s name. Default: the profile name here.' },
       },
       required: ['code'],

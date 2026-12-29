@@ -63,7 +63,7 @@ test('every stop has its sentence and a way on; a PC is never told to scan, by i
   for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine({ no }, 'pc', true), /scan/i, no);
   assert.doesNotMatch(tooMany('pc', true), /scan/i);
   assert.match(tooMany('phone', true), /scan it with the new device/);
-  assert.deepEqual(stopOf('scan', true), { line: 'Scan the code again.', next: 'type' }, 'the Scan button stands beside the empty field');
+  assert.deepEqual(stopOf('scan', true), { line: 'Your other device did not answer. Scan its code again.', next: 'type' }, 'the Scan button stands beside the empty field');
   assert.match(enteredLine({ no: 'scan' }, 'phone', true), /^Open the QR code here and scan it/);
   assert.doesNotMatch(enteredLine({ no: 'scan' }, 'phone', true), /match/, 'nothing may have been tried');
 });
@@ -106,7 +106,7 @@ test('a request that ends after this device had left its old My ID says so, and 
     assert.deepEqual(stopOf('late', phone, undefined, true), {
       line: 'Joining did not finish. This device left its old My ID and has no My ID now. Tap New numbers to try again.', next: 'again', button: 'New numbers',
     });
-    assert.deepEqual(stopOf('late', phone), { line: 'Nobody typed the numbers in time.', next: 'again', button: 'New numbers' }, 'nothing was left');
+    assert.deepEqual(stopOf('late', phone), { line: 'Nobody typed the numbers in time, or the connection broke off.', next: 'again', button: 'New numbers' }, 'nothing was left');
     // The other three ends that can come after it (runtime/person/join/run.ts): their own reason, what the device is in now, the way on.
     for (const [stop, line, plain] of [
       ['nobody', 'No device answers under this number. This device left its old My ID and has no My ID now. Open Autark on your other device.', 'No device answers under this number. Open Autark on your other device.'],
@@ -231,6 +231,25 @@ test('the phone pad follows just its current entry, including a wait or a commit
   for (const bad of [null, {}, { group: '' }, { group: 4 }, { group: ' ' }, { group: 'a'.repeat(65) },
     { group, waiting: '' }, { group, waiting: 4 }, { group, waiting: 'b'.repeat(65) },
     { group, checking: 'true' }, { group, waiting, checking: true }]) assert.equal(read(bad), undefined);
+});
+
+test('the phone app’s four digits, the tries left, the copied link and its yes', () => {
+  const read = (more: object) => readMyId({ is: 'in', devices: [], companies: 1, news: [], ...more });
+  const asking = (more: object) => read({ asking: { count: 1, kind: 'phone', until: 9, ...more } })?.asking;
+  assert.deepEqual(asking({ digits: 4, left: 2 }), { count: 1, kind: 'phone', until: 9, digits: 4, left: 2 });
+  assert.deepEqual(asking({ tap: { id: 'one', name: 'Phone', key: 'k' } })?.tap, { id: 'one', name: 'Phone' });
+  for (const bad of [{ digits: 2 }, { digits: '4' }, { left: 'two' }, { tap: {} }, { tap: { id: 7 } }, { tap: 'one' }]) assert.deepEqual(asking(bad), { count: 1, kind: 'phone', until: 9 });
+  assert.deepEqual(read({ joining: { digits: '4071', until: 9, older: true } })?.joining, { digits: '4071', until: 9, older: true });
+  for (const digits of ['407', '40717', 4071]) assert.equal(read({ joining: { digits, until: 9 } })?.joining?.digits, undefined);
+  const url = `https://openautark.com/my-id/#id2.${'a'.repeat(91)}.id`;
+  assert.deepEqual(readAnswer('myId.link', { url, more: 1 }), { url });
+  assert.equal(readAnswer('myId.link', null), null, 'no link yet');
+  for (const bad of [{}, { url: 7 }, { url: 'https://example.org/#id2.a' }]) assert.equal(readAnswer('myId.link', bad), undefined);
+  for (const call of ['myId.enter', 'myId.own'] as const) {
+    assert.deepEqual(readAnswer(call, { no: 'no-match', left: 1 }), { no: 'no-match', left: 1 });
+    assert.deepEqual(readAnswer(call, { ok: true, device: 'Phone' }), { ok: true, device: 'Phone' });
+    assert.equal(readAnswer(call, { yes: true }), undefined);
+  }
 });
 
 test('the phone app may say every state of the contract, also that this device is a copy', () => {

@@ -221,7 +221,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   /** A window or phone page with the menu closed and `mine` as this device's My ID. `at`: the real phone frame on that route;
    *  `late`: the app has not said its 'status' yet, window.online() says it. `code`: My ID has a QR code in this build.
    *  `clock`: page.clock can move the time on. `users`: this PC offers users of its own. */
-  const start = async ({ phone = false, mine, falls, on = true, code = true, can = true, pad = false, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false, clock = false, users = false }) => {
+  const start = async ({ phone = false, mine, falls, on = true, code = true, can = true, pad = false, four = false, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false, clock = false, users = false }) => {
     const viewport = { width: width ?? (phone ? 360 : 760), height: height ?? (phone ? 740 : 720) };
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2 * zoom, ...(phone ? { hasTouch: true, userAgent: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' } : {}) });
     opened.push(context);
@@ -270,13 +270,13 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       };
       window.toPage = (message) => port1.postMessage(JSON.stringify(message)); // the app sends JSON strings
       window.postMessage('autark-port', location.origin, [port2]);
-      window.online = () => window.toPage({ t: 'status', connected: true, leave: true, offers: true, ...(given.can ? { myId: true, myIdPad: given.pad } : {}) });
+      window.online = () => window.toPage({ t: 'status', connected: true, leave: true, offers: true, ...(given.can ? { myId: true, myIdPad: given.pad, myIdFour: given.four } : {}) });
       if (!given.late) window.online();
       window.toPage({ t: 'companies', list: [
         { id: 'harbor', name: 'Harbor Lab', current: true, person: given.name, avatar: me, logo: harbor },
         { id: 'north', name: 'Northlight Studio', person: given.name, avatar: me, logo: north },
       ] });
-    }, { phone, mine, falls, on, code, can, pad, rows, name, at, late, made: { number: MINE, url: 'https://example.test/my-id', qr } });
+    }, { phone, mine, falls, on, code, can, pad, four, rows, name, at, late, made: { number: MINE, url: 'https://example.test/my-id', qr } });
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; window.show(); });
     const button = (label) => page.getByRole('button', { name: label, exact: true });
     const popover = page.locator('.popover.profile-menu');
@@ -1288,7 +1288,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     // It stands still: why, and what helps.
     for (const [stop, line, next] of [
       ['no-match', /That did not match\. If you had not typed yet, somebody else answered\./, 'New numbers'],
-      ['late', 'Nobody typed the numbers in time.', 'New numbers'],
+      ['late', 'Nobody typed the numbers in time, or the connection broke off.', 'New numbers'],
       ['declined', 'Your other device declined.', 'New numbers'],
       ['nobody', 'No device answers under this number. Open Autark on your other device.', 'Try again'],
       ['offline', /^Connect to the internet first/, 'Try again'],
@@ -1516,7 +1516,6 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.deepEqual(errors, []);
   });
 
-  // Only the PC: a phone's own app still shows two (phone-answers.ts).
   await t.test('the PC: four numbers on the new device, and an older version gets the first two', async () => {
     const at = 'pc';
     const { page, errors, button, open, see, text, put, fits, shoot, answer } = await start({ mine: none('ask') });
@@ -1635,7 +1634,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await newPc.fits('the pasted link');
     await newPc.shoot('pc-link-pasted');
     await newPc.button('Connect').click();
-    await newPc.see('Waiting for your other device');
+    await newPc.see('Waiting for your other device. If it asks, say yes there.');
     assert.deepEqual((await newPc.calls('connect')).map(({ params }) => params), [{ url: LINK }]);
     assert.equal(await newPc.page.locator('.my-id-digits').count(), 0, 'no digits: the yes is on the other PC');
     assert.deepEqual(newPc.errors, []);
@@ -1915,6 +1914,65 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await second.waitCalls(call, 1);
       assert.deepEqual((await second.calls('connect', 'scan')).map(({ params: said }) => said), [params]);
       assert.deepEqual(second.errors, []);
+    }
+  });
+
+  await t.test('Android: with the app of this version four numbers, the link to paste and to copy, and the yes for who comes with it', async () => {
+    const pad = (page, wanted) => page.waitForFunction((want) => {
+      const last = window.shellMessages.filter((msg) => msg.t === 'myId.pad').at(-1);
+      return last && Object.entries(want).every(([key, value]) => (last[key] ?? null) === value) ? last.id : false;
+    }, wanted, { timeout: 5000 }).then((found) => found.jsonValue());
+    const press = (page, id, call, value) => page.evaluate((said) => window.toPage({ t: 'myId.pressed', ...said }), { id, call, value });
+    const app = { phone: true, pad: true, four: true };
+
+    const fresh = await start({ ...app, mine: none('ask') });
+    await fresh.open();
+    assert.deepEqual((await fresh.calls('get'))[0].params, { four: true }, 'the app hears what this page can show');
+    await fresh.button('No, connect it to my other device').click();
+    await fresh.answer('connect', { result: none('ask', { joining: { scanned: true } }), state: { joining: { scanned: true } } });
+    await press(fresh.page, await pad(fresh.page, { mode: 'connect', paste: true, busy: false }), 'connect', LINK);
+    await fresh.see('Waiting for your other device. If it asks, say yes there.');
+    assert.deepEqual((await fresh.calls('connect')).map(({ params }) => params), [{ url: LINK }]);
+    await fresh.fits('the new phone waits');
+    await fresh.shoot('phone-link-pasted');
+    await fresh.put({ joining: { digits: '4071', until: AT + 300_000 } });
+    await fresh.page.getByRole('img', { name: 'Your four numbers: 4 0 7 1' }).waitFor({ timeout: 5000 });
+    await fresh.fits('four digits');
+    await fresh.shoot('phone-four');
+    assert.deepEqual(fresh.errors, []);
+
+    const here = await start({ ...app, mine: inOne({ asking: asks({ kind: 'phone', digits: 4, left: 3, entry: { group: 'g1' } }) }) });
+    await here.open();
+    await here.see('Enter its four numbers.');
+    await here.answer('enter', { result: { no: 'no-match', left: 2 } });
+    await press(here.page, await pad(here.page, { mode: 'enter', places: 4, group: 'g1', busy: false }), 'enter', '4072');
+    await here.see('That did not match. Look at the numbers on the new device again. 2 tries left.');
+    assert.deepEqual((await here.calls('enter')).map(({ params }) => params), [{ digits: '4072', group: 'g1' }]);
+    await here.put({ asking: { count: 1, kind: 'phone', until: AT + 300_000, digits: 4, tap: { id: 'one', name: STRANGER } } });
+    await here.see('Add this phone as your own?');
+    await pad(here.page, { mode: null });
+    await here.fits('the one tap');
+    await here.shoot('phone-own');
+    await here.answer('own', { result: { ok: true, device: 'New Phone' }, state: { asking: undefined } });
+    await here.button('Yes').click();
+    await here.see('New Phone was added.');
+    assert.deepEqual((await here.calls('own')).map(({ params }) => params), [{ id: 'one', yes: true }]);
+    assert.deepEqual(here.errors, []);
+
+    for (const four of [true, false]) {
+      const shows = await start({ ...app, four, mine: inOne() });
+      const copy = shows.page.locator('.my-id-copy-link');
+      await shows.open();
+      await shows.button(SMALL).click();
+      await shows.page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+      assert.equal(await copy.count(), four ? 1 : 0, 'an older app has no link');
+      if (!four) continue;
+      await shows.answer('link', { result: { url: LINK } });
+      await copy.click();
+      await shows.see('Copied. Paste it on the new device, then say yes here.');
+      await shows.fits('the copied link');
+      await shows.shoot('phone-link-copied');
+      assert.deepEqual(shows.errors, []);
     }
   });
 
@@ -2621,7 +2679,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await shoot(`${at}-plain-digits-late`);
     for (const [stop, line, next] of [
       ['no-match', 'That did not match. If you had not typed yet, somebody else answered.', 'New numbers'],
-      ['late', 'Nobody typed the numbers in time.', 'New numbers'],
+      ['late', 'Nobody typed the numbers in time, or the connection broke off.', 'New numbers'],
       ['declined', 'Your other device declined.', 'New numbers'],
       ['nobody', 'No device answers under this number. Open Autark on your other device.', 'Try again'],
       ['offline', 'Connect to the internet first.', 'Try again'],

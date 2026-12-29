@@ -49,6 +49,12 @@ public final class PlayLinksTest {
         is("http://www.openautark.com/pair#" + code, Way.APP, link);
         is("https://openautark.com/pair/#482%20913%20076", Way.APP, link);
         is("https://metajarvis.teydralab.com/autark/pair/#482913076", Way.APP, link);
+        String newer = "https://openautark.com/pair/#id2.AgM0dQ-YvVn8_JRtpFqqvpM74VSktQlOHEq_QoZlBfPJfnSLL5VLZjCWfNjHwRHW838AAAAAAAAAAAAAAAAAAAAAAAA.id";
+        is(newer, Way.APP, newer);
+        is(newer.replace("#", "%23"), Way.APP, "https://openautark.com/pair");
+        is(newer.replace(".id", ""), Way.APP, "https://openautark.com/pair");
+        String keyed = "https://openautark.com/pair/#WyaWn9C-L7ucAZUUiwnbFwTvHgo2PjaOBZP0uCVx7yI#811926419"; // desktop/test/fixtures/same-number-companies.json
+        is(keyed, Way.APP, keyed);
         is("https://openautark.com/pair/", Way.APP, "https://openautark.com/pair");
         is("https://openautark.com/pair/#482913077", Way.APP, "https://openautark.com/pair");
 

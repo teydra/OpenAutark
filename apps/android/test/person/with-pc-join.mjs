@@ -2,6 +2,8 @@
 // code (apps/desktop's MyIdService) lets it in over WebRTC (introduced by services/remote-relay) and on the local network.
 //
 // usage: node apps/android/test/person/with-pc-join.mjs <java> <classpath> [<repo>]   (see with-pc.mjs)
+// The older scan code comes from a PC up to 28.12.2026 only: with <repo> on such a version its two joins run, else they are left out.
+// What a newer PC shows: with-pc-four.mjs.
 // Owns: these joins. Never: an external server (ICE uses local host addresses), or a key, a number or a digit in what it prints.
 
 import assert from 'node:assert/strict';
@@ -14,6 +16,8 @@ const { meetingServer } = await desktop('test/unit/person/meeting-server.ts');
 const { others } = await desktop('test/unit/person/join-rig.ts');
 const { scanText } = await desktop('src/shared/person/index.ts');
 
+/** A newer PC reads the older scan code and shows none (MyIdService.codes). */
+const older = (t, desk) => typeof desk.service.openCode === 'function' || t.skip('this PC shows the newer code');
 const joining = async (mobile) => (await mobile.ask('digits')).joining;
 const digitsOn = (mobile) => until('the phone shows digits', async () => (await joining(mobile))?.digits, 25_000);
 const stopOn = (mobile, ms = 25_000) => until('the phone says why it stopped', async () => (await joining(mobile))?.stop, ms);
@@ -60,6 +64,7 @@ test('typed: wrong digits let nobody in, the next request has a new try, and bot
 test('scanned: the digits show once the PC in the code has said that it is there', { timeout: 90_000 }, async (t) => {
   const server = await meetingServer(t, { limits: LIMITS });
   const desk = await firstHome(t, 'Desk', server);
+  if (!older(t, desk)) return;
   await numberOf(desk);
   const mobile = phone(t, await freePort());
   await mobile.start(server.url);
@@ -76,6 +81,7 @@ test('without the server: typing needs it, a scan goes through the own network a
   const server = await meetingServer(t, { limits: LIMITS });
   const port = await freePort();
   const desk = await firstHome(t, 'Desk', server, near(DESK, port));
+  if (!older(t, desk)) return;
   const number = await numberOf(desk);
   await server.close();
   await desk.restart({ ...near(DESK, port), relay: { url: NOBODY, random: () => 0 } });

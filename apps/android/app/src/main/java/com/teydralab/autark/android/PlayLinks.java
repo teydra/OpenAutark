@@ -70,8 +70,8 @@ public final class PlayLinks {
 
     /** The pair link this app answers to (ConnectionAddress.fromLink); without a whole code it only opens the app. */
     private static String pair(String fragment) {
-        try { return ConnectionAddress.PAIR_LINK + ConnectionAddress.code(decoded(fragment.replace("#", ""))); }
-        catch (IllegalArgumentException none) { return SITE + "pair"; }
+        String code = ConnectionAddress.fromLink(ConnectionAddress.PAIR_LINK + decoded(fragment.replaceFirst("^#", "")));
+        return code == null ? SITE + "pair" : ConnectionAddress.whole(code) ? code : ConnectionAddress.PAIR_LINK + code;
     }
 
     /** Our public repository, whose front page and releases offer the APK: by its page, its files, its API and its archives. */

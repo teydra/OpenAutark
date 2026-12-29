@@ -9,6 +9,8 @@
 package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.ProofV2;
+import com.teydralab.autark.android.relay.find.Qr;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -43,7 +45,7 @@ public final class PersonPage {
         boolean ofCompany(String code);
         /** The QR code of `text` as data:image/…; on My ID's thread. */
         String picture(String text);
-        /** Whether two digits stand on the page, for somebody who types them elsewhere. */
+        /** Whether digits stand on the page, for somebody who types them elsewhere. */
         void digits(boolean shown);
         /** The page of a phone without a company: {name?} of the person who uses it. Null: the page is a company's. */
         Map<String, Object> home();
@@ -66,14 +68,15 @@ public final class PersonPage {
     static final String CAMERA_OPEN = "The camera is open already.";
     static final String COMPANY_CODE = "This code belongs to a company. Open My ID on your other device and scan the code there.";
     static final String OTHER_CODE = "This is not the QR code of a My ID.";
+    static final String OTHER_LINK = "This is not the link of a My ID. Copy it again on your other device.";
     /** A company's page asked for what only the page without a company may. */
     static final String NOT_HERE = "not here";
 
     private static final Map<String, List<String>> TAKES = new HashMap<>();
     static {
-        TAKES.put("get", Collections.emptyList());
+        TAKES.put("get", Collections.singletonList("four"));
         TAKES.put("first", Collections.singletonList("instead"));
-        TAKES.put("connect", Arrays.asList("number", "instead")); // what a code says comes from this phone's camera only
+        TAKES.put("connect", Arrays.asList("number", "url", "instead")); // one of the two; an older code comes from this phone's camera only
         TAKES.put("again", Collections.emptyList());
         TAKES.put("cancel", Collections.singletonList("waiting"));
         TAKES.put("qr", Collections.singletonList("size"));
@@ -81,6 +84,8 @@ public final class PersonPage {
         TAKES.put("falls", Collections.singletonList("key"));
         TAKES.put("remove", Arrays.asList("key", "asked", "mine"));
         TAKES.put("enter", Arrays.asList("digits", "group"));
+        TAKES.put("own", Arrays.asList("id", "yes"));
+        TAKES.put("link", Collections.emptyList());
         TAKES.put("decline", Collections.emptyList());
         TAKES.put("scan", Collections.singletonList("instead"));
         TAKES.put("newUser", Arrays.asList("name", "picture"));
@@ -90,8 +95,8 @@ public final class PersonPage {
         TAKES.put("make", Collections.singletonList("name"));
         TAKES.put("making", Collections.emptyList());
     }
-    private static final Set<String> MAY_MISS = new HashSet<>(Arrays.asList("instead", "waiting", "picture"));
-    private static final Set<String> PRESSED = new HashSet<>(Arrays.asList("first", "connect", "again", "remove", "enter", "decline", "scan", "newUser", "load", "make"));
+    private static final Set<String> MAY_MISS = new HashSet<>(Arrays.asList("instead", "waiting", "picture", "four", "number", "url"));
+    private static final Set<String> PRESSED = new HashSet<>(Arrays.asList("first", "connect", "again", "remove", "enter", "own", "link", "decline", "scan", "newUser", "load", "make"));
 
     /** The person's presses; whoever sees the touches tells it. */
     public final OwnPress press = new OwnPress();
@@ -195,17 +200,19 @@ public final class PersonPage {
         Map<String, Object> params = given == null ? Collections.emptyMap() : (Map<String, Object>) given;
         for (Map.Entry<String, Object> one : params.entrySet()) if (!takes.contains(one.getKey()) || !fits(one.getKey(), one.getValue())) return null;
         for (String name : takes) if (!params.containsKey(name) && !MAY_MISS.contains(name)) return null;
+        if ("connect".equals(call) && params.containsKey("number") == params.containsKey("url")) return null;
         return params;
     }
 
     /** As the PC takes them (desktop runtime/rpc/handlers/my-id.ts). */
     private static boolean fits(String name, Object value) {
         switch (name) {
-            case "instead": return value instanceof Boolean;
+            case "instead": case "four": case "yes": return value instanceof Boolean;
             case "size": return "small".equals(value) || "large".equals(value);
             case "number": return text(value, 40);
             case "digits": return text(value, 10);
-            case "group": case "waiting": return text(value, 64);
+            case "group": case "waiting": case "id": return text(value, 64);
+            case "url": return text(value, 300);
             case "key": return text(value, 100);
             case "name": return text(value, 80);
             case "picture": return value instanceof String && FirstUser.isPicture((String) value);
@@ -234,14 +241,24 @@ public final class PersonPage {
         boolean digits = !here.aside(), instead = Boolean.TRUE.equals(params.get("instead"));
         String key = Json.str(params, "key");
         switch (name) {
-            case "get": look(digits, call); break;
+            case "get": {
+                boolean older = !Boolean.TRUE.equals(params.get("four"));
+                door.test(my -> my.pageIsOlder(older));
+                look(digits, call);
+                break;
+            }
             case "newUser": {
                 String no = runs() ? here.newUser(Json.str(params, "name"), Json.str(params, "picture")) : OFF;
                 if (no == null) look(digits, call); else call.end("error", no);
                 break;
             }
             case "first": ask(call, my -> my.first(instead, call)); break;
-            case "connect": ask(call, my -> my.join(Json.str(params, "number"), null, instead, then(my, digits, call))); break;
+            case "connect": {
+                String url = Json.str(params, "url");
+                if (url != null && !ofThisVersion(url)) call.end("error", OTHER_LINK);
+                else ask(call, my -> my.join(Json.str(params, "number"), url, instead, then(my, digits, call)));
+                break;
+            }
             case "again": ask(call, my -> my.joinAgain(then(my, digits, call))); break;
             case "cancel": ask(call, my -> {
                 String waiting = Json.str(params, "waiting");
@@ -249,6 +266,11 @@ public final class PersonPage {
                 my.get(digits, call);
             }); break;
             case "enter": ask(call, my -> my.enter(Json.str(params, "digits"), Json.str(params, "group"), true, call)); break;
+            case "own": ask(call, my -> my.own(Json.str(params, "id"), Boolean.TRUE.equals(params.get("yes")), true, call)); break;
+            case "link": ask(call, my -> {
+                String url = digits ? my.link() : null;
+                call.is(url == null ? null : Json.map("url", url));
+            }); break;
             case "decline": ask(call, my -> { my.decline(); call.is(Json.map("ok", true)); }); break;
             case "falls": ask(call, my -> call.is(Json.map("falls", my.falls(key)))); break;
             case "remove": ask(call, my -> my.remove(key, (List<String>) params.get("mine"), (List<String>) params.get("asked"), call)); break;
@@ -304,9 +326,15 @@ public final class PersonPage {
         return all;
     }
 
+    /** The code of a My ID that names a device; one that names a number is an older version's (ScanCode). */
+    private static boolean ofThisVersion(String code) {
+        Qr qr = Qr.read(code);
+        return qr != null && qr.want.equals(ProofV2.DEVICE);
+    }
+
     private Map<String, Object> code(MyIdService my) {
         String url = my.openCode();
-        return url == null ? null : Json.map("number", ScanCode.read(url).number, "url", url, "qrDataUrl", here.picture(url));
+        return url == null ? null : Json.map("number", my.number(), "url", url, "qrDataUrl", here.picture(url));
     }
 
     private void ask(Call call, Consumer<MyIdService> work) {
@@ -390,7 +418,7 @@ public final class PersonPage {
         /** Each time the camera reads a code. True: the camera closes. `says` hears a sentence about a code that does not belong here, once each. */
         public boolean read(String code, Consumer<String> says) {
             if (scan != this) return true;
-            if (ScanCode.read(code) == null) {
+            if (!ofThisVersion(code) && ScanCode.read(code) == null) {
                 if (!code.equals(last)) says.accept(here.ofCompany(code) ? COMPANY_CODE : OTHER_CODE);
                 last = code;
                 return false;

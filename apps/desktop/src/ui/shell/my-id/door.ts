@@ -8,6 +8,7 @@
 // answer {going: true} after 20 s while the company is on its way, and loading then waits on;
 // make {name} has one of the person's PCs make a company and loads it here: it ends as load does, or {going, name}; making tells at once
 // what became of it, {idle: true} without one; {t:'myId.updated'} when something changed; {t:'myId.show'} after a tap on "A new device of yours".
+// An app whose status says myIdFour:true knows the digits, links and yes of this version; get {four: true} tells it that this page does too.
 // Owns: where a My ID call goes, and what is believed of the app's answers. Never: a call to a PC from a phone's page.
 
 import { signal } from '@preact/signals';
@@ -39,6 +40,9 @@ export function myIdHere(): boolean {
 export const onPhone = (): boolean => inNativeApp();
 /** Whether this device can scan the code of another one: only the phone app has a camera, and there has to be a code. */
 export const canScan = (): boolean => qrOn.value && onPhone();
+
+/** Whether this device knows four digits and the copied link. An older phone app has two digits and the camera alone. */
+export const fourHere = (): boolean => !onPhone() || nativeCan('myIdFour');
 
 /** A PC view belongs to one open port. A phone page gets its answers locally, even while its PC is away. */
 export function myIdPort(): symbol | null | undefined {
@@ -77,7 +81,7 @@ async function phoneLoad(call: 'load' | 'loading', key: string): Promise<unknown
 const askPhone = (method: MyIdMethod, params: unknown): Promise<unknown> =>
   method === 'myId.companies' || method === 'myId.loads' ? phoneCompanies()
     : method === 'myId.load' ? phoneLoad('load', (params as Methods['myId.load']['params']).key)
-      : askApp(method.slice('myId.'.length), params, ANSWER_MS);
+      : askApp(method.slice('myId.'.length), method === 'myId.get' && fourHere() ? { four: true } : params, ANSWER_MS);
 
 /** The end of a load this phone began before this page was here. */
 export async function awaitLoad(key: string): Promise<Methods['myId.load']['result']> {

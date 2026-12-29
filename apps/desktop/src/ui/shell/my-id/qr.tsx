@@ -1,4 +1,4 @@
-// My ID large, in the place of the menu's rows (23. and 26.12.2026): the QR code, the number under it, and Copy. On a PC the
+// My ID large, in the place of the menu's rows (23. and 26.12.2026): the QR code, the number under it, and Copy. The
 // code's link can be copied as text, for a new device without a camera; who comes with it needs a yes here (own.tsx).
 // While My ID has no QR code in this build (door.ts qrOn) the number stands alone and nothing speaks of a code. While this
 // view is open, a new device's request shows at once in its place (menu.tsx). Who came in with the code asks nothing here, so
@@ -13,7 +13,7 @@ import { toastError } from '../../lib/toasts.ts';
 import { groupDigits } from '../../settings/connect-text.ts';
 import { useSubmit } from '../../settings/controls.tsx';
 import { BackRow, OldRow, whole } from './bar.tsx';
-import { askMyId, onPhone, qrOn } from './door.ts';
+import { askMyId, fourHere, onPhone, qrOn } from './door.ts';
 import { myId, qrFailed } from './state.ts';
 import { addedThen, COPY_LINK, deviceName, largeLine, LINK_COPIED, NO_CODE, NO_LINK, tooMany } from './words.ts';
 
@@ -77,7 +77,7 @@ export function QrView(props: { number: string; qr?: string; coming: boolean; fu
       </div>
       <div role="status">{came && <p class="my-id-added"><Added name={deviceName(came)} device={came} /></p>}</div>
       <div class="menu-section my-id-steps">
-        {props.qr && !onPhone() && <CopyLink />}
+        {props.qr && fourHere() && <CopyLink />}
         {props.onOld && <OldRow onPress={props.onOld} />}
         <button type="button" class="menu-item" onClick={props.onSettings}><span class="menu-label">Settings</span>{keys && <span class="menu-hint">{keys}</span>}</button>
       </div>

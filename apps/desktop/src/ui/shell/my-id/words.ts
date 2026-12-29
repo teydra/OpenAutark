@@ -21,6 +21,8 @@ export const goneLabel = (name: string): string => `Don’t wait for ${name}`;
 /** Two My IDs of one person never become one by themselves: it would open the companies of both everywhere. */
 export const twinLine = (name: string): string => `${name} is yours too and has another My ID.`;
 export const TWIN_BUTTON = 'Use one My ID for both';
+/** After a scan or a pasted link: a copied link needs a yes on the device it came from, a scan none, and which one it was this device can't tell. */
+export const WAITS_THERE = 'Waiting for your other device. If it asks, say yes there.';
 export const TYPE_THEM = 'Type them on your other device yourself. Don’t give them to other people.';
 /** Under four digits: an older version there asks for two. `holds`: one of them has the request, so it is no question any more. */
 export const olderLine = (holds: boolean): string => (holds ? 'Your other device has an older version. Type the first two.' : 'Older version? Type the first two.');
@@ -109,12 +111,12 @@ export function stopOf(stop: JoinStop, scans: boolean, when?: string, left = fal
   switch (stop) {
     case 'no-match': return { line: `That did not match. If you had not typed yet, somebody else answered.${scan(' Scan the QR code instead.', '')}`, next: 'again', button: 'New numbers' };
     case 'two-ids': return { line: `Two different My IDs answer to this number. ${scan('Scan the QR code on your other device.', 'On your other device choose “Use another My ID”, then type the new number here.')}`, next: 'type' };
-    case 'late': return { line: left ? LEFT_BETWEEN : 'Nobody typed the numbers in time.', next: 'again', button: 'New numbers' };
+    case 'late': return { line: left ? LEFT_BETWEEN : 'Nobody typed the numbers in time, or the connection broke off.', next: 'again', button: 'New numbers' };
     case 'declined': return { line: 'Your other device declined.', next: 'again', button: 'New numbers' };
     case 'nobody': return { line: `No device answers under this number.${now} Open Autark on your other device.`, next: 'again', button: 'Try again' };
     case 'full': return { line: scan('Other devices are asking right now. Scan the QR code, or try again in 5 minutes.', 'Other devices are asking right now. Put both devices on the same Wi-Fi, or try again in 5 minutes.'), next: 'again', button: 'Try again' };
     case 'rest': return { line: scan('Scan the QR code on your other device.', 'Another device keeps answering for this My ID. On your other device choose “Use another My ID”, then type the new number here.'), next: 'type' };
-    case 'scan': return { line: scan('Scan the code again.', 'Your other device did not answer. Type its My ID again.'), next: 'type' };
+    case 'scan': return { line: scan('Your other device did not answer. Scan its code again.', 'Your other device did not answer. Type its My ID again.'), next: 'type' };
     case 'offline': return { line: scan('Connect to the internet first, or scan the QR code on your other device.', 'Connect to the internet first.'), next: 'again', button: 'Try again' };
     case 'busy': return { line: when ? `Could not connect. Try again at ${when}.` : 'Could not connect. You can try again now.', next: 'again', button: 'Try again' };
     case 'old-app': return { line: 'Update Autark on both devices, then try again. Keep your existing companies and pairings.', next: 'again', button: 'Try again' };

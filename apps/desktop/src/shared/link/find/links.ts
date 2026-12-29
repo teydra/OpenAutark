@@ -1,9 +1,11 @@
 // The two addresses that carry a root (28.12.2026). Neither part behind the # ever reaches a server.
 //   QR          https://openautark.com/my-id/#id2.<91 characters>.id   68 bytes: version 2 | purpose | fingerprint of the showing
 //               device (32) | value (16) | three local addresses, IPv4 and port (6 each); places not used are zeros, at the end
+//               A company's begins with …/pair/#id2.: a phone's own camera opens Autark with that address. It is read
+//               under either; a device's or a friend's stands under /my-id/ alone.
 //   guest link  https://openautark.com/meet/#3-<33 characters>   one number, highest byte first: 8 bytes that name the host's
 //               key | 16 random bytes; 58 letters, none easily taken for another; `1` (nothing) fills it up in front
-// Each has one spelling: what does not come out the same when written again is refused.
+// The characters have one spelling: what does not come out the same when written again is refused.
 // Bytes: test/link-vectors/find-v1.json, `qr` and `link`.
 // Owns: writing and reading both. Never: whether a value is still open, or who may come in.
 
@@ -13,6 +15,8 @@ import { ipKind, isPort } from './address.ts';
 import { readB64u, type Want } from './messages.ts';
 
 export const QR_START = 'https://openautark.com/my-id/#id2.';
+/** How a company's begins; Android opens the app for this path (AndroidManifest.xml). */
+export const COMPANY_QR_START = 'https://openautark.com/pair/#id2.';
 const QR_END = '.id';
 const QR_VERSION = 2;
 const QR_BYTES = 68;
@@ -36,15 +40,17 @@ export function qrText({ want, fingerprint, value, at }: Qr): string {
     if (ipKind(ip) !== 4 || !isPort(port, LEAST_PORT)) throw new Error(`not a local address: ${place}`);
     out.set([...ip.split('.').map(Number), Number(port) >> 8, Number(port) & 255], PLACES + i * PLACE);
   });
-  return `${QR_START}${b64url(out)}${QR_END}`;
+  return `${want === 'company' ? COMPANY_QR_START : QR_START}${b64url(out)}${QR_END}`;
 }
 
 /** What a scanned text says; undefined: it is no such code. */
 export function readQr(text: unknown): Qr | undefined {
-  if (typeof text !== 'string' || !text.startsWith(QR_START) || !text.endsWith(QR_END)) return undefined;
-  const bytes = readB64u(text.slice(QR_START.length, -QR_END.length), QR_BYTES);
+  if (typeof text !== 'string' || !text.endsWith(QR_END)) return undefined;
+  const start = [QR_START, COMPANY_QR_START].find((one) => text.startsWith(one));
+  if (!start) return undefined;
+  const bytes = readB64u(text.slice(start.length, -QR_END.length), QR_BYTES);
   const want = PURPOSES[(bytes?.[1] ?? 0) - 1];
-  if (!bytes || bytes[0] !== QR_VERSION || !want) return undefined;
+  if (!bytes || bytes[0] !== QR_VERSION || !want || start === COMPANY_QR_START && want !== 'company') return undefined;
   const at: string[] = [];
   let ended = false;
   for (let from = PLACES; from < QR_BYTES; from += PLACE) {

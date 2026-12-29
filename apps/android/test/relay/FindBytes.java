@@ -341,7 +341,7 @@ final class FindBytes {
 
     // ------------------------------------------------------------------ QR text and guest link
 
-    private static final String QR = "https://openautark.com/my-id/#id2.", LINK = "https://openautark.com/meet/#3-";
+    private static final String QR = "https://openautark.com/my-id/#id2.", COMPANY_QR = "https://openautark.com/pair/#id2.", LINK = "https://openautark.com/meet/#3-";
     private static final List<String> WANTS = Arrays.asList("", "device", "person", "company");
 
     static byte[] qrBytes(String want, byte[] fingerprint, byte[] value, List<?> at) {
@@ -355,13 +355,15 @@ final class FindBytes {
         return out;
     }
 
-    static String qrText(byte[] bytes) { return QR + Crypto.b64url(bytes) + ".id"; }
+    static String qrText(byte[] bytes) { return (bytes[1] == 3 ? COMPANY_QR : QR) + Crypto.b64url(bytes) + ".id"; }
 
     /** What the QR says, in the fields of the vectors, or null. */
     static Map<String, Object> readQr(String text) {
-        if (!text.startsWith(QR) || !text.endsWith(".id") || text.length() != QR.length() + 91 + 3) return null;
-        byte[] raw = b64u(text.substring(QR.length(), QR.length() + 91));
-        if (raw == null || raw.length != 68 || raw[0] != 2 || raw[1] < 1 || raw[1] > 3) return null;
+        boolean company = text.startsWith(COMPANY_QR);
+        int start = (company ? COMPANY_QR : QR).length();
+        if (!company && !text.startsWith(QR) || !text.endsWith(".id") || text.length() != start + 91 + 3) return null;
+        byte[] raw = b64u(text.substring(start, start + 91));
+        if (raw == null || raw.length != 68 || raw[0] != 2 || raw[1] < 1 || raw[1] > 3 || company && raw[1] != 3) return null;
         List<Object> at = new ArrayList<>();
         boolean empty = false;
         for (int i = 50; i < 68; i += 6) {

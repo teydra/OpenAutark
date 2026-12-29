@@ -64,6 +64,7 @@ final class OfferCode {
         LinearLayout column = look.column(look.bg);
         column.addView(look.text(shown.text, 18, look.ink, true), look.spaced(16, 0));
         TextView digits = look.text(CodeWords.spaced(shown.code), 44, look.ink, true);
+        digits.setVisibility(shown.code.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE); // only the Accept there is left
         digits.setMaxLines(1);
         digits.setAutoSizeTextTypeUniformWithConfiguration(20, 44, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         column.addView(digits, look.spaced(16, 64));

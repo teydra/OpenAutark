@@ -24,7 +24,7 @@ ${pageHero({
       <ol>
         <li>On the phone you want to add, open ${site.name}. On <em>Who uses this device?</em>, choose <em>Connect with My ID</em>. If you’re adding another user to a phone already set up, open the profile menu and tap <em>+</em> to find that choice.</li>
         <li>Tap <em>Scan</em> and point the in-app camera at the original QR code.</li>
-        <li>Enter the two numbers shown on the phone on the device that displayed the QR code.</li>
+        <li>If the phone shows numbers, type them on the device that displayed the QR code.</li>
         <li>On the phone, pick a company under <em>On your other devices</em> and tap <em>Add to this device</em>. You can also stop after linking the user.</li>
       </ol>
       <p class="small muted">To change the current user’s My ID instead of adding another user, open the profile menu on the phone. If it already shows a My ID, tap the gear and choose <em>Use another My ID</em>. Then choose <em>No, connect it to my other device</em> and scan inside the app.</p>
