@@ -7,7 +7,8 @@
 // It is asked only when somebody who is at their device has the chat before them (chats.look, ui/chat/glance.ts), and then
 // only when something changed and the pause it chose itself is over, or when a new job began: work nobody looks at costs
 // nothing, and the first look after a while catches up. One question covers all jobs of the chat; one runs at a time in this runtime.
-// Each goal keeps what was drawn for it last, in memory only: the helper sees it again, the steps stay and nothing goes back.
+// Each goal keeps what was drawn for it last, in memory only: the helper sees it again with
+// what the worker said since, so that the bar follows a long job, and nothing goes back.
 // In between questions the PC keeps chosen counts current, also after a split's parent turn ends.
 // A line is shown to everyone in the chat, so a job counts only when all of them may read what it works on (openTo).
 // Owns: when the helper is asked and what it reads. Never: a job's state, who may see it
@@ -40,23 +41,33 @@ export const FAIL_MS = 3 * 60_000;
 const SPARE_MS = 2 * 60_000;
 const ASK_MS = 30_000;
 
-const PART_CHARS = 2_560, NOTES = 4, NOTE_CHARS = 240, LINES = 6, LINE_CHARS = 200, PART_NAME_CHARS = 40;
+const PART_CHARS = 2_560, NOTES = 4, NOTE_CHARS = 240, BETWEEN = 8, BETWEEN_CHARS = 150, LINES = 6, LINE_CHARS = 200, PART_NAME_CHARS = 40;
+/** So many notes of a run are read back: an hour or two of talk. */
+const NOTES_READ = 80;
+/** So long at one step: the steps after it were perhaps named for other work. And so long a chat job without a goal shows no estimate. */
+const STOOD_MS = 15 * 60_000, OPEN_MS = 10 * 60_000;
 const CHATS_MAX = 200, GOALS_MAX = 400;
 
-interface Said { seq: number; words: string }
+interface Said { seq: number; words: string; at: number }
 
 /** What a run said between its steps, newest first (turn-attempt.ts journals it as note 'Update'), without its chat blocks. */
 function saidBy(s: GlanceServices, runId: string, limit: number): Said[] {
-  const rows = s.db.all<{ seq: number; data: string }>(
-    `SELECT seq, data FROM run_items WHERE run_id = ? AND kind = 'note' AND name = 'Update' ORDER BY seq DESC LIMIT ?`, [runId, limit]);
+  const rows = s.db.all<{ seq: number; data: string; created_at: number }>(
+    `SELECT seq, data, created_at FROM run_items WHERE run_id = ? AND kind = 'note' AND name = 'Update' ORDER BY seq DESC LIMIT ?`, [runId, limit]);
   return rows.flatMap((row) => {
     const words = chatBlocks(str((JSON.parse(row.data) as { text?: unknown } | null)?.text), { final: true }).rest.trim();
-    return words ? [{ seq: row.seq, words }] : [];
+    return words ? [{ seq: row.seq, words, at: row.created_at }] : [];
   });
 }
 
+/** Of what lies between the newest notes and the last look (or the start), some evenly spread ones, newest first: a look may come after an hour. */
+function spread(notes: Said[]): Said[] {
+  if (notes.length <= BETWEEN) return notes;
+  return Array.from({ length: BETWEEN }, (_, at) => notes[Math.round(at * (notes.length - 1) / (BETWEEN - 1))]!);
+}
+
 /** `goal`: what stays the same over a job's turns, so that a later turn goes on with the same drawing. */
-interface Job extends GlanceJob { run: AgentActivity; lines: string[]; mark: string; goal: string; counter?: string }
+interface Job extends GlanceJob { run: AgentActivity; lines: string[]; mark: string; goal: string; counter?: string; newest?: number }
 
 /** Whether everyone in this chat may read all this run works for: its task, and each other chat it serves. `readers`: the people of the organisation in the chat; the owner reads all of it. */
 function openTo(s: GlanceServices, run: AgentActivity, chatId: string, readers: readonly string[]): boolean {
@@ -72,7 +83,7 @@ function openTo(s: GlanceServices, run: AgentActivity, chatId: string, readers: 
 
 /** A split normally starts AFTER its parent turn ends. Put one group counter on its first live part,
  *  transferring it as parts end. Never borrow another part's words or its chat to describe this one. */
-function jobsFor(s: GlanceServices, runs: AgentActivity[], now: number, readers: readonly string[], chatId: string): Job[] {
+function jobsFor(s: GlanceServices, runs: AgentActivity[], now: number, readers: readonly string[], chatId: string, drawn: Desk['drawn']): Job[] {
   const groups = new Map<string, SplitGroupView | undefined>();
   const taken = new Set<string>();
   const jobs: Job[] = [];
@@ -88,19 +99,26 @@ function jobsFor(s: GlanceServices, runs: AgentActivity[], now: number, readers:
     if (now - (group?.startedAt ?? group?.createdAt ?? run.startedAt) < FIRST_MS) continue;
     if (group && (taken.has(group.id) || runs.some((other) => other.runId === group?.parentRunId))) group = undefined;
     if (group) taken.add(group.id);
-    jobs.push(jobOf(s, run, now, chatId, readers, group));
+    jobs.push(jobOf(s, run, now, chatId, readers, drawn, group));
   }
   return jobs;
 }
 
-function jobOf(s: GlanceServices, run: AgentActivity, now: number, chatId: string, readers: readonly string[], shared?: SplitGroupView): Job {
-  const said = saidBy(s, run.runId, NOTES);
+function jobOf(s: GlanceServices, run: AgentActivity, now: number, chatId: string, readers: readonly string[], drawn: Desk['drawn'], shared?: SplitGroupView): Job {
+  const all = saidBy(s, run.runId, NOTES_READ);
+  const said = all.slice(0, NOTES);
   // Only a fixed phrase from the tool's name. Neither the live step (possibly a command or thought)
   // nor a tool's arguments, result or arbitrary name belong in this question.
   const call = s.db.all<{ name: string | null }>(
     "SELECT name FROM run_items WHERE run_id = ? AND kind = 'tool_call' ORDER BY seq DESC LIMIT 1", [run.runId])[0];
   const action = call?.name ? toolDoing(call.name) : undefined;
   const task = run.taskId ? s.tasks.get(run.taskId) : undefined;
+  const goal = run.split || !task ? run.runId : [task.id, task.title, task.doneWhen].join('\n');
+  const before = drawn.get(goal);
+  const last = before && { ...before, stood: before.since !== undefined && now - before.since >= STOOD_MS };
+  const known = last?.run === run.runId ? last.seq ?? 0 : 0;
+  const between = spread(all.slice(NOTES).filter((note) => note.seq > known));
+  const minute = (at: number) => Math.max(0, Math.round((at - run.startedAt) / 60_000));
   const group: SplitGroupView | undefined = run.split ? undefined : s.splits?.list({ parentRunId: run.runId, limit: 1 })[0];
   const parts = group?.splits ?? [];
   // Keep the whole current group, not only its first few parts. Shorten each note as the group grows.
@@ -128,12 +146,14 @@ function jobOf(s: GlanceServices, run: AgentActivity, now: number, chatId: strin
     ...(action ? [`Recent action: ${action}`] : []),
     ...(counted ? [`Counted: ${counted.done} of ${counted.total} ${units.length >= 2 ? 'parts' : 'to-dos'} done${shared ? ' in the whole group' : ''}`] : []),
     ...(plan ? [`Its own plan: ${plan}`] : []),
-    ...said.map((note, at) => `${at ? 'Earlier' : 'Newest'} note: ${oneLine(note.words, NOTE_CHARS)}`),
+    ...said.map((note, at) => `${at ? 'Earlier' : 'Newest'} note${known && note.seq <= known ? ', known to you' : ''}: ${oneLine(note.words, NOTE_CHARS)}`),
+    ...(between.length ? [`Before that, ${known ? 'since your last answer' : 'since it began'}, newest first:`, ...between.map((note) => `  minute ${minute(note.at)}: ${oneLine(note.words, BETWEEN_CHARS)}`)] : []),
     ...partsSaid.map(({ part, said: last }) => `Part "${oneLine(part.title, titleChars)}" (${part.status})${last ? `: ${oneLine(last.words, noteChars)}` : ''}`),
   ];
   return {
-    run, lines, ...(title ? { title } : {}), goal: run.split || !task ? run.runId : [task.id, task.title, task.doneWhen].join('\n'), ...(counted ? { counted, counter } : {}), ...(own ? { parts: own } : {}),
-    notes: [...said.map((note) => note.words), ...partsSaid.flatMap(({ said: last }) => (last ? [last.words] : []))],
+    run, lines, ...(title ? { title } : {}), goal, ...(last ? { last } : {}), ...(all[0] ? { newest: all[0].seq } : {}),
+    ...(!task && !run.split && !plan && now - run.startedAt < OPEN_MS ? { open: true } : {}), ...(counted ? { counted, counter } : {}), ...(own ? { parts: own } : {}),
+    notes: [...[...said, ...between].map((note) => note.words), ...partsSaid.flatMap(({ said: last }) => (last ? [last.words] : []))],
     mark: said.length || units.length || counted || action || run.split || task
       ? [run.runId, action, said[0]?.seq, plan, counter, counted?.done, counted?.total, ended, ...partsSaid.map(({ said: last }) => last?.seq)].join(':') : '',
   };
@@ -216,7 +236,7 @@ export async function lookAt(s: GlanceServices, chatId: string): Promise<boolean
     const current = () => {
       const readers = s.chats.members(chatId).map((member) => member.memberId).filter(isPersonId);
       const runs = live.of(chatId).filter((run) => !run.deviceId && !run.queued && !run.fold && openTo(s, run, chatId, readers)).slice(0, JOBS);
-      return jobsFor(s, runs, s.clock.now(), readers, chatId);
+      return jobsFor(s, runs, s.clock.now(), readers, chatId, desk.drawn);
     };
     const jobs = current();
     const seen = jobs.map((job) => job.mark).filter(Boolean).join(' ');
@@ -235,10 +255,9 @@ export async function lookAt(s: GlanceServices, chatId: string): Promise<boolean
     }
     desk.alone = undefined;
     desk.asking = true;
-    for (const job of jobs) job.last = desk.drawn.get(job.goal);
     const prompt = [
       'Chat, its last lines:', ...chatLines(s, chatId), '',
-      'Jobs:', ...jobs.map((job, at) => [`J${at + 1}`, ...[...job.lines, ...lastLine(job.last)].map((line) => `  ${line}`)].join('\n')),
+      'Jobs:', ...jobs.map((job, at) => [`J${at + 1}`, ...[...job.lines, ...lastLine(job.last, began)].map((line) => `  ${line}`)].join('\n')),
     ].join('\n');
     const reply = await helper({ purpose: 'glance', system: SYSTEM_GLANCE, prompt, schema: GLANCE_SCHEMA, effort: 'low', allowPaid: false, signal: AbortSignal.timeout(ASK_MS), deadlineMs: ASK_MS })
       .catch((error: unknown) => {
@@ -254,7 +273,9 @@ export async function lookAt(s: GlanceServices, chatId: string): Promise<boolean
     for (const [at, job] of jobs.entries()) {
       const shown = shownFor[at];
       if (shown?.steps || shown?.estimate !== undefined) keep(desk.drawn, job.goal, {
-        ...(shown.steps ?? (job.last?.names ? { names: job.last.names, at: job.last.at } : {})), estimate: shown.estimate ?? job.last?.estimate }, GOALS_MAX);
+        ...(shown.steps ?? (job.last?.names ? { names: job.last.names, at: job.last.at } : {})), estimate: shown.estimate ?? job.last?.estimate,
+        run: job.run.runId, seq: job.newest, when: began,
+        since: shown.steps && shown.steps.at !== job.last?.at ? began : job.last?.since ?? began }, GOALS_MAX);
       if (job.counter && job.counted) {
         if (shown && !shown.steps && shown.total === job.counted.total && shown.done === job.counted.done) {
           choices.set(job.counter, shown.unit ?? '');
@@ -288,9 +309,13 @@ function keep<T>(map: Map<string, T>, key: string, entry: T, max: number): void 
   if (map.size > max) map.delete(map.keys().next().value!);
 }
 
-function lastLine(last: LastDrawn | undefined): string[] {
+function lastLine(last: LastDrawn | undefined, now: number): string[] {
+  if (last?.names && last.stood) {
+    const quoted = last.names.slice(0, (last.at ?? 0) + 1).map((name) => `"${name}"`), here = quoted.at(-1)!;
+    return [`Your last answer: steps ${quoted.join(', ')}, at ${quoted.length}${last.estimate === undefined ? '' : `; about ${last.estimate} percent`}. It has stood at ${here} for ${Math.round((now - last.since!) / 60_000)} min. What you had named after it is left out, for the work may have gone another way: after ${here}, name anew what the notes show it doing now and what still follows, and move at on if ${here} is over.`];
+  }
   const said = [last?.names && `steps ${last.names.map((name) => `"${name}"`).join(', ')}, at ${(last.at ?? 0) + 1}`, last?.estimate !== undefined && `about ${last.estimate} percent`].filter(Boolean);
-  return said.length ? [`Your last answer: ${said.join('; ')}`] : [];
+  return said.length ? [`Your last answer${last?.when === undefined ? '' : `, ${Math.round((now - last.when) / 60_000)} min ago`}: ${said.join('; ')}`] : [];
 }
 
 const kindOf = (shown: Partial<RunGlance> | undefined): string => !shown ? 'nothing'

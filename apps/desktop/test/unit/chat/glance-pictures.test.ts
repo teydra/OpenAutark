@@ -22,7 +22,7 @@ test('steps show under short, different names, with the current one inside them;
   }
 });
 
-test('for the same goal the steps keep their names and nothing goes back; an estimate fits its step and never says it is over', () => {
+test('for the same goal the steps so far keep their names and nothing goes back; an estimate fits its step and never says it is over', () => {
   const steps = { show: 'steps', stage, names: ['Plan', 'Build', 'Test', 'Publish'], at: 3, percent: 60 };
   const names = steps.names;
   assert.deepEqual(accepted(steps, job()), { stage, steps: { names, at: 2 }, estimate: 60 });
@@ -32,6 +32,23 @@ test('for the same goal the steps keep their names and nothing goes back; an est
   assert.deepEqual(accepted({ ...steps, at: 4, percent: 100 }, job({ last })), { stage, steps: { names, at: 3 }, estimate: 95 });
   assert.deepEqual(accepted({ ...steps, percent: null }, job({ last })), { stage, steps: { names, at: 2 }, estimate: 60 });
   assert.deepEqual(accepted({ show: 'percent', stage, percent: 70 }, job({ notes: ['70 % copied'], last })), { stage, percent: 70 }, 'what a worker wrote is no estimate');
+});
+
+test('steps still ahead follow the work: renamed, added or left out, and the bar never falls behind what it showed', () => {
+  const last = { names: ['Write audio', 'Connect bubble', 'Build phone', 'Add panel'], at: 2, estimate: 60 };
+  const next = (names: string[], at: number, percent: number) => accepted({ show: 'steps', stage, names, at, percent }, job({ last }));
+  assert.deepEqual(next(['Write audio', 'Connect bubble', 'Build phone', 'Merge'], 4, 80), { stage, steps: { names: ['Write audio', 'Connect bubble', 'Build phone', 'Merge'], at: 3 }, estimate: 80 });
+  assert.deepEqual(next(['Something else', 'Build phone', 'Add panel', 'Test', 'Merge'], 3, 70),
+    { stage, steps: { names: ['Write audio', 'Connect bubble', 'Build phone', 'Add panel', 'Test', 'Merge'], at: 3 }, estimate: 67 }, 'half the pieces are filled as before, and the estimate still rises');
+  assert.deepEqual(next(['Build phone', 'Add panel', 'Test', 'Merge', 'Publish'], 1, 60)!.steps, { names: ['Write audio', 'Connect bubble', 'Build phone', 'Publish'], at: 2 }, 'no longer list while the step is the same');
+  assert.deepEqual(accepted({ show: 'steps', stage, names: ['Test', 'Merge'], at: 1, percent: 65 }, job({ last: { ...last, stood: true } }))!.steps,
+    { names: ['Write audio', 'Connect bubble', 'Build phone', 'Test', 'Merge'], at: 3 }, 'after a long stand the new steps follow the old ones even when the current one is not repeated');
+});
+
+test('a chat job that has just begun and names no end shows that it runs, not a made-up number', () => {
+  const steps = { show: 'steps', stage, names: ['Read', 'Answer'], at: 2, percent: 85 };
+  assert.deepEqual(accepted(steps, job({ open: true })), { stage, flow: true });
+  assert.equal(accepted({ ...steps, show: 'percent', percent: 70 }, job({ open: true, notes: ['70 % copied'] }))!.percent, 70, 'what its worker wrote counts at once');
 });
 
 test('a chart needs one note that names every amount and what it is', () => {
