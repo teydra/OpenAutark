@@ -141,7 +141,7 @@ function RunRow(props: RowProps) {
   return (
     <div class={`work-job ${place}${open ? ' open' : ''}`}>
       <div class="work-head">
-        <button type="button" class={`work-tap${small ? ' drawn' : ''}`} data-run-id={run.runId} title={full}
+        <button type="button" class={`work-tap${small ? ' drawn' : ''}${small && !said ? ' unsaid' : ''}`} data-run-id={run.runId} title={full}
           {...(need ? {} : { 'aria-expanded': open, 'aria-controls': id })} onClick={() => (need ? openNeed(chatId, job) : props.onToggle())}>
           <span class="sr-only">{`${name}: `}</span>
           <Words say={say} more={small || open ? undefined : step} />
