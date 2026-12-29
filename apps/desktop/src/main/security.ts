@@ -129,11 +129,15 @@ export function allowPermissionRequest(facts: PermissionFacts, media: MediaArm):
   return kinds.every(kind => (kind === 'audio' || kind === 'video') && media.armed(kind));
 }
 
-/** setPermissionCheckHandler: mirrors the request rules for the synchronous checks. */
+/**
+ * setPermissionCheckHandler: mirrors the request rules, except for audio. That check opens no microphone (the request above does);
+ * it tells our page the names of the sound devices, and WebRTC the numeric address of this PC instead of an mDNS name. Without it a
+ * guest on the same network can be refused when no microphone was armed in the last 15 s.
+ */
 export function allowPermissionCheck(facts: PermissionFacts, media: MediaArm): boolean {
   if (!facts.trusted) return false;
   if (HARMLESS.has(facts.permission)) return true;
   if (facts.permission === 'display-capture') return media.armed('video');
   if (facts.permission !== 'media') return false;
-  return (facts.mediaType === 'audio' || facts.mediaType === 'video') && media.armed(facts.mediaType);
+  return facts.mediaType === 'audio' || (facts.mediaType === 'video' && media.armed('video'));
 }

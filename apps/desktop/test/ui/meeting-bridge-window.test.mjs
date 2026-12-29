@@ -75,9 +75,8 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   await mkdir(shots, { recursive: true });
   const microphone = path.join(profile, 'beeps.wav');
   await writeFile(microphone, beeps(INSIDE, 20));
-  // The host can answer a guest before its microphone is open. Give it numeric LAN candidates here (no STUN is reachable), not mDNS names.
   const app = await electron.launch({
-    executablePath: electronPath, args: [root, '--disable-features=WebRtcHideLocalIpsWithMdns', '--mute-audio', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`], cwd: root, timeout: 60_000,
+    executablePath: electronPath, args: [root, '--mute-audio', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`], cwd: root, timeout: 60_000,
     env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
   });
   let rpc;

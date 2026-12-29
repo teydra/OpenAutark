@@ -93,9 +93,12 @@ test('permission requests: default deny, media only while armed for every kind',
   assert.equal(request('media', ['audio']), false, 'expired');
 });
 
-test('permission checks mirror the request rules', () => {
+test('permission checks mirror the request rules, only audio is always known to our page', () => {
   const media = new MediaArm();
-  assert.equal(allowPermissionCheck({ trusted: true, permission: 'media', mediaType: 'audio' }, media), false);
+  assert.equal(allowPermissionCheck({ trusted: true, permission: 'media', mediaType: 'audio' }, media), true, 'unarmed: WebRTC names the numeric address');
+  assert.equal(allowPermissionRequest({ trusted: true, permission: 'media', mediaTypes: ['audio'] }, media), false, 'the microphone itself stays shut');
+  assert.equal(allowPermissionCheck({ trusted: false, permission: 'media', mediaType: 'audio' }, media), false);
+  assert.equal(allowPermissionCheck({ trusted: true, permission: 'media', mediaType: 'video' }, media), false);
   media.arm(['video']);
   assert.equal(allowPermissionCheck({ trusted: true, permission: 'media', mediaType: 'video' }, media), true);
   assert.equal(allowPermissionCheck({ trusted: true, permission: 'media', mediaType: 'unknown' }, media), false);
