@@ -93,9 +93,12 @@ public final class HomeRuleTest {
         String saved = method(main, "protected void onSaveInstanceState(Bundle out)"), start = method(main, "private void start(Bundle state)");
         inOrder(saved, "what waits goes with the screen, before any early end", "out.putInt(STOOD, home.menu());", "if (pendingShare != null) {", "out.putInt(SHARED_FILES, pendingShare.files);", "return;");
         inOrder(start, "and is there before the page opens", "home.back(state.getInt(STOOD, HomeRule.NOBODY));", "Objects.equals(state.getString(SHARED_IN), companies.currentId())",
-            "pendingShare = ShareIn.again(", "Runnable proceed", "showStart(null);", "followWaiting();", "home.back(HomeRule.NOBODY);");
+            "pendingShare = ShareIn.again(", "Runnable proceed", "else showStart(anew", "followWaiting();", "home.back(HomeRule.NOBODY);");
         check(method(page, "int enter(boolean adding, String link)").contains("adding || !HomeRule.stays(stood, slot, known(slot))"), "only a screen made anew skips the question");
-        inOrder(method(page, "String open(String code, String gate)"), "one entrance", "close();", "new Entrance(HomeRule.PORT", "new Entrance(0");
+        check(page.contains("private static String code;") && page.contains("static String waiting() { return code; }"), "a waiting link outlives the screen that heard it");
+        inOrder(method(main, "private void start(Bundle state)"), "a screen made anew goes on with it, an agents' screen never", "boolean anew = state != null;",
+            "showStart(anew && companies.screen() == null ? HomePage.waiting() : null);");
+        check(start.contains("if (held != null && !held.equals(HomePage.waiting()) && state.getInt(HELD_IN) == companies.size())"), "the saved one is for an app whose process ended meanwhile, never the same link twice");        inOrder(method(page, "String open(String code, String gate)"), "one entrance", "close();", "new Entrance(HomeRule.PORT", "new Entrance(0");
         inOrder(method(page, "void heard(JSONObject in"), "who may ask", "if (!stands(origin))", "HomeRule.NOT_HERE", "return;", "switch (");
         inOrder(method(port, "private void receive(String data)"), "what a home may say", "!atHome() &&", "atHome() && !HomeRule.takes(", "return;", "switch (", "HomePage.refuse(");
         check(method(port, "void pageLoaded(").contains("hello(loaded, url, 0);"), "loading the page starts the port handshake");

@@ -14,7 +14,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { newId } from '../../shared/ids.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { DeviceOffer, OwnOffer } from '../accounts/adoption.ts';
-import { defaultLogin, loginDir, loginFiles, oneLogin, planWho, readNote, sameEmail, writeNote, type HomeNote, type SharedLogin } from '../accounts/cli-homes.ts';
+import { defaultLogin, loginDir, loginFiles, oneLogin, planWho, readNote, sameEmail, SHARED_CLIS, writeNote, type HomeNote, type SharedCli, type SharedLogin } from '../accounts/cli-homes.ts';
 import { homeKey } from '../accounts/company-homes.ts';
 import { homeLoginKey, loginKey } from '../accounts/dismissed.ts';
 import { claimHome, sharedWithOthers, withdrawHome } from '../accounts/home-access.ts';
@@ -51,12 +51,11 @@ const ASK_MS = 20_000;
 /** The line carries few asks of one device at once (person/talk.ts AT_WORK): so often, and after so long, one is made again. */
 const BUSY = 6;
 const BUSY_MS = 400;
-const CLIS = ['claude', 'codex'] as const;
 const NAME = /^[\w-]{1,100}$/;
 
 type Name = NonNullable<HomeNote['line']>;
 /** A home of this person that holds a login known on the line, by its name there. No `home`: a CLI's default one. */
-interface Row { id: string; at: number; line: Name; provider: (typeof CLIS)[number]; home?: string; email?: string; own: boolean }
+interface Row { id: string; at: number; line: Name; provider: SharedCli; home?: string; email?: string; own: boolean }
 type Place = Pick<Row, 'provider' | 'home'>;
 interface Said { want?: unknown; id?: unknown; at?: unknown; login?: unknown; take?: unknown }
 
@@ -139,7 +138,7 @@ export class OwnLogins {
       if (!sameLogin(line, { email, who: line.who && this.who({ provider, home }) })) continue; // signed in to another account since
       rows.push({ id: line.id, at: line.at, line, provider, home, ...(email ? { email } : {}), own: signer ? signer === 'own' : surelyOwn(app, home) });
     }
-    for (const provider of CLIS) {
+    for (const provider of SHARED_CLIS) {
       const place = placeOf(app, { provider });
       const line = place && readNote(place).line;
       if (!line || !offersDefault(app, provider) || rows.some((row) => row.id === line.id)) continue;
@@ -229,7 +228,7 @@ export class OwnLogins {
     if (!offer) return {};
     const { app } = this.deps.here();
     const place: Place | undefined = offerLogins(app, this.deps.folder).find(({ provider, home }) => homeLoginKey(provider, home) === want)
-      ?? CLIS.filter((provider) => loginKey(provider) === want && offersDefault(app, provider)).map((provider) => ({ provider }))[0];
+      ?? SHARED_CLIS.filter((provider) => loginKey(provider) === want && offersDefault(app, provider)).map((provider) => ({ provider }))[0];
     if (!place) return {};
     let row = this.rows().find((one) => sameHome(one, place));
     if (!row) {
@@ -259,7 +258,7 @@ export class OwnLogins {
     if (no) throw new WorkforceError('unavailable', `${name} cannot be reached now. Turn it on and try again.`);
     const { id, login } = said(body);
     const provider = (login as Login | undefined)?.provider as ProviderId;
-    const cli = CLIS.find((one) => one === provider);
+    const cli = SHARED_CLIS.find((one) => one === provider);
     if (typeof id !== 'string' || !NAME.test(id) || !cli) throw this.failed(name);
     const lock = path.join(firstLogins(this.deps.folder) ?? this.deps.folder, '.line.lock');
     return aloneOnPc(lock, async () => { // another company of the person here may ask for the same plan

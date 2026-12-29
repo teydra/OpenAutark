@@ -9,6 +9,9 @@ one after it names what came since its last beta, for who skips the betas reads 
 ## 0.3.77-beta.7
 
 - An app update no longer waits for hours because of a message field: an empty one never holds the restart back, and a started message that this device has kept does not either; it stands in the field again after the restart. Before, Autark showed “The window did not confirm that its drafts are saved”, tried again and again, and each try could interrupt the agents of the other companies on that PC. Now the window that updates is asked first, so a no there interrupts nobody, and logs/main.log names the reason behind “update not installed”. This works from the update after this one; if the update to this version is held back that way, open a page without a message field, such as Calendar, and leave the PC alone for a few minutes.
+- Android app before there is a company on the phone: when the phone switches between light and dark, a text you shared to Autark still waits for your chat, and the menu you were in stands again instead of asking who uses this device. A company link that waits for your name also comes back when Android closed the app meanwhile. Shared files come back only while the app keeps running; if they are gone, share them again. Not tried on a real phone yet. Nothing to repair.
+- Android app: after you remove the last company on the phone, the menu opens, no longer now and then the old screen “Connect to Autark”. Not tried on a real phone yet. Nothing to repair.
+- When you share a text or files to Autark on Android, the card “Pick a chat for …” no longer covers the first chat in the list. Not tried on a real phone yet. Nothing to repair.
 
 ## 0.3.77-beta.6
 

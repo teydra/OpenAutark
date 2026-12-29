@@ -236,7 +236,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             if (forgetting == null && !wish.id.equals(deleting)) leaveUnseen(getApplicationContext(), companies, wish.id, wish.told || wish.alone, !wish.told && !wish.alone);
         // after both: either may have removed the company the kept place is in, and another one is current now
         String held = state == null ? null : state.getString(HELD);
-        if (held != null && state.getInt(HELD_IN) == companies.size()) CompanyLink.waitingLink(this).keep(held, state.getLong(HELD_AT)); // their code too (followWaiting), unless a company came or went since
+        if (held != null && !held.equals(HomePage.waiting()) && state.getInt(HELD_IN) == companies.size()) CompanyLink.waitingLink(this).keep(held, state.getLong(HELD_AT)); // their code too (followWaiting), unless a company came or went since
         if (home != null && state != null) home.back(state.getInt(STOOD, HomeRule.NOBODY));
         if (state != null && state.containsKey(SHARED_FILES) && companies.screen() == null && java.util.Objects.equals(state.getString(SHARED_IN), companies.currentId()))
             pendingShare = ShareIn.again(state.getString(SHARED), state.getInt(SHARED_FILES)); // it still waits for the page of the same company, or for the first one
@@ -246,6 +246,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         for (int used : companies.ports()) live.add(Entrance.originOf(used));
         List<String> wipes = owed.due(live, forgettingOrigin);
         boolean paged = state != null && state.getBoolean(PAGE); // the company's page was open before Android made this screen anew
+        boolean anew = state != null;
         Runnable proceed = () -> {
             // Wiping page storage can take long enough for the app to change displays in either direction.
             companies.screen(AgentScreen.sign(this));
@@ -257,7 +258,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             started = true;
             PhoneConnection.Paired paired = companies.current();
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
-            else showStart(null);
+            else showStart(anew && companies.screen() == null ? HomePage.waiting() : null);
             boolean brought = arrivals.pass();
             if (!hostTap && !brought && !paged && !moving && !WebViewScreen.on(content)) followWaiting(); // never over a call, a notice's place, a share or the page a person was in: it waits on the disk for the next start
             if (home != null) home.back(HomeRule.NOBODY); // from here "who?" is asked as ever
@@ -324,7 +325,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** The code on the person's pairing screen, or the one their own page has not taken yet, for when it opens again; an agent's link that came just before the app moved is not theirs. */
-    private String ownCode() { return late.own(atHome() ? home.waiting() : PairScreens.held(this), SystemClock.elapsedRealtime()); }
+    private String ownCode() { return late.own(atHome() ? HomePage.waiting() : PairScreens.held(this), SystemClock.elapsedRealtime()); }
 
     /** The app may be on another screen than before (AgentScreen): its company opens there on a new page, so nothing of the one
      *  before is left to see or to go back to. A Forget or a Delete… that runs ends first, with nothing to see meanwhile. */
