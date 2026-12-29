@@ -10,9 +10,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { acceptOn, ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
-import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
-import { startRelay } from '../unit/rendezvous/rig.ts';
-import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, waitingForAdmission, watchPeers } from './lib/guest-rig.mjs';
+import { asWindow, channel, guestBrowser, hearsAndSees, onlyRelays, openGuest, until, waitingForAdmission, watchPeers } from './lib/guest-rig.mjs';
+import { localRelays } from './lib/local-relays.mjs';
 
 const shots = process.env.WORKFORCE_SHOTS || process.env.SCREENSHOTS;
 
@@ -40,42 +39,43 @@ async function meetingWithGuest(t, access) {
   const title = access === 'company' ? 'Company room' : 'Review room';
   const meeting = await kim.client.call('chats.create', { title, agentIds: [], ...(access === 'legacy' ? { room: true } : { access }), people: [person.id] });
 
-  const relay = await startRelay();
+  const relays = await localRelays();
   const browser = await guestBrowser();
-  t.after(async () => { await browser.close(); await relay.close(); });
+  t.after(async () => { await browser.close(); await relays.close(); });
   const pages = [];
   const shot = async (page, name) => { if (shots) await page.screenshot({ mask: [page.getByLabel('Guest link', { exact: true })], path: path.join(shots, access + '-' + name + '.png') }); };
   const seats = new Map([[kim, { name: 'Kim' }], [momo, { name: 'Momo' }]]);
   for (const [runtime, seat] of seats) seat.id = (await runtime.client.call('remote.state')).self.deviceId + '/device:pc';
   /** The page's socket to its runtime, with the two calls only a desktop window may make answered here. */
-  const asWindow = (runtime) => (page) => {
+  const seated = (runtime, side) => (page) => {
     const me = seats.get(runtime);
     const [, other] = [...seats].find(([one]) => one !== runtime);
-    const server = page.connectToServer();
     me.hear = (data) => page.send(JSON.stringify({ event: 'calls.signal', data }));
-    page.onMessage(async (raw) => {
-      let frame;
-      try { frame = JSON.parse(String(raw)); } catch { /* not a call */ }
+    asWindow(side, (frame, send) => {
       if (frame?.method === 'calls.peers') {
-        const call = (await runtime.client.call('calls.live')).calls.find((one) => one.callId === frame.params.callId);
-        const there = call?.members?.some((one) => one.name === other.name);
-        return page.send(JSON.stringify({ id: frame.id, result: { me: me.id, audio: true, epoch: 1, peers: there ? [{ id: other.id, name: other.name, audio: true }] : [] } }));
+        void runtime.client.call('calls.live').then(({ calls }) => {
+          const there = calls.find((one) => one.callId === frame.params.callId)?.members?.some((one) => one.name === other.name);
+          send({ id: frame.id, result: { me: me.id, audio: true, epoch: 1, peers: there ? [{ id: other.id, name: other.name, audio: true }] : [] } });
+        });
+        return true;
       }
       if (frame?.method === 'calls.signal') {
         const { conversationId, callId, to, data } = frame.params;
         const sent = to === other.id && !!other.hear;
         if (sent) other.hear({ conversationId, callId, from: me.id, data });
-        return page.send(JSON.stringify({ id: frame.id, result: { sent } }));
+        send({ id: frame.id, result: { sent } });
+        return true;
       }
-      server.send(raw);
-    });
+      return false;
+    })(page);
   };
   async function member(runtime) {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' })).newPage();
     page.setDefaultTimeout(30_000);
     await page.addInitScript(watchPeers);
-    await page.routeWebSocket(DEFAULT_RELAY, bridge(relay));
-    await page.routeWebSocket(`ws://localhost:${runtime.port}/ws`, asWindow(runtime));
+    const side = relays.side();
+    await onlyRelays(page, side);
+    await page.routeWebSocket(`ws://localhost:${runtime.port}/ws`, seated(runtime, side));
     await page.goto(ownPageUrl(runtime));
     // The frame can appear before the socket opens. Let the page read its token before we replace the hash.
     await page.waitForFunction(() => !location.hash.includes('token='));
@@ -93,7 +93,7 @@ async function meetingWithGuest(t, access) {
     await host.getByRole('button', { name: 'Close', exact: true }).first().click();
 
     const seen = { asked: [], errors: [] };
-    const jo = await openGuest(browser, relay, link, { viewport: { width: 1280, height: 800 } }, seen);
+    const jo = await openGuest(browser, relays.side(), link, { viewport: { width: 1280, height: 800 } }, seen);
     await jo.getByLabel('Your name').fill('Jo');
     await jo.getByRole('button', { name: 'Turn camera on' }).click();
     await jo.locator('.guest-preview video').waitFor();

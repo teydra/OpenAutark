@@ -1,16 +1,15 @@
 // Guests without the app: the host's Invite makes the link, two fresh browsers open it, ask to come in, and are in the
 // meeting with sound, camera, a shared screen and the chat – counted in what each browser's WebRTC really decoded. The
-// website's own guest page is served from this checkout as its build makes it, and the relay is a local one; nothing
-// leaves the PC. Microphone, camera and screen are Chromium's fake ones, never a person's.
+// website's own guest page is served from this checkout as its build makes it, the public relays are played on this PC
+// (lib/local-relays.mjs) and our own server is out of reach; nothing leaves the PC. Microphone, camera and screen are Chromium's fake ones, never a person's.
 // Uses an installed Chrome or Edge through playwright-core; skipped without. Needs the built app (npm run build).
 // WORKFORCE_SHOTS=<folder> or SCREENSHOTS=<folder> keeps the screenshots.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
-import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
-import { startRelay } from '../unit/rendezvous/rig.ts';
-import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, waitingForAdmission, watchPeers } from './lib/guest-rig.mjs';
+import { asWindow, channel, guestBrowser, hearsAndSees, onlyRelays, openGuest, until, waitingForAdmission, watchPeers } from './lib/guest-rig.mjs';
+import { localRelays } from './lib/local-relays.mjs';
 import { prepareTabSound, checkTabSound, silentShare, shareToLastListener } from './lib/tab-sound.mjs';
 
 const shots = process.env.WORKFORCE_SHOTS || process.env.SCREENSHOTS;
@@ -46,17 +45,19 @@ async function moving(page, key, mode, label) {
 }
 
 test('two guests are in a meeting from their browsers: let in, sound, camera and screen together, independent stops, chat, out again', { timeout: 240_000, skip: !channel }, async (t) => {
-  const relay = await startRelay();
+  const relays = await localRelays();
   const runtime = await startRuntime();
   const browser = await guestBrowser();
-  t.after(async () => { await browser.close(); await runtime.stop(); await relay.close(); });
+  t.after(async () => { await browser.close(); await runtime.stop(); await relays.close(); });
   const shot = async (page, name) => { if (shots) await page.screenshot({ mask: [page.getByLabel('Guest link', { exact: true })], path: path.join(shots, name + '.png') }); };
 
   await runtime.client.call('chats.create', { title: 'Company room', agentIds: [], room: true }); // the setup, which this runtime skips, would have made it
   const host = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
   host.setDefaultTimeout(20_000);
   await host.addInitScript(watchPeers);
-  await host.routeWebSocket(DEFAULT_RELAY, bridge(relay));
+  const pc = relays.side();
+  await onlyRelays(host, pc);
+  await host.routeWebSocket(`ws://localhost:${runtime.port}/ws`, asWindow(pc));
   await host.goto(ownPageUrl(runtime));
   await host.locator('.app-frame').waitFor();
   await host.waitForFunction(() => !location.hash.includes('token='));
@@ -65,13 +66,13 @@ test('two guests are in a meeting from their browsers: let in, sound, camera and
   const field = host.getByLabel('Guest link', { exact: true });
   await until('the link', () => field.inputValue(), (value) => value.startsWith('https://'));
   const link = await field.inputValue();
-  assert.match(link, /^https:\/\/openautark\.com\/meet\/#2-\w{23}$/, 'short enough to read out');
+  assert.match(link, /^https:\/\/openautark\.com\/meet\/#3-[\w-]{33}$/, 'short enough to read out');
   await shot(host, 'host-invite-1280');
   await host.getByRole('button', { name: 'Close', exact: true }).first().click();
 
   const asked = [];
   const errors = [];
-  const visitor = (options) => openGuest(browser, relay, link, options, { asked, errors });
+  const visitor = (options) => openGuest(browser, relays.side(), link, options, { asked, errors });
   const jo = await visitor({ viewport: { width: 1280, height: 800 }, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36' });
   const mia = await visitor({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' });
   await prepareTabSound(jo, host, mia);
@@ -82,7 +83,9 @@ test('two guests are in a meeting from their browsers: let in, sound, camera and
     await page.waitForTimeout(500);
     await shot(page, 'guest-join-' + size);
     if (page === mia) await page.getByRole('button', { name: 'Mute', exact: true }).click();
-    await page.getByRole('button', { name: 'Join', exact: true }).click();
+  }
+  await Promise.all([jo, mia].map((page) => page.getByRole('button', { name: 'Join', exact: true }).click()));
+  for (const [page, size] of [[jo, '1280'], [mia, '390']]) {
     await page.getByText('Waiting to be let in').waitFor();
     if (page === mia) { // joined muted, on again while waiting: everybody hears her below
       await page.getByRole('button', { name: 'Unmute' }).click();
