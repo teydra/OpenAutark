@@ -24,6 +24,8 @@ export function joinViewOf(local: Joining, window: boolean, elsewhere: boolean, 
     ...(asking ? { asking: {
       count: asking.count, kind: asking.kind, until: asking.until, ...(entry ? { entry } : {}),
       ...(asking.scanned ? { scanned: true } : {}), ...(asking.full ? { full: true } : {}),
+      ...(asking.digits ? { digits: asking.digits } : {}), ...(asking.left !== undefined ? { left: asking.left } : {}),
+      ...(asking.tap && window && !elsewhere ? { tap: asking.tap } : {}),
     } } : {}),
     ...(local.quiet ? { quiet: true } : {}),
     ...(state ? { joining: { ...joining, ...(digits && window ? { digits } : {}) } } : {}),
@@ -42,7 +44,7 @@ export interface Seen {
   /** Another process of this PC speaks. */
   elsewhere: boolean;
   waits: 'offline' | 'soon' | undefined;
-  /** The nine digits; undefined until the server has said yes twice. */
+  /** The nine digits; undefined without a My ID. */
   number: string | undefined;
   online(key: string): boolean;
 }

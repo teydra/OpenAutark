@@ -13,6 +13,7 @@ import { Near } from '../../../src/runtime/person/near.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
 import { comesIn, home, press, until, type Home } from './homes.ts';
+import { Air } from './joining-air.ts';
 import { digitsOf, isIn, LIMITS, numberOf, online, quick, rings } from './joining-homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
@@ -45,7 +46,7 @@ async function two(t: TestContext, way: Way) {
   const at = way === 'the meeting server' ? await meetingServer(t, { limits: LIMITS }) : undefined;
   const near = at ? () => ({}) : network();
   const office = await home(t, 'Office', at, { timers: quick, ...near(HOSTS[0]) });
-  const laptop = await home(t, 'Laptop', at, { timers: quick, ...near(HOSTS[1]) });
+  const laptop = await home(t, 'Laptop', at, { timers: quick, ...near(HOSTS[1]), ...new Air(t).on('Laptop', { far: false }) });
   await office.service.start();
   await comesIn(laptop, office);
   await online(office, 'Laptop');
@@ -151,7 +152,7 @@ test('a removed device joins again at once', async (t) => {
   const digits = await digitsOf(laptop);
   soon();
   await rings(office);
-  assert.ok('ok' in await office.service.enter(digits, press()));
+  assert.ok('ok' in await office.service.enter(digits.slice(0, 2), press()));
   await isIn(laptop);
   await online(office, 'Laptop');
 });
@@ -165,6 +166,6 @@ test('Autark ends on a removed device: its line is closed and its key is free', 
 
 test('a removed device lets nobody in while its last word is on the way', async (t) => {
   const { laptop } = await unanswered(t);
-  assert.equal(laptop.service.openCode(), undefined);
+  assert.equal(await laptop.service.codes.code(), undefined);
   assert.deepEqual(await laptop.service.enter('12', press()), { no: 'none' });
 });

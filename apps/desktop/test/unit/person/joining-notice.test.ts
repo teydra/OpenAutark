@@ -12,10 +12,11 @@ import { ANNA, ONE, open, root, TWO, type Company } from './app.ts';
 import { others } from './join-rig.ts';
 import { digitsOf, firstHome, isIn, joiningOf, LIMITS, newcomer, numberOf, online, quick, rings, typed } from './joining-homes.ts';
 import { press, until, type Home } from './homes.ts';
+import { Air } from './joining-air.ts';
 import { meetingServer, type Server } from './meeting-server.ts';
 
-const PC = { title: 'A new PC wants to join', body: '', tag: 'my-id' };
-const PHONE = { title: 'A new phone wants to join', body: '', tag: 'my-id' };
+const PC = { title: 'A new device of yours', body: '', tag: 'my-id' };
+const PHONE = { title: 'A new device of yours', body: '', tag: 'my-id' };
 
 /** The notifications of one PC: all that came, and the tags of those that still stand. */
 function bell() {
@@ -82,7 +83,7 @@ test('a phone asks: the notice says phone', async (t) => {
 test('after three that came to nothing the next one is held without a notice, until the code is opened', async (t) => {
   const server = await meetingServer(t, { limits: LIMITS });
   const { came, stands, host } = bell();
-  const office = await firstHome(t, 'Office', server, { host });
+  const office = await firstHome(t, 'Office', server, { host, ...new Air(t).on('Office') });
   const phone = await newcomer(t, 'Pocket', server);
   const number = await numberOf(office);
   const once = async () => { await phone.service.join({ number }, {}, press()); await digitsOf(phone); await rings(office); };
@@ -94,7 +95,7 @@ test('after three that came to nothing the next one is held without a notice, un
   assert.equal(came.length, 3);
   assert.equal(new Notes(office.pc.store.notes).read().asking, undefined, 'the other windows hear nothing of it either');
   await over();
-  office.service.openCode();
+  await office.service.codes.code();
   await once();
   assert.equal(came.length, 4);
 });

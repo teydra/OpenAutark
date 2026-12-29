@@ -192,7 +192,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         } catch { return { incomplete: 'other' }; }
       },
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
-      nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),
+      nearFind: (to, found, place) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found, place),
       relay: { ...(process.env.WORKFORCE_TEST_DATA ? { url: NOWHERE } : {}), ...start.relay }, // also where a test may use the network
     });
     own.attach({ app, timers, look: () => store.look(), blocks: (key) => claims.blocks(key), kept: () => myId.kept(), links: () => myId.links, letIn: (word) => myId.letIn(word), ...(start.call ? { call: start.call } : {}) });

@@ -17,19 +17,20 @@ import { FRESH_MS } from './words.ts';
 export const CONNECT_MS = 10_000;
 /** From the beginning of one search to the next. The server takes ten a minute. */
 export const SEARCH_MS = 10_000;
-/** How many searches of one run may find nobody. */
+/** How many searches of one run may find nobody, unless it is told otherwise. */
 const MISSES = 4;
 
 interface Deps {
   /** Typed: it goes on searching. A scanned code names its device, which was asked at the start. */
   typed: boolean;
   number: string;
+  misses?: number;
   line: ServerLine;
   request: Request;
   near?(found: (found: Found) => void): Promise<void>;
   clock: Clock;
   timers: Timers;
-  /** The run ends with this. */
+  /** This way ends with this. */
   stop(why: Stop): void;
 }
 type Timer = ReturnType<Timers['set']>;
@@ -47,6 +48,8 @@ export class Search {
   #why: Stop = { stop: 'nobody' };
 
   constructor(deps: Deps) { this.#deps = deps; }
+
+  get #most(): number { return this.#deps.misses ?? MISSES; }
 
   stop(): void {
     this.#over = true;
@@ -73,7 +76,7 @@ export class Search {
   async #again(first: Promise<void> | undefined): Promise<void> {
     await first; // a later list must not renew an earlier search whose asks are still waiting
     let listening = false;
-    while (!this.#over && !this.#deps.request.proved && this.#misses < MISSES) {
+    while (!this.#over && !this.#deps.request.proved && this.#misses < this.#most) {
       await this.#next;
       if (!this.#current()) return;
       // A retry after a short wait need not wait for the own network, or start a second listener.
@@ -109,7 +112,7 @@ export class Search {
         // A local failure is not an answer. Until a whole round replies the previous deadline stands.
         if (typed && !request.answered) { this.#why = { stop: 'busy' }; return; }
         if (typed && later) this.#limit(begun, now);
-        this.#why = { stop: this.#misses >= MISSES ? 'nobody' : 'busy' };
+        this.#why = { stop: this.#misses >= this.#most ? 'nobody' : 'busy' };
       });
       return { answered };
     } catch (error) {

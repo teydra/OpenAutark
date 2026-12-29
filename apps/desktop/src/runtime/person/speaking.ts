@@ -49,6 +49,7 @@ export function speakingOf(deps: MyIdDeps, { speaker, notes, joining, gone, note
   const own = me && root ? near?.({
     asks: { ...joining.asks, take: links.takeAsk }, long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.known(),
     incoming: (wire, address) => links.answer(wire, 'near', address), found: (fp) => links.found(fp),
+    ...(deps.pairing ? { pairs: deps.pairing } : {}),
   }) : undefined;
   joining.near(own);
   if (own) ways.push(own.way);

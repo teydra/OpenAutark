@@ -18,6 +18,9 @@ export interface Held {
   until: number;
   address?: string;
   timer?: ReturnType<Timers['set']>;
+  /** What it names of the same device's request without the server, and that this one is the other's shadow (devices/typed-twins.ts). */
+  both?: string;
+  hidden?: true;
   /** Digits were typed against it. */
   tried?: true;
   /** Our proof went out to it: from here on it has had its try. */

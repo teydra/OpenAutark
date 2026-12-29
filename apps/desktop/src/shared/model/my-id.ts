@@ -76,6 +76,12 @@ export interface MyIdAsking {
   kind: MyDeviceKind | 'both';
   /** One of them scanned this device's code: digits go against that one alone. */
   scanned?: true;
+  /** It shows four digits. Absent: an older version, which shows two. */
+  digits?: 4;
+  /** So many tries are left after a wrong one. */
+  left?: number;
+  /** It came with a link copied here and waits for a yes. Only in the window that answers here. */
+  tap?: { id: string; name?: string };
   /** No digits are taken now: too many devices ask. The person opens the QR code and scans it with the new device. */
   full?: true;
   /** Only the window that answers here: entries belong to this group. Only a wait, not a committed try, has a Cancel button. */
@@ -184,10 +190,10 @@ export interface MyIdFalls {
   seen?: number;
 }
 
-/** What two typed digits came to. */
+/** What typed digits, or the yes to a copied link, came to. `left`: so many tries are left. */
 export type MyIdEntered =
   | { ok: true; device: string }
-  | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
+  | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan'; left?: number }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
 
 /** A company on another own device, as the menu shows it. No device key, folder or company code. `on`: the device asked first, `also`: the others that have it. */
 export interface MyCompany { shifted?: true; load?: import('./remote.ts').Offer['load']; adding?: number; key: string; name: string; icon?: string; on: string; also?: string[]; off?: true }
@@ -248,6 +254,10 @@ declare module '../api/methods.ts' {
     'myId.linked': { params: { what: string; is?: string; name?: string; root?: string; key?: string; join?: string; sig?: string; card?: { name: string; kind: string } }; result: MyIdLinked };
     /** Owner: the QR code. Asking for it says that a menu shows it: 'small' in the bar, 'large' in the QR view. */
     'myId.qr': { params: { size: 'small' | 'large' }; result: MyIdQr | null };
+    /** Owner: a link of its own to copy as text. Who comes with it needs a yes here (asking.tap, myId.own). */
+    'myId.link': { params: void; result: { url: string } | null };
+    /** Own screen: whether the device that came with the copied link is the person's own. */
+    'myId.own': { params: { id: string; yes: boolean }; result: MyIdEntered };
     /** Owner: the menu with the code is closed; the value in it runs out. */
     'myId.qrClosed': { params: void; result: { ok: true } };
     /** Owner: what else goes when this device is removed. */
@@ -258,7 +268,7 @@ declare module '../api/methods.ts' {
      * many removals as one may; another own device can still do it, or the person starts a new My ID.
      */
     'myId.remove': { params: { key: string; asked: string[]; mine: string[] }; result: { ok: true } | { no: 'changed' | 'full' } };
-    /** Own screen or this device's agent: the two digits a new device shows. */
+    /** Own screen or this device's agent: the digits a new device shows, four, or two of an older version. */
     'myId.enter': { params: { digits: string; group?: string }; result: MyIdEntered };
     /** Own screen or this device's agent: "Not yours?" – ends every request waiting here. */
     'myId.decline': { params: void; result: { ok: true } };

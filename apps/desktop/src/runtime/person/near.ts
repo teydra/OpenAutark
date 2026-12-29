@@ -21,6 +21,7 @@ import { wrapWs, type SocketLike } from '../devices/channel.ts';
 import { broadcastAddresses, lanSource, type UdpSocket } from '../devices/discovery.ts';
 import type { Timers } from '../devices/mesh.ts';
 import type { Talk } from '../devices/rendezvous/talk.ts';
+import { PAIR_PATH, type Pairing } from '../devices/typed.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import { ASK_PATH, hearAsker, hereFor, MAX_WORD, mayAsk } from './join/near-ask.ts';
 import type { First } from './join/request.ts';
@@ -72,6 +73,8 @@ export interface NearHear {
   found(fp: string): void;
   /** New devices that ask to join: the number they must know, what this device says of itself, and one request. */
   asks?: NearAsks & { take(address: string): boolean };
+  /** New devices that prove the digits or a code on the own network (devices/typed.ts); it counts and bounds them itself. */
+  pairs?: Pick<Pairing, 'upgrade'>;
 }
 
 type Kind = 'q' | 'a';
@@ -169,6 +172,11 @@ export class Near {
     http.on('upgrade', (request, socket, head) => {
       const from = { address: request.socket.remoteAddress ?? '', port: request.socket.remotePort ?? 0 };
       if (this.#http !== http || request.headers.origin !== undefined || !lanSource(from)) { socket.destroy(); return; } // a web page always says its origin
+      if (request.url === PAIR_PATH && this.#hear.pairs) {
+        door.free(socket); // it takes no place of a line, and #arriving ends it with the listener
+        this.#hear.pairs.upgrade(request, socket, head);
+        return;
+      }
       const isNew = request.url?.startsWith(`${ASK_PATH}?`) === true;
       const asks = isNew ? this.#hear.asks : undefined;
       if (isNew && !(asks && mayAsk(request.url, asks.number()))) { socket.destroy(); return; } // without the number a call changes nothing
