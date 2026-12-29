@@ -33,6 +33,7 @@ const { meetingServer } = await desktop('test/unit/person/meeting-server.ts');
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
 const HOME = '[data-phone-home]', PAIRING = 'Connect to Autark', HOME_PORT = 47919;
 const RENDERERS = "ps -A -o PID,ARGS | grep '[s]andboxed_process' | awk '{print $1}'";
+const OVER = '/data/local/tmp/stopping-is-over'; // once it exists, step 8 stops no more page processes
 const ASKS = 60_000;
 const LOCAL_USER = 'Casey West', LINKED = 'Robin';
 const NAME = 'Robin Sample', LATER = 'Robin Q. Sample', INN = 'Harbour Inn', CHAT = 'Summer rooms', DESK = 'Harbour PC';
@@ -235,20 +236,26 @@ async function main() {
 
   await step('8 A page that says nothing', async () => {
     await ended();
-    // Every page process is stopped as it appears: the page hangs before its first word.
-    await shell(`nohup sh -c 'n=0; while [ $n -lt 400 ]; do for p in $(${RENDERERS.replaceAll("'", '"')}); do kill -STOP $p; done; sleep 0.05; n=$((n+1)); done' >/dev/null 2>&1 &`);
-    const from = Date.now();
-    await phone.launch();
-    const words = await pairing(60_000);
-    fact(`8: the pairing screen stands ${Date.now() - from} ms after the tap on the app: ${masked(words).slice(0, 120)}`);
-    await phone.picture('silent-page');
-    await phone.home();
-    await sleep(2000);
-    await phone.launch();
-    await pairing();
-    fact('8: it stays after leaving the app and coming back');
-    await ended();
-    await sleep(22_000); // the stopping has ended
+    // Every page process is stopped once its main thread runs: Android's WebView has set it up, the page has not said a word.
+    // Stopped earlier, while the WebView still waits for the answer to that setup, the whole app stands still, whatever its page does.
+    await shell(`rm -f ${OVER}`);
+    await shell(`nohup sh -c 'n=0; while [ $n -lt 600 ] && [ ! -e ${OVER} ]; do ps -A -o PID,ARGS | grep "[s]andboxed_process" | while read p rest; do grep -q CrRendererMain /proc/$p/task/*/comm && kill -STOP $p; done; sleep 0.05; n=$((n+1)); done' >/dev/null 2>&1 &`);
+    try {
+      const from = Date.now();
+      await phone.launch();
+      const words = await pairing(60_000);
+      fact(`8: the pairing screen stands ${Date.now() - from} ms after the tap on the app: ${masked(words).slice(0, 120)}`);
+      await phone.picture('silent-page');
+      await phone.home();
+      await sleep(2000);
+      await phone.launch();
+      await pairing();
+      fact('8: it stays after leaving the app and coming back');
+      await ended();
+    } finally {
+      await shell(`touch ${OVER}`);
+      await sleep(2000); // the last round of stopping is through
+    }
     const { ms } = await opened('who');
     fact(`8: opened anew with a page that speaks, the app stands at the picker after ${ms} ms`);
   });
