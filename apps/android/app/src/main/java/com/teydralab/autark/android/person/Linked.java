@@ -137,14 +137,16 @@ final class Linked {
         timer = timers.set(() -> { timer = null; wake(); }, ms);
     }
 
-    /** Where the My ID of a phone without one comes from: {name?, there?} (shared/model/my-id.ts). Null: the person says whether this is their first device. */
+    /** Where the My ID of a phone without one comes from: {name?, there?, asks?} (shared/model/my-id.ts). Null: the person says whether this is their first device. */
     Map<String, Object> from() {
         MyIdService.Pc pc = host.phone().pc();
-        if (strange || host.phone().companies() == 0 || said == null && pc == null || said != null && !said.in && !said.soon) return null;
+        if (strange || host.phone().companies() == 0 || said == null && pc == null) return null;
         Map<String, Object> from = Json.map();
         String name = said != null && said.name != null ? said.name : pc == null ? null : Notes.plain(pc.name());
         if (name != null) from.put("name", name);
         if (said != null && said.in && !said.enough) from.put("there", true);
+        // It has none and begins none by itself: what it needs stands on its own screen, and no second question here.
+        if (said != null && !said.in && !said.soon) from.put("asks", true);
         return from;
     }
 

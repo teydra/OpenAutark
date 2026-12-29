@@ -57,6 +57,16 @@ test('alone is a plain nobody in every company, and in one at least', () => {
   for (const not of [[], [one], [undefined], [none, one], [none, undefined], [undefined, none], [none, { others: 0, asks: true as const }]]) assert.equal(alone(not), false, JSON.stringify(not));
 });
 
+test('an entry among other people holds back no PC that comes first in a company of this person alone', () => {
+  const leads = { others: 0, after: true, leads: true } as const;
+  const unsure = { others: 1, from: 'Old', unsure: true } as const;
+  assert.equal(alone([leads, unsure]), true);
+  assert.equal(alone([{ others: 0 }, leads, unsure]), true);
+  assert.equal(alone([leads, { ...unsure, asks: true }]), false, 'a lower one that is on is heard first');
+  assert.equal(alone([leads, { ...unsure, asks: true }], true), true);
+  for (const not of [[unsure], [{ others: 0 }, unsure], [{ others: 0, after: true as const }, unsure], [leads, { others: 1 }], [leads, unsure, { others: 1 }], [leads, unsure, undefined]]) assert.equal(alone(not, true), false, JSON.stringify(not));
+});
+
 test('a linked device without a number yet may be one of the person\'s own', () => {
   const db = database(ONE);
   const self = new DevicesRepo(db).self()!;
@@ -92,6 +102,9 @@ test('what another company wrote down counts only when it reads as a count, and 
   assert.deepEqual(count('{"v":1,"others":0}'), { others: 0 });
   assert.deepEqual(count('{"v":1,"others":1,"from":"Tower","there":true,"after":1,"twin":7}'), { others: 1, from: 'Tower', there: true });
   assert.deepEqual(count('{"v":1,"others":0,"after":true,"asks":true}'), { others: 0, after: true, asks: true });
+  assert.deepEqual(count('{"v":1,"others":0,"after":true,"leads":true}'), { others: 0, after: true, leads: true });
+  assert.deepEqual(count('{"v":1,"others":1,"unsure":true,"leads":1}'), { others: 1, unsure: true });
+  count('{"v":1,"others":0,"after":true,"asks":true}');
   utimesSync(path.join(dir, 'my-id-beside.json'), 5, 5);
   assert.deepEqual(besideIn(dir), { others: 0, after: true }, 'who asked is long gone');
   for (const odd of ['', 'x', '0', 'null', '{"others":0}', '{"v":2,"others":0}', '{"v":1,"others":-1}', '{"v":1,"others":0.5}', '{"v":1,"others":"0"}', '{"v":1,"others":null}']) assert.equal(count(odd), undefined, odd);

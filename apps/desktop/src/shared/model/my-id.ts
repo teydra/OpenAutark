@@ -155,8 +155,8 @@ export interface MyId {
   /** A local window can't safely offer a new My ID until these profiles can be checked. */
   incomplete?: 'current' | 'other';
   /** With 'ask': the person's own PC this one gets its My ID from by itself. `there`: that one has it, and here the person types its
-   *  number, because the company they share has other people too. */
-  from?: { name?: string; there?: true };
+   *  number, because the company they share has other people too. `asks`, on a phone: that one has none yet and begins none by itself. */
+  from?: { name?: string; there?: true; asks?: true };
   /** With 'in': another own device that has another My ID, by name. */
   twin?: string;
   /** With `out`: the device that removed this one. */
