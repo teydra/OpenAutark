@@ -16,12 +16,13 @@ function setup(t: TestContext) {
   const written: string[] = [];
   let take: ((incoming: { from: string; body: unknown }) => unknown) | undefined;
   const state = { online: true, watching: false, time: 0, events: undefined as ClipEvents | undefined };
+  let devicesChanged = () => {};
   const own = {
     devices: () => [{ key: 'phone', online: state.online }],
     sure: () => true,
     send: async (_key: string, _kind: string, body: unknown) => { sent.push((body as { data: string }).data); return true; },
     on: (_kind: string, handler: typeof take) => { take = handler; return () => { take = undefined; }; },
-    changed: () => () => {},
+    changed: (listener: () => void) => { devicesChanged = listener; return () => {}; },
   } as unknown as ClipboardDeps['own'];
   const clipboard = sharedClipboard({
     own, file, now: () => state.time,
@@ -36,6 +37,7 @@ function setup(t: TestContext) {
   const settle = () => new Promise((done) => setImmediate(done));
   return {
     clipboard, file, sent, written, state, settle,
+    changed: () => devicesChanged(),
     /** Time passes, then something is copied on this PC; null is what the system side says for a password. */
     async copy(text: string | null) { state.time += 5_000; state.events!.copied(text); await settle(); },
     async arrive(data: string) { state.time += 5_000; take!({ from: 'phone', body: { id: data, type: 'text', data } }); await settle(); },
@@ -85,6 +87,19 @@ test('off means off: nothing watched, sent, taken or kept', async (t) => {
   pc.clipboard.turn(true);
   assert.equal(pc.state.watching, true);
   assert.deepEqual(await pc.texts(), []);
+});
+
+test('a script that may not run is tried three times, then left alone', (t) => {
+  const pc = setup(t);
+  const fail = () => { pc.state.watching = false; pc.state.events!.gone(false); };
+  // A new start needs a minute between; the switch file's look or a change of devices asks for one.
+  const ask = () => { pc.state.time += 61_000; pc.changed(); };
+  ask();
+  for (let n = 0; n < 3; n++) { assert.equal(pc.state.watching, true); fail(); ask(); }
+  assert.equal(pc.state.watching, false);
+  pc.clipboard.turn(false);
+  pc.clipboard.turn(true);
+  assert.equal(pc.state.watching, true);
 });
 
 test('without a connected device nothing watches', (t) => {

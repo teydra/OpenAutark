@@ -39,6 +39,8 @@ export function sharedClipboard({ own, file, seal, system, now, lookMs = 1_500 }
   const kept = new Kept(file, seal);
   let watch: Watch | undefined;
   let died = -Infinity;
+  // Starts in a row that never got to look: where the system forbids the script (a locked-down company PC) we give up.
+  let misses = 0;
   // What is on this PC's clipboard as far as we know, whether it came from elsewhere, and when it was copied here.
   let current: string | undefined;
   let arrived = false;
@@ -50,12 +52,13 @@ export function sharedClipboard({ own, file, seal, system, now, lookMs = 1_500 }
 
   const halt = () => { watch?.stop(); watch = undefined; current = undefined; };
   const check = () => {
+    if (!kept.on()) misses = 0; // switching it off and on tries again
     if (!kept.on() || !others().length) return halt();
-    if (watch || now() - died < RETRY_MS) return;
+    if (watch || misses >= 3 || now() - died < RETRY_MS) return;
     const mine: Watch = system({
       copied: (text) => { if (watch === mine) copied(text); },
       refused: () => { kept.refused(); },
-      gone: () => { if (watch === mine) { watch = undefined; died = now(); } },
+      gone: (listened) => { if (watch === mine) { watch = undefined; died = now(); misses = listened ? 0 : misses + 1; } },
     }, kept.deaf());
     watch = mine;
   };

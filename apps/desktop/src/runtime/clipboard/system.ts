@@ -6,7 +6,8 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from '../../host/child-process.ts';
 
 export interface Watch { write(text: string): void; stop(): void }
-export interface ClipEvents { copied(text: string | null): void; refused(): void; gone(): void }
+/** gone: the script ended; `listened`: it had come as far as looking at the clipboard. */
+export interface ClipEvents { copied(text: string | null): void; refused(): void; gone(listened: boolean): void }
 /** deaf: only take what arrives, read nothing. */
 export type ClipSystem = (events: ClipEvents, deaf: boolean) => Watch;
 
@@ -15,17 +16,19 @@ const encode = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 function run(command: string, args: string[], events: ClipEvents): ChildProcess {
   const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] });
   let rest = '';
+  let listened = false;
   child.stdout?.on('data', (chunk: Buffer) => {
     const lines = (rest + chunk.toString('ascii')).split('\n');
     rest = lines.pop()!;
     for (const line of lines.map((one) => one.trim())) {
       if (line === '-') events.copied(null);
       else if (line === 'x') events.refused();
-      else if (line && line !== '.') events.copied(Buffer.from(line, 'base64').toString('utf8')); // "." : it listens
+      else if (line === '.') listened = true;
+      else if (line) events.copied(Buffer.from(line, 'base64').toString('utf8'));
     }
   });
-  child.on('error', () => events.gone());
-  child.on('exit', () => events.gone());
+  child.on('error', () => events.gone(listened));
+  child.on('exit', () => events.gone(listened));
   child.stdin?.on('error', () => undefined);
   return child;
 }
@@ -44,7 +47,7 @@ export function systemClipboard(platform: NodeJS.Platform, resources: string): C
     const script = ['-l', 'JavaScript', path.join(dir, 'mac.js')];
     return (events, deaf) => {
       // The Mac says nothing about a new copy, so this one looks once a second; writing is a short run of its own.
-      let watcher = deaf ? undefined : run('/usr/bin/osascript', script, { ...events, refused: () => { events.refused(); watcher?.kill(); watcher = undefined; }, gone: () => { if (watcher) events.gone(); } });
+      let watcher = deaf ? undefined : run('/usr/bin/osascript', script, { ...events, refused: () => { events.refused(); watcher?.kill(); watcher = undefined; }, gone: (listened) => { if (watcher) events.gone(listened); } });
       return {
         write: (text) => {
           const child = spawn('/usr/bin/osascript', [...script, 'write'], { stdio: ['pipe', 'ignore', 'ignore'] });
