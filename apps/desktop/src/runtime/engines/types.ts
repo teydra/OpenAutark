@@ -148,6 +148,8 @@ export interface EngineTurnInput {
   exactModel?: true;
   /** Moonwalk: only complete results from Claude Code or Codex, never provisional output. With exactModel, reject a reported substitute. */
   finalResultOnly?: true;
+  /** Moonwalk, when the person chose it: OpenAI's Ultrafast, several times the list price. Only OpenAI's own API takes it (http/openai.ts); every other engine and server ignores it. */
+  serviceTier?: 'ultrafast';
   /**
    * KI-Runde 17.11.2026: the caller keeps this lean, tool-less conversation for more turns – a call's voice, which says one
    * line at a time for as long as the call runs (decision/engine-runner.ts createChatOpener). The engine answers with its

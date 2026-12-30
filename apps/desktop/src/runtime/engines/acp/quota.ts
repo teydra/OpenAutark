@@ -82,7 +82,8 @@ async function askAntigravity(cli: Cli): Promise<unknown> {
   return code === 0 ? parsed(stdout.slice(stdout.indexOf('{'), stdout.lastIndexOf('}') + 1)) : undefined;
 }
 
-const frame = (message: unknown): string => { const body = JSON.stringify(message); return `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`; };
+/** A JSON-RPC message as the headless Copilot server reads it. */
+export const frame = (message: unknown): string => { const body = JSON.stringify(message); return `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`; };
 
 /** The answer to request 1 among `Content-Length` frames; undefined while it is not there whole. */
 export function framedAnswer(stdout: string): Record<string, unknown> | undefined {

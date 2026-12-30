@@ -14,6 +14,7 @@ import { AcpConnection, AcpRpcError, METHOD_NOT_FOUND, initialize, type AgentInf
 import { parseConfig, type SessionConfig } from './config.ts';
 import { idleShutdown, isRecord, str } from '../shared.ts';
 import type { IdleStop } from '../../../shared/flow/lazy.ts';
+import type { PlanDecisions } from './copilot-decisions.ts';
 import type { QuotaReader } from './quota.ts';
 
 /** How to start one account's agent (the provider table, PR8, supplies it). */
@@ -30,6 +31,8 @@ export interface AcpLaunch {
   silentAuth?: RegExp;
   /** 2.1.118: reads what is left of the plan, asked from the CLI itself (quota.ts); absent where it offers nothing. */
   quota?: QuotaReader;
+  /** 18.1.22: the plan's own decision model for Moonwalk's quick presses (copilot-decisions.ts); GitHub Copilot only. */
+  decisions?: PlanDecisions;
 }
 
 /** #28: how long the authenticate of a saved sign-in may take (it refreshes a token at most). */
