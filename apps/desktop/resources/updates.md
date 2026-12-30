@@ -6,6 +6,10 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.12
+
+- A connected mailbox now says why a mail was not taken: the mail server's code, the step it happened at and, when the server names one, the wait (“SMTP 451 at RCPT TO”). It says when the cause may be that one recipient or its domain alone, and when the server names a sending limit for the mailbox. Before, every temporary refusal read “could not take the message right now”. The server's own text is still not passed on. Check: a to-do or note of mine that holds back all mail from a mailbox because of one such refusal. Fix: with this version send the refused mail once more and read the code; if it is about the recipient, the other mail can go on. Checked by automatic tests against a mail server of our own.
+
 ## 0.3.77-beta.11
 
 - Windows: Autark's window no longer stays white after it started behind another program. When Autark had been maximized and another window covered it as it started, for example a browser during an update, its page was never drawn, and coming to the front did not help. Earlier versions can do this too. Now the window appears only once its page is drawn. How it shows: a white, empty Autark window. Fix without a restart: minimize Autark and bring it back. Tried with the app's own window code on Windows, not yet in the installed app.
