@@ -31,8 +31,9 @@ import { restoreTextSizes, setSize, TEXT, textPx, zoomKey } from '../lib/text-si
 import { hotkey } from '../lib/hotkeys.ts';
 import { toggleSettings } from '../lib/router.ts';
 import { ConfirmHost } from '../lib/dialog.tsx';
+import { HearChoice } from '../onboarding/HearChoice.tsx';
 import { PanelHost, panelOpen } from '../lib/panel.tsx';
-import { paletteOpen } from '../lib/shell-state.ts';
+import { callVoiceHere, paletteOpen } from '../lib/shell-state.ts';
 import { FeedbackCell, toggleSidebar, WorkspaceCell } from './WindowBar.tsx';
 import { Rail } from './Rail.tsx';
 import { Sidebar, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from './Sidebar.tsx';
@@ -51,8 +52,10 @@ import { FeedbackPanel } from '../feedback/FeedbackPanel.tsx';
 import { JobFeed } from '../team/JobFeed.tsx';
 import { WhoWorksPanel } from '../team/WhoWorks.tsx';
 import { ColumnResize } from './ColumnResize.tsx';
+import { realtimeChat } from '../chat/call/realtime-call.ts';
 import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: the phone's in-call screen (its pill: MobileShell.tsx)
 import { IncomingCall } from '../calls/IncomingCall.tsx';
+import { FriendsLayer } from './friends/FriendsLayer.tsx';
 import { SignInSheet } from '../settings/SignInSheet.tsx'; // 2.1.110: once for the app, so it stands wherever the person comes back from the browser
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { bareWindow, beforeUser, firstRunActive } from '../onboarding/first-run.ts';
@@ -95,6 +98,8 @@ function useCaptionLayout(compact: boolean): void {
   useEffect(() => { bridge?.setTitleBarLayout?.(compact ? 'compact' : 'columns'); }, [compact]);
 }
 
+const inCompanyCall = (): boolean => realtimeChat.peek() !== null || callVoiceHere.peek();
+
 function Overlays() {
   useEffect(() => startFeedback(), []); // sends what an earlier run left; the Android crash report
   return (
@@ -103,11 +108,13 @@ function Overlays() {
       <ShortcutsDialog />
       <ConfirmHost />
       <SignInSheet />
+      <HearChoice />
       <RegionDialog />
       <FeedbackPanel />
       <JobFeed />
       <WhoWorksPanel />
       {!iosStoreTextOnly() && <><CallLayer /><IncomingCall /></>}
+      {!bareWindow() && <FriendsLayer busy={inCompanyCall} />}
     </>
   );
 }

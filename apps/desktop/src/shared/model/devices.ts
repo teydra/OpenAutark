@@ -34,6 +34,8 @@ export interface DeviceCaps {
   switchPhones?: string[];
   /** 23.12.2026: that PC's version starts a resting PC of mine when it has something for it (runtime/devices/rest-wake.ts); without it this PC does not rest. */
   restWakes?: boolean;
+  /** That PC turns speech into text with what is set up on it (runtime/voice/linked-hearing.ts); absent: an older PC, nobody knows. */
+  hears?: boolean;
 }
 
 /**
@@ -88,9 +90,11 @@ export function compareAppVersions(a: string, b: string): number {
 /**
  * Why a device waits here (runtime/company/heard.ts): it came into the company after another one was removed, maybe through it. Nothing
  * runs on it from here and nothing is sent to it. `of`: that removed device. `waits`: the PCs whose word is still missing – theirs lets
- * it go by itself. `keep`: a person may let it go on this PC (devices.keep).
+ * it go by itself. `keep`: a person may let it go on this PC (devices.keep). `pair`: two removals speak against each other, so a person
+ * is asked whether it is still theirs (runtime/company/asks.ts): `by` took it out, `other` took that one out, `out` goes when they
+ * keep it. Such a device may be removed here already, or be this one.
  */
-export interface DeviceHold { of?: string; waits: string[]; keep: boolean }
+export interface DeviceHold { of?: string; waits: string[]; keep: boolean; pair?: { by?: string; other?: string; out?: string } }
 
 export interface Device {
   id: string;
@@ -146,10 +150,12 @@ export interface Device {
    * but carries only its update; `version` as it last said (absent: unknown). Memory only, while that link is up.
    */
   outdated?: { version?: string };
+  /** 29.12.2026: linked, but it cannot find this PC over the public relays before it is updated (floor.ts needsServer). Memory only, while that link is up. */
+  needsServer?: true;
   /** Round 16: its data is behind this PC's since then (runtime/devices/sync/health.ts behindSince). Read with the view, never stored. */
   behindSince?: number;
-  /** 7-2.4: the route of the live link – straight (direct, WebRTC) or through the meeting server (tunnel). Read with the view, never stored. */
-  via?: 'direct' | 'rtc' | 'tunnel';
+  /** 7-2.4: the route of the live link – straight (direct, WebRTC), through a PC of the company that passes it on (pc) or through the meeting server (tunnel). Read with the view, never stored. */
+  via?: 'direct' | 'rtc' | 'pc' | 'tunnel';
   /** It is on hold here (company/held-view.ts). Read with the view, never stored. */
   held?: DeviceHold;
   /** 16.1.4: with `via` tunnel, the files still to come from it and what is left of them (runtime/devices/sync/lane.ts). Read with the view, never stored. */

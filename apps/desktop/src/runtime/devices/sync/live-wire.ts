@@ -23,6 +23,7 @@ function quiet(run: AgentActivity): AgentActivity {
   const out = { ...run, note: '' };
   delete out.step;
   delete out.stepSince;
+  delete out.plain;
   delete out.thinking;
   delete out.waiting;
   return out;

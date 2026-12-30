@@ -59,7 +59,7 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   const menu = read('shell', 'ProfileMenu.tsx');
   assert.equal(existsSync(path.join(UI, 'settings', 'CompaniesGroup.tsx')), false, 'one place for companies: the profile menu');
   assert.match(menu, /more: \{ label: `More for \$\{companyMenuName\(company\.label, company\.folder\)\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
-  assert.match(menu, /companyItems\(companies\.value, setActing\)/);
+  assert.match(menu, /companyItems\(once\(mine\?\.companies \?\? \[\]\), name, setActing\)/);
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
   assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder, canEdit: !!editor \}\)/);
   assert.match(menu, /if \(action === 'edit'\) does\.edit\(\);\n\s*else if \(action === 'export'\) does\.export\(\);\n\s*else if \(action === 'delete'\) does\.remove\(\);/, 'only actions on the company');
@@ -72,8 +72,9 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   assert.match(menu, /async function removeFromHere\(entry: CompanyEntry\): Promise<void> \{\n\s*await rpc\.call\('companies\.remove', \{ id: entry\.id \}\);/);
   assert.match(menu, /\} else if \(where === 'here'\) await act\(\(\) => removeFromHere\(entry\), 'Could not remove the company'\);\n\}/, 'only here: the removal; Cancel changes nothing');
   assert.match(menu, /rpc\.call\('companies\.export', \{ id: entry\.id, dir \}\)/);
-  assert.match(menu, /async function importCompany\(\): Promise<void> \{[\s\S]*?pick\('restore'\)[\s\S]*?rpc\.call\('companies\.import', \{ path \}\)/);
-  assert.match(menu, /\{ label: 'Import a company', icon: '[^']+', description: '[^']+', onSelect: \(\) => \{ void importCompany\(\); \} \}/);
+  const add = readFileSync(path.join(UI, 'shell/AddMenu.tsx'), 'utf8');
+  assert.match(add, /async function importCompany\(\): Promise<void> \{[\s\S]*?pick\('restore'\)[\s\S]*?rpc\.call\('companies\.import', \{ path \}\)/);
+  assert.match(add, /\{ label: 'Import a company', icon: '[^']+', description: '[^']+', onSelect: \(\) => \{ void importCompany\(\); \} \}/);
   assert.doesNotMatch(menu, /DeleteDialog|leaveCompany/);
   assert.equal(menu.split('confirm({').length, 2, 'one confirm: the phone asks before the PC writes an export; Delete… asks through choose');
 });
@@ -82,7 +83,7 @@ test('Stanislaus 21.12.2026 – the phone list: the same ⋯ and question once t
   const menu = read('shell', 'ProfileMenu.tsx');
   assert.match(menu, /canDelete: nativeCan\('leave'\),/, 'an older app has no Delete… (it would not understand the message)');
   assert.match(menu, /\.\.\.\(phoneRows\(company, canEdit\)\.length \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
-  assert.match(menu, /phoneItems\(phoneCompanies\.value, setPhoneActing, !!editor\)/);
+  assert.match(menu, /phoneItems\(once\(phoneCompanies\.value\), current\?\.person \|\| name, setPhoneActing, !!editor\)/);
   assert.match(menu, /remove: \(\) => void deletePhoneCompany\(phoneActing\),/);
   // 27.12.2026: the phone's ⋯ offers for the open company what the PC's does – the same rows and rights; its export goes to
   // the PC's Downloads folder, not offered for a company that lives on the phone.

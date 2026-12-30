@@ -20,20 +20,28 @@ export const MEETING_SITES: Record<MeetingService, readonly string[]> = {
   meet: ['google.com'], teams: ['microsoft.com', 'live.com', 'microsoftonline.com', 'cloud.microsoft'], zoom: ['zoom.us'], web: [],
 };
 
-// A link for a person, not a web seat: https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0088381
+// Why an agent gets no seat of its own there; a whole call goes in by a person's hand (needsPerson): https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0088381
 export const ZOOM_PERSON = 'Zoom blocks automated guests in its web app.';
 
 export interface MeetingLink { service: MeetingService; url: string }
 
-/** What people read: the service, for 'web' the host they know it by. */
-export const meetingName = (meeting: MeetingLink): string => (meeting.service === 'web' ? new URL(meeting.url).hostname : MEETING_NAMES[meeting.service]);
-
 const on = (host: string, site: string): boolean => host === site || host.endsWith(`.${site}`);
+
+/** One service under two addresses: its links may lead from one to the other. */
+const RIVERSIDE = ['riverside.fm', 'riverside.com'];
+const isRiverside = (host: string): boolean => RIVERSIDE.some((site) => on(host, site));
+
+/** What people read: the service, for 'web' the host they know it by. */
+export function meetingName(meeting: MeetingLink): string {
+  if (meeting.service !== 'web') return MEETING_NAMES[meeting.service];
+  const host = new URL(meeting.url).hostname;
+  return isRiverside(host) ? 'Riverside' : host;
+}
 
 /** True for an https address on one of the service's own sites; `home`: the host of a 'web' link. */
 export function onMeetingSite(service: MeetingService, address: string, home?: string): boolean {
   const url = URL.parse(address);
-  return url?.protocol === 'https:' && !url.username && !url.password && !url.port && (service === 'web' ? home ? [home] : [] : MEETING_SITES[service]).some((site) => on(url.hostname, site));
+  return url?.protocol === 'https:' && !url.username && !url.password && !url.port && (service === 'web' ? home ? isRiverside(home) ? RIVERSIDE : [home] : [] : MEETING_SITES[service]).some((site) => on(url.hostname, site));
 }
 
 /** An IP address (IPv6 with or without brackets) of this PC, a private network or a link. */
@@ -84,8 +92,10 @@ export function meetingLink(text: string): MeetingLink | null {
   return { service: 'zoom', url: join.href };
 }
 
-/** Where a seat stands. 'waiting': in the lobby, the host must let it in; 'robot': the service tests for a human – the seat stops there. */
-export type MeetingPhase = 'joining' | 'waiting' | 'in' | 'refused' | 'ended' | 'signin' | 'passcode' | 'robot';
+/** Where a seat stands. 'waiting': in the lobby, the host must let it in; 'robot': the service tests for a human – the seat stops there; 'person': the next step is a person's. */
+export type MeetingPhase = 'joining' | 'waiting' | 'in' | 'refused' | 'ended' | 'signin' | 'passcode' | 'robot' | 'person';
+/** A person can go on from here: a whole call's window opens for them (ask 'show'); an agent's own seat ends. */
+export const needsPerson = (phase: MeetingPhase): boolean => phase === 'signin' || phase === 'passcode' || phase === 'robot' || phase === 'person';
 
 /** What an agent shows: one whole screen (its number), one app's window (words of its title) or an area in the pixels computer.act takes. */
 export type MeetingPicture = ScreenChoice;
@@ -117,11 +127,13 @@ export type MeetingAsk = { seat: string } & (
   | { do: 'voice'; on: boolean }
   | { do: 'share'; picture: MeetingPicture; sound: MeetingSound }
   | { do: 'unshare' }
-  | ({ do: 'people'; names: string[] } & BridgePeople)
+  | ({ do: 'people' } & BridgePeople)
   /** Assisted setup: what can be seen, one step a model chose from it, and whether there is a way to leave after all. */
   | { do: 'controls' }
   | { do: 'act'; action: 'name' | 'press'; control: number; label: string }
   | { do: 'inside' }
+  /** A whole call's window comes to the front for a person, who joins there by hand; closing it only hides it. */
+  | { do: 'show' }
   | { do: 'close' }
 );
 
@@ -134,8 +146,8 @@ export type MeetingStep =
   | { action: 'state'; state: 'waiting' | 'in' | 'refused' | 'signin' | 'passcode' | 'robot' }
   | { action: 'wait' };
 
-/** A whole call's seat: the call's other legs. */
-export type BridgePeople = LegPeople;
+/** A whole call's seat: the call's other legs, and the names of who is in the call. */
+export interface BridgePeople extends LegPeople { names: string[] }
 /** What the bridge's own window (ui/meeting/bridge-page.ts) has for them, and the web guests it met through their windows. */
 export interface BridgeTold { sends: Array<{ to: string; data: CallSignal }>; guests: string[] }
 /** What main calls in that window. */

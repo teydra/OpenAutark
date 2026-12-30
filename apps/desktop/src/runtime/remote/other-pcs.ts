@@ -6,8 +6,11 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { OtherPcs } from '../accounts/adoption.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import type { LoginDeps } from '../devices/sync/kinds/logins.ts';
+import { companyStarts } from '../accounts/user-plans.ts';
 import { realTimers } from '../flow/timers.ts';
 import { ownDevices } from '../person/own-devices.ts';
+import { OwnLogins } from './own-logins.ts';
 import { OwnPlans, personOffers, type OwnPlansDeps } from './own-plans.ts';
 import { PlanOffers, type PlanOffersDeps } from './plan-offers.ts';
 
@@ -27,11 +30,11 @@ export function otherPcs(shared: PlanOffersDeps, line: Omit<OwnPlansDeps, 'here'
     refresh: async () => { await Promise.all([offers.refresh(), offers.forCeo() ? own.refresh() : undefined]); },
     list: () => {
       if (!offers.forCeo()) return [];
-      // Adoption shows the first match. Local sign-in works even when the company cannot reach the other PC.
+      // Adoption shows the first match. The way over My ID works even when the company cannot reach the other PC.
       const company = offers.list();
       return [...company.filter((p) => p.on), ...own.list(), ...company.filter((p) => !p.on)];
     },
-    use: (offer, everyone) => offers.use(offer, everyone),
+    use: async (offer, everyone) => (offer.device.startsWith('own:') ? (await own.take(offer)).id : offers.use(offer, everyone)),
     notMine: () => offers.notMine(),
     answer: (device, mine) => offers.answer(device, mine),
     tellRemoved: async () => { await Promise.all([offers.tellRemoved(), own.tellRemoved()]); },
@@ -44,15 +47,21 @@ export function joinOtherPcs(s: RuntimeServices, way: Pick<PlanOffersDeps, 'here
   const { accounts } = s;
   if (!accounts.setOtherPcs) return undefined;
   const now = () => s.clock.now();
+  const mine = ownDevices(s);
+  const { env, homeDir }: ReturnType<typeof way.here> & Pick<LoginDeps, 'env' | 'homeDir'> = way.here();
+  const removed = () => accounts.removedPlans?.() ?? [];
+  const offered = () => personOffers(way.here(), s.paths.accounts, removed(), (provider) => accounts.defaultRemoved?.(provider));
   const ways = otherPcs({
     ...way, now, log: s.log,
     own: () => accounts.ownOffers?.() ?? Promise.resolve([]),
     use: (key, everyone) => accounts.useFound?.(key, everyone) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
-    removed: () => accounts.removedPlans?.() ?? [], removedRows: () => accounts.removedRows?.() ?? [],
+    removed, removedRows: () => accounts.removedRows?.() ?? [],
     takeRemoved: (logins, rows) => accounts.takeRemoved?.(logins, rows) ?? Promise.resolve(false),
   }, {
-    own: ownDevices(s), timers: realTimers,
-    offered: () => personOffers(way.here(), s.paths.accounts, accounts.removedPlans?.() ?? [], (provider) => accounts.defaultRemoved?.(provider)),
+    own: mine, timers: realTimers, offered,
+    logins: new OwnLogins({ own: mine, here: way.here, folder: s.paths.accounts, accounts, offered, removed, now, log: s.log, files: { ...(env ? { env } : {}), ...(homeDir ? { homeDir } : {}) } }),
+    // A line often stands a moment after the first look of a new company: its plans come then
+    came: () => { if (companyStarts({ app: way.here().app, settings: s.settings, db: s.db })) void accounts.detect(false).catch(() => undefined); },
   });
   accounts.setOtherPcs(ways.pcs);
   return ways;

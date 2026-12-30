@@ -10,10 +10,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptDeviceLine, awayText, deviceFacts, deviceState, enterCodeHint, findCodeHint, groupDigits, heldHint, hereMark, HOME_CODE_HINT, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, ownPhoneHint, readCode, teamAddHelp, typedCode, typedDigits, wholeCode, wrongCodeLine,
+  acceptDeviceLine, addOwnHint, awayText, deviceFacts, deviceState, enterCodeHint, findCodeHint, groupDigits, heldHint, hereMark, HOME_CODE_HINT, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, ownPhoneHint, readCode, teamAddHelp, typedCode, typedDigits, wholeCode, wrongCodeLine,
   ADD_OWN_HINT, ADD_PERSON_HINT, COMPANY_ID_HINT, ENTER_CODE_HINT, FIND_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, OWN_PHONE_HINT, PHONE_IN_USE_MS, TEAM_ADD_HELP, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import { folderHint, keepWords, memberNote, memberState, moreConflicts, versionsHint } from '../../../src/ui/settings/folder-text.ts';
+import { heldState } from '../../../src/ui/settings/held-text.ts';
 import { NOT_ACCEPTED } from '../../../src/runtime/remote/join-parts.ts';
 import { dayMonth, listTime, seenTime } from '../../../src/ui/lib/format.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -48,11 +49,11 @@ test('"Enter a code": a whole code only with its check digit – a typo is said 
   assert.deepEqual(readCode(link.slice(0, -1)), { problem: 'This link is not complete. Scan the QR code again.' });
   assert.equal(readCode(typo).problem, 'A digit is off – check the code');
   assert.match(readCode('Tower').problem ?? '', /9 digits/, 'no address any more');
-  assert.match(ENTER_CODE_HINT, /Company ID.*My ID/);
+  assert.match(ENTER_CODE_HINT, /Company ID.*device code/);
 });
 
 // 26.12.2026: once My ID stands in the profile menu, the fields speak of the company's codes alone. Only what leads there names
-// it: the line under Add a device (ADD_OWN_HINT), and the answer to a My ID typed as a company's code.
+// it: the line under Add a device (addOwnHint), and the answer to a My ID typed as a company's code.
 test('with My ID in the profile menu the code fields speak of the company alone, read the same codes, and send a typed My ID to that menu', () => {
   const STATUSES = ['confirm', 'waiting', 'accepted', 'declined', 'expired', 'cancelled', 'failed'] as const;
   const lines = STATUSES.flatMap((status) => (['company', 'personal', undefined] as const).map((kind) => joinLine(out(status, kind ? { kind } : {}), true)));
@@ -68,17 +69,21 @@ test('with My ID in the profile menu the code fields speak of the company alone,
     assert.deepEqual(readCode(typed), { problem: 'A digit is off – check the code' }, 'until then as today');
   }
   // Until then every word is today's.
-  assert.deepEqual([enterCodeHint(false), findCodeHint(false), teamAddHelp(false), ownPhoneHint(false)], [ENTER_CODE_HINT, FIND_CODE_HINT, TEAM_ADD_HELP, OWN_PHONE_HINT]);
-  assert.equal(OWN_PHONE_HINT, 'Your own phone? Decline and scan My ID on it instead – it then uses your account.');
+  assert.deepEqual([enterCodeHint(false), findCodeHint(false), teamAddHelp(false), ownPhoneHint(false), addOwnHint(false)], [ENTER_CODE_HINT, FIND_CODE_HINT, TEAM_ADD_HELP, OWN_PHONE_HINT, ADD_OWN_HINT]);
+  // An Android phone without a company has no profile menu: both lines lead it in by the Company ID, never only away from it.
+  assert.match(addOwnHint(true), /new Android phone first joins with the Company ID$/);
+  assert.match(ownPhoneHint(true), /Android: under “Create new account”, type your name as it stands here and tap “I’m already in this company”/);
+  assert.match(ownPhoneHint(true), /iPhone: use the code under “iPhone or older Autark app”/);
+  assert.equal(OWN_PHONE_HINT, 'Your own phone? Decline and scan the device code on it instead – it then uses your account.');
 });
 
-test('the ID rows: what the code is for, and how other devices find this one', () => {
+test('the ID rows: what the code is for, and how older versions find this device (the new way needs no meeting server)', () => {
   const relay = (status: 'off' | 'connecting' | 'connected' | 'error') => ({ status, peersOnline: 0, relayed: [] });
   assert.equal(idHint(undefined, true, COMPANY_ID_HINT), COMPANY_ID_HINT, 'not read yet: nothing claimed');
   assert.equal(idHint(relay('connected'), true, COMPANY_ID_HINT), `${COMPANY_ID_HINT} · meeting server connected`);
-  assert.equal(idHint(relay('off'), true, MY_ID_HINT), `${MY_ID_HINT} · only this network (meeting server off)`);
-  assert.match(idHint(relay('connecting'), true, 'x'), /only this network for now \(meeting server connecting…\)$/);
-  assert.match(idHint({ ...relay('error'), error: 'The meeting server refused this PC' }, true, 'x'), /only this network for now \(the meeting server refused this PC\)$/, 'its own reason');
+  assert.equal(idHint(relay('off'), true, COMPANY_ID_HINT), `${COMPANY_ID_HINT} · older versions only on this network (meeting server off)`);
+  assert.match(idHint(relay('connecting'), true, 'x'), / · older versions only on this network for now \(meeting server connecting…\)$/);
+  assert.match(idHint({ ...relay('error'), error: 'The meeting server refused this PC' }, true, 'x'), /older versions only on this network for now \(the meeting server refused this PC\)$/, 'its own reason');
   assert.match(idHint(relay('error'), true, 'x'), /\(meeting server not reachable\)$/);
   assert.match(idHint(undefined, false, 'x'), /^This device takes no join requests \(settings\.json devices\.findable\)$/);
 });
@@ -220,6 +225,23 @@ test('a device on hold: after whose removal it came, who can still settle it or 
   assert.equal(keepBody(row(held())), 'It came into the company after Notebook was removed, maybe through it. Keep it only if you know it: it then works like every other device of the company.');
 });
 
+test('a device whose removal is in doubt: who took it out, who took that one out, and what goes when it is kept', () => {
+  const held = (keep = true, pair: { by?: string; other?: string; out?: string } = { by: 'Beta', other: 'Delta', out: 'Beta' }) => ({ held: { waits: [], keep, pair } });
+  const line = (extra: Partial<Device>) => heldState(row(extra))?.text;
+  assert.equal(line({ ...held(), status: 'revoked' }), 'Removed by Beta. Still yours?');
+  assert.equal(line({ ...held(), self: true }), 'Removed by Beta. Still yours?', 'this PC itself');
+  assert.equal(line(held()), 'On hold: removed by Beta. Still yours?', 'one that waits, in the company');
+  assert.equal(line(held(false)), 'On hold: removed by Beta', 'nobody here can answer');
+  assert.equal(line({ ...held(true, {}), status: 'revoked' }), 'Removed. Still yours?');
+  assert.equal(line({ held: { waits: [], keep: true }, self: true }), undefined);
+  assert.equal(heldHint(row(held())), 'Delta removed Beta');
+  assert.equal(heldHint(row(held(true, { by: 'Beta' }))), '');
+  const { name } = row();
+  assert.equal(keepBody(row({ ...held(), status: 'revoked' })), `This takes Beta out of the company and brings ${name} back. Press Keep only if ${name} is still yours.`, 'the one that goes first');
+  assert.equal(keepBody(row({ ...held(true, { by: 'Beta' }), status: 'revoked' })), `It comes back into the company and works like every other device of the company. Press Keep only if ${name} is still yours.`);
+  assert.equal(keepBody(row(held(true, { by: 'Beta' }))), `It is not removed and works like every other device of the company. Press Keep only if ${name} is still yours.`);
+});
+
 test('a phone is connected while it signs in or answers over its connection; one never in contact says so', () => {
   const phone = { kind: 'phone' as const, status: 'offline' as const };
   assert.deepEqual(state({ ...phone, lastSeenAt: NOW - 1000 }), ['online', 'Connected now']);
@@ -246,7 +268,7 @@ test('the PC inside a phone says what it is', () => {
 
 test('the device in the hand is connected exactly while its page is', () => {
   assert.deepEqual(state({ kind: 'phone', lastSeenAt: 1 }, { here: true, open: true }), ['online', 'Connected now'], 'whatever the list last heard');
-  assert.deepEqual(state({ kind: 'phone', lastSeenAt: NOW }, { here: true, open: false }), ['offline', 'Not connected']);
+  assert.deepEqual(state({ kind: 'phone', lastSeenAt: NOW }, { here: true, open: false }), ['offline', 'No PC is answering']);
   assert.deepEqual([hereMark('phone'), hereMark('browser'), hereMark('pc')], ['This phone', 'This browser', 'This PC']);
 });
 
@@ -258,7 +280,9 @@ test('the quiet line: what it is, the day it was added beside a twin, and how a 
   assert.deepEqual(deviceFacts(row({ kind: 'browser' })), ['Browser']);
   assert.deepEqual(deviceFacts(row({ via: 'direct' })), ['PC', 'Direct link']);
   assert.deepEqual(deviceFacts(row({ via: 'rtc' })), ['PC', 'Direct link']);
+  assert.deepEqual(deviceFacts(row({ via: 'pc' })), ['PC', 'Through a company PC']);
   assert.deepEqual(deviceFacts(row({ via: 'tunnel' })), ['PC', 'Through the meeting server']);
+  assert.deepEqual(deviceFacts(row({ name: 'Office PC', via: 'direct', needsServer: true })), ['PC', 'Direct link', 'Update Autark on Office PC']);
   assert.deepEqual(deviceFacts(row({ via: 'tunnel', status: 'offline' })), ['PC'], 'no route without a live link');
   assert.deepEqual(deviceFacts(row({ via: 'tunnel', waiting: { files: 3, bytes: 13_002_342 } })), ['PC', 'Through the meeting server', '3 files still to come (12.4 MB), bit by bit or at once over a direct link']);
   assert.deepEqual(deviceFacts(row({ via: 'tunnel', waiting: { files: 1, bytes: 800 * 1024 } })).at(-1), '1 file still to come (800 KB), bit by bit or at once over a direct link');

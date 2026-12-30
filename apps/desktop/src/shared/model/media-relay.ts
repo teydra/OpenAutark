@@ -1,17 +1,15 @@
-// The relay for a call's sound and pictures (TURN), where two devices have no direct way to each other: a PC of the company
-// (runtime/calls/relay), else one the meeting server names (services/remote-relay/src/turn.ts). Here is its login – never
-// stored – and the check every reader does first, because it comes from another machine (the company's PC, the meeting
-// server; for a guest, the meeting's host). The meeting server's answer is read for the hosts it can really hand out logins
-// for: its own, its hosted provider's, and those this app's own STUN list names (a relay of one's own answers STUN too).
+// Only a PC linked to the company can provide media relay logins. A missing pcRelay marker means an older
+// answer that could include a hosted relay; do not use it even if the URLs and lifetime look valid.
+// The marker distinguishes protocol versions, not identities: the login must arrive over an authenticated link.
 // What runs through a relay stays encrypted between the two devices: it sees their addresses and how much, never what.
-// Owns: that shape, its checks and the method calls.relay (augmenting Methods). Never: asks for a login or connects.
+// Owns: that shape, its checks and the method calls.pcRelay (augmenting Methods). Never: asks for a login or connects.
 
 /** One entry of RTCConfiguration.iceServers. */
 export interface MediaRelay { urls: string[]; username: string; credential: string }
 export interface MediaRelayLogin { servers: MediaRelay[]; /** Seconds from now that it is good for. */ ttl: number }
 
-/** A window's logins for the call it is in. `guests`: one for each guest it let in, by their id; missing where they get theirs from the meeting server. */
-export interface MediaRelayAnswer extends MediaRelayLogin { guests?: Record<string, MediaRelay[]> }
+/** A window's login at a company PC, with separate logins for guests it let in. */
+export interface MediaRelayAnswer extends MediaRelayLogin { pcRelay: true; guests?: Record<string, MediaRelay[]> }
 
 /** The same, read: the logins at a PC of the company of the window that hosts guests and of each guest. */
 export interface GuestRelays { own: MediaRelayLogin; guests: ReadonlyMap<string, MediaRelay[]> }
@@ -34,33 +32,17 @@ export function mediaRelays(value: unknown): MediaRelay[] {
   });
 }
 
-/** The server's answer as a login (undefined: nothing usable in it). */
-export function mediaRelayLogin(answer: { servers?: unknown; ttl?: unknown }): MediaRelayLogin | undefined {
+/** The company PC's answer as a login (undefined: nothing usable in it). */
+export function mediaRelayLogin(answer: { pcRelay?: unknown; servers?: unknown; ttl?: unknown }): MediaRelayLogin | undefined {
+  if (answer.pcRelay !== true) return undefined;
   const servers = mediaRelays(answer.servers);
   const ttl = Number(answer.ttl);
   return servers.length && ttl >= MIN_TTL ? { servers, ttl: Math.min(ttl, MAX_TTL) } : undefined;
 }
 
-/** The hosted relay a meeting server gives logins for (services/remote-relay/src/turn.ts, hostedTurn). */
-const HOSTED = 'turn.cloudflare.com';
-
-declare const URL: new (input: string) => { hostname: string }; // the shared layer has no DOM types
-
-/** The host in the address of a relay, a STUN server or the meeting server, written one way ('': none). */
-function hostOf(address: string): string {
-  try { return new URL(address.replace(/^[a-z]+:(?:\/\/)?/i, 'http://')).hostname; } catch { return ''; }
-}
-
-/** The meeting server's answer as a login: `server` is its address as this app has it, `stun` this app's STUN servers. */
-export function serverRelayLogin(answer: { servers?: unknown; ttl?: unknown }, server: string, stun: readonly string[] = []): MediaRelayLogin | undefined {
-  const hosts = new Set([HOSTED, ...[server, ...stun].map(hostOf).filter(Boolean)]);
-  const servers = mediaRelays(answer.servers).map((entry) => ({ ...entry, urls: entry.urls.filter((url) => hosts.has(hostOf(url))) }));
-  return mediaRelayLogin({ servers, ttl: answer.ttl });
-}
-
 declare module '../api/methods.ts' {
   interface Methods {
     /** The logins at the relay of the call this window is in, for its sound and pictures (an error: there is none now). `guests`: the guests it let in. */
-    'calls.relay': { params: { guests?: string[] }; result: MediaRelayAnswer };
+    'calls.pcRelay': { params: { guests?: string[] }; result: MediaRelayAnswer };
   }
 }

@@ -1,6 +1,6 @@
 // The search for a company by its code at the meeting server, over the real client and a server spoken by hand (by-hand.ts):
 // RelayClient.find, rendezvous/service.ts find and post, remote/find.ts and join.ts together. Whatever the server lists, a
-// new PC asks devices whose certificate proves the code and the company its link names, over the server's sealed way only,
+// new PC asks devices whose certificate proves the code and the company its link names, only over sealed direct channels,
 // and joins once a person there typed its code. Two companies with one number (same-number.ts), so the digits never tell.
 // Owns: these assertions only.
 
@@ -28,7 +28,7 @@ async function apart(t: TestContext) {
   for (const dev of devs) Object.defineProperty(dev, 'hello', { get: () => undefined, set: () => undefined });
 
   const meetings: Meeting[] = [];
-  const join = async (dev: Dev): Promise<Seat> => { meetings.push(meetingOf(dev, server.url)); return server.seat(); };
+  const join = async (dev: Dev): Promise<Seat> => { meetings.push(meetingOf(dev, server)); return server.seat(); };
   const seats = [await join(devs[0]), await join(devs[1])] as const;
   const seat = await join(fresh);
   met.meeting = meetings[2]!;
@@ -51,24 +51,38 @@ async function apart(t: TestContext) {
   const dial = inside.dial.bind(world);
   inside.dial = async (from, target) => { if (from === fresh) dials.push(target); return dial(from, target); };
 
-  // The server's part: it answers a search with `list` and hands the sealed messages over.
+  // The server's part: it answers a search with `list` and introduces peers. No pairing frames on this socket.
   const state = { list: [] as Entry[], more: {} as Entry, own: undefined as Actor | undefined, reached: [] as unknown[] };
-  const waiting = new Map<number, unknown>();
-  let ref = 1_000;
   seat.on = async (frame) => {
     if (frame.t === 'find') seat.send({ t: 'found', ref: frame.ref, entries: state.list, ...state.more });
-    if (frame.t !== 'pair') return;
-    if (frame.to === state.own?.fp) { // a device of the server's own: it opens what is sealed to it and answers as this PC wants it
-      const { body, reply } = await state.own!.open(frame.e, frame.c);
-      state.reached.push((body as { op?: unknown } | undefined)?.op);
-      seat.send({ t: 'pairReply', ref: frame.ref, c: await reply({ ok: true, deviceId: devs[0].identity.deviceId, fingerprint: state.own!.fp }) });
+    if (frame.t !== 'intro' || frame.op !== 'offer') return;
+    const answer = (pub: unknown, sdp?: string) => {
+      seat.send({ t: 'intro', ref: frame.ref, op: sdp ? 'answer' : 'no', from: frame.to, pub, sdp });
+      return true;
+    };
+    const own = state.own;
+    if (own && frame.to === own.fp) {
+      // The server's own device can open a direct message sealed to its own box.
+      server.rtc.answer(own.fp, {
+        sdp: String(frame.sdp), reply: (sdp) => answer(own.pub, sdp),
+        accept: (socket) => socket.onMessage(async (data) => {
+          const { e, c } = JSON.parse(data.toString());
+          const { body, reply } = await own.open(e, c);
+          state.reached.push((body as { op?: unknown } | undefined)?.op);
+          socket.send(JSON.stringify({ t: 'pairReply', c: await reply({ ok: true, deviceId: devs[0].identity.deviceId, fingerprint: own.fp }) }));
+        }),
+      });
       return;
     }
     const there = seats.find((one) => one.fp === frame.to);
-    waiting.set(++ref, frame.ref);
-    there?.send({ t: 'pair', ref, from: seat.fp, src: '0123456789abcdef', e: frame.e, c: frame.c });
+    const sdp = await there?.introduce({ fp: seat.fp, pub: String(seat.hello.pub) }, String(frame.sdp)).catch(() => undefined);
+    answer(there?.hello.pub, sdp);
   };
-  for (const one of seats) one.on = (frame) => { if (frame.t === 'pairReply') seat.send({ ...frame, ref: waiting.get(frame.ref as number) }); };
+  t.after(() => {
+    for (const one of [...seats, seat]) {
+      assert.deepEqual(one.frames.filter(({ t }) => !['update', 'find', 'intro', 'beat'].includes(String(t))), []);
+    }
+  });
   /** The entry the server has for a device. */
   const entryOf = (at: 0 | 1, extra: Entry = {}): Entry => ({ pub: seats[at].hello.pub, box: seats[at].box, boxSig: seats[at].hello.boxSig, cert: devs[at].company.relay().cert, addrs: ELSEWHERE, ...extra });
   await until(() => met.meeting!.relay.state().status, (status) => status === 'connected', 'the new PC at the server');
@@ -139,8 +153,11 @@ test('typed digits that fit two companies ask neither, whether the server says s
   state.more = { several: true };
   await assert.rejects(fresh.remote.connect({ code: NUMBER }), failure('conflict', SEVERAL_COMPANIES), 'the server says there are several');
   assert.deepEqual([asked, ...devs.map(waitingAt)], [[], 0, 0]);
+});
 
-  state.more = {};
+test('typed digits that fit one company require all eight digits before acceptance', { timeout: 60_000 }, async (t) => {
+  const { devs, fresh, state, entryOf } = await apart(t);
+  state.list = [entryOf(1)];
   await fresh.remote.connect({ code: NUMBER, name: 'Jamie' }); // one company in the answer: its device is asked, and eight digits show
   const row = (await until(() => devs[1].shown, (shown) => shown.length === 1, 'the request'))[0]!;
   assert.match(await until(() => fresh.remote.state().outgoing?.code ?? '', Boolean, 'the code to type there'), /^\d{8}$/);

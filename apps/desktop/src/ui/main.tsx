@@ -44,6 +44,8 @@ import { pushToast } from './lib/toasts.ts';
 import { startScreenSettings } from './lib/screen-settings.ts';
 import { followTextSizes } from './lib/text-size.ts';
 import { isAndroidApp } from './pwa/native.ts';
+import { wantsPhoneHome } from './onboarding/phone-home.ts';
+import { startPhoneHome } from './onboarding/PhoneHome.tsx';
 
 /** Keeps the browser/OS chrome color (PWA title bar, Android task switcher) on the theme. */
 function syncThemeColor(): void {
@@ -97,6 +99,7 @@ async function boot(): Promise<void> {
   applyTheme(); // data-theme / platform attributes on <html>
   watchTheme();
   syncThemeColor();
+  if (wantsPhoneHome()) { startNativePort(); startPhoneShell(); watchLayout(); startPhoneHome(); return; } // a phone without a company: no address, no copy, no connection, nothing of the person kept
   if (platform === 'desktop') void readTicks(); // a phone or browser: once it is known whose they are, below
   startRouter();
   rpc.onOpening(() => { void rpc.call('calls.showsRecording').catch(() => undefined); }); // this page draws the sign of a recorded meeting (meeting/MeetingRecording.tsx); a PC from before that does not know the call

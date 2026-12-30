@@ -19,6 +19,7 @@ import type { MyIdService } from '../../../src/runtime/person/service.ts';
 import { startMyId, type MyIdStart } from '../../../src/runtime/person/start.ts';
 import { usersApart } from '../../../src/runtime/root/local-users.ts';
 import { register as companies } from '../../../src/runtime/rpc/handlers/companies.ts';
+import { register as friends } from '../../../src/runtime/rpc/handlers/friends.ts';
 import { register } from '../../../src/runtime/rpc/handlers/my-id.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { localAgentTurn, type ToolContext, type ToolDef, type ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -30,9 +31,9 @@ export const ANNA = '0a0a0a0a-1111-4111-8111-0a0a0a0a0a0a';
 export const BEN = '0b0b0b0b-2222-4222-8222-0b0b0b0b0b0b';
 /** A company without a server of the test calls this PC, where nobody answers, and never the server the app is built with. */
 const NOWHERE = 'ws://127.0.0.1:9';
-/** Only this PC; or a notebook of the same person beside it. */
+/** Only this PC; or a notebook, and the same person's tower was there before it. */
 export const ONE: Seed = { self: first, pcs: [{ id: first, name: 'Tower' }], phones: [] };
-export const TWO: Seed = { self: first, pcs: [{ id: first, name: 'Tower' }, { id: second, name: 'Notebook' }], phones: [] };
+export const TWO: Seed = { self: second, pcs: [{ id: first, name: 'Tower' }, { id: second, name: 'Notebook' }], phones: [] };
 /** The window of the app itself (runtime/entry-electron.ts). */
 export const WINDOW: ClientScope = { kind: 'owner', desktop: true, person: true };
 
@@ -43,7 +44,14 @@ export interface Root { first: string; dir: string; close: (() => void)[] }
 export function root(t: TestContext): Root {
   const at = mkdtempSync(path.join(os.tmpdir(), 'wf-myid-'));
   const made: Root = { first: path.join(at, 'first'), dir: path.join(at, 'all'), close: [] };
-  t.after(() => { for (const close of made.close) close(); rmSync(at, { recursive: true, force: true, maxRetries: 5 }); });
+  t.after(async () => {
+    for (const close of made.close) close();
+    // A start still under way has the lock open a moment longer, and rmSync's own retries do not cover that on Windows.
+    for (let left = 80; ; left--) {
+      try { rmSync(at, { recursive: true, force: true }); return; } catch (error) { if (!left) throw error; }
+      await new Promise((go) => setTimeout(go, 50));
+    }
+  });
   mkdirSync(made.first);
   mkdirSync(made.dir);
   return made;
@@ -128,6 +136,7 @@ export function open(_t: TestContext, at: Root, { id = null, person = ANNA, seed
   at.close.push(() => { wiring.stop(); if (!device) db.close(); });
   const table = new HandlerTable();
   register(table);
+  friends(table);
   companies(table); // myId.stopLoad belongs to the existing company menu, even with My ID off
   return {
     s, db, dir, bus, seen, mode: given, wiring,

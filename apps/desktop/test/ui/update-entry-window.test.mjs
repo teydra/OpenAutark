@@ -13,6 +13,7 @@
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { showCompany } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -26,7 +27,7 @@ const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules',
 const UPDATE_STATE = 'update:state'; // IPC.updateState in src/shared/api/desktop.ts
 
 const base = { version: '0.2.0', percent: 0, automaticInstall: true };
-const MANUAL = { ...base, status: 'available', availableVersion: '0.3.0', automaticInstall: false, downloadURL: 'https://github.com/teydra/OpenAutark/releases/latest/download/autark-mac-universal.dmg' };
+const MANUAL = { ...base, status: 'available', availableVersion: '0.3.0', automaticInstall: false, downloadURL: 'https://github.com/teydra/OpenAutark/releases/download/v0.3.0/Autark-0.3.0-mac-universal-notarized.dmg' };
 const FAILED = { ...base, status: 'error', failure: 'download', availableVersion: '0.3.0', message: 'Download interrupted. It goes on by itself.' };
 const CHECK_FAILED = { ...base, status: 'error', failure: 'check', message: 'Could not check for updates. Retrying automatically.' };
 const DOWNLOADING = { ...base, status: 'downloading', availableVersion: '0.3.0', percent: 42 };
@@ -51,6 +52,7 @@ test('the update entry shows in narrow windows, in the rail on error and in Sett
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   await page.waitForSelector('.shell', { timeout: 60_000 });
+  await showCompany(page, profile);
   const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => { const [win] = BrowserWindow.getAllWindows(); win.setMinimumSize(320, 320); win.setSize(w, h); }, [width, height]);
   const publish = (state) => app.evaluate(({ BrowserWindow }, [channel, value]) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, value);

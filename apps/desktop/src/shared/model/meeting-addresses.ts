@@ -58,7 +58,7 @@ export function meetingLink(entry: MeetingAddress): string | undefined {
 }
 
 export const OUTSIDE_LINK_MAX = 2000;
-export const OUTSIDE_LINK_HELP = 'Paste a Google Meet, Microsoft Teams or Zoom link, a Meet code like abc-defg-hij, or a Zoom number.';
+export const OUTSIDE_LINK_HELP = 'Paste the https link of a Google Meet, Teams, Zoom, Riverside or other web meeting, a Meet code like abc-defg-hij, or a Zoom number.';
 
 /** A host name right after https:// – no login before it. */
 const WEB_LINK = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#]\S*)?$/i;
@@ -85,10 +85,11 @@ export function meetingPlatform(value: string): string | undefined {
   if (host === 'meet.google.com') return 'Google Meet';
   if (on('webex.com')) return 'Webex';
   if (host === 'whereby.com') return 'Whereby';
+  if ((on('riverside.fm') || on('riverside.com')) && /^\/studio\/./.test(url.pathname)) return 'Riverside';
   return host === 'meet.jit.si' ? 'Jitsi' : undefined;
 }
 
-/** Whether `value` is an https link to a meeting service (Teams, Meet, Zoom, Webex, Whereby, Jitsi). */
+/** Whether `value` is an https link to a meeting service (Teams, Meet, Zoom, Webex, Whereby, Riverside, Jitsi). */
 export const isMeetingUrl = (value: string): boolean => meetingPlatform(value) !== undefined;
 
 /** The first meeting link in free text (a place, a description): https links that isMeetingUrl accepts; a closing bracket without an opening one in the link, and trailing punctuation, end it. */
@@ -102,7 +103,7 @@ export function firstMeetingUrl(text: string | undefined): string | undefined {
   return undefined;
 }
 
-export const LINK_PROBLEM = 'This is not a link to Google Meet, Teams, Zoom, Webex, Whereby or Jitsi';
+export const LINK_PROBLEM = 'This is not a link to Google Meet, Teams, Zoom, Webex, Whereby, Riverside or Jitsi';
 
 /** The link a calendar entry keeps for what a person typed or pasted: a link with or without https, a whole invitation, a Meet code, a Zoom number; undefined when it opens no meeting service. */
 export function joinLink(typed: string): string | undefined {

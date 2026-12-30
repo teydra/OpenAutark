@@ -1,7 +1,5 @@
-// Owns: which pipe a channel to one PC runs over, like the PC's devices/reach.ts: the PC's direct addresses all at once – the first
-// socket that opens within the window runs the pinned handshake, the later ones close as they open – and the tunnel through the
-// meeting server when none opens in time or the handshake over the direct socket fails (another device on that address, a refusal).
-// One pipe per PC at a time: the direct socket replaces the tunnel, it is never added to it. Ported from relay/Route.java.
+// Owns: race the PC addresses, then try the introduced direct pipe (legacy
+// parameter name: tunnel). Both paths must pass the same pinned handshake.
 // Never: retries, remembers a route, or decides trust (the handshake does).
 import Foundation
 
@@ -9,7 +7,7 @@ public enum Route {
     /// Opens one pipe (throws when it cannot).
     public typealias Opener = () throws -> LinkPipe
 
-    /// How long the direct addresses get before the tunnel is opened (a LAN answers in milliseconds).
+    /// How long the direct addresses get before an introduction is attempted (a LAN answers in milliseconds).
     public static var directMs: Int { DirectPipe.connectMs }
 
     /// The channel over the first direct pipe that opens and passes the handshake, else over `tunnel` (nil: direct only, then it throws).

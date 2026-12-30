@@ -3,7 +3,7 @@
 // 2026, the newest one on 23 December 2026, not yet an RFC) in the suite CPACE-X25519-SHA512, with a first and a second
 // side ("initiator" and "responder") and the key confirmation of its section 10.4. The names are the draft's. The digits
 // of a joining device are proven on top of it (digit-proof.ts). Bytes: test/link-vectors/proof-v1.json, with the draft's vectors.
-// Owns: the draft's functions. Never: messages, order, randomness or who may use a key; nothing outside digit-proof.ts calls it.
+// Owns: the draft's functions. Never: messages, order, randomness or who may use a key; only digit-proof.ts and typed/proof.ts call it.
 
 import { concat, utf8, type Bytes } from '../bytes.ts';
 import { hmac, sha512, x25519, type Key } from './crypto.ts';

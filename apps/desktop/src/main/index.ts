@@ -21,6 +21,7 @@
 // Owns: process-level lifecycle hooks. Never: business logic or long synchronous work (that elevated job aside).
 
 import { startupOwnership } from '../host/company-ownership.ts';
+import { onlyOwnArchives } from '../host/own-archives.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
@@ -45,6 +46,7 @@ import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { CRASH_WINDOW_MS } from '../shared/model/company-need.ts';
 import { WAKE_FILE, closedGetHelpers, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
 
+onlyOwnArchives(); // a built app the person shows or picks stays a file nobody holds
 adoptScreen(); // Linux: every start below hands the screen on
 const brokerRun = elevatedBrokerRequest(process.argv);
 if (brokerRun) app.exit(runElevatedBrokerSetup(brokerRun, { platform: process.platform, packaged: app.isPackaged, root: app.getAppPath(), exe: process.execPath, env: process.env }));

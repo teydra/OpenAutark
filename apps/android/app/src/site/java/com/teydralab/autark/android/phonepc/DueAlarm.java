@@ -26,12 +26,12 @@ public final class DueAlarm extends BroadcastReceiver {
     private static final long BEGINS = 60_000, STARTS = 180_000;
     /** In its Intent: when the alarm was set, for which time, and how long the processor had stood still by then. */
     private static final String SET = "set", AT = "at", STOOD = "stood";
-    private static PowerManager.WakeLock moment; // kept here: one that nobody holds any more lets go when Java clears it away
+    private static final java.util.Map<Integer,PowerManager.WakeLock> moments = new java.util.HashMap<>(); // kept here: one that nobody holds any more lets go when Java clears it away
 
     /** `at`: milliseconds since 1970, 0 for none. Takes the place of the one before; a time that has passed goes off at once. */
-    static void set(Context context, long at) {
+    static void set(Context context, int host, long at) {
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
-        PendingIntent mine = PendingIntent.getBroadcast(context, 0, new Intent(context, DueAlarm.class).putExtra(SET, System.currentTimeMillis()).putExtra(AT, at).putExtra(STOOD, stood()), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent mine = PendingIntent.getBroadcast(context, host, new Intent(context, DueAlarm.class).putExtra(PhonePc.HOST, host).putExtra(SET, System.currentTimeMillis()).putExtra(AT, at).putExtra(STOOD, stood()), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         if (at <= 0) { alarms.cancel(mine); return; }
         try {
             if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) { alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, mine); return; }
@@ -42,20 +42,24 @@ public final class DueAlarm extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         Context app = context.getApplicationContext();
         long now = System.currentTimeMillis(), set = intent.getLongExtra(SET, 0);
-        boolean on = PhonePc.running() && PhonePc.last().state == PcRun.State.ON;
+        HostedPc pc = PhonePc.host(app, intent.getIntExtra(PhonePc.HOST, -1));
+        if (pc == null || !pc.prefs(app).getBoolean(HostedPc.ON, false)) return;
+        PowerManager.WakeLock moment = moments.get(pc.id);
+        boolean on = pc.running() && pc.last().state == PcRun.State.ON;
         if (moment == null) {
             moment = app.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:due");
             moment.setReferenceCounted(false);
+            moments.put(pc.id, moment);
         }
-        moment.acquire(on ? BEGINS : STARTS + PhonePc.last().pause);
+        moment.acquire(on ? BEGINS : STARTS + pc.last().pause);
         Log.i("PhonePc", "the alarm went off " + (now - intent.getLongExtra(AT, now)) + " ms after its time; the processor stood still for " + (stood() - intent.getLongExtra(STOOD, 0)) / 1000 + " of the " + (now - set) / 1000 + " s since it was set");
-        Log.i("PhonePc", "work is due: " + (on ? "the runtime hears it" : PhonePc.running() ? "the runtime is starting" : "the runtime is not there"));
-        if (PhonePc.running()) PhonePc.tell(PcRun::due); // one that is only starting looks for due work itself
-        else if (endedSince(app, set) || !PhonePc.back(app)) letGo();
+        Log.i("PhonePc", "work is due: " + (on ? "the runtime hears it" : pc.running() ? "the runtime is starting" : "the runtime is not there"));
+        if (pc.running()) pc.tell(PcRun::due); // one that is only starting looks for due work itself
+        else if (endedSince(app, set) || !pc.back(app)) letGo(pc.id);
     }
 
     /** Nothing begins: the phone may sleep again. Also when Android refuses the service only once it is there (PhonePcService). On the main thread, as the alarm itself. */
-    static void letGo() { if (moment != null && moment.isHeld()) moment.release(); }
+    static void letGo(int id) { PowerManager.WakeLock moment = moments.remove(id); if (moment != null && moment.isHeld()) moment.release(); }
 
     /** How long the processor has stood still since the phone's start: one of the two clocks goes on in its sleep. */
     private static long stood() { return SystemClock.elapsedRealtime() - SystemClock.uptimeMillis(); }

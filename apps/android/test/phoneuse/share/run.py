@@ -30,7 +30,7 @@ def cut(start: str, end: str, after: str = "", text: str = port) -> str:
 held = cut("    private final ScreenShare screen;\n", "    /** The bubble's state to the page")
 made = cut("        this.screen = new ScreenShare(", "\n    }", "\n")
 methods = "\n".join(cut(start, "\n    }\n", "\n    }\n") for start in (
-    "    void close() {", "    private void attachLink(WebMessagePort mine) {", "    private void sendText(", "    private void voice(boolean on,"))
+    "    void close() {", "    private void attachLink(WebMessagePort mine) {", "    private void sendText(", "    private void voice(boolean on,", "    private boolean friendTalk;\n"))
 answer = cut("    static boolean newest(", "\n", "\n", ask) + "\n".join(cut(start, "\n    }\n", "\n    }\n", ask) for start in (
     "    @Override protected void onActivityResult(", "    private void end("))
 release = cut("    public static void release(", "\n    }\n", "\n    }\n", sound)
@@ -47,7 +47,7 @@ stubs = {
     "android.app.Notification": """
         public static final int VISIBILITY_SECRET = -1, VISIBILITY_PUBLIC = 1;
         public static final String CATEGORY_SERVICE = "service", CATEGORY_CALL = "call";
-        public String title = "";
+        public String title = "", text = "";
         public final java.util.List<String> actions = new java.util.ArrayList<>();
         public static class Action {
             String title;
@@ -61,7 +61,7 @@ stubs = {
             private final Notification made = new Notification();
             public Builder(Object context, String channel) {}
             public Builder setContentTitle(String title) { made.title = title; return this; }
-            public Builder setContentText(String text) { return this; }
+            public Builder setContentText(String text) { made.text = text; return this; }
             public Builder setContentIntent(PendingIntent tap) { return this; }
             public Builder setOngoing(boolean on) { return this; }
             public Builder setShowWhen(boolean on) { return this; }
@@ -329,7 +329,7 @@ stubs = {
         static void connected() { did.add("connected"); }
         static void unlisten(Object to) {}
     """,
-    package + ".CallVoiceNote": 'static final String TEXT = "";',
+    package + ".CallVoiceNote": 'static final String TEXT = "machine voice";',
     package + ".MainActivity": """
         static int voiceStops;
         static MainActivity shown() { return new MainActivity(); }
@@ -341,10 +341,12 @@ stubs = {
         private PeerChannel used;
         private final PageLink link = new PageLink(() -> used, Runnable::run);
         public PageLink pageLink() { return link; }
+        public PageTexts texts() { return null; }
         public void held(String chat) {}
         public void up() { used = channel; link.linked(channel, "pc", false); }
         public void down() { used = null; link.unlinked(); }
     """,
+    package + ".relay.PageTexts": "public void page(java.util.function.Consumer<java.util.Map<String, Object>> to) {}",
     # My ID runs beside a held link; how is PersonRunningTest's matter.
     package + ".person.Start": """
         public static final String KEEP = "keep";
@@ -352,7 +354,7 @@ stubs = {
         public static void let(String who) {}
     """,
     package + ".LoadedCompanies": "",
-    package + ".person.Parts": "public static final boolean ON = false;",
+    package + ".person.Parts": "public static final boolean ON = true;",
     package + ".MyIdNotice": "static java.util.function.Consumer<String> at(android.content.Context app) { return kind -> {}; }",
     package + ".MyIdScreen": "void close() {}",
     package + ".phoneuse.Hotword": "public static void off(Object context) {}",
@@ -382,8 +384,10 @@ stubs = {
             asked.onActivityResult(ASK, yes ? Activity.RESULT_OK : Activity.RESULT_CANCELED, yes ? new Intent() : null);
         }
 """ + answer,
+    package + ".FindSetup": "static final class Beat { Beat(Object service) {} void close() {} }",
     package + ".NativePort": """
-        interface Listener { void voiceLive(boolean on, String kind, boolean connected, boolean starting); default boolean inFront() { return true; } }
+        interface Listener { void voiceLive(boolean on, String kind, boolean connected, boolean starting); default boolean inFront() { return true; }
+            default void friendTalk(boolean on) { KeepAlive.friendTalk(new Activity(), on); } }
         static final class Quiet { void stop() {} void cancel() {} }
         private final Activity activity = new Activity();
         private final Supplier<PhoneConnection> connection;
@@ -397,8 +401,8 @@ stubs = {
         private Object view, routeWatch, callSound;
         private String ridden;
         private boolean voice;
-        /** As in the app while My ID is off. */
-        private final MyIdScreen myId = null;
+        /** As in the app: My ID stands beside the share and closes with the page. */
+        private final MyIdScreen myId = new MyIdScreen();
         private boolean capability() { return false; }
         /** What the page was told, in order. */
         final java.util.List<String> sent = new java.util.ArrayList<>();
@@ -415,6 +419,8 @@ stubs = {
         void live(boolean on) { voice(on, "call", true, false, on ? "ch_1" : null); }
         /** What a page says of its voice before it is connected: its `kind`, null when it is over. */
         void says(String kind, boolean starting) { voice(kind != null, kind, false, starting, null); }
+        /** The page's call with a friend by My ID has its sound, or ended. */
+        void friend(boolean on) { friendTalk(on); }
         ScreenShare screen() { return screen; }
 """ + methods,
 }

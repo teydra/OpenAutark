@@ -194,17 +194,19 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.doesNotMatch(text, /online|PCs/, 'no count of devices');
     assert.match(text, /On your other devices\s+No other companies found\./, 'nothing to add: one line says so');
     assert.equal(await menu.locator('.company-tile').count(), 0, 'and no tiles');
-    assert.equal(await menu.locator('.profile-pair').first().locator('.company-pic').count(), 2, 'the company’s and the person’s picture side by side');
+    const pictures = (company) => page.getByRole('menuitemcheckbox', { name: company }).locator('.profile-pair .company-pic').count();
+    assert.equal(await pictures(/Harbor Lab/), 1, 'the person stands once, on top');
+    assert.equal(await pictures(/Northlight Studio/), 2, 'another name in a company: its person’s picture beside the logo');
     await shoot('pc-list');
     await shoot('pc-list-dark', 'dark');
 
     // The plus: small, inside the pocket of the line, and no part of the first row under it.
-    const [plus, row] = await Promise.all([button('Add a company').boundingBox(), page.getByRole('menuitemcheckbox', { name: /Harbor Lab/ }).boundingBox()]);
+    const [plus, row] = await Promise.all([button('Add').boundingBox(), page.getByRole('menuitemcheckbox', { name: /Harbor Lab/ }).boundingBox()]);
     assert.ok(plus.width <= 32 && plus.height <= 32, `a small plus (${plus.width}×${plus.height})`);
     const more = await button('More for Harbor Lab').boundingBox();
     assert.ok(Math.max(row.x + row.width, more.x + more.width) <= plus.x, 'the first row and its ⋯ end before the plus');
 
-    const add = async (choice) => { await button('Add a company').click(); await page.getByRole('menuitem', { name: choice }).click(); };
+    const add = async (choice) => { await button('Add').click(); await page.getByRole('menuitem', { name: choice }).click(); };
     await add(/^New company/);
     await page.getByRole('dialog', { name: 'New company' }).waitFor({ timeout: 5000 });
     await button('Cancel').click();
@@ -247,7 +249,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.deepEqual(await barBox(page), before, 'the bar, the picture and the gear stay where they are');
     assert.ok((await account.boundingBox()).height >= height - .5, 'never shorter than the list');
     assert.deepEqual(await inside(page), [], 'nothing runs out of the menu');
-    assert.equal(await button('Add a company').count(), 0, 'no plus here');
+    assert.equal(await button('Add').count(), 0, 'no plus here');
     assert.equal(await page.getByRole('menuitem', { name: /^Settings/ }).count(), 0, 'no Settings row here');
     assert.equal(await gear.getAttribute('aria-pressed'), 'true');
     await shoot('pc-account');
@@ -481,7 +483,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
 
     const one = await start(false, pcFixture, { devices: pcDevices(), only: 1, picture: false });
     await one.open();
-    assert.equal(await one.button('Add a company').count(), 1);
+    assert.equal(await one.button('Add').count(), 1);
     await one.shoot('pc-one-company');
     await one.gear.click();
     // Without a picture there is nothing to ask: the press goes straight to the files.
@@ -492,7 +494,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     // A test profile knows no list: a straight line, no plus, and Settings.
     const none = await start(false, pcFixture, { devices: pcDevices(), only: 0 });
     await none.open();
-    assert.equal(await none.button('Add a company').count(), 0);
+    assert.equal(await none.button('Add').count(), 0);
     assert.equal(await none.page.getByRole('menuitem', { name: /^Settings/ }).count(), 1);
     await none.shoot('pc-no-list');
     await none.page.evaluate(() => window.narrowWindow()); // its gear has no room at 400 px (plan-rings.css): the row stays
@@ -502,7 +504,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     // On a real PC the list always has the open company; while it is read, or when that failed, the plus is there all the same.
     const failed = await start(false, pcFixture, { devices: pcDevices(), only: 0, failing: true });
     await failed.open();
-    await failed.button('Add a company').click();
+    await failed.button('Add').click();
     await failed.page.getByRole('menuitem', { name: /^New company/ }).waitFor({ timeout: 5000 });
   });
 
@@ -863,7 +865,9 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
 
     await page.evaluate(() => { window.fixture.hold = false; window.fixture.release(); });
     await strip.getByText('Added to this device', { exact: true }).waitFor({ timeout: 5000 });
-    await page.getByRole('menuitemcheckbox', { name: /North Star/ }).waitFor({ timeout: 5000 });
+    await page.waitForFunction(() => window.app.companyList.items.value.some(({ id }) => id === 'c-added'), undefined, { timeout: 5000 });
+    const listed = page.getByRole('menuitemcheckbox', { name: /North Star/ });
+    assert.equal(await listed.count(), 0, 'while its tile offers Open it is not in the list above too');
     assert.equal(await all.count(), 2, 'its tile stays until the menu closes');
     await shoot('pc-tiles-added');
     await strip.getByRole('menuitem', { name: 'Open', exact: true }).click();
@@ -872,6 +876,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await open();
     await page.waitForFunction(() => document.querySelectorAll('.company-tile').length === 1, undefined, { timeout: 5000 });
     assert.deepEqual(await all.allInnerTexts(), ['Side Shop'], 'then it is a company of this device only');
+    await listed.waitFor({ timeout: 5000 });
 
     // By keyboard: the arrows reach the tiles and the strip's button, and a key needs no wait.
     await page.evaluate(() => { window.fixture.offers = [{ key: 'mill', name: 'Old Mill', again: true }]; });

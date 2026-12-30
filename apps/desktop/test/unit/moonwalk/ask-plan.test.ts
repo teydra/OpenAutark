@@ -1,4 +1,4 @@
-// Moonwalk's model line over a plan: one kept conversation for the job's work, a program of its own for every check.
+// Moonwalk's model line over a plan: one kept conversation for the job's work.
 // Owns: what the plan's program is told, when its conversation goes on or ends, and what a plan costs on the bill.
 // Never: the real Claude Code or Codex.
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { claudeAccount, claudeSetup } from '../engines/claude-fixture.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { openMoonLine } from '../../../src/runtime/moonwalk/ask.ts';
 import type { MoonQuestion } from '../../../src/runtime/moonwalk/types.ts';
-import { bills, company, gate, noPause, plan, program, question, silent, speaks } from './ask-company.ts';
+import { bills, company, noPause, plan, program, question, silent, speaks } from './ask-company.ts';
 
 const claude = plan('acc_claude', 'claude');
 const kept = { session: { ref: 'kept', generation: 1 } };
@@ -44,9 +44,8 @@ test('the work goes on in one conversation: a step says only its new message', a
   await t.ask({ messages: second });
   assert.deepEqual([t.heard(1), t.heard(2)], ['Page one.', 'Page two.']);
   assert.deepEqual([t.turns[0].keep, t.turns[0].session, t.turns[1].session], [true, undefined, kept.session]);
-  assert.equal(t.turns[0].model, 'claude-sonnet-5-6');
+  assert.equal(t.turns[0].model, 'claude-haiku-5-5');
   assert.equal(t.turns[0].effort, 'low');
-  assert.equal(t.turns[0].exactEffort, undefined);
   assert.deepEqual(t.turns[0].tools, []);
   assert.deepEqual(t.ended, []);
   t.moon.close();
@@ -79,87 +78,10 @@ test('the program can start while the page loads, and the first step uses it', a
   assert.equal(t.heard(1), 'Page one.');
 });
 
-test('two checks run side by side, each in a program of its own', async () => {
-  const both = gate();
-  let open = 0;
-  const t = await line(async (turn) => { if (++open === 2) both.open(); await both.wait; return speaks(turn, ['NO']); });
-  const check = { onLine: undefined, tries: 2 };
-  assert.deepEqual(await Promise.all([t.ask({ role: 'check', ...check }), t.ask({ role: 'second-check', ...check })]), ['NO', 'NO']);
-  assert.deepEqual(t.turns.map((turn) => `${turn.model} ${turn.effort}`).sort(), ['claude-haiku-5-5 medium', 'claude-sonnet-5-6 low']);
-  for (const turn of t.turns) assert.deepEqual([turn.keep, turn.session, turn.exactModel, turn.exactEffort], [undefined, undefined, true, true]);
-});
-
-test('a catalog default cannot replace the effort a plan says it does not support', async () => {
-  const t = await line((turn) => speaks(turn, ['YES']));
-  const model = 'claude-haiku-5-5';
-  t.h.engine('claude').lists.set(claude.id, [{ model, name: 'Claude Haiku 5.5', efforts: [] }]);
-  await t.h.catalog.refresh({ force: true });
-  assert.ok(t.h.catalog.list().find((one) => one.model === model)?.efforts.includes('medium'), 'the test prior fills the gap');
-  await assert.rejects(t.ask({ role: 'second-check', tries: 1 }), code('unavailable'));
-  assert.deepEqual([t.turns, t.bill, t.used], [[], [], []]);
-  assert.equal(t.h.accounts.get(claude.id)?.state, 'ok', 'missing effort is not a plan outage');
-});
-
-test('if the plan now lists only another effort, another model, or fails to answer, no check goes out', async () => {
-  const t = await line((turn) => speaks(turn, ['YES']));
-  const lists = t.h.engine('claude').lists;
-  const check = () => t.ask({ role: 'check', tries: 1 });
-  lists.set(claude.id, [{ model: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', efforts: ['medium'] }]);
-  await assert.rejects(check(), code('unavailable'));
-  lists.set(claude.id, [{ model: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', efforts: ['low'] }]);
-  await assert.rejects(check(), code('unavailable'));
-  lists.set(claude.id, new Error('the program did not answer'));
-  await assert.rejects(check(), code('unavailable'));
-  assert.deepEqual([t.turns, t.bill, t.used], [[], [], []]);
-});
-
-test('a plan missing the effort leaves the second check try for another account', async () => {
-  const t = await line((turn) => speaks(turn, ['YES']), [claude, plan('acc_second', 'claude')]);
-  const engine = t.h.engine('claude');
-  const list = engine.listModels.bind(engine);
-  const seen: string[] = [];
-  engine.listModels = async (account) => {
-    seen.push(account.id);
-    return account.id === seen[0] ? [] : list(account);
-  };
-  assert.equal(await t.ask({ role: 'check', tries: 2 }), 'YES');
-  assert.equal(seen.length, 2);
-  assert.notEqual(seen[0], seen[1]);
-  assert.deepEqual(t.turns.map((turn) => turn.account.id), [seen[1]]);
-  assert.equal(t.h.accounts.get(seen[0])?.state, 'ok');
-});
-
-test('a plan switched off during the model list lookup never receives the question', async () => {
-  const t = await line((turn) => speaks(turn, ['YES']));
-  const engine = t.h.engine('claude');
-  const list = engine.listModels.bind(engine);
-  engine.listModels = async (account) => {
-    const models = await list(account);
-    t.h.accounts.upsert({ ...account, enabled: false }, false);
-    return models;
-  };
-  await assert.rejects(t.ask({ role: 'check', tries: 1 }), code('conflict'));
-  assert.deepEqual(t.turns, []);
-});
-
-test('a job stopped during the model list lookup never starts a late check', async () => {
-  const t = await line((turn) => speaks(turn, ['YES']));
-  const engine = t.h.engine('claude');
-  const list = engine.listModels.bind(engine);
-  const job = new AbortController();
-  engine.listModels = async (account) => {
-    const models = await list(account);
-    job.abort();
-    return models;
-  };
-  await assert.rejects(t.ask({ role: 'check', signal: job.signal }), code('cancelled'));
-  assert.deepEqual(t.turns, []);
-});
-
 test('an engine that hangs: the promise ends in time and the program is told to stop', async () => {
   const t = await line(silent);
   const started = performance.now();
-  await assert.rejects(t.ask({ role: 'check', onLine: undefined, timeoutMs: 80, tries: 2 }), code('timeout'));
+  await assert.rejects(t.ask({ role: 'pick-login', onLine: undefined, timeoutMs: 80, tries: 2 }), code('timeout'));
   assert.ok(performance.now() - started < 1500);
   assert.equal(t.turns.length, 1);
   assert.equal(t.turns[0].signal.aborted, true);
@@ -199,22 +121,40 @@ test('the kept CLI result wins over discarded assistant text, but a truncated re
   assert.deepEqual(cut.lines, []);
 });
 
-test('one-shot CLI checks reject partial answers and substitutes, and accept a dated id', async () => {
-  const check = { role: 'second-check' as const, tries: 1 };
-  const start = (model: string) => ({ type: 'stream_event', event: { type: 'message_start', message: { model } } });
-  for (const event of [
-    start('claude-sonnet-5-6'),
-    { type: 'assistant', message: { model: 'claude-haiku-5-5-other' } },
-    { type: 'stream_event', event: { type: 'message_delta', delta: { stop_reason: 'max_tokens' } } },
-  ]) {
-    const t = await cliLine([event], 'YES');
-    await assert.rejects(t.ask(check), code('unavailable'));
-    assert.equal(t.h.accounts.get(claude.id)?.state, 'ok');
-    assert.deepEqual(t.bill.map((b) => [b.in, b.out, b.cut]), [[70, 7, true]]);
-    assert.deepEqual(t.used, [claude.id]);
-  }
-  const dated = await cliLine([start('claude-haiku-5-5-20261201')], 'YES');
-  assert.equal(await dated.ask(check), 'YES');
+/** What the CLI streams: an answer begins, says these pieces, and its text block is complete (`cut`: it breaks off before). */
+const begins = { type: 'stream_event', event: { type: 'message_start', message: { model: 'claude-haiku-5-5' } } };
+const writes = (...pieces: string[]) => pieces.map((text) => ({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } }));
+const complete = { type: 'stream_event', event: { type: 'content_block_stop', index: 0 } };
+const again = { type: 'system', subtype: 'api_retry', attempt: 1 };
+
+test('a try the CLI throws away and repeats presses nothing twice, and its half number never', async () => {
+  // It said "123", began "12" of "124", broke, and said it all again.
+  const same = await cliLine([begins, ...writes('123\n', '12'), again, begins, ...writes('12', '3\n124'), complete], '123\n124');
+  assert.equal(await same.ask({ tries: 1 }), '123\n124');
+  assert.deepEqual(same.lines, ['123', '124']);
+  same.moon.close();
+  // The second try wants something else: what the first one pressed is all that counts, and the program is told so next time.
+  const other = await cliLine([begins, ...writes('123\n'), again, begins, ...writes('150\n160'), complete], '150\n160');
+  assert.equal(await other.ask({ tries: 3, messages: first }), '123');
+  assert.deepEqual(other.lines, ['123']);
+  assert.deepEqual([other.turns.length, other.ended.length], [1, 1]);
+});
+
+test('a press goes out when its line is complete, not when the program has ended', async () => {
+  const seen: string[][] = [];
+  const t = await line((turn) => {
+    const say = (event: Parameters<typeof turn.onEvent>[0]) => { turn.onEvent(event); seen.push([...t.lines]); };
+    say({ type: 'answer', at: 'start' });
+    say({ type: 'text', delta: '12' });
+    say({ type: 'text', delta: '3\n12' });
+    say({ type: 'text', delta: '4' });
+    say({ type: 'answer', at: 'end' });
+    return { text: '123\n124', stop: 'done', ...kept };
+  });
+  assert.equal(await t.ask(), '123\n124');
+  assert.deepEqual(seen, [[], [], ['123'], ['123'], ['123', '124']]);
+  assert.deepEqual(t.lines, ['123', '124']);
+  t.moon.close();
 });
 
 test('a discarded engine retry cannot send a command twice', async () => {
@@ -273,7 +213,7 @@ test('a plan has tokens on the bill and no dollars, and its use is reported once
   const t = await line((turn) => speaks(turn, ['done'], { usage: { inputTokens: 1000, cacheReadTokens: 800, cacheWriteTokens: 150, outputTokens: 7, costUsd: 3 } }));
   await t.ask();
   const { first: _first, ms: _ms, ...rest } = t.bill[0];
-  assert.deepEqual(rest, { model: 'claude-sonnet-5-6', in: 50, write: 150, read: 800, out: 7 });
+  assert.deepEqual(rest, { model: 'claude-haiku-5-5', in: 50, write: 150, read: 800, out: 7 });
   assert.equal(t.bill.length, 1);
   assert.deepEqual(t.used, ['acc_claude']);
 });

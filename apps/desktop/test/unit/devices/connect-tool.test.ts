@@ -2,7 +2,7 @@
 // pairing is wired and asks through the same remote.connect as the window's "Connect to an existing company" – a 9-digit Company ID or
 // My ID; a caller that is not this company's own agent in Trust AI mode (here: no verified turn) flags it as an agent's
 // request, so it stops at 'confirm' until the person says yes (requests-tool.test.ts has the trusted side); its description
-// says what happens in my own words, its refusal reaches the agent as is; devices.list adds the company's ID, my own ID and
+// says what happens in my own words, its refusal reaches the agent as is; devices.list adds the company's ID and
 // the meeting server in one word ('error' still retries, so it is 'connecting' with the reason) – and names both, and
 // devices.connect, in its description only there.
 
@@ -62,8 +62,8 @@ test('devices.connect only where pairing is wired; one code; it says what happen
   assert.deepEqual(Object.keys(schema.properties), ['code', 'name']);
   assert.ok(tool.description.length < 650);
   assert.match(tool.description, /^Asks to add this device to a company, by its 9-digit Company ID or a person's My ID\./);
-  assert.match(tool.description, /This device then shows a code – 4 digits with the link of the QR code, 8 after the plain digits – and a person there, or their agent in Trust AI mode with devices\.decide, accepts by typing it\./);
-  assert.match(tool.description, /Nobody is needed here, unless I gave plain digits and the other device runs an older Autark: then the person here types the code that one shows\. A join code needs no such code\.$/);
+  assert.match(tool.description, /This device then shows four digits; a person there, or their agent in Trust AI mode with devices\.decide, types them and accepts\. With the text of the QR code there are no digits, only the Accept; a join code needs neither\./);
+  assert.match(tool.description, /Nobody is needed here, unless the other device runs an older Autark and shows a code of its own: the person here types that one\.$/);
   assert.doesNotMatch(tool.description, /\byou may\b|\ballowed\b|\bonly if\b|\bask before\b/i);
   const out = await tool.run({ code: '482 913 076' }, ctx);
   assert.deepEqual(asked, [{ code: '482 913 076', agent: true }], 'the same remote.connect as the page, flagged as an agent\'s: no verified turn here');
@@ -93,6 +93,23 @@ test('an older device there shows its own code after the plain digits, and the p
   assert.match(result.next, /the link of the QR code or a join code/, 'the way on without a person here');
 });
 
+test('without the server: the four digits with what an older device asks for; the QR code, right digits and a join code leave nothing to type', async () => {
+  const { tools, ctx, answer } = rig();
+  const base: RemoteOutgoing = { id: 'ro_3', typed: '482913076', kind: 'company', deviceId: '', name: '', fingerprint: '', code: '4821', types: true, status: 'waiting', expiresAt: 1 };
+  const next = async (more: Partial<RemoteOutgoing>) => {
+    answer({ ...base, ...more });
+    return ((await tools.get('devices.connect')!.run({ code: '482913076' }, ctx)).structured as Record<string, string>).next!;
+  };
+  const both = await next({ older: '81274821', check: { left: 3 } });
+  assert.match(both, /^This device asks to join that company as a device of a person of that company\. Whoever accepts there types the code 4821: /);
+  assert.match(both, /An older Autark there asks for eight digits: 81274821\. If the other device shows a 4-digit code instead \(an older Autark\), the person here types it in this device's own window\./);
+  assert.match(await next({ right: true }), /^The digits were typed there and are right\. Now only the Accept is missing: a person of that company in Settings › Devices, or their agent/);
+  const qr = await next({ qr: true, code: '', types: undefined });
+  assert.match(qr, /with its QR code\. Now only the Accept is missing/);
+  assert.doesNotMatch(qr, /types the code/);
+  assert.match(await next({ invite: true, code: '', types: undefined }), /^This device joins with the join code: nobody types or accepts anything\./);
+});
+
 test('review H1: a My ID request says whose device this becomes, and the tool never says yes', async () => {
   const { tools, ctx, answer } = rig();
   answer({ id: 'ro_2', typed: '123456782', kind: 'personal', person: 'Momo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '', status: 'confirm', expiresAt: 1 });
@@ -116,14 +133,14 @@ test('devices.connect passes the refusal through: the agent reads why', async ()
   await assert.rejects(tools.get('devices.connect')!.run({ code: '482913076' }, ctx), (error: unknown) => error instanceof WorkforceError && /Open Autark on one of its devices/.test(error.message));
 });
 
-test('devices.list: the company ID, my own ID and the meeting server in one word, and its description says so', async () => {
+test('devices.list: the company ID and the meeting server in one word, no code of this one company as My ID, and its description says so', async () => {
   const read = async (relay: RelayState) => {
     const { tools, ctx } = rig(relay);
     return (await tools.get('devices.list')!.run({}, ctx)).structured as Record<string, unknown>;
   };
   const connected = await read({ status: 'connected', peersOnline: 1, relayed: [] });
   assert.equal(connected.companyId, '482913076');
-  assert.equal(connected.myId, '123456782', 'the company ID and my own ID, not the device ID');
+  assert.doesNotMatch(JSON.stringify(connected), /myId|123456782/, 'a code of this one company is not the person\'s My ID');
   assert.equal(connected.meetingServer, 'connected');
   assert.equal('meetingServerError' in connected, false);
   assert.equal((await read({ status: 'off', peersOnline: 0, relayed: [] })).meetingServer, 'off');
@@ -131,7 +148,7 @@ test('devices.list: the company ID, my own ID and the meeting server in one word
   assert.deepEqual([failing.meetingServer, failing.meetingServerError], ['connecting', 'The meeting server is not reachable (ECONNREFUSED)']);
   assert.equal((await read({ status: 'connecting', peersOnline: 0, relayed: [] })).meetingServer, 'connecting');
   const { tools } = rig();
-  assert.match(tools.get('devices.list')!.description, /The Company ID, my ID and the meeting server stand there too\.$/);
+  assert.match(tools.get('devices.list')!.description, /The Company ID and the meeting server stand there too\. A person reads their My ID in the profile menu; no tool says it\.$/);
   assert.ok(tools.get('devices.list')!.description.length < 600); // with agentsOff (5addbbbdd) and the link hint
   const plain = new Map(deviceTools(stubs).map((tool) => [tool.name, tool]));
   const { ctx } = rig();

@@ -224,10 +224,14 @@ jobs:
         run: node --test test/unit/git/itself.test.ts test/unit/git/exec.test.ts
       - name: Prepare three cloud machines while a Windows process still holds the folder open (real Git, no upload)
         run: node --test test/unit/cloud/job-bundle.test.ts
-      - name: Recycle Bin behind files.delete (real Electron on throwaway folders; nothing the bin refuses is deleted)
+      - name: Recycle Bin behind files.delete, and built apps (app.asar) in the company folder (real Electron on throwaway folders)
         run: |
           node node_modules/electron/install.js
-          node --test test/native/files/recycle-bin.test.mjs
+          node --test --test-concurrency=1 test/native/files/recycle-bin.test.mjs test/native/files/own-archives.test.mjs test/unit/files/delete-tree-asar.test.ts
+      - name: The app window starts maximized behind another program's window and is painted when it comes to the front (real Electron)
+        run: node --test test/native/window/start-behind.test.mjs
+      - name: The programs Moonwalk can open on this PC are listed by name (real Windows PowerShell)
+        run: node --test test/native/computer/windows-open.test.mjs
       - name: Real TCP port and company binds
         run: npm run test:native-tcp
       - name: Restore opens a backup as a second company (the real app and its window, on Windows)

@@ -3,20 +3,21 @@
 # shell and git, and become a PC of a throwaway company whose only other PC and meeting server run beside the emulator (join.mjs).
 # On the same emulator the phone's own switch for agents: off refuses their step on the phone itself, and in the PC's own Wi-Fi the app
 # reaches the PC without the meeting server (switch.mjs). And the phone alone:
-# "Start without a PC" makes a company that lives only there, with no PC and no meeting server at all (own.mjs), and an agent of it works
+# "Start without a PC" makes a company that lives only there, with no PC or meeting server (own.mjs). Two owners keep separate companies after restart (two-hosts.mjs).
+# An agent works
 # in an app on a screen of its own, while the person writes in theirs and while the phone is locked, and in Autark's own app (screen.mjs).
 # And what starts a call on the phone: the app's own ways, not an address (calls.mjs); and an agent's own code in the app, allowed by the
 # person and kept from the app's files and parts (code.mjs). A device that asks to join the person's company rings on their phone,
-# whichever of their PCs holds the request (asks.mjs). The plan bubble in the app's top row is drawn as the page means it, read from the
-# points of the WebView's own picture (bubble.mjs). And the voice with the office PC switched off: dictation, a call that is answered
-# aloud, and "Hey Autark" to the locked phone (voice.mjs), the call also over a ChatGPT login, whose sound goes by WebRTC
-# (voice.mjs --live). And Moonwalk does whole jobs in the phone's apps, also while the screen changes under it (moon.mjs). Beside it, on
-# both processors a phone can have, the gate that keeps the app's files from that code is attacked (native/code/test.sh).
+# whichever of their PCs holds the request (asks.mjs), and a PC joins the person's own devices by the phone's number or its QR code, under
+# their finger alone (my-id.mjs). The plan bubble in the app's top row is drawn as the page means it, read from the points of the
+# WebView's own picture (bubble.mjs). And the voice with the office PC switched off: dictation, a call that is
+# answered aloud, and "Hey Autark" to the locked phone (voice.mjs), the call also over a ChatGPT login, whose sound goes by WebRTC
+# (voice.mjs --live). Moonwalk works through changes on the screen (moon.mjs). Both CPU types run native/code/test.sh.
 # The model and ChatGPT are stand-ins, so no key and no account takes part.
 # When: a pull request that touches the phone's own part, the plan bubble or a file that decides what is in the runtime's archive and
 # how it starts.
 # The rest of apps/desktop/src/runtime changes in most pull requests, and build.gradle in every release; for those, and for what Alpine
-# puts into its branch without any change here, the nightly run on main is the check – eighteen jobs a day instead of eighteen per change.
+# puts into its branch without any change here, the nightly run on main is the check – one nightly run instead of one per change.
 # Never: uses a secret, signs with a release key, or publishes; the APK stays a short-lived run artifact.
 name: Phone as a PC
 
@@ -31,6 +32,8 @@ on:
       - apps/android/app/src/main/java/com/teydralab/autark/android/AppNotices.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/BatteryExempt.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/ForgetJournal.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/HomePage.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/HomeRule.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/MainActivity.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/NativePort.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/pair/PairScreens.java
@@ -40,6 +43,9 @@ on:
       - apps/android/app/src/main/java/com/teydralab/autark/android/relay/PhoneConnection.java
       - apps/android/test/phonepc/**
       - apps/android/tools/phonepc/**
+      - apps/desktop/src/ui/onboarding/PhoneHome.tsx
+      - apps/desktop/src/ui/onboarding/PhoneHomeMenu.tsx
+      - apps/desktop/src/ui/onboarding/phone-home.ts
       - apps/desktop/resources/phone-display/**
       - apps/desktop/resources/skills/devices/phone-script.md
       - apps/desktop/scripts/runtime-tarball.mjs
@@ -130,7 +136,7 @@ jobs:
         run: |
           src=apps/android/app/src/site/java/com/teydralab/autark/android/phonepc
           mkdir -p "$RUNNER_TEMP/classes"
-          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/{TarGz,LinuxImage,LinuxCommand,LinuxFiles,LinuxFailure,LinuxHome,NetList,EndedNets,PcRun,WorkFolders}.java apps/android/test/phonepc/*.java
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/{TarGz,LinuxImage,LinuxCommand,LinuxFiles,LinuxFailure,LinuxHome,NetList,EndedNets,PcRun,Hosts,WorkFolders}.java apps/android/test/phonepc/*.java
           for test in PhonePcTest NetListTest PcRunTest WorkFoldersTest; do "$JAVA_HOME_17_X64/bin/java" -cp "$RUNNER_TEMP/classes" "com.teydralab.autark.android.phonepc.$test"; done
       - name: proot for both processors
         run: |
@@ -143,6 +149,14 @@ jobs:
           mkdir "$RUNNER_TEMP/again" && tar -xzf "$RUNNER_TEMP/proot/autark-android-proot-source.tar.gz" -C "$RUNNER_TEMP/again"
           env https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9 bash "$RUNNER_TEMP/again/autark-android-proot-source/build.sh" "$RUNNER_TEMP/proot-again"
           diff -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/proot-again" && echo 'the same bytes: programs, notice and archive'
+      # My ID always asks the meeting server it was built with, whatever a company was given (person/start.ts, person/Start.java). In what is
+      # tested here that one is on the emulator's own machine, for the app and the PC alike, so no proof can reach the real one (my-id.mjs
+      # looks into the APK before it starts it).
+      - name: A meeting server of this machine for the test app and its PC
+        run: |
+          for file in apps/android/app/src/main/java/com/teydralab/autark/android/ConnectionAddress.java apps/desktop/src/shared/model/relay.ts; do
+            sed -i -E "s#(DEFAULT_RELAY *= *)(['\"])[^'\"]+['\"]#\1\2ws://127.0.0.1:23417\2#" "$file" && grep -qE "DEFAULT_RELAY *= *['\"]ws://127.0.0.1:23417['\"]" "$file"
+          done
       - name: The headless runtime, and the app's own interface (as build.ps1 lays it)
         working-directory: apps/desktop
         run: |
@@ -185,12 +199,12 @@ jobs:
   # turns: agents inside the app, without a company. join: "Run agents on this phone", from the first tap to Remove. switch: the one
   # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. screen: a second screen for that
   # company's agents (Android 14 and newer). calls: what starts a call. code: an agent's own code in the app (phone.script), with the
-  # person's yes. asks: a device asks to join, and the phone rings. bubble: the plan bubble, read from its picture. hello: a page that
-  # misses the app's hello still reaches its PC. voice: a joined phone
-  # is spoken to and listened to with its PC off, once over a voice service with a key and once over the ChatGPT login (--live, WebRTC).
-  # moon: phone.moonwalk does whole jobs in a shop made for it and in Settings.
-  # These ten run on Android 16 alone: switch, own, screen, calls, asks, bubble, hello, moon and voice need the page, own and screen from the first
-  # questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
+  # person's yes. asks: a device asks to join, and the phone rings. my-id: a PC joins the person's own devices, the
+  # phone's camera reads a PC's code, and a company of another device comes onto the phone. bubble: the plan bubble, read from its picture.
+  # voice: a joined phone is spoken to and listened to with its PC off, once over a voice service with a key and once over the ChatGPT login
+  # (--live, WebRTC). hello: recover a missed greeting. moon: complete jobs in a shop and Settings.
+  # moon-key: the company's OpenAI key does Moonwalk's quick press from a joined phone with its PC off.
+  # Android 11 runs turns and join; the other checks need a newer WebView.
   emulator:
     needs: build
     runs-on: ubuntu-24.04
@@ -200,7 +214,7 @@ jobs:
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: bubble }, { api: 36, proof: hello }, { api: 36, proof: moon }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: two-hosts }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: my-id }, { api: 36, proof: first-start }, { api: 36, proof: bubble }, { api: 36, proof: hello }, { api: 36, proof: moon }, { api: 36, proof: moon-key }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -215,12 +229,18 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
           (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
+          for try in 1 2 3; do # a runner sometimes gets a broken archive ("Error on ZipFile unknown archive", 28.12.2026)
+            "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null && break
+            [ "$try" != 3 ] || exit 1
+            rm -rf "$ANDROID_HOME/.temp" "$ANDROID_HOME/.downloadIntermediates"; sleep 10
+          done
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME" # the tools disagree about the default place
           echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
           printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\nhw.gps=yes\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini" # code.mjs gives it a position
           # not -gpu swiftshader: that OpenGL renderer ended the emulator itself (SIGSEGV) in 8 of 11 runs of Android 16, when the page drew a chat (22.12.2026)
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          # my-id: the picture its console hangs on this wall stands straight before the lens, half a metre wide
+          [ "${{ matrix.proof }}" != my-id ] || printf 'poster wall\nsize 0.5 0.5\nposition 0 0 -0.8\nrotation 0 0 0\ndefault poster.png\n' >"$ANDROID_HOME/emulator/resources/Toren1BD.posters"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle ${{ matrix.proof == 'my-id' && '-camera-back virtualscene' || '' }} >"$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
       - name: Agent turns inside the app
@@ -245,10 +265,18 @@ jobs:
         run: |
           PATH="$JAVA_HOME_17_X64/bin:$PATH" bash apps/android/tools/phonepc/voice/live-apk.sh "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/live"
           echo "LIVE=$RUNNER_TEMP/live" >>"$GITHUB_ENV"
-      - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, calls start, a request to join rings, its plan bubble is read from its picture, its page misses the app's hello, it is spoken to, or Moonwalk works in its apps
+      - name: Copies of them whose OpenAI is on this machine, and first the phone's runtime without Android
+        if: matrix.proof == 'moon-key'
+        run: |
+          PATH="$JAVA_HOME_17_X64/bin:$PATH" bash apps/android/tools/phonepc/voice/live-apk.sh "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/live" quick-runtime.mjs
+          cp -r "$RUNNER_TEMP/phonepc/probe" "$RUNNER_TEMP/live/"; echo "LIVE=$RUNNER_TEMP/live" >>"$GITHUB_ENV"
+          npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
+          node apps/android/tools/phonepc/moon-key.mjs --process --runtime "$RUNNER_TEMP/live/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs/process"
+      - name: Check phone setup, connections, calls, voice, Moonwalk and work in apps
         if: matrix.proof != 'turns'
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
+          [[ "${{ matrix.proof }}" != my-id && "${{ matrix.proof }}" != first-start ]] || npm ci --prefix apps/desktop --ignore-scripts --no-fund --no-audit # its PCs are the desktop's own code
           mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
           node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "${LIVE:-$RUNNER_TEMP/pc}/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "${LIVE:-$RUNNER_TEMP/phonepc}/phonepc.apk" ${{ matrix.more }}
       - name: What the emulator itself says

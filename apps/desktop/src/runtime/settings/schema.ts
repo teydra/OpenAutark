@@ -171,7 +171,7 @@ export const SECTIONS: readonly SectionDef[] = [
     { key: 'vocabulary', about: 'Extra names and terms speech recognition knows (for words it otherwise gets wrong)', type: 'array',
       allowed: `a list of up to ${MAX_WORDS} words, each up to 120 characters`, default: [], schema: { maxItems: MAX_WORDS, items: { type: 'string', minLength: 1, maxLength: 120 } } },
     choice('realtime', 'Voice conversations: auto = Realtime voice when an OpenAI or Google key offers it (billed per minute), off = this PC\'s speech', ['auto', 'off'], 'off'),
-    flag('apiVideo', 'Allow selected shared video on GPT-Live 1.2 only when explicitly chosen with an API key ($0.07/min with video, $0.05/min audio)', false),
+    flag('apiVideo', 'Allow selected shared video on GPT-Live 1.2 only when explicitly chosen with an API key ($0.07/min while it watches; the call talks on the ChatGPT plan if there is one, else $0.05/min audio)', false),
     VOICE_ENGINE_KEY, // Calls rebuilt 07.12.2026: the call's one voice (call-keys.ts)
     choice('localStt', 'This PC\'s speech-to-text model ("" = none; wf call voice.pullLocal downloads one)', ['', ...localSpeechIds('stt')], ''),
     choice('retake', 'Voice messages to an agent whose model cannot hear: auto = heard again, with speakers and unsure words marked, by a model that hears on a free account or any plan ($20 plans too), never on a pay-per-use key; off = never (the fast transcript only)', ['auto', 'off'], 'auto'),
@@ -213,12 +213,12 @@ export const SECTIONS: readonly SectionDef[] = [
     int('peerPort', 'Port for linked PCs (with a router forward of it, PCs connect directly over the internet)', 0, 65535, 47812, '0 = any free port'),
     flag('findable', 'Other PCs may find this PC and ask to connect (you accept each)', true),
     text('relay', 'Meeting server where devices in other networks find each other by their codes (it only passes addresses)', '"wss://host", or "" (off); null = Autark\'s own', { default: DEFAULT_RELAY }),
-    flag('rtc', 'Linked PCs reach each other directly over WebRTC, set up through the meeting server, when no address answers; false = then only through the meeting server\'s tunnel (phones link by address or the tunnel either way)', true),
+    flag('rtc', 'Allow direct WebRTC connections when no saved address works. There is no server tunnel if devices cannot connect directly.', true),
     { key: 'stun', about: 'STUN servers this PC asks for its public address for WebRTC between PCs', type: 'array', allowed: 'up to 4 "stun:host:port" addresses; [] = none (then direct only on the same network or tailnet)', default: DEFAULT_STUN, schema: { maxItems: 4, items: { type: 'string', pattern: PATTERNS.stun } } },
-    flag('meetingRelay', 'This PC may pass the sound and pictures of its company\'s meetings on between people whose networks do not let them reach each other (encrypted between them; open only while a meeting with several people or with guests runs, only if the router and the firewall let it, and guests can then see this PC\'s internet address)', true),
+    flag('meetingRelay', 'This PC may pass sealed data on between two devices of its company, or a meeting\'s guests, whose networks do not let them reach each other: links, sound and pictures (encrypted between them; its port is open while Autark runs, only if the router and the firewall let it, and whoever it passes on for, guests too, can see this PC\'s internet address)', true),
     flag('wakeHelper', 'Wake while closed: while the app is closed a small helper waits, so Start on your phone or another PC and scheduled work start it again', true),
   ] },
-  { key: 'pwa', title: 'Browsers on this network or the tailnet (the phone app comes through the meeting server; knowledge.open devices/phone-app)', keys: [
+  { key: 'pwa', title: 'Browsers on this network or the tailnet (phones connect directly; knowledge.open devices/phone-app)', keys: [
     choice('bind', 'Who reaches it: localhost = this PC only, lan = the same network, tailscale = your tailnet', ['localhost', 'lan', 'tailscale'], 'localhost'),
   ] },
   { key: 'lifecycle', title: 'Data retention', optional: true, keys: [

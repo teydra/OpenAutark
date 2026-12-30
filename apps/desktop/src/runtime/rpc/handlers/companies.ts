@@ -20,24 +20,21 @@
 
 import os from 'node:os';
 import path from 'node:path';
-import { profileEntries, createForProfile, createForLocalUser, joinForLocalUser, joinProfile, localProfile, newForOwnUser, saveProfile } from '../../root/profiles.ts';
-import { companiesOfUser, createLocalUser, listLocalUsers, oneLocalUser, openLocalUser, severalUsers } from '../../root/local-users.ts';
-import { homeIn } from '../../../host/home-folder.ts';
-import { verifiedBindings, type App } from '../../root/person.ts';
-import { statFile } from '../../root/text-doc.ts';
-import { fromMain } from './security.ts';
+import { profileEntries, createForProfile, homeFor, joinProfile, linkHome, localProfile, newForOwnUser, saveProfile } from '../../root/profiles.ts';
+import { companiesOfUser, listLocalUsers, severalUsers, usersApart } from '../../root/local-users.ts';
 import { requireOwnScreen } from '../../person/own-screen.ts';
+import { homeIn } from '../../../host/home-folder.ts';
+import { fromMain } from './security.ts';
 import { stopLoad } from '../../remote/load-rows.ts';
 import { loadingOf } from '../../remote/loading.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
-import { pairText } from '../../../shared/company/index.ts';
-import { isCompanyId, isCompanyStart, REMOVED_FILE, type CompanyEntry, type LocalProfile, type LocalUserCard, type LocalUserHome } from '../../../shared/model/companies.ts';
+import { isCompanyId, isCompanyStart, type CompanyEntry } from '../../../shared/model/companies.ts';
 import { companiesOfPerson } from '../../person/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
 import { allFolders, callCompany, callResting, companyFolder, listCompanies, notThere, onceUp, START_MS, withOtherFacts, withPictures } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
-import { bad, input, optBool, optObj, optText, pairCode, text } from '../params.ts';
+import { bad, input, optBool, optObj, optText, pairLine, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { crossCompany } from '../../security/rpc-needs.ts';
 import { atThisPc, isPersonScope, trustsCaller } from '../../security/rpc-guard.ts';
@@ -98,7 +95,6 @@ function forAgent({ userAdded: _added, ...entry }: CompanyEntry): CompanyEntry {
 }
 
 export function register(table: HandlerTable): void {
-  registerLocalUsers(table);
   const desktop = (ctx: HandlerContext) => ctx.scope.kind === 'owner' && ctx.scope.desktop;
   table.add('profiles.save', { agent: 'person-secure', secure: true, params: {
     type: 'object',
@@ -119,7 +115,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('profiles.join', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'This company goes to another profile on this PC: its name, calendar, phones and plan sign-ins. profileId: profile.id in companies.list, checked by the companies that use it – names can be the same. From an agent only in Trust AI mode, when the person asked for exactly this.',
+    description: 'This company goes to another profile on this PC: its name, calendar, phones and plan sign-ins. profileId: profile.id in companies.list, checked by the companies that use it – names can be the same. The person does this themselves, in Autark on this PC.',
     properties: { profileId: { type: 'string', maxLength: 36 } }, required: ['profileId'], additionalProperties: false,
   } }, (params, ctx) => {
     if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Join profiles on the PC.');
@@ -139,10 +135,23 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const { host } = ctx.services;
     if (!atThisPc(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
-    const wanted = params.code === undefined ? params : { ...params, code: pairText(pairCode(input(params), 'code')) };
-    const id = createForProfile(host.app, profileEntries(host.app, seen(ctx, true)), wanted);
+    const wanted = params.code === undefined ? params : { ...params, code: pairLine(input(params), 'code') };
+    const id = createForProfile(host.app, profileEntries(host.app, seen(ctx, true)), wanted, byPerson(ctx));
     // CEO 17.12.2026 (#281): "New company" goes straight into setting it up (--start=new); joining stays its own path
     return host.openCompany({ id, create: true, start: params.start === 'join' ? 'join' : 'new' });
+  });
+  table.add('profiles.open', { agent: 'person', params: {
+    type: 'object',
+    description: 'Opens the window of a user of this PC who has no company yet (profileId), or of one more: begin new asks their name, connect links the My ID of their other device (setup: and goes on to a company). The person does this themselves, in Autark on this PC.',
+    anyOf: [
+      { type: 'object', properties: { profileId: { type: 'string', minLength: 1, maxLength: 36 } }, required: ['profileId'], additionalProperties: false },
+      { type: 'object', properties: { begin: { type: 'string', enum: ['new', 'connect'] }, setup: { type: 'boolean' } }, required: ['begin'], additionalProperties: false },
+    ],
+  } }, (params, ctx) => {
+    requireOwnScreen(ctx.scope);
+    const { host } = ctx.services;
+    if (!host.openCompany) throw new WorkforceError('unavailable', 'Open a user in the desktop app.');
+    return host.openCompany({ id: 'profileId' in params ? homeFor(host.app, params.profileId) : linkHome(host.app, params.begin, params.setup) });
   });
   table.add('companies.list', { agent: 'open', secure: true, params: {
     type: 'object',
@@ -155,7 +164,9 @@ export function register(table: HandlerTable): void {
     const entries = withOwnFacts(ctx.services, seen(ctx).filter((entry) => (!entry.home || desktop(ctx)) && (!entry.loading || entry.current)));
     // the pictures only for the profile menu, never an agent's answer; an agent that may join profiles sees which ones there are
     const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : trustsCaller(ctx) ? profileEntries(app, entries).map(forAgent) : entries;
-    return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
+    // the desktop window's menu also lists who has no company here yet
+    const users = desktop(ctx) && usersApart.on && app.companies ? { users: listLocalUsers(app).map(({ id, name, photo }) => ({ id, name, ...(photo ? { photo } : {}) })) } : {};
+    return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies, ...users };
   });
   table.add('companies.offers', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: 'the companies the person has on their other devices and not on this PC, each with the device that has it', properties: {}, additionalProperties: false,
@@ -317,94 +328,5 @@ export function register(table: HandlerTable): void {
       folder: words(o.folder), proof: words(o.proof), // an empty one proves nothing, like a wrong one: one answer (root/company-caller.ts)
     };
     return runCompanyTool(ctx.services, call, ctx.signal);
-  });
-}
-
-/** Main's own port, never the company window or a trusted agent. Only main knows the picker's selection. */
-function pickerHost(ctx: HandlerContext) {
-  const { scope } = ctx;
-  if (!scope || scope.kind !== 'owner' || !fromMain(scope) || scope.person !== true || scope.desktop !== undefined
-    || scope.agentId !== undefined || scope.agentName !== undefined || scope.guest !== undefined) {
-    throw new WorkforceError('forbidden', 'Choose a user in the desktop app.');
-  }
-  const { host } = ctx.services;
-  if (!host.app.companies) throw new WorkforceError('unavailable', 'Local profiles are unavailable on this PC.');
-  return host;
-}
-
-function pickerCard({ id, name, photo }: LocalProfile): LocalUserCard {
-  return { id, name, ...(photo ? { photo } : {}) };
-}
-
-function pickerHome(app: App, profileId: string): LocalUserHome {
-  const { profile, companies } = openLocalUser(app, profileId);
-  return {
-    profile: pickerCard(profile),
-    companies: companies.filter((entry) => !entry.home && !entry.loading).map(({ id, label, created }) => ({ id, label, ...(created !== undefined ? { created } : {}) })),
-  };
-}
-
-/** A row may have changed since main showed it. The first folder needs the same check as any other. */
-function stillListed(app: App, profileId: string, id: string | null): boolean {
-  const home = openLocalUser(app, profileId);
-  if (!home.companies.some((entry) => entry.id === id && !entry.home && !entry.loading)) return false;
-  const dir = companyFolder(app, id);
-  if (!dir) return false;
-  try {
-    const owner = verifiedBindings(app)(dir)?.id;
-    return !!owner && oneLocalUser(app, owner, profileId) && !statFile(path.join(dir, REMOVED_FILE));
-  } catch { return false; }
-}
-
-function registerLocalUsers(table: HandlerTable): void {
-  const profileId = { type: 'string', minLength: 1, maxLength: 36 };
-  table.add('localUsers.list', { agent: 'person-secure', secure: true, params: {
-    type: 'object', description: 'Users in the desktop picker (main only).',
-    properties: {}, additionalProperties: false,
-  } }, (_params, ctx) => {
-    const { app } = pickerHost(ctx);
-    return { users: listLocalUsers(app).map(pickerCard) };
-  });
-  table.add('localUsers.create', { agent: 'person-secure', secure: true, params: {
-    type: 'object', description: 'Add a local user without creating a company (main only).',
-    properties: { name: { type: 'string', minLength: 1, maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } },
-    required: ['name'], additionalProperties: false,
-  } }, (params, ctx) => {
-    const { app } = pickerHost(ctx);
-    const created = createLocalUser(app, params.name, params.photo);
-    return pickerHome(app, created.id);
-  });
-  table.add('localUsers.home', { agent: 'person-secure', secure: true, params: {
-    type: 'object', description: 'The selected user and their companies here (main only).',
-    properties: { profileId }, required: ['profileId'], additionalProperties: false,
-  } }, (params, ctx) => pickerHome(pickerHost(ctx).app, params.profileId));
-  table.add('localUsers.open', { agent: 'person-secure', secure: true, params: {
-    type: 'object', description: 'Open a listed company of the selected user (main only).',
-    properties: { profileId, id: { type: ['string', 'null'], minLength: 1, maxLength: 40 } },
-    required: ['profileId', 'id'], additionalProperties: false,
-  } }, (params, ctx) => {
-    const host = pickerHost(ctx);
-    if (!host.openCompany) throw new WorkforceError('unavailable', 'Other companies open only in the desktop app.');
-    const id = companyId(params.id);
-    if (!stillListed(host.app, params.profileId, id)) throw new WorkforceError('not_found', 'Choose a listed company.');
-    return host.openCompany({ id });
-  });
-  table.add('localUsers.start', { agent: 'person-secure', secure: true, params: {
-    type: 'object', description: 'Start a new company or Connect for the selected user (main only).',
-    anyOf: [
-      { type: 'object', properties: { profileId, company: { type: 'string', minLength: 1, maxLength: 200 } },
-        required: ['profileId', 'company'], additionalProperties: false },
-      { type: 'object', properties: { profileId, start: { type: 'string', enum: ['join'] }, code: { type: 'string', minLength: 1, maxLength: 200 } },
-        required: ['profileId', 'start', 'code'], additionalProperties: false },
-    ],
-  } }, (params, ctx) => {
-    const host = pickerHost(ctx);
-    if (!host.openCompany) throw new WorkforceError('unavailable', 'Other companies open only in the desktop app.');
-    // Main already looked up Connect. Both paths recheck the selected profile when reserving its new folder.
-    const join = 'start' in params;
-    const id = join
-      ? joinForLocalUser(host.app, { profileId: params.profileId, start: 'join', code: pairText(pairCode(input(params), 'code')) })
-      : createForLocalUser(host.app, params);
-    return host.openCompany({ id, create: true, start: join ? 'join' : 'new' });
   });
 }

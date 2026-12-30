@@ -8,6 +8,7 @@
 // Owns: that look. Never: which names are numbered (unit/ui/quota-rail.test.ts), distances (unit/styles/login-colours.test.ts).
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { showCompany } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -85,6 +86,7 @@ test('every provider has one colour, the same for all its plans, in the rail, th
   await page.addInitScript(FAKE);
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
+  await showCompany(page, profile);
   await page.waitForFunction(() => window.__wfAsked(), undefined, { timeout: 60_000 });
 
   const PROVIDERS = { studio: 'claude', atelier: 'claude', werkstatt: 'claude', labor: 'codex', archiv: 'codex', skizze: 'antigravity', entwurf: 'copilot' };

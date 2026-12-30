@@ -11,21 +11,22 @@ import { register } from '../../../src/runtime/rpc/handlers/remote.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { added, ANNA, belongs, BEN, folder, ONE, open, registers, root, shared, TWO, WINDOW, type Company, type Root } from './app.ts';
 import { until } from './homes.ts';
+import { Air } from './joining-air.ts';
 import { meetingServer } from './meeting-server.ts';
 
-const METHODS: Array<[string, object]> = [['myId.companies', {}], ['myId.loads', {}], ['myId.mine', { key: 'k', by: 'b' }], ['myId.get', {}], ['myId.first', {}], ['myId.newUser', { name: 'Ada' }], ['myId.connect', { number: '123456789' }], ['myId.again', {}], ['myId.cancel', {}], ['myId.enter', { digits: '12' }], ['myId.decline', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
+const METHODS: Array<[string, object]> = [['myId.companies', {}], ['myId.loads', {}], ['myId.mine', { key: 'k', by: 'b' }], ['myId.get', {}], ['myId.first', {}], ['myId.newUser', { name: 'Ada' }], ['myId.connect', { number: '123456789' }], ['myId.again', {}], ['myId.cancel', {}], ['myId.enter', { digits: '12' }], ['myId.decline', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.link', {}], ['myId.own', { id: '1', yes: true }], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
 const says = (code: string) => (error: unknown) => error instanceof WorkforceError && error.code === code;
 /** Long enough for everything that would begin by itself: the rests are 60 ms here. */
 const rest = () => new Promise((resolve) => { setTimeout(resolve, 400); });
 const besideFile = (dir: string) => path.join(dir, 'my-id-beside.json');
 const beside = (company: Company) => JSON.parse(readFileSync(besideFile(company.dir), 'utf8')) as unknown;
 
-test('while it is off nothing begins: no key, no file, no connection, no timer, no tool, every call is unavailable, and there is no line to lend', async (t) => {
-  assert.equal(MY_ID_ON, false, 'joining comes first; the change that turns it on changes this line');
-  assert.equal(MY_ID_QR_ON, false, 'no QR code before a device can scan it');
+test('where it is off, as in the demo, nothing begins: no key, no file, no connection, no timer, no tool, every call is unavailable, and there is no line to lend', async (t) => {
+  assert.equal(MY_ID_ON, true, 'it is on, with the Android app’s Parts.ON');
+  assert.equal(MY_ID_QR_ON, true, 'its QR code too: the Android app scans it');
   const between = new HandlerTable();
   register(between);
-  for (const start of [{ on: undefined }, { on: false }]) {
+  for (const start of [{ on: undefined, demo: true }, { on: false }]) {
     const server = await meetingServer(t);
     const at = root(t);
     const before = server.lines.length;
@@ -56,6 +57,16 @@ test('not on a phone\'s own runtime, not without a folder for all companies', (t
   }
 });
 
+test('a copy made for a test calls only this PC, also where it may use the network', async (t) => {
+  const were = { WORKFORCE_TEST_DATA: process.env.WORKFORCE_TEST_DATA, WORKFORCE_TEST_LAN: process.env.WORKFORCE_TEST_LAN };
+  t.after(() => { for (const [name, was] of Object.entries(were)) if (was === undefined) delete process.env[name]; else process.env[name] = was; });
+  Object.assign(process.env, { WORKFORCE_TEST_DATA: 'test', WORKFORCE_TEST_LAN: '1' });
+  const urls: string[] = [];
+  open(t, root(t), { start: { relay: { random: () => 0, socket: (url) => { urls.push(url); throw new Error('not in a test'); } } } }); // no address given
+  await until('it tries', () => urls.length);
+  assert.deepEqual([...new Set(urls)], ['ws://127.0.0.1:9']);
+});
+
 test('alone: it takes its number by itself, keeps it over a restart, and a second company of the PC is the same device', { timeout: 90_000 }, async (t) => {
   const server = await meetingServer(t);
   const at = root(t);
@@ -63,10 +74,11 @@ test('alone: it takes its number by itself, keeps it over a restart, and a secon
   registers(at, BEN);
   writeFileSync(besideFile(folder(at, 'company-7', BEN)), '{"v":1,"others":3}');
   writeFileSync(besideFile(folder(at, 'company-2', ANNA)), '{"v":1,"others":0}');
-  const one = open(t, at, { server });
+  const air = new Air(t); // the code it shows carries the public relays it listens on
+  const one = open(t, at, { server, start: air.on('PC') });
   const { number } = await until('the number', async () => { const now = await one.get(); return now.number && now.is === 'in' ? now : undefined; }, 40_000);
   assert.match(number!, /^\d{9}$/);
-  assert.equal(server.records.size, 1);
+  await until('the server knows it too', async () => server.records.size === 1); // the number stands there without waiting for it
   assert.deepEqual(beside(one), { v: 1, others: 0 });
   assert.ok(one.seen.events > 0, 'the menu heard of it');
   assert.ok(![...one.seen.lines, ...server.lines].join().includes(number!), 'the number is in no log');
@@ -109,8 +121,8 @@ test('asked instead: another own device, a company that does not say, no window'
   };
   const annas = JSON.stringify({ id: ANNA, storeId: ANNA });
   const cases: Array<[string, (at: Root) => Company, unknown]> = [
-    ['a notebook of the same person', (at) => open(t, at, { server, seed: TWO }), { v: 1, others: 1 }],
-    ['a phone of the same person', (at) => open(t, at, { server, seed: { ...ONE, phones: [{ id: 'dev_phone1', name: 'Phone', pairedAt: 1 }] } }), { v: 1, others: 1 }],
+    ['a PC of the same person that was there before', (at) => open(t, at, { server, seed: { ...TWO, people: false } }), { v: 1, others: 1, from: 'Tower' }],
+    ['the same where other people are too, so the entry does not prove whose PC it is', (at) => open(t, at, { server, seed: TWO }), { v: 1, others: 1, from: 'Tower', unsure: true, asks: true }],
     ['another company of this person has one', with2(annas, 1), none],
     ['another company of this person has not run since the update', with2(annas, undefined), none],
     ['a company that does not say whose it is', with2(undefined, 0), none],

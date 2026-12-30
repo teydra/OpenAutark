@@ -13,7 +13,7 @@
 //     moves, the list stays at the newest message, the cell only changes its pressed state;
 //   * the composer's Ultra switch (beside the model chip): on and off change only its colour – the composer, its
 //     action row and the message list keep their boxes;
-//   * an agent starting work (the LiveLine in the fixed sub line); a status line (the emergency stop) lies over the
+//   * an agent starting work (its line appears above the composer); a status line (the emergency stop) lies over the
 //     content instead of pushing it (the call cell's Talk → End voice: call-window.test.mjs);
 //   * phone width: the top row's search swaps the title in place; its Browser cell pushes the global tabs as one sheet
 //     over the stack (nothing under it moves) and the sheet's Close brings the same screen back.
@@ -145,33 +145,29 @@ test('nothing moves: searches, rail, workspace cell, details panel, chat area, c
   assert.equal(await tabsCell.getAttribute('aria-pressed'), 'false');
 
 
-  // An agent starts working: the live line fills the reserved sub line; the title stays.
+  // An agent starts working: its line appears above the composer; the header and the composer stay.
   const working = rpc.waitFor('agent.activity', (event) => event.active.some((run) => run.conversationId === chat.id), 30_000);
-  await expectStable(page, cells, async () => {
+  await expectStable(page, [...cells, '.composer'], async () => {
     await rpc.call('messages.send', { conversationId: chat.id, body: 'Keep going [[hang:bash]]' });
     await working;
-    await page.locator('.chat-header .chat-live').waitFor({ timeout: 15_000 });
+    await page.locator('.work-view .work-tap').first().waitFor({ timeout: 15_000 });
   });
   await shot('stable-05-live-line');
   // A status line (the emergency stop) lies over the top of the main zone: nothing is pushed. The stop also ends both
-  // runs, so the live bar above the composer leaves (LiveBar renders only while someone works – live-bar-window) and the
-  // message list grows downwards into its place: its top edge stays, its bottom reaches the composer's area.
-  const content = [...cells, '.composer'];
+  // runs, so the piece above the composer goes and the list takes its room (WorkView renders only while someone works – work-view-window);
+  // the header and the composer stay.
+  const content = [...cells, '.composer', '.message-scroller'];
   const stopped = rpc.waitFor('work.state', (state) => state.stopped === true, 15_000);
   const stopLine = page.locator('.status-host .status-note[data-notice="work-stop"]');
-  const listTop = () => page.evaluate(() => document.querySelector('.message-scroller').getBoundingClientRect().top);
-  const topBefore = await listTop();
-  await expectStable(page, content, async () => {
+  await expectStable(page, [...cells, '.composer'], async () => {
     await rpc.call('work.stop'); await stopped; await stopLine.waitFor({ timeout: 10_000 });
-    await page.locator('.live-bar').waitFor({ state: 'detached', timeout: 10_000 });
+    await page.locator('.work-view').waitFor({ state: 'detached', timeout: 10_000 });
   });
-  assert.ok(Math.abs((await listTop()) - topBefore) <= 0.5, 'the stop line pushes the message list nothing down');
   const [noteBox, listBox] = await page.evaluate(() => [document.querySelector('.status-host .status-note[data-notice="work-stop"]'), document.querySelector('.message-scroller')].map((element) => element.getBoundingClientRect().toJSON()));
   assert.ok(noteBox.bottom > listBox.top && noteBox.top < listBox.bottom, `the stop line lies over the chat, not above it (${JSON.stringify({ noteBox, listBox })})`);
   await shot('stable-06-notice');
-  const content2 = [...content, '.message-scroller'];
   const resumed = rpc.waitFor('work.state', (state) => state.stopped === false, 15_000);
-  await expectStable(page, content2, async () => {
+  await expectStable(page, content, async () => {
     await stopLine.getByRole('button', { name: 'Resume' }).click();
     await resumed;
     await stopLine.waitFor({ state: 'detached', timeout: 10_000 });

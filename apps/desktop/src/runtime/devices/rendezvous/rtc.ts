@@ -1,6 +1,4 @@
-// The guards every WebRTC way of this PC shares (F25, 16.11.2026). Since 02.12.2026 that is PC ↔ PC only (pc-rtc.ts): a
-// phone links by a stored or seen address directly, else through the meeting server's tunnel (identity-sync §3.7, §6
-// answer 4 – phones move only data, the WebRTC way on phones is gone).
+// Guards shared by desktop direct data channels, including incoming mobile links.
 // werift runs with exactly the settings' STUN list (iceUseDefaultStunServer false: never Google behind an empty list), UDP
 // only. A candidate on loopback, 0/8, link-local, multicast, broadcast/reserved or a port below 1024 is dropped – in an
 // SDP, after an mDNS name resolved (pair filter) and as a check's source (no answer, no peer-reflexive pair) – so the far
@@ -9,11 +7,15 @@
 // pair (onlyFromPairs), as libwebrtc does; werift's SCTP receive runs without a catch, so one throw there would restart
 // the runtime and end every agent's turn – it is caught and ends that try (guardSctp). Without either guard (another
 // werift version) a way makes no offer and no answer (Noah's review 16.11.2026: fail-closed).
-// Limits (Noah 16.11.2026): ≤ 8 peer connections, ≤ 32 candidates per try, at most 6 tries per peer in 10 minutes.
+// Each router lets the other side in only once its own PC has sent something out, and the two start seconds apart: with
+// patientChecks a check goes on for as long as the try lasts (29.12.2026; werift gives each up after 1.5 s).
+// Through a PC that passes on (pass.ts) a try has a login there, over UDP and TCP; what comes that way meets the same guard.
+// Limits (Noah 16.11.2026): ≤ 8 peer connections, ≤ 32 candidates per try, at most 6 failed or pending tries per peer in 10 minutes.
 // Owns: these guards and limits. Never: signalling, trust (the handshake on the data channel) or a peer connection's life.
 
 import net from 'node:net';
 import type { RTCPeerConnection } from 'werift';
+import type { Pass } from '../../../shared/link/find/messages.ts';
 import { DEFAULT_STUN } from '../../../shared/model/relay.ts';
 import type { DeviceSettings } from '../../../shared/model/system.ts';
 import { addressOf, phoneNets } from '../phone-nets.ts';
@@ -22,7 +24,7 @@ export const MAX_CANDIDATES = 32;
 export const MAX_CONNECTIONS = 8;
 /** Seconds the offer waits for the STUN servers' answers. */
 const STUN_WAIT_S = 2;
-/** Tries per peer in a window: a peer that starts again right after every end makes no loop of STUN and check packets. */
+/** Failed or pending tries per peer in a window: a peer that starts again right after every end makes no loop of STUN and check packets. */
 export const MAX_TRIES = 6;
 export const TRIES_WINDOW_MS = 10 * 60_000;
 
@@ -55,12 +57,13 @@ export const rtcStun = (devices: DeviceSettings): readonly string[] | undefined 
 /** This phone's own addresses, which werift cannot see there (phone-nets.ts), without those that lead nowhere; [] on a PC: werift reads them itself. */
 const phoneHosts = (): string[] => (phoneNets()?.list() ?? []).flatMap((net) => net.addresses.map((text) => addressOf(text)?.address ?? '').filter((address) => allowedAddress(address, 1024)));
 
-/** werift's settings for one try: exactly these STUN servers, UDP only, the address filters. */
-export function peerConfig(stun: readonly string[]) {
+/** werift's settings for one try: exactly these STUN servers, the login at a PC that passes on if there is one, the address filters. */
+export function peerConfig(stun: readonly string[], pass?: Pass) {
+  if (stun.some((url) => !/^stun:/i.test(url))) throw new Error('Only STUN servers may be used for a direct channel.');
   const hosts = phoneHosts();
   return {
     ...(hosts.length ? { iceAdditionalHostAddresses: hosts } : {}),
-    iceServers: stun.length ? [{ urls: [...stun] }] : [],
+    iceServers: [...(stun.length ? [{ urls: [...stun] }] : []), ...(pass ? [{ urls: [...pass.urls], username: pass.user, credential: pass.word }] : [])],
     iceUseDefaultStunServer: false, // werift's default falls back to stun.l.google.com behind an empty list
     iceUseTcp: false,
     iceStunGatherTimeout: STUN_WAIT_S,
@@ -69,10 +72,49 @@ export function peerConfig(stun: readonly string[]) {
   };
 }
 
+/** A check is sent again after 50 ms, then after twice as long each time: 8 times are 25 s, longer than a try (pc-rtc.ts DIAL_MS). */
+const CHECK_AGAIN = 8;
+
+/** The checks of `pc` go on until its try ends. Called before they start; where werift's insides are elsewhere they stay short. */
+export function patientChecks(pc: RTCPeerConnection): void {
+  type Options = { retransmissions?: number };
+  const ice = pc.iceTransports[0]?.connection as unknown as { checkRequestOptions?(...args: unknown[]): Options } | undefined;
+  if (typeof ice?.checkRequestOptions !== 'function') return;
+  const own = ice.checkRequestOptions.bind(ice);
+  ice.checkRequestOptions = (...args) => { const options = own(...args); return options.retransmissions ? { ...options, retransmissions: CHECK_AGAIN } : options; };
+}
+
+/** Most a try with a login waits for its addresses, and how much longer once the PC that passes on has given one. */
+const GATHER_MS = 4_000;
+const GATHERED_MS = 500;
+
+/** With a login some of its addresses never answer (the PC's home address from outside, UDP where only TCP passes), and
+ * werift waits 14 s for each: this ends the wait. An address that comes later is still used, the other side just is not told. */
+export function shortGathering(pc: RTCPeerConnection): void {
+  type Gathered = Promise<{ type?: string } | undefined>;
+  const ice = pc.iceTransports[0]?.connection as unknown as { getCandidatePromises?(...args: unknown[]): Gathered[] } | undefined;
+  if (typeof ice?.getCandidatePromises !== 'function') return;
+  const own = ice.getCandidatePromises.bind(ice);
+  ice.getCandidatePromises = (...args) => {
+    const all = own(...args);
+    const enough = new Promise<undefined>((resolve) => {
+      const stop = (ms: number) => { setTimeout(resolve, ms, undefined).unref?.(); };
+      stop(GATHER_MS);
+      for (const one of all) one.then((got) => { if (got?.type === 'relay') stop(GATHERED_MS); }, () => undefined);
+    });
+    return all.map((one) => Promise.race([one, enough]));
+  };
+}
+
+type Receive = (data: Buffer, addr: [string, number]) => void;
+/** A socket of werift: its own one has datagramReceived, a login at a PC that passes on handleStunMessage. */
+interface IceProtocol { datagramReceived?: Receive; handleStunMessage?: Receive }
 /** The part of werift's ICE connection onlyFromPairs reaches into (werift is pinned exactly; the fuzz test checks it). */
 interface IceInternals {
   checkList: Array<{ protocol: unknown; state: number; requestsReceived?: number; remoteCandidate: { host: string; port: number } }>;
-  protocols: Array<{ datagramReceived(data: Buffer, addr: [string, number]): void }>;
+  protocols: IceProtocol[];
+  /** Every socket passes here once, also one that comes after the gathering. */
+  ensureProtocol(protocol: IceProtocol): void;
 }
 const SUCCEEDED = 3; // werift's CandidatePairState.SUCCEEDED
 
@@ -80,15 +122,20 @@ const SUCCEEDED = 3; // werift's CandidatePairState.SUCCEEDED
  * STUN (first byte 0–3) goes on to werift's own checks. False: werift's insides are not where they were. */
 export function onlyFromPairs(pc: RTCPeerConnection): boolean {
   const ice = pc.iceTransports[0]?.connection as unknown as Partial<IceInternals> | undefined;
-  if (!Array.isArray(ice?.checkList) || !Array.isArray(ice.protocols) || !ice.protocols.every((protocol) => typeof protocol.datagramReceived === 'function')) return false;
+  if (!Array.isArray(ice?.checkList) || !Array.isArray(ice.protocols) || typeof ice.ensureProtocol !== 'function') return false;
   const pairs = ice.checkList;
-  for (const protocol of ice.protocols) {
-    const receive = protocol.datagramReceived.bind(protocol);
-    protocol.datagramReceived = (data, addr) => {
+  const guard = (protocol: IceProtocol): boolean => {
+    const at = (['datagramReceived', 'handleStunMessage'] as const).find((name) => typeof protocol[name] === 'function');
+    if (!at) return false;
+    const receive = protocol[at]!.bind(protocol);
+    protocol[at] = (data, addr) => {
       if (data[0] < 4 || pairs.some((pair) => pair.protocol === protocol && pair.remoteCandidate.host === addr[0] && pair.remoteCandidate.port === addr[1] && (pair.state === SUCCEEDED || (pair.requestsReceived ?? 0) > 0))) receive(data, addr);
     };
-  }
-  return true;
+    return true;
+  };
+  const ensure = ice.ensureProtocol.bind(ice);
+  ice.ensureProtocol = (protocol) => { if (!guard(protocol)) throw new Error('a socket that could not be guarded'); ensure(protocol); };
+  return ice.protocols.every(guard);
 }
 
 /** The part of werift's SCTP transport guardSctp reaches into: its association and the call that replaces it. */

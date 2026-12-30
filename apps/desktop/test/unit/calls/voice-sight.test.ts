@@ -6,8 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CallLive, LiveEntry } from '../../../src/runtime/calls/live/hub.ts';
 import { sightHeard, sightPassed, sightSaid, voiceVideo } from '../../../src/runtime/calls/live/voice-sight.ts';
-import { createLiveCall, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import type { LiveVoiceEvents } from '../../../src/shared/model/call-live.ts';
+import { createLiveCall, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { withoutVideo } from '../../../src/runtime/calls/voice/video-line.ts';
+import { fakeConnect } from './fake-socket.ts';
 
 function call() {
   const lines: string[] = [];
@@ -49,6 +51,47 @@ test('each question gets one line: who took it; fillers and calls without video 
   sightPassed(c.hub, c.entry);
   c.says('Your screen shows a table.');
   assert.deepEqual(c.lines, ['the live voice passed the question to the agent']);
+});
+
+test('another picture is passed on to the voice only for the videos it has now, and is no new proof', () => {
+  const c = call();
+  let words = 0;
+  Object.assign(c.entry, { session: { inform: () => undefined, otherPicture: () => { words++; } } });
+  voiceVideo(c.hub, c.entry, { videos: 1, check: 'copper zebra', changed: true });
+  assert.equal(words, 0);
+  voiceVideo(c.hub, c.entry, { videos: 1, check: 'copper zebra' });
+  c.says('Copper zebra.');
+  voiceVideo(c.hub, c.entry, { videos: 1, check: 'copper zebra', changed: true });
+  assert.deepEqual([words, c.sees()], [1, 'seen']);
+  voiceVideo(c.hub, c.entry, { videos: 1, check: 'velvet bridge', changed: true });
+  assert.deepEqual([words, c.sees()], [1, 'seen']);
+});
+
+test('who turns the page while asking gets an answer about the new one: the voice is told at once, and only then', () => {
+  const told = (dialect: LiveRoute['dialect']) => {
+    const { connect, last } = fakeConnect();
+    const events = new Proxy({}, { get: () => () => undefined }) as LiveVoiceEvents;
+    const session = new LiveSideband({ route: { engine: dialect === 'codex' ? 'codex-live' : 'gpt-live', dialect, model: 'gpt-live-1.2', headers: {}, secrets: [] }, callId: 'rtc_1', events, connect, instructions: 'You are Ava.', later: () => ({ stop: () => undefined }) });
+    const socket = last();
+    socket.emit('open');
+    const notes = () => socket.of('session.instructions.append').filter((one) => /picture has just changed/.test(String(one['content'])));
+    const count = () => notes().length;
+    const counts: number[] = [];
+    session.otherPicture(); // nobody asks
+    counts.push(count());
+    socket.message({ type: 'session.input_transcript.delta', delta: 'Which word is on my' });
+    session.otherPicture();
+    counts.push(count());
+    socket.message({ type: 'session.output_transcript.delta', delta: 'It says' });
+    session.otherPicture(); // it answers already
+    counts.push(count());
+    session.close();
+    return { counts, sent: notes()[0] };
+  };
+  const paid = told('public');
+  assert.deepEqual(paid.counts, [0, 1, 1]);
+  assert.equal(paid.sent?.['delegation_id'], null);
+  assert.deepEqual(told('codex').counts, [0, 0, 0]);
 });
 
 const OFFER = ['v=0', 's=-', 'a=group:BUNDLE 0 1 2', 'm=audio 9 UDP/TLS/RTP/SAVPF 111', 'a=mid:0', 'm=video 9 UDP/TLS/RTP/SAVPF 102', 'a=mid:1', 'a=sendonly', 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'a=mid:2', ''].join('\r\n');

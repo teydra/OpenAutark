@@ -1,6 +1,6 @@
-// One company once per PC, as the picker of this PC's users says it: a code of a company that a folder here holds already
-// makes no folder and asks nobody, and the picker says only whether that company is the picked user's own. One made-up PC with
-// real company folders for Kim and Lou, devices of rig.ts, the runtime's own handlers and main's controller.
+// One company once per PC, as "+" › Connect to an existing company says it (ui/shell/LocalProfile.tsx): a code of a company that a folder here holds already
+// makes no folder and asks nobody, whoever it is for. One made-up PC with
+// real company folders for Kim and Lou, devices of rig.ts and the runtime's own handlers.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -10,14 +10,12 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { localUsersController } from '../../../src/main/local-users-controller.ts';
-import type { RpcClient } from '../../../src/main/runtime/rpc-client.ts';
 import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { alreadyHere, alreadyHereText, WITH_ANOTHER_USER } from '../../../src/runtime/remote/already-here.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
-import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
+import { createLocalUser, listLocalUsers, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, type App } from '../../../src/runtime/root/person.ts';
-import { createForLocalUser, createForProfile, handedCode, localProfile, profileEntries, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { reserveLocalCompany, createForProfile, handedCode, localProfile, profileEntries, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { register as companies } from '../../../src/runtime/rpc/handlers/companies.ts';
 import { register as remote } from '../../../src/runtime/rpc/handlers/remote.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
@@ -35,8 +33,7 @@ import { addOf, KEYS, NUMBER } from './same-number.ts';
 const table = new HandlerTable();
 companies(table);
 remote(table);
-const yours = { view: 'error', reason: 'yours' };
-const held = { view: 'error', reason: 'held' };
+const held = 'conflict';
 
 /** Lou has the first folder and `lous`, Kim has `kims`. `added`: Kim was added to this PC as a user, else only `kims` has the name. */
 function pc(t: TestContext, added = false) {
@@ -51,7 +48,7 @@ function pc(t: TestContext, added = false) {
   bind(first, { id: lou, storeId: lou });
   saveProfile(app(null), 'Lou');
   const lous = createForProfile(app(null), entries(), { company: 'Workshop', profileId: lou });
-  const kims = added ? createForLocalUser(app(null), { profileId: createLocalUser(app(null), 'Kim').id, company: 'Kims' })
+  const kims = added ? reserveLocalCompany(app(null), createLocalUser(app(null), 'Kim').id, { company: 'Kims' })
     : createForProfile(app(null), entries(), { company: 'Kims', name: 'Kim' });
   const kim = localProfile(app(kims))!.id;
   const names = new Map([[lou, 'Lou'], [kim, 'Kim']]);
@@ -73,7 +70,7 @@ function pc(t: TestContext, added = false) {
   };
 }
 
-/** The picker of the company in folder `here`, which runs as `dev`. An error reaches main the way the port brings it. */
+/** The menu of the company in folder `here`, which runs as `dev`: it looks for the code first, then makes the folder. */
 function picker(app: App, dev: Dev) {
   const opened: unknown[] = [];
   const services = {
@@ -88,18 +85,18 @@ function picker(app: App, dev: Dev) {
       throw new WorkforceError(code, message, extra);
     }
   }
-  const asMain = (method: MethodName, params: unknown) => call(method, params, { kind: 'owner', main: true, person: true });
-  const { handle } = localUsersController({ call: asMain as RpcClient['call'] });
   return {
     opened,
     /** What the look for `code` answers this caller. */
     refusal: (code: string, scope: ClientScope) => call('remote.find', { code }, scope).then(() => assert.fail('found'), sent),
-    async join(user: string, code: string) {
-      const list = await handle({ op: 'list' });
-      assert.equal(list.view, 'list');
-      const home = await handle({ op: 'select', row: list.users.find(({ name }) => name === user)!.row });
-      assert.equal(home.view, 'home');
-      return handle({ op: 'join', code });
+    async join(user: string, code: string): Promise<string> {
+      const window: ClientScope = { kind: 'owner', desktop: true, person: true };
+      const profileId = listLocalUsers(app).find(({ name }) => name === user)!.id;
+      try {
+        await call('remote.find', { code }, window);
+        await call('profiles.createCompany', { start: 'join', code, profileId }, window);
+        return 'opened';
+      } catch (error) { return (error as WorkforceError).code; }
     },
   };
 }
@@ -119,8 +116,8 @@ for (const place of ['first', 'lous', 'kims'] as const) {
     const { opened, join } = picker(here, dev);
     const before = p.state();
     const code = alpha.company.ids().companyId!;
-    assert.deepEqual(await join('Kim', code), place === 'kims' ? yours : held);
-    assert.deepEqual(await join('Lou', code), place === 'kims' ? held : yours);
+    assert.deepEqual(await join('Kim', code), held);
+    assert.deepEqual(await join('Lou', code), held);
     await settle();
     assert.deepEqual(p.state(), before);
     assert.deepEqual(before.codes, []);
@@ -160,9 +157,9 @@ for (const on of [true, false]) for (const [from, to, name, other] of [
       assert.deepEqual(told, { code: 'conflict', message: on && other ? WITH_ANOTHER_USER : alreadyHereText(name) });
     }
     assert.deepEqual(alpha.remote.state().incoming, []);
-    // so the picker says whose it is wherever it was opened
-    assert.deepEqual(await join('Kim', code), to === 'kims' ? yours : held);
-    assert.deepEqual(await join('Lou', code), to === 'kims' ? held : yours);
+    // so the menu makes nothing, wherever it was opened
+    assert.deepEqual(await join('Kim', code), held);
+    assert.deepEqual(await join('Lou', code), held);
     assert.deepEqual(p.state(), before);
     assert.deepEqual(opened, []);
   });
@@ -225,7 +222,7 @@ test('the very company the picker belongs to, by any of its codes: refused befor
   const before = p.state();
   for (const one of [code, alpha.company.ids().companyId!, alpha.company.ids().myId!]) {
     assert.deepEqual(await join('Kim', one), held);
-    assert.deepEqual(await join('Lou', one), yours);
+    assert.deepEqual(await join('Lou', one), held);
   }
   await assert.rejects(alpha.remote.find(code), { code: 'conflict', message: 'You already have this company on this PC.' });
   await settle();
@@ -261,7 +258,7 @@ for (const lost of [false, true]) test(`the very company the picker belongs to, 
   const refused = { code: 'conflict', message: 'You already have this company on this PC.', details: { heldBy: null } };
   for (const code of [own, NUMBER]) {
     assert.deepEqual(await refusal(code, scope), refused);
-    assert.deepEqual(await join('Lou', code), yours);
+    assert.deepEqual(await join('Lou', code), held);
   }
   more.off = true; // nobody can be found: only the link names the company
   assert.deepEqual(await refusal(own, scope), refused);
@@ -269,7 +266,7 @@ for (const lost of [false, true]) test(`the very company the picker belongs to, 
   assert.deepEqual(p.state(), before);
   assert.deepEqual(opened, []);
   await addOf(world, 1, 'Omega', 'http://10.0.0.5:47812');
-  assert.deepEqual(await join('Lou', other), { view: 'opened' });
+  assert.deepEqual(await join('Lou', other), 'opened');
   assert.equal(opened.length, 1);
 });
 
@@ -279,9 +276,9 @@ for (const opens of [true, false]) {
     const { alpha, by, code } = opens ? await withBea(p).then(({ alpha, bea, code }) => ({ alpha, by: bea, code }))
       : await unopened(p).then(({ alpha, more, own }) => ({ alpha, by: more, code: own }));
     const { opened, join } = picker(p.app(null), alpha);
-    assert.deepEqual(await join('Lou', code), yours);
+    assert.deepEqual(await join('Lou', code), held);
     setRemovedHere(alpha.db, { key: alpha.company.selfKey, at: 1, by: by.company.selfKey }, 1);
-    assert.deepEqual(await join('Lou', code), { view: 'opened' });
+    assert.deepEqual(await join('Lou', code), 'opened');
     assert.equal(opened.length, 1);
   });
 }
@@ -293,7 +290,7 @@ test('a company this PC does not have: one new folder, made for the picked user,
   const { opened, join } = picker(p.app(null), await beta(world, p.app(null)));
   const before = p.state();
   const code = alpha.company.ids().companyId!;
-  assert.deepEqual(await join('Kim', code), { view: 'opened' });
+  assert.deepEqual(await join('Kim', code), 'opened');
   const { users, codes } = p.state();
   assert.equal(users.length, before.users.length + 1);
   const [made] = users.filter(([id]) => !before.users.some(([old]) => old === id));

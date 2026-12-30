@@ -32,10 +32,12 @@ export class MoonBubble {
     if (!this.busy) void this.run();
   }
 
-  /** The job is over: `last` is what came of it; without it the bubble says again what it says without a job. */
+  /** The job is over: `last` is what came of it; without it the bubble says again what it says without a job. Empty: no more
+   *  lines, the bubble itself leaves now. */
   end(last?: string): void {
     if (this.over) return;
     this.over = true;
+    if (last === '') { this.next = undefined; this.wake?.(); return; }
     if (!this.send || !(this.told || last)) return;
     this.next = last ? `${this.who}: ${last}` : `${this.who} is using this phone`;
     if (this.busy) this.wake?.();

@@ -5,6 +5,7 @@
 // Owns: those read-only rows, in this person's terms (`owner`: the CEO), and the CEO and the colleagues' pictures as the
 // card last said. Never: a row in people, the person themselves, or rows on a CEO's PC (its people rows sync).
 
+import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Avatar } from '../../shared/model/org.ts';
 import { DEFAULT_PERSON_SCOPES, OWNER_ALIAS, type Person } from '../../shared/model/people.ts';
 import type { Db } from '../db/database.ts';
@@ -49,10 +50,14 @@ export function keepPerson(db: Db, id: string, person: Omit<KeptPerson, 'joined'
   if (person) kv.set(NS, PERSON + id, { ...person, joined: joinedAt(db) }, Date.now()); else kv.delete(NS, PERSON + id);
 }
 
-/** The company's people as a linked PC lists them; elsewhere only what an old app stored (devices/company-facts.ts). */
+/** This device keeps the company's people itself: rows beside `human`, which never travel to an employee's PC. */
+const ownPeople = (db: Db): boolean => Boolean(db.get('SELECT 1 FROM people WHERE id <> ? LIMIT 1', [HUMAN_ID]));
+
+/** The company's people as a linked PC lists them; elsewhere only what an old app stored (devices/company-facts.ts). A PC
+ * that was an employee's then and is a CEO's now would list them twice, as told and in its own rows: `nameOnly` there. */
 export function companyPeople(db: Db): Person[] {
   const told = employerPeople({ db });
-  if (!memberHere(db)) return told;
+  if (!memberHere(db)) return ownPeople(db) ? told.map((person) => ({ ...person, nameOnly: true })) : told;
   const self = selfNumbers(db)?.user;
   const ceo = keptCeo(db);
   const others = keptPeople(db);

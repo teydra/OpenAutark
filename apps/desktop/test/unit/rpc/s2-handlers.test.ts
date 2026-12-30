@@ -79,11 +79,12 @@ function setup() {
     devices: { list: () => deviceRows },
   } as unknown as RuntimeServices;
   const deviceRows: Array<Record<string, unknown>> = [{ id: 'dev_phone0000001', kind: 'phone' }, { id: 'dev_laptop000001', kind: 'pc' }];
+  const askedRows: Array<Record<string, unknown>> = []; // out already, and a person is asked about them
   const companyKeys = new Map<string, string>(); // devices that are in the company by a key
   const extras = {
     catalogRefresh: recordAsync('extras.catalogRefresh', { models: 42, fetchedAt: 5 }),
     policies: { set: record('policies.set') },
-    mesh: { rename: record('mesh.rename', { id: 'dev_laptop000001' }), revoke: record('mesh.revoke') },
+    mesh: { rename: record('mesh.rename', { id: 'dev_laptop000001' }), revoke: record('mesh.revoke'), asked: () => askedRows },
     company: { keyOf: (deviceId: string) => companyKeys.get(deviceId), remove: record('company.remove'), removeSelf: recordAsync('company.removeSelf'), keep: record('company.keep'), setCommOnly: record('company.setCommOnly'), give: record('company.give'), giveBack: record('company.giveBack'), given: record('company.given', {}) },
     pwa: {
       state: recordAsync('pwa.state', { enabled: true }),
@@ -114,7 +115,7 @@ function setup() {
     return entry.handler(params as never, ctx);
   }
   const named = (name: string) => calls.filter((entry) => entry[0] === name);
-  return { table, call, calls, named, db, services, data: data.dir, agent, profile, gate, companyKeys, deviceRows };
+  return { table, call, calls, named, db, services, data: data.dir, agent, profile, gate, companyKeys, deviceRows, askedRows };
 }
 
 async function rejectsCode(promise: Promise<unknown>, code: string): Promise<void> {
@@ -314,6 +315,16 @@ test('devices.revoke: an agent and a phone this PC has not proven remove a devic
   assert.equal(await call('devices.elsewhere', { id: 'dev_laptop000001' }, FULL_SECURE), null, 'the phone is told of no other company');
   await rejectsCode(call('devices.elsewhere', { id: 'dev_laptop000001' }, agent), 'forbidden');
   assert.deepEqual(named('company.remove'), [['company.remove', 'key-laptop', { own: false }], ['company.remove', 'key-laptop', { own: false }]]);
+});
+
+test('devices.revoke: a device that is out and asked about stays out by a person\'s word; an agent finds no such device', async () => {
+  const { call, named, companyKeys, askedRows } = setup();
+  askedRows.push({ id: 'dev_gone00000001', kind: 'pc', name: 'Alpha', status: 'revoked' });
+  companyKeys.set('dev_gone00000001', 'key-gone');
+  for (const scope of [{ ...OWNER, agentId: 'ag_01' }, { kind: 'owner' }] as ClientScope[]) await rejectsCode(call('devices.revoke', { id: 'dev_gone00000001' }, scope), 'not_found');
+  assert.equal(named('company.remove').length, 0);
+  await call('devices.revoke', { id: 'dev_gone00000001' });
+  assert.deepEqual(named('company.remove'), [['company.remove', 'key-gone', { own: true }]]);
 });
 
 test('devices: removing a phone removes the PC inside its app too – of the same person only, and a claim removes nothing else', async () => {

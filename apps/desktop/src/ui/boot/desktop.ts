@@ -9,7 +9,7 @@
 // is RPC), never adds bridge members beyond WorkforceDesktopApi.
 
 import { computed, effect } from '@preact/signals';
-import type { BubbleCall, NavigateRequest } from '../../shared/api/desktop.ts';
+import type { BubbleCall, NavigateRequest, RestartStep } from '../../shared/api/desktop.ts';
 import { switchToTab } from '../workspace/pages.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
 import { dictationLive } from '../lib/dictation.ts';
@@ -18,7 +18,7 @@ import { rpc } from '../lib/rpc.ts';
 import { callLink, callRequest, navigate, route } from '../lib/router.ts';
 import { callVoiceHere, focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
-import { draftFor, flushAllDrafts, hasRestartDraft, saveDraftNow } from '../chat/composer/draft.ts';
+import { draftFor, flushAllDrafts, hasRestartDraft, draftOutlivesRestart } from '../chat/composer/draft.ts';
 import { attachingIn } from '../chat/composer/record-take.ts';
 import { heldTakes } from '../blocks/ui/media-devices.ts';
 import { fieldTake, keepOf } from '../chat/composer/field-words.ts';
@@ -34,6 +34,7 @@ import { pushToast } from '../lib/toasts.ts';
 import { openTask } from '../tasks/jump.ts';
 import { saveLineNow } from '../tasks/line-sync.ts';
 import { fetchTask } from '../tasks/task-cache.ts';
+import { askForMoon } from '../settings/hear-choice.ts';
 import { startSignInBack } from '../settings/sign-in-back.ts';
 import { showMyIdRequest, startMyIdRequests } from '../shell/my-id/state.ts';
 import { noticeOpens, openMeetingNotice } from '../shell/toast-open.ts';
@@ -48,6 +49,8 @@ import { follow, reportToApp, voiceSignals } from './voice-live.ts';
  */
 export async function openTarget(request: NavigateRequest): Promise<void> {
   if (request.moonTab) { switchToTab(request.moonTab); return; }
+  if (request.moonSettings) { navigate({ view: 'settings', section: 'moonwalk' }); return; }
+  if (request.hear) { await askForMoon(); return; }
   if (request.view === 'tasks' || request.view === 'chats') { navigate({ view: request.view }); return; }
   if (request.view === 'my-id') { showMyIdRequest(); return; }
   if (request.meeting && request.conversationId) { await openMeetingNotice(request.conversationId); return; }
@@ -79,17 +82,20 @@ export async function openTarget(request: NavigateRequest): Promise<void> {
 }
 
 /**
- * Saves every pending draft and waits until the unsent task line is kept and the open chat's draft reached the runtime.
- * Rejects when that draft could not be saved (no connection, runtime error): the preload then
+ * Saves every pending draft and waits until the unsent task line is kept and the open chat's draft outlives the restart (on the PC,
+ * or kept on this device). Rejects when its words are safe in neither place: the preload then
  * acks `ok: false` and main keeps the window instead of restarting over unsaved input.
  */
-export async function saveDraftsNow(): Promise<void> {
+export async function saveDraftsNow(step: (name: RestartStep) => void = () => {}): Promise<void> {
+  step('all drafts');
   flushAllDrafts();
+  step('task line');
   await saveLineNow();
   const id = shownConversationId.value;
   if (!id) return;
   // Use the composer's captured chat, author and picked files, also while restarting.
-  if (!await saveDraftNow(id)) throw new Error('The draft is not saved.');
+  step('open chat');
+  if (!await draftOutlivesRestart(id)) throw new Error('The draft is not saved.');
 }
 
 function watchRestartReadiness(setReady: (ready: boolean) => void): void {

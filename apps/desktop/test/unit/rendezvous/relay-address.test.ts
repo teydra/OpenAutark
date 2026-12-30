@@ -172,7 +172,7 @@ test('the address is kept once the server said ready, not when the socket opened
     pc.configure(`wss://${HOST}:${own.port}`);
     await until(() => heard, Boolean, 'the socket open on both sides');
     assert.equal(file.writes, 0);
-    server!.send(JSON.stringify({ t: 'ready', online: [] }));
+    server!.send(JSON.stringify({ t: 'ready', directOnly: true, online: [] }));
     await connected(pc);
     assert.equal(file.writes, 1);
     const { at, ...rest } = JSON.parse(file.text) as { at: number };

@@ -240,7 +240,7 @@ test('the order: open source before a page that speaks mostly of itself; for who
   assert.equal(whoSpeaks(found('https://blog.sap.com/a', { page: page('This blog on a blog. '.repeat(40)) })), '', 'the name is the site\'s, not the word before it');
   const named = (url: string, name: string) => whoSpeaks(found(url, { page: page(`${name} says so. `.repeat(40)) }));
   assert.deepEqual([named('https://news.example.at/a', 'News'), named('https://news.orf.at/a', 'News'), named('https://blog.dhl.de/a', 'Blog'), named('https://shop.seller.co.uk/a', 'Seller'), named('https://github.com/a/b/issues/27896', 'GitHub')],
-    ['', '', '', 'says its own name 40 times', ''], 'nor before a short name with a country\'s ending; an issue on GitHub is no advert for GitHub');
+    ['', '', '', 'says its own name 40 times', 'people among themselves'], 'nor before a short name with a country\'s ending; an issue on GitHub is people telling a case, no advert for GitHub');
   const speaks = (url: string, text: string) => whoSpeaks(found(url, { page: page(text.repeat(20)) }));
   assert.deepEqual([speaks('https://note.com/a', 'Your notes, release notes and notebooks. '), speaks('https://moto.pl/a', 'Motorsport, motocykle. ')], ['', ''], 'the name is a word, not a run of letters inside another');
   const own = [speaks('https://www.opus.pro/a', 'OpusClip cuts it. '), speaks('https://note.com/b', 'On note you write. '), speaks('https://note.com/c', 'Plans, NICENote, Legal. '), speaks('https://note.com/d', 'noteは便利です。')];
@@ -250,6 +250,20 @@ test('the order: open source before a page that speaks mostly of itself; for who
     [found('https://seller.example.org/1'), found('https://www.reddit.com/r/a/2', closed), found('https://forum.example.org/3'), found('https://closedforum.example.org/forum/4', closed)],
     [found('https://news.example.org/5'), found('https://forum.example.org/3'), found('https://diy.example.org/viewtopic/6')],
   ])), ['forum.example.org/3', 'www.reddit.com/r/a/2', 'diy.example.org/viewtopic/6', 'seller.example.org/1', 'news.example.org/5']);
+});
+
+test('who sells something comes last and is named; his advert, and a forum\'s front page, are left out of both lists', () => {
+  const found = (url: string, text = 'A method. ', more: Partial<Found> = {}): Found => ({ title: url, url, snippet: '', page: { title: '', description: '', heads: [], text: text.repeat(30), sells: true }, ...more });
+  const at = (list: Found[]) => list.map((each) => each.url.replace('https://', ''));
+  const seller = found('https://walltool.example.com/blog/a'), advert = found('https://www.postpilot.example/blog', 'Postpilot does it for you. ');
+  const plain = found('https://blog.example.net/a', undefined, { page: { title: '', description: '', heads: [], text: 'A method.' } });
+  const front = found('https://news.ycombinator.com/show'), told = found('https://news.ycombinator.com/item?id=1'), issue = found('https://github.com/a/b/issues/7');
+  assert.deepEqual(at(craftList([seller, advert, front, plain])), ['blog.example.net/a', 'walltool.example.com/blog/a']);
+  assert.deepEqual(at(toldList([[seller, advert, front, plain, told, issue]])), ['news.ycombinator.com/item?id=1', 'github.com/a/b/issues/7', 'blog.example.net/a', 'walltool.example.com/blog/a']);
+  assert.equal(whoSpeaks(seller), 'its site sells something');
+  assert.deepEqual([found('https://docs.walltool.example/a'), found('https://walltool.example/docs/a'), found('https://hbr.org/c', undefined, { known: true }), { ...advert, asked: 'set up Postpilot for a team' }].map(whoSpeaks).filter((who) => who.includes('sells')), [],
+    'a manual, a listed place and the thing the question names are no seller\'s page');
+  assert.equal(whoSpeaks(found('https://developer.android.example/topic/performance/a', undefined, { page: plain.page })), '', 'a manual\'s "topic" is no forum');
 });
 
 test('a hit and its redirects never reach this PC or its network; a search that fails says why', async () => {
@@ -372,6 +386,9 @@ test('a page is its main text with headings; a teaser beside it, menus, forms an
   assert.match(text, /a link/);
   assert.doesNotMatch(text, /Menu|Subscribe|x\.example/);
   assert.deepEqual(pageFacts(article('T')), { title: 'T', description: 'What T says.', heads: ['Mistake: filling without tape'] });
+  const sells = (href: string) => pageFacts(`<a class="x" href="${href}">Plans</a>`, 'https://blog.seller.example/a').sells;
+  assert.deepEqual(['/pricing', 'https://www.seller.example/pricing/', 'https://app.blog.seller.example/checkout?plan=1'].map(sells), [true, true, true]);
+  assert.deepEqual(['https://other.example/pricing', '/blog/pricing-a-book', '/a?next=/pricing', '/register'].map(sells), [undefined, undefined, undefined, undefined], 'another site\'s prices, a text about prices and a sign-up say nothing');
 });
 
 test('GitHub and Stack Exchange are read through their own doors; a repository names its skills and that it brings programs', async () => {

@@ -14,6 +14,7 @@ import { endedByOther } from '../../company/heard.ts';
 import { listedDevices } from '../../company/rules.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
+import { buriedBy, goneBefore, pastOf } from './buried.ts';
 import { goesAgain, removedChat, roomOfLine } from './chat-ref.ts';
 import { SHORT, withoutSetup } from './agent-setup.ts';
 import { withdrawnAt } from './employee.ts';
@@ -52,10 +53,10 @@ type Side = Pick<Peer, 'user'>;
 export const whoOf = (asker: Side, answerer: Side): Who => [asker, answerer].map(({ user }) => `${user.ref}:${user.role}`) as Who;
 export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said) && said[0] === here[0] && said[1] === here[1];
 
-/** A request for lines, and its answer. `chats`: how far the asker's chats are; an answer with it brings only chats, and `next` stays; null: no chat is missing. `chatsFirst`: they go ahead of the other lines (chats-first.ts). */
-export interface Ask { holding?: boolean; after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; relist?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
-/** `skipped`: unread lines and continuations of a note's links – the asker asks for them again (`retry`). */
-export interface Page { scanning?: true; rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]>; chats?: ChatsPlace | null }
+/** A request for lines, and its answer. `chats`: how far the asker's chats are; an answer with it brings only chats, and `next` stays; null: no chat is missing. `chatsFirst`: they go ahead of the other lines (chats-first.ts). `past`: the asker weighs what a line says of its number's earlier things (buried.ts). */
+export interface Ask { holding?: boolean; after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; relist?: boolean; past?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
+/** `skipped`: unread lines and continuations of a note's links – the asker asks for them again (`retry`). `past`: as in Ask, of the one that answers. */
+export interface Page { scanning?: true; rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]>; chats?: ChatsPlace | null; past?: true }
 /**
  * `replay`: the peer went back (restored from a backup): lines up to here are sent to it even when it made them.
  * `unread`: lines the last answer to it could not read here (STATUS.md's Sync line names them).
@@ -128,6 +129,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
       return;
     }
     if (!wire) return;
+    // What goes along with it (buried.ts) is of the line as it is now: one that moved while its row was read goes as it stands.
+    if ((kind === 'tasks' || kind === 'conversations') && sync.feed.get(kind, key)?.seq !== line.seq) return add(kind, key);
     if (resume?.sha && wire.s?.sha !== resume.sha) {
       if (!wire.s) return; // removed: nothing of it waits any more
       // Saved anew: this version goes instead, from its first link on. Its own line may never come: the app can end between
@@ -136,8 +139,20 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     }
     added.add(`${kind}/${key}`);
     // Even non-members can receive a removal. Only the same person's PCs get the reference.
-    if (!wire.s && peer.device.kind === 'pc' && peer.user.n === self.user.n) Object.assign(wire, removedChat(line));
-    for (const due of outgoing(sync.s, wire, self, peer)) {
+    if (peer.device.kind === 'pc' && peer.user.n === self.user.n) {
+      if (!wire.s) Object.assign(wire, removedChat(line));
+      const past = pastOf(sync.s.db, line);
+      if (past) wire.past = past;
+    }
+    const dues = outgoing(sync.s, wire, self, peer);
+    if (peer.device.kind === 'pc' && peer.user.n === self.user.n && ask.past !== true) dues.unshift(...goneBefore(sync.s.db, line));
+    // Someone else's PC hears no names. It can still hold what was deleted under this number: what lives here says so along with
+    // itself, and where that does not go there, the removal goes in its place, under its own version.
+    const buried = wire.s && peer.user.n !== self.user.n ? buriedBy(sync.s.db, kind, key) : undefined;
+    const goes = buried && dues.filter((due) => due.k === kind && due.id === key && due.s && mayHave(sync.s, due, self, peer));
+    if (goes?.length) for (const due of goes) due.over = buried;
+    else if (buried) dues.unshift({ k: kind, id: key, ...buried, s: null });
+    for (const due of dues) {
       const one = phone ? phone.give(due) : due;
       if (!one || !mayHave(sync.s, one, self, peer)) continue;
       if (one.k === 'devices' && one.s && !sync.numbers.user(Number(one.s.user))) continue; // whose it is nobody here knows: no other device could place it
@@ -190,7 +205,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     if (unlikeNow) return unlikeNow;
     if (!far.next && place.next === START && !rows.length && !skipped.length) return { ...await ordinary(), chats: null }; // no chat changed: no answer of its own for that
     if (out.length) reached(sync.s, out, self, peer);
-    return { rows, next: after, more: true, epoch, who: whoOf(peer, self), chats: far, ...(skipped.length ? { skipped } : {}) };
+    return { past: true, rows, next: after, more: true, epoch, who: whoOf(peer, self), chats: far, ...(skipped.length ? { skipped } : {}) };
   }
   const again = (Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)]);
   // The rest of a note first: one that fails there each time must not take the room of those that wait.
@@ -232,7 +247,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   // A PC batches retries (older versions take only the first page). Never drop a key while moving past its row:
   // the asker cannot infer the cards a note named from its manifest. Keep continuations first for older PCs.
   const retry = [...skipped.filter(([kind]) => kind === MEMORY_LINKS), ...(peer.device.kind === 'pc' ? unread : unread.slice(0, sync.pageSize))];
-  return { rows, next, ...(scan && typeof ask.holding === 'boolean' ? { scanning: true } : {}), more: moreLinks || (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(retry.length ? { skipped: retry } : {}) };
+  return { past: true, rows, next, ...(scan && typeof ask.holding === 'boolean' ? { scanning: true } : {}), more: moreLinks || (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(retry.length ? { skipped: retry } : {}) };
 }
 
 /**

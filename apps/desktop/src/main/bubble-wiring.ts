@@ -49,6 +49,8 @@ export interface BubbleWiring {
   keeps(): boolean;
   /** The PC woke up or was unlocked. */
   wake(): void;
+  /** Where Moonwalk's panel stands while it is open (DIP). */
+  moonBounds(): { x: number; y: number; width: number; height: number } | undefined;
   close(): void;
 }
 
@@ -124,6 +126,7 @@ export function wireBubble(electron: Parameters<typeof startFloatBar>[0], deps: 
     state,
     keeps: () => opened ? !lock?.waited : !!lock && !lock.held && why !== 'first' && why !== 'failed',
     wake: () => opened?.wake(),
+    moonBounds: () => opened?.moon?.bounds(),
     close: () => { clearTimeout(waiting); opened?.close(); lock?.dispose(); },
   };
 }

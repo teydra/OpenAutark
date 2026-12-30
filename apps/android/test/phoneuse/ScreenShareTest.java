@@ -47,7 +47,7 @@ public final class ScreenShareTest {
         check(share.indexOf("KeepAlive.shares(end)") > 0 && share.indexOf("KeepAlive.shares(end)") < share.indexOf("PhoneAudioAsk.askFresh("), "the notice knows a share from a take before Android answers");
         String keep = source("KeepAlive.java");
         check(keep.contains("if (phoneEnd != null && phoneEnd == screenEnd) phoneEnd.run();"), "Stop sharing never ends a take");
-        check(keep.contains("boolean voiceSame = on == live && Objects.equals(what, kind) && phone == phoneCallWanted;"), "a share leaves the call's audio alone");
+        check(keep.contains("boolean voiceSame = on == live && Objects.equals(what, kind) && phone == phoneCallWanted && people == friendsAlone();"), "a share leaves the call's audio alone");
         check(share.contains("KeepAlive.phoneAudioEnded(activity, end)") && keep.contains("if (phoneEnd == end) phoneAudio(context, null)"), "a share lets go only of a type it still holds");
     }
 }

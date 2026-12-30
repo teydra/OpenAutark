@@ -71,6 +71,8 @@ export interface ConnectionFacts {
   limit?: number | null;
   /** Floor hint 0.3.29: why a PC gave the Android app no channel (its 'status' floor), or absent/null. */
   floor?: PhoneFloor | null;
+  /** A direct connection needs a device or meeting server update. The company stays paired. */
+  connectionHint?: string | null;
   /** The desktop installs a .deb: its engine is stopped on purpose while the window stays, and the update entry says so. */
   installing?: boolean;
   /** Autark on that PC can be started from this phone: a start under way, or why the last one brought nothing. Absent or null: it cannot. */
@@ -86,12 +88,13 @@ export interface ConnectionActions { pairAgain(): unknown; start?(): unknown; /*
 
 /** The start the away line offers, or null: only a phone's, while its PC is simply away – never where an update, a refusal or the meeting server's limit is the reason. */
 export function startOffered(facts: ConnectionFacts): { busy: boolean; error?: string } | null {
-  if (facts.desktop || facts.status === 'open' || !facts.down || facts.refused || facts.outdated || facts.floor) return null;
+  if (facts.desktop || facts.status === 'open' || !facts.down || facts.refused || facts.outdated || facts.floor || facts.connectionHint) return null;
   return facts.limit && facts.limit > facts.now ? null : facts.start ?? null;
 }
 
 /** The away state's words, or null while the connection is open or within the grace. */
 export function awayText(facts: ConnectionFacts): string | null {
+  if (!facts.desktop && !facts.refused && facts.status !== 'open' && facts.connectionHint) return facts.connectionHint;
   // a PC too old for this interface (lib/pc-floor.ts) is a fact, not a blip: said at once, and nothing else
   if (!facts.desktop && facts.outdated && facts.status !== 'open') return `Update Autark on ${facts.outdated}`;
   if (!facts.desktop && facts.floor && facts.status !== 'open') return floorText(facts.floor);
@@ -108,6 +111,7 @@ export function awayText(facts: ConnectionFacts): string | null {
 
 /** awayText for an open chat's header: the calm words also after a start that brought nothing (connectionLine says why). */
 export function headerAway(facts: ConnectionFacts): string | null {
+  if (!facts.desktop && !facts.refused && facts.connectionHint) return null; // status line has room for the whole instruction
   return awayText(facts.start?.error ? { ...facts, start: { busy: false } } : facts);
 }
 
@@ -122,6 +126,7 @@ export function connectionLine(facts: ConnectionFacts, act: ConnectionActions): 
   if (facts.status === 'open') {
     return facts.loadError && facts.loadError !== facts.lostText ? line('error', facts.loadError, []) : null;
   }
+  if (!facts.desktop && !facts.refused && facts.connectionHint) return line('info', facts.connectionHint, []);
   const away = awayText(facts);
   // the connection away: one quiet line (info, never red or amber – Konrad 24.11.2026), the same for every failed action
   const start = startOffered(facts);
@@ -166,6 +171,7 @@ export function connectionFacts(state: Pick<ConnectionFacts, 'status' | 'loaded'
     installing: desktop && update?.status === 'installing' && !!update.needsPassword,
     limit: desktop ? null : phoneStatus.value?.limit ?? null,
     floor: desktop ? null : phoneStatus.value?.floor ?? null,
+    connectionHint: desktop ? null : phoneStatus.value?.connectionHint ?? null,
     start: startFacts(),
     ...state, refused: desktop ? null : rpc.refused.value, down: down.value, downSince: downSince.value, cachedAt: cachedAt.value,
     pc: desktop ? '' : pcName(), outdated: desktop ? null : rpc.outdated.value, desktop, phoneApp: isPhoneApp(), chatOpen: shownConversationId.value !== null, lostText: LOST_TEXT, now,

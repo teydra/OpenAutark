@@ -22,10 +22,8 @@ const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules',
 /** A command's id, or the words from before 2.1.189: neither tells a person anything. */
 export const BARE = /\b(?:bg|run)_[0-9a-f]{8}\b|\bWait for command\b/i;
 export const SINCE = /since \d{1,2}[:.]\d{2}/;
-export const WAITED = /^waiting (?:<1|\d+) min\b/;
-/** In a chat narrower than 600 px (live-bar.css) the words before it say "Waiting" already: the time alone. */
-export const NARROW_WAITED = /^(?:<1|\d+) min$/;
-export const TOTAL = /(?:<1|\d+) min total$/;
+/** The words before it say "Waiting" already, so the time stands alone. */
+export const WAITED = /^(?:<1|\d+) min$/;
 export const WIDE = [1280, 820, 'pc'];
 export const SIZES = [WIDE, [640, 480, '640x480'], [390, 844, 'phone']];
 export const PHONE = SIZES[2];
@@ -83,19 +81,20 @@ function layoutProblems() {
   const out = [];
   const shown = (el) => el.getClientRects().length > 0;
   const place = (r) => `${Math.round(r.left)}–${Math.round(r.right)}`;
-  for (const sel of ['html', '.shell', '.mobile-shell', '.message-scroller', '.agent-scroll', '.agent-column', '.live-bar', '.live-bar-parts']) {
+  for (const sel of ['html', '.shell', '.mobile-shell', '.message-scroller', '.agent-scroll', '.agent-column', '.work-view', '.work-group']) {
     for (const el of document.querySelectorAll(sel)) if (shown(el) && el.scrollWidth > el.clientWidth + 1) out.push(`${sel} scrolls sideways (${el.scrollWidth} > ${el.clientWidth})`);
   }
-  for (const sel of ['.live-bar', '.activity-now', '.composer']) {
+  for (const sel of ['.work-view', '.activity-now', '.composer']) {
     for (const el of document.querySelectorAll(sel)) {
       const r = el.getBoundingClientRect();
       if (shown(el) && (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5)) out.push(`${sel} is not wholly on screen (${place(r)}, ${Math.round(r.top)}–${Math.round(r.bottom)} in ${innerWidth}×${innerHeight})`);
     }
   }
-  for (const line of document.querySelectorAll('.live-bar-row, .live-bar-line, .activity-now, .split-row-head')) {
+  for (const line of document.querySelectorAll('.work-head, .work-tap, .activity-now, .split-row-head')) {
     if (!shown(line)) continue;
     const box = line.getBoundingClientRect();
-    const kids = [...line.children].filter((kid) => kid.getBoundingClientRect().width > 0);
+    // what is taken out of the row lies over its end on purpose (.work-end: the time and Stop while the row is in hand)
+    const kids = [...line.children].filter((kid) => kid.getBoundingClientRect().width > 0 && getComputedStyle(kid).position !== 'absolute');
     kids.forEach((kid, index) => {
       const r = kid.getBoundingClientRect();
       const name = kid.className || kid.tagName;
@@ -104,7 +103,7 @@ function layoutProblems() {
       if (next && next.top < r.bottom - 0.5 && r.right > next.left + 0.5) out.push(`${name} overlaps ${kids[index + 1].className || kids[index + 1].tagName} in ${line.className}`);
     });
   }
-  for (const el of document.querySelectorAll('.live-bar-time, .activity-now > time, .split-row-time')) {
+  for (const el of document.querySelectorAll('.work-time, .activity-now > time, .split-row-time')) {
     if (shown(el) && el.scrollWidth > el.clientWidth + 1) out.push(`${el.className || el.tagName} cut: "${el.textContent}"`);
   }
   return out;
@@ -144,6 +143,7 @@ export async function openWaitWindow(t, atEnd) {
   await size(WIDE);
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
 
   // ---- what is wrong with a look, collected: [what, where]
@@ -194,42 +194,39 @@ export async function openWaitWindow(t, atEnd) {
   };
 
   // ---- what a person reads
-  const LINE = '.live-bar-line';
+  const LINE = '.work-tap';
   const waitingLine = async (label) => {
-    await page.locator(`${LINE} .live-bar-dot.waiting`).waitFor({ timeout: 25_000 }).catch(() => assert.fail(`${label}: no line with the waiting ring above the composer within 25 s`));
+    await page.locator(`${LINE} .work-say`, { hasText: /^Waiting for/ }).waitFor({ timeout: 25_000 }).catch(() => assert.fail(`${label}: no job that says what it waits for at the end of the chat within 25 s`));
   };
-  /** The live line of a wait. `words`: the whole line; `least`: how much of it a narrow window must still show. */
-  const checkLine = (words, least) => async ([width], where) => {
-    await page.locator('.live-bar-dot.waiting').waitFor({ timeout: 5_000 });
-    const text = await page.evaluate(seen, '.live-bar-text');
-    const time = await page.evaluate(seen, '.live-bar-time');
+  /** The job of a wait. `words`: the exact step, in its title; `line`: what stands in the view, in plain words; `least`: how much of that a narrow window must still show. */
+  const checkLine = (words, least, line = words) => async ([width], where) => {
+    await page.locator(`${LINE} .work-say`, { hasText: /^Waiting for/ }).waitFor({ timeout: 5_000 });
+    const text = await page.evaluate(seen, '.work-say');
+    const time = await page.evaluate(seen, '.work-view .work-time');
     const title = await page.locator(LINE).getAttribute('title');
     t.diagnostic(`${where}: "${text}" | "${time}"`);
     if (width === WIDE[0]) {
-      expect(text === words, `${where}: the line reads "${text}", not "${words}"`);
-      expect(TOTAL.test(time ?? ''), `${where}: the whole time is missing: "${time}"`);
-    } else expect(words.startsWith(text || '?') && text.length >= least.length, `${where}: too little of the words is visible: "${text}" of "${words}" (at least "${least}")`);
+      expect(text === line, `${where}: the job reads "${text}", not "${line}"`);
+    } else expect(line.startsWith(text || '?') && text.length >= least.length, `${where}: too little of the words is visible: "${text}" of "${line}" (at least "${least}")`);
     const narrow = await page.locator('.chat-column').evaluate((el) => el.clientWidth < 600);
     expect(narrow === (width < 600), `${where}: the chat column is ${narrow ? 'narrow' : 'wide'} here`);
-    expect((narrow ? NARROW_WAITED : WAITED).test(time ?? ''), `${where}: how long it waits is not visible, or more than that: "${time}"`);
+    expect(WAITED.test(time ?? ''), `${where}: how long it waits is not visible, or more than that: "${time}"`);
     expect((title ?? '').includes(words) && /Waiting for (?:<1|\d+) min · working (?:<1|\d+) min in all/.test(title ?? ''), `${where}: the title lacks the words or both times: "${title}"`);
-    const all = await page.locator('.live-bar').innerText();
+    const all = await page.locator('.work-view').innerText();
     expect(!BARE.test(`${all}\n${title}`), `${where}: a bare id or the old words: "${all}" / "${title}"`);
-    const ring = await page.locator('.live-bar-dot.waiting').evaluate((el) => { const css = getComputedStyle(el); return { animation: css.animationName, moving: el.getAnimations().length, border: parseFloat(css.borderTopWidth), fill: css.backgroundColor, width: el.getBoundingClientRect().width }; });
-    expect(ring.animation === 'none' && ring.moving === 0 && ring.border >= 1 && ring.fill === 'rgba(0, 0, 0, 0)' && ring.width >= 6, `${where}: not a still ring: ${JSON.stringify(ring)}`);
-    const stop = page.locator('.live-bar').getByRole('button', { name: /^Stop \S/ });
+    expect(await page.locator(`${LINE} .work-mini`).count() === 0, `${where}: a job that waits looks like one that works`);
+    await page.locator(LINE).hover(); // Stop shows while the row is in hand
+    const stop = page.locator('.work-view').getByRole('button', { name: /^Stop \S/ });
     expect(await stop.count() === 1 && await stop.isVisible(), `${where}: no Stop with a name in the line`);
     if (await stop.count() !== 1) return;
     // The mark itself, on the element that draws it: on a phone it was hidden together with the word, and the square stood empty.
     const mark = await stop.locator('.icon').evaluate((el) => { const css = getComputedStyle(el); const box = el.getBoundingClientRect(); return { display: css.display, mask: css.maskImage, width: box.width, height: box.height }; }).catch(() => undefined);
     expect(mark && mark.display !== 'none' && mark.width >= 10 && mark.height >= 10 && /stop-circle/.test(mark.mask), `${where}: Stop shows no mark: ${JSON.stringify(mark)}`);
-    if (narrow) { // a square as high as the row: 34 px for a finger, 28 px for a mouse (this window has one at 390 px too)
-      const box = await stop.boundingBox();
-      const side = await page.evaluate(() => (matchMedia('(pointer: coarse)').matches ? 34 : 28));
-      expect(box && Math.abs(box.width - side) <= 0.5 && Math.abs(box.height - side) <= 0.5, `${where}: Stop is no square of ${side} px: ${JSON.stringify(box)}`);
-      expect(await page.evaluate(seen, '.live-bar .stop-run') === '', `${where}: the word Stop takes the room of the words`);
-    }
-    if (width === WIDE[0]) expect(await page.evaluate(seen, '.live-bar .stop-run') === 'Stop', `${where}: the word Stop is not visible`);
+    const box = await stop.boundingBox(); // easy to hit: 44 px for a finger, 24 px for a mouse (this window has one at 390 px too)
+    const side = await page.evaluate(() => (matchMedia('(pointer: coarse)').matches ? 44 : 24));
+    expect(box && box.width >= side - 0.5 && box.height >= side - 0.5, `${where}: Stop is smaller than ${side} px: ${JSON.stringify(box)}`);
+    expect(await page.evaluate(seen, '.work-view .stop-run') === 'Stop', `${where}: the word Stop is not visible`);
+    await page.mouse.move(0, 0);
   };
   const checkNow = (words, least) => async ([width], where) => {
     const text = await page.evaluate(seen, '.activity-now .activity-doing');
@@ -249,7 +246,7 @@ export async function openWaitWindow(t, atEnd) {
     for (const end = Date.now() + 15_000; !rows.includes(words) && Date.now() < end; rows = await read()) await pause(300);
     expect(rows.includes(words), `${label}: no step "${words}" in the log: ${JSON.stringify(rows.slice(-6))}`);
   };
-  const barGone = (label, ms) => page.locator('.live-bar').waitFor({ state: 'detached', timeout: ms }).catch(() => assert.fail(`${label}: the line above the composer is still there after ${ms / 1000} s`));
+  const barGone = (label, ms) => page.locator('.work-view').waitFor({ state: 'detached', timeout: ms }).catch(() => assert.fail(`${label}: the line at the end of the chat is still there after ${ms / 1000} s`));
 
   return {
     profile, shots, page, rpc, manager, errors, problems, expect, looks, go, openChat, openActivity, newChat, send, results, wakesOf,

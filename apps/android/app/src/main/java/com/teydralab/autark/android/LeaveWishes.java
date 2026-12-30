@@ -36,10 +36,12 @@ final class LeaveWishes {
         final String id;
         final long at;
         final boolean told, alone;
+        final int owner;
         final String name, icon, person;
         final PhoneConnection.Paired paired;
         Wish(Map<String, Object> row, PhoneConnection.Paired paired) {
             this.id = Json.str(row, "id"); this.at = Json.num(row, "at", 0); this.told = Boolean.TRUE.equals(row.get("told"));
+            this.owner = (int) Json.num(row, "owner", 0); // before local users, every wish belonged to slot zero
             this.alone = Boolean.TRUE.equals(row.get("alone")); this.name = Json.str(row, "name"); this.icon = Json.str(row, "icon"); this.person = Json.str(row, "person"); this.paired = paired;
         }
     }
@@ -53,8 +55,9 @@ final class LeaveWishes {
     boolean keep(String id, PhoneConnection.Paired paired, long at) { return keep(id, paired, at, Json.map()); }
 
     /** "Delete from this phone": as keep, for this phone alone; `name`, `icon` (data URL) and `person` are what the company is offered with again. */
-    boolean keepAlone(String id, PhoneConnection.Paired paired, long at, String name, String icon, String person) {
+    boolean keepAlone(String id, PhoneConnection.Paired paired, long at, String name, String icon, String person, int owner) {
         Map<String, Object> kind = Json.map("alone", true);
+        if (owner != 0) kind.put("owner", owner);
         if (name != null) kind.put("name", name);
         if (icon != null) kind.put("icon", icon);
         if (person != null) kind.put("person", person);
@@ -136,10 +139,10 @@ final class LeaveWishes {
     static boolean oneKey(PhoneConnection.Paired a, PhoneConnection.Paired b) { return a.seed.equals(b.seed) && a.relay.equals(b.relay); }
 
     /** The companies "Delete from this phone" took away and that can take it in again, the newest first, each once; not one that is back. */
-    List<Wish> again() {
+    List<Wish> again(int slot) {
         List<Wish> out = new ArrayList<>();
         for (Wish wish : all()) {
-            if (!returns(wish) || listed(wish) || back(wish)) continue;
+            if (wish.owner != slot || !returns(wish) || listed(wish) || back(wish)) continue;
             out.removeIf(older -> older.paired.company.companyPub.equals(wish.paired.company.companyPub));
             out.add(0, wish);
         }

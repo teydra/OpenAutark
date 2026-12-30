@@ -6,6 +6,7 @@
 import { until } from './company.mjs';
 import { APP, look, quoted, run as adbRun, shell } from './emulator-page.mjs';
 import { EmulatorPhone, FRONT, PRIVATE, TITLE } from './emulator-phone.mjs';
+import { NEW_USER, picker, secondUserOwnsCompany, user } from './phone-users.mjs';
 import { clip, sleep } from './stand-in.mjs';
 
 export const need = (ok, what) => { if (!ok) throw new Error(what); };
@@ -14,7 +15,8 @@ export const seconds = (since) => Math.round((Date.now() - since) / 1000);
 export const wrote = (tag) => `written-by-an-agent-${tag}`;
 
 /** What the app itself says before there is a page, and before it deletes (OwnWords.java, OwnStart.java). */
-export const WORDS = { start: 'Start without a PC', size: /text="([^"]*\d+ MB to download now[^"]*)"/, yes: 'Start', only: /text="([^"]*exists only on this phone[^"]*)"/ };
+export const WORDS = { start: 'New company', size: /text="([^"]*\d+ MB to download now[^"]*)"/, yes: 'Start', only: /text="([^"]*exists only on this phone[^"]*)"/ };
+const FIRST = 'Casey West', FOUNDER = 'Test Person', COMPANY = 'Phone Company';
 const MEETING = 'telecoding-relay.onrender.com'; // ConnectionAddress.DEFAULT_RELAY
 
 /** The phone has no company of its own and nothing of its Linux, as on the first day. */
@@ -83,11 +85,55 @@ export class OnAndroid {
   }
   async finds(host) { return /^ping \S+?\s?\(/im.test(await look(`ping -c 1 -W 2 ${host} 2>&1`)); }
 
+  /** The founder is deliberately not the first user. After cancellation or deletion, reuse that same user. */
+  async newCompany(visit) {
+    const { phone } = this;
+    await phone.attach();
+    const { at, choose, newCompany, accept, create, companyFor } = picker(phone);
+    if (visit === 'first') {
+      await accept();
+      await choose(NEW_USER);
+      await create(FIRST);
+      await phone.tap('button', 'Add a company');
+      await at('who');
+      await newCompany();
+      await choose(NEW_USER);
+      await accept('create');
+      await create(FOUNDER, 'company');
+    } else if (visit === 'deleted' && await at() === 'who') {
+      await choose(user(FOUNDER, 2));
+      await at('home');
+      await phone.tap('menuitem', 'New company');
+    }
+    await companyFor(FOUNDER);
+    await phone.write('[data-card="phone-company"] input', COMPANY);
+    await phone.picture('own-founder');
+    await phone.tap('button', 'Continue');
+    this.page?.close(); phone.page = undefined;
+  }
+
+  async checkFounder(when) {
+    const { profile } = await this.call('settings.get');
+    need(profile?.name === FOUNDER && profile?.company === COMPANY, `wrong founder or company ${when}`);
+    await secondUserOwnsCompany();
+    this.fact(`${when}: the company belongs to user 2 and its settings name ${FOUNDER} and ${COMPANY}`);
+  }
+
   async setUp() {
     const { phone } = this;
-    await phone.pressText(WORDS.start);
-    const asked = await until(async () => WORDS.size.exec(await phone.onScreen())?.[1], (text) => typeof text === 'string', 'the question with the size', 20_000, 1000);
+    const consent = () => until(async () => WORDS.size.exec(await phone.onScreen())?.[1], (text) => typeof text === 'string', 'the question with the size', 20_000, 1000);
+    await this.newCompany('first');
+    await consent();
     await phone.picture('asks-first');
+    await phone.pressText('Cancel');
+    await until(async () => { const words = await phone.onScreen(); return words.includes('Continue') && !WORDS.size.test(words); }, (gone) => gone === true, 'Cancel to dismiss the download question', 20_000);
+    await phone.attach();
+    await picker(phone).companyFor(FOUNDER);
+    need(holdsNone(await phone.state()), 'cancelling the download started a company');
+    await this.end();
+    await phone.launch();
+    await this.newCompany('resumed');
+    const asked = await consent();
     need(!(await look(`ls ${PRIVATE} 2>/dev/null`)), 'something was put on the phone before the person said yes');
     this.fact(`it asks first: ${clip(asked, 300)}`);
     const before = await phone.received(), began = Date.now(), seen = [];
@@ -101,6 +147,7 @@ export class OnAndroid {
     await phone.battery();
     const got = await phone.received();
     this.fact(`from "Start" to running ${seconds(began)} s, ${((got.app - before.app) / 1e6).toFixed(1)} MB received, ${await shell(`du -sm ${PRIVATE} | cut -f1`)} MB on the disk; on the way: ${seen.join(' | ')}`);
+    await this.checkFounder('before onboarding');
     await phone.open();
     this.fact(`Android's notice: ${await phone.notice()}`);
     this.fact(`listens on the phone: ${await phone.listens()}`);
@@ -112,7 +159,7 @@ export class OnAndroid {
     need(state.state === 'on', `it stopped: ${JSON.stringify(state)}`);
   }
 
-  async firstQuestions(model) {
+  async firstQuestions(model, { founder = FOUNDER, company = COMPANY } = {}) {
     const { phone, page } = this;
     const card = () => page.eval(`['terms', 'first-run-ai', 'first-run-about'].find((id) => document.querySelector('[data-card="' + id + '"]')) ?? null`);
     const comes = (id, ms = 90_000) => until(card, (now) => now === id, `the card "${id}"`, ms);
@@ -130,8 +177,9 @@ export class OnAndroid {
     await comes('first-run-about');
     await phone.touch(() => page.spot('label:has(input[name="first-run-mode"][value="trust"])'), 'Trust AI');
     if (await page.eval(`document.querySelector('.first-run-share input').checked`)) await phone.touch(() => page.spot('.first-run-share .first-run-access-title'), 'the tick of the public library');
-    await phone.write('input[autocomplete="name"]', 'Test Person');
-    await phone.write('#first-run-company', 'Phone Company');
+    // Some builds omit already-known fields. If shown, they must come filled; never repair the founder in the proof.
+    const fields = await page.eval(`[...document.querySelectorAll('[data-card="first-run-about"] input[autocomplete="name"], #first-run-company')].map(el => [el.id, el.value])`);
+    for (const [id, value] of fields) need(value === (id === 'first-run-company' ? company : founder), 'first run lost the company or founder');
     need(await page.eval(`document.querySelector('input[name="first-run-mode"][value="trust"]').checked && !document.querySelector('.first-run-share input').checked`), 'the choices on the card are not the tapped ones');
     await phone.picture('about-you');
     await phone.tap('button', 'Start');
@@ -167,6 +215,7 @@ export class OnAndroid {
     await this.phone.launch();
     await this.running(240_000);
     await this.phone.open();
+    await this.checkFounder('after reopening');
   }
   /** The page's own process ends, as when something on the page brings it down; gives when the app had closed that page. Android writes
    *  down first how the process ended, and until then DevTools offers the old page: that took 4 s on a slow emulator (25.12.2026). */
@@ -251,7 +300,7 @@ export class OnAndroid {
     for (const again of [false, true]) {
       const when = again ? ' after the app was opened again' : '';
       if (again) { await this.end(); await phone.launch(); }
-      await phone.pressText(WORDS.start); // the way in is there again, and asks as on the first day
+      await this.newCompany('deleted'); // the way in is there again, and asks as on the first day
       await until(async () => WORDS.size.test(await phone.onScreen()), Boolean, `the question with the size${when}`, 20_000, 1000);
       await phone.picture(again ? 'deleted-opened-again' : 'deleted');
       await shell('input keyevent BACK');

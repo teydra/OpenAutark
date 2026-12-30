@@ -141,6 +141,9 @@ test('a removal that would finish the My ID: the screen hears "full", the agent 
   await office.restart({ store: answering(office.pc.store, 'full') });
   const app = open(t, root(t), { service: office.service });
   const notes = () => (existsSync(office.pc.store.notes) ? readFileSync(office.pc.store.notes, 'hex') : '');
+  await until('its nine digits', () => office.service.codes.number); // they are told once, by themselves, and are no part of a removal
+  // The start still tells of its own listening for a moment; only what comes after that belongs to the removal.
+  for (let last = -1; last !== office.events;) { last = office.events; await new Promise((resolve) => { setTimeout(resolve, 200); }); }
   const [was, events] = [notes(), office.events];
   const full = (error: unknown) => error instanceof WorkforceError && /^Nothing was removed: .*Remove it on another device of the person/.test(error.message);
   assert.deepEqual(await office.service.remove({ key: laptop.pc.me, asked: [], mine: [] }, press()), { no: 'full' });
@@ -152,6 +155,6 @@ test('a removal that would finish the My ID: the screen hears "full", the agent 
 });
 
 test('without the switch no tool of My ID is registered at all', (t) => {
-  const app = open(t, root(t), { seed: ONE, start: { on: undefined } });
+  const app = open(t, root(t), { seed: ONE, start: { on: false } });
   assert.deepEqual([...app.seen.tools.keys()], []);
 });

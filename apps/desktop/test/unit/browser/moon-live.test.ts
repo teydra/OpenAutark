@@ -24,7 +24,7 @@ function rig() {
 test('steps reach the window at most once in the interval, with the latest one', () => {
   const { live, clock, sent, due } = rig();
   const job = live.begin({ agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.example' });
-  assert.deepEqual(sent[0]!.jobs, [{ id: 'moon-1', agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.example', startedAt: 1000 }]);
+  assert.deepEqual(sent[0]!.jobs, [{ id: job.id, agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.example', startedAt: 1000 }]);
   clock.now += 10;
   job.step('pressing "A"');
   job.step('pressing "B"');
@@ -88,4 +88,47 @@ test('what the window gets can not change the list, and a listener that fails do
   assert.equal(live.state().jobs[0]!.step, 'b');
   const broken = new MoonLive({ now: () => 1, emit: () => { throw new Error('gone'); } });
   assert.doesNotThrow(() => broken.begin({ job: 'x', step: 'b' }).end());
+});
+
+test('a question stands on the job until it is answered, and "stop" alone ends the job', () => {
+  const { live } = rig();
+  const job = live.begin({ job: 'Write to Tom', step: 'a' });
+  assert.equal(live.say(job.id, 'and to Ada'), false, 'it takes no words yet');
+  const heard: string[] = [];
+  job.listen((text) => heard.push(text));
+  job.ask('Which Tom?');
+  assert.deepEqual(live.state().jobs[0]!.ask, { text: 'Which Tom?' });
+  assert.equal(live.say(job.id, 'The second one.'), true);
+  assert.deepEqual(heard, ['The second one.']);
+  job.ask(null);
+  assert.equal(live.state().jobs[0]!.ask, undefined);
+  live.say(job.id, 'Stopp!');
+  assert.equal(job.signal.aborted, true);
+});
+
+test('words said before the job can take them are kept and reach it in order', () => {
+  const { live } = rig();
+  const job = live.begin({ job: 'Can you please', step: 'listening' });
+  job.listen();
+  live.say(job.id, 'open Notepad');
+  live.say(job.id, 'and write milk');
+  const got: string[] = [];
+  job.listen((text) => got.push(text));
+  live.say(job.id, 'and eggs');
+  assert.deepEqual(got, ['open Notepad', 'and write milk', 'and eggs']);
+  job.order('Can you please open Notepad');
+  assert.equal(live.mine()!.job, 'Can you please open Notepad');
+});
+
+test('what a job took and did not work on comes back before later words, and once nothing is left it takes no more', () => {
+  const { live } = rig();
+  const job = live.begin({ job: 'Write milk', step: 'a' });
+  job.listen(() => {});
+  job.listen(undefined, ['and eggs']);
+  assert.equal(live.say(job.id, 'and bread'), true);
+  assert.equal(job.late(), 'and eggs\nand bread');
+  assert.equal(live.say(job.id, 'and tea'), true, 'its next order takes words too');
+  assert.equal(job.late(), 'and tea');
+  assert.equal(job.late(), '');
+  assert.equal(live.say(job.id, 'and salt'), false, 'nobody is told theirs arrived');
 });

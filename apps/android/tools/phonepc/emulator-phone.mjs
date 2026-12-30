@@ -1,4 +1,4 @@
-// The phone of join.mjs, switch.mjs, own.mjs, screen.mjs, calls.mjs, asks.mjs and bubble.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
+// The phone of join.mjs, switch.mjs, own.mjs, screen.mjs, calls.mjs, asks.mjs, my-id.mjs and bubble.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
 // The page is reached over the WebView's DevTools (TestPhoneReceiver opens them, build type phonepc only) and used by touch at the
 // place where the thing is drawn. An emulator's WebView can be too old for Autark's page (PAGE_FROM; a real phone's comes from the
 // store): there the same receiver flips the switch, and what is shown is what Android itself shows.
@@ -16,6 +16,10 @@ import { clip, rpcTo, sleep } from './stand-in.mjs';
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
 const RECEIVER = `${APP}/com.teydralab.autark.android.TestPhoneReceiver`;
 export const PRIVATE = `/data/data/${APP}/no_backup/phonepc`;
+const hosted = (id) => {
+  if (!Number.isSafeInteger(id) || id < 0) throw new Error('invalid phone host ID');
+  return id === 0 ? PRIVATE : `${PRIVATE}-${id}`;
+};
 const PAGE_FROM = 111; // the page is built for chrome140; its style sheets need nesting and layers, the scripts class blocks
 const MAIN = 'Agents may work on this phone'; // the phone's own switch, and what stands beneath it:
 const SCREEN = 'Use its screen and apps';
@@ -73,14 +77,15 @@ export class EmulatorPhone {
     if (over) this.log(`over the picture ${name}: Android says ${over[1]} does not respond`);
     try { writeFileSync(file, await run(['exec-out', 'screencap', '-p'], 30_000)); } catch (error) { this.log(`no picture ${name}: ${error.message}`); }
   }
-  /** Taps what a person would tap, once it is there and nothing lies over it. */
-  tap(role, name, ms) { return this.touch(() => this.page.find(role, name), `${role} "${name}"`, ms); }
-  async touch(find, what, ms = 30_000) {
+  /** Taps what a person would tap, once it is there and nothing lies over it. `did`: for a button that already acts on the press and is
+   *  another one when the finger leaves, so that no click comes (the microphone, 29.12.2026): whether the page shows that it acted. */
+  tap(role, name, ms, did) { return this.touch(() => this.page.find(role, name), `${role} "${name}"`, ms, did); }
+  async touch(find, what, ms = 30_000, did = () => false) {
     for (let go = 1; ; go += 1) {
       await this.until(find, (at) => at?.hit, `${what} to tap`, ms);
       await sleep(400); // a sheet that slides in is somewhere else a moment later
       const missed = await this.page.tapAimed(await find());
-      if (!missed) return;
+      if (!missed || await did()) return;
       this.log(`the tap missed ${what}: ${missed > 1 ? `it had moved by ${missed} px` : 'the page got no click'}`); // a person sees that and taps again
       if (go === 3) throw new Error(`three taps did not come to ${what}`);
     }
@@ -290,6 +295,7 @@ export class EmulatorPhone {
       this.fact('Licences opens before anything is downloaded');
     }
     await this.tell('relay', { relay: `ws://127.0.0.1:${this.relayPort}` });
+    if (await look(`if [ -e ${PRIVATE} ]; then echo taken; fi`)) throw new Error('test meeting server setup took host zero before the switch');
   }
   /** The phone's own switch, tapped. The first time, with nothing beneath it to use, it leads to the notice about phone use at once (`asks`). */
   async letAgents(on, asks = false) {
@@ -351,6 +357,8 @@ export class EmulatorPhone {
    *  instead. Android reads the setting when the look changes, and what is shown already goes with its app. */
   async noForeignDialogs() {
     await shell('settings put global hide_error_dialogs 1');
+    // API 36: Gboard took a tap in the second name field for a pen and covered Create user with “Try out your stylus”.
+    await shell('settings put secure stylus_handwriting_enabled 0');
     for (const night of ['yes', 'no']) { await shell(`cmd uimode night ${night}`); await sleep(1000); }
     const home = (await shell('cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN | tail -n 1')).trim().split('/')[0];
     if (/^[\w.]+$/.test(home)) await shell(`am force-stop ${home}`);
@@ -412,6 +420,8 @@ export class EmulatorPhone {
       if (!shot && state.state === 'setup') { shot = true; await this.picture('sets-up'); }
       return state;
     }, (state) => state?.state === 'failed' || state?.state === 'on', 'the switch to say it is on', 600_000, 1500).then((state) => { if (state.state === 'failed') throw new Error(`the switch failed: ${JSON.stringify(state)}`); });
+    const meeting = await (await this.rpc(0))('remote.relay');
+    if (!meeting.url || new URL(meeting.url).origin !== `ws://127.0.0.1:${this.relayPort}`) throw new Error('host zero joined without the test meeting server');
     const size = (await shell(`du -sm ${PRIVATE} ${PRIVATE}/* ${PRIVATE}/root/* ${PRIVATE}/home/.autark/* | sort -rn | head -16`)).replaceAll(`${PRIVATE}/`, '').split('\n').map((line) => line.split(/\s+/).reverse().join(' ')).slice(1);
     const got = await this.received();
     this.fact(`from the tap to "on" ${Math.round((Date.now() - began) / 1000)} s; the app received ${((got.app - before.app) / 1e6).toFixed(1)} MB meanwhile (the whole device ${((got.device - before.device) / 1e6).toFixed(1)}); on the phone's disk ${await shell(`du -sm ${PRIVATE} | cut -f1`)} MB: ${size.join(', ')}`);
@@ -459,13 +469,16 @@ export class EmulatorPhone {
   }
   async isOn(ms = 120_000) { await this.until(() => this.state(), (state) => state.state === 'on', 'the switch to say it is on', ms, 1000); }
 
-  async rpc() {
-    const { port, token } = JSON.parse(await adb('exec-out', `cat ${PRIVATE}/home/.autark/runtime.json`));
+  async rpc(host = 0) {
+    const raw = await adb('exec-out', `cat ${hosted(host)}/home/.autark/runtime.json`);
+    let door;
+    try { door = JSON.parse(raw); } catch { throw new Error(`no runtime endpoint for phone host ${host}`); }
+    const { port, token } = door;
     return rpcTo(Number(await adb('forward', 'tcp:0', `tcp:${port}`)), token);
   }
   /** What that file holds; undefined when there is none: `exec-out` hands over an error's words like a file's, so the shell says first. */
-  readFile(name) {
-    const said = String(execFileSync('adb', asRoot(['exec-out', `f=${PRIVATE}/home/autark-proof/${name}; if [ -f "$f" ]; then echo there; cat "$f"; else echo none; fi`])));
+  readFile(name, host = 0) {
+    const said = String(execFileSync('adb', asRoot(['exec-out', `f=${hosted(host)}/home/autark-proof/${name}; if [ -f "$f" ]; then echo there; cat "$f"; else echo none; fi`])));
     if (!/^(?:there|none)\r?\n/.test(said)) throw new Error(`reading ${name} on the phone: ${clip(said, 200)}`);
     return said.startsWith('there') ? said.slice(said.indexOf('\n') + 1) : undefined;
   }

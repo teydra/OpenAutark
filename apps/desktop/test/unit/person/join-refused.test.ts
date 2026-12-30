@@ -70,9 +70,9 @@ test('one entry that names two devices of the person: the same', async (t) => {
   assert.equal(await ended(b), 'cancelled', 'the device that holds it hears that it is over');
 });
 
-for (const [code, stop] of [['same_address', { stop: 'full' }], ['blocked', { stop: 'busy', again: START + 30_000 }], ['rate_limited', { stop: 'busy', again: START + 30_000 }]] as const) {
+for (const [code, stop] of [['update_required', { stop: 'old-app' }], ['same_address', { stop: 'full' }], ['blocked', { stop: 'busy', again: START + 30_000 }], ['rate_limited', { stop: 'busy', again: START + 30_000 }]] as const) {
   test(`${code} at one of two devices: no digits; when they stand there already, they end`, async (t) => {
-    const wait = code === 'same_address' ? undefined : 30;
+    const wait = code === 'same_address' || code === 'update_required' ? undefined : 30;
     const [a, b] = await two();
     const before = asking(t);
     before.request.add(refuses(a.found, code, wait));

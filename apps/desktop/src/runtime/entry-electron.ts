@@ -8,6 +8,7 @@
 // Never: imports electron (the parent port is reached through `process.parentPort`).
 
 import { startupOwnership } from '../host/company-ownership.ts';
+import { onlyOwnArchives } from '../host/own-archives.ts';
 import path from 'node:path';
 import { HOST_BRIDGE_PROTOCOL, parseMainMessage } from '../shared/api/host-bridge.ts';
 import type { AppInfo } from '../shared/api/host-bridge.ts';
@@ -36,6 +37,8 @@ interface ParentPort {
   postMessage(message: unknown): void;
   on(event: 'message', listener: (event: { data: unknown; ports: PortMainLike[] }) => void): unknown;
 }
+
+onlyOwnArchives(); // before anything looks at the company folder
 
 const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPort;
 if (!parentPort) {

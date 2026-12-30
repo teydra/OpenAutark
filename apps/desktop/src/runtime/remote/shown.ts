@@ -38,7 +38,7 @@ export interface Decision extends Naming { id: string; accept: boolean }
 
 /**
  * remote.decide's params, checked: accept or decline – the joining side names its person; `byAgent`: an agent's Accept
- * (2.1.82). The naming an older device still sends (name, user, personId, newPerson) is ignored.
+ * (2.1.82). `name` counts only where the joining device named nobody (typed-requests.ts). The other naming an older device still sends (user, personId, newPerson) is ignored.
  */
 export function readDecide(params: unknown): Decision {
   const o = input(params);
@@ -50,7 +50,8 @@ export function readDecide(params: unknown): Decision {
   const as = optText(o, 'as', { max: AS_CHARS, allowEmpty: true });
   const byAgent = optBool(o, 'byAgent') === true;
   const code = optText(o, 'code', { max: 20, allowEmpty: true });
-  return { id, accept, ...(code !== undefined ? { code } : {}), ...(replace ? { replace } : {}), ...(as !== undefined ? { as } : {}), ...(byAgent ? { byAgent } : {}) };
+  const name = optText(o, 'name', { max: 80, allowEmpty: true })?.trim();
+  return { id, accept, ...(name ? { name } : {}), ...(code !== undefined ? { code } : {}), ...(replace ? { replace } : {}), ...(as !== undefined ? { as } : {}), ...(byAgent ? { byAgent } : {}) };
 }
 
 export interface ShownMesh {
@@ -69,7 +70,7 @@ export interface ShownDeps {
   /** May the device with row id `deviceId` show this request (company/rules.ts mayShow)? */
   mayShow(deviceId: string, request: RemoteIncoming): boolean;
   /** This device's own decide, for a decision of the device `from` (its row id). */
-  decide(decision: Decision, from: string): void;
+  decide(decision: Decision, from: string): unknown;
   /** The shown rows changed: remote.updated. */
   changed(): void;
   log: { warn(message: string, data?: Record<string, unknown>): void };
@@ -101,6 +102,7 @@ function parseRow(value: unknown, at: number, now: number, via: RemoteIncoming['
   return {
     id, kind, deviceKind, deviceId, name: shownLabel(row.name) || 'Device', fingerprint,
     ...(row.types === true ? { types: true } : {}), ...(row.digits === 8 ? { digits: 8 } : {}), ...(row.left === 1 || row.left === 2 ? { left: row.left } : {}),
+    ...(row.typed === 'accept' && typeof row.ask === 'string' && row.ask.length <= 100 ? { typed: 'accept' as const, ask: row.ask } : {}),
     ...(typeof address === 'string' && /^[0-9a-fA-F.:]{2,45}$/.test(address) ? { address } : {}),
     expiresAt: now + left, ...(via ? { via } : {}), ...(proposedName ? { proposedName } : {}),
     ...(typeof row.as === 'string' && row.as.length <= AS_CHARS ? { as: row.as } : {}), ...owner,
@@ -120,7 +122,7 @@ export class ShownRequests {
     this.deps = deps;
     deps.mesh.register(REQUESTS_METHOD, async (params, from) => this.received(params, from), EVERY_LINK);
     deps.mesh.register(DECIDE_METHOD, async (params, from) => {
-      try { deps.decide(readDecide(params), from); } catch (error) {
+      try { await deps.decide(readDecide(params), from); } catch (error) {
         if (error instanceof WorkforceError && error.code === 'conflict') this.send(from); // it answered an older row: the list as it is now, also when the last one got lost
         throw error;
       }
@@ -147,7 +149,7 @@ export class ShownRequests {
     const holder = this.holderOf(decision.id);
     if (!holder) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const row = this.byHolder.get(holder)?.find((entry) => entry.id === decision.id);
-    if (decision.accept && !row?.types) throw new WorkforceError('conflict', olderHolderText(row?.via?.name ?? 'the PC it waits on'));
+    if (decision.accept && !row?.types && !row?.typed) throw new WorkforceError('conflict', olderHolderText(row?.via?.name ?? 'the PC it waits on'));
     try {
       await this.deps.mesh.call(holder, DECIDE_METHOD, decision, undefined, DECIDE_MS);
     } catch (error) {

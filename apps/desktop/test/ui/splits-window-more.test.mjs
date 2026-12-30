@@ -5,7 +5,7 @@
 //      approval any more – agents may do everything); all end done, committed on their branches;
 //   2. "Launch check" chat: #1 hangs ([[hang:bash]] – running until stopped), #2 answers, #3 waits for #1 (after).
 // Checked:
-//   (a) the chat: the header's live line says "1 part working" and opens the live bar's lines; the running part's
+//   (a) the chat: the running part's line stands above the composer; that
 //       line ("#1 …", no Stop of its own) opens to its steps and its group's split rows (spinner / done / waiting), a
 //       part row to its steps; the header, the composer and the line keep their boxes (20.11.2026: the bar replaced the
 //       working popover), and opening a part row moves none of the part rows above it (the bar keeps its height and
@@ -76,10 +76,10 @@ async function until(read, check, label, ms = 120_000) {
 function layoutProblems() {
   const out = [];
   const shown = (el) => el.getClientRects().length > 0;
-  for (const el of [document.documentElement, ...document.querySelectorAll('.shell, .mobile-shell, .message-scroller, .agent-scroll, .team-nav, .team-splits, .live-bar')]) {
+  for (const el of [document.documentElement, ...document.querySelectorAll('.shell, .mobile-shell, .message-scroller, .agent-scroll, .team-nav, .team-splits, .work-view')]) {
     if (shown(el) && el.scrollWidth > el.clientWidth + 1) out.push(`${el.className || el.tagName} scrolls sideways (${el.scrollWidth} > ${el.clientWidth})`);
   }
-  for (const box of document.querySelectorAll('.split-rows, .split-facts, .team-split-group, .live-bar-parts')) {
+  for (const box of document.querySelectorAll('.split-rows, .split-facts, .team-split-group, .work-group')) {
     if (!shown(box)) continue;
     const b = box.getBoundingClientRect();
     for (const kid of box.children) {
@@ -87,10 +87,10 @@ function layoutProblems() {
       if (r.width && (r.right > b.right + 0.5 || r.left < b.left - 4.5)) out.push(`${kid.className || kid.tagName} sticks out of ${box.className} (${Math.round(r.left)}–${Math.round(r.right)} in ${Math.round(b.left)}–${Math.round(b.right)})`);
     }
   }
-  for (const head of document.querySelectorAll('.split-row-head, .team-split-row, .live-bar-row, .split-branch-line')) {
+  for (const head of document.querySelectorAll('.split-row-head, .team-split-row, .work-head, .split-branch-line')) {
     if (!shown(head)) continue;
     const box = head.getBoundingClientRect();
-    const kids = [...head.children].filter((kid) => shown(kid) && kid.getBoundingClientRect().width > 0);
+    const kids = [...head.children].filter((kid) => shown(kid) && kid.getBoundingClientRect().width > 0 && getComputedStyle(kid).position !== 'absolute'); // .work-end lies over a row's end on purpose
     kids.forEach((kid, index) => {
       const r = kid.getBoundingClientRect();
       if (r.left < box.left - 0.5 || r.right > box.right + 0.5) out.push(`${kid.className} sticks out of ${head.className}`);
@@ -101,14 +101,14 @@ function layoutProblems() {
   for (const el of document.querySelectorAll('.split-row-model, .split-row-time, .team-split-time, .split-branch, .split-branch-cell, .split-facts dd, .split-step > .run-item-head .run-item-target')) {
     if (shown(el) && el.scrollWidth > el.clientWidth + 1) out.push(`${el.className || el.tagName} cut: "${el.textContent?.trim()}" (${el.scrollWidth} > ${el.clientWidth})`);
   }
-  for (const el of document.querySelectorAll('.team-split-goal-text, .split-row-title, .team-split-title, .live-bar-text')) {
+  for (const el of document.querySelectorAll('.team-split-goal-text, .split-row-title, .team-split-title')) {
     const style = shown(el) ? getComputedStyle(el) : undefined;
     if (style && (style.whiteSpace !== 'nowrap' || style.textOverflow !== 'ellipsis')) out.push(`${el.className} may wrap or be cut without an ellipsis`);
   }
   return out;
 }
 
-test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict and sidebar goal lines in the real window', { timeout: 900_000 }, async (t) => {
+test('splits, part 2: the work view\'s part line, Runs › parts, merge conflict and sidebar goal lines in the real window', { timeout: 900_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-splits-more-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   mkdirSync(shots, { recursive: true });
@@ -157,6 +157,7 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
 
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   await rpc.call('agents.setHome', { agentId: manager.id, home: repo });
   const launch = await rpc.call('chats.create', { title: 'Launch check', agentIds: [manager.id] });
@@ -195,36 +196,35 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
   ])}`);
   const g2 = await groupWhen(G2, (g) => byIdx(g)[0].status === 'running' && byIdx(g)[1].status === 'done', 'group 2 runs #1 and finished #2');
 
-  // (a) The live bar: the running part's line opens to its steps and its group's split rows in place.
-  const bar = page.locator('.live-bar');
-  const partLine = bar.locator('.live-bar-item', { has: page.locator('.live-bar-text', { hasText: '#1 Draft the landing copy' }) });
-  const barParts = partLine.locator('.live-bar-parts');
+  // (a) The work view: the running part's line opens to its steps and its group's split rows in place.
+  const bar = page.locator('.work-view');
+  const partLine = bar.locator('.work-job', { has: page.locator('.work-tap', { hasText: 'Draft the landing copy' }) });
+  const barParts = partLine.locator('.work-group');
   const openPart = async () => {
     await go(`#/chat/${launch.id}`, '.message-scroller');
-    await page.waitForFunction(() => /1 part working/.test(document.querySelector('.chat-sub .chat-live')?.getAttribute('title') ?? ''), null, { timeout: 20_000 });
-    await partLine.waitFor({ timeout: 10_000 });
-    if ((await partLine.locator('.live-bar-caret').getAttribute('aria-expanded')) !== 'true') await page.locator('.chat-sub .chat-live').click();
+    await partLine.waitFor({ timeout: 20_000 });
+    if ((await partLine.locator('.work-tap').getAttribute('aria-expanded')) !== 'true') await partLine.locator('.work-tap').click();
     await barParts.locator('.split-row').nth(2).waitFor({ timeout: 15_000 });
   };
   const chatFixed = ['.chat-header', '.chat-header .chat-title-button', '.composer'];
   await go(`#/chat/${launch.id}`, '.message-scroller');
   await expectStable(page, chatFixed, openPart);
-  assert.match((await partLine.locator('.live-bar-name').textContent())?.trim() ?? '', new RegExp(manager.name));
-  assert.equal(await partLine.locator('.live-bar-stop .stop-run').count(), 1, 'a part has a Stop of its own: it ends this part alone');
+  assert.match((await partLine.locator('.work-tap').textContent()) ?? '', new RegExp(manager.name));
+  assert.equal(await partLine.locator('.work-act .stop-run').count(), 1, 'a part has a Stop of its own: it ends this part alone');
   assert.deepEqual((await barParts.locator('.split-row-title').allTextContents()).map((t) => t.trim()), ['#1 Draft the landing copy', '#2 Collect the screenshots', '#3 Review the draft']);
   assert.deepEqual(await barParts.locator('.split-icon').evaluateAll((icons) => icons.map((i) => i.className.replace('split-icon ', ''))), ['running', 'done', 'waiting']);
   assert.ok((await barParts.locator('.split-row-head').evaluateAll((l) => l.map((h) => Math.round(h.getBoundingClientRect().height)))).every((h) => h === 24), 'fixed 24 px rows');
-  await page.waitForFunction(() => document.querySelector('.live-bar-parts .split-row:nth-child(1) .split-row-model')?.innerText.trim() === 'High', null, { timeout: 10_000 });
+  await page.waitForFunction(() => document.querySelector('.work-group .split-row:nth-child(1) .split-row-model')?.innerText.trim() === 'High', null, { timeout: 10_000 });
   await noProblems('bar part open 1280×800');
   await shots2('more-01-bar-part');
-  const lineFixed = [...chatFixed, '.live-bar-parts .split-row:nth-child(1) > .split-row-head', '.live-bar-parts .split-row:nth-child(2) > .split-row-head'];
-  await expectStable(page, lineFixed, async () => {
+  await expectStable(page, chatFixed, // the view grows upwards: what stands under it keeps its place
+    async () => {
     await barParts.locator('.split-row-head').nth(1).click();
     await barParts.locator('.split-row-body .run-items').waitFor({ timeout: 15_000 });
   });
   await noProblems('bar part row open 1280×800');
   await shots2('more-02-bar-part-row-open');
-  await page.locator('.chat-sub .chat-live').click();
+  await partLine.locator('.work-tap').click();
   await barParts.waitFor({ state: 'detached', timeout: 5_000 });
 
   // (c) The worktree parts: every branch holds its own title, the main checkout is untouched; no Merge cell.
@@ -261,7 +261,7 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
   await page.waitForTimeout(400);
   await noProblems('bar part phone');
   await shots2('more-08-bar-part-phone');
-  await page.locator('.chat-sub .chat-live').click();
+  await partLine.locator('.work-tap').click();
   await barParts.waitFor({ state: 'detached', timeout: 5_000 });
   await go(`#/team/${manager.id}/split/${partC.id}`, '.split-page-name');
   await noProblems('worktree part phone');

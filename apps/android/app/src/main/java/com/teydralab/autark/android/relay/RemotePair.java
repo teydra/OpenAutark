@@ -89,6 +89,7 @@ public final class RemotePair {
         final List<String> people = new ArrayList<>();
         /** The key of the company whose certificate answered: the grant has to be this company's. */
         final String companyKey;
+        final String lookup;
         final String session;
         final byte[] key;
         final byte[] transcript;
@@ -100,10 +101,10 @@ public final class RemotePair {
         String last;
         /** When remote2 went out (`now`): the request lives there from then on. */
         long from;
-        Asked(String code, Map<String, Object> pc, String kind, long user, String company, String person, String companyKey, String session, byte[] key, byte[] transcript) {
+        Asked(String code, Map<String, Object> pc, String kind, long user, String company, String person, String companyKey, String lookup, String session, byte[] key, byte[] transcript) {
             String name = label(Json.str(pc, "name"));
             this.code = code; this.pcName = name.isEmpty() ? "Device" : name; this.pcDeviceId = Json.str(pc, "id");
-            this.kind = kind; this.user = user; this.company = company; this.person = person; this.companyKey = companyKey; this.session = session; this.key = key; this.transcript = transcript;
+            this.kind = kind; this.user = user; this.company = company; this.person = person; this.companyKey = companyKey; this.lookup = lookup; this.session = session; this.key = key; this.transcript = transcript;
         }
 
         /** What stands on the screen: four digits, or eight after nine typed ones. */
@@ -181,6 +182,16 @@ public final class RemotePair {
     static final String NOT_THESE = "The other device did not have the right code. Nothing was added here. Look in Settings › Devices on your other device and remove one you do not know. Then ask again. If it happens twice, a different device is answering: use the QR code.";
     /** Nine typed digits or an opened link named the company, no key this phone can rely on: the device that answers has to prove the last four digits first. */
     boolean digitsAlone;
+    /** With another way asking at the same time (PairLanes): the four digits both show (null: this request makes its own), what a PC
+     *  that hears both recognises the other one by, and whether this one may still join – asked right before anything is given or kept. */
+    String four;
+    String ask2;
+    BooleanSupplier claim = () -> true;
+    /** A person there said no, or the digits were wrong for good: asking this company once more needs a new request. */
+    volatile boolean settled;
+    /** The join code this request is made with, else null: it stands in for the digits and the Accept. */
+    Invite invite;
+    static final String TAKEN = "This request was cancelled.";
     /** The other device had the last four digits (`digitsAlone`). */
     private volatile boolean proven;
     /** remote2 went out: a device took this request up. */
@@ -195,9 +206,14 @@ public final class RemotePair {
     public RemotePair(Transport transport, byte[] seed, String deviceId, String name) {
         this.transport = transport;
         this.seed = seed;
+        this.info = about(deviceId, name, seed);
+    }
+
+    /** This phone as a company stores it. */
+    static Map<String, Object> about(String deviceId, String name, byte[] seed) {
         String label = name == null ? "" : name.replaceAll("[\\p{Cntrl}]", " ").trim();
         if (label.length() > 60) label = label.substring(0, 60).trim();
-        this.info = Json.map("id", deviceId, "name", label.isEmpty() ? "Android phone" : label, "kind", "phone",
+        return Json.map("id", deviceId, "name", label.isEmpty() ? "Android phone" : label, "kind", "phone",
                 "pub", Crypto.b64url(Crypto.ed25519Public(seed)), "addresses", new ArrayList<Object>());
     }
 
@@ -215,7 +231,9 @@ public final class RemotePair {
     /** With a Company ID `account` goes along in remote2, so nobody accepts before it is known; `fresh`: a new one, never someone who is there. */
     public Asked ask(String code, String pub, String company, String account, boolean fresh) throws IOException {
         byte[][] eph = Crypto.x25519Pair();
-        Map<String, Object> first = step(Json.map("kind", "remote1", "v", PROTOCOL, "accountPhone", true, "device", info, "eph", Crypto.b64url(eph[1]), "code", code), STEP_MS);
+        Map<String, Object> hello = Json.map("kind", "remote1", "v", PROTOCOL, "accountPhone", true, "device", info, "eph", Crypto.b64url(eph[1]), "code", code);
+        if (invite != null) hello.put("invite", invite.id());
+        Map<String, Object> first = step(hello, STEP_MS);
         Object device = first.get("device");
         String session = Json.str(first, "session");
         String commit = Json.str(first, "commit");
@@ -239,12 +257,17 @@ public final class RemotePair {
         catch (IllegalArgumentException weak) { throw new IOException(UNPROVEN, weak); }
         openKey = key;
         open = session;
+        if (invite != null && !(Boolean.TRUE.equals(first.get("invite")) && "company".equals(kind))) {
+            cancel();
+            throw new IOException("The device that answered does not know join codes. Update Autark on the device that made the code.");
+        }
         Map<String, Object> reveal = Json.map("kind", "remote2", "session", session, "nb", Crypto.b64url(nb), "sig", Crypto.b64url(Crypto.sign(seed, signed("B", t))));
         if (account != null && "company".equals(kind)) {
             reveal.put("name", account); reveal.put("new", fresh); reveal.put("mac", mac(key, "remote-name", session, account, fresh));
         }
         boolean types = Boolean.TRUE.equals(first.get("types"));
-        String last = digitsAlone && types ? String.format(Locale.ROOT, "%04d", Crypto.RANDOM.nextInt(10_000)) : null;
+        String last = !digitsAlone || !types ? null : four != null ? four : String.format(Locale.ROOT, "%04d", Crypto.RANDOM.nextInt(10_000));
+        if (ask2 != null) reveal.put("ask2", ask2);
         if (last != null) reveal.put("digits", 8);
         else if (back != null) reveal.put("back", true); // the PC waits for what the first wait says, before it asks a person
         long from = now.getAsLong();
@@ -256,7 +279,7 @@ public final class RemotePair {
         byte[] na = bytes(Json.str(second, "na"), 16);
         byte[] sig = bytes(Json.str(second, "sig"), 64);
         if (na == null || sig == null || !commitment(ephA, eph[1], na).equals(commit) || !Crypto.verify(pcPub, signed("A", t), sig)) throw new IOException(UNPROVEN);
-        Asked asked = new Asked(code(t, na, nb), pc, kind, user, label(Json.str(first, "company")), "personal".equals(kind) ? label(Json.str(first, "person")) : "", cert.company, session, key, t);
+        Asked asked = new Asked(code(t, na, nb), pc, kind, user, label(Json.str(first, "company")), "personal".equals(kind) ? label(Json.str(first, "person")) : "", cert.company, code, session, key, t);
         if (first.get("people") instanceof List) for (Object name : (List<?>) first.get("people")) if (name instanceof String) asked.people.add((String) name);
         asked.named = Boolean.TRUE.equals(second.get("named"));
         asked.types = types;
@@ -285,6 +308,15 @@ public final class RemotePair {
         } catch (IOException failed) { cancel(); throw failed; }
     }
 
+    /** Gives the join code's secret to the device that made it, sealed for it alone; that is its Accept. It works once, so the claim comes first. */
+    void redeem(Asked asked) throws IOException {
+        try {
+            if (!claim.getAsBoolean()) throw new IOException(TAKEN);
+            Map<String, Object> reply = step(Json.map("kind", "remoteInvite", "session", asked.session, "sealed", invite.sealed(asked.key, asked.transcript)), STEP_MS);
+            if (!"accepted".equals(Json.str(reply, "status"))) throw new IOException("Update Autark on the device that made the join code.");
+        } catch (IOException | RuntimeException failed) { cancel(); throw failed; }
+    }
+
     /** remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked.
      *  With digits only this phone knows, 'typed' comes first: until that is right, no wait says what this phone holds. A wrong one
      *  is typed again there. Each answer names its try, so one that comes twice or late costs none.
@@ -311,7 +343,7 @@ public final class RemotePair {
             if (proved && asked.last != null) wait.put("proved", true);
             else if (wrong > 0) wait.put("again", mac(asked.key, "remote-again", asked.session, wrong));
             try { reply = step(wait, WAIT_MS); }
-            catch (Refused no) { throw no; }
+            catch (Refused | RelayLink.SearchLimit | RelayLink.UpdateRequired no) { throw no; }
             catch (IOException way) {
                 // an Autark before 0.3.68 (never one with `types`) sends a long answer whole, and the meeting server drops it without a word
                 if (!asked.types && awake.getAsLong() - woken >= LOST_MS) throw new IOException("No answer came from " + (known() ? asked.name() : "your other device") + ". If you accepted there, its Autark is too old for an account with several companies: update it, then try again.");
@@ -329,6 +361,7 @@ public final class RemotePair {
             if ("expired".equals(status) && missed && proved) throw new IOException(LOST);
             if ("declined".equals(status)) {
                 open = null; // ended there
+                settled = true;
                 String why = known() ? said(Json.str(reply, "reason"), "The other device declined.") : NOT_ACCEPTED;
                 throw back != null && proved && Boolean.TRUE.equals(reply.get("again")) ? new AskAgain(why) : new IOException(why);
             }
@@ -336,7 +369,7 @@ public final class RemotePair {
                 String typed = !proved && "typed".equals(status) ? Json.str(reply, "typed") : null;
                 if (!proved && !"typed".equals(status) && !"accepted".equals(status)) throw new IOException(late(asked));
                 if (typed == null || !constantEquals(typedMac(asked, wrong + 1), typed)) {
-                    if (proved || !"typed".equals(status) || !numbered || ++wrong >= CODE_TRIES) throw new IOException(NOT_THESE);
+                    if (proved || !"typed".equals(status) || !numbered || ++wrong >= CODE_TRIES) { settled = true; throw new IOException(NOT_THESE); }
                     ends = Math.max(ends, now.getAsLong() + AGAIN_MS);
                     continue;
                 }
@@ -345,7 +378,7 @@ public final class RemotePair {
                 about = AboutPhone.seal(asked.key, asked.transcript, have, mark, back);
                 continue;
             }
-            if ("typed".equals(status)) throw new IOException(FOUR_ONLY); // eight typed there, but this phone showed four
+            if ("typed".equals(status)) { settled = true; throw new IOException(FOUR_ONLY); } // eight typed there, but this phone showed four
             if (!"accepted".equals(status)) throw new IOException(late(asked));
             Object device = reply.get("device");
             String given = Json.str(reply, "mac");
@@ -358,10 +391,11 @@ public final class RemotePair {
             Object phone = grant.get("phone");
             String deviceId = phone instanceof Map ? Json.str(cast(phone), "deviceId") : null;
             if (company == null) throw new IOException("The company's answer is not for this phone – update Autark on both devices.");
-            if (!company.companyPub.equals(asked.companyKey)) throw new IOException("The answer is from another company than the one you asked for. Nothing was added.");
+            if (!company.companyPub.equals(asked.companyKey) || ("company".equals(asked.kind) && !company.companyId.equals(asked.lookup))) throw new IOException("The answer is from another company than the one you asked for. Nothing was added.");
             if (deviceId == null) throw new IOException("Update Autark on the other device.");
             Accepted primary = new Accepted(deviceId, company, Membership.pcs(grant));
             if ("personal".equals(asked.kind)) primary.include(grant.get("companies"), Crypto.b64url(Crypto.ed25519Public(seed)));
+            if (!claim.getAsBoolean()) throw new IOException(TAKEN); // it came in the other way; this one is taken back there
             return primary;
         }
         throw new IOException("Cancelled.");
@@ -395,7 +429,8 @@ public final class RemotePair {
                 Map<String, Object> reply = step(Json.map("kind", "remote3", "session", asked.session, "part", part, "mac", mac(asked.key, "remote-part", asked.session, part)), STEP_MS);
                 String piece = Json.str(reply, "grant");
                 if ("part".equals(Json.str(reply, "status")) && Json.num(reply, "part", -1) == part && piece != null) { sealed.append(piece); part++; tries = 0; since = now.getAsLong(); continue; }
-            } catch (IOException error) { failed = error; }
+            } catch (RelayLink.SearchLimit | RelayLink.UpdateRequired limited) { throw limited; }
+            catch (IOException error) { failed = error; }
             if (failed == null || ++tries >= PART_TRIES && now.getAsLong() - since >= PART_MS) throw new IOException("The other device accepted, but its answer did not arrive completely. Try again.", failed);
             rest(partPauseMs, cancelled);
         }

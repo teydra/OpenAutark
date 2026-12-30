@@ -6,6 +6,7 @@
 // Owns: whether the voice gets and sees the videos, on the call's live state, and those log lines. Never: a picture, or whose
 // video is chosen (seen.ts).
 
+import type { CallVoiceState } from '../../../shared/model/call-live.ts';
 import type { VoiceVideo } from '../../../shared/model/call-share.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
 
@@ -22,6 +23,13 @@ export function resetSight(entry: LiveEntry): void {
   entry.state = state;
 }
 
+/** The voice goes on with another model, or on another engine (`route`): that one has seen nothing yet. How it listens and what it said and cost so far stay. */
+export function otherVoice(entry: LiveEntry, model: string, route?: CallVoiceState): void {
+  if (route) resetSight(entry);
+  const voice = entry.state.voice!;
+  entry.state = { ...entry.state, voice: { ...voice, ...(route && { apiVideo: undefined, account: undefined, planStatus: undefined, ...route, mode: voice.mode, wordsSpoken: voice.wordsSpoken }), model } };
+}
+
 /** The window sends the voice the chosen videos, another choice of them, or none any more. */
 export function voiceVideo(hub: CallLive, entry: LiveEntry, video: VoiceVideo): void {
   const { log } = hub.services();
@@ -34,6 +42,10 @@ export function voiceVideo(hub: CallLive, entry: LiveEntry, video: VoiceVideo): 
   const check = wordsOf(video.check ?? '');
   const on = video.videos > 0 && check.length > 0;
   const sight = sights.get(entry);
+  if (video.changed) {
+    if (on && sight?.check.join(' ') === check.join(' ')) entry.session?.otherPicture?.();
+    return;
+  }
   if (!on && (!sight || (check.length && check.join(' ') !== sight.check.join(' ')))) return;
   if (on) sights.set(entry, { check, since: hub.nowMs(), open: sight?.open ?? false });
   else sights.delete(entry);

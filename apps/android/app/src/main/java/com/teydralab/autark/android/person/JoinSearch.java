@@ -22,7 +22,7 @@ final class JoinSearch {
     /** From the beginning of one search to the next. The server takes ten a minute. */
     static final long SEARCH_MS = 10_000;
     /** How many searches of one run may find nobody. */
-    private static final int MISSES = 4;
+    static final int MISSES = 4;
     private static final Runnable NOTHING = () -> {};
 
     private static final class Failed {
@@ -44,6 +44,7 @@ final class JoinSearch {
     private final Timers timers;
     /** The run ends with this. */
     private final Consumer<JoinStop> ends;
+    private final int most;
 
     private final Set<Object> running = new HashSet<>();
     private boolean over;
@@ -58,7 +59,9 @@ final class JoinSearch {
     private boolean serverDone;
     private boolean listening;
 
-    JoinSearch(JoinRequest.To to, JoinFinds.Server line, JoinRequest request, JoinFinds.Around near, LongSupplier clock, Timers timers, Consumer<JoinStop> ends) {
+    /** `most`: how many of its searches may find nobody. */
+    JoinSearch(JoinRequest.To to, JoinFinds.Server line, JoinRequest request, JoinFinds.Around near, LongSupplier clock, Timers timers, Consumer<JoinStop> ends, int most) {
+        this.most = most;
         typed = to.code == null;
         number = to.number;
         this.line = line;
@@ -102,7 +105,7 @@ final class JoinSearch {
 
     /** Begins only once every ask of the search before has its answer: a later list renews nothing that still waits. */
     private void again() {
-        if (!typed || over || request.proved() || misses >= MISSES) return;
+        if (!typed || over || request.proved() || misses >= most) return;
         after(next, () -> {
             if (!current()) return;
             // A retry after a short wait need not wait for the own network, or start a second look around it.
@@ -160,7 +163,7 @@ final class JoinSearch {
         // A local failure is no answer. Until a whole round replies the deadline from before stands.
         if (typed && !request.answered()) { why = JoinStop.of(JoinStop.Why.BUSY); return; }
         if (typed && later) limit(begun, now);
-        why = JoinStop.of(misses >= MISSES ? JoinStop.Why.NOBODY : JoinStop.Why.BUSY);
+        why = JoinStop.of(misses >= most ? JoinStop.Why.NOBODY : JoinStop.Why.BUSY);
     }
 
     private Failed failed(JoinStop reason, long waitMs) {

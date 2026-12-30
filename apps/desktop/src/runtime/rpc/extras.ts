@@ -14,7 +14,6 @@ import type { ResourceState, Settings, SystemInfo } from '../../shared/model/sys
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark, Stamp } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
-import type { MediaRelayLogin } from '../../shared/model/media-relay.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { InviteRole, InviteView, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
@@ -41,6 +40,8 @@ export interface PwaApi {
 export interface MeshApi {
   rename(id: string, name: string): Device;
   revoke(id: string): void;
+  /** The devices that are out and that a person is asked about here (company/asks.ts). */
+  asked?(): Device[];
 }
 
 /** identity-sync P5: the company island (runtime/company) – removals everywhere and communication only. */
@@ -53,7 +54,7 @@ export interface CompanyApi {
   remove(key: string, word?: { own?: boolean }): void;
   /** 23.12.2026: has this very PC removed: a linked PC of the company does it (company/remove-self.ts). Throws, and nothing changed, when none can. */
   removeSelf(): Promise<void>;
-  /** A person lets a device go that is on hold here (company/held-view.ts); throws forbidden where this PC may not. */
+  /** A person lets a device go that is on hold here, or says that one they are asked about is still theirs (company/held-view.ts); throws forbidden where this PC may not. */
   keep(deviceId: string): void;
   setCommOnly(deviceId: string, on: boolean): void;
   /** Devices to another person of the company, the reverse, and what the reverse would do (runtime/company/give.ts). */
@@ -111,6 +112,8 @@ export interface VoiceApi {
   canHearRoom?(): boolean;
   hearRoom?(bytes: Uint8Array, signal: AbortSignal): Promise<string>;
   pullLocal(id: string): Promise<{ ok: true }>;
+  /** Claude Code at this PC's microphone (voice/claude/hearing.ts; absent: this runtime has none). */
+  readonly claude?: import('../voice/claude/hearing.ts').ClaudeHearing | undefined;
 }
 
 export interface PolicyApi {
@@ -165,25 +168,31 @@ export interface RemoteApi {
   /** This new folder's company followed from the person's other PC: `take` gets its grant for this device; `dir`: the folder whose add must still stand (remote/followed.ts). */
   followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>, dir?: string): Promise<{ ok: true }>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
-  decide(id: string, accept: boolean, naming: Naming): void | Promise<void>;
+  decide(id: string, accept: boolean, naming: Naming): import('../remote/request-types.ts').Decided;
+  /** This device's public key: does a company's QR code name this very device (remote.qr {code})? */
+  deviceKey?(): string;
+  /** The text of the company's QR code; undefined while this device takes no requests. */
+  qrText?(): Promise<string | undefined>;
   /** A new Company ID (a CEO's device): every device takes the new key. */
-  newCompanyId(): Promise<string>;
+  newCompanyId(): Promise<string | undefined>;
   /** 2.1.87: a single-use join code (remote/invites.ts) – its text is in this answer only. */
   invite(input: { name?: string; role?: InviteRole }): Promise<{ code: string; invite: InviteView }>;
   invites(): InviteView[];
   revokeInvite(id: string): number;
 }
 
-/** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices, and a login at its media relay for a call. */
+/** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices. */
 export interface RelayApi {
   state(): RelayState;
-  media(): Promise<MediaRelayLogin>;
 }
 
 /** The port a phone's runtime opens for another phone of the company for some seconds (http/door.ts). */
 export interface DoorApi {
   open(key: string, nets: readonly string[]): Promise<{ addresses: string[]; forMs?: number }>;
 }
+
+/** The doors of the meetings' guest links (devices/guest-doors.ts). */
+export type GuestDoorApi = Pick<import('../devices/guest-doors.ts').GuestDoors, 'listen' | 'answer' | 'met' | 'left' | 'close'>;
 
 /** What the composition root hands the handlers. */
 export interface RpcExtras {
@@ -205,4 +214,5 @@ export interface RpcExtras {
   elsewhere: Pick<import('../remote/remove-elsewhere.ts').RemoveElsewhere, 'of' | 'plan' | 'take' | 'holds' | 'removeHere'>;
   relay: RelayApi;
   door: DoorApi;
+  guests: GuestDoorApi;
 }

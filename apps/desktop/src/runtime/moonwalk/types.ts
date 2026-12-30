@@ -3,7 +3,6 @@
 // panel's tab or the agent's own browser), and the model it asks (a MoonAsk: a plan's or a key's account).
 // Owns: the shapes only. Never: behaviour, or an import from a half – each half can be tested with a stand-in.
 
-import type { MoonPermit } from '../../shared/model/moon-permit.ts';
 
 /** One command for the hands. The loop reads it from a line of the model (words.ts parse). */
 export interface MoonCommand {
@@ -17,10 +16,6 @@ export interface MoonCommand {
   enter?: boolean;
   /** key: the separate Enter of a type-and-submit command. */
   submit?: boolean;
-  /** press: the one final press the agent allowed. It goes only when the page proves that button, content and recipient fit. */
-  permit?: MoonPermit;
-  /** With `permit`: how many milliseconds the job still has. When they are over, the press does not go any more. */
-  within?: number;
   keys?: string;
   /** drag: the thing it is dropped on, and beside which edge. */
   to?: number;
@@ -31,7 +26,7 @@ export interface MoonCommand {
   /** secret: the only host the value may be written on; open: a field that is no password field (a user name). */
   host?: string;
   open?: boolean;
-  /** address: the whole address that was checked. It is the one that is opened. */
+  /** address: the whole address, as the program reads it out of the words. It is the one that is opened. */
   whole?: string;
 }
 
@@ -40,11 +35,9 @@ export interface MoonDialog { type: string; text: string; value?: string; id?: n
 
 /** One tab, and what that tab opens itself (a new tab, a dialog, an upload). Nothing else of the PC or of other tabs. */
 export interface MoonPage {
-  /** Opaque stamps for routes and exact form state. Never model input. */
-  binding?: { route: string; values: string } | undefined;
   /** The page as text; the same thing keeps its number on every page. It fills the fields below. */
   look(): Promise<MoonLook>;
-  /** One command. null: done; else one line that says why not. With `permit` a line means that the press did not go, an error that nobody knows. */
+  /** One command. null: done; else one line that says why not. */
   do(command: MoonCommand): Promise<string | null>;
   /** Waits until the page answered the last command and stands still. Whether anything changed. */
   settle(): Promise<boolean>;
@@ -65,34 +58,32 @@ export interface MoonPage {
   /** The address as it is (raw) and without secrets (url). */
   raw: string;
   url: string;
+  /** With `apps`: the site a browser shows, `app:<package>` or `pc:<program>`, '' where it can't be told for sure. */
+  readonly site?: string;
   /** The things of the last look, in reading order, and what stands about each. */
   order: number[];
   index: Record<number, number>;
   kinds: Record<number, string>;
   state: Record<number, string>;
   names: Record<number, string>;
-  /** What a reader hears a button called, where that is less than its name: "Send message" for one that also holds a hidden "Sending...". */
-  labels?: Record<number, string>;
   /** The name with the place it stands in. */
   what: Record<number, string>;
-  how: Record<number, string>;
   /** Where a link leads. */
   to: Record<number, string>;
-  /** What Enter does in a field. */
-  enter: Record<number, unknown>;
-  /** What a press on it, or Enter in it, does at the least, where the page's reader knows more than its name says: a phone. */
-  floors?: Record<number, 'final' | 'money' | null>;
   /** Files handed over for an upload: name → path. */
   files: Record<string, string>;
   /** A phone: `u` names an app, not an address. */
   readonly apps?: boolean;
+  /** A PC, with `apps`: what is opened is a program, and a step is told in the words of a mouse. */
+  readonly pc?: boolean;
 }
 
-/** What one call to a model used. `dollars` is left out when a plan pays and no price is known. */
-export interface MoonBill { model: string; in: number; write: number; read: number; out: number; dollars?: number; first: number; ms: number; check?: boolean; cut?: boolean }
+/** What one call to a model used. `dollars` is left out when a plan pays and no price is known. `by`: not the worker's call. */
+export interface MoonBill { model: string; in: number; write: number; read: number; out: number; dollars?: number; first: number; ms: number; cut?: boolean; by?: 'help' }
 
-/** Which kind of thinking a call needs; the model line chooses the model for it from the company's accounts. */
-export type MoonRole = 'work' | 'check' | 'second-check' | 'pick-login';
+/** Which kind of thinking a call needs; the model line chooses the model for it from the company's accounts. `work`: the next
+ *  steps on this screen. `help`: the same question to a stronger model, while the worker is stuck. */
+export type MoonRole = 'work' | 'help' | 'pick-login';
 
 export interface MoonQuestion {
   role: MoonRole;
@@ -100,6 +91,8 @@ export interface MoonQuestion {
   messages: { role: 'user' | 'assistant'; content: string }[];
   /** Every line the moment it is complete. */
   onLine?: (line: string) => void;
+  /** The model that is about to answer, before its first line. `repeats`: it writes lines twice without meaning it. */
+  onModel?: (model: string, repeats: boolean) => void;
   max?: number;
   timeoutMs?: number;
   tries?: number;
@@ -107,11 +100,25 @@ export interface MoonQuestion {
 }
 export type MoonAsk = (question: MoonQuestion, bill: MoonBill[]) => Promise<string>;
 
+/** What a quick press is chosen from: the order, the screen as it stands, and what was done so far, in words. */
+export interface MoonNow { job: string; look: MoonLook; page: MoonPage; did: readonly string[]; signal: AbortSignal }
+
+/**
+ * A press found faster than the worker finds it: the number of one thing on this screen and the model that chose it, or null when
+ * it is not sure. The loop asks it after the prepared steps and before the worker (job.ts `quickly`). It cannot do harm by being
+ * wrong about a last step: a press that could pay, send, delete or agree to something goes to the worker whatever it says.
+ */
+/** `asked`: how long the answer took, `sure`: how sure it was, 0 to 1; both for the log. */
+export interface MoonFound { n: number; model: string; asked?: number; sure?: number }
+export type MoonQuick = (now: MoonNow) => Promise<MoonFound | null>;
+
 /** The logins the agent handed over. The loop and the model see names only; a value goes from here to the hands. */
 export interface MoonLogins {
-  noted(host: string): string[];
-  open(): { name: string; about: string }[];
-  allow(name: string, host: string): void;
+  noted(place: string): string[];
+  /** Those that may be picked for a place none is noted for. */
+  open(place: string): { name: string; about: string }[];
+  /** Lets the picked one go there. False: it may not. */
+  allow(name: string, place: string): Promise<boolean>;
   about(name: string): string;
   value(ref: string, host: string): Promise<{ value: string } | { why: string }>;
 }

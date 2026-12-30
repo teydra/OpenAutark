@@ -5,14 +5,20 @@
 import type { Links } from '../links.ts';
 import type { Told } from '../talk.ts';
 import { Book, MAX_TIES } from './book.ts';
-import { isDigest, MAX_BYTES, MAX_PICTURES, said, type Here } from './rows.ts';
+import { digestOf, isDigest, isPicture, MAX_BYTES, MAX_PICTURES, said, type Here } from './rows.ts';
+import { cardOf, type Card } from './profile.ts';
 import { tieOf } from './ties.ts';
 
 export type Wire = Pick<Links, 'send' | 'ask' | 'companyNonce'>;
-interface Sent { n: string; rows?: string; ties?: string; theirs?: string; asking?: boolean; missed?: Set<string> }
+/** `card`: who the person is on that device, until this PC is done with it. */
+interface Sent { n: string; card?: Card; rows?: string; ties?: string; theirs?: string; asking?: boolean; missed?: Set<string> }
 interface Deps {
   book: Book;
   here(): Here;
+  /** Who the person is here; their picture goes into `pictures`. */
+  card?(pictures: Map<string, string>): Card | undefined;
+  /** Takes over who they are there, where that is the later word. True: its picture is still wanted; `gone`: it does not come. */
+  adopt?(said: Card, picture: string | undefined, gone: boolean): boolean;
   /** Only the current speaking process, to a device still in this profile. */
   wire(key: string): Wire | undefined;
   keep(): void;
@@ -46,6 +52,19 @@ export class Exchange {
     this.#deps.book.replace(from, value.rows);
     this.#deps.loads?.hear(from, (body as { loads?: unknown }).loads);
     this.#deps.keep();
+    line.card = cardOf((body as { profile?: unknown }).profile);
+    this.#adopt(line);
+  }
+
+  /** The digest of the picture still wanted. */
+  #adopt(line: Sent, picture?: string): string | undefined {
+    const { card } = line;
+    if (!card) return undefined;
+    try {
+      if (this.#deps.adopt?.(card, picture, !!card.digest && !!line.missed?.has(card.digest))) return card.digest;
+      delete line.card;
+    } catch { /* the file is busy: the next round tries again */ }
+    return undefined;
   }
 
   /** Only ties for a company that both devices have spoken of on this line. */
@@ -72,6 +91,7 @@ export class Exchange {
     const line = this.#line(from);
     if (!line?.rows || !ask || !Array.isArray(digests) || digests.length > MAX_PICTURES) return undefined;
     const { pictures } = this.#deps.here(); // not yesterday's pictures or any that came from another device
+    this.#deps.card?.(pictures);
     const answer: Record<string, string> = {};
     for (const digest of digests) {
       if (!isDigest(digest)) continue;
@@ -85,7 +105,8 @@ export class Exchange {
     const line = this.#line(key);
     if (!line) return;
     const loads = this.#deps.loads?.mine() ?? [];
-    const snapshot = { n: line.n, rows: here.rows, loads };
+    const profile = this.#deps.card?.(here.pictures);
+    const snapshot = { n: line.n, rows: here.rows, loads, ...(profile ? { profile } : {}) };
     let rows = JSON.stringify(snapshot);
     while (loads.length && Buffer.byteLength(rows) > MAX_BYTES) { loads.pop(); rows = JSON.stringify(snapshot); }
     if (line.rows !== rows) {
@@ -103,12 +124,19 @@ export class Exchange {
   async #pictures(key: string, line: Sent): Promise<void> {
     const { book } = this.#deps;
     const wanted = () => new Set(book.rows.get(key)?.map((row) => row.digest).filter(isDigest));
-    const digests = [...wanted()].filter((id) => !line.missed?.has(id) && !book.picture(id)).slice(0, MAX_PICTURES);
+    const face = this.#adopt(line);
+    const icons = [...wanted()].filter((id) => id !== face && !line.missed?.has(id) && !book.picture(id));
+    const digests = [...(face ? [face] : []), ...icons].slice(0, MAX_PICTURES);
     if (!digests.length) return;
     line.asking = true;
     try {
       const got = await this.#deps.wire(key)?.ask(key, 'pictures', { digests }, 15_000);
       if (!got || got.no || this.#line(key) !== line) return;
+      if (face && line.card?.digest === face) {
+        const data = (got.body as Record<string, unknown> | null)?.[face];
+        if (isPicture(data) && digestOf(data) === face) this.#adopt(line, data);
+        if (line.card) { (line.missed ??= new Set()).add(face); this.#adopt(line); } // the name waits for it no longer
+      }
       const still = wanted();
       for (const id of digests) if (still.has(id)) {
         const data = (got.body as Record<string, unknown> | null)?.[id];

@@ -31,7 +31,7 @@ public final class EndSignalTest {
         String bubble = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
         check(bubble.contains("void finished() { main.post(() -> end(true)); }"), "the PC's end goes the done way");
         check(bubble.contains("private final Runnable hide = () -> end(false);"), "the 2-minute end has no PC confirmation");
-        check(bubble.contains("void close() { main.post(() -> { main.removeCallbacks(hide); remove(); }); }"), "✕ closes at once, silently");
+        check(bubble.contains("void close() { main.post(() -> { main.removeCallbacks(hide); if (session != null) rest(); else remove(); }); }"), "✕ closes at once, silently; only the person's own open Moonwalk session keeps the bubble");
         check(bubble.contains("endSignal.ending(question != null, view != null, confirmed)"), "UseBubble asks EndSignal");
 
         check("No connection to Autark – the AI can't do anything right now".equals(EndSignal.lost(" ")), "English lost line without a name");
@@ -40,16 +40,20 @@ public final class EndSignalTest {
         check(!bubble.substring(bubble.indexOf("void active()"), bubble.indexOf("void held()")).contains("lost = false"), "a redraw (including the end of an old step) must not clear the socket loss");
         String link = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java");
         // identity-sync P8: UseLink rides the page's link (PageLink) – its end and its attach answers are the link's own
-        String closed = link.substring(link.indexOf("private void unlinked()"));
-        check(closed.indexOf("order.clear();") < closed.indexOf("service.link(owner, false)"), "the link's end tells the bar even between steps, and no waiting step survives it");
-        check(link.contains("if (!stopped && service != null) service.link(owner, true)"), "only this link's attach answer recovers the bar");
-        int finish = link.indexOf("private void finish(String job");
-        int worker = link.indexOf("private Object runStep(UseService service");
-        check(finish > 0 && link.indexOf("order.finished(job);", finish) < link.indexOf("service.finished(owner", finish)
-                && link.indexOf("service.finished(owner", finish) < link.indexOf("reply.result(", finish), "validate completion before the reply");
+        String closed = link.substring(link.indexOf("private void down(Side side)"));
+        check(link.contains("synchronized (lock) { down(pc); }") && link.contains("down(here);")
+                && closed.indexOf("order.clear();") > 0 && closed.indexOf("order.clear();") < closed.indexOf("service.link(side.owner, false)"), "the link's end tells the bar even between steps, and no waiting step survives it");
+        check(link.contains("if (!stopped && service != null) service.link(pc.owner, true)")
+                && link.indexOf("if (stopped || channel != link.herePeer()) return;") > 0
+                && link.indexOf("if (stopped || channel != link.herePeer()) return;") < link.indexOf("service.link(here.owner, true)"), "only this link's attach answer recovers the bar");
+        int finish = link.indexOf("private void finish(Side side, String job");
+        int worker = link.indexOf("private Object runStep(Side side, UseService service");
+        check(finish > 0 && link.indexOf("order.finished(job);", finish) < link.indexOf("service.finished(side.owner", finish)
+                && link.indexOf("service.finished(side.owner", finish) < link.indexOf("reply.result(", finish), "validate completion before the reply");
         int received = link.indexOf("private void received(");
-        check(received > 0 && link.indexOf("finish(job, reply); return;", received) < link.indexOf("order.received(job);", received), "done is taken at once, never queued behind its run's steps");
-        check(worker > 0 && link.indexOf("if (stopped || service != UseService.current())", worker) < link.indexOf("service.beginStep(owner", worker), "only a current step can establish the owner");
+        int atOnce = link.indexOf("finish(side, job, over(request), reply); return;", received);
+        check(received > 0 && atOnce > received && atOnce < link.indexOf("order.received(job);", received), "done is taken at once, never queued behind its run's steps");
+        check(worker > 0 && link.indexOf("if (stopped || service != UseService.current())", worker) < link.indexOf("service.beginStep(side.owner", worker), "only a current step can establish the owner");
         int askDone = bubble.indexOf("void askDone(boolean keep)");
         int flush = bubble.indexOf("if (endSignal.questionClosed()) { end(true); return; }", askDone);
         check(flush > askDone && bubble.indexOf("question = null;", askDone) < flush

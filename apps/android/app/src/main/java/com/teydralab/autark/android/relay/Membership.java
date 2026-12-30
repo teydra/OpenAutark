@@ -18,6 +18,7 @@ public final class Membership {
     public final String companyPub;
     public final String companyName;
     public final String companyId;
+    public final boolean shifted;
     public final long user;
     public final long device;
     public final Map<String, Object> cert;
@@ -28,10 +29,11 @@ public final class Membership {
     /** The person accepted this phone for this company only. */
     public final boolean alone;
 
-    private Membership(Proofs.Cert cert, String name, Map<String, Object> row, String privateKey, boolean alone) {
+    private Membership(Proofs.Cert cert, String name, Map<String, Object> row, String privateKey, boolean alone, boolean shifted) {
         this.companyPub = cert.company;
         this.companyName = name;
-        this.companyId = Crypto.companyId(cert.company);
+        this.shifted = shifted;
+        this.companyId = Crypto.companyId(cert.company, shifted);
         this.user = cert.user;
         this.device = cert.device;
         this.cert = cert.json();
@@ -51,8 +53,9 @@ public final class Membership {
         Map<String, Object> row = map(grant.get("row"));
         if (pub == null || cert == null || !cert.company.equals(pub) || me == null || !mine(row, myPub)) return null;
         if (Proofs.n(me.get("user")) != cert.user || Proofs.n(me.get("device")) != cert.device) return null;
+        if (key.containsKey("shifted") && !Boolean.TRUE.equals(key.get("shifted"))) return null;
         String pkcs8 = Json.str(key, "pkcs8");
-        return new Membership(cert, label(Json.str(company, "name")), row, pkcs8 == null || pkcs8.isEmpty() || pkcs8.length() > 512 ? null : pkcs8, Boolean.TRUE.equals(grant.get("alone")));
+        return new Membership(cert, label(Json.str(company, "name")), row, pkcs8 == null || pkcs8.isEmpty() || pkcs8.length() > 512 ? null : pkcs8, Boolean.TRUE.equals(grant.get("alone")), Boolean.TRUE.equals(key.get("shifted")));
     }
 
     /** The company's PCs in a grant or enrolment answer (devices of kind 'pc' whose key no removal names), at most 16. */
@@ -82,6 +85,7 @@ public final class Membership {
     /** As stored next to the pairing (never the private key): {pub, name, id, cert, row, alone?}. */
     public Map<String, Object> json() {
         Map<String, Object> out = Json.map("pub", companyPub, "name", companyName, "id", companyId, "cert", cert, "row", row);
+        if (shifted) out.put("shifted", true);
         if (alone) out.put("alone", true);
         return out;
     }
@@ -93,7 +97,7 @@ public final class Membership {
         Proofs.Cert cert = Proofs.cert(saved.get("cert"), null);
         Map<String, Object> row = map(saved.get("row"));
         if (cert == null || row == null || !cert.company.equals(Json.str(saved, "pub")) || !mine(row, cert.key)) return null;
-        return new Membership(cert, label(Json.str(saved, "name")), row, privateKey == null || privateKey.isEmpty() ? null : privateKey, Boolean.TRUE.equals(saved.get("alone")));
+        return new Membership(cert, label(Json.str(saved, "name")), row, privateKey == null || privateKey.isEmpty() ? null : privateKey, Boolean.TRUE.equals(saved.get("alone")), Boolean.TRUE.equals(saved.get("shifted")));
     }
 
     /** "Joining" texts and the company list: the company's name, or "" when it gave none. */

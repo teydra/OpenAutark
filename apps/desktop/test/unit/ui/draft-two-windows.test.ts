@@ -301,6 +301,56 @@ test("a member's draft is saved under their name, and never as the owner's", asy
   assert.equal(shown(await openWindow(), chat).text, '', 'the owner sees nothing of it');
 });
 
+// ------------------------------------------------------------------ draftOutlivesRestart (boot/desktop.ts saveDraftsNow)
+
+test('an empty field never holds back a restart, and the newer draft of another window stays', async () => {
+  const chat = await fresh();
+  const one = await openWindow(), two = await openWindow();
+  await write(two, chat, NEWER.text, [PLAN]);
+  assert.equal(await one.saveDraftNow(chat), false, 'the empty field is not saved over the newer draft');
+  assert.equal(await one.draftOutlivesRestart(chat), true);
+  await idb.idle();
+  assert.deepEqual(onPc(chat), NEWER);
+  assert.ok(!sent(chat).includes(''));
+  offline();
+  idb.full = true;
+  assert.equal(await one.draftOutlivesRestart(chat), true, 'nor without a PC and without room on this device');
+  assert.equal(await one.draftOutlivesRestart('cv_unknown'), true, 'nor in a task that has no chat yet');
+});
+
+test('words the PC did not take hold back a restart only when this device cannot keep them either', async () => {
+  const chat = await fresh();
+  offline();
+  const one = await openWindow();
+  one.updateDraft(chat, { text: 'Call Anna' });
+  idb.full = true;
+  assert.equal(await one.draftOutlivesRestart(chat), false, 'the words would be lost');
+  idb.full = false;
+  assert.equal(await one.draftOutlivesRestart(chat), true);
+  assert.equal(shown(await openWindow(), chat).text, 'Call Anna', 'they are there after the start');
+  await online();
+  assert.equal(onPc(chat).text, 'Call Anna', 'and go to the PC with the next connection');
+  one.updateDraft('cv_unknown', { text: 'Belongs to no chat' });
+  assert.equal(await one.draftOutlivesRestart('cv_unknown'), false);
+});
+
+test('a PC that is slow to answer does not hold back a restart: the words are kept on this device', async () => {
+  const chat = await fresh();
+  const one = await openWindow();
+  const release = holdAnswer();
+  one.updateDraft(chat, { text: 'Call Anna' });
+  let outlives: boolean | undefined;
+  const asked = one.draftOutlivesRestart(chat).then((kept) => { outlives = kept; });
+  await idb.idle();
+  assert.equal(outlives, true, 'answered while the PC still thinks');
+  assert.equal(rowOf(chat)?.text, 'Call Anna');
+  assert.deepEqual(sent(chat), ['Call Anna'], 'and they are on their way to the PC');
+  release();
+  await asked;
+  await idb.idle();
+  assert.equal(rowOf(chat), undefined, 'the PC has them: nothing is sent again after the start');
+});
+
 // ------------------------------------------------------------------ draftsSeeded
 
 test('saved drafts count as loaded only for the person and the connection that asked for them', async () => {

@@ -48,7 +48,7 @@ const CEO = [
  *  (rpc/handlers/direct.ts), and the way gives the rights the tunnel gives. appCalls.report and .here (27.12.2026): the phone app
  *  says which calls its own person's phone shows; the handler takes a paired phone with its key alone (rpc/handlers/app-calls.ts).
  *  appCalls.list, .choose and .set are a person's own switches for calls, and only over a secure connection .act presses a button of their own phone's call. */
-const SECURE = ['appCalls.act', 'appCalls.here', 'appCalls.report', 'chats.roomVisibility', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave'];
+const SECURE = ['appCalls.act', 'appCalls.here', 'appCalls.report', 'chats.roomVisibility', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave', 'phone.pass'];
 
 /** A CEO on a secure transport alone: the company's money (rpc/handlers/security.ts). */
 const CEO_SECURE = ['spend.list'];

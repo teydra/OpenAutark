@@ -287,13 +287,8 @@ export interface CompanyToolCall {
 export type ProfileCompanyInput = ({ company: string; start?: never; code?: never } | { start: 'join'; company?: never; code?: string })
   & { profileId?: string; name?: string; photo?: string; own?: boolean };
 
-/** Main's local picker. No store, company folder, picture source or current-company state. */
+/** A user of this PC as the profile menu lists them, also one without a company. */
 export type LocalUserCard = Pick<LocalProfile, 'id' | 'name' | 'photo'>;
-export interface LocalUserHome {
-  profile: LocalUserCard;
-  companies: Pick<CompanyEntry, 'id' | 'label' | 'created'>[];
-}
-export type LocalUserStart = { profileId: string; company: string } | { profileId: string; start: 'join'; code: string };
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -308,13 +303,9 @@ declare module '../api/methods.ts' {
     /** This company is the person's too: it goes to their other profile on this PC; its accounts stay where they are. */
     'profiles.join': { params: { profileId: string }; result: LocalProfile };
     'profiles.createCompany': { params: ProfileCompanyInput; result: { ok: true; id: string | null } };
-    /** Main's own port only. Each action names the selection again; no global current user. */
-    'localUsers.list': { params: Record<string, never>; result: { users: LocalUserCard[] } };
-    'localUsers.create': { params: { name: string; photo?: string }; result: LocalUserHome };
-    'localUsers.home': { params: { profileId: string }; result: LocalUserHome };
-    'localUsers.open': { params: { profileId: string; id: string | null }; result: { ok: true; id: string | null } };
-    'localUsers.start': { params: LocalUserStart; result: { ok: true; id: string | null } };
-    'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
+    /** A user's window without a company: the one of a listed user, or a new one that begins with a name or a My ID. Only a press of the person. */
+    'profiles.open': { params: { profileId: string } | { begin: 'new' | 'connect'; setup?: boolean }; result: { ok: true; id: string | null } };
+    'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[]; users?: LocalUserCard[] } };
     /** Stop an unfinished add here, never a finished company. */
     'myId.stopLoad': { params: { id: string; key: string; operation: string }; result: { ok: true } };
     /**

@@ -260,7 +260,7 @@ test('the next look comes after twice the time, up to ten minutes, and ends when
     return { unref() {} };
   }) as never);
   const made = (look: () => Promise<boolean>) => {
-    const offers = new AccountOffers({ log: silentLog, bus: { on: () => () => {} }, mesh: { register() {} } } as never);
+    const offers = new AccountOffers({ log: silentLog, bus: { on: () => () => {} }, mesh: { register() {} }, here: () => ({}) } as never);
     offers.tidyNow = look;
     offers.start();
     return offers;

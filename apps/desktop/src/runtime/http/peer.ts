@@ -37,7 +37,7 @@ export const MAX_HANDSHAKES_PER_ADDRESS = 4;
 /** After close() a socket waits this long for the other side's close frame, then it is cut (ws waits 30 s by default). */
 export const PEER_CLOSE_WAIT_MS = 2_000;
 /** Linked-PC routes: their pairing proofs and encrypted channel apply on every bind. */
-export const PEER_PATHS: ReadonlySet<string> = new Set(['/peer', '/peer/pair', '/.well-known/workforce']);
+export const PEER_PATHS: ReadonlySet<string> = new Set(['/peer', '/peer/pair', '/pair', '/.well-known/workforce']);
 /** F29: the phone app's direct socket (the peer listener only). */
 export const PHONE_PEER_PATH = '/peer/phone';
 /** The meeting server pings a phone every 30 s; its direct socket gets the same pace. */
@@ -235,7 +235,11 @@ export class PeerRoutes {
     const info = requestInfo(req);
     if (!info || this.closed) return rejectUpgrade(socket, 503);
     const phones = info.url.pathname === PHONE_PEER_PATH ? this.deps.phones : undefined;
-    const { mesh, door } = this.deps;
+    const { mesh, door, pairing } = this.deps;
+    if (info.url.pathname === '/pair' && mesh && pairing.pair) {
+      if (this.refuse(req, info, mode, true)) return rejectUpgrade(socket, 403);
+      return pairing.pair(req, socket, head);
+    }
     if (!phones && (info.url.pathname !== '/peer' || !mesh)) return rejectUpgrade(socket, 404);
     if (this.refuse(req, info, mode, true)) return rejectUpgrade(socket, 403);
     if (misdirected(info.url, this.deps.pairing)) {

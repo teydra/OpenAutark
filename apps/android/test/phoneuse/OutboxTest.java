@@ -135,7 +135,6 @@ public final class OutboxTest {
             onItsWay(new File(root, "way"));
             killed(new File(root, "killed"));
             agreedLine(new File(root, "line"));
-            apart(new File(root, "apart"));
             failedRows(new File(root, "rows"));
             unsent(new File(root, "unsent"));
             pieces();
@@ -959,35 +958,6 @@ public final class OutboxTest {
     private static Outbox.Entry byId(Outbox outbox, String id) {
         for (Outbox.Entry entry : outbox.entries()) if (entry.id.equals(id)) return entry;
         throw new AssertionError("no entry " + id);
-    }
-
-    /** What the shared line has no place for (DraftSync): one waiting entry per row, the files with the first, none twice, all or none. */
-    private static void apart(File folder) throws Exception {
-        Outbox outbox = new Outbox(folder);
-        File sounds = new File(folder.getParentFile(), "apart-sound");
-        sounds.mkdirs();
-        File take = new File(sounds, "a.wav");
-        Files.write(take.toPath(), new byte[] { 1, 2 });
-        List<Outbox.Part> parts = List.of(new Outbox.Part("a.wav", "audio/wav", take, "fi_9"));
-        outbox.apart(HERE, "water the plants\n\n  call Ben ", parts, 100);
-        List<Outbox.Entry> held = new Outbox(folder).waiting(HERE);
-        check(held.size() == 2 && held.get(0).text.equals("water the plants") && held.get(1).text.equals("call Ben"), "one entry per row: " + held.size());
-        check(held.get(0).files.size() == 1 && held.get(1).files.isEmpty() && !take.exists() && new File(new File(folder, held.get(0).id), "0.bin").length() == 2, "the recording moved to the first");
-        check(!outbox.has(HERE), "they wait for him");
-        outbox.apart(HERE, "call Ben\nwater the plants\nbuy bread", List.of(), 101); // the app ended before the line was saved: the same merge once more
-        check(outbox.waiting(HERE).size() == 3, "a row that waits already is not kept twice");
-        outbox.apart(HERE, "call Ben", List.of(new Outbox.Part("b.wav", "audio/wav", null, "fi_10")), 102);
-        check(outbox.waiting(HERE).size() == 4, "but a recording is never left out");
-        outbox.apart(HERE, "call Ben", List.of(new Outbox.Part("b.wav", "audio/wav", null, "fi_10")), 103);
-        check(outbox.waiting(HERE).size() == 4, "nor kept twice");
-        outbox.apart(HERE, "", List.of(new Outbox.Part("c.wav", "audio/wav", null, "fi_11")), 104);
-        check(outbox.waiting(HERE).size() == 5 && outbox.waits(HERE, ""), "a recording without words, too");
-        Files.write(take.toPath(), new byte[] { 3 });
-        int before = outbox.waiting(HERE).size();
-        try {
-            outbox.apart(HERE, "first\nsecond", List.of(new Outbox.Part("a.wav", "audio/wav", take, null), new Outbox.Part("x.wav", "audio/wav", new File(sounds, "missing.wav"), null)), 105);
-            check(false, "a file that is not there");
-        } catch (java.io.IOException expected) { check(outbox.waiting(HERE).size() == before && take.isFile(), "all or none, and the recording is back"); }
     }
 
     /** Autark took some rows of a send: each other one is an entry of its own, the files go where Autark says, and a round cut off in between makes none twice. */

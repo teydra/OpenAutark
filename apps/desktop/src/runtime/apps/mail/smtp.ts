@@ -1,6 +1,7 @@
 // B-053 track D: sending one message over SMTP submission (RFC 6409) – implicit TLS (465) or STARTTLS (587), EHLO,
 // AUTH PLAIN or LOGIN (XOAUTH2 with an account sign-in token), MAIL FROM / RCPT TO (each recipient judged), DATA with dot-stuffing, QUIT. Multi-line replies.
-// A reply code becomes a user-safe sentence (the server's own text is never passed on); a refused login throws
+// A reply becomes a user-safe sentence with its code, enhanced code, step and any wait it names (the server's own text is
+// never passed on: refusalOf keeps only numbers and one yes/no from it); a refused login throws
 // ReconnectNeeded; a failure after the message bytes went out is McpTransportError(sent: true) – it may have gone.
 // Owns: one submission dialogue per call. Never: logs a command (AUTH carries the password) or the message.
 
@@ -20,14 +21,48 @@ export class SmtpError extends Error {
   constructor(code: number, message: string) { super(message); this.name = 'SmtpError'; this.code = code; }
 }
 
-export function smtpMessage(code: number, stage: 'connect' | 'auth' | 'from' | 'rcpt' | 'data' | 'other', who = ''): string {
-  if (code === 421) return 'The mail server is not available right now – try again later.';
-  if (code >= 450 && code < 460) return 'The mail server could not take the message right now – try again later.';
-  if (code === 552 || code === 523) return 'The message is too large for the mail server.';
-  if (stage === 'rcpt') return `The mail server refused the recipient ${who} (SMTP ${code}).`;
-  if (stage === 'from') return `The mail server refused the sender address (SMTP ${code}) – it must be the mailbox's own address.`;
-  if (stage === 'data') return `The mail server refused the message (SMTP ${code}) – it may look like spam or break a rule of the server.`;
-  return `The mail server refused the request (SMTP ${code}).`;
+const STEPS = { connect: 'connecting', auth: 'sign-in', from: 'MAIL FROM', rcpt: 'RCPT TO', data: 'DATA' } as const;
+type SmtpStage = keyof typeof STEPS;
+
+/** What a refusal may tell: numbers, and whether its text speaks of a sending limit. Never the text itself. */
+export interface SmtpRefusal { code: number; enhanced?: string; retryAfterS?: number; limit?: boolean }
+
+const SEND_LIMIT = /\b(?:rate|send(?:ing)?|hourly|daily|messages?|e?-?mails?)[ -]?limit|\blimit (?:was |is |has been )?(?:exceeded|reached)|\btoo many (?:messages|e?-?mails|connections)|\bthrottl/i;
+const OTHER_LIMIT = /\b(?:size|storage|quota|mailbox full|too many recipients)\b/i;
+
+export function refusalOf(reply: SmtpReply): SmtpRefusal {
+  const { code } = reply;
+  const enhanced = reply.lines.map((l) => /^([245]\.\d{1,3}\.\d{1,3})(?=\s|$)/.exec(l)?.[1]).find((e) => e?.[0] === String(code)[0]);
+  const text = reply.lines.join(' ');
+  const wait = /\b(?:try(?:ing)? again|retry|wait)\b[^\d]{0,20}(\d{1,5}) ?(s|secs?|seconds?|m|mins?|minutes?|h|hours?)\b/i.exec(text);
+  const unit = wait?.[2][0].toLowerCase();
+  const retryAfterS = wait ? Number(wait[1]) * (unit === 'h' ? 3600 : unit === 'm' ? 60 : 1) : 0;
+  return {
+    code, ...(enhanced ? { enhanced } : {}), ...(retryAfterS ? { retryAfterS } : {}),
+    ...(code >= 400 && code < 500 && SEND_LIMIT.test(text) && !OTHER_LIMIT.test(text) ? { limit: true } : {}),
+  };
+}
+
+/** "SMTP 451 4.3.0 at RCPT TO, retry after 300 s" */
+export function refusalDetail(r: SmtpRefusal, stage: SmtpStage): string {
+  return `SMTP ${r.code}${r.enhanced ? ` ${r.enhanced}` : ''} at ${STEPS[stage]}${r.retryAfterS ? `, retry after ${r.retryAfterS} s` : ''}`;
+}
+
+export function smtpMessage(r: SmtpRefusal, stage: SmtpStage, who = ''): string {
+  const { code } = r;
+  const detail = refusalDetail(r, stage);
+  if (r.limit) return `The mail server names a sending limit (${detail}) – hold further mail from this mailbox and try again later.`;
+  if (code === 421) return `The mail server is not available right now (${detail}) – try again later.`;
+  if (code >= 400 && code < 500) {
+    return stage === 'rcpt'
+      ? `The mail server could not take the recipient ${who} right now (${detail}) – try again later. It took the sign-in and the sender, so the cause may be this recipient or its domain alone.`
+      : `The mail server could not take the message right now (${detail}) – try again later.`;
+  }
+  if (code === 552 || code === 523) return `The message is too large for the mail server (${detail}).`;
+  if (stage === 'rcpt') return `The mail server refused the recipient ${who} (${detail}).`;
+  if (stage === 'from') return `The mail server refused the sender address (${detail}) – it must be the mailbox's own address.`;
+  if (stage === 'data') return `The mail server refused the message (${detail}) – it may look like spam or break a rule of the server.`;
+  return `The mail server refused the request (${detail}).`;
 }
 
 /** Dot-stuffing (RFC 5321 4.5.2) with CRLF line ends and the final ".". */
@@ -73,8 +108,8 @@ class SmtpSession {
 }
 
 /** Throws the server's refusal as a user-safe SmtpError unless the reply has the code this stage needs. */
-function need(reply: SmtpReply, code: number, stage: Parameters<typeof smtpMessage>[1]): void {
-  if (reply.code !== code) throw new SmtpError(reply.code, smtpMessage(reply.code, stage));
+function need(reply: SmtpReply, code: number, stage: SmtpStage): void {
+  if (reply.code !== code) throw new SmtpError(reply.code, smtpMessage(refusalOf(reply), stage));
 }
 const loginRefused = (reply: SmtpReply) => reply.code === 535 || reply.code === 534 || reply.code === 530;
 
@@ -87,6 +122,9 @@ function ehloName(socket: net.Socket): string {
   return ip.includes(':') ? `[IPv6:${ip}]` : `[${ip}]`;
 }
 
+/** A recipient the server did not take, and its answer (refusalDetail). */
+export interface SmtpRejected { address: string; detail: string }
+
 /** Sends `raw` to `to` (all recipients, Bcc included). Rejects with SmtpError, ReconnectNeeded or McpTransportError. */
 export async function sendMail(input: {
   assertCurrent?: () => void;
@@ -98,7 +136,7 @@ export async function sendMail(input: {
   raw: Buffer;
   sockets?: MailSockets;
   timeoutMs?: number;
-}): Promise<{ accepted: string[]; rejected: string[] }> {
+}): Promise<{ accepted: string[]; rejected: SmtpRejected[] }> {
   const { server } = input;
   const timeoutMs = input.timeoutMs ?? SMTP_TIMEOUT_MS;
   input.assertCurrent?.();
@@ -139,16 +177,21 @@ export async function sendMail(input: {
 
     need(await s.send(`MAIL FROM:${addr(input.from)}`), 250, 'from');
     const accepted: string[] = [];
-    const rejected: string[] = [];
-    let lastRefusal = 0;
+    const rejected: SmtpRejected[] = [];
+    let last: SmtpRefusal | undefined;
     for (const rcpt of input.to) {
       const r = await s.send(`RCPT TO:${addr(rcpt)}`);
       if (r.code === 250 || r.code === 251) accepted.push(rcpt);
-      else { rejected.push(rcpt); lastRefusal = r.code; }
+      else {
+        last = refusalOf(r);
+        if (r.code === 421) throw new SmtpError(421, smtpMessage(last, 'rcpt', rcpt)); // the server closes the line: nothing went out
+        rejected.push({ address: rcpt, detail: `${refusalDetail(last, 'rcpt')}${last.limit ? ', a sending limit' : ''}` });
+      }
     }
-    if (!accepted.length) {
+    if (last && !accepted.length) {
       await s.send('RSET').catch(() => undefined);
-      throw new SmtpError(lastRefusal, smtpMessage(lastRefusal, 'rcpt', rejected.join(', ')));
+      throw new SmtpError(last.code, rejected.length === 1 ? smtpMessage(last, 'rcpt', rejected[0].address)
+        : `The mail server took none of the recipients: ${rejected.map((x) => `${x.address} (${x.detail})`).join(', ')}.`);
     }
     input.assertCurrent?.();
     need(await s.send('DATA'), 354, 'data');

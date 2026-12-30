@@ -7,6 +7,7 @@
 // Run: npm run build && node --test test/ui/ollama-not-running-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { showCompany } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -62,6 +63,7 @@ test('Settings › Models: a stopped Ollama says "Not running" with one way out,
   await page.addInitScript(FAKE);
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
+  await showCompany(page, profile);
   await page.evaluate(() => { location.hash = '#/settings/models'; });
   const row = page.locator('#settings-models .account-row.provider-ollama');
   await row.waitFor({ timeout: 15_000 });

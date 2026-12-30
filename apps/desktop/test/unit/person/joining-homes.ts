@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
+import { Notes } from '../../../src/runtime/person/notes.ts';
 import { home, press, until, type Home } from './homes.ts';
 import type { Server } from './meeting-server.ts';
 
@@ -13,7 +14,7 @@ export const LIMITS = { asksPerMinute: 1_000, findsPerMinute: 1_000, missesPerHo
  *  and the first round of introductions comes at once. */
 export const quick: MyIdDeps['timers'] = {
   set: (run, ms) => setTimeout(run, ms === 5_000 ? 3_500 : ms === 30_000 ? 1_500 : ms === 120_000 ? 200 :
-    ms === 10_000 || ms === 15_000 ? ms / 5 : ms < 10_000 ? Math.min(ms, 60) : ms),
+    ms === 10_000 || ms === 15_000 || ms === 20_000 ? ms / 5 : ms < 10_000 ? Math.min(ms, 60) : ms),
   clear: (timer) => clearTimeout(timer as NodeJS.Timeout),
 };
 
@@ -30,7 +31,11 @@ export async function firstHome(t: TestContext, name: string, at: Server | undef
   return one;
 }
 
-export const numberOf = (one: Home): Promise<string> => until('its number', async () => (await one.get()).number);
+/** It stands at once; at a device with a meeting server it is waited for until the server took it, since old devices ask there. */
+export const numberOf = (one: Home): Promise<string> => until('its number', async () => {
+  const { number } = await one.get();
+  return (!one.at || new Notes(one.pc.store.notes).read().number !== undefined) && number;
+});
 export const joiningOf = async (one: Home) => (await one.service.get({ window: true })).joining;
 export async function digitsOf(one: Home): Promise<string> {
   let last: Awaited<ReturnType<typeof joiningOf>>;

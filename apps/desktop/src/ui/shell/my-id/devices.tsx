@@ -10,13 +10,15 @@ import { dayMonth, seenTime } from '../../lib/format.ts';
 import { Icon } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { Button, Spinner } from '../../lib/ui.tsx';
+import { loadedText, loadNews, missedText } from '../../settings/company-load.ts';
+import { pcUsers } from '../../settings/settings-lists.ts';
 import { errorText } from '../../lib/rpc-error.ts';
 import { Row, useSubmit } from '../../settings/controls.tsx';
 import { BackRow, ShowButton, whole } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
-import { askMyId } from './door.ts';
+import { askMyId, onPhone } from './door.ts';
 import { andLoad } from './state.ts';
-import { behindLine, deviceLine, deviceName, fallLine, fallsLine, LIST_CHANGED, newsLine, NOT_REMOVED, removeLabel } from './words.ts';
+import { behindLine, deviceLine, deviceName, EACH_USER, fallLine, fallsLine, LIST_CHANGED, newsLine, NOT_REMOVED, removeLabel } from './words.ts';
 
 const NEWS_SHOWN = 3;
 const iconOf = (device: Pick<MyDevice, 'kind'>): IconName => (device.kind === 'phone' ? 'device-mobile' : 'monitor');
@@ -35,13 +37,15 @@ function News(props: { state: MyId }) {
   const news = newestFirst(props.state).filter((line) => line.what !== 'left' || !says(line.device)).slice(0, NEWS_SHOWN);
   const removal = news.findIndex((line) => line.what === 'removed');
   const behind = behindLine(props.state.devices, removal >= 0);
-  if (!news.length && !behind) return null;
+  const loads = loadNews.value.loads.filter((one) => !props.state.devices.some((device) => device.here && device.key === one.person)).slice(0, NEWS_SHOWN);
+  if (!news.length && !behind && !loads.length) return null;
   return (
     <ul class="my-id-news" aria-label="What happened">
       {news.map((line, index) => (
         <li key={line.id}>{newsLine(line, dayMonth, ownName(props.state))}{line.what !== 'left' && <span> · {seenTime(line.at)}</span>}{index === removal && behind && <small>{behind}</small>}</li>
       ))}
       {removal < 0 && behind && <li>{behind}</li>}
+      {loads.map((one) => <li key={one.holder + one.id}>{loadedText(one)}<span> · {seenTime(one.at)}</span>{missedText(one).map((text) => <small>{text}</small>)}</li>)}
     </ul>
   );
 }
@@ -60,6 +64,7 @@ export function MyDevices(props: { state: MyId; speaker?: Speaker; onAdd: () => 
           </Row>
         ))}
         <News state={state} />
+        {!onPhone() && pcUsers.value && <p class="my-id-news">{EACH_USER}</p>}
       </div>
       <div class="menu-section my-id-steps">
         {state.number && <button type="button" class="menu-item" onClick={props.onAdd}><Icon name="plus" size={18} /><span class="menu-label">Add a device</span></button>}

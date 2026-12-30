@@ -86,8 +86,7 @@ public final class ShellWiringTest {
                 && downloads.contains("PartFiles.begin(part);") && downloads.contains("PartFiles.end(part);") && downloads.contains("PartFiles.end(done);"), "the first download of a process sweeps before it creates a part; a running part is registered until it ends");
         // 24.12.2026: captures, bubble files and parts of shared files went only when the same thing was used again; now once after
         // the start too, away from the main thread – and nothing of the running process ever goes (it may wait in a draft).
-        int tidy = opened.indexOf("private static void tidy(Context app)");
-        String tidying = tidy < 0 ? "" : opened.substring(tidy, opened.indexOf("\n    }\n", tidy));
+        String tidying = between(opened, "private static void tidy(Context app)", "\n    }\n");
         check(opened.indexOf("optional(() -> tidy(app));", appStart) > appStart && opened.indexOf("optional(() -> tidy(app));", appStart) < opened.indexOf("createWebView();", appStart)
                 && tidying.contains("if (tidied) return;") && tidying.contains("new Thread(") && tidying.contains("TIDY_AFTER_MS")
                 && tidying.contains("CaptureFiles.sweep(app)") && tidying.contains("BubblePick.sweep(app)") && tidying.contains("SharedFiles.sweep(app)"), "the start clears old leftovers late and off the main thread");
@@ -105,10 +104,22 @@ public final class ShellWiringTest {
         check(port.contains("PixelCopy.request(window, full,") && port.contains("compress(Bitmap.CompressFormat.JPEG, 85,") && port.contains("SHOT_SIDE = 1600"), "the window picture as agreed");
         check(port.contains("message(\"crash\", \"text\", crash)") && port.contains("CrashReport.clear(activity)"), "a reported crash goes to the page once, then its file");
         String main = source("MainActivity.java");
+        Path hosts = Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/phonepc");
+        String service = new String(Files.readAllBytes(hosts.resolve("PhonePcService.java")), StandardCharsets.UTF_8);
+        String host = new String(Files.readAllBytes(hosts.resolve("PhonePc.java")), StandardCharsets.UTF_8);
+        check(service.contains("setContentIntent(open(context, pc))") && service.contains("setContentIntent(open(c, pc))")
+                && service.contains("setAction(PhoneRoutes.OPEN_HOST)") && service.contains("putExtra(PhonePc.HOST, pc.id)")
+                && service.contains("getActivity(context, pc.id, OwnIntent.mark(context, tap)"), "running and failed notices each open their own host, distinct from the service summary");
+        check(host.contains("PhonePcService.open(c, p);") && host.contains("if (!p.visible(c)) return null;") && host.contains("of(c, company) == p"),
+                "renew the single-use tap and resolve only the host's currently listed company");
+        check(main.contains("hostNotice(initial, true)") && main.indexOf("hostNotice(initial, true)") < main.indexOf("if (paired != null) open(paired);")
+                && main.contains("if (hostNotice(intent, false)) return true;") && main.contains("!PhoneRoutes.OPEN_HOST.equals(intent.getAction()) || !OwnIntent.take(this, intent)")
+                && main.contains("company == null || companies.screen() != null") && main.contains("if (starting) companies.setCurrent(company);"),
+                "a native tap selects its company on the person's screen, on warm and cold starts");
         check(main.contains("port.crash(crash)") && main.contains("@Override public void refused() { if (link != null) link.refused(); }"), "the activity wires Report and refused");
         // 2.1.145: a task's old pair link is not followed again when Android starts the task anew (after an update)
         check(main.contains("boolean followed = linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0, ConnectionAddress.lies(preferences.getString(LINKS_LIE, \"\"), getTaskId(), linked));") && main.contains("        if (followed) follow(linked);")
-                && main.contains("CompanyLink.waitingLink(this).clear();\n        preferences.edit().putInt(LINK_TASK, getTaskId()).putString(LINKS_LIE, ConnectionAddress.taken(preferences.getString(LINKS_LIE, \"\"), code)).apply();\n        showPair(code, companies.size() > 0);")
+                && main.contains("CompanyLink.waitingLink(this).clear();\n        preferences.edit().putInt(LINK_TASK, getTaskId()).putString(LINKS_LIE, ConnectionAddress.taken(preferences.getString(LINKS_LIE, \"\"), code)).apply();\n        if (companies.currentId() != null) showPair(code, true); else showStart(code);")
                 && main.contains("        sent = intent;\n        arrivals.came(intent, SystemClock.elapsedRealtime());"), "a pair link is followed once per task, one just opened always");
         // 24.12.2026: an agent that takes the app to its screen neither loses the person's pairing screen nor leaves a link of its own on theirs
         check(main.contains("String code = ownCode();\n            if (code != null) CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis());")
@@ -124,7 +135,7 @@ public final class ShellWiringTest {
         String made = main.substring(main.indexOf("@Override public void onCreate(Bundle state) {"), main.indexOf("private void reportCrash("));
         check(made.contains("if (state != null && state.getBoolean(MOVING)) awaitMove();") && made.indexOf("awaitMove();") < made.indexOf("arrivals.came(first, "), "the next one does not take it before it knows its screen");
         check(saved.contains("String code = port == null ? null : companies.screen() == null ? ownCode() : late.back(SystemClock.elapsedRealtime());") && saved.indexOf("out.putString(HELD, code);") < saved.indexOf("Intent waits = arrivals.last();")
-                && main.contains("if (held != null && state.getInt(HELD_IN) == companies.size()) CompanyLink.waitingLink(this).keep(held, state.getLong(HELD_AT));")
+                && main.contains("if (held != null && !held.equals(HomePage.waiting()) && state.getInt(HELD_IN) == companies.size()) CompanyLink.waitingLink(this).keep(held, state.getLong(HELD_AT));")
                 && main.indexOf(".keep(held, ") < main.indexOf("Runnable proceed = () -> {"), "the code on the person's pairing screen goes with it");
         check(main.indexOf(".keep(held, ") > main.indexOf("leaveUnseen(getApplicationContext()") && main.indexOf(".keep(held, ") > main.indexOf("forgetNative(this,"), "the company count is checked after both pending removals");
         check(main.contains("ownPlace = state == null ? null : PhoneRoutes.place(state.getString(\"route\"));")
@@ -134,6 +145,13 @@ public final class ShellWiringTest {
                 && linkKept.indexOf("arrivals.drop(this::letLie)") < linkKept.indexOf(".keep(code, "), "without a WebView a link on an agents' screen does not wait for the person either");
         String pairScreens = source("pair/PairScreens.java");
         check(pairScreens.contains("if (level == CODE && entered != null) try { return opened.link(ConnectionAddress.code(entered.getText().toString())); }") && pairScreens.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
+        // Join a company without our server: one page of digits for any device of the company, and every end tells the device there whether it is kept.
+        String joinRun = source("pair/PairRun.java"), joinPage = source("pair/JoinDigits.java"), pairing = between(source("MainActivity.java"), "running[0] = pairing = ", "String added = companies.add(paired, false, user);");
+        check(pairScreens.contains("if (joins != null) { joins(\"\", (page) -> page.own(of)); return; }") && pairScreens.contains("static void older(String eight) { if (joins != null)"), "what an older device asks for stands beside the digits and never in their place");
+        check(joinRun.contains("if (running.cancelled()) { running.stored(false); return; }") && pairing.split("running\\[0\\]\\.stored\\(false\\)", -1).length == 3 && source("MainActivity.java").contains("running[0].stored(true);")
+                && source("CompanyOffers.java").contains("running.stored(shown.store("), "whoever takes the pairing says whether it is stored");
+        check(pairScreens.contains("ConnectionAddress.whole(codeOrNull)) offered(codeOrNull);") && pairScreens.contains("ConnectionAddress.whole(code)) { offered(code); return; }"), "a join code or QR link from outside asks once before it goes on");
+        for (String old : new String[] { "meeting server", "Autark's server" }) check(!joinRun.contains(old) && !pairScreens.contains(old) && !joinPage.contains(old), "no pairing screen names a server that is not needed: " + old);
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(setup.contains("else if (doing != null) {\n            text(doing, 18);\n            if (ShellPairing.waiting()) steps();\n        } else if (ShellState.paired(this) == 0"), "who comes back without the code finds the steps");
@@ -164,14 +182,15 @@ public final class ShellWiringTest {
         check(pair.contains("import android.widget.ScrollView;") && start.contains("put(scrolling(page), look.bg, look.bg);") && !start.contains("put(page,"), "the first level is put on a scroll view, not as a bare column");
         String scanner = between(pair, "private static void scan()", "private static void code()");
         String typed = between(pair, "private static void code(boolean keyboardUp)", "EditText[] field");
-        check(start.contains("Parts.ON ? ID_HELP : \"Your own PC: My ID in the profile menu") && typed.contains("Parts.ON ? \"Enter the 9 digits. \" + ID_HELP : \"My ID from the profile menu")
-                && pair.contains("an older My ID from Settings") && pair.contains("If My ID is in your profile menu"), "the company field distinguishes a My ID in Settings from the one in the profile menu");
-        check(scanner.contains("Parts.ON ? \"Scan a code from Settings › Devices\" : \"Point at the QR code of a Company ID or My ID\""), "the scanner explains which codes it takes on each phone");
+        check(start.contains("Parts.ON ? PairWords.help(!cancelable) : \"Your own PC: My ID in the profile menu") && typed.contains("Parts.ON ? \"Enter the 9 digits. \" + PairWords.help(!cancelable) : \"My ID from the profile menu"),
+                "both levels say what fits a phone with or without a company (PairWordsTest)");
+        check(scanner.contains("Parts.ON ? \"Scan a Company ID or an older My ID\" : \"Point at the QR code of a Company ID or My ID\""), "the scanner explains which codes it takes on each phone");
         String reads = between(pair, "private static boolean scanned(", "private static void picked(");
         check(reads.contains("ConnectionAddress.scanned(text)") && reads.contains("go(id);")
                 && reads.contains("String why = refusal(text,") && reads.contains("!why.contentEquals(message.getText())) status(why);"), "old codes still proceed and repeated frames say the same sentence once");
         check(between(pair, "private static void picked(", "private static void typedId(").contains("refusal(text,")
-                && pair.contains("ConnectionAddress.refused(text, null)") && pair.contains("Parts.ON ? \"Use this My ID in your profile menu"), "the scanner and the gallery give the same directions for a personal code");
+                && between(pair, "private static void pasted(", "static void whoJoins(").contains("status(refusal(address,") && between(pair, "private static void typedId(", "private static void go(").contains("status(refusal(")
+                && pair.contains("Parts.ON ? PairWords.refusal(text, !cancelable, other) : ConnectionAddress.refused(text, other)"), "scanned, picked, pasted or typed: the same directions for a personal code");
         int scrollAt = pair.indexOf("private static ScrollView scrolling(");
         check(scrollAt > 0 && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("setFillViewport(true)") && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("scroll.addView(page"), "the scroll view fills the viewport and holds the page");
         check(start.indexOf("look.primary(\"Enter ID\"") > 0 && start.indexOf("look.quiet(\"Scan QR code\"") > start.indexOf("look.primary(\"Enter ID\""), "the ID is the first way, the scan stays below it on the scrolled first level");
@@ -231,7 +250,7 @@ public final class ShellWiringTest {
         check(send.contains("UsageCount.address(app)") && !send.contains("AIza") && send.contains("setInstanceFollowRedirects(false)") && !send.contains("link.call"), "a report goes straight to the shipped address, with no key in the code and no PC");
         // 18.12.2026 (CEO): the pair also works on the pairing screens; they are parked, never stopped, behind the feedback form.
         String lines = main.replace("\r\n", "\n"), parkedPair = pair.substring(pair.indexOf("public static void park()"), pair.indexOf("public static void stop()"));
-        String loads = main.substring(main.indexOf("private void loadPage() {"), main.indexOf("web.loadUrl(origin + \"/\")"));
+        String loads = main.substring(main.indexOf("private void loadPage() {"), main.indexOf("web.loadUrl(origin + path)"));
         check(loads.contains("if (setup) freshWebView();") && loads.indexOf("freshWebView();") < loads.indexOf("setup = false;") && loads.indexOf("freshWebView();") < loads.indexOf("content.addView(web,"), "after a pairing or an emptied page the app's page starts in a WebView of its own: WebView 91 gives it no port after about:blank");
         check(main.contains("FeedbackKeys.to(setup, PairScreens.shown(this), pageUp, companyOpen())") && main.contains("if (setup) { parked = true; PairScreens.park(); loadPage(); }"), "a pairing screen is parked for the feedback form");
         check(port.contains("case \"feedback.closed\": listener.feedbackClosed(); break;") && main.contains("@Override public void feedbackClosed() { if (parked && !setup && forgetting == null) unpark(); }"), "the form closed by the person shows the parked pairing again");
@@ -441,10 +460,10 @@ public final class ShellWiringTest {
         String keys = source("MyIdPad.java");
         check(keys.contains("if (from < to && pad.getContentDescription() == null) explain(pad)")
                 && keys.contains("keys.setContentDescription(help)") && keys.contains("pad == keys && keys.isShown() && screen.reader()")
-                && keys.contains("keys.announceForAccessibility(help)") && keys.contains("TalkBack double taps") && keys.contains("enter the two numbers there")
+                && keys.contains("keys.announceForAccessibility(help)") && keys.contains("TalkBack double taps") && keys.contains("enter the numbers there")
                 && keys.contains("tap with one finger"), "the pad explains direct taps and the other way to answer before any key works");
         check(keys.contains("MyIdScreen.glass(event)") && !keys.contains("setOnClickListener"), "the explanation is not another way to press a key");
-        check(keys.contains("build(word.optBoolean(\"newNumbers\"))") && keys.contains("newNumbers ? \"New numbers\" : \"Try again\"")
+        check(keys.contains("build(word.optBoolean(\"newNumbers\"), word.optBoolean(\"paste\"))") && keys.contains("newNumbers ? \"New numbers\" : \"Try again\"")
                 && keys.contains("else if (\"again\".equals(mode)) call = \"again\";"), "the retry key takes the page's label, not a different action");
         check(keys.contains("waits = word.optBoolean(\"waits\")") && keys.contains("if (\"again\".equals(mode)) PairLook.enable(action, !waits);")
                 && keys.contains("view.isEnabled()"), "a retry that has to wait holds its own key, not Scan");
@@ -457,7 +476,7 @@ public final class ShellWiringTest {
     }
 
     private static String source(String name) throws Exception {
-        return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android", name)), StandardCharsets.UTF_8);
+        return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android", name)), StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
     private static String shell(String name) throws Exception {

@@ -164,7 +164,8 @@ async function join(home: Runtime, other: { runtime: Runtime; id: string }): Pro
   await mine.connect({ code: other.id, name: 'Momo' });
   const request = await until('the request', () => theirs.state().incoming[0]);
   const code = await until('the code to type', () => mine.state().outgoing?.code);
-  await theirs.decide(request.id, true, { code });
+  assert.equal(await theirs.decide(request.id, true, { code }), 'accept', 'the digits say who asks');
+  await theirs.decide(request.id, true, {});
   await until('the answer', () => mine.state().outgoing?.status === 'accepted');
 }
 
@@ -278,7 +279,7 @@ test('while a home asks to join a company, Start makes no other: not while that 
   const start = async () => handlers.get('onboarding.start')!.handler({} as never, { scope: owner, services: runtime.services, extras: { ...runtime.network.extras, onboarding: new Onboarding({ services: () => runtime.services }) } } as never);
   const refused = { code: 'conflict', message: 'This device is joining a company. Cancel that first.' };
   const asked = remote.connect({ code: other.id, name: 'Momo' });
-  assert.equal(remote.state().outgoing, undefined, 'the company is still looked for');
+  assert.equal(remote.state().outgoing?.status, 'waiting', 'its digits show at once, while the company is still looked for');
   await assert.rejects(start, refused);
   await asked;
   await assert.rejects(start, refused);
@@ -526,6 +527,10 @@ test('the file of a Start that was taken back cannot be read at the next start: 
   assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
   const said = words();
   assert.ok(said.length > 0, 'he greets');
+  const kv = new KvRepo(runtime.services.db);
+  const key = await until('the recovered company key', () => kv.get<{ shifted?: true }>('company', 'key'));
+  assert.equal(key.shifted, true);
+  assert.equal(runtime.network.extras.remote.ids().companyId, undefined, 'not reserved offline');
   free();
   await runtime.shutdown('quit');
   runtime = await here.start();

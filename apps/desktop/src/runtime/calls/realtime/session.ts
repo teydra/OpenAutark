@@ -21,6 +21,7 @@ import type { CallDevice, RealtimeOut, RealtimePull } from '../../../shared/mode
 import type { Message } from '../../../shared/model/chat.ts';
 import { spokenMeta } from '../../../shared/voice/conversation.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { goOn } from '../../agents/team-rest.ts';
 import { chatWakeKey } from '../../chat/delivery.ts';
 import { attachOrRefuse, VOICE_ELSEWHERE } from '../call-attach.ts';
 import { admit, refuseElsewhere } from '../call-door.ts';
@@ -307,6 +308,7 @@ export class RealtimeCalls {
     if (session.closed) return;
     const clean = request.replace(/\s+/g, ' ').trim().slice(0, 300);
     this.write(session, () => this.s.chats.status(session.conversationId, { type: 'note', text: `Handed over in the call: ${clean}`, details: { callId: session.callId } }, { authorId: session.agentId }));
+    goOn(this.s, [session.agentId]); // 3.1.65: the person asked for it in the call
     this.write(session, () => this.s.wakes.wake({
       agentId: session.agentId, reason: 'message', conversationId: session.conversationId, coalesceKey: chatWakeKey(session.conversationId),
       note: `In the live voice call my voice handed this over: "${clean.replace(/"/g, "'")}" – a hint; the person's own words are the call lines in this chat.`,

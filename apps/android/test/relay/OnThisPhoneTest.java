@@ -24,11 +24,29 @@ public final class OnThisPhoneTest {
 
     public static void main(String[] args) throws Exception {
         theHolder();
+        twoHostedCompanies();
         meetingServerAway();
         meetingServerBlocked();
         comesUpWhileBlocked();
         anotherKeyOnThePort();
+        besideAPc();
+        whenToAsk();
+        joinsWhileLinked();
         System.out.println("OnThisPhoneTest: " + assertions + " assertions passed.");
+    }
+
+    private static void twoHostedCompanies() {
+        List<String> none = Collections.emptyList();
+        OnThisPhone.at("first", 40300);
+        OnThisPhone.at("second", 40301);
+        check(OnThisPhone.addresses("first", none).equals(List.of("http://127.0.0.1:40300")), "opening the second leaves the first port");
+        OnThisPhone.stopped("second", "Stopped");
+        check(OnThisPhone.waiting(List.of("second")).equals("Stopped") && OnThisPhone.up("first"), "only the second stopped");
+        OnThisPhone.at("second", 40302);
+        OnThisPhone.gone("first");
+        check(!OnThisPhone.belongs("first") && OnThisPhone.addresses("second", none).equals(List.of("http://127.0.0.1:40302")),
+            "the first was deleted; the second keeps its new port");
+        OnThisPhone.gone("second");
     }
 
     private static void theHolder() {
@@ -148,8 +166,88 @@ public final class OnThisPhoneTest {
             try {
                 check(until(MUST_MS, () -> other.dialed.get() > 0), "the port was dialed");
                 Thread.sleep(1_500);
-                check(connection.used() == null && said.stream().noneMatch(line -> line.startsWith("true")), "a wrong key on the port carries nothing: " + said);
+                check(connection.used() == null && new ArrayList<>(said).stream().noneMatch(line -> line.startsWith("true")), "a wrong key on the port carries nothing: " + said);
             } finally { connection.stop(); OnThisPhone.gone(); }
+        }
+    }
+
+    /** The company lives on a PC and this phone runs one more: the page stays on the PC, what works on the phone's screen goes in here. */
+    private static void besideAPc() throws Exception {
+        byte[] pcSeed = Crypto.newSeed(), pcPub = Crypto.ed25519Public(pcSeed), seed = Crypto.newSeed(), pub = Crypto.ed25519Public(seed);
+        String pcFp = Crypto.fingerprint(pcPub), fp = Crypto.fingerprint(pub);
+        try (FakeWs relay = new FakeWs(FakeWs.Mode.REFUSE); FakePeer pc = new FakePeer(pcSeed); FakePeer inside = new FakePeer(seed); FakePeer other = new FakePeer(Crypto.newSeed())) {
+            List<PhoneConnection.Pc> pcs = Arrays.asList(
+                new PhoneConnection.Pc(pcFp, Crypto.b64url(pcPub), "The PC", "dev_pc", List.of("http://127.0.0.1:" + pc.port())),
+                new PhoneConnection.Pc(fp, Crypto.b64url(pub), "This phone", "dev_here", Collections.<String>emptyList()));
+            PhoneConnection connection = new PhoneConnection(new PhoneConnection.Paired(relay.url(), Crypto.b64url(Crypto.newSeed()), "dev_phone", pcs), (text, connected) -> {});
+            PageLink link = connection.pageLink();
+            List<String> pageHears = Collections.synchronizedList(new ArrayList<>()), hereHears = Collections.synchronizedList(new ArrayList<>());
+            link.onLive((event, data) -> pageHears.add(event));
+            link.onHereLive((event, data) -> hereHears.add(event));
+            connection.start();
+            try {
+                check(until(MUST_MS, () -> pcFp.equals(connection.usedPc())), "the page is on the PC");
+                check(link.herePeer() == null, "nothing runs in here yet");
+                OnThisPhone.beside(fp, other.port());
+                check(until(MUST_MS, () -> other.dialed.get() > 0), "its port is dialed");
+                Thread.sleep(500);
+                check(link.herePeer() == null, "another app on that port carries nothing: the key decides");
+                OnThisPhone.beside(fp, inside.port());
+                check(until(MUST_MS, () -> link.herePeer() != null), "a way of its own to the runtime inside this phone");
+                check(((PeerChannel) link.herePeer()).direct() && pcFp.equals(connection.usedPc()) && !link.pageIsHere(), "a direct one, and the page stays on the PC");
+                int before = pc.frames.size();
+                link.hereCall("moonwalk.start", Json.map("phone", true), null);
+                java.util.Map<String, Object> came = null;
+                for (int n = 0; n < 20 && (came == null || !"moonwalk.start".equals(came.get("method"))); n++) came = inside.frames.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+                check(came != null && pc.frames.size() == before, "a job for this phone goes to it and nothing of it to the PC");
+                inside.say.accept(Json.map("event", "moonwalk.state", "data", Json.map("jobs", new ArrayList<>())));
+                check(until(MUST_MS, () -> hereHears.contains("moonwalk.state")) && !pageHears.contains("moonwalk.state"), "its live words are the bubble's, not the page's");
+                OnThisPhone.notBeside(fp);
+                inside.close();
+                check(until(MUST_MS, () -> link.herePeer() == null) && pcFp.equals(connection.usedPc()), "switched off, the PC is what is left");
+            } finally { connection.stop(); OnThisPhone.gone(fp); }
+        }
+    }
+
+    /** A few questions for each start of the runtime, then rest: it may be another company's. */
+    private static void whenToAsk() {
+        Unlisted asking = new Unlisted();
+        java.util.Map<String, Integer> none = Collections.emptyMap(), first = Collections.singletonMap("aa", 40300);
+        check(!asking.due(none, 0) && asking.waitMs(0) == Long.MAX_VALUE, "nothing is missing: no question");
+        int asked = 0;
+        long now = 1_000, last = 0;
+        for (; now < 600_000; now += 500) if (asking.due(first, now)) { asked++; last = now; }
+        check(asked == Unlisted.PAUSES_MS.length && last < 90_000, "asked " + asked + " times, the last at " + last);
+        check(asking.waitMs(now) == Long.MAX_VALUE, "then the connection rests as before");
+        check(asking.due(Collections.singletonMap("aa", 40301), now) && asking.waitMs(now) == 3_000, "a new start of the runtime is asked for again");
+        check(!asking.due(none, now) && asking.waitMs(now) == Long.MAX_VALUE, "listed or gone: no question is left");
+    }
+
+    /** "Run agents on this phone" while the phone is linked: the PC names the new one only when asked, and not at once. */
+    private static void joinsWhileLinked() throws Exception {
+        byte[] pcSeed = Crypto.newSeed(), pcPub = Crypto.ed25519Public(pcSeed), seed = Crypto.newSeed(), pub = Crypto.ed25519Public(seed);
+        String pcFp = Crypto.fingerprint(pcPub), fp = Crypto.fingerprint(pub);
+        try (FakeWs relay = new FakeWs(FakeWs.Mode.REFUSE); FakePeer pc = new FakePeer(pcSeed); FakePeer inside = new FakePeer(seed)) {
+            PhoneConnection.Pc thePc = new PhoneConnection.Pc(pcFp, Crypto.b64url(pcPub), "The PC", "dev_pc", List.of("http://127.0.0.1:" + pc.port()));
+            PhoneConnection.Pc thePhone = new PhoneConnection.Pc(fp, Crypto.b64url(pub), "This phone", "dev_here", Collections.<String>emptyList());
+            PhoneConnection connection = new PhoneConnection(new PhoneConnection.Paired(relay.url(), Crypto.b64url(Crypto.newSeed()), "dev_phone", Collections.singletonList(thePc)), (text, connected) -> {});
+            java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+            connection.onUnlisted(() -> {
+                boolean knows = asked.incrementAndGet() > 1;
+                new Thread(() -> connection.updatePcs(knows ? Arrays.asList(thePc, thePhone) : Collections.singletonList(thePc))).start();
+            });
+            PageLink link = connection.pageLink();
+            connection.start();
+            try {
+                check(until(MUST_MS, () -> pcFp.equals(connection.usedPc())), "the page is on the PC");
+                Thread.sleep(500);
+                check(asked.get() == 0, "nothing runs in here: the list is not asked for");
+                OnThisPhone.beside(fp, inside.port());
+                check(until(MUST_MS, () -> asked.get() > 0) && inside.dialed.get() == 0, "it is not listed: the list is asked for, and nobody dials an unknown key");
+                check(until(MUST_MS, () -> link.herePeer() != null), "once the company names it, it has a way of its own");
+                check(asked.get() == 2 && ((PeerChannel) link.herePeer()).direct(), "a direct one, after the second question: " + asked.get());
+                check(until(MUST_MS, () -> pcFp.equals(connection.usedPc())) && !link.pageIsHere(), "the page stays on the PC");
+            } finally { connection.stop(); OnThisPhone.gone(fp); }
         }
     }
 

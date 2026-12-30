@@ -63,7 +63,8 @@ public final class Links {
         final long at;
         /** The other device left by itself, and its line stands no longer than this timer. */
         Object ends;
-        Open(Line line, Whom.Pin pin, boolean mine, long at) { this.line = line; this.pin = pin; this.mine = mine; this.at = at; }
+        final Runnable probe;
+        Open(Line line, Whom.Pin pin, boolean mine, long at, Runnable probe) { this.line = line; this.pin = pin; this.mine = mine; this.at = at; this.probe = probe; }
     }
 
     /** `out`: whether the device was out when the rest began. A removal ends the rest, because the device has to hear it. */
@@ -145,6 +146,9 @@ public final class Links {
         reach();
     }
 
+    /** The phone slept or its network changed: a line may be dead without a word. One that is ends now and is dialled anew, not at the next tap. */
+    void probe() { for (Open open : new ArrayList<>(lines.values())) open.probe.run(); }
+
     /** Something may have changed on the way to a device: nobody waits out a rest. */
     public void wake() {
         rested();
@@ -172,6 +176,20 @@ public final class Links {
         if (rest != null) timers.clear(rest.timer);
         waited.remove(key);
         reach();
+    }
+
+    /** A pipe to that device is ready, made from here: this phone opens the line, whoever's turn it is. */
+    void made(String fp) {
+        if (stopped) return;
+        try {
+            for (Whom.Pin pin : whom().pins) {
+                if (!pin.fp.equals(fp) || lines.containsKey(pin.pub) || trying.contains(pin.pub) || patience.left(pin.pub, out(pin.pub)) > 0) continue;
+                Rest rest = rests.remove(pin.pub);
+                if (rest != null) timers.clear(rest.timer);
+                open(pin);
+                return;
+            }
+        } catch (RuntimeException notNow) { reach(); } // the record cannot be read at the moment
     }
 
     /** Whether a new device at this address may ask to join now: it counts as one more line from there. */
@@ -330,6 +348,7 @@ public final class Links {
         return new DeviceKey() {
             @Override public byte[] pub() { return pub; }
             @Override public byte[] sign(byte[] data) { return Crypto.fromB64url(speaker.sign(data, as)); }
+            @Override public byte[] pairRoot(byte[] theirs) { return speaker.pairRoot(theirs, as); }
         };
     }
 
@@ -340,7 +359,7 @@ public final class Links {
 
     /** One way after the other; `tried`: at least one of them was there. */
     private void next(Whom.Pin pin, int at, boolean tried) {
-        if (stopped) { trying.remove(pin.pub); return; }
+        if (stopped || lines.containsKey(pin.pub)) { trying.remove(pin.pub); return; } // it came by itself meanwhile
         if (at == ways.size()) {
             trying.remove(pin.pub);
             if (tried && !lines.containsKey(pin.pub)) rest(pin.pub); // no way at all: the way itself says when there is one
@@ -412,7 +431,7 @@ public final class Links {
             @Override public void send(Map<String, Object> message) { channel.send(message); }
             @Override public void close() { channel.close(); }
         }, deps, purse, work -> turns.add(key, work), this::removalHeard);
-        Open open = new Open(line, pin, mine, now);
+        Open open = new Open(line, pin, mine, now, channel::probe);
         pipe.weigh = length -> { if (length >= HEAVY && !purse.spend(new Patience.Cost(length / HEAVY, 0, null))) line.close(); };
         lines.put(key, open);
         waited.remove(key);

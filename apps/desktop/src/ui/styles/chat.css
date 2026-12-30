@@ -164,13 +164,12 @@
 .chat-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-title-caret { flex: none; opacity: .55; }
 .chat-title-button[aria-expanded=true] .chat-title-caret { opacity: 1; }
-/* the sub line (visual pass, round 3): the live (or resting) line from its start. The text buttons get a hover
+/* the sub line (visual pass, round 3): the resting line from its start. The text buttons get a hover
    tint (their button look) and, for the keyboard, a 1 px ring inside that tint – never a ring across the title above. */
 .chat-sub {
   display: grid; grid-template-columns: minmax(0, 1fr); align-items: center;
   min-width: 0; height: 16px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); white-space: nowrap;
 }
-.chat-live { grid-column: 1; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); text-align: left; }
 .chat-ask { display: inline-flex; align-items: center; gap: 3px; color: var(--warn); font-weight: 600; text-align: left; cursor: pointer; }
 .chat-ask:hover { text-decoration: underline; }
 .chat-resting { grid-column: 1; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -181,20 +180,9 @@
 .chat-sub:has(> .chat-away-start) { grid-template-columns: minmax(0, auto) auto; justify-content: start; column-gap: 6px; } /* Start right after the words (a phone, connection-line.ts connectionStart) */
 .chat-sub > button.chat-away-start { grid-column: 2; color: var(--text); font-weight: 600; }
 .chat-sub > button { height: 16px; padding: 0 4px; border-radius: var(--r-xs); }
-.chat-sub > button.chat-live { margin-left: -4px; max-width: calc(100% + 4px); } /* its text starts where the title's does */
 .chat-sub > button:hover, .chat-sub > button[aria-expanded=true] { background: var(--hover); color: var(--text); }
 .chat-sub > button:focus-visible { outline: none; }
 :root:not([data-focus-quiet]) .chat-sub > button:focus-visible { background: var(--hover); box-shadow: inset 0 0 0 1px var(--focus); }
-/* a narrow sub line (small window): one agent's line or the names ("Manager: running a command", "Ava, Mira +1",
-   data-short); a phone's: "Manager is working" (data-names; live-text.ts) – a width, never a state; the full
-   line is its title */
-@container chat-sub (max-width: 399px) {
-  .chat-live-text { display: none; }
-  .chat-live::after { content: attr(data-short); }
-}
-@container chat-sub (max-width: 239px) {
-  .chat-live::after { content: attr(data-names); }
-}
 
 /* a call's line as its transcript sheet shows it when this device has no row for it (call.css owns the call item) */
 .call-line { margin: 0 0 8px; font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -211,7 +199,7 @@
   -webkit-mask-image: var(--mask-fade-top-foot); mask-image: var(--mask-fade-top-foot);
 }
 /* In the chat the list takes what is left (basis 0, not its content's height): else a long chat shares every shortfall
-   with the parts under it and squeezes the live bar (live-bar.css flex 0 1) even in a tall window. */
+   with the parts under it and squeezes a held step's card (held-step.css flex 0 1) even in a tall window. */
 .chat-column > .message-scroller { flex-basis: 0; }
 .message-column { display: flex; flex-direction: column; min-height: 100%; }
 .message-column > :first-child { margin-top: auto; }

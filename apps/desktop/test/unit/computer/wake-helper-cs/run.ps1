@@ -9,7 +9,7 @@ $root = Resolve-Path (Join-Path $here '..\..\..\..')
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $parameters = New-Object System.CodeDom.Compiler.CompilerParameters
 $parameters.GenerateInMemory = $true
-foreach ($file in @('System.dll', 'System.Core.dll', 'System.Numerics.dll')) {
+foreach ($file in @('System.dll', 'System.Core.dll')) {
   [void]$parameters.ReferencedAssemblies.Add((Join-Path $framework $file))
 }
 $provider = New-Object Microsoft.CSharp.CSharpCodeProvider

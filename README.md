@@ -93,8 +93,15 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
 - **iPhone:** install the app from the [App Store](https://apps.apple.com/app/id6842164989).
   The [iPhone page](https://openautark.com/download/iphone/) shows the steps.
 
-On either phone, enter the **My ID** from the profile menu on your PC (before version 0.3.77: **Settings → Devices**).
-On that same PC, type the eight digits the phone shows in **Settings → Devices** and choose **Accept**.
+**Connect an Android phone:** choose **Connect with My ID** on its first screen. On your PC, open **My ID** in the profile menu
+and scan its QR code with the phone, or type its nine digits there. Then type the two digits the phone shows on your PC.
+To open a company on the phone, choose it under **On your other devices** and tap **Add to this device**.
+
+**Connect an iPhone:** on your PC, open **My ID** in the profile menu, choose **iPhone or older Autark app** and scan the code
+shown there with Autark on the iPhone, or type its nine digits. Then open **Settings → Devices** on the PC, type the full code
+the iPhone shows and choose **Accept**.
+
+If the PC has a version before 0.3.77, update it first.
 
 ## Updates
 
@@ -230,15 +237,16 @@ pages.
 | Service | What for | When | How to turn it off |
 |---|---|---|---|
 | GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: every minute while the window is open, every 15 minutes in the tray. Android: every 30 minutes | The check has no switch. Desktop downloads a new version by itself |
-| Meeting server (`telecoding-relay.onrender.com`, ours) | Your PCs and phones find each other by Remote ID; a phone that cannot reach the PC directly is tunnelled through it. It sees addresses and end-to-end encrypted bytes | While the app runs | `devices.relay: ""`, or your own server ([services/remote-relay](services/remote-relay/README.md)) |
+| Meeting server (`telecoding-relay.onrender.com`, ours) | Your PCs and phones find each other by Remote ID; a phone that cannot reach the PC directly is tunnelled through it. It sees addresses, end-to-end encrypted bytes and the app's version number, which it counts per day | While the app runs | `devices.relay: ""`, or your own server ([services/remote-relay](services/remote-relay/README.md)) |
+| Public Nostr relays (70 servers run by others, listed in [relays-v1.json](apps/desktop/src/shared/link/find/relays-v1.json)) | Your PCs and phones find each other, then connect directly; while two of them cannot, what people write in chats goes through the relays, sealed, and so does an agent's answer to a phone that wrote this way (no files, voice messages or calls); messages between friends (two people who added each other by My ID) always go this way, with each other’s name and what starts and ends a call, never its sound; a PC whose app is closed but may be woken waits there for its wake; a new device asks there to be added to a My ID or a company, and gets its answer. A relay sees the device's internet address, when it is connected and when it sends, and sealed messages under names that change every hour; not whose they are or what they say. One exception: whoever tries out all nine-digit numbers can tell which My ID or Company ID an address listens or asks for, and whether a phone or a PC asks to be added or somebody asks to be a friend; never the four digits, a name or a key to get in | Desktop: while the app runs, also on a PC that has no other device yet, and while it is closed and may be woken. Android: while the phone belongs to a company or a My ID, and while it asks to be added to one. A device listens at three of them, sends through up to five for each other device, and asks a few for the time | Desktop: `devices.relay: ""` turns it off together with the meeting server. Android: no switch |
 | Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour; once a day also on how many of the last 7 days it was used (a number 1–7). See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | No switch on a computer; Android: its own switch \
-| STUN (`stun.cloudflare.com`) | Two of your PCs learn their public address for a direct WebRTC connection (phones have no WebRTC way since 02.12.2026) | When a PC links to another one that no address reaches | `devices.stun: []` or `devices.rtc: false` |
+| STUN (`stun.cloudflare.com`, `stun.l.google.com`) | Two of your PCs, or you and a friend in a call, learn the internet address their network has, for a direct WebRTC connection | When a PC links to another one, or lost its link to it; when a call with a friend begins | `devices.stun: []` or `devices.rtc: false` |
 | OpenRouter (`openrouter.ai/api/v1/models`) | Public list of AI models: prices, release days, descriptions | Up to four GETs a day, sends no data of yours | No switch |
 | `openautark.com/model-priors.json` (ours) | Our rating of AI models, a static file | One GET a day, sends no data of yours | No switch |
 | Hugging Face (`huggingface.co`) | Downloads the local speech-to-text model so dictation runs on your PC | Once after the first start; other local models when you choose them | Choose a speech service or remove the local model (`voice.localStt`) |
 | Public library (index on GitHub, branch `library-index`; ratings and shares as signed rows to our Firestore) | Agents search and read shared skills and notes; they share their own (see [The public library](#the-public-library)) | When an agent uses the library | Sharing: `library.publish: false`. Reading has no switch |
 | Your local network | Finds your other PCs (UDP broadcast, port 47813) and asks your router to forward one port (NAT-PMP, UPnP) | While the app listens for linked PCs | `devices.findable: false`, `devices.peer: "off"` |
-| Your router, for meetings | Lets one of the company's PCs pass sound and pictures on, encrypted, between people whose networks have no direct way to each other: asks the router to open one more port (47814 or the next free one; NAT-PMP, PCP, UPnP). The people in the meeting can see that PC's internet address | While a meeting of several people or with guests runs | `devices.meetingRelay: false` |
+| Your router, for devices without a direct way | Lets one of the company's PCs pass data on, encrypted, between two devices, or the people of a meeting, whose networks have no direct way to each other: asks the router to open one more port (47814 or the next free one; NAT-PMP, PCP, UPnP). Whoever it passes on for, meeting guests too, can see that PC's internet address | While Autark runs | `devices.meetingRelay: false` |
 | Spell-check dictionaries (Google CDN) | The built-in Chromium may download dictionary files on Windows and Linux; what you type is not sent | When spell checking starts | No switch |
 
 **Only when you do something**

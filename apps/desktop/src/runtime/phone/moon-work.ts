@@ -8,6 +8,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { MOON_STOPPED } from '../browser/moon-live.ts';
 import { MoonTabPage } from '../browser/moon-page.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
+import { savedLogins } from '../moonwalk/saved-logins.ts';
 import { moonActive, moonSeats, moonWords, workJob, type MoonWork, type MoonWorked } from '../moonwalk/work.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
 import { MoonBubble } from './moon-bubble.ts';
@@ -20,16 +21,18 @@ import { DUMP_FORMAT, renderDump } from './uiautomator.ts';
 /** `say` puts the job's step into the phone's bubble; a phone without one does the job just the same. */
 export type MoonDriver = Pick<PhoneDriver, 'moon'> & Partial<Pick<PhoneDriver, 'say'>>;
 
-export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'send' | 'startApp'> {
+export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'startApp'> {
   phone: MoonDriver;
   serial?: string;
   /** The app to begin in, by the name under its icon. Without it: the one in front. */
   app?: string;
+  /** The person gave this job: when `app` doesn't come up, this runs and the job goes on from what is in front. Without it the job ends there. */
+  without?: () => Promise<void>;
   /** The one app the job may work in, by its package and name. Without it: every app but the ones no job works in. */
   only?: { id: string; name: string };
   /** Who the phone shows at work and what stops it (step.ts). `signal` above ends each step too. */
   step?: PhoneStepOptions;
-  /** What the bubble says at the end, for a person who reads the phone and no chat. */
+  /** What the bubble says at the end; '' when it leaves with the job. */
   last?: (worked: MoonWorked) => string;
 }
 
@@ -80,7 +83,7 @@ function written({ nodes, width, height }: MoonScreen): string {
 
 /** Resolves when the job ended; rejects when it could not begin, the phone is away or the signal stopped it before its first look. */
 export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWork, options: MoonLineOptions = {}): Promise<PhoneMoonWorked> {
-  const { phone, serial, app, only, step, onStep, last, ...rest } = work;
+  const { phone, serial, app, without, only, step, onStep, last, ...rest } = work;
   moonActive(work.signal);
   moonWords(services, work.job, app ?? '');
   moonSeats(services);
@@ -95,9 +98,12 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
     // person paused it; behind a lock the app opens and the screen says so (moon-run.ts).
     const page = new MoonTabPage(hand.run, { apps: true, signal });
     const worked = await workJob(services, {
-      // No permission for a final press: a phone's "no" can follow a touch that had its effect (moonwalk/job-state.ts).
-      ...rest, url: undefined, send: undefined, signal, page, rules: PHONE_RULES, cut: CUT,
-      ...(app ? { startApp: () => hand.start(app) } : {}),
+      logins: savedLogins(services, work.payer), ...rest, url: undefined, signal, page, rules: PHONE_RULES, cut: CUT,
+      // An agent hears that its app is missing. A person's job goes on, like one that names none; ✕ and Stop still end it.
+      ...(app ? { startApp: () => hand.start(app).catch((error: unknown) => {
+        if (!without || signal.aborted) throw error;
+        return without();
+      }) } : {}),
       onStep: (said) => { bubble.tell(said); onStep?.(said); },
     }, options);
     // After a stop the person has the phone in hand: what stood there before says nothing any more.

@@ -51,6 +51,8 @@ export const CODES = {
   cancelled: 'cancelled',
   /** The first word says a version this app does not know. */
   oldApp: 'old_app',
+  /** Discovery reached an older device but could not introduce us. */
+  updateRequired: 'update_required',
   /** The My ID takes no more devices. */
   finished: 'finished',
   timeout: 'timeout',
@@ -58,7 +60,7 @@ export const CODES = {
 } as const;
 
 /** The server refused the request and the device it was for goes on taking digits for others: these two would be tried against theirs alone. */
-export const UNHEARD: ReadonlySet<unknown> = new Set([CODES.sameAddress, CODES.blocked, CODES.rateLimited]);
+export const UNHEARD: ReadonlySet<unknown> = new Set([CODES.sameAddress, CODES.blocked, CODES.rateLimited, CODES.updateRequired]);
 
 export const isKind = (value: unknown): value is MyDeviceKind => value === 'pc' || value === 'phone';
 

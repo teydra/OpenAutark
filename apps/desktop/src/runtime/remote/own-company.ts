@@ -16,6 +16,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { companyOwnership } from '../../host/company-ownership.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { markNewCompany } from '../company/keys.ts';
 import { createCompanyRoom } from '../chat/company-room.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { markSetUp } from '../devices/connect.ts';
@@ -60,20 +61,35 @@ export function checkOwnFolder(dataDir: string): void {
   if (taken) throw new Error(ELSEWHERE);
 }
 
+/** Only on the private pipe of a new, attended phone company. Never read names from a command line. */
+export function readFounder(line: unknown): { name: string; company: string } {
+  if (typeof line === 'string') {
+    try {
+      const row = JSON.parse(line) as Record<string, unknown>;
+      const valid = (value: unknown): value is string => typeof value === 'string' && !!value.trim() && value.length <= 80;
+      if (valid(row.name) && valid(row.company)) return { name: row.name.trim(), company: row.company.trim() };
+    } catch { /* do not quote the line */ }
+  }
+  throw new Error('The phone did not name the user and company.');
+}
+
 export interface OwnStart {
+  founder?: ReturnType<typeof readFounder>;
   s: Pick<RuntimeServices, 'settings' | 'db' | 'clock' | 'chats'>;
   remote: Pick<RemoteService, 'ids' | 'keyReady'>;
   waitMs?: number;
 }
 
-/** Makes this folder's company, or finds the one made before; its Company ID once the key is here. */
-export async function startOwn({ s, remote, waitMs = KEY_WAIT_MS }: OwnStart): Promise<string> {
+/** Makes this folder's company, or finds the one made before; null while its Company ID awaits reservation. */
+export async function startOwn({ s, remote, founder, waitMs = KEY_WAIT_MS }: OwnStart): Promise<string | null> {
   if (elsewhere((sql) => s.db.get(sql))) throw new Error(ELSEWHERE);
   const kv = new KvRepo(s.db);
   const mark = (stage: Stage) => kv.set(OWN.ns, OWN.key, stage, s.clock.now());
   const making = kv.get<Stage>(OWN.ns, OWN.key) !== 'made';
   if (making) {
+    markNewCompany(s.db);
     mark('making');
+    if (founder) s.settings.update({ profile: founder });
     createCompanyRoom(s); // here, because the end of the first run makes it only for a company without this mark; not twice
     markSetUp(s);
     // Awake only while agents work: "awake all day on mains" is a PC's default (cli.ts). Once only, so a person's later choice
@@ -89,12 +105,12 @@ export async function startOwn({ s, remote, waitMs = KEY_WAIT_MS }: OwnStart): P
 }
 
 /** The key is made beside the start and says nothing when it is there, so this looks until it is, for a bounded time. */
-async function ownKey(kv: KvRepo, remote: OwnStart['remote'], waitMs: number): Promise<string> {
+async function ownKey(kv: KvRepo, remote: OwnStart['remote'], waitMs: number): Promise<string | null> {
   for (const until = Date.now() + waitMs; ;) {
     const stored = kv.has('company', 'key'); // before the ask: a row that comes during it is not one that failed to open
     const ready = await remote.keyReady();
     const { companyId } = remote.ids();
-    if (ready && companyId) return companyId;
+    if (ready) return companyId ?? null; // a local phone links by the private pipe, even offline
     if (stored && !ready) throw new Error('The company in this folder cannot be opened with this key.');
     if (Date.now() >= until) throw new Error('The company key was not made in time.');
     await new Promise((resolve) => { setTimeout(resolve, KEY_LOOK_MS); });
@@ -135,14 +151,17 @@ export async function linkOwnPhone(remote: Pick<RemoteService, 'linkPhone'>, val
   }
 }
 
-/** Says the listener's port now and at each change, null while it is closed; returns the end of it. */
-export function tellPeerPort(peer: Pick<PeerServer, 'state' | 'onChange'>, say: (message: { peer: number | null }) => void): () => void {
+/**
+ * Says the listener's port now and at each change, null while it is closed; returns the end of it. `fp`: this runtime's own
+ * fingerprint, so the app knows which of the company's PCs is the one inside this phone and pins exactly that one.
+ */
+export function tellPeerPort(peer: Pick<PeerServer, 'state' | 'onChange'>, fp: string, say: (message: { peer: number | null; fp: string }) => void): () => void {
   let said: number | null | undefined;
   const tell = (state: ReturnType<PeerServer['state']>) => {
     const port = state.status === 'open' ? state.port ?? null : null;
     if (port === said) return;
     said = port;
-    say({ peer: port });
+    say({ peer: port, fp });
   };
   const off = peer.onChange(tell);
   tell(peer.state());

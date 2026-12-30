@@ -13,7 +13,6 @@ import com.teydralab.autark.android.person.PersonServiceTest.Says;
 import com.teydralab.autark.android.person.PersonServiceTest.World;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
-import com.teydralab.autark.android.relay.Pipe;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -41,7 +40,7 @@ public class PersonJoinTest {
         tests.put("a list without this phone in it lets it in nowhere; the one with it does", PersonJoinTest::withoutIt);
         tests.put("a list before the digits is none", PersonJoinTest::tooEarly);
         tests.put("the digits go to the page that shows them alone", PersonJoinTest::shown);
-        tests.put("every talk has a key of its own, and every message of a join is small enough for a line that has proved nothing", PersonJoinTest::talks);
+        tests.put("every talk has a key of its own, and every join message fits a direct text frame", PersonJoinTest::talks);
         // nobody is locked out
         tests.put("cancelled: the devices hear it, the phone is as quiet as before, and the next request brings it in", PersonJoinTest::cancelled);
         tests.put("a cancel while a request waits for its turn: it never begins", PersonJoinTest::neverBegins);
@@ -358,8 +357,8 @@ public class PersonJoinTest {
         check(all.size() >= 5, "talks: " + all.size());
         equal(all.size(), new HashSet<>(all).size(), "keys the talks began with");
         for (String kind : new String[] { "ask", "say" }) {
-            int longest = play.phone.longest.get(kind);
-            check(longest + 16 <= Pipe.UNPROVED, kind + ": " + longest);
+            int longest = play.world.meeting.longest.get(kind);
+            check(longest <= 16_384, kind + ": " + longest);
         }
     }
 
@@ -547,7 +546,7 @@ public class PersonJoinTest {
         play.lets(1);
         equal("in", play.phone.is(), "nobody knows better yet");
         // The played desk only answers join requests. This is now a conversation between two members.
-        play.world.places.devices.clear(); // from here on the server routes between the running services
+        play.world.places.devices.clear(); // from here on the server introduces the running services
         other.phone.start();
         Home study = play.world.home("Study", other.phone).start();
         equal("in", study.is(), "the device with the newer list is back");

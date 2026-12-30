@@ -42,6 +42,7 @@ final class AudioNote {
     private final Context context;
     private final BubbleSound sound;
     private final Runnable full;
+    private final NoteCall call = new NoteCall();
     private MediaRecorder recorder;
     private File file;
     private long startedAt;
@@ -90,10 +91,15 @@ final class AudioNote {
      *  a Samsung gave MIC exact zeros for all but the nearest voice, while Mic heard the call. The app knows its own call;
      *  the mode says any other (24.12.2026: Android took the mode back after 6 s without the agent's voice, the call went on). */
     private int source() {
-        AudioManager audio = context.getSystemService(AudioManager.class);
-        int mode = audio == null ? AudioManager.MODE_NORMAL : audio.getMode(); // a ring alone is no call: declined, the part would keep the speech source
-        boolean call = KeepAlive.callLive() || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL;
-        return call ? MediaRecorder.AudioSource.VOICE_RECOGNITION : MediaRecorder.AudioSource.MIC;
+        return call.open(KeepAlive.callLive(), inCallMode()) ? MediaRecorder.AudioSource.VOICE_RECOGNITION : MediaRecorder.AudioSource.MIC;
+    }
+
+    private boolean inCallMode() {
+        try {
+            AudioManager audio = context.getSystemService(AudioManager.class);
+            int mode = audio == null ? AudioManager.MODE_NORMAL : audio.getMode();
+            return mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL; // not a ring
+        } catch (RuntimeException unavailable) { return false; }
     }
 
     @SuppressWarnings("deprecation")
@@ -109,18 +115,25 @@ final class AudioNote {
     /** When somebody was last heard (SystemClock.elapsedRealtime; 0: not yet). */
     long spokeAt() { return spokeAt; }
 
-    /** The loudest level since the last call (0 … 32767); remembers that there was sound, and turns a full part over. */
+    /** Poll while recording. A source change, like a full part, needs a new recorder. */
     int level() {
+        if (recorder == null) return 0;
+        int level = sample();
+        if (part() >= BubbleSound.PART_MS || call.turn(KeepAlive.callLive(), SystemClock.elapsedRealtime(), this::inCallMode)) turn();
+        return level;
+    }
+
+    /** The loudest level since the last poll (0 … 32767). Final stop samples too, but never opens another part. */
+    private int sample() {
         if (recorder == null) return 0;
         int level = 0;
         try { level = recorder.getMaxAmplitude(); } catch (RuntimeException stopped) { /* none now */ }
         if (level > 0) loud = true;
         if (level >= SPEECH) spokeAt = SystemClock.elapsedRealtime();
-        if (part() >= BubbleSound.PART_MS) turn();
         return level;
     }
 
-    /** The part is full: it is kept and the next one starts; when none can, the owner ends the take with what there is. */
+    /** The part ends: it is kept and the next one starts; when none can, the owner ends the take with what there is. */
     private void turn() {
         close();
         if (earlier >= TAKE_MAX_MS || !start()) full.run();
@@ -128,7 +141,7 @@ final class AudioNote {
 
     /** Ends the take (main thread): its recordings, or null when nothing was recorded. */
     Take stop() {
-        level();
+        sample();
         close();
         List<BubbleSound.Kept> all = sound.named(parts, System.currentTimeMillis());
         parts.clear();

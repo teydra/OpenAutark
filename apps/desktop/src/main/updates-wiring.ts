@@ -17,7 +17,7 @@ import { installedFromDeb } from '../host/package-format.ts';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Device, UpdateAnswer } from '../shared/model/devices.ts';
+import type { Device } from '../shared/model/devices.ts';
 import type { SystemInfo, UpdateState } from '../shared/model/system.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { timersOf, type TimerHooks } from './timers.ts';
@@ -271,7 +271,8 @@ export class DesktopUpdates {
       beta: deps.beta,
       service: this.service,
       facts: () => this.facts(),
-      drain: (to) => this.prepareInstall(to),
+      windowReady: () => this.windowReady(),
+      drain: (to, asked) => this.prepareInstall(to, asked),
       resume: () => this.rollback(),
       show: (state) => this.show(state),
       log: (line) => deps.log?.(line),
@@ -400,12 +401,16 @@ export class DesktopUpdates {
     }
   }
 
-  private async prepareInstall(to?: string): Promise<void> {
-    const check = () => { if (this.current === 'committed') throw new Error('The app is already quitting.'); };
-    check();
+  private async windowReady(): Promise<void> {
     if (!(await this.deps.renderer.prepareRestart(DRAFT_FLUSH_TIMEOUT_MS))) {
       throw new Error('The window did not confirm that its drafts are saved.');
     }
+  }
+
+  private async prepareInstall(to?: string, asked = false): Promise<void> {
+    const check = () => { if (this.current === 'committed') throw new Error('The app is already quitting.'); };
+    check();
+    if (!asked) await this.windowReady();
     try {
       check();
       await this.deps.runtime.prepareRestart(false, to);
@@ -436,14 +441,4 @@ export class DesktopUpdates {
     this.deps.log?.('update install cancelled; resumed');
     return true;
   }
-}
-
-/** 19.11.2026 (host op app.update – system.update {device}): this PC's Update button, pressed from another of the owner's PCs; E4: what its updater said. */
-export async function updateFromElsewhere(updates: DesktopUpdates | null | undefined, log: (line: string) => void): Promise<UpdateAnswer> {
-  if (!updates) throw new WorkforceError('unavailable', 'The updater on this PC is not ready yet.');
-  const { status, version, availableVersion, message, automaticInstall, needsPassword } = await updates.updateNow();
-  log(`update from another PC: ${status}${availableVersion ? ` ${availableVersion}` : ''}`);
-  // A .deb waits for its password at this PC: the other one hears "installs it by hand there".
-  const waits = needsPassword && (status === 'available' || status === 'downloading' || status === 'downloaded');
-  return { ok: true, status: waits ? 'available' : status, version, automaticInstall: waits ? false : automaticInstall, ...(availableVersion ? { availableVersion } : {}), ...(message ? { message } : {}) };
 }

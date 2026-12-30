@@ -33,8 +33,11 @@ export const bare = (s: string): string => s
   .replace(/\[(?:(?:field|box|pick|choice|item|upload|drawing field|open) )?\d{3,4} ?/g, '')
   .replace(/[\]|#]/g, ' ').replace(/["“”„']/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
+/** A Windows path written as it is, C:\notes\new.txt or \\server\share: its backslashes are its own. Doubled ones are read as escaped. */
+const PATH = /^(?:[a-z]:\\(?!\\)|\\\\[^\\"])/i;
+
 /** The text in a quoted piece: \n is a new line, any other sign after a backslash stands for itself. */
-export const un = (s: string | null | undefined): string => (s ?? '').replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c));
+export const un = (s: string | null | undefined): string => (PATH.test(s ?? '') ? s!.replace(/\\"/g, '"') : (s ?? '').replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c)));
 
 // ---- addresses ----
 
@@ -69,10 +72,13 @@ export function address(a: string | null | undefined, here: string | null | unde
 
 /**
  * One line of the model. Beside what the hands can do (MoonCommand) there are lines only the job loop answers:
- * ready = the costly press is left to the other AI, lines = show lines with these words, done and stop = the end.
+ * ask = the person is asked and answers, lines = show lines with these words, more = the JOB breaks off and its rest
+ * is still being spoken, done and stop = the end.
  */
 export interface MoonLine extends Omit<MoonCommand, 'do'> {
-  do: MoonCommand['do'] | 'ready' | 'lines' | 'done' | 'stop';
+  do: MoonCommand['do'] | 'ask' | 'lines' | 'more' | 'done' | 'stop';
+  /** A step prepared for a page not seen yet: the name of its thing, which has no number so far (ahead.ts). */
+  ahead?: string;
   /** press: words after the number that belong to no command. */
   tail?: string;
   /** The model marked the step itself as one that can't be taken back, and what it said about it. */
@@ -87,14 +93,34 @@ export interface MoonLine extends Omit<MoonCommand, 'do'> {
 
 const Q = '"((?:[^"\\\\]|\\\\.)*)"';
 
+/** A command in the dress a model puts on it now and then: as code, bold, as a list item, or with a word for a press: its own, the kind
+ *  the page shows ("pick 116") or the k of a key, which never has three digits. */
+const undressed = (line: string): string => line.trim().replace(/^[-*•] /, '').replace(/^(`+|\*\*)(.+)\1$/, '$2').trim()
+  .replace(/^(?:press|click|tap|pick|box|k) (?=\d{3,4}$)/i, '');
+
+/** A line that can't be read, but was meant as a command. Every other one is talk: it is passed over, and what follows it goes. */
+export const meant = (line: string): boolean => /^(?:!|\?|=|\.\.\.|…|\d{3,4}(?!\d)|> ?(?:"|[ts] )|a \d|[tscpwkorhdgfvlbux] )/.test(undressed(line));
+
+/** Whether the words behind a number only repeat the name of its thing ("104 Reply"). "104 is the Reply button" is a sentence. */
+export function repeatsName(tail: string, name: string): boolean {
+  const said = bare(tail).replace(/^[^\p{L}\p{N}]+/u, '');
+  const own = bare(name).replace(/^[^\p{L}\p{N}]+/u, '');
+  return !said || (!!own && (said.startsWith(own.slice(0, 30)) || own.startsWith(said)));
+}
+
+/** The words, when nothing but quoted ones stand behind a number: 107 "Yes, noon works" is `t 107 "…"` without its letter, no talk. */
+export const quotedOnly = (tail: string): string | null => { const r = new RegExp(`^${Q}$`).exec(tail.trim()); return r && un(r[1]); };
+
 /** One line of the model as a command, null when it can't be read. */
 export function parse(line: string): MoonLine | null {
-  const s = line.trim();
+  const s = undressed(line);
   const m = (re: string): RegExpExecArray | null => new RegExp(`^${re}$`).exec(s);
   let r: RegExpExecArray | null;
   if ((r = m('(\\d{3,4})(?: (.*))?'))) return { do: 'press', n: +r[1], ...(r[2] ? { tail: r[2] } : {}) };
   if ((r = m(`! ?(\\d{3,4})(?: ${Q})?`))) return { do: 'press', n: +r[1], final: un(r[2]) };
-  if ((r = m(`\\$ ?(\\d{3,4})(?: ${Q})?`))) return { do: 'ready', n: +r[1], text: un(r[2]) };
+  if ((r = m(`> ?${Q}`))) return { do: 'press', ahead: un(r[1]) };
+  if ((r = m(`> ?([ts]) ${Q} ${Q}`))) return { do: 'type', ahead: un(r[2]), text: un(r[3]), enter: r[1] === 's' };
+  if ((r = m(`\\? ?${Q}`))) return { do: 'ask', text: un(r[1]) };
   if ((r = m(`([tas]) (\\d{3,4}) ${Q}`))) return { do: r[1] === 'a' ? 'add' : 'type', n: +r[2], text: un(r[3]), enter: r[1] === 's' };
   if ((r = m(`c (\\d{3,4}) ${Q} ${Q}`))) return { do: 'change', n: +r[1], old: un(r[2]), text: un(r[3]) };
   if ((r = m('p (\\d{3,4}) "?@?([\\w-]+\\.\\w+)"?'))) return { do: 'secret', n: +r[1], ref: `@${r[2]}` };
@@ -117,7 +143,20 @@ export function parse(line: string): MoonLine | null {
   if ((r = m('v(?: (\\d{3,4}))?( up)?'))) return { do: 'scroll', ...(r[1] ? { n: +r[1] } : {}), ...(r[2] ? { up: true } : {}) };
   if ((r = m(`l ${Q}`))) return { do: 'lines', text: un(r[1]) };
   if (s === 'b') return { do: 'back' };
+  if (s === '...' || s === '…') return { do: 'more' };
   if ((r = m(`u ${Q}`) ?? m('u (\\S+)'))) return { do: 'address', text: un(r[1]) };
   if ((r = m(`([=x]) ${Q}(?: ${Q})?`) ?? /^([=x]) "(.*?)"(?: "(.*)")?$/.exec(s))) return { do: r[1] === '=' ? 'done' : 'stop', text: un(r[2]), shown: un(r[3]) };
   return null;
 }
+
+const ONLY_GERMAN = new Set('und das eine einen einem einer auf nicht bitte für zu zum zur ins ist ich mir mich dass öffne schließ schließe schick schicke schreib schreibe geh gehe zeig zeige mach mache stell stelle wähle klick klicke lösch lösche such suche kauf kaufe spiel spiele lies buch buche bestell bestelle sag ruf antworte trag herunter runter hoch'.split(' '));
+/** Names and the neighbours' languages have these too: Ursula von der Leyen, "send den til dem" and "lad den" (Danish). */
+const ALSO_GERMAN = new Set('der den dem ein mit bei von im wie lad lade'.split(' '));
+
+/** Whether an order is German: two different everyday words, one of them in German alone. The rules are in English, and a small model
+ *  answered every second German order in English (30.12.2026). */
+export const inGerman = (order: string): boolean => {
+  const words = [...new Set(order.toLowerCase().match(/\p{L}+/gu))];
+  const only = words.filter((word) => ONLY_GERMAN.has(word)).length;
+  return only > 0 && only + words.filter((word) => ALSO_GERMAN.has(word)).length >= 2;
+};

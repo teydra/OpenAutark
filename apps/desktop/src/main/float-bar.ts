@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BubbleCall } from '../shared/api/desktop.ts';
 import { upload } from './float-upload.ts';
+import { askToHear } from './moon-hears.ts';
 import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import { SpokenTakes } from './float-spoken.ts';
@@ -89,7 +90,7 @@ export class FloatBar {
     const call = this.call ? { title: this.call.title } : this.calling ? { title: 'Calling…' } : undefined;
     return {
       look: this.look, shots: this.shots.map((shot) => shot.thumb), text: this.text,
-      ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(this.busy ? { sending: true as const } : {}), ...(this.here ? { here: true } : {}), ...(call ? { call } : {}), ...(this.details && this.look === 'panel' ? { quick: this.details } : {}),
+      ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(this.busy ? { sending: true as const } : {}), ...(this.here ? { here: true } : {}), ...(call ? { call } : {}), ...(this.deps.moon ? { moon: true as const } : {}), ...(this.details && this.look === 'panel' ? { quick: this.details } : {}),
     };
   }
 
@@ -214,6 +215,7 @@ export class FloatBar {
       case 'hide': this.details = null; this.setHidden(true); break; // the dot's ×
       case 'app': this.deps.open(this.call ? { conversationId: this.call.conversationId } : {}); break;
       case 'hangup': this.hangUp(); break;
+      case 'moon': this.details = null; this.place('dot', false); this.deps.moon?.(); break;
       case 'go': { const to = quickTarget(action.to); if (to) this.deps.open(to); break; }
       case 'details': { const round = ++this.detailsRound; this.details = this.details ? null : [{ text: QUICK_WORDS.loading, kind: 'wait' }]; // the head's arrow
         if (this.details) { this.window.redraw(); const lines = await quickLines(this.deps.rpc); if (round === this.detailsRound && this.details) this.details = lines; } break; }
@@ -367,10 +369,13 @@ export class FloatBar {
   }
 
 
-  async moonWords(wav: string): Promise<string> {
+  /** What Moonwalk's panel hears. A sentence still being spoken is read quickly and kept nowhere. */
+  async moonWords(wav: string, take: { before: string; live: boolean }): Promise<string> {
     const data = Buffer.from(wav, 'base64');
     const fileId = await upload(this.deps.rpc, 'moonwalk.wav', 'audio/wav', data);
-    return (await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000)).text.trim();
+    try {
+      return (await this.deps.rpc.call('voice.transcribe', { fileId, ...(take.before ? { before: take.before } : {}), ...(take.live ? { live: true } : {}) }, 120_000)).text.trim();
+    } catch (error) { await askToHear(this.deps); throw error; }
   }
 
   private async transcribe(data: Uint8Array): Promise<string> {

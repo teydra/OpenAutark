@@ -9,7 +9,7 @@ import type { RemoteOutgoing } from '../../shared/model/remote.ts';
 import { b64url } from '../../shared/bytes.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { maskedDigits } from '../../shared/text/device-label.ts';
-import { certOk, companyIdOf, isInvite, personalIdOf, readInvite, readPairCode, type InviteCode } from '../../shared/company/index.ts';
+import { certOk, companyIdMatches, isInvite, personalIdOf, readInvite, readPairCode, type InviteCode } from '../../shared/company/index.ts';
 import { workingFirst, type JoinerInfo } from '../devices/pair-proof.ts';
 import type { FindBy, Proven } from './find.ts';
 import type { Meaning, Timers } from './requests.ts';
@@ -67,6 +67,19 @@ export interface Outgoing {
   naming?: Promise<void>;
   /** A join code's secret, until it went (remoteInvite). */
   invite?: InviteCode;
+  beside?: Beside;
+}
+
+/** The way without the server that runs beside a request (join-lanes.ts). */
+export interface Beside {
+  /** The last four of the eight digits, the same ones that stand on the screen for the other way. */
+  digits: string;
+  /** Names the other way's request to a device that hears both (devices/typed-twins.ts); '' when there is none. */
+  ask2: string;
+  /** Asked right before this way brings the device in (or gives a join code's secret away). False: the other one did. */
+  claim(): boolean;
+  /** How it ended, unless it was cancelled here. `final`: declined or answered wrong, which ends the other way too. */
+  ended(view: RemoteOutgoing, final: boolean): void;
 }
 
 /** What the text given names: the digits to look for, what narrows the search, a join code whole. Throws bad_request. */
@@ -82,7 +95,7 @@ export function readTarget(text: string): { code: string; by: FindBy; invite?: I
 export async function provesCode(cert: unknown, pub: string, code: string, meaning: Meaning): Promise<string | undefined> {
   const proof = await certOk(cert, pub);
   if (!proof) return undefined;
-  const ok = meaning.kind === 'company' ? (await companyIdOf(proof.company)) === code : meaning.user !== undefined && (await personalIdOf(proof.company, meaning.user)) === code;
+  const ok = meaning.kind === 'company' ? await companyIdMatches(proof.company, code) : meaning.user !== undefined && (await personalIdOf(proof.company, meaning.user)) === code;
   return ok ? proof.company : undefined;
 }
 

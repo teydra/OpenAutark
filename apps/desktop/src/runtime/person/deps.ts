@@ -3,9 +3,13 @@
 
 import type { MyId } from '../../shared/model/my-id.ts';
 import type { Clock, Logger } from '../contracts.ts';
+import type { Finding } from '../devices/finding.ts';
+import type { Pairing } from '../devices/typed.ts';
 import type { Timers } from '../devices/mesh.ts';
 import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
 import type { Host } from '../host.ts';
+import type { FoundRtc } from './found-others.ts';
+import type { Friends } from './friends/index.ts';
 import type { NearFind } from './joining.ts';
 import type { Near, NearHear } from './near.ts';
 import type { Card } from './notes.ts';
@@ -17,11 +21,21 @@ export interface MyIdDeps {
   clock: Clock;
   timers: Timers;
   log: Logger;
+  /** Ways to other devices over the public relays (devices/finding.ts). Absent: none. */
+  finding?: Finding;
+  /** What a line over them runs on (found-others.ts): the STUN servers of the settings; a test brings its own connections. */
+  relays?: { stun?(): readonly string[] | undefined; rtc?: FoundRtc };
+  /** Pairing over them and in the home network (devices/typed.ts). Absent: only the old way. */
+  pairing?: Pairing;
+  /** The people this person writes with (friends/index.ts). Absent: none, and nobody can ask to be one. */
+  friends?: Pick<Friends, 'open' | 'look' | 'door' | 'free'>;
   /** This company's id, for the other windows; null: the first one of this PC. */
   company: string | null;
   card(): Card;
-  /** This device has no other own device beside it in any company (alone.ts). */
+  /** This device is the one of the person's that begins: no other PC of theirs comes before it in any company (alone.ts). */
   alone(): boolean;
+  /** What the companies here say about the person's other devices: the one this PC waits for, or one with another My ID. */
+  linked?(is: MyId['is']): Pick<MyId, 'from' | 'twin'>;
   /** This folder is not a company yet: what is known of its user (home.ts). */
   home?(): Pick<MyId, 'home'>;
   /** Companies of this person on this device. */

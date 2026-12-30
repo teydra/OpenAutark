@@ -7,8 +7,6 @@
 // Owner 27.11.2026: the app carries its
 // own interface – build.ps1 copies apps/desktop's built app/ui into build/generated/ui/ui (assets/ui, relay/UiFiles), so
 // every flavour and build type has it; nothing of it is committed.
-// 02.12.2026 (identity-sync §6 answer 4): no WebRTC on the phone any more – the libwebrtc build (F25, 16.11.2026), its ABI
-// filter and its compressed native packaging went with it; the APK carries no native library.
 // 22.12.2026 (docs/PHONE_RUNTIME.md): the flavour site is the exception – the phone as a PC of its own, behind a switch that is off. Its
 // code (src/site …/phonepc), its two native programs and its assets (build/generated/phonepc, filled by native/pack.sh) are in the
 // website's APKs and in no bundle for Play, which forbids programs an app fetches. The build type phonepc is that same app with the
@@ -41,10 +39,10 @@ android {
         // 21.11.: 0.3.18 – the phone hears dictation itself at the person's ChatGPT plan (page and bubble; the PC's way
         // when that gives nothing).
         // 24.11.: 0.3.19 – the Tasks page's day line, month and Tasks/Calendar switch (page), sign-in work to an agent.
-        versionCode = 96
-        versionName = '0.3.77-beta.5'
+        versionCode = 102
+        versionName = '0.3.77-beta.11'
     }
-    sourceSets { main { assets.srcDir('build/generated/ui'); assets.srcDir('build/generated/usage') } } // the interface (build.ps1); the usage counter's address
+    sourceSets { main { assets.srcDir('build/generated/ui'); assets.srcDir('build/generated/usage'); assets.srcDir('build/generated/find') } } // the interface (build.ps1); the usage counter's address; the public relays
     flavorDimensions = ['store']
     productFlavors {
         site { dimension = 'store' }
@@ -103,8 +101,15 @@ def copyUsageReceiver = tasks.register('copyUsageReceiver', Copy) {
     from(rootProject.file('../desktop/resources/feedback/receiver.json'))
     into(layout.buildDirectory.dir('generated/usage/usage'))
 }
-tasks.named('preBuild') { dependsOn(copyUsageReceiver) }
+// The public relays by which devices find each other: the desktop's own file, so that both sides stand at the same ones.
+def copyFindRelays = tasks.register('copyFindRelays', Copy) {
+    from(rootProject.file('../desktop/src/shared/link/find/relays-v1.json'))
+    into(layout.buildDirectory.dir('generated/find/find'))
+}
+tasks.named('preBuild') { dependsOn(copyUsageReceiver, copyFindRelays) }
 dependencies {
+    // Direct-only phone links, libwebrtc data channels (assets/licenses/webrtc.txt).
+    implementation('ch.threema:webrtc-android') { version { strictly '149.0.0' } }
     // Ed25519 and X25519 for Android 8+ (the platform has them only from Android 13); the same version Gradle already caches.
     implementation 'org.bouncycastle:bcprov-jdk18on:1.79'
     implementation 'com.google.zxing:core:3.5.3' // QR decoding for the in-app pairing scanner (pair/QrDecode), pure Java

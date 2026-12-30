@@ -49,14 +49,13 @@ test('a long wait lets its agent go', { timeout: 900_000, skip }, async (t) => {
   /** A part's runs: how many, and the newest (`agents.runs` lists only an agent's own turns). */
   const partNow = async (id) => { const { split } = await rpc.call('splits.get', { id }); return { runs: split.runs ?? 0, run: split.run }; };
   const parts = await until(group, (one) => one?.splits[0]?.status === 'queued' && one.splits[0].run && one.splits[1]?.status === 'running', 'part 1 ended its turn and waits, part 2 works', 60_000);
-  const item = page.locator('.live-bar-item', { has: page.locator('.live-bar-text', { hasText: 'Write the notes' }) });
+  const item = page.locator('.work-job', { has: page.locator('.work-tap', { hasText: 'Write the notes' }) });
   await item.waitFor({ timeout: 20_000 });
-  const works = await item.locator('.live-bar-dot').evaluate((el) => ({ waiting: el.classList.contains('waiting'), animation: getComputedStyle(el).animationName, still: matchMedia('(prefers-reduced-motion: reduce)').matches }));
-  expect(!works.waiting && (works.still || works.animation !== 'none'), `a part that works looks like one that waits: ${JSON.stringify(works)}`);
+  expect(await item.locator('.work-tap .work-mini').count() === 1, 'a part that works looks like one that waits');
   const PART = /^Waiting for the new version of the app, since \d{1,2}[:.]\d{2}/;
-  const row = item.locator('.live-bar-parts .split-row').nth(0);
+  const row = item.locator('.work-group .split-row').nth(0);
   await looks('wait-06-part', SIZES, async (_size, where) => {
-    if (await item.locator('.live-bar-caret').getAttribute('aria-expanded') !== 'true') await item.locator('.live-bar-caret').click();
+    if (await item.locator('.work-tap').getAttribute('aria-expanded') !== 'true') await item.locator('.work-tap').click();
     const head = row.locator('.split-row-head');
     await head.waitFor({ timeout: 10_000 });
     /** The line under the row, as a person sees it: the whole sentence, not one letter cut. */
@@ -64,7 +63,7 @@ test('a long wait lets its agent go', { timeout: 900_000, skip }, async (t) => {
       const note = row.locator('.split-row-waits');
       await note.waitFor({ timeout: 10_000 });
       await note.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      const text = await page.evaluate(seen, '.live-bar-parts .split-row .split-row-waits');
+      const text = await page.evaluate(seen, '.work-group .split-row .split-row-waits');
       expect(PART.test(text ?? '') && text === (await note.innerText()).replace(/\s+/g, ' ').trim(), `${where}: under the row stands "${text}"`);
       return text;
     };

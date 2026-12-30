@@ -58,4 +58,15 @@ public final class DisclosureText {
 
     public static String decline() { return "Not now"; }
 
+    // Moonwalk's own way in (the moon tapped while something it needs is off): one screen, one reason, then it starts by itself.
+    public static String moonTitle() { return "Turn on Moonwalk"; }
+    public static String moonWhy() { return "Moonwalk does things on this phone for you. For that it has to see the screen, tap and type."; }
+    public static String moonAgents() { return "This also lets your agents use this phone's screen and apps."; }
+    public static String moonOn() { return "Turn on"; }
+    /** What to switch in Android's list, on the screen and again over the list (turnOn's way through `section`). */
+    public static String moonSwitch(String section) {
+        String way = section == null || section.isEmpty() ? "tap \"" + SERVICE + "\" in the list" : "tap \"" + section + "\" at the bottom, then \"" + SERVICE + "\",";
+        return "Next, " + way + " and turn it on. Then Moonwalk starts by itself.";
+    }
+
 }

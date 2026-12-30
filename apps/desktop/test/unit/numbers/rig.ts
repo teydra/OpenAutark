@@ -13,6 +13,8 @@ export const pcId = (at: number) => newId('dev', at);
 
 export interface Seed {
   self: string;
+  /** false: nobody but the owner was ever a user here. */
+  people?: boolean;
   pcs: Array<{ id: string; name: string; personId?: string; revoked?: number; employer?: boolean }>;
   phones: Array<{ id: string; name: string; pairedAt: number; revoked?: number; personId?: string }>;
 }
@@ -21,8 +23,8 @@ export function company(seed: Seed): Db {
   const db = new Db(':memory:');
   migrate(db, { until: 116 });
   db.run(`INSERT INTO people (id, name, title, status, created_at, updated_at) VALUES ('human', '', 'CEO', 'active', ?, ?)`, [T, T]);
-  db.run(`INSERT INTO people (id, name, title, status, created_at, updated_at, manager_id) VALUES ('per_anna0001', 'Anna', 'Sales', 'active', ?, ?, 'human')`, [T + 30, T + 30]);
-  db.run(`INSERT INTO people (id, name, title, status, created_at, updated_at) VALUES ('per_gone0001', 'Gone', '', 'revoked', ?, ?)`, [T + 40, T + 40]);
+  if (seed.people !== false) db.run(`INSERT INTO people (id, name, title, status, created_at, updated_at, manager_id) VALUES ('per_anna0001', 'Anna', 'Sales', 'active', ?, ?, 'human')`, [T + 30, T + 30]);
+  if (seed.people !== false) db.run(`INSERT INTO people (id, name, title, status, created_at, updated_at) VALUES ('per_gone0001', 'Gone', '', 'revoked', ?, ?)`, [T + 40, T + 40]);
   const agent = (id: string, name: string, at: number, manager: string | null, archived: number | null = null) =>
     db.run(`INSERT INTO agents (id, name, role, avatar, manager_id, created_by, created_at, updated_at, archived_at) VALUES (?, ?, 'Role', '{}', ?, 'human', ?, ?, ?)`, [id, name, manager, at, at, archived]);
   agent('ag_manager1', 'Manager', T + 10, null);

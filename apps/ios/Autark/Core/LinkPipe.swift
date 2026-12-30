@@ -1,7 +1,5 @@
-// Owns: what PeerChannel runs over – a tunnel through the meeting server (Tunnel) or this phone's own socket straight to the PC
-// (DirectPipe) – and the thin seams to the platform's WebSocket (the app plugs in URLSession; the host tests plug in an in-memory
-// meeting server or PC). Ported from relay/Pipe.java. `direct` is false for a tunnel, and probe/checkAlive are no-ops for it (its
-// server link is probed by RelayLink); a direct socket pings and watches itself.
+// Owns: the direct transport under PeerChannel: DirectPipe (address) or RTCLink
+// (introduced data channel). WebSocketLink is also the platform seam for discovery.
 // Never: decides trust (the pinned handshake in PeerChannel does).
 import Foundation
 
@@ -12,11 +10,13 @@ public protocol PipeListener: AnyObject {
 
 public protocol LinkPipe: AnyObject {
     func listen(_ listener: PipeListener)
+    /// The pinned welcome has been verified. Only now can binary frames arrive.
+    func trusted()
     var isClosed: Bool { get }
     func sendText(_ text: String)
     func sendBinary(_ data: Bytes)
     func close()
-    /// True for a socket straight to the PC, false for a tunnel through the meeting server.
+    /// True for either direct transport. Legacy route fixtures also model a lower-priority pipe.
     var direct: Bool { get }
     /// True for a tunnel the meeting server gives only as a small one (a few messages a minute, the frames of both sides counted).
     var small: Bool { get }
@@ -31,6 +31,7 @@ public protocol LinkPipe: AnyObject {
 }
 
 public extension LinkPipe {
+    func trusted() {}
     var small: Bool { false }
     var late: Bool { false }
     var why: String? { nil }

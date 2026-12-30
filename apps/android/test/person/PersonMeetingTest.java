@@ -1,5 +1,4 @@
-// The person's connection to the meeting server: the 27 `meeting` cases of the PC, and what only the phone's own code can show – who may
-// open a tunnel to it, how many, a server that says nothing, is busy or blocked for an hour, and a line that takes less than is said.
+// The PC meeting vectors plus Android discovery, direct channels, and recovery.
 package com.teydralab.autark.android.person;
 
 import static com.teydralab.autark.android.person.People.check;
@@ -33,18 +32,16 @@ public class PersonMeetingTest {
         PersonLineTest.read();
         PersonLineTest.all("meeting", rows(PersonLineTest.file, "meeting"), PersonMeetingTest::meeting);
         Map<String, PersonLineTest.Case> tests = new LinkedHashMap<>();
-        tests.put("a device of the list opens a tunnel, and both hear each other", one -> tunnel());
-        tests.put("a tunnel is small until its other end is proved", one -> small());
-        tests.put("a tunnel of a stranger, of a removed device, with another key's signature or said twice is closed", one -> strangers());
-        tests.put("two tunnels of one device, and thirty-two of all", one -> places());
-        tests.put("this phone opens a tunnel to a device that is online, and to no other", one -> opens());
-        tests.put("a removed device loses its tunnel at once", one -> loses());
+        tests.put("a direct hello is handed off exactly once and replies stay on that channel", one -> direct());
+        tests.put("a mismatched hello, oversized first word or old tunnel cannot open a line", one -> strangers());
+        tests.put("two unproved lines per device, and a slot comes back on close", one -> places());
+        tests.put("only an online pin gets an introduction; a refusal or timeout gives no pipe", one -> opens());
+        tests.put("a removed pin is not introduced", one -> loses());
         tests.put("a box key another key signed is never dialled", one -> falseBox());
         tests.put("the server says nothing for an hour, then takes this phone in", one -> silence());
         tests.put("the server is not there for an hour: the rests grow to half a minute, and it is found again", one -> away());
         tests.put("busy, blocked and silent for an hour: the same key and the same root", one -> hour());
         tests.put("the record cannot be read when the connection begins, and later when the list changes", one -> silentDisk());
-        tests.put("the server takes less than is said: the tunnel goes, the connection stays", one -> full());
         tests.put("new devices find this phone while the server holds its number, and a request reaches it", one -> found());
         tests.put("woken in a rest it connects at once", one -> wakes());
         tests.put("stopped it says nothing more, and a pipe that comes late is closed", one -> stops());
@@ -57,6 +54,7 @@ public class PersonMeetingTest {
     /** A phone and its connection; the server's end is the test's. */
     private static final class Device implements Meeting.Around {
         final Time time;
+        final PlayedMeeting rtc;
         final Phone phone = new Phone();
         final Notes notes = new Notes(phone.disk);
         final byte[][] box;
@@ -72,7 +70,7 @@ public class PersonMeetingTest {
         boolean hangs;
         Consumer<Pipe> waiting;
         final List<Map<String, Object>> said = new ArrayList<>();
-        final List<Pipe> tunnels = new ArrayList<>();
+        final List<Pipe> channels = new ArrayList<>();
         final List<Object> happens = new ArrayList<>();
         int presences;
         /** Whether it stands at the server with its number, as it was told each time. */
@@ -84,6 +82,7 @@ public class PersonMeetingTest {
 
         Device(Time time, String me, List<Entry> list, List<String> whom, byte[] boxSeed) {
             this.time = time;
+            rtc = new PlayedMeeting(time);
             this.whom = whom;
             PersonLineTest.holds(phone, me, list, time.at - Phone.DAY);
             phone.clock = time.at;
@@ -116,10 +115,15 @@ public class PersonMeetingTest {
             private final Pipe pipe;
             Spoken(Pipe pipe) { this.pipe = pipe; }
             @Override public void sendText(String text) {
-                if (!pipe.isClosed()) { said.add(Json.object(text)); does("says", text); }
+                if (!pipe.isClosed()) {
+                    Map<String,Object> frame = Json.object(text);
+                    check(!Arrays.asList("open","pair","ask","say","end").contains(frame.get("t")), "no data on discovery");
+                    said.add(frame);
+                    does("says", text);
+                }
                 pipe.sendText(text);
             }
-            @Override public void sendBinary(byte[] data) { pipe.sendBinary(data); }
+            @Override public void sendBinary(byte[] data) { throw new AssertionError("no binary on discovery"); }
             @Override public void listen(Listener listener) { pipe.listen(listener); }
             @Override public boolean isClosed() { return pipe.isClosed(); }
             @Override public boolean full() { return pipe.full(); }
@@ -137,7 +141,7 @@ public class PersonMeetingTest {
             return out;
         }
         @Override public void presence() { presences++; }
-        @Override public void incoming(Pipe tunnel) { tunnels.add(tunnel); }
+        @Override public void incoming(Pipe pipe) { channels.add(pipe); }
         @Override public void ask(ServerTalks.Knock knock) { knocks.add(knock); }
         @Override public void full() { refused++; }
         @Override public void reached(boolean at) { reached.add(at); }
@@ -145,6 +149,15 @@ public class PersonMeetingTest {
         @Override public void changed() { does("waits", meeting.waits() == null ? "nothing" : meeting.waits()); }
 
         // ---------------------------------------- the server's side
+
+        void call(String from, Consumer<Pipe> opened) {
+            rtc.call(frame -> line.sendText(Json.write(frame)), pub(from), opened);
+            time.settle();
+            Map<String,Object> reply = last("intro");
+            check("answer".equals(reply.get("op")), "an SDP answer");
+            rtc.intro(reply, null, null);
+            time.settle();
+        }
 
         void gets(Map<String, Object> frame) { line.sendText(Json.write(frame)); time.settle(); }
 
@@ -159,7 +172,7 @@ public class PersonMeetingTest {
             gets(Json.map("t", "challenge", "v", 1.0, "n", "n1", "max", 2.0, "numbers", 1.0));
             List<Object> there = new ArrayList<>();
             for (String name : online) there.add(entry(name, name));
-            gets(Json.map("t", "ready", "fp", fp("A"), "online", there));
+            gets(Json.map("t", "ready", "directOnly", true, "fp", fp("A"), "online", there));
         }
         void yes() {
             for (int i = 0; i < 2 && meeting.waits() != null; i++) {
@@ -240,197 +253,93 @@ public class PersonMeetingTest {
         return out;
     }
 
-    // ------------------------------------------------------------------ tunnels
-
-    /** What `from` says to open tunnel `tid` to `to`, signed by `by`; its keys: [0] what it sends with, [1] what it hears with. */
-    private static Map<String, Object> asks(Device to, int tid, String from, String by, byte[][] keys) {
-        byte[][] eph = Crypto.x25519Pair();
-        byte[] okm = Crypto.hkdf(Crypto.x25519(eph[0], to.box[1]), Crypto.concat(eph[1], to.box[1]), "wf-relay-tunnel-v1", 64);
-        keys[0] = Arrays.copyOfRange(okm, 0, 32);
-        keys[1] = Arrays.copyOfRange(okm, 32, 64);
-        String e = Crypto.b64url(eph[1]);
-        return Json.map("t", "incoming", "tid", (double) tid, "from", fp(from), "e", e, "es", sign(by, "wf-relay-v1|tunnel|" + e + "|" + Crypto.b64url(to.box[1])));
-    }
-
-    private static void tunnel() {
+    private static Device standing() {
         Device office = office();
         office.meeting.start();
         office.time.settle();
-        office.stands();
-        byte[][] keys = new byte[2][];
-        office.gets(asks(office, 7, "B", "B", keys));
-        equal(1, office.tunnels.size(), "tunnels to this phone");
-        List<String> heard = new ArrayList<>();
-        office.tunnels.get(0).listen(new Pipe.Listener() {
-            @Override public void message(byte[] data, boolean isText) { heard.add(new String(data, StandardCharsets.UTF_8)); }
+        office.stands("B");
+        office.yes();
+        return office;
+    }
+
+    private static String hello(String name) { return Json.write(Json.map("t","hello","pub",pub(name))); }
+
+    private static Pipe.Listener ear(List<String> heard) {
+        return new Pipe.Listener() {
+            @Override public void message(byte[] data, boolean text) { heard.add(new String(data, StandardCharsets.UTF_8)); }
             @Override public void closed() { heard.add("closed"); }
-        });
-        byte[] head = { 0, 0, 0, 7, 1 }; // [u32 tunnel][1: text][sealed to the other end]
-        office.line.sendBinary(Crypto.concat(head, Crypto.seal(keys[0], 0, Crypto.utf8("hello office"))));
-        office.time.settle();
-        equal("[hello office]", heard.toString(), "what this phone hears through the tunnel");
-        office.tunnels.get(0).sendText("hello laptop");
-        office.time.settle();
-        byte[] frame = office.line.came.get(office.line.came.size() - 1);
-        check(Arrays.equals(head, Arrays.copyOf(frame, 5)), "its frame names the tunnel");
-        equal("hello laptop", new String(Crypto.open(keys[1], 0, frame, 5, frame.length - 5), StandardCharsets.UTF_8), "what the other device hears");
-        office.gets(Json.map("t", "closed", "tid", 7.0, "code", "closed"));
-        equal("[hello office, closed]", heard.toString(), "the end of the tunnel");
-        office.meeting.stop();
+        };
     }
 
-    /** Frames of [u32 tunnel][flags][at most 60 KiB]; 1: text, 2: more follows. */
-    private static byte[] piece(int tid, int flags, byte[] body) { return Crypto.concat(new byte[] { 0, 0, 0, (byte) tid, (byte) flags }, body); }
-
-    private static void small() {
-        Device office = office();
-        office.meeting.start();
+    private static void direct() {
+        Device office = standing();
+        List<String> here = new ArrayList<>(), there = new ArrayList<>();
+        office.call("B", pipe -> { pipe.listen(ear(there)); pipe.sendText(hello("B")); });
+        equal(1, office.channels.size(), "one direct channel");
+        Pipe channel = office.channels.get(0);
+        check(channel.direct(), "direct");
+        channel.listen(ear(here));
+        equal(Collections.singletonList(hello("B")), here, "the first hello");
+        int before = office.said.size();
+        channel.sendText(hello("A"));
         office.time.settle();
-        office.stands();
-        for (int way = 0; way < 5; way++) { // 0: a text, 1: a binary message, 2: two pieces, 3: a text that is just short enough, 4: proved
-            byte[][] keys = new byte[2][];
-            int tid = way + 1;
-            boolean proved = way == 4;
-            office.gets(asks(office, tid, "B", "B", keys));
-            equal(way + 1, office.tunnels.size(), "tunnels to this phone");
-            check(!office.tunnels.get(way).small(), "a setup bound is not a limited company connection");
-            List<String> heard = new ArrayList<>();
-            office.tunnels.get(way).listen(new Pipe.Listener() {
-                @Override public void message(byte[] data, boolean isText) { heard.add("" + data.length); }
-                @Override public boolean takes(long bytes) { return proved; }
-                @Override public void closed() { heard.add("closed"); }
-            });
-            int closes = office.count("close");
-            if (way == 0) office.line.sendBinary(piece(tid, 1, Crypto.seal(keys[0], 0, new byte[4_097])));
-            if (way == 1) { office.line.sendBinary(piece(tid, 0, new byte[4_096])); office.line.sendBinary(piece(tid, 0, new byte[4_097])); }
-            if (way == 2) { office.line.sendBinary(piece(tid, 2, new byte[4_000])); office.line.sendBinary(piece(tid, 2, new byte[97])); }
-            if (way == 3) office.line.sendBinary(piece(tid, 1, Crypto.seal(keys[0], 0, new byte[4_096])));
-            if (way == 4) { office.line.sendBinary(piece(tid, 2, new byte[60 * 1024])); office.line.sendBinary(piece(tid, 0, new byte[60 * 1024])); }
-            office.time.settle();
-            equal(new String[] { "[closed]", "[4096, closed]", "[closed]", "[4096]", "[122880]" }[way], heard.toString(), "what is heard, way " + way);
-            equal(closes + (way < 3 ? 1 : 0), office.count("close"), "the server hears that it ended, way " + way);
-            office.tunnels.get(way).close();
-            office.time.settle();
-        }
-        check(office.line != null, "the connection stands");
+        equal(Collections.singletonList(hello("A")), there, "the reply");
+        equal(before, office.said.size(), "discovery heard nothing");
+        channel.close();
+        office.time.settle();
+        equal("closed", there.get(1), "the peer hears the end");
         office.meeting.stop();
     }
 
     private static void strangers() {
-        Device office = office();
-        office.meeting.start();
-        office.time.settle();
-        office.stands();
-        byte[][] keys = new byte[2][];
-        office.gets(asks(office, 1, "C", "C", keys)); // a key that is not in the list
-        office.gets(asks(office, 2, "B", "C", keys)); // the right name, another key's signature
-        Map<String, Object> right = asks(office, 3, "B", "B", keys);
-        Map<String, Object> other = asks(office, 4, "B", "B", keys);
-        other.put("es", right.get("es")); // a signature of the right key for another opener's key
-        office.gets(other);
-        Map<String, Object> noKey = asks(office, 5, "B", "B", keys);
-        noKey.put("e", "AAAA");
-        noKey.put("es", sign("B", "wf-relay-v1|tunnel|AAAA|" + Crypto.b64url(office.box[1])));
-        office.gets(noKey);
-        equal(0, office.tunnels.size(), "tunnels before the right one");
-        equal(4, office.count("close"), "each is closed");
-        office.gets(right);
-        equal(1, office.tunnels.size(), "the right one");
-        Map<String, Object> twice = new LinkedHashMap<>(right);
-        twice.put("tid", 6.0);
-        office.gets(twice); // the server, or whoever listens there, says it again
-        equal(1, office.tunnels.size(), "a tunnel said twice");
-        office.whom = Collections.emptyList(); // the laptop is removed
-        office.meeting.refresh();
-        office.time.settle();
-        check(office.tunnels.get(0).isClosed(), "a removed device keeps no tunnel");
-        office.gets(asks(office, 8, "B", "B", keys));
-        equal(1, office.tunnels.size(), "a removed device opens none");
+        Device office = standing();
+        office.gets(Json.map("t","open","tid",1.0,"from",fp("B")));
+        office.call("B", pipe -> pipe.sendText(hello("C")));
+        office.call("B", pipe -> pipe.sendText(hello("B") + String.join("", Collections.nCopies(Pipe.UNPROVED," "))));
+        equal(0, office.channels.size(), "no handoff");
         office.meeting.stop();
     }
 
     private static void places() {
-        Device office = office();
-        List<String> all = new ArrayList<>();
-        for (int i = 0; i < 17; i++) all.add("guest" + i);
-        office.whom = all;
-        office.meeting.start();
+        Device office = standing();
+        List<Pipe> waiting = new ArrayList<>();
+        for (int i = 0; i < 3; i++) office.call("B", waiting::add);
+        check(waiting.get(2).isClosed(), "the third unproved line ends");
+        waiting.get(0).close();
         office.time.settle();
-        office.stands();
-        byte[][] keys = new byte[2][];
-        int tid = 0;
-        for (int i = 0; i < 3; i++) office.gets(asks(office, ++tid, all.get(0), all.get(0), keys));
-        equal(2, office.tunnels.size(), "of one device");
-        office.tunnels.get(0).close();
-        office.gets(asks(office, ++tid, all.get(0), all.get(0), keys));
-        equal(3, office.tunnels.size(), "one that closed gives its place back");
-        for (int i = 1; i < 17; i++) for (int j = 0; j < 2; j++) office.gets(asks(office, ++tid, all.get(i), all.get(i), keys));
-        int open = 0;
-        for (Pipe pipe : office.tunnels) if (!pipe.isClosed()) open++;
-        equal(32, open, "of all together");
+        office.call("B", pipe -> pipe.sendText(hello("B")));
+        equal(1, office.channels.size(), "a place came back");
+        office.channels.get(0).close();
         office.meeting.stop();
-        for (Pipe pipe : office.tunnels) check(pipe.isClosed(), "a tunnel stands after the end of the connection");
     }
 
     private static void opens() {
-        Device office = office();
+        Device office = standing();
         List<Pipe> came = new ArrayList<>();
-        check(!office.meeting.open(fp("B"), came::add), "before it is connected");
-        office.meeting.start();
+        office.time.direct = true;
+        check(!office.meeting.open(fp("C"), came::add), "not online");
+        check(office.meeting.open(fp("B"), came::add), "online");
         office.time.settle();
-        office.stands("B");
-        equal(1, office.presences, "it hears who is there");
-        check(!office.meeting.open(fp("C"), came::add), "a device that is not online");
-        check(office.meeting.open(fp("B"), came::add), "a device that is online");
-        office.time.settle();
-        Map<String, Object> asked = office.last("open");
+        Map<String,Object> asked = office.last("intro");
         equal(fp("B"), asked.get("to"), "whom it asks for");
-        String box = Crypto.b64url(Crypto.x25519(boxOf("B"), BASE));
-        check(Crypto.verify(Crypto.fromB64url(pub("A")), Crypto.utf8("wf-relay-v1|tunnel|" + asked.get("e") + "|" + box), Crypto.fromB64url((String) asked.get("es"))), "signed by this phone's key of My ID for that box");
-        office.gets(Json.map("t", "number", "ref", asked.get("ref"), "yes", true)); // an answer to something else says nothing
-        equal(0, came.size(), "words so far");
-        office.gets(Json.map("t", "opened", "ref", asked.get("ref"), "tid", 9.0));
-        equal(1, came.size(), "words after the answer");
-        check(came.get(0) != null && !came.get(0).isClosed(), "an open tunnel");
-        check(office.meeting.open(fp("B"), came::add), "a second one");
-        office.time.settle();
-        office.gets(Json.map("t", "error", "ref", office.last("open").get("ref"), "code", "offline"));
-        equal(null, came.get(1), "the server opens none");
-        check(office.meeting.open(fp("B"), came::add), "a third one");
+        equal("offer", asked.get("op"), "an SDP offer");
+        office.gets(Json.map("t","number","ref",asked.get("ref"),"yes",true));
+        check(came.isEmpty(), "an unrelated answer");
+        office.time.expect(1);
+        office.gets(Json.map("t","error","ref",asked.get("ref"),"code","unavailable"));
+        equal(Collections.singletonList(null), came, "refused");
+        office.meeting.open(fp("B"), came::add);
         office.time.until(office.time.at + Meeting.OPEN_MS);
-        equal(3, came.size(), "words when no answer comes");
-        equal(null, came.get(2), "no answer in time");
-        office.gets(Json.map("t", "opened", "ref", office.last("open").get("ref"), "tid", 10.0));
-        equal(3, came.size(), "an answer that comes too late");
-        check(office.meeting.open(fp("B"), came::add), "a fourth one");
-        office.time.settle();
-        office.line.close();
-        office.time.settle();
-        equal(4, came.size(), "words when the connection ends");
-        equal(null, came.get(3), "the connection ended");
-        check(came.get(0).isClosed(), "a tunnel ends with its connection");
+        equal(Arrays.asList(null,null), came, "no answer");
         office.meeting.stop();
     }
 
     private static void loses() {
-        Device office = office();
-        office.whom = Arrays.asList("B", "C");
-        office.meeting.start();
-        office.time.settle();
-        office.stands("B", "C");
-        List<Pipe> came = new ArrayList<>();
-        for (String name : office.whom) {
-            check(office.meeting.open(fp(name), came::add), "a tunnel to " + name);
-            office.time.settle();
-            office.gets(Json.map("t", "opened", "ref", office.last("open").get("ref"), "tid", (double) came.size()));
-        }
+        Device office = standing();
         office.whom = Arrays.asList("C");
         office.meeting.refresh();
-        office.time.settle();
-        check(came.get(0).isClosed(), "the tunnel of the removed one");
-        check(!came.get(1).isClosed(), "the tunnel of the other one");
-        check(!office.meeting.open(fp("B"), came::add), "the removed one is not dialled");
-        equal(Json.write(Json.map("t", "update", "peers", Collections.singletonList(fp("C")), "findable", false)), Json.write(office.last("update")), "what the server hears");
+        check(!office.meeting.open(fp("B"), pipe -> {}), "a removed pin");
+        equal(Collections.singletonList(fp("C")), office.last("update").get("peers"), "updated pins");
         office.meeting.stop();
     }
 
@@ -439,7 +348,7 @@ public class PersonMeetingTest {
         office.meeting.start();
         office.time.settle();
         office.gets(Json.map("t", "challenge", "v", 1.0, "n", "n1", "max", 2.0, "numbers", 1.0));
-        office.gets(Json.map("t", "ready", "fp", fp("A"), "online", Collections.singletonList(entry("B", "C"))));
+        office.gets(Json.map("t", "ready", "directOnly", true, "fp", fp("A"), "online", Collections.singletonList(entry("B", "C"))));
         check(!office.meeting.open(fp("B"), pipe -> {}), "a box key that B did not sign");
         Map<String, Object> right = entry("B", "B");
         right.put("t", "presence");
@@ -539,26 +448,6 @@ public class PersonMeetingTest {
         office.meeting.stop();
     }
 
-    private static void full() {
-        Device office = office();
-        office.meeting.start();
-        office.time.settle();
-        office.stands("B");
-        List<Pipe> came = new ArrayList<>();
-        office.meeting.open(fp("B"), came::add);
-        office.time.settle();
-        office.gets(Json.map("t", "opened", "ref", office.last("open").get("ref"), "tid", 1.0));
-        came.get(0).sendText("one");
-        check(!came.get(0).isClosed(), "a line with room");
-        office.line.full = true;
-        came.get(0).sendText("two");
-        office.time.settle();
-        check(came.get(0).isClosed(), "the tunnel goes");
-        check(office.line != null, "the connection stays");
-        equal(1.0, office.last("close").get("tid"), "and the server hears it");
-        office.meeting.stop();
-    }
-
     private static void found() {
         Device office = office();
         office.meeting.start();
@@ -568,9 +457,13 @@ public class PersonMeetingTest {
         office.yes();
         equal(true, office.reached.get(office.reached.size() - 1), "it has");
         office.gets(Json.map("t", "ask", "id", "one", "from", fp("guest"), "e", "first", "c", "word"));
-        equal(1, office.knocks.size(), "a request");
-        equal("first", office.knocks.get(0).e, "with what opens it");
-        equal("word", office.knocks.get(0).c, "and its first word");
+        equal(0, office.knocks.size(), "an old forwarded ask is ignored");
+        JoinSeal.Opened keys = JoinSeal.open(Crypto.b64url(office.box[1]));
+        String word = SealedTalk.sealed(keys.cipher, Json.map("ask",Json.map("key",pub("guest"))));
+        office.call("guest", pipe -> pipe.sendText(Json.write(Json.map("t","ask","e",keys.e,"c",word))));
+        equal(1, office.knocks.size(), "a direct request");
+        equal(keys.e, office.knocks.get(0).e, "with what opens it");
+        equal(word, office.knocks.get(0).c, "and its first word");
         office.gets(Json.map("t", "full"));
         equal(1, office.refused, "the server had no place for another");
         List<String> ends = new ArrayList<>();
@@ -630,7 +523,7 @@ public class PersonMeetingTest {
         other.meeting.stop();
         int before = other.said.size();
         other.meeting.refresh();
-        check(!other.meeting.open(fp("B"), pipe -> {}), "a tunnel after the end");
+        check(!other.meeting.open(fp("B"), pipe -> {}), "a channel after the end");
         other.time.until(other.time.at + 3_600_000);
         equal(before, other.said.size(), "words after the end");
         equal(0, other.time.waiting(), "timers left");

@@ -55,6 +55,9 @@ export interface CacheTokens { cachedInputTokens?: number; cacheReadTokens?: num
 export type EngineEvent =
   | { type: 'text'; delta: string }
   | { type: 'commentary'; text: string }
+  // Only in a finalResultOnly turn (Moonwalk): the model begins an answer – again after a try the CLI threw away, so the text
+  // before it is void –, and a text block of it is complete, so its last line is no half one.
+  | { type: 'answer'; at: 'start' | 'end' }
   // D5: provider-visible reasoning summary only (never raw or invented thoughts). `id` names the
   // engine's reasoning block (Codex item id, Claude message:index …); without one a block ends at
   // the next non-reasoning event. A section break inside a block arrives as a '\n\n' delta.
@@ -143,8 +146,6 @@ export interface EngineTurnInput {
   nativeTools?: 'image';
   /** models.ask (#570): only this model. ACP confirms it is selected and sends nothing otherwise (acp/turn.ts); Claude Code, Codex and the HTTP engines send the exact id to their CLI or API without a confirmation. */
   exactModel?: true;
-  /** Moonwalk's one-shot Claude checks: after checking this account's model and effort, never omit or remap --effort. */
-  exactEffort?: true;
   /** Moonwalk: only complete results from Claude Code or Codex, never provisional output. With exactModel, reject a reported substitute. */
   finalResultOnly?: true;
   /**

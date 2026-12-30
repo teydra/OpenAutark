@@ -58,7 +58,7 @@ test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built
   const text = read('settings/connect-text.ts');
   assert.match(text, /COMPANY_ID_HINT = 'For new people/);
   assert.match(text, /MY_ID_HINT = 'For more devices of the same person/);
-  assert.match(text, /ADD_OWN_HINT = 'Your own phone or PC joins with My ID in the profile menu'/, 'Devices says where the code is');
+  assert.match(text, /ADD_OWN_HINT = 'Your own phone or PC joins with the device code in the profile menu'/, 'Devices says where the code is');
 });
 
 test('"Enter a code" is the first run\'s Connect card (and the "+" of a running company, profile-sheet.test.ts), not the Devices page', () => {
@@ -82,10 +82,10 @@ test('"Enter a code" is the first run\'s Connect card (and the "+" of a running 
   assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => rpc\.call\('remote\.state'\), \(set\) => rpc\.on\('remote\.updated', set\), wait\)/, 'live');
 });
 
-test('the codes: Company ID and My ID, each with its QR on show and Copy; no button makes a new Company ID', () => {
+test('the codes: Company ID and the device code, each with its QR on show and Copy; no button makes a new Company ID', () => {
   const rows = code('settings/connect-rows.tsx');
   assert.match(rows, /<IdRow label="Company ID" id=\{self\.companyId\}/);
-  assert.match(rows, /<IdRow label="My ID" id=\{self\.myId\}/);
+  assert.match(rows, /<IdRow label="Device code" id=\{self\.myId\}/);
   assert.match(rows, /useAsync\(\(\) => \(can\('remote\.qr'\) \? rpc\.call\('remote\.qr'\) : Promise\.resolve\(undefined\)\)/, 'the QR is asked for with the rows');
   assert.doesNotMatch(rows, /remote\.newCompanyId|onQr|confirm\(\{/);
   assert.match(code('settings/AddPanel.tsx'), /<IdRows self=\{remote\.data\?\.self\} relay=\{relay\.data\} only=/, 'both small windows of Team show the same rows');
@@ -131,8 +131,8 @@ test('the device list: Remove on every user\'s device, Agents off per device wit
   const group = code('settings/DevicesGroup.tsx');
   assert.match(group, /const ceo = remote\.data\?\.self\.ceo === true;/);
   // the account view of the profile menu lists the same devices (CEO 23.12.2026), so the rule and the question are one for both
-  assert.match(group, /export const canRemove = \(device: Device\): boolean => device\.status !== 'revoked' && can\('devices\.revoke'\);/, 'also the PC this page is connected to (5.1.20)');
-  assert.match(group, /const removable = \(!here \|\| device\.self\) && canRemove\(device\);/, 'not on the phone in hand, but on the PC in its own window');
+  assert.match(group, /export const canRemove = \(device: Device\): boolean => \(device\.status !== 'revoked' \|\| device\.held\?\.pair !== undefined\) && can\('devices\.revoke'\);/, 'also the PC this page is connected to (5.1.20), and one that is out while a person is asked about it');
+  assert.match(group, /const removable = \(!here \|\| device\.self\) && canRemove\(device\) && !\(device\.self && held\?\.pair\);/, 'not on the phone in hand, but on the PC in its own window, unless that one is out itself');
   assert.match(code('shell/AccountView.tsx'), /removing: RemoveHere \| undefined = here \? props\.removeHere : canRemove\(device\) \? \(ask\) => ask\(removeQuestion\(device\)\) : undefined;/, 'no second rule there; on the device in use the company goes off it');
   const question = code('settings/remove-question.tsx');
   assert.match(question, /yes: 'Remove',\s*run: async \(\) => \{[\s\S]*?rpc\.call\('devices\.revoke', \{ id: device\.id, \.\.\.\(companies\.length \? \{ companies \} : \{\}\) \}\)/, 'Remove asks once, in its row, before it revokes that device');

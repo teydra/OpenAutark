@@ -117,13 +117,13 @@ test('writing puts the cursor into the field, and Enter goes to it', async () =>
   assert.deepEqual(phone.did, ['text Search=set invoice', 'text invoice=add  March', 'enter invoice March']);
 });
 
-test('a secret field is never written in: the words say who fills it', async () => {
+test('what the worker writes never goes into a secret field: the words say what does', async () => {
   const phone = new PretendPhone([
     { cls: 'FrameLayout' },
     { in: 0, cls: 'EditText', edit: true, password: true, hint: 'Password', bounds: [0, 0, 1000, 100] },
   ]);
   const { page, n } = await open(phone);
-  assert.match(await page.do({ do: 'type', n: n('Password'), text: 'hunter2' }) ?? '', /secret field, only the person fills it/);
+  assert.match(await page.do({ do: 'type', n: n('Password'), text: 'hunter2' }) ?? '', /secret field: only a saved login goes in there/);
   assert.deepEqual(phone.did, []);
 });
 test('scrolling takes the list, also upwards, and says when it ends', async () => {
@@ -244,6 +244,28 @@ test('what a phone can\'t do is said without asking it', async () => {
     assert.ok(await page.do(command), JSON.stringify(command));
   }
   assert.deepEqual(phone.asked, []);
+});
+
+test('a PC program without any field takes typed words and the Enter right after them; beside fields, or for a lone Enter, it does not', async () => {
+  const sum: Row[] = [{ cls: 'Window' }, { in: 0, cls: 'Button', text: 'Seven', clickable: true, bounds: [0, 0, 100, 100] }];
+  const steps: object[] = [];
+  const on = async (rows: Row[]) => {
+    const phone = new PretendPhone(rows);
+    return (await open(phone, { pc: true, step: async (step) => {
+      if (!step.act) return phone.step(step);
+      const { seen: _, ...rest } = step;
+      steps.push(rest);
+      return { done: true, screen: phone.now };
+    } })).page;
+  };
+  const page = await on(sum);
+  assert.match(await page.do({ do: 'key', keys: 'enter' }) ?? '', /press the thing itself/);
+  assert.equal(await page.do({ do: 'write', text: '12*34' }), null);
+  assert.equal(await page.do({ do: 'key', keys: 'enter' }), null);
+  assert.match(await page.do({ do: 'key', keys: 'enter' }) ?? '', /press the thing itself/);
+  assert.match(await page.do({ do: 'write', text: 'a\nb' }) ?? '', /no field is chosen/);
+  assert.match(await (await on(INBOX)).do({ do: 'write', text: 'x' }) ?? '', /no field is chosen/);
+  assert.deepEqual(steps, [{ act: 'text', mode: 'add', text: '12*34' }, { act: 'key', keys: 'enter' }]);
 });
 
 test('an answer of the app is read as data: wrong shapes are dropped', () => {

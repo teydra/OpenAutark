@@ -2,7 +2,7 @@
 // isolated profile. The agent's turn hangs on a native tool ([[hang:bash …]]), so it keeps working:
 //   * the composer always sends, disabled without content; its Plus menu greys nothing out (04.11.2026); no conversation toggle. A 1:1 preview
 //     omits the sender and is named after the agent (B-050 K2: "<agent> · Release"). The header's live line opens the
-//     live bar's line, whose task link opens the task (its chat – 04.12.2026);
+//     work view's job, whose task link opens the task (its chat – 04.12.2026);
 //   * a normal message sent while the agent works goes out and reaches the running turn (journal note
 //     'steered'), the turn is not interrupted;
 //   * the Send button's right-click menu › "Send as important" sends the draft as 'important' at once and it is
@@ -79,10 +79,11 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
   const taskWorking = rpc.waitFor('agent.activity', (event) => event.active.some((run) => run.agentId === manager.id && run.chats?.includes(chat.id) && run.taskId), 30_000);
   const task = await rpc.call('tasks.create', { conversationId: chat.id, title: 'Ship the release [[hang:bash]]', to: manager.id });
   await taskWorking;
-  await page.locator('.chat-header .chat-live').waitFor({ timeout: 15_000 });
-  // 20.11.2026: the header's live line opens the live bar's line; the task a run works on is a link there (no live block in the history).
-  await page.locator('.chat-header .chat-live').click();
-  const taskLink = page.locator('.live-bar .live-bar-task', { hasText: task.title });
+  const job = page.locator('.work-view .work-tap[data-run-id]');
+  await job.waitFor({ timeout: 15_000 });
+  // Its line above the composer opens the job; the task a run works on is a link there (no live block in the history).
+  await job.click();
+  const taskLink = page.locator('.work-view .work-way.task', { hasText: task.title });
   await taskLink.waitFor();
   await taskLink.click();
   // the task opens as the normal chat (04.12.2026): its name in the chat header
@@ -90,7 +91,7 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
   await detail.locator('.chat-title', { hasText: task.title }).waitFor();
   assert.match(await page.evaluate(() => location.hash), new RegExp(`^#/tasks/${task.id.replace(/\./g, '\\.')}`), 'the task link opens the task');
   await page.evaluate(id => { location.hash = `#/chat/${id}`; }, chat.id);
-  await page.locator('.live-bar .live-bar-line').waitFor();
+  await page.locator('.work-view .work-tap').waitFor();
   await shot('no-stop-00-task-link');
   const idle = rpc.waitFor('agent.activity', event => !event.active.some(run => run.agentId === manager.id), 15_000);
   await rpc.call('tasks.finish', { id: task.id, status: 'dropped' });
@@ -114,8 +115,8 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
   assert.equal(await plusMenu.locator('[role^="menuitem"]:disabled').count(), 0, 'no entry is greyed out');
   await page.keyboard.press('Escape');
   await plusMenu.waitFor({ state: 'hidden', timeout: 5_000 });
-  // 13.11.2026: who works shows in the live bar above the composer (ui/chat/LiveBar.tsx).
-  await page.locator('.live-bar .live-bar-line').waitFor();
+  // 13.11.2026: who works shows in the work view at the end of the messages (ui/chat/WorkView.tsx).
+  await page.locator('.work-view .work-tap').waitFor();
   await shot('no-stop-01-working-empty-light');
 
   // A draft enables Send; calls remain in the header.
@@ -173,7 +174,7 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
   const pill = page.locator('.status-host .status-note[data-notice="work-stop"]');
   await pill.waitFor({ timeout: 10_000 });
   assert.match((await pill.textContent()) ?? '', /Agent work stopped/);
-  await page.waitForFunction(() => !document.querySelector('.chat-header .chat-live'), undefined, { timeout: 15_000 });
+  await page.waitForFunction(() => !document.querySelector('.work-view .work-tap[data-run-id]'), undefined, { timeout: 15_000 });
   assert.equal(await actions.locator('[aria-label="Stop"]').count(), 0, 'still no Stop in the composer');
   await shot('no-stop-06-stopped-light');
   await page.emulateMedia({ colorScheme: 'dark' });

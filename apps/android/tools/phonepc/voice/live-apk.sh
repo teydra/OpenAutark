@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # The runtime and the app for voice.mjs --live: a copy of the built runtime whose ChatGPT is on this machine (../live-runtime.mjs), and a
 # copy of the app with that runtime inside, signed with a key made here and forgotten. The built ones stay as they are.
-# Run: ANDROID_HOME=<sdk> bash live-apk.sh <autark-runtime-linux-x64.tar.gz> <phonepc.apk> <empty folder>
+# Run: ANDROID_HOME=<sdk> bash live-apk.sh <autark-runtime-linux-x64.tar.gz> <phonepc.apk> <empty folder> [quick-runtime.mjs, for moon-key.mjs]
 #      gives <folder>/autark-runtime (for the office PC) and <folder>/phonepc.apk
 set -euo pipefail
 archive="$(realpath "$1")"; app="$(realpath "$2")"; mkdir -p "$3"; to="$(cd "$3" && pwd)"; cd "$(dirname "$0")"
 tools="$(ls -d "$ANDROID_HOME"/build-tools/36* | tail -1)"
 tar -xzf "$archive" -C "$to"
-node ../live-runtime.mjs "$to/autark-runtime"
+node "../${4:-live-runtime.mjs}" "$to/autark-runtime"
 mkdir -p "$to/in/assets/phonepc"
 # As scripts/runtime-tarball.mjs packs it; the name in the app is .tgz (native/pack.sh).
 tar --sort=name --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX -C "$to" -czf "$to/in/assets/phonepc/autark-runtime.tgz" autark-runtime

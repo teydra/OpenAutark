@@ -3,7 +3,7 @@ description: "I open this when I copy photos, videos or other files between the 
 ---
 
 <!--
-minApp: 0.3.77
+minApp: 0.3.77-beta.6
 -->
 
 # Shared files on Android (website app only)
@@ -23,7 +23,7 @@ I use `phone.files` on the PC the phone is linked to (`device` names another PC;
 - If files are off, I ask the person to tap **Let the AI access shared files**
   or open **Settings › Devices › Shared files**. They approve with biometrics
   and Android's file permission. That approval is theirs, not mine.
-- If the link drops or the daily relay cap runs out, I run the same copy again
+- If the link drops, I reconnect the devices and run the same copy again
   with the same phone, path and local filename. For large videos I use the
   same network when possible. Autark resumes from the partial file and verifies
   the whole result. Android may clear its partial cache; without it the copy

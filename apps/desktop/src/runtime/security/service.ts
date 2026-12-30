@@ -50,6 +50,7 @@ import type { FileScope, GateRequest, GateResult, SecurityService } from './gate
 import { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText, heldEarlierText, waitedText, waitingText } from './gate-words.ts';
 import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
 import { callChatOf } from '../agents/chat-line.ts';
+import { goOn } from '../agents/team-rest.ts';
 import { actingAs } from '../settings/security-log.ts';
 import { refuseOnMemberPc } from './pc-security.ts';
 import { allowPaidUse, checkClickAnswer, PAID_ON } from './person-click.ts';
@@ -334,6 +335,7 @@ export class Security implements SecurityService {
       :`${name} answered my request "${request.summary}": ${answerWords(request, answer)}. ${request.click ? `Paid use is on now. ${PAID_ON}` : answer === 'once' && !allowsLateGrant(request)
         ? `The old Yes did not run or authorize the step. I ask again only if I still need it.`
         : `The same step goes through now${answer === 'once' ? ' – once' : ''}.`}`;
+    goOn(this.services(), [request.agentId]); // 3.1.65: the person's answer, like every other
     this.wakeWith(request, note);
   }
 

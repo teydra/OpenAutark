@@ -119,6 +119,10 @@ final class AppModel: ObservableObject {
     var offers: CompanyOffers?
     let deleted: DeletedCompanies
     var adding: (key: String, name: String, run: Pairing?)?
+    /// "New company" (AppNewCompany): the asking over the open link, its card on the connect level, and the company it made while that is added here.
+    var making: NewCompany?
+    @Published var newCompany: NewCompanyCard?
+    var newKey: String?
     var offerRun = 0 // two requests to the same company are still different requests
     let connector: WebSocketConnector
     private var connection: PhoneConnection?
@@ -752,7 +756,7 @@ final class AppModel: ObservableObject {
         case "offers": pushOffers(); offers?.ask()
         case "offerAdd": if let key = Json.str(message, "key") { addOffer(key) }
         case "switch": if let id = Json.str(message, "id") { switchCompany(id) }
-        case "add": cancelable = true; typed = ""; self.message = ""; screen = .start
+        case "add": cancelable = true; typed = ""; self.message = ""; newCompany = nil; screen = .start
         case "forget": askForget = true
         case "ai.consent": askAiConsent() // Settings › Devices › AI data use
         case "hey.setup": showHeyAutark() // Settings › General › Hey Autark
@@ -800,6 +804,7 @@ final class AppModel: ObservableObject {
         var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "leave": true, "signIn": true, "signInPage": true, "offers": true]
         if AppModel.hasHeyAutark { status["heyAutark"] = true }
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
+        if !isConnected, let hint = RelayLink.connectionHint(text) { status["connectionHint"] = hint }
         if let link = connection {
             if !link.pcs.isEmpty { status["online"] = link.linkedCount; status["total"] = link.pcs.count }
             if link.limitUntil > 0 { status["limit"] = link.limitUntil }

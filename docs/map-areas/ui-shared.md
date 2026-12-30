@@ -5,12 +5,13 @@
 - `ui/blocks` - renders chat blocks: markdown, code, mermaid, ask cards, mini-app frames, and the ui widgets (chart, form, record, table...) | worth a look: ui/recorder.ts:1, pcm-recorder.ts:1 vs lib/pcm.ts:1 and chat/composer/record-take.ts:1 are three recording paths; ui/media-stream.ts:1 vs lib/media-stream.ts:1 same name, different job
 - `ui/pwa` - phone-app layer: install, service worker, native bridge, phone link/companies/downloads, pull-refresh, idb | worth a look: units.ts vs unit-views.ts
 - `ui/tasks` - Tasks page, calendar, to-do rows/widgets, task chat, asks strip and related pure models | worth a look: work-model.ts:1 and task-state.ts:1 each hold a few small task rules
-- `ui/shell` - app frame: rail, sidebar, window bar, mobile shell, command palette, shortcuts, quota rail, update button | Rail.tsx holds the destinations and badges for the phone's tabs too; live-state.ts follows one runtime state (work-stop.ts, computer-activity.ts) | worth a look: nav-order.ts:1 (rule) vs rail-order.ts:1 (state); QuotaRail.tsx:1 with quota-stack.ts:1
+- `ui/shell` - app frame: rail, sidebar, window bar, mobile shell, command palette, shortcuts, quota rail, update button | Rail.tsx holds the destinations and badges for the phone's tabs too; live-state.ts follows one runtime state (work-stop.ts, computer-activity.ts); friends/ is People: friends by My ID, their chat and call, on PC and phone (call.ts the rules of a call, call-here.ts this device's sound) | worth a look: nav-order.ts:1 (rule) vs rail-order.ts:1 (state); QuotaRail.tsx:1 with quota-stack.ts:1
 - `ui/calls` - Calls page and call overlay: incoming call, in-call view, roster, floor queue, share strip, call live store | worth a look: AddSheet.tsx:16, CallSheet.tsx:135, AudioPicker.tsx:30 sheets; fake-live.ts:1 test double in production tree; overlaps ui/chat/call/*
 - `ui/team` - team views: agent and person pages, org tree, activity runs, model picker, profiles | worth a look: model.ts:1, agent-model.ts:1, agent-core-model.ts:1 and profile-model.ts:1 are four model files; AgentActivity.tsx:1 vs run-items.tsx:1 vs run-steps.tsx:1 vs step-view.ts:1
 - `ui/onboarding` - first-run cards: about, AI plan setup, connect, old data choices, security mode | worth a look: plan-setup.ts:1, plan-actions.tsx:1, plan-status.ts:1 overlap settings ModelSetup.tsx:1; security-mode.ts:1 duplicates Settings security
 - `ui/splits` - split view showing parallel agent parts as lanes with text and menu | worth a look: split-lanes.ts:1/split-model.ts:1/SplitRows.tsx:1 vs team activity run rows
 - `ui/meeting` - meeting room view: tiles, bar, controls, sound | worth a look: MeetingView.tsx:1 overlaps calls InCall.tsx:1 and Roster.tsx:1 (two call-like UIs)
+- `ui/camera` - the own camera's picture: turned, mirrored, zoomed, for calls and video recordings alike; the look is remembered per camera
 - `ui/repair` - repair screen shown when the app fails to start, with state and texts
 - `ui/boot` - startup: desktop bootstrap, readiness gate, voice-live flag | worth a look: voice-live.ts:1 is 100 lines for one boolean
 - `ui/sandbox` - wf.ts: the workflow API injected into sandboxed mini-app frames
@@ -19,12 +20,13 @@
 - `ui/main.tsx` - UI entry point: mounts App and starts boot
 - `ui/preview` - page.ts: preview page builder for a file or page
 - `ui/env.d.ts` - TypeScript ambient declarations for the UI build
+- `shared/media` - several people's pictures as one, for both ends of a call's seat in an outside meeting (main sends the function into the page as text)
 - `shared/model` - shared data shapes and pure rules: chats, tasks, calls, providers, plans, security, pointers, devices | worth a look: hold-human.ts:1, pointer-human.ts:1, scroll-human.ts:1 triplet of humanized-motion code; providers.ts:1 + provider-entries.ts:1 + providers-connect.ts:1; call*.ts:1 six call files
 - `shared/api` - typed RPC method tables, events, protocol and host bridge between UI and runtime | worth a look: 25 methods-*.ts files (methods.ts:1 aggregates); workspace-browser.ts:1 vs workspace-browser-keys.ts:1
 - `shared/blocks` - parses and validates the AI's ui/ask/app blocks from message text | worth a look: lenient-json.ts:1, coerce.ts:1, validate.ts:1, shape.ts:1 four stages doing forgiving input repair
 - `shared/text` - pure text helpers: names, durations, when-phrases, step labels, permission words, normalize/clean | worth a look: clean.ts:1 vs normalize.ts:1; durationText run-notes.ts:28 duplicates ui/blocks/ui/Timer.tsx:24
 - `shared/voice` - voice conversation state, capture, vocabulary, WAV encoding and local model hints | worth a look: conversation.ts:1 and conversation-parts.ts:1 are 700 lines for one flow
-- `shared/link` - encrypted device-to-device channel: handshake, SAS, seal, tunnel, frames, dial; the two-digit proof of a new own device | worth a look: handshake.ts:1, sas.ts:1, tunnel.ts:1 and channel.ts:1 are the known phone-PC link-break area
+- `shared/link` - encrypted device-to-device channel: handshake, SAS, seal, tunnel, frames, dial; the two-digit proof of a new own device; `find/` (finder.ts is its door) and `typed/`: how devices find each other over public relays, in Node and in a browser page (nothing uses it yet) | worth a look: handshake.ts:1, sas.ts:1, tunnel.ts:1 and channel.ts:1 are the known phone-PC link-break area
 - `shared/secrets` - secret name rules, token patterns and text redaction | worth a look: token-patterns.ts:1 vs text/key-patterns.ts:1
 - `shared/flow` - small async helpers: lazy init, pending promises, timers, retry-again
 - `shared/company` - company codes and join proofs

@@ -87,7 +87,7 @@ public final class PairMeantTest {
             run.found(answer);
             run.pair(own.digits).ends();
             equal(PairTarget.SEVERAL, run.why, "digits of several companies");
-            check(run.why.contains("QR code") && !run.why.contains("join code"), "the way a phone has to name the company");
+            check(run.why.contains("QR code") && run.why.contains("join code"), "the two ways a phone has to name the company");
             check(run.paired == null && run.asked().isEmpty() && run.shown.isEmpty() && run.check == null, "nobody is asked");
             check(!run.finds().get(0).contains("company"), "digits name no key");
         }
@@ -414,7 +414,7 @@ public final class PairMeantTest {
     private static void callers() throws Exception {
         String app = "app/src/main/java/com/teydralab/autark/android/";
         check(source(app + "CompanyOffers.java").contains("code = key + \"#\" + code;"), "Add to this phone, and the request it becomes");
-        check(source(app + "pair/PairScreens.java").contains("PairTarget.company(paired.company.companyPub)"), "the company deleted from this phone");
+        check(source(app + "pair/PairScreens.java").contains("paired.company.companyPub + \"#\" + paired.company.companyId"), "the company deleted from this phone");
         check(source(app + "pair/PairScreens.java").contains("one != null && one.code().equals(code) ? one : null"), "and only that company");
         check(source("tools/phonepc/emulator-phone.mjs").contains("'remote.qr')).myId.url"), "the test phone takes the link");
         String offers = source(app + "CompanyOffers.java"), dialog = source(app + "OfferCode.java");
@@ -429,7 +429,7 @@ public final class PairMeantTest {
         check(screens.contains("look.text(OpenedLink.LINE") && screens.contains("opened.held() ? View.VISIBLE : View.GONE") && screens.contains("if (!opened.held()) link.setVisibility(View.GONE);"), "an opened link is said, until its key is gone");
         check(screens.contains("opened.changed(field[0].getText().toString());") && screens.contains("go(opened.go(id));"), "and only the digits that stand there count");
         String paste = screens.substring(Math.max(0, screens.indexOf("private static void pasted("))), field = source(app + "pair/CodeField.java");
-        check(paste.contains("String address = ConnectionAddress.address(text), code = ConnectionAddress.fromLink(address);") && paste.contains("opened = new OpenedLink(code);") && screens.contains("text -> pasted(text, field[0], link)"), "a link pasted into the field counts as an opened one");
+        check(paste.contains("String address = ConnectionAddress.address(text), code = ConnectionAddress.scanned(address);") && paste.contains("opened = new OpenedLink(code);") && screens.contains("text -> pasted(text, field[0], link)"), "a link pasted into the field counts as an opened one");
         check(field.contains("if (text.length() < 2) return null;") && field.contains("String number = ConnectionAddress.number(text);") && field.contains("link.accept(text)") && field.contains("field.setFilters(all);"), "and the field hands it on whole");
         check(field.contains("if (ConnectionAddress.fits(text, into.toString(), from, to)) return null;") && field.contains("if (number != null && number.length() == 9) { field.setText(number);"), "nine pasted digits take the whole field, fewer go in when they fit");
         check(field.indexOf("setFilters(") < field.indexOf("static EditText four("), "the four digits take none");
@@ -530,7 +530,7 @@ public final class PairMeantTest {
         /** The fingerprints the pairing's messages went to. */
         List<String> asked() {
             List<String> out = new ArrayList<>();
-            for (String text : server.texts) { Map<String, Object> frame = Json.object(text); if ("pair".equals(frame.get("t"))) out.add(Json.str(frame, "to")); }
+            for (String text : server.texts) { Map<String, Object> frame = Json.object(text); if ("intro".equals(frame.get("t"))) out.add(Json.str(frame, "to")); }
             return out;
         }
 

@@ -37,6 +37,7 @@ function spokenTarget(id: string, chatRef?: string): boolean {
 
 export interface SpokenDeps {
   spokenMoon?: HeyDeps['spokenMoon'];
+  openMoon?: HeyDeps['openMoon'];
   clear?: boolean;
   rpc: FloatDeps['rpc'];
   bar: HeyBar;
@@ -96,9 +97,10 @@ export async function doSpoken(words: string, deps: SpokenDeps): Promise<SpokenA
   }
   if (command?.kind === 'moonwalk') {
     if (!deps.clear || deps.asked || deps.bar.view().text.trim()) { await draft(words); return; }
+    if (!command.text) { deps.openMoon?.(); return; }
     let state: MoonwalkState;
     try {
-      state = await deps.rpc.call('moonwalk.start', { job: command.text });
+      state = await deps.rpc.call('moonwalk.start', { job: command.text, pc: true });
     } catch (error) {
       if (off()) return;
       await draft(words);

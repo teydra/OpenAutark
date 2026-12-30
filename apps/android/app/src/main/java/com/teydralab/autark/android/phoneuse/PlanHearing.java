@@ -22,12 +22,14 @@
 // phone away AWAY_TIMES times in a row (turnedAway). After the last two the pairing stays until the person taps it away, and a phone
 // the company takes back (paired again: its old row goes first) gets a login at its next link (returned).
 // Pure Java (the PC, HTTP and the keep behind interfaces), so a host test pins it (test/phoneuse/PlanHearingTest.java).
+// 3.1.71: line() opens the live line with the same login (MoonLine: words while they are spoken), at api.openai.com.
 // Never: logs or shows a token or an account id, or stores one on disk other than through Keep; sends the audio or the
-// token anywhere but the one endpoint; follows a redirect; refreshes a token itself.
+// token anywhere but OpenAI's endpoints named here and in HearingModel and MoonLine; follows a redirect; refreshes a token itself.
 package com.teydralab.autark.android.phoneuse;
 
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.WebSocketClient;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -162,6 +164,25 @@ public final class PlanHearing {
         Login login = place == null ? null : held(place, SpeechLang.valid(language), false, clock.getAsLong());
         if (login == null) throw new Missed("no login at hand"); // nor is there one while the direct way rests (ask)
         return AccountFill.without(text(send(login, audio, "audio/wav", "name.wav", timeoutMs), login.token), login.names);
+    }
+
+    /** The live line, dialled with the login this phone already has. Missed otherwise, and nothing else changes by it: whether the login
+     *  still counts is for the sentences to find out, which are read by hear() anyway. Not the main thread. */
+    WebSocketClient line(String language, WebSocketClient.Listener listener) throws Missed {
+        String place = pc.place();
+        Login login = place == null ? null : held(place, SpeechLang.valid(language), false, clock.getAsLong());
+        if (login == null) throw new Missed("no login at hand");
+        StringBuilder headers = new StringBuilder();
+        for (Map.Entry<String, String> header : authorized(login).entrySet()) headers.append(header.getKey()).append(": ").append(header.getValue()).append("\r\n");
+        WebSocketClient socket = null;
+        try {
+            socket = WebSocketClient.connect(MoonLine.URL, listener, headers.toString());
+            socket.sendText(MoonLine.hello(login.language));
+            return socket;
+        } catch (IOException failed) {
+            if (socket != null) socket.close();
+            throw new Missed("the live line was not reached");
+        }
     }
 
     /**

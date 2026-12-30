@@ -26,11 +26,14 @@ final class WorkFolders {
     /** The first company's workspace (runtime/system/paths.ts). */
     private static final String FOLDER = "Workforce";
 
+    private final String top;
     private final File ready;
     private final Path home;
 
     /** `phonepc`: the folder LinuxHome owns. It is only read here: looking must not begin a Linux that nobody asked for. */
-    WorkFolders(File phonepc) {
+    WorkFolders(File phonepc) { this(phonepc, TOP); }
+    WorkFolders(File phonepc, String top) {
+        this.top = top;
         ready = new File(phonepc, LinuxHome.READY);
         home = new File(phonepc, LinuxHome.HOME).toPath();
     }
@@ -45,7 +48,7 @@ final class WorkFolders {
     Path of(String id) throws FileNotFoundException {
         if (id == null || !there()) throw none();
         String[] names = id.split("/", -1);
-        if (!names[0].equals(TOP)) throw none();
+        if (!names[0].equals(top)) throw none();
         Path at = home.resolve(FOLDER);
         for (int i = 1; i < names.length; i++) {
             if (!shown(names[i]) || !folder(at)) throw none();
@@ -71,7 +74,7 @@ final class WorkFolders {
     String create(String parent, String name, boolean asFolder) throws IOException {
         Path folder = of(parent);
         if (!shown(name)) throw new IOException("This name does not work here.");
-        if (parent.equals(TOP)) Files.createDirectories(folder);
+        if (parent.equals(top)) Files.createDirectories(folder);
         if (!folder(folder)) throw none();
         return parent + "/" + free(name, asFolder, one -> {
             if (asFolder) Files.createDirectory(folder.resolve(one)); else Files.createFile(folder.resolve(one));

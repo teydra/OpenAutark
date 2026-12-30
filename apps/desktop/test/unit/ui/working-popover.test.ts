@@ -1,8 +1,8 @@
 // The chat's live texts as data (chat/live-text.ts modelLine, doingText): a live run's "model · effort" comes from the
 // running run's live values, before that from the message's meta, never invented; what it does reads the same
 // everywhere – its step before its note, a bare tool name as what the agent does, a context fold's as "Folding its
-// context". Plus the wiring the window relies on (20.11.2026): the header's live line is a button for everyone that
-// opens the lines of the live bar above the composer – the one place with steps, Stop and task.
+// context". Plus the wiring the window relies on: the work stands in one place, the piece above the composer (WorkView.tsx) with
+// steps, Stop and task; the header says who the chat is with and draws none of it a second time (29.12.2026).
 // Owns: these assertions only. Never: renders or reads the store.
 
 import { test } from 'node:test';
@@ -36,30 +36,26 @@ test('doingText: the one text for what a running run does – its step before it
 
 const source = (file: string, dir = 'chat') => readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui', dir, file), 'utf8');
 
-test('22.11.2026: a context fold says "Folding its context" instead of its step – in the bar\'s line and the header\'s line', () => {
+test('22.11.2026: a context fold says "Folding its context" instead of its step – in the job\'s row and the header\'s line', () => {
   assert.equal(doingOf({ step: 'Reading a.pdf', note: 'bash', fold: true }), FOLD_TEXT);
   assert.equal(doingOf({ step: 'Reading a.pdf', note: 'bash' }), 'Reading a.pdf');
   assert.equal(doingOf({ note: 'bash' }), 'bash');
   assert.equal(doingText({ step: 'Reading a.pdf', note: 'bash', fold: true }), 'Folding its context');
-  assert.match(source('LiveBar.tsx'), /const step = lineText\(run\);/, 'the bar\'s line reads it too (live-text.ts lineText → doingText)');
+  assert.match(source('WorkRow.tsx'), /lineText\(run\)/, 'the row\'s title reads it too (live-text.ts lineText → doingText)');
   assert.match(source('live-text.ts'), /const doing = doingText\(run\);/);
 });
 
-test('one formatter: the bar, the Work page and Team say what a run does with doingText, never its raw note', () => {
-  for (const [file, dir] of [['LiveBar.tsx', 'chat'], ['model.ts', 'team']] as const) {
-    assert.match(source(file, dir), file === 'LiveBar.tsx' ? /lineText\(/ : /doingText\(/, file);
+test('one formatter: the work view, the Work page and Team say what a run does with doingText, never its raw note', () => {
+  for (const [file, dir] of [['WorkRow.tsx', 'chat'], ['model.ts', 'team']] as const) {
+    assert.match(source(file, dir), file === 'WorkRow.tsx' ? /lineText\(/ : /doingText\(/, file);
   }
 });
 
-test('wiring: the live line is a button for everyone that opens the chat\'s live bar lines; no popover draws them twice', () => {
-  const line = source('LiveLine.tsx');
-  assert.ok(!/<span[^>]*class="chat-live[\s"]/.test(line), 'never plain text (its inner .chat-live-text span aside)');
-  assert.match(line, /<button type="button" class="chat-live tabular"[^>]*aria-expanded=\{props\.open\}/);
+test('wiring: the piece above the composer is the one place that shows the work; the header keeps its resting line', () => {
   const header = source('ChatHeader.tsx');
-  assert.match(header, /open=\{linesOpen\(runIds\)\} onToggle=\{\(\) => toggleLines\(runIds\)\}/, 'the line opens the bar\'s lines');
-  assert.doesNotMatch(header, /Popover/);
-  assert.match(source('LiveBar.tsx'), /export function toggleLines\(runIds: readonly string\[\]\): void/);
-  const more = source('LiveBarMore.tsx');
+  assert.match(header, /<span class="chat-resting">\{resting\}<\/span>/);
+  assert.doesNotMatch(header, /liveStatus|lineText|doingText|Popover/);
+  const more = source('WorkMore.tsx');
   assert.match(more, /run\.taskId && can\('tasks\.get'\)/, 'the task link for whoever may read tasks');
   assert.match(more, /onClick=\{\(\) => openTask\(task\)\}/);
 });

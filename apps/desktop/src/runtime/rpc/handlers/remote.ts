@@ -10,7 +10,9 @@
 // Owns: param checks. Never: request logic, or returning keys or session secrets.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { codeLink } from '../../../shared/company/index.ts';
+import { codeLink, isCompanyQr, readPairCode } from '../../../shared/company/index.ts';
+import { readQr } from '../../../shared/link/find/links.ts';
+import { fingerprintOf, fromB64url } from '../../devices/keys.ts';
 import { heldBy, WITH_ANOTHER_USER } from '../../remote/already-here.ts';
 import { approvedPhone, linkProfile, markedPhone, takePhone } from '../../remote/profile-phone.ts';
 import { takeWish } from '../../person/line-ticket.ts';
@@ -21,7 +23,7 @@ import { ownWord } from '../own-word.ts';
 import { companyWithCode } from '../../root/companies.ts';
 import { sameUser } from '../../root/local-users.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
-import { input, optText, pairCode, text } from '../params.ts';
+import { input, optText, pairLine, text } from '../params.ts';
 import type { HandlerContext, HandlerTable, MethodSpec } from '../table.ts';
 
 const NAME = { type: ['string', 'null'], maxLength: 200 };
@@ -29,10 +31,23 @@ const NAME = { type: ['string', 'null'], maxLength: 200 };
 const CODES_MS = 3_000;
 
 /** The folder a refusal of remote.find names to this caller: one of this company's own user to everyone, another user's only
- * to the person at this PC, whose picker asks here. Undefined: the refusal leaves the field out (null is the first folder). */
+ * to the person at this PC. Undefined: the refusal leaves the field out (null is the first folder). */
 function folderFor({ scope, services }: Pick<HandlerContext, 'scope' | 'services'>, id: string | null | undefined): string | null | undefined {
   if (id === undefined || sameUser(services.host.app, id)) return id;
   return scope.kind === 'owner' && isPersonScope(scope) ? id : undefined;
+}
+
+/** Is `line` (pairLine) a code of this very company: its ID or this person's, and with a link its key too – two companies can
+ * have the same nine digits –, or the QR code of this device? */
+function isOwn(line: string, extras: Pick<HandlerContext['extras'], 'remote' | 'company'>): boolean {
+  const { remote } = extras;
+  if (isCompanyQr(line)) {
+    const device = remote.deviceKey?.();
+    return device !== undefined && fingerprintOf(fromB64url(device)) === Buffer.from(readQr(line)!.fingerprint).toString('hex');
+  }
+  const { digits, company } = readPairCode(line);
+  const { companyId, myId } = remote.ids();
+  return (!company || company === extras.company.keys.pub()) && (digits === companyId || digits === myId);
 }
 
 export function register(table: HandlerTable): void {
@@ -43,26 +58,25 @@ export function register(table: HandlerTable): void {
   } }, (_params, ctx) => { const { remote } = ctx.extras; remote.codesShown(); return remote.state(); }); // 11.12.2026: the codes are on screen – the linking window
   table.add('remote.find', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'Owner: is a device of the company this code names reachable, and is it not on this PC already? Asks nobody to accept ("+" › Connect to an existing company, before a new company is made here).',
+    description: 'Owner: is the company this code names not on this PC already? Asks nobody to accept ("+" › Connect to an existing company, before a new company is made here).',
     properties: { code: { type: 'string', maxLength: 200 } },
     required: ['code'],
     additionalProperties: false,
   } }, async (params, ctx) => {
     const { remote } = ctx.extras;
     const { app } = ctx.services.host;
-    const pair = pairCode(input(params), 'code');
-    const { digits: code, company } = pair;
+    const line = pairLine(input(params), 'code');
     await remote.keyReady();
-    const { companyId, myId } = remote.ids();
-    // each refusal names the folder that holds the company (HeldHere, folderFor): the picker of this PC's users says whose it is by it
-    const ours = !company || company === ctx.extras.company.keys.pub(); // another company can have the same nine digits
-    if (ours && (code === companyId || code === myId)) throw new WorkforceError('conflict', 'This is your own code: it lets others join you. Enter the code the other side shows.', { details: { heldBy: heldBy(app) } });
-    const here = await companyWithCode(app, pair, { signal: ctx.signal, timeoutMs: CODES_MS });
+    // each refusal names the folder that holds the company (folderFor), so the asking window can say whose it is
+    if (isOwn(line, ctx.extras)) throw new WorkforceError('conflict', 'This is your own code: it lets others join you. Enter the code the other side shows.', { details: { heldBy: heldBy(app) } });
+    const here = await companyWithCode(app, line, { signal: ctx.signal, timeoutMs: CODES_MS });
     if (here) {
       const folder = folderFor(ctx, here.id);
       throw new WorkforceError('conflict', sameUser(app, here.id) ? `${here.label} is on this PC already. Open it from the menu at the company name.` : WITH_ANOTHER_USER, folder === undefined ? {} : { details: { heldBy: folder } });
     }
-    await remote.find(code, company ? { company } : {}, (held) => folderFor(ctx, heldBy(app, held)));
+    if (isCompanyQr(line)) return { ok: true as const }; // it names no company: whether it is here already shows once somebody there said yes
+    const { digits, company } = readPairCode(line);
+    await remote.find(digits, company ? { company } : {}, (held) => folderFor(ctx, heldBy(app, held)));
     return { ok: true as const };
   });
   table.add('remote.connect', { agent: 'person-secure', secure: true, params: {
@@ -210,7 +224,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('remote.decide', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'Owner: accept or decline a request waiting here or on another device (`via`). Accept needs `code`, the 4 or 8 digits the joining device shows; the third wrong one declines the request. The joining device names its person itself; a phone that pairs again may end its older rows (`replace`). `as`: the row\'s own `as` – refused when who joins has changed since.',
+    description: 'Owner: accept or decline a request waiting here or on another device (`via`). A row with `typed` takes two steps: `digits` – an accept with the four digits answers next: accept, and the row then says who asks; `accept` – an accept without a code lets it in, with `name` where it named nobody. Any other accept needs `code`, the 4 or 8 digits the joining device shows; the third wrong one declines the request. The joining device names its person itself; a phone that pairs again may end its older rows (`replace`). `as`: the row\'s own `as` – refused when who joins has changed since.',
     properties: {
       id: { type: 'string', maxLength: 40 },
       accept: { type: 'boolean' },
@@ -218,6 +232,7 @@ export function register(table: HandlerTable): void {
       folders: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50 },
       replace: { type: ['boolean', 'null'] },
       as: { type: 'string', maxLength: 200 },
+      name: { type: 'string', maxLength: 80 },
     },
     required: ['id', 'accept'],
     additionalProperties: false,
@@ -230,8 +245,8 @@ export function register(table: HandlerTable): void {
     // Only a phone gets the chosen companies with its Accept (requests.ts); a PC adds them itself once it is in (remote/company-offers.ts)
     const phone = ctx.extras.remote.state().incoming.find((request) => request.id === id)?.deviceKind === 'phone';
     const localPhone = phone && ctx.scope.kind === 'owner' && ctx.scope.desktop;
-    await ctx.extras.remote.decide(id, accept, { ...naming, ...(accept && ownWord(ctx) ? { byHand: true, ...(localPhone ? { localPhone: true } : {}) } : {}), ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (input) => ctx.services.host.openCompany!(input)) } : {}) });
-    return { ok: true as const };
+    const next = await ctx.extras.remote.decide(id, accept, { ...naming, ...(accept && ownWord(ctx) ? { byHand: true, ...(localPhone ? { localPhone: true } : {}) } : {}), ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (input) => ctx.services.host.openCompany!(input)) } : {}) });
+    return { ok: true as const, ...(next ? { next } : {}) };
   });
   // 2.1.87: join codes for a device with nobody at it (a cloud PC) – an Accept given ahead, answered by this device only
   table.add('remote.invite', { agent: 'person-secure', secure: true, params: {
@@ -259,22 +274,29 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => ({ revoked: ctx.extras.remote.revokeInvite(text(input(params), 'id', { max: 40 })) }));
   table.add('remote.qr', { agent: 'open', secure: true, params: {
     type: 'object',
-    description: 'Owner: the Company ID and My ID with their QR codes, whose links name the company\'s key (absent until this device has them).',
-    properties: {},
-  } }, async (_params, ctx) => {
+    description: 'Owner: the Company ID with a QR code that lets one device ask (half an hour), and My ID with its QR code; absent until this device has them. With `code`: only whether that is a code of this company, and no QR code opens.',
+    properties: { code: { type: 'string', maxLength: 200 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const { remote, pwa, company: { keys } } = ctx.extras;
     await remote.keyReady(); // 5.1.7: no empty QR while only the keychain was slow – the stored key is loaded again first
+    const asked = params as { code?: unknown } | undefined;
+    if (asked?.code !== undefined) return { sameCompany: isOwn(pairLine(input(params), 'code'), ctx.extras) };
     const { companyId, myId } = remote.ids();
-    const of = async (code: string | undefined) => {
-      const url = code && codeLink(code, keys.pub());
+    const text = await remote.qrText?.(); // the way without the server; without it, as in a test, the old link
+    const of = async (code: string | undefined, scan?: string) => {
+      const url = scan ?? (code && codeLink(code, keys.pub()));
       return code && url ? { code, url, qrDataUrl: await pwa.qr(url) } : undefined;
     };
-    const [company, me] = await Promise.all([of(companyId), of(myId)]);
+    const [company, me] = await Promise.all([of(companyId, text), of(myId)]);
     return { ...(company ? { companyId: company } : {}), ...(me ? { myId: me } : {}) };
   });
   table.add('remote.newCompanyId', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'Owner on a CEO\'s device: a new Company ID (for someone who left on bad terms) – every device takes the new key.',
     properties: {},
-  } }, async (_params, ctx) => ({ companyId: await ctx.extras.remote.newCompanyId() }));
+  } }, async (_params, ctx) => {
+    const companyId = await ctx.extras.remote.newCompanyId();
+    return companyId ? { companyId } : { pending: true as const };
+  });
 }

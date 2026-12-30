@@ -100,12 +100,12 @@
 .in-call .in-call-miss { color: var(--call-fg, inherit); } /* 3.1.100: why the live voice did not start – plain, above the AI-voice line */
 
 .in-call-body { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow: auto; }
-.in-call.phone .in-call-body { justify-content: center; }
+.in-call.phone .in-call-body { justify-content: safe center; }
 .call-roster { display: flex; flex-direction: column; gap: 10px; }
 .call-in-list { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 14px 18px; margin: 0; padding: 0; list-style: none; }
 .in-call.panel .call-in-list { justify-content: flex-start; flex-direction: column; gap: 8px; padding: 5px; } /* room for the speaking ring: the body scrolls, so it would cut it */
 .call-in { display: grid; justify-items: center; align-content: start; gap: 4px; width: 130px; text-align: center; }
-.in-call.panel .call-in { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; justify-items: start; column-gap: 10px; width: auto; text-align: left; }
+.in-call.panel .call-in { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; justify-items: start; column-gap: 10px; width: auto; max-width: 100%; text-align: left; }
 .in-call.panel .call-in-face { grid-row: 1 / span 3; align-self: start; }
 .call-in-face { position: relative; display: grid; place-items: center; border-radius: 50%; }
 .call-in-face::after { content: ''; position: absolute; inset: -4px; border: 3px solid transparent; border-radius: 30%; pointer-events: none; } /* the face is a rounded square */
@@ -117,6 +117,13 @@
   overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-align: inherit; cursor: pointer;
 }
 .call-in-doing:hover { color: var(--call-fg); text-decoration: underline; }
+.call-stops { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
+.call-stops > div { display: grid; gap: 2px; overflow-wrap: anywhere; font-size: calc(12px * var(--ui-text, 1)); }
+.call-stops .stop-run { justify-self: center; min-height: 32px; padding: 0 10px; background: var(--call-control); color: var(--call-fg); border-radius: 10px; }
+.call-stops .stop-run:hover:not(:disabled) { background: var(--call-control-hover); color: var(--call-fg); }
+.in-call.panel .call-stops, .in-call.panel .call-in-why { grid-column: 2; }
+.in-call.panel .call-stops .stop-run { justify-self: start; }
+.in-call.phone .call-stops .stop-run, .call-listening-list .call-stops .stop-run { min-height: 44px; }
 .call-in-why { color: var(--call-muted); font-size: calc(11px * var(--ui-text, 1)); font-style: italic; }
 .call-people { margin: 0; color: var(--call-person); font-size: calc(13px * var(--ui-text, 1)); text-align: center; }
 .call-listening {
@@ -125,8 +132,9 @@
 }
 .call-listening:hover { background: var(--call-control-hover); }
 .call-listening-list ul { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; max-height: 320px; overflow: auto; }
-.call-listening-list li { display: flex; align-items: center; gap: 8px; }
-.call-listening-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-listening-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.call-listening-list .call-stops { grid-column: 2 / -1; justify-self: start; }
+.call-listening-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .call-gate-line { margin: 0; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); }
 
 .call-knock {

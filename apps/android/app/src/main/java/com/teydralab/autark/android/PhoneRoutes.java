@@ -12,6 +12,9 @@ public final class PhoneRoutes {
     /** The intent extra that carries a route (notifications, shortcuts in res/xml/shortcuts.xml). */
     public static final String EXTRA = "route";
 
+    /** Separate action so the original host (request code 0) never shares the summary's PendingIntent. */
+    public static final String OPEN_HOST = "com.teydralab.autark.android.OPEN_HOST";
+
     private PhoneRoutes() {}
 
     /** The route when it is one of the phone UI's places, else null. */

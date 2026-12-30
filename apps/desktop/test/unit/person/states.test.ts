@@ -275,7 +275,7 @@ test('a first start by itself backs off for the same lock as a press', async (t)
   } finally { lock.release(); }
   await office.service.start();
   assert.ok(await numberOf(office));
-  assert.equal(at.records.size, 1);
+  await until('the server knows it', () => at.records.size === 1); // the number shows before the server has it
 });
 
 test('"Use another My ID" as a first device: it leaves, the others keep it with Remove, and both have a number', async (t) => {

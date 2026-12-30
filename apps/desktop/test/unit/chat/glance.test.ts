@@ -1,7 +1,7 @@
 // The short progress line of a job in its chat (runtime/chat/glance.ts): the helper is asked only when somebody looks,
 // something new was said and its own pause is over; it reads what the workers and their parts said, never a tool's output or
-// work the chat's people may not read; a number shows only when a worker wrote it or this PC counted it; without a helper,
-// or when it fails, the line keeps the run's own step.
+// work the chat's people may not read; a number is the worker's, this PC's count or marked as an estimate; without a helper,
+// or when it fails, the line keeps the run's own step, and the log says why.
 // Owns: these assertions only. Never: an engine, a timer or a real helper.
 
 import { test } from 'node:test';
@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
 import { chatOrigin } from '../../../src/shared/model/origin.ts';
-import { accepted, FAIL_MS, FIRST_MS, lookAt, type GlanceServices } from '../../../src/runtime/chat/glance.ts';
+import { FAIL_MS, FIRST_MS, lookAt, type GlanceServices } from '../../../src/runtime/chat/glance.ts';
+import { accepted } from '../../../src/runtime/chat/glance-answer.ts';
 import { allActivity, chatLiveOf } from '../../../src/runtime/chat/live.ts';
 import { keepHeard } from '../../../src/runtime/knowledge/acl.ts';
 import { personActivity } from '../../../src/runtime/people/events.ts';
@@ -161,7 +162,7 @@ test('a large group keeps even its last part in a compact question', async () =>
   assert.ok(f.asked[0]!.prompt.length < 5000);
 });
 
-test('a number shows only as a worker wrote it or this PC counted it', () => {
+test('a count shows only as a worker wrote it or this PC counted it; a percentage nobody wrote is an estimate', () => {
   const said = (...notes: string[]) => ({ notes });
   const count = (done: number, total: number, extra = {}) => ({ show: 'count', done, total, ...extra });
   assert.deepEqual(accepted(count(3, 5, { unit: 'pages' }), said('3 of 5 pages are written')), { done: 3, total: 5, unit: 'pages' });
@@ -174,8 +175,8 @@ test('a number shows only as a worker wrote it or this PC counted it', () => {
   assert.equal(accepted(count(1, 1), said('1 of 1')), undefined);
   assert.equal(accepted(count(6, 5), said('6 of 5')), undefined);
   assert.deepEqual(accepted({ show: 'percent', percent: 60, stage: 'Copying the films' }, said('60 % copied')), { stage: 'Copying the films', percent: 60 });
-  assert.equal(accepted({ show: 'percent', percent: 60 }, said('3 of 5 pages are written')), undefined, 'three of five pages is not 60 %');
-  assert.equal(accepted({ show: 'percent', percent: 60 }, said('80 % now', '60 % before')), undefined, 'an older percentage');
+  assert.deepEqual(accepted({ show: 'percent', percent: 60 }, said('3 of 5 pages are written')), { estimate: 60 }, 'three of five pages is not 60 %');
+  assert.deepEqual(accepted({ show: 'percent', percent: 60 }, said('80 % now', '60 % before')), { estimate: 60 }, 'an older percentage');
   assert.equal(accepted({ show: 'percent', percent: 140 }, said('140 %')), undefined);
 });
 
@@ -193,10 +194,14 @@ test('no helper, one that fails or answers nonsense: the step stays, and a faili
   f.s.splitHelper = false;
   assert.equal(await f.look(), false);
   let tries = 0;
+  const logged: string[] = [];
+  f.s.log = { ...f.s.log, warn: (text: string, data?: unknown) => { logged.push(`${text} ${JSON.stringify(data)}`); } };
   f.s.splitHelper = async () => { tries++; throw new Error('quota'); };
   assert.equal(await f.look(), false);
   assert.equal(await f.look(), false);
   assert.equal(tries, 1);
+  assert.equal(logged.length, 1, 'a failure can be found later');
+  assert.match(logged[0]!, /no progress line.*quota/);
   assert.equal(f.glance('run_a'), undefined);
   assert.equal(f.live.of(f.chat.id)[0]!.step ?? 'Reading form.tsx', 'Reading form.tsx');
   f.h.clock.advance(FAIL_MS);

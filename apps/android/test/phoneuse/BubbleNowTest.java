@@ -182,7 +182,10 @@ public final class BubbleNowTest {
         String back = method(button, "private void cameBack()");
         check(back.contains("BubbleNow.again(quickProblem, link != null && link.reachable(), open, openRow != null)) reload();") && back.contains("BubbleLock.readable(locked())"), "it reads the list that stands open");
         check(!back.contains("field") && !back.contains("closeRow") && !back.contains("post"), "and touches neither the text field nor a row");
-        check(button.split("cameBack", -1).length == 4 && button.contains("main.post(this::waitsChanged); main.post(this::cameBack); });") && button.contains("{ main.post(this::sync); main.post(this::cameBack); };"),
+        check(button.split("cameBack", -1).length == 4
+                && button.contains("UseLink.onReach(() -> { voiceChanged(); main.post(this::waitsChanged); main.post(this::cameBack); });")
+                && button.contains("private final Runnable onLink = () -> { main.post(this::sync); main.post(this::cameBack);")
+                && button.contains("UseLink.onLinked(onLink);"),
                 "only the way to the PC calls it, on the main thread: a failed look never does, so nothing goes round");
     }
 
@@ -212,16 +215,22 @@ public final class BubbleNowTest {
         check(method(button, "private void open()").contains("place.getBoolean(QUICK_OPEN, true)"), "it stands open until the person closes it");
         // the destination: what the head says at the tap, also when the words are still being heard; nothing else decides it
         String tap = method(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {");
-        check(tap.contains("BubbleNow.Row to = placed ? said.to : openRow;") && tap.contains("String toPlace = placed ? company() : openPlace;") && tap.contains("sendRow = to;") && tap.contains("sendPlace = toPlace;")
-                && tap.contains("submit(text, picture, to, toPlace, marks, placed ? said.at : 0);"), "Send takes the open row along, and what was said goes where that says");
+        check(tap.contains("BubbleNow.Row to = placed ? said.to : openRow;") && tap.contains("String toPlace = placed ? pc.origin() : openPlace;") && tap.contains("sendLink = pc;") && tap.contains("sendRow = to;") && tap.contains("sendPlace = toPlace;")
+                && tap.contains("submit(pc, text, picture, to, toPlace, marks, placed ? said.at : 0);"), "Send takes the open row along, and what was said goes where that says");
         String heard = method(button, "private void dictated(");
-        check(heard.contains("BubbleNow.Row to = sendRow;") && heard.contains("sendRow = null;") && !heard.contains("openRow"), "dictated words go where the tap said");
+        check(heard.contains("UseLink pc = sendLink;") && heard.contains("BubbleNow.Row to = sendRow;") && heard.contains("String toPlace = sendPlace;")
+                && heard.contains("sendLink = null;") && heard.contains("sendRow = null;") && heard.contains("sendPlace = null;")
+                && heard.contains("submit(pc, words, picture, to, toPlace, marks, 0);") && !heard.contains("openRow"), "dictated words go where the tap said");
         String dropped = method(button, "private void dropSend()");
-        check(method(button, "private void dropDictation()").contains("dropSend();") && dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
-        String handed = method(button, "private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {");
-        check(handed.contains("submit(text, picture, to, toPlace, tapped, at, ") && !handed.contains("openRow"), "the row and its company go along to where the line is sent");
-        String submit = method(button, "private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at, Map<String, Object> state, boolean same) {");
-        check(submit.contains("String company = to == null ? company() : toPlace;") && !submit.contains("openRow"), "a line goes to the company the row is from");
+        check(method(button, "private void dropDictation()").contains("dropSend();") && dropped.contains("sendLink = null;") && dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
+        String handed = method(button, "private void submit(UseLink pc, String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {");
+        int guard = handed.indexOf("if (pc == null || pc != UseLink.linked() || to != null && !pc.origin().equals(toPlace) || !home.maySubmit(pc.origin()))");
+        check(guard >= 0 && handed.indexOf("return;", guard) > guard
+                && handed.indexOf("submit(pc, text, picture, to, tapped, at, ") > handed.indexOf("return;", guard)
+                && !handed.contains("openRow"), "reject a switched link or a foreign row or draft before forwarding the tap");
+        String submit = method(button, "private void submit(UseLink pc, String text, TodoPost.Page picture, BubbleNow.Row to, List<String> tapped, long at, Map<String, Object> state, boolean same) {");
+        check(submit.contains("String company = pc.origin();") && submit.contains("entry = put(company, text, post, page, ")
+                && !submit.contains("openRow"), "a line goes to the company the row is from");
         String put = method(button, "private Outbox.Entry put(");
         check(put.contains("SDK_INT < 30 && (to == null || !to.people)) body"), "nobody else reads about a missing picture");
         String head = method(button, "private void renderHead()");

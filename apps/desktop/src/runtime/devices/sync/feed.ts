@@ -14,7 +14,7 @@ import { KvRepo } from '../../store/kv.ts';
 import type { Kind } from './kinds/kind.ts';
 import { waitsRenamed } from './read-marks.ts';
 import { markEarlier } from './agent-setup.ts';
-import { TABLES } from './tables.ts';
+import { TABLES, type Table } from './tables.ts';
 
 /** Only PCs that exchange lists again before taking renamed rows get this suffix (serve.ts). */
 export const moveOf = (epoch: string): string | undefined => epoch.split('.moved.')[1];
@@ -164,9 +164,13 @@ export class Feed {
     this.db.run(hereOnly('?', '?'), [kind, id]);
   }
 
-  /** The rows of `ids` went here because they were old (chat/old-lines.ts), right before this call in the same transaction: their lines tell nobody and stay as the memory that they were here, so apply.ts takes none of them again. */
-  keptOld(kind: string, ids: readonly string[]): void {
-    this.db.run(`UPDATE feed SET gone = 0, h = ? WHERE kind = ? AND id IN (${ids.map(() => '?').join(', ')})`, [OLD, kind, ...ids]);
+  /** `remove` takes the rows of `ids` from this PC because they are old (chat/old-lines.ts), in the caller's transaction: their lines tell nobody and stay as the memory that they were here, so apply.ts takes none of them again. Each keeps the version it had: nothing was changed, and a Delete from a PC that still has the row has to win. */
+  keptOld(kind: string, ids: readonly string[], remove: () => void): void {
+    const these = `kind = ? AND id IN (${ids.map(() => '?').join(', ')})`;
+    const had = this.db.all<Row>(`SELECT * FROM feed WHERE ${these}`, [kind, ...ids]);
+    remove();
+    this.db.run(`UPDATE feed SET gone = 0, h = ? WHERE ${these}`, [OLD, kind, ...ids]);
+    for (const { id, l, at, by } of had) this.db.run('UPDATE feed SET l = ?, at = ?, by = ? WHERE kind = ? AND id = ?', [l, at, by, kind, id]);
   }
 
   /**
@@ -265,6 +269,38 @@ export class Feed {
     for (const { id } of twins) if (arrived.has(id)) this.bumpChat(id);
   }
 
+  /** Lines for rows written before (the first start, a repair by hand): the time the row itself says, so the newer side wins. */
+  private addRows(table: Table, ids: string, params: string[]): void {
+    const key = table.key ?? 'id';
+    const all = this.db.all<{ name: string }>(`PRAGMA table_info(${table.name})`).map((column) => column.name);
+    const at = all.includes('updated_at') ? 'COALESCE(t.updated_at, 0)' : all.includes('created_at') ? 'COALESCE(t.created_at, 0)' : '0';
+    this.db.run(
+      `INSERT INTO feed (kind, id, seq, l, at, by, gone)
+       SELECT ?, t.${key}, (SELECT COALESCE(MAX(seq), 0) FROM feed) + ROW_NUMBER() OVER (ORDER BY ${all.includes('created_at') ? 't.created_at, ' : ''}t.${key}), ${at}, ${at}, '', 0
+         FROM ${table.name} t WHERE t.${key} IN (${ids})`,
+      [table.name, ...params],
+    );
+  }
+
+  /** The rows of the large tables that watch() left for later: each step looks at one page, adds the lines that are missing and says how many. */
+  *missingRows(): Generator<number> {
+    const limit = 256;
+    for (const table of TABLES) {
+      if (!table.large) continue;
+      const key = table.key ?? 'id';
+      for (let after = ''; ;) {
+        const rows = this.db.all<{ id: string; missing: number }>(
+          `SELECT k.${key} AS id, NOT EXISTS (SELECT 1 FROM feed f WHERE f.kind = ? AND f.id = k.${key}) AS missing
+             FROM ${table.name} k WHERE k.${key} > ? ORDER BY k.${key} LIMIT ?`, [table.name, after, limit]);
+        const missing = rows.filter((row) => row.missing).map((row) => row.id);
+        if (missing.length) this.addRows(table, 'SELECT value FROM json_each(?)', [JSON.stringify(missing)]);
+        yield missing.length;
+        if (rows.length < limit) break;
+        after = rows[rows.length - 1]!.id;
+      }
+    }
+  }
+
   /**
    * Notes every change of the shared tables from now on (TEMP triggers: this connection only) and adds the rows that have
    * no line yet, with the time the row says. Returns the off switch.
@@ -311,14 +347,11 @@ export class Feed {
              (SELECT h FROM feed WHERE kind = 'conversations' AND id = OLD.conversation_id AND h GLOB 'chat:*'), '')
            WHERE kind = '${table.name}' AND id = OLD.${key};` : '';
       trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, removed + taskMark + chatMark);
-      // Rows written before (the first start, a repair by hand): the time the row itself says, so the newer side wins.
-      const at = all.includes('updated_at') ? 'COALESCE(t.updated_at, 0)' : all.includes('created_at') ? 'COALESCE(t.created_at, 0)' : '0';
-      this.db.run(
-        `INSERT INTO feed (kind, id, seq, l, at, by, gone)
-         SELECT ?, t.${key}, (SELECT COALESCE(MAX(seq), 0) FROM feed) + ROW_NUMBER() OVER (ORDER BY ${all.includes('created_at') ? 't.created_at, ' : ''}t.${key}), ${at}, ${at}, '', 0
-           FROM ${table.name} t WHERE NOT EXISTS (SELECT 1 FROM feed f WHERE f.kind = ? AND f.id = t.${key})`,
-        [table.name, table.name],
-      );
+      // The ids are compared first, from the index alone: reading 226,000 files with their previews kept every start 5 s.
+      // Even that index takes 4 s from a cold disk, so a large table waits for missingRows. Not at its very first start:
+      // there the files come before the messages that show them.
+      if (table.large && this.db.get('SELECT 1 FROM feed WHERE kind = ? LIMIT 1', [table.name])) continue;
+      this.addRows(table, `SELECT k.${key} FROM ${table.name} k WHERE NOT EXISTS (SELECT 1 FROM feed f WHERE f.kind = ? AND f.id = k.${key})`, [table.name]);
     }
     markEarlier(this.db, this.now);
     // A chat travels with its members, the owner's read marks as their own line.

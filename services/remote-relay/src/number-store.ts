@@ -1,8 +1,9 @@
 // Where the numbers of people are kept (numbers.ts NumberStore): one Firestore document per number, named after it, with the
-// number, its long form and its state, and nothing else. Spoken to over its REST interface with a service account of a project
-// that holds only this. "Create" is one step in the database that fails when the document is there, so two servers at once
-// cannot both take a number. No client reaches this database: a rule there cannot see an address, so it could limit nobody.
-// Owns: the three calls, the account's login, reading the account from the environment. Never: limits, or a number, a long
+// number, its long form and its state, and nothing else. Beside them one document per day holds how often the server was
+// used (counts.ts: amounts only). Spoken to over its REST interface with a service account of a project that holds only this.
+// "Create" is one step in the database that fails when the document is there, so two servers at once cannot both take a
+// number. No client reaches this database: a rule there cannot see an address, so it could limit nobody.
+// Owns: the four calls, the account's login, reading the account from the environment. Never: limits, or a number, a long
 // form, the account or a login in an error or a log line.
 
 import { createPrivateKey, createSign, type KeyObject } from 'node:crypto';
@@ -114,6 +115,15 @@ export function firestoreNumbers(options: { project: string; login: { token(): P
     async setUp(number: string): Promise<void> {
       const { status } = await call('PATCH', `/numbers/${number}?updateMask.fieldPaths=state&currentDocument.exists=true`, { fields: { state: text('set up') } });
       if (status !== 200) throw failed('the update', status);
+    },
+    async add(day: string, amounts: Record<string, number>): Promise<void> {
+      // Added inside the database, so a restarted server and the one it replaces do not undo each other's numbers. A field's
+      // name is a version and a kind (counts.ts): in backquotes it may hold dots and spaces.
+      const fieldTransforms = Object.entries(amounts).map(([field, amount]) => ({ fieldPath: `\`${field}\``, increment: { integerValue: String(amount) } }));
+      // An update that names no field to replace: it makes the day's document when there is none and keeps what is in it.
+      const write = { update: { name: `${documents}/counts/${day}` }, updateMask: { fieldPaths: [] }, updateTransforms: fieldTransforms };
+      const { status } = await call('POST', ':commit', { writes: [write] });
+      if (status !== 200) throw failed('the count', status);
     },
   };
 }

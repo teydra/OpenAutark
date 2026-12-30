@@ -17,6 +17,7 @@ import type { LiveFetch } from './live-webrtc.ts';
 import type { GuardedSession } from './outside-leg.ts';
 import type { EngineLegs } from './voice-engines.ts';
 import type { Talk, Unanswered } from './voice-renew.ts';
+import type { Route } from './voice-route.ts';
 
 export interface VoiceCallsDeps {
   services: () => RuntimeServices;
@@ -76,6 +77,10 @@ export interface Held {
   session?: GuardedSession;
   /** Somebody spoke: the idle end starts over (call-limits.ts). */
   heard?: () => void;
+  /** Ends the guards of the engine it runs on (voice-guard.ts). */
+  unguard?: () => void;
+  /** Between the plan and the API, once the voice looked at a video (voice-route.ts). */
+  route?: Route;
   off: Array<() => void>;
   told: Set<string>;
   /** Where its events go: the hub's sink (attachVoice), else the chat (or nothing, for `own`). */

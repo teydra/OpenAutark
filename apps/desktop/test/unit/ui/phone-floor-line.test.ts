@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { awayText, connectionLine, type ConnectionFacts } from '../../../src/ui/shell/connection-line.ts';
+import { awayText, connectionLine, headerAway, startOffered, type ConnectionFacts } from '../../../src/ui/shell/connection-line.ts';
 import { parseStatus } from '../../../src/ui/pwa/phone-companies.ts';
 
 const facts = (extra: Partial<ConnectionFacts> = {}): ConnectionFacts => ({
@@ -32,4 +32,34 @@ test('"This app is older than <PC> – update it" at once, in the status line an
   assert.equal(awayText(facts({ floor: { side: 'pc', pc: 'Office-PC' } })), 'Update Autark on Office-PC – it is older than this app');
   assert.equal(connectionLine(facts({ floor, status: 'open' }), act), null, 'another PC carries the page: nothing');
   assert.equal(awayText(facts({ floor: null, down: false })), null, 'without a floor the grace still holds');
+});
+
+test('a direct connection needs an update: keep the company, no Start or Pair again, even over an open chat', () => {
+  for (const hint of ['Update Autark on both devices. Keep your company. No need to pair again.',
+    'This meeting server needs an update. Try again later or use the same Wi-Fi. Keep your company and pairing.']) {
+    const { connectionHint } = parseStatus({ t: 'status', connected: false, connectionHint: hint });
+    assert.equal(connectionHint, hint);
+    const base = facts({ connectionHint, start: { busy: false } });
+    assert.equal(awayText(base), hint, 'no grace');
+    assert.equal(connectionLine(base, act)?.text, hint);
+    const chat = { ...base, down: true, chatOpen: true };
+    assert.equal(startOffered(chat), null);
+    assert.equal(headerAway(chat), null, 'no duplicate in the short header');
+    const notice = connectionLine(chat, { ...act, start: () => 'start' });
+    assert.equal(notice?.detail, hint);
+    assert.deepEqual(notice?.actions, []);
+    assert.equal(connectionLine({ ...chat, status: 'open' }, act), null);
+    assert.equal(connectionLine({ ...base, refused: 4401 }, act)?.actions?.[0]?.label, 'Pair again');
+    assert.equal(connectionLine({ ...base, refused: 4403 }, act), null, 'removed phone keeps its own screen');
+  }
+});
+
+test('older app, other outcome or malformed hint: no update guidance', () => {
+  for (const extra of [{}, { connectionHint: '  ' }, { connectionHint: 42 }, { connectionHint: 'old', connected: true },
+    { connectionHint: 'old', removed: true }]) {
+    const status = parseStatus({ t: 'status', connected: false, ...extra });
+    assert.equal('connectionHint' in status, false);
+    if ('removed' in extra) assert.equal(status.removed, true);
+  }
+  assert.equal(awayText(facts()), null);
 });

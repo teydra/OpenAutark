@@ -6,12 +6,14 @@ import { after, test } from 'node:test';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { PhoneStepOptions } from '../../../src/runtime/phone/driver.ts';
+import { appAhead, keepApps } from '../../../src/runtime/phone/moon-ahead.ts';
 import { startPhoneMoon } from '../../../src/runtime/phone/moon-person.ts';
 import type { EventMap } from '../../../src/shared/api/events.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 import { cleanupB055 } from '../browser/b055-fakes.ts';
+import { entered } from '../models/harness.ts';
 import { noPause } from '../moonwalk/ask-company.ts';
 import { driverOf, HOME, INBOX, models, numberOf, services } from './moon-rig.ts';
 import { PretendPhone, type Row } from './pretend-phone.ts';
@@ -29,9 +31,13 @@ interface Options {
   refuses?: (step: number) => WorkforceError | undefined;
   use?: 'on' | 'off' | null;
   commOnly?: boolean;
+  /** The job gave the phone back and still stands there as running. */
+  released?: () => void;
+  /** Each text on its way to the person. */
+  onText?: (text: string) => void;
 }
 
-async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnly = false }: Options = {}) {
+async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnly = false, released, onText }: Options = {}) {
   const phone = new PretendPhone(AUTARK, { pkg: 'com.teydralab.autark.android.phonepc', title: 'Autark' });
   const driver = driverOf(phone, { Mail: () => phone.show(INBOX, { pkg: 'com.mail', title: 'Inbox', window: 9 }) });
   const order: string[] = [];
@@ -50,12 +56,14 @@ async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnl
   };
   const paid: Array<{ agentId: string; ref: string }> = [];
   const { all, events } = await services({
+    secrets: { redact: (text: string) => { onText?.(text); return text.replaceAll('test-marker', '[masked]'); } },
     spend: { record: (row: { agentId: string; ref: string }) => { paid.push(row); } },
     devices: { list: () => [{ ...MINE, kind: 'phone', commOnly }] },
     phones: {
       useOf: (id: string) => (id === MINE.id && use !== null ? use : undefined),
       moon: {
         moon,
+        holdMoon: () => () => released?.(),
         say: async (serial: string | undefined, line: string, _buttons: unknown, step?: PhoneStepOptions) => { said(serial, step); lines.push(line); return { serial: MINE.id }; },
         key: async (serial: string | undefined, key: string, step?: PhoneStepOptions) => {
           said(serial, step);
@@ -70,13 +78,13 @@ async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnl
   const mock = models(worker);
   const live = moonLiveOf(all as RuntimeServices);
   return {
-    phone, order, lines, steps, paid, live, mock, driver,
+    phone, order, lines, steps, paid, live, mock, driver, services: all as RuntimeServices,
     start: (job = JOB) => startPhoneMoon(all as RuntimeServices, job, MINE, { fetch: mock.fetch, pause: noPause }),
     end: () => live.state().jobs[0]?.end, notices: () => of('notify'), states: () => of('moonwalk.state') as MoonwalkState[],
   };
 }
 
-test('Autark steps aside, Moonwalk works the phone, and the answer stands in the list, the bubble and one notice of this phone', async () => {
+test('Autark steps aside, Moonwalk works the phone, and the answer stands in the list and one notice of this phone', async () => {
   const r = await rig({ worker: ['u "Mail"', ANSWER] });
   const done = r.start(`  ${JOB} `);
   const [running] = r.live.state().jobs;
@@ -87,13 +95,66 @@ test('Autark steps aside, Moonwalk works the phone, and the answer stands in the
   assert.deepEqual(r.driver.opened, ['Mail']);
   const end = r.end()!;
   assert.deepEqual([end.kind, end.text, end.quote, end.yours], ['answer', 'Yes, Anna asks about lunch. [masked]', '[Anna Berger] | Lunch at noon?', undefined]);
-  assert.equal(r.lines.at(-1), 'Moonwalk: Yes, Anna asks about lunch. [masked]');
+  assert.ok(!r.lines.some((line) => /Anna|is using this phone/.test(line)), 'the bubble leaves for the notice: both stand at the top of the screen');
   assert.deepEqual(r.notices(), [{
     kind: 'done', title: 'Moonwalk is done', body: 'Yes, Anna asks about lunch. [masked]', route: '#/chats', tag: 'moonwalk', to: 'phone', onlyDevice: MINE.id,
   }]);
   assert.ok(r.paid.length > 0 && r.paid.every((row) => row.agentId === HUMAN_ID && row.ref === `moonwalk:${running!.id}`), 'the person pays for their own job');
   assert.ok(r.steps.every((step) => step.by === 'Moonwalk' && /^moonwalk:[0-9a-f-]{36}$/.test(step.job!) && step.job === r.steps[0]!.job && step.agent === undefined));
   assert.doesNotMatch(JSON.stringify([r.states(), r.lines, r.notices()]), /test-marker/);
+});
+
+/** They named Mail while they spoke: the phone was told to open it. */
+async function mailAhead(services: RuntimeServices): Promise<void> {
+  const accounts = services.accounts as unknown as { upsert(one: unknown, loud: boolean): void; remove(id: string): void };
+  accounts.upsert(entered('acc_openai', 'openai'), false);
+  keepApps(services, MINE.id, ['Mail']);
+  assert.equal(await appAhead(services, MINE.id, 'open Mail and', async () => Response.json({ answers: [{ type: 'choice', choice: '0', confidence: 0.97 }], usage: { input_tokens: 200 } })), 'Mail');
+  accounts.remove('acc_openai'); // the job itself runs on the key it has
+}
+
+test('a job whose app opened while they still spoke begins there, without the way over the home screen', async () => {
+  const r = await rig({ worker: [ANSWER] });
+  await mailAhead(r.services);
+  await r.start('Open Mail and see if Anna wrote');
+  assert.ok(!r.order.includes('key home'), r.order.join());
+  assert.deepEqual(r.driver.opened, ['Mail']);
+  assert.equal(r.end()!.kind, 'answer');
+});
+
+test('an app that does not come up does not end their job: it goes on from what is in front, and out of Autark first', async () => {
+  const slow = (step: number) => (step === 2 ? new WorkforceError('unavailable', 'Mail did not come to the front.') : undefined); // 1 is the look, 2 the opening
+  const r = await rig({ worker: ['u "Mail"', ANSWER], refuses: slow });
+  await mailAhead(r.services);
+  await r.start('Open Mail and see if Anna wrote');
+  assert.deepEqual(r.order.slice(0, 3), ['look Autark', 'look Autark', 'key home']);
+  assert.deepEqual(r.driver.opened, ['Mail'], 'the job opens it itself, now that it can');
+  assert.equal(r.end()!.kind, 'answer');
+
+  const there = await rig({ worker: [ANSWER], refuses: slow });
+  there.phone.show(INBOX, { pkg: 'com.mail', title: 'Inbox', window: 9 });
+  await mailAhead(there.services);
+  await there.start('Open Mail and see if Anna wrote');
+  assert.ok(!there.order.includes('key home'), 'an app of theirs stays in front');
+  assert.equal(there.end()!.kind, 'answer');
+
+  const stop = await rig({ refuses: (step) => (step === 2 ? new WorkforceError('conflict', 'The person ended this on the phone.', { details: { ended: true } }) : undefined) });
+  await mailAhead(stop.services);
+  await stop.start('Open Mail and see if Anna wrote');
+  assert.deepEqual([stop.end()!.kind, stop.order], ['stopped', ['look Autark']], '✕ while it opens still ends it');
+});
+
+test('words in the instant the job ends become its next order on the same screen, and one notice tells both', async () => {
+  let ends = 0;
+  const r = await rig({
+    worker: ['u "Mail"', ANSWER, '= "Anna, at eight." "Lunch at noon?"'],
+    released: () => { if (!ends++) assert.equal(r.live.say(r.live.mine()!.id, 'And who wrote first?'), true); },
+  });
+  await r.start();
+  assert.deepEqual([r.end()!.kind, r.end()!.text], ['answer', 'Yes, Anna asks about lunch. [masked]\nAnna, at eight.']);
+  assert.equal(r.live.state().jobs[0]!.job, `${JOB}\nAnd who wrote first?`);
+  assert.equal(r.order.filter((one) => one === 'key home').length, 1);
+  assert.equal(r.notices().length, 1);
 });
 
 test('a start from the bubble keeps the app in front', async () => {
@@ -113,6 +174,31 @@ test('the next job has a name of its own: the phone refuses the one whose ✕ wa
   await r.start();
   assert.notEqual(r.steps[0]!.job, first);
   assert.equal(r.live.state().jobs.length, 1, 'the answer before it makes room');
+});
+
+test('an answer in the instant the wait for it ends is not lost, and goes on with its question', async (t) => {
+  let said = false;
+  const r = await rig({
+    worker: [() => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const look = (): void => {
+        if (!r.live.mine()?.ask) { setImmediate(look); return; }
+        t.mock.timers.tick(5 * 60_000);
+        t.mock.timers.reset();
+      };
+      setImmediate(look);
+      return '? "Which mail, the first or the second?"';
+    }, 'u "Mail"', ANSWER],
+    onText: (text) => {
+      if (said || !text.startsWith('I still needed to know')) return;
+      said = r.live.say(r.live.mine()!.id, 'the second one');
+    },
+  });
+  await r.start();
+  assert.equal(said, true, 'they were told their words arrived');
+  assert.match(JSON.stringify(r.mock.work.at(-1)!.body.messages), /You stopped to ask me this: .{0,3}Which mail, the first or the second\?.{0,5}My answer: the second one/);
+  assert.equal(r.end()!.text, 'Yes, Anna asks about lunch. [masked]', 'the question is answered and no longer stands there');
+  assert.equal(r.live.state().jobs[0]!.job, `${JOB}\nthe second one`, 'the list holds their own words only');
 });
 
 const ended = (): WorkforceError => new WorkforceError('conflict', 'The person ended this on the phone.', { details: { ended: true } });

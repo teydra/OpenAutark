@@ -28,6 +28,7 @@ import { peerInfoOf, type PeerInfo } from '../devices/pair-proof.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { keepHand } from './by-hand.ts';
 import type { Accepted } from './requests.ts';
+import { fitGrant } from './typed-grant.ts';
 
 export interface AcceptDeps {
   db: Db;
@@ -145,7 +146,7 @@ const SIG = '_'.repeat(86);
  * Before anything is written: the grant as it will be, with the longest value wherever only storing gives the real one (the
  * numbers, a new person's id) and blanks for the signatures. It may come out a little longer than the real one, never shorter.
  */
-function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey, { info, user, newPerson, room = GRANT_MAX }: Accepted): void {
+function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey, { info, user, newPerson, room = GRANT_MAX, short }: Accepted): void {
   const known = user === undefined ? undefined : numbers.user(user);
   const owner: RowUser = known ? rowUserOf(known)
     : { n: BIG, kind: 'human', name: (newPerson?.name ?? '').slice(0, 80), role: 'member', ref: newId('per', LATE), manager: BIG, addedAt: LATE };
@@ -154,7 +155,7 @@ function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey
     addedAt: LATE, addedBy: BIG, commOnly: true,
   };
   const { users, devices, removed } = listsOf(deps, numbers);
-  const length = sealedLength({
+  const made = {
     ...grantOf(deps, companyKey, {
       cert: { company: info.pub, device: BIG, user: owner.n, key: info.pub, sig: SIG }, // every key is as long as another
       row: { device, user: owner, by: info.pub, sig: SIG },
@@ -165,10 +166,11 @@ function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey
       removed,
     }),
     ...(info.kind === 'pc' ? termsFor(deps, known?.ref) : { phone: { deviceId: info.id } }),
-  });
+  };
+  const length = sealedLength(short ? fitGrant(made, room) : made);
   if (length <= room) return;
   const name = shownLabel(info.name) || 'this device';
-  throw new WorkforceError('unavailable', length > GRANT_MAX
+  throw new WorkforceError('unavailable', short || length > GRANT_MAX
     ? `The company's lists of people and devices are too long to send to ${name}.`
     : `The answer for ${name} is too long for its version of Autark. Update Autark on it, then ask again.`);
 }

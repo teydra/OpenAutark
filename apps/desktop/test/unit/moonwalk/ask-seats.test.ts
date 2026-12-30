@@ -1,16 +1,17 @@
 // Which model and account answer which question of a Moonwalk job.
-// Owns: the pair the guard's proof was measured with, plans before keys, the stand-in, the lock and the one sentence when
-// nobody can. Never: a real account.
+// Owns: who answers with whatever is connected, the effort of each role, a plan before a key, the lock and the one sentence when
+// nobody can.
+// Never: a real account.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { account, entered } from '../models/harness.ts';
+import { account, entered, T0 } from '../models/harness.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { isPaidLock } from '../../../src/runtime/accounts/paid-lock.ts';
 import { pickSeat, type MoonSeat } from '../../../src/runtime/moonwalk/ask-seats.ts';
 import type { MoonRole } from '../../../src/runtime/moonwalk/types.ts';
 import { company, plan } from './ask-company.ts';
 
-const ROLES: MoonRole[] = ['work', 'check', 'second-check', 'pick-login'];
+const ROLES: MoonRole[] = ['work', 'help', 'pick-login'];
 const said = (seat: MoonSeat) => `${seat.model.model} ${seat.effort} ${seat.way} ${seat.account.id}`;
 const claude = plan('acc_claude', 'claude');
 const codex = plan('acc_codex', 'codex');
@@ -23,88 +24,61 @@ function sentence(run: () => unknown): WorkforceError {
 test('each role runs on exactly the model and effort it was tested with, on the plan before the key', async () => {
   const h = await company([entered('acc_key', 'anthropic'), claude, codex]);
   assert.deepEqual(ROLES.map((role) => said(pickSeat(h.services, role))), [
+    'claude-haiku-5-5 low plan acc_claude',
     'claude-sonnet-5-6 low plan acc_claude',
-    'claude-sonnet-5-6 low plan acc_claude',
-    'claude-haiku-5-5 medium plan acc_claude',
     'claude-haiku-5-5 none plan acc_claude',
   ]);
-});
-
-test('a check reuses the plan, not the effort of a previous login choice on the same model', async () => {
-  const h = await company([claude]);
-  const login = pickSeat(h.services, 'pick-login');
-  assert.equal(pickSeat(h.services, 'second-check', new Set(), login).effort, 'medium');
-});
-
-test('both checks reject a plan that lost the required effort, even with a previous seat and a ChatGPT plan', async () => {
-  const h = await company([claude, codex]);
-  const first = pickSeat(h.services, 'check');
-  const second = pickSeat(h.services, 'second-check');
-  h.engine('claude').lists.set('claude', [
-    { model: first.model.model, name: first.model.name, efforts: [] },
-    { model: second.model.model, name: second.model.name, efforts: ['low', 'high'] },
-  ]);
-  await h.catalog.refresh({ force: true });
-  for (const [role, last] of [['check', first], ['second-check', second]] as const) {
-    const error = sentence(() => pickSeat(h.services, role, new Set(), last));
-    assert.equal(error.code, 'unavailable');
-    assert.equal(isPaidLock(error), false);
-  }
-});
-
-test('when only a key supports the check effort it still needs paid access, and cannot change the effort either', async () => {
-  const h = await company([claude, account('acc_key', 'anthropic', { secretId: 'sec_x' })], { paid: false });
-  const sonnet = { model: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6' };
-  h.engine('claude').lists.set('claude', [{ ...sonnet, efforts: ['medium'] }]);
-  await h.catalog.refresh({ force: true });
-  assert.equal(isPaidLock(sentence(() => pickSeat(h.services, 'check'))), true);
-  h.settings.update({ routing: { allowPaidFallback: true } });
-  assert.equal(said(pickSeat(h.services, 'check')), 'claude-sonnet-5-6 low key acc_key');
-  h.engine('anthropic').lists.set('anthropic', [{ ...sonnet, efforts: ['high'] }]);
-  await h.catalog.refresh({ force: true });
-  assert.equal(sentence(() => pickSeat(h.services, 'check')).code, 'unavailable');
 });
 
 test('a key the person entered runs the same models, also while paid use is off', async () => {
   const h = await company([entered('acc_key', 'anthropic')], { paid: false });
   assert.deepEqual(ROLES.map((role) => said(pickSeat(h.services, role))), [
+    'claude-haiku-5-5 low key acc_key',
     'claude-sonnet-5-6 low key acc_key',
-    'claude-sonnet-5-6 low key acc_key',
-    'claude-haiku-5-5 medium key acc_key',
     'claude-haiku-5-5 none key acc_key',
   ]);
 });
 
-test('with a ChatGPT plan alone its small model works and picks a login, and no check gets a stand-in', async () => {
-  const h = await company([codex]);
-  assert.equal(said(pickSeat(h.services, 'work')), 'gpt-6-luna low plan acc_codex');
-  assert.equal(said(pickSeat(h.services, 'pick-login')), 'gpt-6-luna low plan acc_codex');
-  for (const [role, model] of [['check', 'Claude Sonnet 5.6'], ['second-check', 'Claude Haiku 5.5']] as const) {
-    const error = sentence(() => pickSeat(h.services, role));
-    assert.equal(error.code, 'unavailable');
-    assert.equal(error.message, `No account of this company can run ${model} right now, so this press could not be checked and was not made.`);
-  }
+test('whatever is connected can work: who presses and who helps where it is stuck', async () => {
+  const seats = async (...accounts: Parameters<typeof company>[0]) => {
+    const h = await company(accounts);
+    const who = (role: MoonRole) => { try { const { model, account } = pickSeat(h.services, role); return `${model.model} ${account.id}`; } catch { return 'nobody'; } };
+    return { h, now: () => [who('work'), who('pick-login'), who('help')] };
+  };
+  const luna = (id: string) => [`gpt-6-luna ${id}`, `gpt-6-luna ${id}`, `gpt-6.1-sol ${id}`];
+  assert.deepEqual((await seats(claude)).now(), ['claude-haiku-5-5 acc_claude', 'claude-haiku-5-5 acc_claude', 'claude-sonnet-5-6 acc_claude']);
+  assert.deepEqual((await seats(entered('acc_openai', 'openai'))).now(), luna('acc_openai'));
+  assert.deepEqual((await seats(codex)).now(), luna('acc_codex'));
+  assert.deepEqual((await seats(entered('acc_xai', 'xai'))).now(), ['grok-4.7-mini acc_xai', 'grok-4.7-mini acc_xai', 'grok-4.7 acc_xai']);
+  assert.deepEqual((await seats()).now(), ['nobody', 'nobody', 'nobody']);
+
+  // Claude reaches its limit in the middle of a job: the next in line, and Claude again once it is free.
+  const { h, now } = await seats(claude, codex, entered('acc_xai', 'xai'));
+  h.accounts.markLimited('acc_claude', h.clock.now() + 60_000);
+  assert.deepEqual(now(), luna('acc_codex'));
+  h.accounts.markLimited('acc_codex', h.clock.now() + 60_000);
+  assert.equal(now()[0], 'grok-4.7-mini acc_xai');
+  h.clock.advance(61_000);
+  assert.equal(now()[0], 'claude-haiku-5-5 acc_claude');
 });
 
-test('a ChatGPT plan goes before a key for work and login, but never replaces the tested checks', async () => {
-  const h = await company([codex, entered('acc_key', 'anthropic')]);
-  assert.equal(said(pickSeat(h.services, 'work')), 'gpt-6-luna low plan acc_codex');
-  assert.equal(said(pickSeat(h.services, 'pick-login')), 'gpt-6-luna low plan acc_codex');
-  assert.equal(said(pickSeat(h.services, 'check')), 'claude-sonnet-5-6 low key acc_key');
-  assert.equal(said(pickSeat(h.services, 'second-check')), 'claude-haiku-5-5 medium key acc_key');
+test('the share of a plan its owner keeps is not touched', async () => {
+  const kept = plan('acc_codex', 'codex', { reservePercent: 31, limits: { readAt: T0, windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 70, resetsAt: T0 + 86_400_000 }] } });
+  const h = await company([kept, entered('acc_xai', 'xai')]);
+  assert.equal(pickSeat(h.services, 'work').account.id, 'acc_xai');
 });
 
 test('without any account the agent gets one sentence and knows that nothing was pressed', async () => {
   const h = await company([]);
   const error = sentence(() => pickSeat(h.services, 'work'));
-  assert.equal(error.message, 'No account of this company can run Claude Sonnet 5.6 or a small GPT model on a ChatGPT plan right now, so this step pressed nothing.');
+  assert.equal(error.message, 'No connected AI account can run Moonwalk right now, so this step pressed nothing.');
   assert.equal(error.details?.moonwalk, 'no_account');
   assert.equal(isPaidLock(error), false);
 });
 
 test('a key nobody released stays locked while paid use is off, and the sentence says so', async () => {
   const h = await company([account('acc_key', 'anthropic', { secretId: 'sec_x' })], { paid: false });
-  const error = sentence(() => pickSeat(h.services, 'check'));
+  const error = sentence(() => pickSeat(h.services, 'work'));
   assert.match(error.message, /costs extra, and paid use is off in Settings/);
   assert.equal(isPaidLock(error), true);
 });

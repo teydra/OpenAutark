@@ -1,14 +1,14 @@
 // One chat: the chat header (ChatHeader.tsx) as one row over the whole view, under it the chat column
 // (the chat's area when open – ChatArea.tsx, its tabs –, the offer to remove old messages – KeepMessages.tsx –, message list,
-// the live bar of who works for the chat – LiveBar.tsx –, under it the card of a step held for the person's
-// "Allow once" – HeldStep.tsx –, composer) and the optional details panel –
+// under it the card of a step held for the person's "Allow once" – HeldStep.tsx –, the small piece that shows what is being done, what
+// needs the person and the one Stop for all of it – WorkView.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
 // (lib/store.ts – in a phone app its local store, pwa/local-page.ts), loads the newest page on open (not in a phone app) and marks the chat read
 // while the person is at it (lib/at-device.ts). Chats the list leaves out (agent-only rooms, the To-do chat) are
 // fetched on demand. Before the first markRead it captures the person's read cursor (catch-up.ts), so
 // the list can show the "New messages" divider.
 // 04.12.2026 (owner: a task opens as the normal chat): a task's room is this view too (tasks/TaskChat.tsx – the same
-// header, list, ask strip, live bar, composer and details panel; no second layout); ChatPlaceholder is the frame while
+// header, list, ask strip, work view, composer and details panel; no second layout); ChatPlaceholder is the frame while
 // a chat is not there yet or is gone; NotHere says which of the two (24.12.2026: a phone away from its PC says in words that it
 // does not hold the chat, instead of loading forever, and shows no sign while it still reads its own store).
 // Owns: chat layout, read marking and the catch-up start. Never: message rendering details (MessageList/Item).
@@ -31,7 +31,7 @@ import { ChatHeader, chatLead } from './ChatHeader.tsx';
 import { OldLinesBar } from './KeepMessages.tsx';
 import { MessageList } from './MessageList.tsx';
 import { Composer } from './Composer.tsx';
-import { LiveBar } from './LiveBar.tsx';
+import { WorkView } from './WorkView.tsx';
 import { HeldStep } from './HeldStep.tsx';
 import { PcOff } from './PcOff.tsx';
 import { ChatArea } from './ChatArea.tsx';
@@ -138,9 +138,9 @@ function ChatBody(props: { conversationId: string; embedded?: boolean }) {
           <AppCallBar chat={chat} />
           {!embedded && <OldLinesBar key={conversationId} chat={chat} />}
           <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
-          <LiveBar chat={chat} />
           <PcOff chat={chat} />
           <HeldStep conversationId={conversationId} />
+          <WorkView chat={chat} />
           <Composer chat={chat} />
         </section>
         {panel && <ChatSidePanel chat={chat} panel={panel} onClose={() => setChatPanel(conversationId, null)} />}

@@ -25,6 +25,7 @@
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { OFFLINE_MY_ID } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
@@ -92,6 +93,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   await page.waitForSelector('.shell, .repair-card', { timeout: 60_000 });
   assert.equal(await page.locator('.repair-card').count(), 0, 'First-run test needs a working desktop: ' + (await page.locator('.repair-card').allTextContents()).join(' '));
+  await page.addInitScript(OFFLINE_MY_ID);
   await page.addInitScript(PLAN_FAKE); // off until the plan flow's part
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
@@ -131,8 +133,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     await connectButton.click();
     await connectCard.waitFor({ timeout: 10_000 });
   });
-  // identity-sync P5: one field for a Company ID or a My ID, no role; no code of its own – a company not set up yet has none
-  await connectCard.locator('.remote-enter-row').getByRole('textbox', { name: 'Company ID or My ID' }).waitFor({ timeout: 15_000 });
+  // One field for a company's code, no role; My ID has its own place in the profile menu. No code of its own – a company not set up yet has none
+  await connectCard.locator('.remote-enter-row').getByRole('textbox', { name: 'Code', exact: true }).waitFor({ timeout: 15_000 });
   assert.equal((await connectCard.locator('.remote-enter-row .set-row-label').textContent())?.trim(), 'Enter a code');
   assert.equal(await connectCard.getByRole('button', { name: 'Join' }).isDisabled(), true, 'Join waits for a whole code');
   assert.equal(await connectCard.locator('.remote-id').count(), 0, 'no Company ID or My ID before the company exists');
@@ -187,7 +189,9 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     assert.match(await notice.textContent(), /Claude Code hooks.*PreToolUse.*Stop.*do not run for Autark agents/);
     assert.equal(await group.locator('.tile-claude').getAttribute('aria-describedby'), 'claude-hooks-notice');
   };
-  await checkHooksNotice(ai);
+  // In the first run nobody has hooks to ask about: the line stands in Settings only.
+  assert.equal(await ai.locator('#claude-hooks-notice').count(), 0);
+  assert.equal(await ai.locator('.tile-claude').getAttribute('aria-describedby'), null);
   for (const label of ['Claude plan', 'ChatGPT plan', 'Google plan', 'API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label }).count(), 1, label);
   assert.equal(await ai.locator('.cli-row').count(), 0, 'no program rows besides the tiles');
   assert.equal(await ai.locator('.model-setup-flow .first-run-link.inert').count(), 1, 'the link cell is reserved before any sign-in');

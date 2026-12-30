@@ -17,49 +17,41 @@ import path from 'node:path';
 import { RTCPeerConnection } from 'werift';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { acceptSecure, connectSecure, type SecureChannel, type SocketLike } from '../../../src/runtime/devices/channel.ts';
-import { PcRtc, pcOffer } from '../../../src/runtime/devices/rendezvous/pc-rtc.ts';
-import { allowedAddress, allowedCandidate, guardSctp, onlyFromPairs, peerConfig, rtcStun } from '../../../src/runtime/devices/rendezvous/rtc.ts';
+import { PcRtc } from '../../../src/runtime/devices/rendezvous/pc-rtc.ts';
+import { allowedAddress, allowedCandidate, guardSctp, onlyFromPairs, patientChecks, peerConfig, rtcStun } from '../../../src/runtime/devices/rendezvous/rtc.ts';
 import { createPhoneNets, usePhoneNets } from '../../../src/runtime/devices/phone-nets.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { validateSettings } from '../../../src/runtime/settings/validate.ts';
-import { socketPair } from '../../unit/devices/socket-pair.ts';
+import { introduce } from './introduce.ts';
 import { fakeHost, memoryDb, silentLog } from '../../unit/devices/fakes.ts';
 
 const identity = (name: string) => DeviceIdentity.load({ db: memoryDb(), host: fakeHost(), clock: systemClock, name });
 const ownAddresses = Object.values(os.networkInterfaces()).flat().map((each) => each!.address.replace(/%.*$/, ''));
 const textOf = (value: unknown) => JSON.stringify(value);
 
-/** The dialer's signalling tunnel to `b`: its first frame (the offer) is kept, then `b` answers it (as Meeting.incoming does). */
-function tunnelTo(b: PcRtc | undefined, from: string) {
-  const offers: Array<{ sdp?: unknown }> = [];
-  const open = () => {
-    const [near, far] = socketPair();
-    let first = true;
-    far.onMessage((data, isText) => {
-      if (!first) return;
-      first = false;
-      const offer = pcOffer(data, isText);
-      if (offer) offers.push(offer);
-      if (offer && b) b.answer(far, from, offer); else far.close(4000);
-    });
-    return Promise.resolve(near);
-  };
-  return { open, offers };
-}
+test('a check goes on for as long as a try lasts, at the moment the way asks for it: after the offer is made, before it is set', async () => {
+  const pc = new RTCPeerConnection(peerConfig([]));
+  pc.createDataChannel('x');
+  await pc.createOffer();
+  const ice = pc.iceTransports[0]!.connection as unknown as { checkRequestOptions(pair: unknown): { retransmissions: number; onRequestSent?: unknown } };
+  const pair = { protocol: { type: 'stun' }, localCandidate: { transport: 'udp' }, remoteCandidate: { transport: 'udp' }, retransmissionsSent: 0 };
+  assert.equal(ice.checkRequestOptions(pair).retransmissions, 4, 'werift: 1.5 s');
+  patientChecks(pc);
+  assert.equal(ice.checkRequestOptions(pair).retransmissions, 8);
+  assert.equal(typeof ice.checkRequestOptions(pair).onRequestSent, 'function', 'the rest stays');
+  await pc.close();
+});
 
 /** Two PCs with a standing direct way: their channels over the data channel and the dialer's offer. */
 async function standingWay() {
   const [a, b] = await Promise.all([identity('Desk'), identity('Laptop')]);
   let accepted: Promise<SecureChannel> | undefined;
-  const bEnd = new PcRtc({
-    log: silentLog, stun: () => [], tunnel: () => undefined,
-    accept: (socket, fp) => (accepted = acceptSecure(socket, b, (pub) => (fp === a.fingerprint && Buffer.compare(pub, a.publicKey) === 0 ? a.deviceId : undefined)).then((channel) => { (socket as { trusted?: () => void }).trusted?.(); return channel; })),
-  });
-  const sig = tunnelTo(bEnd, a.fingerprint);
-  const aEnd = new PcRtc({ log: silentLog, stun: () => [], tunnel: () => sig.open(), accept: () => Promise.reject(new Error('dialer')) });
-  const socket: SocketLike = await aEnd.dial(b.fingerprint)!;
+  const bEnd = new PcRtc({ log: silentLog, stun: () => [] });
+  const sig = introduce(bEnd, a.fingerprint, (socket, fp) => (accepted = acceptSecure(socket, b, (pub) => (fp === a.fingerprint && Buffer.compare(pub, a.publicKey) === 0 ? a.deviceId : undefined)).then((channel) => { (socket as { trusted?: () => void }).trusted?.(); return channel; })));
+  const aEnd = new PcRtc({ log: silentLog, stun: () => [] });
+  const socket: SocketLike = await aEnd.dial(sig.open);
   const channelA = await connectSecure(socket, a, b.fingerprint);
   (socket as { trusted?: () => void }).trusted?.();
   const channelB = await accepted!;
@@ -108,7 +100,11 @@ test('werift is pinned exactly and runs with exactly the settings\' STUN list �
   assert.deepEqual(await servers({ iceServers: [] }), [['stun.l.google.com', 19302]], 'even behind an empty list');
 
   const settings = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
-  assert.deepEqual(rtcStun(settings.devices), ['stun:stun.cloudflare.com:3478'], 'Konrad 16.11.2026: Cloudflare by default');
+  assert.deepEqual(rtcStun(settings.devices), ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'], 'two firms, so that one that is down takes nothing away');
+  const written = structuredClone(settings);
+  written.devices.stun = ['stun:stun.cloudflare.com:3478'];
+  validateSettings(written);
+  assert.equal(written.devices.stun.length, 2, 'the default of an older version, written out in the file, becomes today\'s');
   assert.deepEqual(rtcStun({ ...settings.devices, stun: [] }), [], 'empty stays empty');
   assert.equal(rtcStun({ ...settings.devices, rtc: false }), undefined, 'off');
   for (const stun of [['stun:[2606:4700:4700::1111]:3478'], [], ['stun:stun.example.org']]) validateSettings({ ...settings, devices: { ...settings.devices, stun } });
@@ -158,9 +154,9 @@ test('the STUN list of the settings is the one werift asks: the offer carries th
   const stun = await stunServer();
   t.after(() => stun.close());
   const b = await identity('Laptop');
-  const sig = tunnelTo(undefined, 'nobody'); // the other end reads the offer and closes: an older PC
-  const aEnd = new PcRtc({ log: silentLog, stun: () => [stun.url], tunnel: () => sig.open(), accept: () => Promise.reject(new Error('dialer')) });
-  await assert.rejects(aEnd.dial(b.fingerprint)!, /closed/);
+  const sig = introduce(undefined, 'nobody'); // the other end reads the offer and closes: an older PC
+  const aEnd = new PcRtc({ log: silentLog, stun: () => [stun.url] });
+  await assert.rejects(aEnd.dial(sig.open), /closed/);
   assert.ok(stun.asked() > 0, 'the PC asked the configured server');
   assert.match(String(sig.offers[0]?.sdp), /203\.0\.113\.7 40000 typ srflx/, 'and offers the address it learned there');
 });
@@ -204,7 +200,7 @@ test('a stranger\'s datagrams at the ICE sockets – STUN-, DTLS- and RTP-shaped
 });
 
 // Noah's review of P1 (16.11.2026): fail-closed without the guards, werift's SCTP throw caught.
-test('fail-closed: when werift could not be guarded there is no offer – the dial ends failed and the mesh takes the tunnel', async (t) => {
+test('fail-closed: when werift could not be guarded there is no offer – the dial ends failed without fallback', async (t) => {
   assert.equal(onlyFromPairs({ iceTransports: [] } as never), false, 'no ICE internals: no guard');
   assert.equal(guardSctp({} as never, () => undefined), false, 'no SCTP transport: no guard');
   const probe = new RTCPeerConnection({});
@@ -218,10 +214,10 @@ test('fail-closed: when werift could not be guarded there is no offer – the di
   const keep = (message: string) => { lines.push(message); };
   const log: Logger = { debug: keep, info: keep, warn: keep, error: keep };
   const b = await identity('Laptop');
-  const sig = tunnelTo(undefined, 'nobody');
-  const aEnd = new PcRtc({ log, stun: () => [], tunnel: () => sig.open(), accept: () => Promise.reject(new Error('dialer')) });
-  await assert.rejects(aEnd.dial(b.fingerprint)!, /no direct path \(failed\)/);
-  assert.deepEqual(sig.offers, [], 'no offer went over the tunnel');
+  const sig = introduce(undefined, 'nobody');
+  const aEnd = new PcRtc({ log, stun: () => [] });
+  await assert.rejects(aEnd.dial(sig.open), /no direct path \(guard\)/);
+  assert.deepEqual(sig.offers, [], 'no offer was sent');
   assert.ok(lines.some((line) => /could not be guarded/.test(line)));
 });
 

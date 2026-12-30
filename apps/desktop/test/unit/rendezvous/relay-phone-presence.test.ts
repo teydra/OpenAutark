@@ -45,7 +45,7 @@ test("a phone's own server link going and coming back is one line each, with its
     relayUrl: () => 'ws://127.0.0.1:9', findable: () => false, port: () => undefined,
     timers: { set: () => 0, clear: () => undefined },
     socket: () => { const ws = new FakeWs(); sockets.push(ws); return ws as unknown as WebSocket; },
-    phones: { accept: async () => undefined, closeAll: () => undefined },
+    phones: { acceptDirect: async () => '', closeAll: () => undefined },
   });
   meeting.start();
   const ws = sockets[0];
@@ -55,7 +55,7 @@ test("a phone's own server link going and coming back is one line each, with its
   const handled = () => new Promise((resolve) => setTimeout(resolve, 50));
   await handled();
   const entry = async (who: DeviceIdentity) => { const box = (await newBox()).pub; return { fp: who.fingerprint, box, boxSig: b64url(who.sign(Buffer.from(boxText(box), 'utf8'))) }; };
-  ws.frame({ t: 'ready', fp: me.fingerprint, online: [await entry(handset), await entry(other)] });
+  ws.frame({ t: 'ready', directOnly: true, fp: me.fingerprint, online: [await entry(handset), await entry(other)] });
   await handled();
   ws.frame({ t: 'presence', fp: handset.fingerprint, online: false }); // the phone's link ended at the server
   ws.frame({ t: 'presence', online: true, ...(await entry(handset)) }); // and its next one registered

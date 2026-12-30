@@ -16,11 +16,17 @@ export function homeStage(on: boolean, state: MyId | null, unread: boolean, pres
   if (!on) return 'today';
   if (!state) return unread ? 'away' : 'waiting';
   if (!state.home) return 'today';
+  if (state.home.needsName) return 'create';
   if (state.home.name || state.is === 'in') return 'home';
   if (state.joining?.proved) return 'connect';
   if (press) return press;
   if (state.joining || state.home.begin === 'connect') return 'connect';
   return state.home.begin === 'new' ? 'create' : 'who';
+}
+
+/** A pending join is not confirmation, and a user linked without choosing New company stays at home. */
+export function resumeSetup(state: MyId | null, known: boolean, holds?: JoinHolds): boolean {
+  return known && !holds && state?.is === 'in' && state.home?.setup === true && !state.home.needsName;
 }
 
 /** The folder belongs to a user without a company: no rail, no chats, no pane, and only the settings that are his. */

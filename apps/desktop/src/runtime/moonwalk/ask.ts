@@ -1,7 +1,8 @@
 // Moonwalk's line to the models, over the company's own accounts: a job asks, hears commands as they become final, and
 // gets one bill line for each time a model was asked. One line belongs to one job; close() ends the conversation it kept.
 // A question that breaks before its first command is sent again. Once a command went out it was pressed already, so a later
-// break ends the question with the commands that came. When an account fails (its limit, its sign-in), another one goes on, once.
+// break ends the question with the commands that came. When an account fails (its limit, its sign-in) or the worker's model never
+// answers, the next one that is connected goes on, for as long as there is a next one (ask-seats.ts).
 // A try ends in its time whatever the engine does: the caller hears it at once, and the call is stopped behind it.
 // Owns: the tries, their time, the bill, and what the account services hear of a failure. Never: chooses the model
 // (ask-seats.ts), speaks a provider's language (ask-key.ts, ask-plan.ts), or reads what a line means.
@@ -18,7 +19,7 @@ import { turnError, type FetchFn } from '../engines/http/common.ts';
 import type { TokenUsage } from '../models/pricing.ts';
 import { sendByKey, type MoonTry, type MoonUsed } from './ask-key.ts';
 import { lineReader } from './ask-lines.ts';
-import { planLine } from './ask-plan.ts';
+import { planLine, type PlanLine } from './ask-plan.ts';
 import { pickSeat, type MoonSeat } from './ask-seats.ts';
 import type { MoonAsk, MoonBill, MoonQuestion, MoonRole } from './types.ts';
 
@@ -38,6 +39,8 @@ export interface MoonLine {
 export interface MoonLineOptions {
   /** Once for each time a model was asked and used something, as the helper calls report it (decision/engine-runner.ts). */
   onUsage?: (used: { account: Account; route: RouteDecision; usage: TokenUsage }) => void;
+  /** A plan's line that was opened ahead (warm.ts); the job closes it like its own. */
+  plan?: PlanLine;
   /** Tests: the request itself, and the wait between two tries. */
   fetch?: FetchFn;
   pause?: (ms: number) => Promise<void>;
@@ -47,8 +50,9 @@ export interface MoonLineOptions {
 interface Tried { text: string; given: boolean; late: boolean; stop: MoonTry['stop']; error?: WorkforceErrorData }
 
 export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}): MoonLine {
-  const plan = planLine(s);
+  const plan = options.plan ?? planLine(s);
   const last = new Map<MoonRole, MoonSeat>();
+  const hung = new Map<MoonRole, Set<string>>(); // accounts that never answered in this job, while another one could go on
   const pause = options.pause ?? ((ms: number) => new Promise<void>((done) => { setTimeout(done, ms); }));
 
   const report = (seat: MoonSeat, usage: TokenUsage) => {
@@ -57,8 +61,9 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
 
   const once = async (seat: MoonSeat, question: MoonQuestion, bill: MoonBill[]): Promise<Tried> => {
     const started = performance.now();
-    // Only the worker issues independent commands. A check or login choice needs its whole answer.
-    const give = question.role === 'work' ? question.onLine : undefined;
+    // Only who works the page issues independent commands. A login choice needs its whole answer.
+    const give = works(question.role) ? question.onLine : undefined;
+    question.onModel?.(seat.model.model, !/claude/i.test(seat.model.model)); // Claude was seen to do it only with a last press, and job.ts lets that go once
     const reader = lineReader(give);
     const used: MoonUsed = {};
     const stop = new AbortController();
@@ -83,7 +88,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
     let counted: TokenUsage | undefined;
     if (usage || reader.size()) {
       counted = cut || !usage ? guessed(usage, question, reader.size()) : usage; // some engines name no tokens
-      bill.push(billLine(s, seat, counted, { first: Math.round(first), ms: Math.round(performance.now() - started), ...(cut || end?.cut ? { cut: true } : {}) }));
+      bill.push({ ...billLine(s, seat, counted, { first: Math.round(first), ms: Math.round(performance.now() - started), ...(cut || end?.cut ? { cut: true } : {}) }), ...(question.role === 'help' ? { by: 'help' as const } : {}) });
     }
     // A plan's program names its tokens only when it has ended, which after a stop is a moment later; a key's are known now.
     if (!end && !usage) void run.then((after) => {
@@ -95,7 +100,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
     return {
       text: reader.end(!cut && !end?.cut),
       given: give !== undefined && reader.given() > 0,
-      ...(end?.cut && question.role !== 'work' ? { error: { code: 'unavailable' as const, message: 'The model gave only part of its answer.' } } : {}),
+      ...(end?.cut && !works(question.role) ? { error: { code: 'unavailable' as const, message: 'The model gave only part of its answer.' } } : {}),
       late,
       stop: end?.stop ?? 'interrupted',
       ...(end?.error ? { error: end.error } : {}),
@@ -105,8 +110,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
 
   const ask: MoonAsk = async (question, bill) => {
     const tries = Math.max(1, question.tries ?? TRIES);
-    const out = new Set<string>();
-    let moved = false;
+    const out = new Set<string>(hung.get(question.role));
     let broke = 0; // on this seat
     let seat = pickSeat(s, question.role, out, last.get(question.role));
     for (let at = 1; ; at++) {
@@ -122,12 +126,13 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
       }
       const goOn = at < tries && !tried.late;
       if (goOn && breaks(tried.error, failure) && broke++ === 0) { await pause(PAUSE_MS * at); continue; }
-      const next = goOn && failure && !moved ? other(seat, question.role, failure, out) : undefined;
+      const next = failure || (tried.late && works(question.role)) ? other(seat, question.role, failure, out) : undefined;
       if (next) {
-        note(seat, tried);
+        if (failure) note(seat, tried);
+        else hung.set(question.role, new Set(out)); // no question of this job waits for it again
         seat = next;
-        moved = true;
         broke = 0;
+        at = 0; // the next one has all its tries; `out` grows with each, so this ends
         continue;
       }
       // Nobody else can: a break is tried again here, and so is a key's limit, which is often one of a few seconds.
@@ -145,7 +150,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
   };
 
   /** The next seat without what just failed: the model there when the provider no longer has it, else the account with its twins. */
-  const other = (seat: MoonSeat, role: MoonRole, failure: AccountFailure, out: Set<string>): MoonSeat | undefined => {
+  const other = (seat: MoonSeat, role: MoonRole, failure: AccountFailure | undefined, out: Set<string>): MoonSeat | undefined => {
     if (failure === 'gone') out.add(seat.model.id);
     else for (const one of [seat.account, ...twins(s.accounts, seat.account)]) out.add(one.id);
     try { return pickSeat(s, role, out); } catch { return undefined; }
@@ -157,12 +162,14 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
       try {
         const seat = pickSeat(s, role);
         last.set(role, seat);
-        await plan.warm(seat, system);
+        await plan.warm(seat, system, role);
       } catch { /* the first question says what is wrong */ }
     },
     close: () => plan.close(),
   };
 }
+
+const works = (role: MoonRole): boolean => role === 'work' || role === 'help';
 
 const stopped = () => new WorkforceError('cancelled', 'The job was stopped.');
 

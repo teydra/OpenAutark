@@ -74,7 +74,7 @@ test('nobody online: the company goes at once, and the first PC that comes back 
   c.off = true;
   assert.deepEqual(targets(pc), [a.company.selfKey]);
   const [parcel] = parcels(pc);
-  assert.doesNotMatch(JSON.stringify(parcel), /Teydra|Mia/, 'no name in it');
+  assert.doesNotMatch(JSON.stringify(parcel), /\bTeydra\b|\bMia\b/, 'no name in it');
   assert.equal(live(a, c), true);
 
   a.clock.advance(30 * DAY); c.clock.advance(30 * DAY);

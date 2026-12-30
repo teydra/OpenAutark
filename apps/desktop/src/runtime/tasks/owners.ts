@@ -7,13 +7,14 @@
 //   a task stops a turn still running on it; a colleague or Autark ending, removing or giving away an agent's task tells
 //   its running turn (stopRuns), and one still running TAKEN_GRACE_MS later is interrupted hard.
 // Owns: picking the successor / responsible manager and the pause rules.
-// Never: archives agents (org/service.ts), finishes a task, or hands work to an archived agent.
+// Never: archives agents (org/service.ts), finishes a task (but an archived agent's own face), or hands work to an archived agent.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { saidTitle } from '../../shared/text/plugin-label.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import { ORIGINS } from '../../shared/model/origin.ts';
 import { isFinished, isPaused, pausedWait, type Task } from '../../shared/model/tasks.ts';
 import { DOUBLE_TEMPLATE, forUnnamedWork, isAssistant, isManager } from '../../shared/model/agent-kind.ts';
 import { byId, depthOf } from '../../shared/model/org-chain.ts';
@@ -22,7 +23,7 @@ import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { addFacts, takeInHand } from './changes.ts';
-import { giveTask, tell, withdrawWait } from './give.ts';
+import { giveTask, tell, tellBy, withdrawWait } from './give.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { endPause, heldBy } from './depends.ts';
 import { goesOn, stoodStill } from './givers.ts';
@@ -74,6 +75,9 @@ function rankedManagers(org: OrgView, space: string | undefined, exclude?: strin
     .map(entry => entry.agent);
 }
 
+/** An agent's task for its own face and voice (org/own-face.ts): nobody else can do it, so it ends with its agent. */
+const isOwnFace = (task: Task) => task.origin?.source === ORIGINS.faceAndVoice.source && task.origin.label === ORIGINS.faceAndVoice.label;
+
 /** 'agent.removed' (and the watcher, for a task an archived agent still holds): its unfinished work goes to its successor. */
 export function handOver(t: TaskServiceImpl, agentId: string): void {
   const org = t.s.org;
@@ -85,6 +89,7 @@ export function handOver(t: TaskServiceImpl, agentId: string): void {
   for (const task of owned) {
     t.s.wakes.cancel(agentId, { taskId: task.id });
     try {
+      if (isOwnFace(task)) { t.finish(task.id, { status: 'dropped', summary: `Its agent ${gone.name} was archived`, quiet: true }, SYSTEM_ID); continue; }
       if (!successor) { waitOnPerson(t, task, gone.name); continue; }
       giveTask(t, task.id, { kind: 'agent', id: successor.id }, SYSTEM_ID, { fact: `Taken over from ${gone.name} (archived).` });
     } catch (error) {
@@ -141,7 +146,7 @@ export function resumeTask(t: TaskServiceImpl, id: string, by: string): Task | u
   goesOn(t, task);
   t.line(task, { type: 'note', text: `Resumed: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
   if (task.status === 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
-    tell(t.s, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task ${saidTitle(task.createdBy, task.title, 120)}.` });
+    tellBy(t.s, by, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task ${saidTitle(task.createdBy, task.title, 120)}.` });
   }
   return task;
 }

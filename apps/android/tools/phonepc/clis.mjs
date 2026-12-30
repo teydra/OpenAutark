@@ -1,27 +1,33 @@
-// Do the makers' own agent programs run on the phone? Fetches Claude Code and Codex from the npm registry inside the phone's Linux and
-// starts them. Claude Code works through one real turn: it runs a shell command itself; the model is a stand-in in this process, so
-// no key and no account takes part. Codex is only started (its version, and its sandbox, which the phone may refuse).
+// Do the makers' own agent programs run on the phone? Fetches them from the npm registry inside the phone's Linux and starts them.
+// Claude Code works through one real turn: it runs a shell command itself; the model is a stand-in in this process, so no key and no
+// account takes part. The others are only started (their version; Codex' sandbox too, which the phone may refuse).
 // Owns: the pinned versions, the check of each download, and the verdict. Never: signs in anywhere, or keeps a download afterwards.
-// Run: node clis.mjs <empty work folder> [claude] [codex]
+// Run: node clis.mjs <empty work folder> [claude] [codex] [copilot] [grok] [kimi] [gemini]
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { createBrotliDecompress } from 'node:zlib';
 
 const work = process.argv[2];
 const wanted = process.argv.slice(3);
-if (!work) { console.error('usage: node clis.mjs <empty work folder> [claude] [codex]'); process.exit(2); }
+if (!work) { console.error('usage: node clis.mjs <empty work folder> [claude] [codex] [copilot] [grok] [kimi] [gemini]'); process.exit(2); }
 mkdirSync(work, { recursive: true });
 const began = Date.now();
 const say = (line) => console.log(`[${((Date.now() - began) / 1000).toFixed(1).padStart(6)}s] ${line}`);
 
-// The registry's own name for each processor. Claude Code ships a build for musl, the C library of this Linux; Codex is linked statically.
+// The registry's own name for each processor. Claude Code and Copilot CLI ship a build for musl, the C library of this Linux; Codex and
+// Grok Build are linked statically; Kimi Code and Gemini CLI are scripts for Node.js. `file`: the program, where its name is not the id.
 const PACKAGES = {
   claude: { name: '@anthropic-ai/claude-code-linux-' + process.arch + '-musl', version: '2.1.354' },
   codex: { name: '@openai/codex', version: '0.179.0-linux-' + process.arch },
+  copilot: { name: '@github/copilot-linuxmusl-' + process.arch, version: process.arch === 'arm64' ? '1.0.109' : '1.0.129' }, // as phone-install.ts does it, and why
+  grok: { name: '@xai-official/grok-linux-' + process.arch, version: '1.0.116', file: 'grok.br' },
+  kimi: { name: '@moonshot-ai/kimi-code', version: '2.11.1', file: 'main.mjs' },
+  gemini: { name: '@google/gemini-cli', version: '0.74.1', file: 'gemini.js' },
 };
 
 /** The registry sometimes answers with an error page for a moment (seen in CI, 22 Dec 2026): four tries, then its own words. */
@@ -40,7 +46,7 @@ async function fromRegistry(url, read) {
 }
 
 async function install(id) {
-  const { name, version } = PACKAGES[id];
+  const { name, version, file: called = id } = PACKAGES[id];
   const meta = await fromRegistry(`https://registry.npmjs.org/${name}/${version}`, (answer) => answer.json());
   const file = join(work, id + '.tgz');
   const from = Date.now();
@@ -56,10 +62,23 @@ async function install(id) {
   if (out.code !== 0) throw new Error('tar: ' + out.text);
   say(`${id} ${version}: ${Math.round(statSync(file).size / 1048576)} MB fetched in ${((got - from) / 1000).toFixed(1)} s, ${Math.round(meta.dist.unpackedSize / 1048576)} MB on disk, unpacked in ${((Date.now() - got) / 1000).toFixed(1)} s`);
   rmSync(file);
-  const { text } = await run('find', [join(folder, 'package'), '-type', 'f', '-name', id], {});
+  const { text } = await run('find', [join(folder, 'package'), '-type', 'f', '-name', called], {});
   const program = text.trim().split('\n')[0];
-  if (!program || !existsSync(program)) throw new Error(`no program called ${id} in ${name}`);
-  return program;
+  if (!program || !existsSync(program)) throw new Error(`no program called ${called} in ${name}`);
+  if (!called.endsWith('.br')) return program;
+  const plain = program.slice(0, -3);
+  await pipeline(createReadStream(program), createBrotliDecompress(), createWriteStream(plain, { mode: 0o755 }));
+  return plain;
+}
+
+/** Only started: its version. The makers' own updaters stay off, as in the app. */
+async function starts(id) {
+  const program = await install(id);
+  const env = { HOME: work, COPILOT_AUTO_UPDATE: 'false', GROK_DISABLE_AUTOUPDATER: '1', KIMI_CODE_NO_AUTO_UPDATE: '1' };
+  const script = /\.m?js$/.test(program);
+  const version = await run(script ? process.execPath : program, [...(script ? [program] : []), '--version'], env);
+  say(`${id} --version: exit ${version.code} after ${version.ms} ms, up to ${version.peakMb} MB: ${version.text.trim().slice(0, 400)}`);
+  return version.code === 0 && version.text.includes(PACKAGES[id].version);
 }
 
 /** A program's end, its words, and the most memory it held (its own process, not its children). */
@@ -139,6 +158,10 @@ const checks = {
     say(`codex sandbox (for information): exit ${sandbox.code}: ${sandbox.text.trim().slice(0, 400)}`);
     return version.code === 0;
   },
+  copilot: () => starts('copilot'),
+  grok: () => starts('grok'),
+  kimi: () => starts('kimi'),
+  gemini: () => starts('gemini'),
 };
 
 let failed = false;

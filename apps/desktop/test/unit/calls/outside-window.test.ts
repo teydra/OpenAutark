@@ -5,11 +5,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MeetingWindows, type MeetingWindowDeps } from '../../../src/main/meeting-window.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 
 type Handler = (...args: unknown[]) => unknown;
 
 function hidden(t: { after(fn: () => void): void }) {
-  const made: Array<{ extra: string[]; on: Record<string, Handler>; ran: string[]; check: (permission: string, origin: string) => boolean }> = [];
+  const made: Array<{ extra: string[]; on: Record<string, Handler>; ran: string[]; did: string[]; check: (permission: string, origin: string) => boolean }> = [];
   let check: (contents: unknown, permission: string, origin: string) => boolean = () => false;
   const session = {
     getUserAgent: () => 'Chrome/1', setUserAgent: () => undefined, webRequest: { onBeforeRequest: () => undefined }, on: () => undefined,
@@ -21,17 +22,27 @@ function hidden(t: { after(fn: () => void): void }) {
     constructor(options: { webPreferences: { additionalArguments: string[] } }) {
       const on: Record<string, Handler> = {};
       const ran: string[] = [];
-      made.push({ extra: options.webPreferences.additionalArguments, on, ran, check: () => false });
+      this.does = on;
+      made.push({ extra: options.webPreferences.additionalArguments, on, ran, did: this.did, check: () => false });
       this.webContents = {
+        getURL: () => this.did.findLast((one) => one.startsWith('https:')) ?? '',
         on: (name: string, handler: Handler) => { on[name] = handler; }, once: (name: string, handler: Handler) => { on[name] = handler; },
         setAudioMuted: () => undefined, setWindowOpenHandler: () => undefined,
         mainFrame: { executeJavaScript: async (code: string) => { ran.push(code); return code.includes('function lookAtMeeting') ? { phase: 'in' } : { value: { sharing: false } }; } },
       };
-      this.loadURL = async () => { on['dom-ready']?.(); }; // as in Electron: the seat's scripts wait for the first page
+      this.loadURL = async (url) => { this.did.push(url); on['dom-ready']?.(); }; // as in Electron: the seat's scripts wait for the first page
     }
-    loadURL: () => Promise<void>;
+    readonly did: string[] = [];
+    readonly does: Record<string, Handler>;
+    loadURL: (url: string) => Promise<void>;
+    on = (name: string, handler: Handler) => { this.does[`window ${name}`] = handler; };
+    show = () => { this.did.push('show'); };
+    hide = () => { this.did.push('hide'); };
+    focus = () => undefined;
+    setTitle = () => undefined;
+    setSkipTaskbar = () => undefined;
     isDestroyed = () => false;
-    destroy = () => undefined;
+    destroy = () => { this.did.push('destroy'); };
   }
   const seats = new MeetingWindows({
     BrowserWindow: Window, fromPartition: () => session, preload: 'preload.js', platform: 'win32',
@@ -39,8 +50,8 @@ function hidden(t: { after(fn: () => void): void }) {
   } as unknown as MeetingWindowDeps);
   t.after(() => seats.dispose());
   // One stand-in session: each window keeps the permission check that was set for it while it opened.
-  const open = async (seat: string, link: string) => {
-    await seats.ask({ seat, do: 'open', link, name: 'Ava (AI)' });
+  const open = async (seat: string, link: string, camera = false) => {
+    await seats.ask({ seat, do: 'open', link, name: 'Ava (AI)', ...(camera ? { camera } : {}) });
     const window = made.at(-1)!;
     const handler = check;
     window.check = (permission, origin) => handler(null, permission, origin);
@@ -79,6 +90,32 @@ test('a redirect is a sign-in only to a sign-in host', async (t) => {
   };
   assert.deepEqual(await goes('a', 'https://talk.example.org/room', 'https://accounts.example.org/in'), { phase: 'signin', words: 'the page goes on at accounts.example.org' });
   assert.deepEqual(await goes('b', 'https://www.talk.example.org/room', 'https://talk.example.org/room'), { phase: 'refused', words: 'the page goes on at talk.example.org, where I do not follow' });
+});
+
+test("a call's own window comes to a person's screen for their step, may follow their sign-in only then, and closing it ends nothing", async (t) => {
+  const { seats, open } = hidden(t);
+  const zoom = 'https://zoom.us/j/81234567890';
+  await assert.rejects(open('a', zoom), WorkforceError, 'no agent goes into Zoom by itself');
+  const call = await open('z', zoom, true);
+  assert.deepEqual(call.extra, ['--autark-camera', '--autark-pictures']);
+  const leaves = (url: string): boolean => { let kept = false; call.on['will-navigate']({ url, preventDefault: () => { kept = true; } }); return !kept; };
+  assert.equal(leaves('https://login.example.org/in'), false, 'hidden: its own site only');
+  await seats.ask({ seat: 'z', do: 'show' });
+  assert.equal(call.did.at(-1), 'show');
+  assert.deepEqual([leaves('https://login.example.org/in'), leaves('http://login.example.org/in'), leaves('https://192.168.0.5/')], [true, false, false]);
+  assert.equal(call.check('media', 'https://login.example.org/'), false, 'a sign-in page gets no microphone');
+  let kept = false;
+  call.on['window close']({ preventDefault: () => { kept = true; } });
+  assert.deepEqual([kept, call.did.at(-1), leaves('https://login.example.org/in')], [true, 'hide', false]);
+  await open('own', 'https://meet.google.com/abc-defg-hij');
+  await assert.rejects(seats.ask({ seat: 'own', do: 'show' }), /Only a call's own window/);
+});
+
+test('a Riverside link may lead from one of its two addresses to the other', async (t) => {
+  const { open } = hidden(t);
+  const studio = await open('r', 'https://riverside.fm/studio/weekly?t=abc', true);
+  const goes = (url: string): boolean => { let kept = false; studio.on['will-redirect']({ url, isMainFrame: true, preventDefault: () => { kept = true; } }); return !kept; };
+  assert.deepEqual([goes('https://riverside.com/studio/weekly?t=abc'), goes('https://example.org/')], [true, false]);
 });
 
 test('on a stranger\'s page no area of a screen is shared', async (t) => {

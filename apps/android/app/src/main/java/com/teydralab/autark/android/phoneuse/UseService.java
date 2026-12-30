@@ -106,6 +106,9 @@ public final class UseService extends AccessibilityService {
     /** The run that asked `asking` (set with it, under the state lock): only a line for that run answers it. */
     private volatile UseState.Run askRun;
     private volatile TodoButton todo;
+
+    /** The bubble that stands while an AI uses this phone; the person's Moonwalk session lives in it too. */
+    UseBubble agentBubble() { return bubble; }
     private final Object shooting = new Object();
     private volatile Awake awake;
     /** Locks a phone the AI opened again, and its black cover; null while the service is off. */
@@ -305,6 +308,7 @@ public final class UseService extends AccessibilityService {
         Runnable listener = changed;
         if (listener != null) listener.run();
         AgentsHere.tell();
+        BubblePull.moonGoes();
     }
 
     /** The person's own switch for agents went off (AgentsHere): what one does here ends – its question, recording and bubble too.
@@ -364,6 +368,7 @@ public final class UseService extends AccessibilityService {
         Runnable listener = changed;
         if (listener != null) listener.run();
         AgentsHere.tell();
+        BubblePull.moonGoes(); // tapped while this was off
         com.teydralab.autark.android.MainActivity.linkBehind(this); // Android binds phone use by itself after a restart, an update or an ended process: the link comes back with it
     }
 
@@ -467,14 +472,21 @@ public final class UseService extends AccessibilityService {
         synchronized (state) { holds = state.ownsBubble(holder); open = asking; openRun = askRun; }
         Runnable lost = () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); };
         if (button == null || !holds || holder.job == null) { lost.run(); return; }
-        button.line(holder.job, words, () -> {
+        if (holder.job.startsWith(MoonWay.JOB)) { // the person's own job, whose session is closed: the words go into it
+            UseLink pc = UseLink.linked();
+            if (pc == null) { lost.run(); return; }
+            new BubbleMoon(pc, button.main()).say(holder.job.substring(MoonWay.JOB.length()), words, (now, problem, code) -> { if (problem != null) lost.run(); });
+            return;
+        }
+        Runnable taken = () -> {
             boolean answers;
             synchronized (state) {
                 answers = open != null && asking == open && holder.equals(openRun);
                 if (!answers) state.wrote(holder);
             }
             if (answers) open.accept(null);
-        }, lost);
+        };
+        button.line(holder, words, taken, lost);
     }
 
     interface Step { Object run() throws UseError; }
@@ -1276,7 +1288,7 @@ public final class UseService extends AccessibilityService {
 
     static boolean setText(AccessibilityNodeInfo field, CharSequence value) {
         Bundle args = new Bundle();
-        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, TypedText.written(value));
         boolean ok = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
         field.refresh();
         return ok;
@@ -1533,6 +1545,19 @@ public final class UseService extends AccessibilityService {
     /** StepDeadline gave up on this step (its worker was interrupted): no tap, text or app start may follow late. */
     static void notLate() throws UseError {
         if (Thread.currentThread().isInterrupted()) throw new UseError("timeout", "The step ran out of time on the phone; nothing more was done.");
+    }
+
+    /** The icons whose name means one app here, without Autark's own. Reading every name takes a moment: not on the main thread. */
+    List<String[]> clearApps() { return AppNames.clear(launcherApps(), getPackageName()); }
+
+    /** Brings an icon's app to the front while the person still says their job. Not behind the lock, over a password or fingerprint question,
+     *  while phone use is paused or an agent works here; then the job that follows opens it, or says why not. */
+    void openAhead(String[] icon) {
+        if (!state.acting() || state.shownRun() != null || locked() || authenticationPrompt()) return;
+        AccessibilityNodeInfo root = front();
+        if (root != null && icon[1].equals(str(root.getPackageName()))) return;
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(icon[1], icon[2]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(intent); } catch (RuntimeException gone) { /* the job says what is wrong with it */ }
     }
 
     /** The launcher's icons: {the name under the icon, package, activity} each (the manifest's launcher query makes them
@@ -2082,5 +2107,6 @@ public final class UseService extends AccessibilityService {
         @Override public boolean goesOn() { return MoonHands.further(info, false) != 0; }
         @Override public boolean goesBack() { return MoonHands.further(info, true) != 0; }
         @Override public boolean refresh() { return info.refresh(); }
+        @Override public int itself() { return info.hashCode(); } // made of the ids of its window, its view and its place in the page
     }
 }

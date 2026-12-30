@@ -44,7 +44,7 @@ async function page(t: TestContext, refuseBoth = false) {
   let relay: Promise<unknown> | undefined;
   let look: (ask: unknown) => void = () => undefined;
   rpc.call = (async (method: string, params: { kind?: string; callId: string }) => {
-    if (method === 'calls.relay' && relay) return relay;
+    if (method === 'calls.pcRelay' && relay) return relay;
     if (method === 'calls.peers') return new Promise<unknown>((resolve) => seats.push((joined) => resolve({
       me: 'momo/device:pc', audio: false, peers: joined ? [{ id: typeof joined === 'string' ? joined : 'kim/device:pc', name: 'Kim' }] : [],
     })));

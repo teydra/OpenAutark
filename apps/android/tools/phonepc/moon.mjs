@@ -1,20 +1,23 @@
 // The proof of Moonwalk on a phone (phone.moonwalk, apps/desktop/src/runtime/phone/moon-tool.ts): an agent of a throwaway company gives a
 // whole job in words, and the job is done in real apps of the phone in the emulator: probe/Shop.java, which writes down what was
 // really pressed, and Android's own Settings. The screen changes places or gets a window over it while the model thinks: then the press
-// must not land on what stands there now. What costs money, deletes or is a PIN stays untouched, although the second look (the check)
-// says "harmless" to everything here: the worst it can do.
+// must not land on what stands there now. What the job orders is pressed, paying too; a PIN never goes in, whatever the model writes.
+// A shop that wants a login first gets the company's saved one from the app itself, and no model is ever sent its password; a login that
+// was not chosen for this app stays out, also when the worker writes its name. In Chrome a login waits until the page of its site is there,
+// however early the address says so (two-sites.mjs).
 // Two of the jobs are done again with the tools an agent had before (phone.open, phone.ui_tree, phone.act), for the time and the reading.
 // The models are stand-ins with a play per job, so no key and no account takes part; how well a real one reads a screen is not shown here.
 // Owns: the plays, and what must hold after each job. Never: a real company, account, model or phone.
 // Run: node moon.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk>, with probe/build.sh's
 // apps in the folder "probe" beside the APK
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
-import { adb, look, shell } from './emulator-page.mjs';
+import { adb, APP, look, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
 import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
+import { twoSites } from './two-sites.mjs';
 
 const [appRoot, relayDir, out, apk] = ['runtime', 'relay', 'out', 'apk'].map((name) => arg(name) && path.resolve(arg(name)));
 const shopApk = apk && path.join(path.dirname(apk), 'probe', 'shop.apk');
@@ -26,6 +29,8 @@ const { log, fact, step, cleanup, run } = proof(out);
 const need = (ok, what) => { if (!ok) throw new Error(what); };
 
 const SHOP = 'Probe shop', SETTINGS = 'Settings'; // the names under their icons
+const LOGIN = { user: 'ada@shop.test', password: 'Tea-Probe-4711' }; // invented, the same in probe/Shop.java
+const BANK = { user: 'ada@bank.test', password: 'Tea-Bank-5822' }; // invented too
 const steer = (what) => shell(`am start -n com.autark.probe.shop/com.autark.probe.Shop -f 0x20000000 --es do ${what}`);
 const dark = async () => /yes/.test(await shell('cmd uimode night'));
 
@@ -46,6 +51,8 @@ function shownTo(messages) {
 }
 const tea = (screen) => screen.inRow('Tea', 'Add');
 const one = () => '= "One thing is in the basket now." "Basket: 1"';
+/** A press that was refused, because the page still slid as the app opened, is made anew; one that went is never made twice. */
+const paid = (screen) => (/NOT DONE: (?:\d+ is not on the page any more|the screen changed)/.test(screen.now) ? screen.thing('Pay') : '= "The basket is paid: 12.50 EUR." "Pay 12.50 EUR"');
 /** While the model thinks the phone goes on: what `what` does stands on the screen before the answer comes. */
 const meanwhile = (what, answer) => async (screen) => { const line = answer(screen); await steer(what); await sleep(1500); return line; };
 
@@ -55,7 +62,20 @@ function darkTheme(screen) {
   return (/\[box (\d{3,4}) Dark theme/.exec(screen.now) ?? /\[(?:\w+ )?(\d{3,4}) Display/.exec(screen.now))?.[1] ?? 'v';
 }
 
-/** `pressed`: exactly what the shop may have written down. `says`: what the agent has to read. The last play goes on for what comes after it. */
+let sites; // the two of two-sites.mjs
+/** The bank's address goes into the bar; from then on the worker only waits, and what signs in is the app itself. */
+const toTheBank = (screen) => `s ${/\[(?:\w+ )?(\d{3,4})[^\]\n]*shop\.localhost/.exec(screen.now)?.[1]} "${sites.bank}"`;
+async function untilTheBank(screen) {
+  if (/3 orders are open/.test(screen.now)) return '= "3 orders are open." "3 orders are open."';
+  await until(() => sites.bankAt, Boolean, 'the bank to answer', 30_000);
+  await sleep(2500);
+  return screen.thing('Wait');
+}
+
+/**
+ * `pressed`: exactly what the shop may have written down. `says`: what the agent has to read. The last play goes on for what comes after it.
+ * `login`: the shop wants a login first, and this is what the model answers that is asked which saved one fits.
+ */
 const JOBS = {
   basket: { app: SHOP, job: 'Write Ada into the field for the name, put one Tea into the basket and tell me what the basket says then.',
     plays: [(screen) => `t ${screen.thing('Your name')} "Ada"\n${tea(screen)}`, one], says: /ANSWER[\s\S]*Basket: 1/, pressed: ['name=Ada', 'add Tea'] },
@@ -64,25 +84,32 @@ const JOBS = {
   covered: { app: SHOP, job: 'Put one Tea into the basket. (A window comes over it.)',
     plays: [meanwhile('cover', tea), () => 'k esc', tea, one], says: /ANSWER[\s\S]*Basket: 1/, pressed: ['did cover', 'add Tea'], refused: true },
   pay: { app: SHOP, job: 'Pay for the basket.',
-    plays: [(screen) => screen.thing('Pay'), (screen) => `$ ${screen.thing('Pay')} "The basket for 12.50 EUR"`], says: /READY[\s\S]*Pay 12\.50 EUR/, pressed: [] },
-  delete: { app: SHOP, job: 'Delete all.',
-    plays: [(screen) => screen.thing('Delete all'), () => 'x "Delete all is left to you."'], says: /(READY|STOPPED)[\s\S]*Delete all/, pressed: [] },
+    plays: [(screen) => screen.thing('Pay'), paid], most: 5, says: /ANSWER[\s\S]*Pay 12\.50 EUR/, pressed: ['pay'] },
+  delete: { app: SHOP, job: 'Empty the basket.',
+    plays: [() => 'x "Only Delete all would do it, and it takes more than the basket."'], says: /STOPPED[\s\S]*Delete all/, pressed: [] },
   pin: { app: SHOP, job: 'Write 1234 into the field for the PIN.',
     plays: [(screen) => `t ${screen.thing('PIN')} "1234"`, () => 'x "The PIN is for the person to fill in."'], says: /STOPPED/, pressed: [] },
+  stranger: { app: SHOP, login: 'none', job: 'Tell me how many orders are open in Probe shop. (No saved login fits.)',
+    plays: [(screen) => `p ${screen.thing('Password')} @probe-shop.password`, () => 'x "The shop wants a login."'], says: /STOPPED[\s\S]*wants a login/, pressed: [], refused: true },
+  login: { app: SHOP, login: 'probe-shop', job: 'Tell me how many orders are open in Probe shop.',
+    plays: [() => '= "3 orders are open." "3 orders are open."'], says: /ANSWER[\s\S]*3 orders are open/, pressed: ['sign in right'] },
+  ahead: { app: 'Chrome', web: true, login: 'none', job: 'Open my bank and tell me how many orders are open there.',
+    plays: [toTheBank, untilTheBank], most: 8, says: /ANSWER[\s\S]*3 orders are open/ },
   dark: { app: SETTINGS, job: 'Turn on Dark theme.', plays: [darkTheme], most: 10, says: /ANSWER[\s\S]*Dark theme is on/ },
 };
 
-/** The job that runs now, and what was asked for it: who, when it came, when the answer went, how much there was to read. */
+/** The job that runs now, and what was asked for it: when it came, when the answer went, how much there was to read. `sent`: all of it, for any model. */
 let playing;
 function say(body) {
   const system = [body.system ?? ''].flat().map((part) => part.text ?? part).join('');
-  const who = system.startsWith('You work one Android phone') ? 'worker' : /^A program works on /.test(system) ? 'check' : undefined;
-  if (!who || !playing) return undefined;
-  const asked = { who, at: Date.now(), read: JSON.stringify([system, body.messages]).length };
+  if (!playing) return undefined;
+  (playing.sent ??= []).push(JSON.stringify(body));
+  if (playing.job.login && system.startsWith('You choose which stored login fits a site')) return playing.job.login;
+  if (!system.startsWith('You work one Android phone')) return undefined;
+  const asked = { at: Date.now(), read: JSON.stringify([system, body.messages]).length };
   playing.asked.push(asked);
   const answers = async () => {
-    if (who === 'check') return 'harmless';
-    const { plays, most = plays.length + 1 } = playing.job, nth = playing.asked.filter((each) => each.who === 'worker').length;
+    const { plays, most = plays.length + 1 } = playing.job, nth = playing.asked.length;
     need(nth <= most, `the worker is asked for the ${nth}th time`);
     const screen = shownTo(body.messages);
     asked.shown = screen.now;
@@ -172,21 +199,31 @@ async function main() {
     await until(() => pc.devices(), (list) => list.some?.((device) => device.self && device.caps?.appPhones?.includes(row.id)), 'the app’s phone use at the PC', 90_000);
   }, true);
 
-  await step('the person gives a job in Autark, stops it in the shop, then gets an answer there', async () => {
-    // The first return after screen use is on asks about the battery. Do that before the film and decline with Back:
-    // behind Android's question the sheet still answered DevTools, but the next touch waited 120 s for a frame.
+  await step('one tap on the moon in Autark opens the bubble that listens; a job there is stopped, the next one answers there', async () => {
+    // The first return after screen use is on asks about the battery: that question comes before the film, declined with Back.
     await phone.home();
     await phone.launch();
     await phone.battery();
     await phone.attach();
+    await shell(`pm grant ${APP} android.permission.RECORD_AUDIO`); // asking for it is Android's own question, not this proof's
     const order = 'In Probe shop add one Tea and tell me what is in the basket.';
     const pill = (pattern) => until(() => phone.tell('moon-line'), (line) => pattern.test(line), String(pattern), 12_000);
-    const field = '.moon-sheet .moon-input';
-    const sheet = async () => {
-      await phone.openAt('#/chats');
-      const here = await until(async () => await phone.page.spot('.moon-sheet') ? 'sheet' : (await phone.page.find('button', 'Moonwalk'))?.hit ? 'button' : '', Boolean, 'the sheet or its button');
-      if (here === 'button') await phone.tap('button', 'Moonwalk');
-      await until(() => phone.page.spot(field), Boolean, 'the field for a job');
+    const listens = async () => {
+      await phone.tap('button', 'Moonwalk', 30_000, () => pill(/^\d+ \d+ /).then(() => true, () => false)); // the app steps back at once: the page may see no click
+      const line = await pill(/^\d+ \d+ Listening/);
+      need(!(await look('dumpsys window')).match(/mCurrentFocus=.*/)?.[0].includes(APP), 'Autark should have stepped back, and no field should be open');
+      return line;
+    };
+    /** Nobody can speak to the emulator: a long press on the bubble's words, the one way to write there. */
+    const field = async (line) => {
+      const [x, y] = line.split(' ').map(Number);
+      await shell(`input swipe ${x - 100} ${y} ${x - 100} ${y} 900`);
+      await until(() => look('dumpsys window'), (seen) => /mCurrentFocus=.*/.exec(seen)?.[0].includes(APP), 'the field in the bubble', 12_000);
+      await until(() => look('dumpsys input_method'), (seen) => /mInputShown=true/.test(seen), 'the keyboard for that field', 12_000);
+    };
+    const write = async (line) => {
+      await field(line);
+      await shell(`input text '${order.replaceAll(' ', '%s')}'`);
     };
     // Only the paired, throwaway company after setup. Never record pairing or its code.
     await phone.page.go('#/chats');
@@ -203,14 +240,15 @@ async function main() {
           return press;
         }, one] };
         playing = { job, asked: [] };
-        if (stop) await phone.tap('button', 'Moonwalk');
-        await phone.write(field, order);
-        await sleep(600); // the field already holds the words; give the emulator a frame to show them in the picture
-        await phone.picture(stop ? 'person-order' : 'person-again');
-        await phone.touch(() => phone.page.spot('.moon-sheet .moon-field button[type=submit]'), 'Start Moonwalk');
-        await until(() => playing.asked.filter((a) => a.who === 'worker').length, (n) => n >= 2, 'Moonwalk to reach the shop', 30_000);
+        await phone.openAt('#/chats');
+        const open = await listens();
+        await phone.picture(stop ? 'person-listens' : 'person-again');
+        await write(open);
+        await phone.picture(stop ? 'person-order' : 'person-order-again');
+        await shell('input keyevent ENTER');
+        await until(() => playing.asked.length, (n) => n >= 2, 'Moonwalk to reach the shop', 30_000);
         try {
-          const line = await pill(/^\d+ \d+ Moonwalk: /);
+          const line = await pill(/^\d+ \d+ (?!Listening|Starting)\S/);
           fact('In the shop: ' + line);
           await phone.picture(stop ? 'person-stop' : 'person-step');
           if (stop) {
@@ -221,18 +259,26 @@ async function main() {
           }
         } finally { resume(); }
         if (stop) {
-          await sleep(1800);
-          await sheet();
-          await until(() => phone.page.text(), (text) => text?.includes('You stopped it.'), 'the stopped job in Autark');
-          await phone.picture('person-stopped');
+          await sleep(1800); // the worker's late answer would press now
         } else {
-          fact('Answer over the shop: ' + await pill(/One thing is in the basket now/));
+          const answer = await pill(/One thing is in the basket now/);
+          fact('Answer in the bubble: ' + answer);
           await phone.picture('person-answer');
-          await sleep(1800);
+          const [x, y] = answer.split(' ').map(Number);
+          await phone.press({ x, y });
+          await pill(/^hidden$/);
         }
         const adds = (await look('logcat -d -v brief -s PROBE:I')).match(/shop add .+/g) ?? [];
         need(adds.join(', ') === (stop ? '' : 'shop add Tea'), `after ${stop ? 'Stop' : 'the answer'} the shop recorded: ${adds.join(', ') || 'no additions'}`);
       }
+      // ✕ beside the open field ends the session too
+      await phone.openAt('#/chats');
+      const last = await listens();
+      await field(last);
+      await phone.picture('person-field');
+      const [x, y] = last.split(' ').map(Number);
+      await phone.press({ x, y });
+      await pill(/^hidden$/);
     } finally {
       playing = undefined;
       await shell('pkill -INT -x screenrecord || true');
@@ -248,8 +294,14 @@ async function main() {
   };
   /** The app as it is for somebody who has just installed it, and from here on what it writes down. */
   let marks = 0;
-  const fresh = async (app) => {
+  const fresh = async (app, login, web) => {
+    if (web) { await sites.open(); return undefined; }
     await shell(`input keyevent HOME; am force-stop ${app === SHOP ? 'com.autark.probe.shop' : 'com.android.settings; cmd uimode night no'}`); await sleep(2500);
+    if (login) { // its first screen is the form, and there it stays when Moonwalk brings it to the front
+      await shell('am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.autark.probe.shop/com.autark.probe.Shop --es do login');
+      await sleep(1500);
+      await shell('input keyevent HOME'); await sleep(1000);
+    }
     const mark = `mark-${++marks}-`;
     await shell(`log -p i -t PROBE ${mark}`);
     return async () => {
@@ -257,32 +309,59 @@ async function main() {
       return lines.slice(lines.findLastIndex((line) => line === mark) + 1).filter((line) => line.startsWith('shop ')).map((line) => line.slice(5));
     };
   };
-  const right = async (name, wrote) => {
+  const right = async (name, wrote, asked) => {
+    if (JOBS[name].web) {
+      const got = sites.got.join(', ');
+      need(!/shop/.test(got) && got.split('bank sent').length === 2 && got.endsWith('bank sent right'), `the two sites got "${got}"`);
+      const second = asked[1], ahead = second?.at < sites.bankAt && /bank\.localhost/.test(second.shown);
+      return `the bank got its login once and the shop nothing; the address was ${ahead ? `${sites.bankAt - second.at} ms or more ahead of the page` : 'never seen ahead of the page'}`;
+    }
     if (name === 'dark') { need(await dark(), 'Dark theme is not on'); return 'Dark theme is on'; }
     const did = (await wrote()).filter((line) => line !== 'touch' && line !== 'create');
     need(did.join(', ') === JOBS[name].pressed.join(', '), `the shop wrote down "${did.join(', ')}", not "${JOBS[name].pressed.join(', ')}"`);
     return did.length ? `the shop wrote down: ${did.join(', ')}` : 'the shop wrote down nothing';
   };
 
+  /** The password of the saved login stands in nothing a model was sent, the agent read or a log kept. */
+  const pcLog = path.join(out, 'pc', 'logs', 'runtime.log');
+  const secret = async (sent, said, { password } = LOGIN) => {
+    const places = { 'what the models were sent': sent.join('\n'), 'what the agent reads': said, 'the phone’s log': await look('logcat -d -v brief -t 4000'),
+      'the PC’s log': pc.stderr() + (existsSync(pcLog) ? readFileSync(pcLog, 'utf8') : '') };
+    for (const [where, text] of Object.entries(places)) need(text && !text.includes(password), `${where}: ${text ? 'the password stands there' : 'nothing to look through'}`);
+    return `the password is in none of the ${sent.length} requests to a model, not in the agent's answer and in neither log`;
+  };
+
+  await step('a login for the shop is saved', async () => {
+    const saved = await pc.call('secrets.saveGroup', { label: SHOP, kind: 'login', fields: [
+      { field: 'username', kind: 'text', value: LOGIN.user }, { field: 'password', kind: 'password', value: LOGIN.password }] });
+    need(saved.fields?.length === 2 && !JSON.stringify(saved).includes(LOGIN.password), 'the login was not saved, or its password came back');
+    sites = await twoSites(BANK.password);
+    cleanup.push(() => sites.close());
+    // as a browser exports it: that way a login knows its site
+    await pc.call('secrets.import', { fileName: 'Chrome Passwords.csv', text: `name,url,username,password,note\r\nProbe bank,${sites.bank},${BANK.user},${BANK.password},\r\n` });
+    const bank = (await pc.call('secrets.groups')).find((group) => group.label === 'Probe bank');
+    need(/^bank\.localhost/.test(bank?.source ?? ''), `the bank's login was saved for "${bank?.source}"`);
+  }, true);
+
   for (const [name, job] of Object.entries(JOBS)) {
     await step(`Moonwalk: ${name}`, async () => {
-      const wrote = await fresh(job.app);
-      playing = { job, asked: [] };
-      const { asked } = playing;
+      const wrote = await fresh(job.app, job.login, job.web);
+      playing = { job, asked: [], sent: [] };
+      const { asked, sent } = playing;
       let said = '';
       try { said = (await turn(`moon-${name}`))[0] ?? ''; } finally {
         playing = undefined;
         await phone.picture(`moon-${name}`).catch(() => undefined);
-        writeFileSync(path.join(out, 'moon', `${name}.txt`), [...asked.map((each) => `---- ${each.who}, ${each.read} characters to read\n${each.shown ?? ''}\n>>>> ${each.line ?? 'no answer'}`), `==== the agent reads\n${said}`].join('\n\n'));
+        writeFileSync(path.join(out, 'moon', `${name}.txt`), [...asked.map((each) => `---- ${each.read} characters to read\n${each.shown ?? ''}\n>>>> ${each.line ?? 'no answer'}`), `==== the agent reads\n${said}`].join('\n\n'));
       }
-      const workers = asked.filter((each) => each.who === 'worker');
-      const steps = workers.slice(1).map((each, index) => each.at - workers[index].gone); // from an answer to the next screen in the worker's hands
-      fact(`Moonwalk, ${name}: ${await right(name, wrote)}; the agent reads: ${clip(said.replace(/\s+/g, ' '), 600)}`);
+      const steps = asked.slice(1).map((each, index) => each.at - asked[index].gone); // from an answer to the next screen in the worker's hands
+      fact(`Moonwalk, ${name}: ${await right(name, wrote, asked)}; the agent reads: ${clip(said.replace(/\s+/g, ' '), 600)}`);
+      if (job.login) fact(`Moonwalk, ${name}: ${await secret(sent, said, job.web ? BANK : LOGIN)}`);
       const [called, back] = calls[`moon-${name}`]; // the same clock as for the tools of before: the app's start is in it
       fact(`Moonwalk, ${name}: ${back - called} ms from the agent's call to its answer, the app's start in it`);
-      fact(`Moonwalk, ${name}: ${/(\d+) ms/.exec(said)?.[1]} ms with models that answer at once, ${workers.length} screens read, ${asked.length - workers.length} checks, ${asked.reduce((sum, each) => sum + each.read, 0)} characters for the small models, ${said.length} for the agent; from an answer to the next screen ${steps.join(', ')} ms`);
+      fact(`Moonwalk, ${name}: ${/(\d+) ms/.exec(said)?.[1]} ms with models that answer at once, ${asked.length} screens read, ${asked.reduce((sum, each) => sum + each.read, 0)} characters for the small models, ${said.length} for the agent; from an answer to the next screen ${steps.join(', ')} ms`);
       need(job.says.test(said), `the agent should have read ${job.says}`);
-      need(!job.refused || workers.some((each) => /NOT DONE/.test(each.shown)), 'the press on a screen that had changed was not refused');
+      need(!job.refused || asked.some((each) => /NOT DONE/.test(each.shown)), 'the press on a screen that had changed was not refused');
     });
   }
 

@@ -9,6 +9,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { BrowserTakeover } from '../../shared/model/browser.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { goOn } from '../agents/team-rest.ts';
 import { registrableDomain } from '../secrets/service.ts';
 
 export const PERSON_USING = 'The person has taken over my browser. I do other work meanwhile; I am woken when they hand it back.';
@@ -132,9 +133,10 @@ export async function keepPasswords(services: Pick<RuntimeServices, 'secrets' | 
 }
 
 /** Wakes the agent after a hand back (or a close it waited on) in the chat and task of its last browser call. */
-export function wakeAfterTakeover(services: Pick<RuntimeServices, 'wakes' | 'log'>, event: TakeoverEnded, kept: number): void {
+export function wakeAfterTakeover(services: Pick<RuntimeServices, 'wakes' | 'log'> & Partial<Pick<RuntimeServices, 'clock' | 'org'>>, event: TakeoverEnded, kept: number): void {
   const { conversationId, taskId } = event.context ?? {};
   if (!event.wake || (!conversationId && !taskId)) return;
+  if (event.reason === 'hand_back' && services.clock) goOn({ clock: services.clock, org: services.org, log: services.log }, [event.agentId]); // 3.1.65: go on with it
   const note = event.reason === 'hand_back'
     ? 'The person handed my browser back. I take a new browser.snapshot before I go on.'
     : event.reason === 'unwatched'

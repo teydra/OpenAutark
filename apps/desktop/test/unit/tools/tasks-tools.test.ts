@@ -217,6 +217,27 @@ test('a wait line naming a finished task: the name first still waits on them, a 
   assert.deepEqual(h.tasks.get(work.id)!.waitingOn?.ids, [open.id], 'an unfinished task still is a wait');
 });
 
+test('a wait line that cites a chat line or names the to-do\'s own quest is no wait on that quest (30.12.2026)', async () => {
+  const h = setup();
+  const quest = h.tasks.create({ kind: 'quest', title: 'Everything asked for', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  const other = h.tasks.create({ kind: 'quest', title: 'Moonwalk', assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
+  const work = h.tasks.create({ title: 'Merge the fix', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  const on = () => { const wait = h.tasks.get(work.id)!.waitingOn; return [wait?.on, wait?.ids]; };
+
+  for (const waiting of [`The other company merges it (${quest.id} #580, #583)`, `The merge commit, posted in ${quest.id}`, `The review (${other.id} #299) and the checks`]) {
+    const saved = await h.run('tasks.update', { id: work.id, waiting });
+    assert.equal(saved.error, false, `${waiting} – ${saved.text}`);
+    assert.deepEqual(on(), ['outside', undefined], waiting);
+    assert.equal(h.tasks.get(work.id)!.waitingOn?.why, waiting);
+  }
+  await h.run('tasks.update', { id: work.id, waiting: `${other.id}: all of it, see ${other.id} #12 and ${quest.id} #580` });
+  assert.deepEqual(on(), ['task', [other.id]], 'another quest named without a line number still is a wait');
+
+  const added = await h.run('tasks.add', { title: 'Tell them', quest: quest.id, waiting: `The merge commit, posted in ${quest.id}` });
+  assert.equal(added.error, false, added.text);
+  assert.equal(h.tasks.get(added.data.taskId)!.waitingOn?.on, 'outside', 'a new to-do too');
+});
+
 test('tasks.list: my quests; one quest whole with its to-dos and thread; the open work a text is about; the person\'s; what ended', async () => {
   const h = setup();
   const quest = h.tasks.create({ kind: 'quest', title: 'Windows signing', doneWhen: 'Every installer is signed', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });

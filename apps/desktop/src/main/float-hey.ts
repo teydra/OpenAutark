@@ -228,6 +228,8 @@ export interface HeyBar {
 export interface HeyDeps {
   /** Open the controls for this spoken job, not for one already started on screen. */
   spokenMoon?: (state: MoonwalkState) => void;
+  /** "Hey Autark, Moonwalk" and nothing more: its panel opens and listens. */
+  openMoon?: () => void;
   /** The setting "“Hey Autark” on this PC". */
   on(): boolean;
   /** The screen is locked. */
@@ -283,7 +285,7 @@ export function heyOnPc(hey: HeyDeps, bar: HeyBar, deps: Pick<FloatDeps, 'rpc' |
     listening: (on) => { say(on ? 'Listening…' : undefined); if (on) open(); },
     said: (words, clear) => {
       const mine = ++newest, seen = inSight(bar.view());
-      const turn = line.then(async () => remember(await doSpoken(words, { clear, spokenMoon: hey.spokenMoon, rpc: deps.rpc, bar, call: deps.call, allowed, off, free, seen, overtaken: () => mine !== newest, say: (text) => say(text, NOTE_MS), log: deps.log, redraw, add, asked: pending() })));
+      const turn = line.then(async () => remember(await doSpoken(words, { clear, spokenMoon: hey.spokenMoon, openMoon: hey.openMoon, rpc: deps.rpc, bar, call: deps.call, allowed, off, free, seen, overtaken: () => mine !== newest, say: (text) => say(text, NOTE_MS), log: deps.log, redraw, add, asked: pending() })));
       line = turn.catch(() => {});
       return turn;
     },

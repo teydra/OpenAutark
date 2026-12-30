@@ -87,6 +87,7 @@ public final class PersonLinksTest {
         tests.put("a handshake that never comes to its end ends after ten seconds, and another try follows", one -> silence());
         tests.put("a line that ends in the middle drops nobody", one -> breaks());
         tests.put("the record cannot be read for a while: nobody is refused for it, and the lines come back", one -> silentDisk());
+        tests.put("a line that died without a word ends when the phone looks at it, and the next one follows", one -> died());
         tests.put("the clock stands a year wrong", one -> clock());
         tests.put("a large frame costs by its size", one -> heavy());
         tests.put("what is no JSON ends the line, what is no object is paid for", one -> noObject());
@@ -380,6 +381,7 @@ public final class PersonLinksTest {
         PeerChannel.dial(pipe[0], new DeviceKey() {
             @Override public byte[] pub() { return Crypto.fromB64url(PersonLineTest.pub("B")); }
             @Override public byte[] sign(byte[] data) { return own.sign(data); }
+            @Override public byte[] pairRoot(byte[] theirs) { return own.pairRoot(theirs); }
         }, "my-id", Crypto.fromB64url(pub("A")), new PeerChannel.Done() {
             @Override public void open(PeerChannel channel) {}
             @Override public void failed() {}
@@ -477,6 +479,20 @@ public final class PersonLinksTest {
         check(Arrays.equals(office, two.office.phone.record()) && Arrays.equals(laptop, two.laptop.phone.record()), "nobody dropped anybody");
         two.office.links.stop();
         two.laptop.links.stop();
+    }
+
+    private static void died() {
+        Two two = new Two();
+        two.meet();
+        int dials = two.dials;
+        two.office.links.probe();
+        two.time.until(two.time.at + 1_000);
+        check(two.both() && two.dials == dials, "a line that lives stays");
+        two.of(two.office).dead = true;
+        two.office.links.probe();
+        two.office.links.wake();
+        two.time.until(two.time.at + 5_000);
+        check(two.dials > dials && two.both(), "a new line stands, without a tap into the old one");
     }
 
     private static void silentDisk() {

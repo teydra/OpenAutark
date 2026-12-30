@@ -214,7 +214,7 @@ test('rpc: an agent that gives a chat a meeting link is asked in words that say 
   await assert.rejects(run('chats.create', { title: 'Weekly', room: true, outsideLink: 'https://zoom.us/j/123456789' }), /so the app asked Mia/);
   assert.deepEqual(h.services.security.requests().map(({ sentence, detail }) => [sentence, detail]), [
     ['I want to give a chat the link of a Google Meet meeting, so every call in that chat joins that meeting.', `The chat's meeting link: ${MEET}`],
-    ['I want to add a Zoom link to the chat for people to open. Autark calls and agents cannot join Zoom.', "The chat's meeting link: https://zoom.us/j/123456789"],
+    ['I want to give a chat the link of a Zoom meeting, so every call in that chat joins that meeting.', "The chat's meeting link: https://zoom.us/j/123456789"],
   ]);
   assert.deepEqual(calls, []);
 });

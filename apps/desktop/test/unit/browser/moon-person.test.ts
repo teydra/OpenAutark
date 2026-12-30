@@ -115,7 +115,7 @@ test('a hand on the page while it works ends the job and says whose it was', asy
   let looks = 0;
   const r = await rig({
     side: (_call, op) => (op === 'do' || (op === 'look' && looks++ > 0) ? BUSY : undefined),
-    says: ({ body }) => (JSON.stringify(body.messages).includes('TODAY:') ? 'k Tab\n= "Finished."' : 'harmless'),
+    says: () => 'k Tab\n= "Finished."',
   });
   await r.start({ job, tab: 'web-1' });
   assert.equal(r.waits.length, 0, 'it does not fight for the page');
@@ -145,6 +145,20 @@ test('Stop ends it in their words, before the first look and while the model ans
   assert.equal(late.t.sideCalls.at(-1)!.moon!.call.op, 'end');
 });
 
+test('words in the instant the job ends become its next order, in the same tab', async () => {
+  let ends = 0;
+  const r = await rig({
+    side: (_call, op) => { if (op === 'end' && !ends++) assert.equal(r.live.say(r.live.mine()!.id, 'And the closed ones?'), true); return undefined; },
+    says: ({ body }) => (JSON.stringify(body.messages).includes('And the closed ones') ? '= "None closed." "3 orders are open"' : ANSWER),
+  });
+  await r.start({ job });
+  const end = r.end()!;
+  assert.deepEqual([end.kind, end.text], ['answer', 'Three orders. [masked]\nNone closed.']);
+  assert.equal(r.live.state().jobs[0]!.job, `${job}\nAnd the closed ones?`);
+  assert.equal(r.opened.length, 1, 'no second tab');
+  assert.ok(r.t.sideCalls.every((c) => c.tab === 'web-9'));
+});
+
 test('it works at its own speed and for four minutes, until the person sets it otherwise', async (t) => {
   const real = performance.now.bind(performance);
   let skipped = 0;
@@ -171,7 +185,7 @@ test('steps and money grow with the time, and a short job keeps the usual ones',
   assert.deepEqual(moonwalkLimits({ minutes: 20 }), { calls: 150, dollars: 1.25, seconds: 1200 });
 });
 test('what is wrong before it runs is said at once and leaves nothing in the list', async () => {
-  const none = await rig({ accounts: [plan('acc_plan', 'codex')] });
+  const none = await rig({ accounts: [] });
   assert.throws(() => none.start({ job, tab: 'web-1' }), (error: { details?: { moonwalk?: string } }) => error.details?.moonwalk === 'no_account');
   assert.equal(none.t.sideCalls.length, 0);
   assert.deepEqual(none.live.state().jobs, []);
@@ -193,11 +207,10 @@ test('without an account that can work now it says in their words what is missin
     return [text, r.services];
   };
   const used = (id: string, hours: number) => plan(id, 'claude', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 100, resetsAt: T0 + hours * 3_600_000 }] } });
-  const connect = 'Moonwalk needs a Claude account that can work now. You can connect one in Settings › Models.';
+  const connect = 'Moonwalk has no AI account it can use. Connect Claude, ChatGPT or an API key in Settings › Models.';
   assert.equal((await says([]))[0], connect);
-  assert.equal((await says([plan('acc_plan', 'codex')]))[0], connect);
   const [full, services] = await says([used('acc_late', 9), used('acc_soon', 2)]);
-  assert.equal(full, `Your Claude plan is at its limit until ${stampText(T0 + 2 * 3_600_000, profileZone(services), T0)}. Moonwalk can work again then.`);
+  assert.equal(full, `Your connected AI accounts are paused or at their limit until ${stampText(T0 + 2 * 3_600_000, profileZone(services), T0)}. Moonwalk can work again then.`);
   assert.equal((await says([account('acc_key', 'anthropic', { secretId: 'sec_acc_key' })], false))[0], 'Only an account that is billed per use could run Moonwalk now, and paid use is off.');
 });
 

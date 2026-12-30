@@ -176,7 +176,7 @@ test('Settings › Devices lists each person with their devices, the phone in th
     if (label === 'phone') {
       await many.away();
       await many.page.locator('.device-here').filter({ visible: true }).first().waitFor();
-      await many.page.locator('.device-row').first().filter({ hasText: 'Not connected' }).waitFor({ timeout: 15_000 });
+      await many.page.locator('.device-row').first().filter({ hasText: 'No PC is answering' }).waitFor({ timeout: 15_000 });
       const offline = await read(many.page);
       await shoot(many.page, size, 'phone-12-offline');
       assert.deepEqual(offline.map((person) => person.name), seen.map((person) => person.name), 'the same persons without a PC');

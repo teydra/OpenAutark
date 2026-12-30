@@ -10,13 +10,13 @@ const screen = (rows: Row[], more: Partial<MoonScreen> = {}): MoonScreen => ({
   nodes: rows.map(({ in: parent = -1, ...row }, index) => ({ index, depth: 0, parent, bounds: [0, 0, 1000, 2000], ...row })),
   pkg: 'com.mail', title: 'Inbox', window: 7, width: 1000, height: 2000, ...more,
 });
-/** The lines as text, a thing as <kind:name about state how>. */
+/** The lines as text, a thing as <kind:name about state>. */
 const shown = (at: MoonScreen): string[] => {
   const { read } = readScreen(at);
   return read.lines.map((line) => line.map((part) => {
     if (typeof part === 'string') return part;
     const item = read.items[part];
-    return `<${[item?.kind, item?.name, item?.about && `~${item.about}`, item?.state, item?.how].filter(Boolean).join(' ')}>`;
+    return `<${[item?.kind, item?.name, item?.about && `~${item.about}`, item?.state].filter(Boolean).join(' ')}>`;
   }).join(''));
 };
 
@@ -29,7 +29,7 @@ test('a row of a list is one thing with its first words as name, the rest stands
     { in: 2, cls: 'TextView', text: '14:05', bounds: [800, 100, 1000, 200] },
     { in: 2, cls: 'TextView', text: 'See you at noon', bounds: [0, 200, 1000, 300] },
   ]);
-  assert.deepEqual(shown(at), ['# Inbox', '<Anna row> | 14:05 | See you at noon']);
+  assert.deepEqual(shown(at), ['# Inbox', '<Anna> | 14:05 | See you at noon']);
 });
 
 test('a line of the settings and the switch at its end are one box', () => {
@@ -50,7 +50,7 @@ test('a switch that takes a touch of its own stays apart from its row and is cal
     { in: 1, cls: 'TextView', text: 'Bluetooth', bounds: [0, 100, 500, 300] },
     { in: 1, cls: 'Switch', checkable: true, clickable: true, bounds: [800, 100, 1000, 300] },
   ]);
-  assert.deepEqual(shown(at), ['<Bluetooth row> <box Bluetooth off>']);
+  assert.deepEqual(shown(at), ['<Bluetooth> <box Bluetooth off>']);
 });
 
 test('a field tells its hint as name, an empty one is empty, a secret one never tells what it holds', () => {
@@ -74,16 +74,6 @@ test('a field whose label is drawn inside it is called by it, and a secret one i
   assert.deepEqual(shown(screen([{ cls: 'FrameLayout' }, ...inner('CVV', { text: '123' })])), ['<field CVV filled, hidden>']);
   // the words typed into it are its value, not its name
   assert.deepEqual(shown(screen([{ cls: 'FrameLayout' }, ...inner('Anna', { text: 'Anna' })])), ['<field "Anna">']);
-});
-test('Enter: a search says so, another field names the buttons beside it, alone nobody can tell', () => {
-  const enter = (rows: Row[]): unknown => readScreen(screen(rows)).read.items.find((item) => item.kind === 'field')?.enter;
-  assert.deepEqual(enter([{ cls: 'EditText', edit: true, id: 'com.x:id/search_src_text', bounds: [0, 0, 900, 100] }]), { name: 'search src text', how: 'search' });
-  assert.deepEqual(enter([
-    { cls: 'LinearLayout' },
-    { in: 0, cls: 'EditText', edit: true, hint: 'Message', bounds: [0, 0, 900, 100] },
-    { in: 0, cls: 'ImageButton', clickable: true, desc: 'Send', bounds: [900, 0, 1000, 100] },
-  ]), ['Send']);
-  assert.deepEqual(enter([{ cls: 'EditText', edit: true, hint: 'Message', bounds: [0, 0, 900, 100] }]), []);
 });
 
 test('a button without words is called by its id, and one whose id says nothing has no name', () => {
@@ -187,7 +177,6 @@ test('the place is the app and its window, so another window of the same app is 
   const { read } = readScreen(screen([{ cls: 'TextView', text: 'Hi' }], { front: true }));
   assert.equal(read.url, 'app://com.mail');
   assert.equal(read.front, true);
-  assert.equal(read.binding?.route, 'com.mail#7');
 });
 
 test('the phone and the PC say the same of which row a touch reaches and what lies over it', () => {

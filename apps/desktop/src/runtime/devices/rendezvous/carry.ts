@@ -1,5 +1,5 @@
-// A leave carried to a PC of its person through the meeting server (22.12.2026, 2.1.118): the frame a courier sends (courier.ts:
-// {t:'left', left, rows, told} as the first and only one of a tunnel, sealed to this PC's box key like every tunnel text) and
+// A leave carried to a PC of its person on an authenticated direct channel (22.12.2026, 2.1.118): the frame a courier sends (courier.ts:
+// {t:'left', left, rows, told} as the first and only message after the courier proves its device key) and
 // this PC's answer {t:'leftHeard'}, sent once it keeps the leave. Who brings it does not count: the leave is signed by a
 // device of its person and names the devices it means (runtime/company/leave.ts).
 // 23.12.2026: the same frame brings the goodbye of a single device (runtime/company/gone.ts) in `left`; an older PC does not
@@ -8,7 +8,7 @@
 
 import type { SignedRow } from '../../../shared/company/index.ts';
 import type { Parting } from '../../company/parcels.ts';
-import type { SocketLike } from '../channel.ts';
+import type { SecureChannel, SocketLike } from '../channel.ts';
 
 export const LEFT_HEARD = 'leftHeard';
 /** A leave of 64 devices with its rows and who has it stays below this. */
@@ -51,4 +51,22 @@ export async function hearCarried(tunnel: SocketLike, carried: Carried, take: (c
 export function isHeard(data: Uint8Array, isText: boolean): boolean {
   if (!isText || data.length > 1024) return false;
   try { return (JSON.parse(Buffer.from(data).toString('utf8')) as { t?: unknown } | null)?.t === LEFT_HEARD; } catch { return false; }
+}
+
+/** Only the courier's direct secure channel serves this one message. */
+export function receiveParcel(channel: SecureChannel, take: (carried: Carried, answered: Promise<void>) => Promise<boolean>): void {
+  const timer = setTimeout(() => channel.close(), CLOSE_MS);
+  timer.unref?.();
+  const answered = new Promise<void>((resolve) => channel.onClose(() => { clearTimeout(timer); resolve(); }));
+  let first = true;
+  channel.onMessage((value, bytes) => {
+    if (!first || bytes > MAX_FRAME + 1024) { channel.close(); return; }
+    first = false;
+    const carried = carriedIn(Buffer.from(JSON.stringify(value)), true);
+    if (!carried) { channel.close(); return; }
+    void take(carried, answered).then((kept) => {
+      if (!kept) channel.close();
+      else return channel.send({ t: LEFT_HEARD });
+    }).catch(() => channel.close());
+  });
 }

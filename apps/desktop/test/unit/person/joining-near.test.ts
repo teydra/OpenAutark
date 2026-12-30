@@ -14,9 +14,9 @@ import { VERSION } from '../../../src/runtime/person/join/words.ts';
 import { Near, type NearHear } from '../../../src/runtime/person/near.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
 import { DigitRequest, openTalk, sealJson } from '../../../src/shared/link/index.ts';
-import type { ScanCode } from '../../../src/shared/person/index.ts';
 import { press, until, type Home } from './homes.ts';
-import { someKey } from './join-rig.ts';
+import { others, someKey } from './join-rig.ts';
+import { Air, codeOf } from './joining-air.ts';
 import { digitsOf, entries, firstHome, isIn, joiningOf, LIMITS, newcomer, numberOf, quick, rings, stopOf, typed } from './joining-homes.ts';
 import { meetingServer, type Server } from './meeting-server.ts';
 
@@ -38,14 +38,13 @@ function network() {
     const here = { timers, may: () => Promise.resolve(may), bind: host, targets: () => targets, port: at };
     return {
       near: (hear) => { hears.push(hear); return made = new Near({ clock: { now: Date.now } as MyIdDeps['clock'], ...here }, hear); },
-      nearFind: (to, found) => nearFor(to, here, found),
+      nearFind: (to, found, place) => nearFor(to, here, found, place),
     };
   };
   return { port: at, on, hears, place: () => until('where it listens', () => made?.places()[0]) };
 }
 
 const tag = (number: string, text: string) => createHmac('sha256', number).update(`wf-my-id-near-v1|${text}`).digest('base64url');
-const code = async (one: Home): Promise<ScanCode> => until('its code', () => { const shown = one.service.openCode(); return shown?.at.length ? shown : undefined; });
 
 /** The office has its number and is online at `server`; with `then` it starts again without it. */
 async function office(t: TestContext, net: ReturnType<typeof network>, server: Server, then?: Partial<MyIdDeps>): Promise<{ one: Home; number: string }> {
@@ -70,29 +69,27 @@ const right = (number: string) => { const n = randomBytes(16).toString('base64ur
 const opened = async (call: ReturnType<typeof calls>) => until('an answer to the call', () => call.is);
 
 /** The first words of somebody who knows the number and can only guess the digits. */
-async function wants(root: string, { pub, box }: { pub: string; box: string }): Promise<First> {
-  const asked = await new DigitRequest({ digits: '00', root, key: someKey() }).to(pub);
+async function wants(root: string, { pub, box }: { pub: string; box: string }, { key = someKey(), digits = '00' } = {}): Promise<First> {
+  const asked = await new DigitRequest({ digits, root, key }).to(pub);
   const { e, cipher } = await openTalk(box);
   return { e, c: await sealJson(cipher, { v: VERSION, kind: 'phone', ask: asked.ask }) };
 }
 /** Their request on this network, and how often it was given a try. */
-async function guesser(t: TestContext, place: string, number: string): Promise<{ tries(): number }> {
+async function guesser(t: TestContext, place: string, number: string, digits?: string): Promise<{ tries(): number }> {
   const call = calls(t, place, right(number));
   const { root, entries: [device] } = await until('what it says of itself', () => call.words[0]) as { root: string; entries: { pub: string; box: string }[] };
-  call.ws.send(JSON.stringify({ t: 'ask', ...await wants(root, device!) }));
+  call.ws.send(JSON.stringify({ t: 'ask', ...await wants(root, device!, { ...(digits === undefined ? {} : { digits }) }) }));
   return { tries: () => call.words.filter(({ t: type }) => type === 'say').length };
 }
 
-test('without any internet a scanned code finds the device on this network, and the two digits let the new one in', async (t) => {
+test('without any internet a scanned code finds the device on this network and lets the new one in, without digits or a tap', async (t) => {
   const net = network();
-  const { one } = await office(t, net, await meetingServer(t, { limits: LIMITS }), NO_SERVER);
-  const phone = await newcomer(t, 'Pocket', undefined, net.on(NEW, { targets: [] }));
-  await phone.service.join({ code: await code(one) }, {}, press());
-  const digits = await digitsOf(phone);
-  await rings(one);
-  assert.equal((await one.get()).asking?.scanned, true);
-  assert.ok('ok' in await one.service.enter(digits, press()));
+  const air = new Air(t);
+  const { one } = await office(t, net, await meetingServer(t, { limits: LIMITS }), { ...NO_SERVER, ...air.on('Office', { far: false }) });
+  const phone = await newcomer(t, 'Pocket', undefined, { ...net.on(NEW, { targets: [] }), ...air.on('Pocket', { far: false }) });
+  await phone.service.join({ qr: await codeOf(one, { near: true }) }, {}, press());
   await isIn(phone);
+  assert.equal((await one.get()).asking, undefined);
   assert.equal(entries(one).length, 2);
 });
 
@@ -228,10 +225,10 @@ test('a device comes back to the server while the digits show: typed there they 
   const digits = await digitsOf(phone);
 
   await laptop.restart();
-  const near = await guesser(t, await net.place(), number);
   const { publicKey, privateKey } = generateEd25519();
   const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } as unknown as MyIdDeps['log'];
-  const line = new ServerLine({ key: rawPublic(publicKey).toString('base64url'), sign: (data) => signEd25519(privateKey, data).toString('base64url'), log, timers: quick, relay: { url: server.url, random: () => 0 } });
+  const key = rawPublic(publicKey).toString('base64url');
+  const line = new ServerLine({ key, sign: (data) => signEd25519(privateKey, data).toString('base64url'), log, timers: quick, relay: { url: server.url, random: () => 0 } });
   t.after(() => line.stop());
   assert.ok(await line.ready(5_000));
   const { me } = laptop.pc.store.look();
@@ -240,7 +237,10 @@ test('a device comes back to the server while the digits show: typed there they 
     const named = answer?.person.devices.find(({ pub }) => pub === me);
     return answer && named ? [answer, named] as const : undefined;
   });
-  const talk = await found.ask(device.fp, await wants(found.person.root, device));
+  // The restarted listener has the number only after registration.
+  const wrong = others(digits);
+  const near = await guesser(t, await net.place(), number, wrong);
+  const talk = await found.ask(device.fp, await wants(found.person.root, device, { key, digits: wrong }));
   let byServer = 0;
   talk.hear({ word: () => { byServer++; }, end: () => {} });
   await rings(laptop, 2);
@@ -248,6 +248,7 @@ test('a device comes back to the server while the digits show: typed there they 
   for (const wait of [...later]) { later.delete(wait); wait.run(); }
   assert.equal(await stopOf(phone), 'full');
   assert.deepEqual(await laptop.service.enter(digits, press()), { no: 'no-match' });
+  await until('both connections received a reply', () => byServer > 0 && near.tries() > 0);
   assert.deepEqual([byServer, near.tries()], [1, 1]);
   assert.equal(entries(laptop).length, 2);
 });
@@ -290,10 +291,11 @@ test('where the firewall would ask, the new device sends no question and dials o
   listener.on('message', () => { heard++; });
   t.after(() => listener.close());
   await new Promise<void>((resolve) => { listener.bind(net.port, OTHER, resolve); });
-  const { one } = await office(t, net, await meetingServer(t, { limits: LIMITS }), NO_SERVER);
-  const phone = await newcomer(t, 'Pocket', undefined, net.on(NEW, { may: false, targets: [OTHER] }));
-  await phone.service.join({ code: await code(one) }, {}, press());
-  await digitsOf(phone);
+  const air = new Air(t);
+  const { one } = await office(t, net, await meetingServer(t, { limits: LIMITS }), { ...NO_SERVER, ...air.on('Office', { far: false }) });
+  const phone = await newcomer(t, 'Pocket', undefined, { ...net.on(NEW, { may: false, targets: [OTHER] }), ...air.on('Pocket', { far: false }) });
+  await phone.service.join({ qr: await codeOf(one, { near: true }) }, {}, press());
+  await isIn(phone);
   assert.equal(heard, 0);
 });
 

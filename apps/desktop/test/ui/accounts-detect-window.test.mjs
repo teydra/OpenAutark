@@ -13,6 +13,7 @@
 // Run: npm run build && node --test test/ui/accounts-detect-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { showCompany } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -80,6 +81,7 @@ test('Settings › Models: "Installed · sign-in unknown" with "Check again"', {
   ));
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
+  await showCompany(page, profile);
   await page.evaluate(() => { location.hash = '#/settings/models'; });
 
   const group = page.locator('#settings-models');

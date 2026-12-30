@@ -10,10 +10,18 @@ export interface MoonNode extends PhoneNode {
   edit?: boolean;
   /** Text of several lines: only there a line break is one. */
   lines?: boolean;
+  /** A PC's document or note: more of its text is shown and kept than of a field on a phone. */
+  long?: boolean;
   /** What stands in the field while it is empty. */
   hint?: string;
   /** A secret field that holds something; what it holds never leaves the phone. */
   filled?: boolean;
+  /** A phone's WebView: the number of the page in it. Another page has another one (moon-site.ts). */
+  doc?: number;
+  /** A PC: a saved login may go in here (computer/moon-pc-login.ts). */
+  login?: boolean;
+  /** A PC: a secret field of the browser itself, not of the page it shows. */
+  apart?: boolean;
   heading?: boolean;
   /** This list goes on below, or above. */
   down?: boolean;
@@ -30,6 +38,8 @@ export interface MoonScreen {
   nodes: MoonNode[];
   pkg: string;
   title: string;
+  /** A PC: where a saved login would go here (computer/moon-pc-screen.ts). A phone's is read from its rows (moon-site.ts). */
+  site?: string;
   /** Android's number of the window in front: another one is another place, also in the same app. */
   window: number;
   width: number;

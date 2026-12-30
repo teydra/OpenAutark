@@ -48,7 +48,7 @@ export class OldSide {
     const { time, clock } = this.#play;
     this.#reach = this.#later ? new Reach({ clock, timers: time.timers }) : undefined;
     const desk = this.#desk = new Desk({
-      reach: this.#reach ?? { is: 'there', from: 0, changed: () => {} },
+      twins: { of: () => 'shown' }, reach: this.#reach ?? { is: 'there', from: 0, changed: () => {} },
       speaker: this.#me.speaker, store: this.#me.store, tries: new Tries(path.join(this.#dir, 'tries'), clock), clock, timers: time.timers,
       box: async () => this.#box, card: () => cardOfOld(this.#me.me.name), place: () => ({ number: this.#number, device: fpOf(this.#me.me), at: [] }),
       events: {

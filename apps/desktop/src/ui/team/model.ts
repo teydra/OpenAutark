@@ -3,7 +3,7 @@
 // Owns: these rules (unit-tested in test/unit/ui/team-model.test.ts).
 // Never: imports the store, rpc or the DOM – callers pass data in.
 
-import type { Agent } from '../../shared/model/org.ts';
+import { stoppedNow, type Agent } from '../../shared/model/org.ts';
 import type { AgentActivity, RunItem } from '../../shared/model/runs.ts';
 import { doingText } from '../chat/live-text.ts';
 
@@ -38,11 +38,12 @@ export function buildOrg(agents: readonly Agent[]): OrgEntry[] {
 }
 
 /** The one-line status under an agent's name: what its own run does now (live-text.ts doingText), "Working" while only
- *  parts of it run, "Paused", else its role. */
-export function agentStatusLine(agent: Pick<Agent, 'status' | 'role'>, own: AgentActivity | undefined, working: boolean): string {
+ *  parts of it run, "Paused" or "Stopped", else its role. */
+export function agentStatusLine(agent: Pick<Agent, 'status' | 'role' | 'stoppedAt' | 'goesOnAt'>, own: AgentActivity | undefined, working: boolean): string {
   if (own) return doingText(own);
   if (working) return 'Working';
   if (agent.status === 'paused') return 'Paused';
+  if (stoppedNow(agent)) return 'Stopped';
   return agent.role;
 }
 

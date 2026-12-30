@@ -2,9 +2,10 @@
 // with the demo engine in an isolated profile and a second headless runtime ("Tower") on this machine:
 //   * #/settings/devices (and the old #/settings/remote link) shows the device rows and the join code, and neither the Company
 //     ID nor My ID (28.12.2026); no code field, no list of devices on this network;
-//   * My ID stands in the profile menu, small under the name, and large with Copy; the Company ID stands under Team's "+";
-//   * both say that they work on the same network only – no meeting server is set in a test profile;
-//   * Tower enters My ID → "<Tower> asks to join" with whose device it becomes and a field for the 8 digits Tower shows, Accept / Decline;
+//   * My ID stands in the profile menu (its views: my-id-menu.test.mjs); the demo has none, and does not show the open company's own code
+//     in its place; the Company ID stands under Team's "+" and
+//     says that it works on the same network only – no meeting server is set in a test profile;
+//   * Tower enters the My ID of this company, which older apps still know → "<Tower> asks to join" with whose device it becomes and a field for the 8 digits Tower shows, Accept / Decline;
 //     a wrong code says how many tries are left; the right one makes Tower a device row – with its
 //     number before its name (identity-sync P4), under its person's name and picture (2.1.163);
 //   * a device row's "…" menu: Rename (inline) saves devices.rename;
@@ -74,7 +75,7 @@ test('Settings › Devices without codes, My ID in the profile menu, a request a
   await row('Join code').waitFor({ timeout: 15_000 });
   const { companyId, myId } = (await rpc.call('remote.state')).self; // both exist once this device holds the company key
   assert.equal(await page.locator('.remote-id, .remote-qr').count(), 0, 'no code and no QR code on the page');
-  await devices.getByText('Your own phone or PC joins with My ID in the profile menu. A new person joins with the Company ID: Settings › Team, Add a person. Privacy').waitFor({ timeout: 5_000 });
+  await devices.getByText('Your own devices join with My ID in the profile menu. A new Android phone first joins with the Company ID. A new person joins with the Company ID: Settings › Team, Add a person. Privacy').waitFor({ timeout: 5_000 });
   assert.equal(await devices.getByRole('textbox').count(), 0, 'no code field inside a company');
   assert.equal(await devices.getByText('On this network', { exact: false }).count(), 0, 'no list of devices on this network');
   await linked.locator('.device-row').first().waitFor({ timeout: 15_000 });
@@ -83,20 +84,17 @@ test('Settings › Devices without codes, My ID in the profile menu, a request a
   await shot('devices-01-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // My ID: in the profile menu, small under the name; a press makes it large, with Copy.
+  // My ID: the number of this device stands in the profile menu. The demo has none (runtime/person/start.ts), and then the open
+  // company's own code does not stand there in its place, as if it were the person's.
+  await assert.rejects(rpc.call('myId.get'), /./, 'the demo has no My ID');
   await page.getByRole('button', { name: 'Profile menu', exact: true }).click();
-  const small = page.getByRole('button', { name: `My ID ${grouped(myId)}. Show the QR code large` });
-  await small.locator('img').waitFor({ timeout: 15_000 });
-  await shot('devices-08-menu-small');
-  await small.click();
-  await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5_000 });
-  await page.getByText('Right now this works only on the same network.').waitFor({ timeout: 10_000 });
-  assert.equal(await page.getByRole('button', { name: 'Copy My ID' }).count(), 1);
-  await shot('devices-09-menu-large');
+  const menu = page.locator('.popover.profile-menu');
+  await menu.waitFor({ timeout: 5_000 });
+  await shot('devices-08-menu-no-number');
+  assert.equal(await menu.getByText(grouped(myId)).count(), 0, 'not the code of the open company');
+  assert.equal(await menu.locator('.my-id-show').count(), 0, 'no empty button where the number would be');
   await page.keyboard.press('Escape');
-  await small.waitFor({ timeout: 5_000 });
-  await page.keyboard.press('Escape');
-  await small.waitFor({ state: 'detached', timeout: 5_000 });
+  await menu.waitFor({ state: 'detached', timeout: 5_000 });
 
   // The Company ID: under Team's "+".
   await page.evaluate(() => { location.hash = '#/settings/team'; });
@@ -105,8 +103,9 @@ test('Settings › Devices without codes, My ID in the profile menu, a request a
   const companyRow = adding.locator('.set-row', { has: page.locator('.set-row-label', { hasText: 'Company ID' }) });
   await companyRow.locator('.remote-qr img.remote-qr-code').waitFor({ timeout: 15_000 });
   assert.equal((await companyRow.locator('.remote-id').textContent()).trim(), grouped(companyId));
-  assert.equal(await companyRow.getByRole('button', { name: 'Copy' }).count(), 1);
-  await companyRow.locator('.set-row-hint', { hasText: 'only this network (meeting server off)' }).waitFor({ timeout: 10_000 });
+  assert.equal(await companyRow.getByRole('button', { name: 'Copy', exact: true }).count(), 1);
+  assert.equal(await companyRow.getByRole('button', { name: 'Copy link', exact: true }).count(), 1, 'the QR code as text, for a PC');
+  await companyRow.locator('.set-row-hint', { hasText: 'older versions only on this network (meeting server off)' }).waitFor({ timeout: 10_000 });
   await shot('devices-10-team-company-id');
   await page.keyboard.press('Escape');
   await adding.waitFor({ state: 'detached', timeout: 5_000 });

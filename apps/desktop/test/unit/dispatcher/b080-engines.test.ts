@@ -112,7 +112,7 @@ test('B-083: an in-turn switch the engine does not apply is logged once – then
   await flush();
 });
 
-test('an important line folded from another chat goes into the running turn; no status line in that chat (the live bar shows the work)', async () => {
+test('an important line folded from another chat goes into the running turn; no status line in that chat (the work view shows the work)', async () => {
   const h = setup();
   h.org.add(agent('ag_tom', 'Tom'));
   const a = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });

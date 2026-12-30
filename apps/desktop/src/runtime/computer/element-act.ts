@@ -31,8 +31,8 @@ export type ElementAction =
 
 export interface ActExpectation { value?: string; toggle?: 'on' | 'off'; expanded?: boolean; selected?: boolean; gone?: boolean }
 
-/** `action`: the step that ran; `note` says when it is not the one asked for (quiet-actions.ts); `shared`: another agent worked in that window lately. */
-export interface ActResult { action: ElementAction; target: string; after?: string; exists: boolean; verified?: boolean; checks: string[]; foreground?: string; note?: string; shared?: string }
+/** `action`: the step that ran; `note` says when it is not the one asked for (quiet-actions.ts); `shared`: another agent worked in that window lately; `now`: the element of `after` as it was read. */
+export interface ActResult { action: ElementAction; target: string; after?: string; exists: boolean; verified?: boolean; checks: string[]; foreground?: string; note?: string; shared?: string; now?: UiNode }
 
 export interface ActInput {
   ref?: string; window?: number; name?: string; automationId?: string; role?: string; action: ElementAction; value?: string; expect?: ActExpectation; settleMs?: number;
@@ -121,6 +121,7 @@ export async function elementAct(deps: ElementActDeps, input: ActInput): Promise
     verified,
     checks,
     foreground: result?.foreground?.title,
+    now: after,
   };
 }
 

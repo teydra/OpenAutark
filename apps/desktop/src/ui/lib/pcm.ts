@@ -41,7 +41,7 @@ export class Pcm16Encoder {
 
   /** The filter's delayed tail (zero padding); empty without `lowPass`. */
   flush(): Uint8Array {
-    return this.filter ? encode16(this.filter.push(new Float32Array(Math.ceil(HALF_TAPS * this.step) + 1))) : new Uint8Array(0);
+    return this.filter ? encode16(this.filter.flush()) : new Uint8Array(0);
   }
 }
 
@@ -53,7 +53,7 @@ function encode16(samples: ArrayLike<number>): Uint8Array {
 }
 
 /** Band-limited resampling by `step` (input samples per output sample), Blackman-windowed sinc, table of PHASES fractional phases. */
-class SincResampler {
+export class SincResampler {
   private readonly step: number;
   private readonly width: number; // input samples on each side of an output position
   private readonly table: Float32Array[];
@@ -81,6 +81,10 @@ class SincResampler {
     });
     this.position = this.width; // the first output sample is centred on input 0 (zeros before it)
     this.history = new Float32Array(this.width); // the zeros before input 0
+  }
+
+  flush(): number[] {
+    return this.push(new Float32Array(Math.ceil(HALF_TAPS * this.step) + 1));
   }
 
   push(input: Float32Array): number[] {

@@ -44,6 +44,8 @@ async function desk(t: TestContext) {
     look: (): Look => office.store.look(),
     /** The company that holds the lines, as the notes of this PC name it. */
     company: null as string | null | undefined,
+    /** The device whose removal is in question. */
+    asked: undefined as string | undefined,
     /** Happens after a call has left and before that company deals with it; and once it has, before its answer is back. */
     before: undefined as ((method: string, ticket: string) => unknown) | undefined,
     after: undefined as ((method: string) => unknown) | undefined,
@@ -70,7 +72,7 @@ async function desk(t: TestContext) {
       ask: (...what: unknown[]) => { one.did.push(['ask', ...what]); return Promise.resolve(one.answer); },
       refresh: (...what: unknown[]) => { one.did.push(['refresh', ...what]); return Promise.resolve(one.news); },
     } as unknown as Links;
-    one.own.attach({ app, timers: time.timers, look: () => state.look(), kept: () => ({ cards, company: state.company }), links: () => (one.speaks ? links : undefined), call });
+    one.own.attach({ app, timers: time.timers, look: () => state.look(), blocks: (key) => key === state.asked, kept: () => ({ cards, company: state.company }), links: () => (one.speaks ? links : undefined), call });
     all.push(one);
     return one;
   };
@@ -100,7 +102,7 @@ test('without My ID there is nobody, nothing is sent and nothing waits', async (
 });
 
 test('the devices that are in, by what they are called; whether one is online knows the company with the lines alone', async (t) => {
-  const { office, laptop, tablet, first, second } = await desk(t);
+  const { office, laptop, tablet, first, second, state } = await desk(t);
   first.online.add(laptop.me);
   const [its, other] = [{ key: laptop.me, name: 'Laptop', kind: 'pc' }, { key: tablet.me }] as const;
   assert.deepEqual(sorted(first.own.devices()), sorted([{ ...its, online: true }, { ...other, online: false }]));
@@ -109,6 +111,10 @@ test('the devices that are in, by what they are called; whether one is online kn
   for (const { own } of [first, second]) {
     assert.deepEqual(own.devices().map(({ key }) => key), [laptop.me]);
     assert.deepEqual([laptop.me, tablet.me, office.me, 'x'.repeat(43)].map((key) => own.trusts(key)), [true, false, false, false], 'this device is no other one');
+    assert.equal(own.sure(laptop.me), true);
+    state.asked = laptop.me;
+    assert.deepEqual([own.trusts(laptop.me), own.sure(laptop.me)], [true, false], 'its removal is in question');
+    state.asked = undefined;
   }
 });
 

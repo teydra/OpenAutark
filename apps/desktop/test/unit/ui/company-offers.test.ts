@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { phoneStatus } from '../../../src/ui/pwa/phone-companies.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { addingOne, addOffer, canAdd, keepRows, leaveOffers, missedOffer, offerLine, offerRows, offersFailed, offersHere, offerSteps, parseOffers, startOffers, takeAdded, takeOffers, type OfferRow, type OfferStep } from '../../../src/ui/settings/company-offers.ts';
+import { addingOne, addOffer, besideTiles, canAdd, keepRows, leaveOffers, missedOffer, offerLine, offerRows, offersFailed, offersHere, offerSteps, parseOffers, startOffers, takeAdded, takeOffers, type OfferRow, type OfferStep } from '../../../src/ui/settings/company-offers.ts';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const LAB: OfferRow = { key: 'a', name: 'Teydra Lab', on: 'Office PC' };
@@ -18,8 +18,9 @@ const names = () => offerRows.value?.map((row) => row.name);
 
 beforeEach(() => {
   resetNativePort();
-  offerRows.value = undefined;
   offerSteps.value = new Map();
+  takeOffers([]); // the order of the last test's rows goes too
+  offerRows.value = undefined;
   offersFailed.value = null;
   leaveOffers();
 });
@@ -46,6 +47,32 @@ test('rows hold still: a new one comes last, a gone one goes, one just added sta
   assert.deepEqual(keepRows([SHOP, LAB], [LAB, { ...SHOP, off: true }, { key: 'c', name: 'Winery' }], new Map()).map((row) => [row.key, row.off ?? false]),
     [['b', true], ['a', false], ['c', false]]);
   assert.deepEqual(keepRows([LAB, SHOP], [], new Map([['b', { at: 'in', id: 'x' }]])), [SHOP]);
+});
+
+test('a company just added stands once: on its tile while that offers "Open", in the list above before and after', () => {
+  const open = { id: 'c-own', current: true };
+  const lab = { id: 'c-lab', current: false };
+  const first = { id: null, current: false };
+  const list = [open, lab, first];
+  assert.deepEqual(besideTiles(list), list, 'no tiles, all of them');
+  offerRows.value = [LAB, SHOP];
+  offerSteps.value = new Map([['a', { at: 'busy' }]]);
+  assert.deepEqual(besideTiles(list), list, 'nothing offers Open yet');
+  offerSteps.value = new Map([['a', { at: 'in', id: 'c-lab' }], ['b', { at: 'in', id: 'c-own' }]]);
+  assert.deepEqual(besideTiles(list), [open, first], 'the open company keeps its place');
+  offerRows.value = [SHOP];
+  assert.deepEqual(besideTiles(list), list, 'its tile is gone');
+});
+
+test('a shifted offer keeps its ID kind on the way back to the phone app', async () => {
+  const sent: unknown[] = [];
+  adoptPort({ postMessage: (data: string) => sent.push(JSON.parse(data)), close: () => undefined, onmessage: null } as unknown as MessagePort);
+  startOffers();
+  const rows = parseOffers({ list: [{ ...LAB, shifted: true }] });
+  takeOffers(rows);
+  sent.length = 0;
+  await addOffer(rows[0]!);
+  assert.deepEqual(sent, [{ t: 'offerAdd', key: 'a', shifted: true }]);
 });
 
 test('a tap is one message to the app; a second tap while it runs is none; "ok" keeps the row with Open until the page opens anew', async () => {

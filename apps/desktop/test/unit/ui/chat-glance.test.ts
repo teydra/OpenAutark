@@ -1,12 +1,12 @@
-// The live bar's progress line and the looking that asks for it (src/ui/chat/glance.ts): what a line says and draws
-// for words, a count and a percentage, that a job which waits for the person never wears one, and that a window nobody sits at
-// asks for nothing while one somebody comes back to asks at once.
+// What the work view says and draws for one job, and the looking that asks for it (src/ui/chat/glance.ts, WorkPicture.tsx): words, an
+// amount and at most one picture, never over a job that waits for the person; and that a window nobody sits at asks for nothing
+// while one somebody comes back to asks at once.
 // Owns: these assertions only. Never: a DOM, a store or a PC.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { glanceLine, liveSet, LOOK_MS, STEPS_MAX, WATCH_MS, watchChat } from '../../../src/ui/chat/glance.ts';
+import { glanceLine, liveSet, LOOK_MS, pictureWords, WATCH_MS, watchChat } from '../../../src/ui/chat/glance.ts';
 import { WAITS_FOR_YOU } from '../../../src/ui/tasks/asks.ts';
 import type { AgentActivity, RunGlance } from '../../../src/shared/model/runs.ts';
 
@@ -14,22 +14,48 @@ const HERE = 'chat_here';
 const run = (glance: Omit<RunGlance, 'chatId'>, patch: Partial<AgentActivity> = {}): AgentActivity =>
   ({ agentId: 'ag_mia', runId: 'run_1', note: '', step: 'Reading form.tsx', startedAt: 1, chats: [HERE], glances: [{ chatId: HERE, ...glance }], ...patch });
 
-test('words, a count and a percentage each read as they are, and only numbers draw a meter', () => {
+test('words, a count and a percentage each read as they are, and only numbers draw a bar', () => {
   assert.deepEqual(glanceLine(run({ stage: 'testing the mobile form' }), HERE), { stage: 'Testing the mobile form' });
-  assert.deepEqual(glanceLine(run({ stage: 'Writing the pages', done: 3, total: 5, unit: 'pages' }), HERE), { stage: 'Writing the pages', amount: '3 of 5 pages', meter: { part: 0.6, done: 3, steps: 5 } });
-  assert.deepEqual(glanceLine(run({ done: 0, total: 3 }), HERE), { amount: '0 of 3', meter: { part: 0, done: 0, steps: 3 } });
-  assert.deepEqual(glanceLine(run({ done: 120, total: 480, unit: 'files' }), HERE), { amount: '120 of 480 files', meter: { part: 0.25, done: 120 } }, `more than ${STEPS_MAX} pieces are one bar`);
-  assert.deepEqual(glanceLine(run({ percent: 60 }), HERE), { amount: '60%', meter: { part: 0.6, done: 60 } });
+  assert.deepEqual(glanceLine(run({ stage: 'Writing the pages', done: 3, total: 5, unit: 'pages' }), HERE), { stage: 'Writing the pages', amount: '3 of 5 pages', short: '3 / 5', picture: { kind: 'bar', part: 0.6, count: { done: 3, total: 5 } } });
+  assert.deepEqual(glanceLine(run({ done: 0, total: 3 }), HERE), { amount: '0 of 3', short: '0 / 3', picture: { kind: 'bar', part: 0, count: { done: 0, total: 3 } } });
+  assert.deepEqual(glanceLine(run({ done: 120, total: 480, unit: 'files' }), HERE), { amount: '120 of 480 files', short: '120 / 480', picture: { kind: 'bar', part: 0.25, count: { done: 120, total: 480 } } });
+  assert.deepEqual(glanceLine(run({ percent: 60 }), HERE), { amount: '60%', short: '60%', picture: { kind: 'bar', part: 0.6 } });
+  assert.deepEqual(glanceLine(run({ estimate: 60 }), HERE), { amount: '~60%', short: '~60%', picture: { kind: 'bar', part: 0.6 } }, 'an estimate always says that it is one');
   assert.equal(glanceLine(run({ done: 3, total: 5 }), HERE)!.amount!.includes('%'), false, 'three of five is not called 60 %');
 });
 
 test('a group count is scoped to the group, not presented as the part’s own progress', () => {
   const split = { id: 'spl_2', groupId: 'sgr_1', idx: 2, of: 5, parentRunId: 'run_0', title: 'Prices page' };
   const counted = { scope: 'group', stage: 'Checking the table', done: 3, total: 5, unit: 'parts' } as const;
-  const meter = { part: 0.6, done: 3, steps: 5 };
-  assert.deepEqual(glanceLine(run(counted, { split }), HERE), { stage: 'Checking the table', amount: 'Group: 3 of 5 parts', meter });
-  assert.deepEqual(glanceLine(run(counted, { split, waiting: true }), HERE), { stage: 'Reading form.tsx', amount: 'Group: 3 of 5 parts', meter });
+  const picture = { kind: 'bar', part: 0.6, count: { done: 3, total: 5 }, group: true } as const;
+  assert.deepEqual(glanceLine(run(counted, { split }), HERE), { stage: 'Checking the table', amount: 'Group: 3 of 5 parts', short: '3 / 5', picture });
+  assert.deepEqual(glanceLine(run(counted, { split, waiting: true, plain: 'Waiting for the tests' }), HERE), { stage: 'Waiting for the tests', amount: 'Group: 3 of 5 parts', short: '3 / 5', picture });
   assert.equal(glanceLine(run(counted, { split, step: WAITS_FOR_YOU }), HERE), undefined);
+});
+
+test('milestones, parts and values are the picture before a bar; the amount stays in words', () => {
+  const steps = { names: ['Collect photos', 'Lay out pages'], at: 1 };
+  assert.deepEqual(glanceLine(run({ stage: 'Building it', steps, done: 14, total: 56 }), HERE)!.picture, { kind: 'steps', ...steps, part: 0.25 });
+  assert.deepEqual(glanceLine(run({ stage: 'Building it', steps }), HERE)!.picture, { kind: 'steps', ...steps }, 'no number, none invented');
+  const parts = [{ name: 'Deadlines', state: 'done' as const }, { name: 'Ways out', state: 'now' as const }];
+  assert.deepEqual(glanceLine(run({ parts }), HERE), { picture: { kind: 'parts', parts } });
+  const chart = [{ label: 'Nordholz', value: 1240 }, { label: 'Lindqvist', value: 980 }];
+  assert.deepEqual(glanceLine(run({ stage: 'Comparing prices', chart }), HERE)!.picture, { kind: 'chart', values: chart });
+});
+
+test('a label stands with a graphic only; a graphic that claims no amount needs no number', () => {
+  assert.deepEqual(glanceLine(run({ label: 'photo backup', flow: true }), HERE), { label: 'Photo backup', picture: { kind: 'flow' } });
+  assert.deepEqual(glanceLine(run({ stage: 'Comparing the offers', label: 'Offers' }), HERE), { stage: 'Comparing the offers' });
+  const split = { id: 'spl_2', groupId: 'sgr_1', idx: 2, of: 5, parentRunId: 'run_0', title: 'Prices page' };
+  assert.equal(glanceLine(run({ label: 'Prices', scope: 'group', done: 3, total: 5 }, { split, waiting: true }), HERE)!.label, undefined, 'a job that waits says for what');
+});
+
+test('a picture is one sentence for a screen reader', () => {
+  assert.equal(pictureWords({ kind: 'bar', part: 0.6 }, '3 of 5 pages'), '3 of 5 pages');
+  assert.equal(pictureWords({ kind: 'bar', part: 0.604 }), '60%');
+  assert.equal(pictureWords({ kind: 'steps', names: ['Plan', 'Photos', 'Print'], at: 1 }, '4 of 9'), 'Photos, step 2 of 3, 4 of 9');
+  assert.equal(pictureWords({ kind: 'parts', parts: [{ name: 'Deadlines', state: 'done' }, { name: 'Ways out', state: 'open' }] }), 'Deadlines: done, Ways out: not started');
+  assert.equal(pictureWords({ kind: 'chart', values: [{ label: 'North', value: 12 }] }), 'North: 12');
 });
 
 test('no line of another chat, none over a wait or a held step', () => {
@@ -108,12 +134,14 @@ test('a PC that does not know the call, or a chat that is not theirs, is asked o
   assert.equal(p.looks, 5);
 });
 
-test('the bar draws the line without a word of need, and keeps still for whoever asked for less motion', () => {
+test('the view draws what it was told without a word of need, as text, and has the plain words without the helper', () => {
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
-  const bar = read('chat/LiveBar.tsx');
-  assert.match(bar, /const line = needs \? undefined : glanceLine\(run, props\.chat\.id\);/, 'a job that needs the person never wears one');
-  assert.match(bar, /\{line\.meter && <GlanceMeter meter=\{line\.meter\} \/>\}/);
-  assert.match(bar, /line && step/, 'the step it stands for is in the title');
-  const css = read('styles/live-bar.css');
-  assert.match(css, /prefers-reduced-motion: reduce\) \{[^\n]*\.live-bar-meter > \.now \{ animation: none; \}[^\n]*transition: none/);
+  const row = read('chat/WorkRow.tsx');
+  assert.match(row, /const said = need \? undefined : glanceLine\(run, chatId\);/, 'a job that needs the person never wears one');
+  assert.match(row, /said\?\.stage\) \?\? label \?\? plain;/, 'without the helper the job has its title or the plain words');
+  assert.match(row, /run\.waiting \? undefined : \{ picture: \{ kind: 'flow' \} \}/, 'and a calm moving line');
+  assert.match(row, /const full = \[[^\n]*lineText\(run\)/, 'the exact step is in the title');
+  for (const file of ['WorkView.tsx', 'WorkRow.tsx', 'WorkMore.tsx']) assert.doesNotMatch(read(`chat/${file}`), /dangerouslySetInnerHTML|innerHTML/, `${file}: the helper's words are text`);
+  assert.doesNotMatch(read('chat/WorkPicture.tsx'), /dangerouslySetInnerHTML|innerHTML|href|src=/, 'a picture is drawn from numbers and text alone');
+  assert.match(read('chat/WorkView.tsx'), /prefers-reduced-motion: reduce/, 'its height does not glide for whoever asked for less motion');
 });

@@ -49,11 +49,15 @@ export const loginName = (login: Pick<UseLogin, 'label' | 'hint'>): string => `$
 /** routing.stt: the ChatGPT plan's dictation (voice/plan-transcribe.ts) – also what "auto" takes first while a plan login is here. */
 export const PLAN_DICTATION = 'codex';
 export const PLAN_DICTATION_NAME = 'ChatGPT dictation';
+/** routing.stt: Claude Code on this PC listens to its microphone (voice/claude/hearing.ts) – only for a dictation spoken at the PC itself and
+ *  only after the person's yes there. It takes no recordings: those are heard as with "auto", which never picks this one by itself. */
+export const HEAR_CLAUDE = 'claude';
+export const HEAR_CLAUDE_NAME = 'Claude Code';
 
-/** The plan writes a dictation down first: nothing picked, or the plan picked ("local" or a model: that one first). */
+/** The plan writes a recording down first: nothing picked, the plan picked, or Claude Code, which takes none ("local" or a model: that one first). */
 export function planHears(routing: unknown): boolean {
   const value = useValue(routing, 'stt');
-  return value === USE_AUTO || value === PLAN_DICTATION;
+  return value === USE_AUTO || value === PLAN_DICTATION || value === HEAR_CLAUDE;
 }
 
 /** One value a use can take, for the AI (models.uses `choices`; models.setUse takes `value`) and the fit hints in Settings. */
@@ -137,7 +141,7 @@ function localWrite(offer: Pick<LocalSpeechOffer, 'id' | 'installed'> | undefine
 /**
  * The one mapping of a use's value onto settings (Settings' selects and models.setUse): "auto", "off" (the offable uses),
  * "local" (this PC: stt = the downloaded recognizer, voice = a call on this PC's speech), a local speech model's id (stt – and voice:
- * the model a call on this PC hears with), "codex" (stt: the ChatGPT plan's dictation; work and image: that plan), else a
+ * the model a call on this PC hears with), "codex" (stt: the ChatGPT plan's dictation; work and image: that plan), "claude" (stt: Claude Code at this PC), else a
  * model id. Speech to text on another model than this PC's forgets the local choice, so that one does not come first.
  */
 export function useWrite(use: ModelUse, value: string, offers: readonly Pick<LocalSpeechOffer, 'id' | 'installed'>[]): UseWrite {

@@ -1,28 +1,36 @@
-// This device joins a My ID (joining, 24.12.2026): it finds who answers for a number typed or scanned, shows two digits, and once
-// one device proved them it gives its word and takes the list.
-// - A typed number needs the server: what the own network says waits until the server has answered too, and all of them
+// This device joins a My ID (joining, 24.12.2026): it finds who answers for a number typed or scanned, shows digits, and once
+// one device proved them it gives its word and takes the list. It asks two ways at once (lanes.ts); here they are one.
+// - The old way with a typed number needs the server: what the own network says waits until the server has answered too, and all of them
 //   are asked together. A scanned code names its device, so there either way is enough.
 // - From the moment its word went out the join may have happened on the other side. Then nothing ends it but the list, or that
 //   device itself saying that it never came in: the connection may break and this app may close in between (#on, resume).
 // - Until the list was taken this device is in nothing, and it never says otherwise.
 // Owns: the steps and what the screen is told. Never: the digits' rules (request.ts), the record (speaker.ts), the lock (joining.ts).
 
+import { randomBytes } from 'node:crypto';
 import type { JoinStop } from '../../../shared/model/my-id.ts';
-import { longOf, personNumberOf, type ScanCode } from '../../../shared/person/index.ts';
+import { longOf, personNumberOf } from '../../../shared/person/index.ts';
+import { utf8 } from '../../../shared/bytes.ts';
 import type { Clock, Logger } from '../../contracts.ts';
+import type { Pairing } from '../../devices/typed.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { Speaker } from '../index.ts';
 import { cardOf, type Card } from '../notes.ts';
+import { Lanes, type LanesEnd, type NearTo, type Target } from './lanes.ts';
 import { askList } from './list-ask.ts';
-import { Request, type Found, type Right, type Stop } from './request.ts';
+import type { Found, Right, Stop } from './request.ts';
 import { LONG } from './sealed.ts';
-import { CONNECT_MS, Search } from './search.ts';
+import { CONNECT_MS } from './search.ts';
 import type { ServerLine } from './server-line.ts';
 import type { Tries } from './tries.ts';
 import { CODES, JOIN_MS } from './words.ts';
 
-export type Target = { number: string } | { code: ScanCode };
-export interface RunState { digits?: string; until?: number; scanned?: true; proved?: true; stop?: JoinStop; soon?: true; again?: number }
+export type { Target };
+/** `older`: a device that knows only two digits holds the request too. */
+export interface RunState { digits?: string; until?: number; older?: true; scanned?: true; proved?: true; stop?: JoinStop; soon?: true; again?: number }
+/** This device's word for the one that lets it in, and what that one says to it. */
+export interface Word { key: string; join: string; sig: string; card: Card }
+export type AskWith = (word: Word) => Promise<{ list: unknown; card?: Card } | 'no' | undefined>;
 /** It is in, through `by`. */
 export interface Came { root: string; by: string; card?: Card }
 
@@ -39,8 +47,10 @@ export interface JoinRunDeps {
    *  when the key whose word went out cannot be opened right now. */
   speaker(resumes?: boolean): Promise<Speaker>;
   line(speaker: Speaker, key: string): ServerLine;
+  /** The new way (lanes.ts). Absent: only the old one. */
+  pairing?: Pairing;
   /** Devices of that number on the own network, one after the other; it ends when nobody else is expected. */
-  near?(to: Target, found: (found: Found) => void): Promise<void>;
+  near?(to: NearTo, found?: (found: Found) => void, place?: (at: string) => void): Promise<void>;
   /** This device is in another My ID: it leaves that one now, unless its key there is silent. */
   leave(): Promise<void>;
   came(came: Came): void;
@@ -49,8 +59,8 @@ export interface JoinRunDeps {
   changed(): void;
 }
 
-interface Run { to: Target; over: boolean; bound: boolean; request?: Request; search?: Search; line?: ServerLine; stop?: Stop; wake?: () => void }
-const numberIn = (to: Target): string => 'number' in to ? to.number : to.code.number;
+interface Run { to: Target; over: boolean; bound: boolean; lanes?: Lanes; line?: ServerLine; stop?: Stop; wake?: () => void }
+const numberIn = (to: Target): string | undefined => 'number' in to ? to.number : 'code' in to ? to.code.number : undefined;
 
 export class JoinRun {
   readonly #deps: JoinRunDeps;
@@ -64,14 +74,14 @@ export class JoinRun {
   state(): RunState | undefined {
     const run = this.#run;
     if (!run) return undefined;
-    const scanned = 'code' in run.to ? { scanned: true as const } : {};
+    const scanned = !('number' in run.to) ? { scanned: true as const } : {};
     if (run.stop) return { ...scanned, ...run.stop };
-    if (run.bound || run.request?.proved) return { ...scanned, proved: true };
-    return { ...scanned, ...run.request?.shown };
+    if (run.bound || run.lanes?.proved) return { ...scanned, proved: true };
+    return { ...scanned, ...run.lanes?.shown };
   }
 
   /** Its word is out, or a device proved the digits: nobody can say that it did not come in. */
-  get bound(): boolean { return this.#run !== undefined && !this.#run.over && (this.#run.bound || this.#run.request?.proved === true); }
+  get bound(): boolean { return this.#run !== undefined && !this.#run.over && (this.#run.bound || this.#run.lanes?.proved === true); }
   get busy(): boolean { return this.#run !== undefined && !this.#run.over; }
 
   /** Comes back at once; the rest shows in `state`. */
@@ -126,32 +136,87 @@ export class JoinRun {
     void this.#on(run, speaker, { key, root, by, told: [] }).catch((error: unknown) => this.#broke(run, error));
   }
 
+  /** Through a device that a company knows as this person's own (linked.ts): the company's line proved both, so nobody types digits.
+   *  What comes to nothing here says nothing on the screen, because nobody asked for it. */
+  async known({ root, by }: { root: string; by: string }, ask: AskWith): Promise<void> {
+    if (this.busy) return;
+    this.#drop(this.#run);
+    const generation = this.#generation;
+    const number = await personNumberOf(await longOf(root));
+    if (this.busy || generation !== this.#generation) return;
+    const run: Run = this.#run = { to: { number }, over: false, bound: true };
+    const quiet = (): void => {
+      if (run.over) return;
+      this.#drop(run);
+      this.#run = undefined;
+      this.#deps.idle();
+      this.#deps.changed();
+    };
+    let speaker: Speaker;
+    let key: string;
+    try {
+      speaker = await this.#deps.speaker();
+      if (run.over) { if (!this.busy) this.#deps.idle(); return; }
+      key = await speaker.newKey();
+    } catch { quiet(); return; } // another window has the lock, or the key cannot be kept just now: the next round
+    void (async () => {
+      if (run.over) return;
+      const join = randomBytes(16).toString('base64url');
+      const word = speaker.mayJoin({ root, by }) ?? speaker.joinBy({ root, by, join });
+      if (typeof word === 'string') { quiet(); return; }
+      const given = await ask({ key, join, sig: word.sig, card: this.#deps.card() }).catch(() => undefined);
+      if (run.over) return;
+      if (given === 'no') { await speaker.newKey(); quiet(); return; } // it said so itself: the word is worth nothing
+      if (given && await this.#took(run, speaker, { root, by, told: [] }, given)) return;
+      await this.#on(run, speaker, { key, root, by, told: [] });
+    })().catch((error: unknown) => this.#broke(run, error));
+  }
+
   stop(): void { this.#generation++; this.#drop(this.#run); this.#run = undefined; }
 
   // ---------------------------------------------------------------- one run
 
   async #ask(run: Run, speaker: Speaker, key: string): Promise<void> {
-    const { tries, clock, timers, changed, card } = this.#deps;
-    const line = run.line = this.#deps.line(speaker, key);
-    const request = run.request = new Request({ to: run.to, key, kind: card().kind, tries, clock, timers, changed });
-    const search = run.search = new Search({
-      typed: 'number' in run.to, number: numberIn(run.to), line, request, clock, timers,
-      near: async (found) => this.#deps.near?.(run.to, found),
-      stop: (why) => this.#stop(run, why),
+    const { tries, clock, timers, changed, card, near, pairing } = this.#deps;
+    const lanes = run.lanes = new Lanes({
+      to: run.to, key, card, tries, clock, timers, changed, ...(pairing ? { pairing } : {}), ...(near ? { near } : {}),
+      sign: (text) => speaker.sign(utf8(text), 'next'),
+      line: () => run.line ??= this.#deps.line(speaker, key),
+      removed: (by) => speaker.mayJoin(by) === 'removed',
+      word: async ({ at, ...by }) => {
+        run.bound = true;
+        changed();
+        return this.#word(run, speaker, by, () => Math.abs(clock.now() - at) > JOIN_MS);
+      },
+      took: (by, given) => this.#took(run, speaker, { ...by, told: [] }, given),
+      broke: (error) => this.#log(error),
     });
-    void search.run().catch((error: unknown) => this.#broke(run, error));
-    const outcome = await request.outcome;
-    search.stop();
+    void lanes.run().catch((error: unknown) => this.#broke(run, error));
+    const end = await lanes.outcome;
     if (run.over || run.stop) return;
-    if ('stop' in outcome) {
-      const rest = 'number' in run.to && outcome.stop === 'no-match' ? tries.rest(run.to.number) : undefined;
-      this.#stop(run, rest === undefined ? outcome : { stop: 'rest', again: rest });
+    if ('stop' in end) {
+      const { stop } = end;
+      const rest = 'number' in run.to && stop.stop === 'no-match' ? tries.rest(run.to.number) : undefined;
+      this.#stop(run, rest === undefined ? stop : { stop: 'rest', again: rest });
+    } else if ('out' in end) {
+      if (end.no) await this.#forget(run, speaker, end.no); // it said so itself: the word is worth nothing
+      else await this.#on(run, speaker, { key, ...end.out, told: [] });
     } else {
-      await this.#join(run, speaker, key, outcome).catch((error: unknown) => {
-        outcome.talk.end(CODES.cancelled); // the other one waits for its word, and on the own network nothing else ends that
+      const { right } = end;
+      await this.#join(run, speaker, key, right).catch((error: unknown) => {
+        right.talk.end(CODES.cancelled); // the other one waits for its word, and on the own network nothing else ends that
         throw error;
       });
     }
+  }
+
+  /** This device's word for the one that proved it, or why it gives none; undefined: the run is over. */
+  async #word(run: Run, speaker: Speaker, by: { root: string; by: string; join: string }, late: () => boolean): Promise<{ sig: string } | JoinStop | undefined> {
+    const may = late() ? 'late' : speaker.mayJoin(by);
+    if (may) return may;
+    await this.#deps.leave();
+    if (run.over) return undefined;
+    return late() ? 'late' : speaker.joinBy(by);
   }
 
   async #join(run: Run, speaker: Speaker, key: string, { root, by, at, proven, talk, told }: Right): Promise<void> {
@@ -160,12 +225,8 @@ export class JoinRun {
     const no = (stop: JoinStop): void => { talk.end(CODES.cancelled); this.#stop(run, { stop }); };
     // The other one waits this long for the word. After sleep it is over there, and the My ID this device is in must not go for nothing.
     const late = (): boolean => talk.over || Math.abs(this.#deps.clock.now() - at) > JOIN_MS;
-    const may = late() ? 'late' : speaker.mayJoin({ root, by });
-    if (may) return no(may);
-    await this.#deps.leave();
-    if (run.over) { talk.end(CODES.cancelled); return; }
-    if (late()) return no('late');
-    const word = speaker.joinBy({ root, by, join: proven.join });
+    const word = await this.#word(run, speaker, { root, by, join: proven.join }, late);
+    if (!word) { talk.end(CODES.cancelled); return; }
     if (typeof word === 'string') return no(word);
     const list = await new Promise<{ list: unknown; card?: Card } | undefined>((resolve) => {
       const timer = this.#deps.timers.set(() => resolve(undefined), JOIN_MS);
@@ -187,10 +248,11 @@ export class JoinRun {
     this.#deps.changed();
     if (run.over) return;
     const line = run.line ??= this.#deps.line(speaker, key);
+    const number = numberIn(run.to) ?? await personNumberOf(await longOf(root)); // a code of the new kind names none
     for (const ms of LATER) {
       await this.#rest(run, ms);
       if (run.over) return;
-      const all = await this.#everybody(run, line);
+      const all = await this.#everybody(run, line, number);
       if (run.over) return;
       for (const found of all) {
         if (found.person.root !== root) continue;
@@ -207,10 +269,10 @@ export class JoinRun {
     this.#stop(run, { stop: 'nobody' }); // the record keeps it: the next start or network asks again
   }
 
-  async #everybody(run: Run, line: ServerLine): Promise<Found[]> {
+  async #everybody(run: Run, line: ServerLine, number: string): Promise<Found[]> {
     const all: Found[] = [];
-    const near = this.#deps.near?.(run.to, (found) => all.push(found)).catch(() => {});
-    try { if (await line.ready(CONNECT_MS) && !run.over) { const found = await line.find(numberIn(run.to)); if (found) all.push(found); } } catch { /* the next time */ }
+    const near = this.#deps.near?.('code' in run.to ? { number, at: run.to.code.at } : { number }, (found) => all.push(found)).catch(() => {});
+    try { if (await line.ready(CONNECT_MS) && !run.over) { const found = await line.find(number); if (found) all.push(found); } } catch { /* the next time */ }
     await near;
     return all;
   }
@@ -224,7 +286,8 @@ export class JoinRun {
     const is = speaker.joined(list, told);
     if (is === 'refused') return false;
     if (is !== 'in') { this.#stop(run, { stop: is }); return true; }
-    this.#deps.tries.joined(numberIn(run.to));
+    const number = numberIn(run.to);
+    if (number !== undefined) this.#deps.tries.joined(number);
     this.#drop(run);
     this.#run = undefined;
     this.#deps.came({ root, by, ...(card ? { card } : {}) });
@@ -247,9 +310,10 @@ export class JoinRun {
 
   #broke(run: Run, error: unknown): void {
     if (run.over || run.stop) return;
-    this.#deps.log.warn('My ID: joining stopped', { error: error instanceof Error ? error.message : 'unknown' });
+    this.#log(error);
     this.#stop(run, { stop: 'late' });
   }
+  #log(error: unknown): void { this.#deps.log.warn('My ID: joining stopped', { error: error instanceof Error ? error.message : 'unknown' }); }
 
   /** It stands still and says why; the screen offers what helps. */
   #stop(run: Run, stop: Stop): void {
@@ -264,8 +328,7 @@ export class JoinRun {
   #drop(run: Run | undefined): void {
     if (!run || run.over) return;
     run.over = true;
-    run.search?.stop();
-    run.request?.cancel();
+    run.lanes?.stop();
     run.line?.stop();
     run.wake?.();
   }

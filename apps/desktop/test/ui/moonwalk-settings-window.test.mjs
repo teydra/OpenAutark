@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { defaultSettings } from '../../src/runtime/settings/defaults.ts';
 
-test('Moonwalk explains unavailable starts and opens the phone gear without changing a switch', { timeout: 90000 }, async t => {
+test('Settings open Moonwalk\'s live panel, and open the phone gear without changing a switch', { timeout: 90000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../..');
   const shots = process.env.SCREENSHOTS;
   const bundle = opts => build({
@@ -23,7 +23,6 @@ test('Moonwalk explains unavailable starts and opens the phone gear without chan
     import { desktopBubble } from './src/ui/shell/DesktopBubbleHandle.tsx';
     import { SettingsNav, settingsSearch } from './src/ui/settings/SettingsNav.tsx';
     import { Settings } from './src/ui/settings/Settings.tsx';
-    import { moonSheetOpen } from './src/ui/workspace/moonwalk.ts';
     window.show = (data, phone) => {
       isMobile.value = phone;
       session.value = {allowedMethods:['tabs.get','moonwalk.start','moonwalk.state','settings.get','settings.update']};
@@ -40,6 +39,7 @@ test('Moonwalk explains unavailable starts and opens the phone gear without chan
           if (msg.t === 'bubble.hey') window.tell({t:'bubble.hey',ready:false});
         };
         window.postMessage('autark-port', '*', [channel.port2]);
+        window.tell({t:'status',connected:true,moon:true});
         window.tell({t:'agentsHere',on:true,screen:'on'});
       }
       window.keys = moonKeys => {desktopBubble.value = { available:true,out:false,moonKeys };};
@@ -50,7 +50,6 @@ test('Moonwalk explains unavailable starts and opens the phone gear without chan
       const app = document.getElementById('app');
       render(h(SettingsNav, {home:true}), app);
       window.content = () => render(h(Settings, {home:phone}), app);
-      window.sheet = () => moonSheetOpen.value;
     };
   ` } });
   const { outputFiles: [css] } = await bundle({ entryPoints: [path.join(root, 'src/ui/styles/index.css')], outdir: 'out' });
@@ -82,21 +81,17 @@ test('Moonwalk explains unavailable starts and opens the phone gear without chan
     } else {
       await page.getByText(/Ctrl\+Alt\+M is unavailable/).waitFor();
       await page.evaluate(() => window.keys(true));
-      await page.getByText('Keyboard shortcut', { exact: true }).waitFor();
-      await page.getByText(/Press Ctrl\+Alt\+M .* to start a browser job/).waitFor();
+      await page.getByText('On this computer', { exact: true }).waitFor();
+      await page.getByText(/Press Ctrl\+Alt\+M, tap the moon .*Then just talk/).waitFor();
     }
     if (shots) for (const theme of ['light','dark']) {
       await page.evaluate(theme => {document.documentElement.dataset.theme = theme;},theme);
       await page.waitForTimeout(300);
       await page.screenshot({path:path.join(shots,'page-'+width+'-'+theme+'.png')});
     }
-    if (phone) {
-      await page.evaluate(() => window.tell({t:'agentsHere',on:true,screen:'off'}));
-      await page.getByText('Phone use is off').waitFor();
-      assert.equal(await page.getByText('From any app').count(),0);
-    }
     await page.getByRole('button',{name:'Open Moonwalk'}).click();
-    assert.equal(await page.evaluate(phone => phone ? window.sheet() : window.action,phone),phone ? true : 'moonwalk');
+    if (phone) await page.waitForFunction(() => window.messages.some(m => m.t === 'moon')); // the app steps back, the bubble listens
+    else assert.equal(await page.evaluate(() => window.action), 'moonwalk');
     await page.close();
   }
 });

@@ -1,46 +1,29 @@
-// The meeting server (settings.devices.relay; self-hosted services/remote-relay): how linked PCs that
-// cannot reach each other directly find each other, and how "Enter a code" reaches a device of a company.
-// Direct first: the mesh dials the addresses the other PC told of itself (the server names no address to dial); only
-// when none of them answers does a tunnel through the server carry the unchanged peer channel. A linked PC coming
-// online at the server is dialed by both sides (the smaller id at once, the larger one backoff step behind – or both at
-// once while the two never linked yet, P5: a device accepted elsewhere knows me before I know it; an event, no polling). Pairing requests to a device found by
-// a code travel sealed through the server (`relay:<fingerprint>` routes); the person there still accepts with the code. A
-// lookup while the server is still connecting (a cold start) waits once for it, until its signal ends.
-// Presence: devices that pin each other, and (identity-sync P5, protocol 2) every device of my company – registered with
-// this device's certificate, the Personal IDs it answers for and the removed fingerprints (runtime/company relay()), so a
-// removed device gets no presence. Phone apps are pinned for as long as their device row exists; their tunnels go to the
-// phone bridge, never into the PC mesh – an unknown device's tunnel goes where its hello's row says (phone or PC), and
-// that side checks the row (company/trust.ts). F29 stage 1: the Android app's channel goes straight to the peer
-// listener whenever one of my addresses answers; the state names each phone's bytes direct and through the server today
-// (phone-traffic.ts), and a removed phone's direct channels end after the same drain as its pin.
-// Owns: the mesh hook, the request route, the relay client and its state.
-// Never: links a PC, or talks to a server the person did not configure.
-
+// Owns: Register signed company presence, discover IDs and introduce peers. Direct
+// addresses first, then a single WebRTC attempt. The server never carries data.
+// A phone goes to PhoneBridge, a PC to the mesh. Each verifies the handshake
+// (including company admission for a previously unknown row).
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Bus } from '../../bus.ts';
 import type { Clock, Logger } from '../../contracts.ts';
 import type { Db } from '../../db/database.ts';
-import { serverRelayLogin, type MediaRelayLogin } from '../../../shared/model/media-relay.ts';
 import type { RelayState } from '../../../shared/model/relay.ts';
 import { relayAddress } from '../../../shared/model/relay.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { realTimers } from '../../flow/timers.ts';
 import { MEETING_OFF, MEETING_UNREACHABLE, type Found } from '../../remote/find.ts';
-import type { SocketLike } from '../channel.ts';
+import { acceptSecure } from '../channel.ts';
+import { fingerprintOf } from '../keys.ts';
 import type { DeviceIdentity } from '../identity.ts';
 import type { DeviceMesh, Timers } from '../mesh.ts';
 import { DEVICE_ID } from '../pair-proof.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { relayPhone, type PhoneBridge } from './phone.ts';
-import { PcRtc, pcOffer } from './pc-rtc.ts';
 import { RelayClient, type RelayClientDeps, type RelayCompany } from './relay-client.ts';
-import type { FindBy } from './relay-shapes.ts';
+import type { DirectPeer, FindBy } from './relay-shapes.ts';
 import { keyOf } from './relay-wire.ts';
-import { HeldSocket, helloKind } from './held-socket.ts';
-import { carriedIn, hearCarried, type Carried } from './carry.ts';
-import type { Tunnel } from '../../../shared/link/index.ts';
+import { receiveParcel, type Carried } from './carry.ts';
 
 /** Pins a device may hold at the server (services/remote-relay MAX_PEERS). */
 const MAX_PEERS = 64;
@@ -73,12 +56,11 @@ export interface MeetingDeps {
   timers?: Timers;
   socket?: RelayClientDeps['socket'];
   addresses?: RelayClientDeps['addresses'];
-  /** Phone apps over the server: their tunnels (F29: and their traffic, direct and through the server; P5: an unknown one by its row). */
-  phones?: Pick<PhoneBridge, 'accept' | 'closeAll'> & Partial<Pick<PhoneBridge, 'counts' | 'onChange' | 'prune' | 'acceptUnknown'>>;
+  phones?: Pick<PhoneBridge, 'closeAll'> & Partial<Pick<PhoneBridge, 'counts' | 'onChange' | 'prune' | 'acceptDirect'>>;
   /** identity-sync P5: what protocol 2 registers (runtime/company relay()) and when it changes; absent: pins only. */
-  company?: { relay(): RelayCompany; onChange(listener: () => void): () => void; pins?(): { fp: string; pub: string; until: number }[] }; // pins: PCs removed lately, each until its time (company/removed.ts)
+  company?: { companyNumber?: RelayClientDeps['companyNumber']; relay(): RelayCompany; onChange(listener: () => void): () => void; pins?(): { fp: string; pub: string; until: number }[] }; // pins: PCs removed lately, each until its time (company/removed.ts)
   /** 18.11.2026: the STUN servers for PC ↔ PC over WebRTC (settings.devices.stun; undefined while devices.rtc is off).
-   * Absent: linked PCs in other networks go through a tunnel only. */
+   * Absent: use the default STUN list. */
   stun?(): readonly string[] | undefined;
   /** 22.12.2026: a leave brought here by a device this PC has no link to (carry.ts): whether it is kept (runtime/company takeCarried). */
   carried?(carried: Carried, answered: Promise<void>): Promise<boolean>;
@@ -115,29 +97,19 @@ export class Meeting {
   /** Lookups waiting for the server connection (woken by its state changes). */
   private readonly waiters = new Set<() => void>();
 
-  /** 18.11.2026: PC ↔ PC over WebRTC (rendezvous/pc-rtc.ts). */
-  private readonly pcRtc?: PcRtc;
-
   constructor(deps: MeetingDeps) {
     this.deps = deps;
     this.timers = deps.timers ?? realTimers;
-    const stun = deps.stun;
-    if (stun) {
-      this.pcRtc = new PcRtc({
-        log: deps.log, stun,
-        tunnel: (fp) => (this.relay.online(fp) ? this.relay.open(fp) : undefined),
-        accept: (socket, fp) => deps.mesh.accept(socket, fp, 'rtc'),
-      });
-    }
     this.repo = new DevicesRepo(deps.db);
     this.relay = new RelayClient({
-      identity: deps.identity, log: deps.log, timers: deps.timers, socket: deps.socket, addresses: deps.addresses,
+      companyNumber: deps.company?.companyNumber, stun: deps.stun, identity: deps.identity, log: deps.log, timers: deps.timers, socket: deps.socket, addresses: deps.addresses,
       events: {
         changed: () => this.changed(),
         // A new connection says only what can be read now: an old certificate or removed list would show this PC to a removed device again.
         hello: () => { this.told = NOTHING; this.syncPeers(); },
         presence: (fp, online) => this.presence(fp, online),
-        incoming: (tunnel) => this.incoming(tunnel),
+        incoming: (socket) => this.incoming(socket),
+        courier: (socket) => void this.courier(socket).catch(() => socket.close()),
         pair: (from, body, source) => this.pairIn(from, body, source),
       },
     });
@@ -146,8 +118,8 @@ export class Meeting {
   start(): void {
     const { bus, mesh } = this.deps;
     mesh.setMeeting({
-      rtc: (record) => this.pcRtc?.dial(record.fingerprint), fresh: (record) => this.pcRtc?.fresh(record?.fingerprint),
-      tunnel: (record) => (this.relay.online(record.fingerprint) ? this.relay.open(record.fingerprint) : undefined),
+      rtc: (record) => this.relay.online(record.fingerprint) && (!this.deps.stun || this.deps.stun() !== undefined)
+        ? this.relay.open(record.fingerprint) : undefined,
     });
     this.offs.push(
       this.deps.company?.onChange(() => { this.syncPeers(); this.configure(); }) ?? (() => undefined), // configure: a removed PC is off the server
@@ -186,17 +158,10 @@ export class Meeting {
       return relayPhone(record) ? [{ ...count, name: record.name }] : [];
     });
     return {
-      status: relay.status, ...(relay.url ? { url: relay.url } : {}), ...(relay.error && relay.status !== 'connected' ? { error: relay.error } : {}), ...(relay.held ? { held: relay.held } : {}),
-      peersOnline: ids(relay.online).length, relayed: ids(relay.tunnels), ...(phones.length ? { phones } : {}),
+      status: relay.status, ...(relay.url ? { url: relay.url } : {}), ...(relay.error && relay.status !== 'connected' ? { error: relay.error } : {}),
+      peersOnline: ids(relay.online).length, relayed: [], ...(phones.length ? { phones } : {}),
       ...(meet() ? { meet: meet() } : {}),
     };
-  }
-
-  /** A login at the server's media relay for a call of this PC (an error: it has none, or none now). */
-  async mediaRelay(): Promise<MediaRelayLogin> {
-    const login = serverRelayLogin(await this.relay.turn(), this.deps.relayUrl() ?? '', this.deps.stun?.());
-    if (!login) throw new WorkforceError('unavailable', 'The meeting server has no media relay.');
-    return login;
   }
 
   /**
@@ -281,31 +246,22 @@ export class Meeting {
     try { return this.repo.byFingerprint(fp); } catch { return undefined; }
   }
 
-  private incoming(tunnel: Tunnel): void {
-    const phone = this.repo.byFingerprint(tunnel.peer);
-    const phones = this.deps.phones;
-    const refused = (what: string) => (error: unknown) => { this.deps.log.debug(`${what} refused`, { error: String((error as Error)?.message ?? error) }); tunnel.close(); };
-    if (relayPhone(phone)) {
-      if (!phones) { tunnel.close(); return; }
-      void phones.accept(tunnel as SocketLike, phone).catch(refused('phone tunnel'));
-      return;
-    }
-    const accept = (socket: SocketLike) => void this.deps.mesh.accept(socket, undefined, 'tunnel').catch(refused('meeting tunnel'));
-    // The first frame decides – 18.11.2026: an offer for a direct path (pc-rtc.ts); P5: a device unknown here goes where
-    // its hello's row says (a phone to the bridge, which checks the row like the mesh does); else the PC handshake.
-    const held = new HeldSocket(tunnel);
-    let first = true;
-    tunnel.onMessage((data, isText) => {
-      if (!first) return;
-      first = false;
-      const offer = this.pcRtc ? pcOffer(data, isText) : undefined;
-      if (offer) { this.pcRtc!.answer(tunnel, tunnel.peer, offer); return; }
-      const carried = this.deps.carried ? carriedIn(data, isText) : undefined; // 22.12.2026: a leave from a PC that has the company no more
-      if (carried) { void hearCarried(tunnel, carried, (value, answered) => this.deps.carried!(value, answered)); return; }
-      held.start(data, isText);
-      if (!phone && phones?.acceptUnknown && helloKind(data, isText) === 'phone') void phones.acceptUnknown(held).catch(refused('unknown phone tunnel'));
-      else accept(held);
-    });
+  private incoming(socket: DirectPeer): void {
+    const record = this.repo.byFingerprint(socket.peer);
+    const phone = relayPhone(record) || (!record && socket.phone);
+    const pending = phone
+      ? this.deps.phones?.acceptDirect?.(socket, (key) => keyOf(key, socket.peer))
+      : this.deps.mesh.accept(socket, record ? socket.peer : undefined, 'rtc');
+    if (!pending) { socket.close(); return; }
+    void pending.catch(() => socket.close());
+  }
+
+  private async courier(socket: DirectPeer): Promise<void> {
+    const take = this.deps.carried;
+    if (!take) { socket.close(); return; }
+    const channel = await acceptSecure(socket, this.deps.identity, (pub, id) => fingerprintOf(pub) === socket.peer ? id : undefined);
+    socket.trusted();
+    receiveParcel(channel, take);
   }
 
   private syncPeers(): void {
@@ -332,7 +288,7 @@ export class Meeting {
     const company = this.stillTold('company', () => this.deps.company?.relay());
     this.told = { pinned, removed, findable, company };
     this.readAgain();
-    this.relay.setPeers(peers.slice(0, MAX_PEERS), findable, port, company?.cert ? company : undefined, outside);
+    this.relay.setPeers(peers.slice(0, MAX_PEERS), findable, port, company?.cert || company?.shifted ? company : undefined, outside);
     this.changed();
   }
 

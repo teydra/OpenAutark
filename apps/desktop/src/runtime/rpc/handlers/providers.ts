@@ -7,8 +7,7 @@
 // (global), which the phone mirrors and works in, so the provider's callback lands on this PC. Catalog refreshes stay
 // owner-only; phones with 'chat' read usage and models; 'manage' sets policies and previews routing – except the global cost mode and default model
 // (Settings.routing.costMode and the Work use routing.work), which only the owner sets.
-// accounts.useReset (a Codex reset, after the person confirmed) and accounts.test (an API endpoint's or a
-// local server's models before adding it; the key is used for that call only) are owner only.
+// accounts.useReset (a Codex reset, after the person confirmed) and accounts.test (an API endpoint's or a local server's models before adding it; key for that call only) are owner only.
 // accounts.add and accounts.test take `apiKey` typed or as a handle secret://<id> of the catalog (accounts/connect.ts).
 // models.uses (read-only, like accounts.*: the owner and the owner's phone with 'settings' on a secure transport): what
 // each model use resolves to right now (models/uses.ts).
@@ -27,13 +26,12 @@
 // never becomes that yes, in Trust AI neither.
 // 22.12.2026 (3.1.44): `credits: true` takes a key out of the lock on paid use (accounts/paid-lock.ts). While paid use is off that is the
 // person's alone, in Trust AI mode too; the refusal names the switch and what an agent can prepare. Taking the mark off, and paid use on: as before.
-// Never: business logic, and never echoes or logs API keys –
-// `accounts.add` hands the key straight to the account service, which stores it encrypted (an
-// environment key arrives as its variable's name only).
+// Never: business logic, and never echoes or logs API keys – `accounts.add` hands the key straight to the account service, which stores it encrypted
+// (an environment key arrives as its variable's name only).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { keyWaits } from '../../../shared/model/charge.ts';
-import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
+import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, PHONE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import { isPageOrPlugin } from '../../security/page-calls.ts';
@@ -56,6 +54,8 @@ import { setUse } from '../../models/set-use.ts';
 import { runnableNow } from '../../routing/pool.ts';
 
 
+/** The plan programs Autark installs: on a PC, on a phone, or on both (accounts/cli-installs.ts). */
+const ANY_CLI = [...new Set([...INSTALLABLE_CLIS, ...PHONE_CLIS])];
 const PROVIDERS: readonly ProviderId[] = [
   'codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek',
   'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible',
@@ -233,7 +233,7 @@ export function register(table: HandlerTable): void {
       priority: { type: ['integer', 'null'], minimum: -10000, maximum: 10000 },
       enabled: { type: ['boolean', 'null'] },
       credits: { type: ['boolean', 'null'] },
-      extraUsage: { type: ['boolean', 'null'] },
+      extraUsage: { type: ['boolean', 'null'] }, reservePercent: { type: ['integer', 'null'], minimum: 0, maximum: 80 },
       thisPcOnly: { type: ['boolean', 'null'] },
       ceos: { type: ['boolean', 'null'], description: 'with thisPcOnly: all CEOs keep the plan, not this person alone' },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },
@@ -242,7 +242,7 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const apiKey = optText(o, 'apiKey', { max: 4096 }); // 24.4.82: "Replace key"
-    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; ceos?: boolean } = {};
+    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; reservePercent?: number; thisPcOnly?: boolean; ceos?: boolean } = {};
     const label = optText(o, 'label', { max: 80 });
     if (label !== undefined) patch.label = label;
     const priority = optNum(o, 'priority', { min: -10_000, max: 10_000 });
@@ -253,8 +253,8 @@ export function register(table: HandlerTable): void {
     if (credits === true) creditsByPerson(ctx, id(o), apiKey !== undefined);
     if (credits !== undefined) patch.credits = credits;
     const extraUsage = optBool(o, 'extraUsage'); // 17.11.2026: the plan goes on past its limit on the provider's extra usage (billed by the provider)
-    if (extraUsage === true) personOnly(ctx, 'Allowing a plan\'s extra usage');
-    if (extraUsage !== undefined) patch.extraUsage = extraUsage;
+    if (extraUsage !== undefined) { if (extraUsage) personOnly(ctx, 'Allowing a plan\'s extra usage'); patch.extraUsage = extraUsage; }
+    if (typeof o.reservePercent === 'number') patch.reservePercent = optNum(o, 'reservePercent', { min: 0, max: 80 }); // 29.12.2026: the share of its week kept for the person
     const thisPcOnly = optBool(o, 'thisPcOnly'); // 17.11.2026: a plan login stays on this PC, or goes to the company's PCs (the person's choice either way)
     if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; patch.ceos = optBool(o, 'ceos'); } // ceos: only a word beside it
     // "Let agents use it" (AccountRow) sends just On for a key already on. Ask for the person's tap before saving.
@@ -312,9 +312,9 @@ export function register(table: HandlerTable): void {
     await ctx.services.accounts.remove(id(o), everywhere ? { everywhere } : {});
     return { ok: true };
   });
-  table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: [...INSTALLABLE_CLIS, null] } } } }, async (params, ctx) => {
-    const provider = oneOf(input(params), 'provider', INSTALLABLE_CLIS);
-    if (ctx.services.host.noScreen) personOnly(ctx, 'Fetching a program of about 160 MB on this phone'); // task 2.1.101: their data plan
+  table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: [...ANY_CLI, null] } } } }, async (params, ctx) => {
+    const provider = oneOf(input(params), 'provider', ANY_CLI);
+    if (ctx.services.host.noScreen) personOnly(ctx, 'Fetching a program of up to 180 MB on this phone'); // task 2.1.101: their data plan
     await ctx.services.accounts.install(provider);
     return { ok: true };
   });

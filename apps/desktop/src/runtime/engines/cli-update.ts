@@ -9,6 +9,8 @@
 // 24.12.2026 (no Opus 5.6 on a PC whose Claude Code follows its "stable" channel): `claude update` ends well there and leaves
 // 2.1.352 while npm's latest is 2.1.358. An updater that ended well twice and is still behind gets an own copy beside it too;
 // the person's copy and its channel stay as they are.
+// 28.12.2026: on a phone nothing here fetches: a program is up to 180 MB of the person's data plan, so only their tap brings a
+// newer one (remote/phone-programs.ts). There this only sees that a copy changed and removes the ones before it (onPhone).
 // Owns: the periodic plan-CLI update check and when the engines relist. Never: installs a missing CLI, touches another app's
 // copy or a CLI's sign-in.
 
@@ -19,7 +21,7 @@ import type { Supervisor } from '../system/supervisor.ts';
 import type { Executable, ExecutableFinder } from '../accounts/executables.ts';
 import { runCli, type CliResult } from '../accounts/cli.ts';
 import { NPM_PACKAGES, npmCommand, npmInstaller, type InstallRoute } from '../accounts/install.ts';
-import { compareVersions, OWN_PACKAGES, ownPrograms, RELEASE, type OwnCli } from '../accounts/programs.ts';
+import { compareVersions, isOwnCli, OWN_PACKAGES, ownPrograms, RELEASE, type OwnCli } from '../accounts/programs.ts';
 import { childEnv } from './codex/server.ts';
 import { verifiedCli } from './managed-path.ts';
 import { noteCliUpdate } from './cli-update-note.ts';
@@ -27,6 +29,8 @@ import { installOwn, ownVersions, pruneLeftovers, pruneOwn, retireOwn, versionOf
 import { processes, programRuns, runningTest, type Processes, type RunningTest } from './cli-running.ts';
 import type { Account } from '../../shared/model/providers.ts';
 
+/** Those of which this updater keeps Autark's own copy on a PC; the other own copies are a phone's (accounts/phone-install.ts). */
+export type PcOwnCli = Extract<OwnCli, 'claude' | 'codex'>;
 export type UpdatedCli = 'claude' | 'codex' | AcpPlanProvider;
 const UPDATED_CLIS: readonly UpdatedCli[] = ['claude', 'codex', ...Object.values(ACP_PROVIDERS).map(spec => spec.provider)];
 
@@ -40,6 +44,8 @@ export interface CliUpdateDeps {
   accounts(): readonly Pick<Account, 'provider' | 'enabled' | 'deviceId'>[];
   /** This PC's folder of Autark's own CLI copies (root/companies.ts programsFolder); without it, none are made. */
   programs?: string;
+  /** This runtime is Autark's Linux on a phone (HostApi.noScreen): it looks and tidies, and fetches nothing. */
+  phone?: boolean;
   /** Default: the runtime's own WORKFORCE_TEST_DATA (`env` is only the update process's). */
   testProfile?: boolean;
   env?: NodeJS.ProcessEnv;
@@ -69,9 +75,9 @@ export type CliUpdateOutcome = 'updated' | 'current' | 'busy' | 'missing' | 'unu
 export interface CliWatch {
   seen: Map<UpdatedCli, { path: string; version?: string }>;
   logged: Map<UpdatedCli, { key: string; at: number }>;
-  ownFailed: Map<OwnCli, { version: string; at: number }>;
+  ownFailed: Map<PcOwnCli, { version: string; at: number }>;
   leftovers: LeftoversSeen;
-  behind: Set<OwnCli>;
+  behind: Set<PcOwnCli>;
 }
 export const cliWatch = (): CliWatch => ({ seen: new Map(), logged: new Map(), ownFailed: new Map(), leftovers: new Map(), behind: new Set() });
 
@@ -191,10 +197,11 @@ function report(cli: UpdatedCli, outcome: CliUpdateOutcome, data: Record<string,
 }
 
 type Look = { exe: Executable; version?: string };
+const programOf = (cli: UpdatedCli) => (cli === 'claude' || cli === 'codex' ? cli : ACP_PROVIDERS[cli].cli);
 
 /** The copy Autark starts now, looked up anew, with the version it names (`known`: just read from that same copy). */
 async function look(cli: UpdatedCli, deps: CliUpdateDeps, env: NodeJS.ProcessEnv, known?: Look): Promise<Look | undefined> {
-  const id = cli === 'claude' || cli === 'codex' ? cli : ACP_PROVIDERS[cli].cli;
+  const id = programOf(cli);
   deps.finder.forget(id);
   const exe = await deps.finder.find(id);
   if (!exe) return undefined;
@@ -224,7 +231,7 @@ function noticed(cli: UpdatedCli, look: Look | undefined, deps: CliUpdateDeps, w
 }
 
 /** npm's latest release of an own-copy CLI; undefined without npm or an answer that is no plain release. */
-async function latestOf(cli: OwnCli, npm: Executable | null, deps: CliUpdateDeps, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+async function latestOf(cli: PcOwnCli, npm: Executable | null, deps: CliUpdateDeps, env: NodeJS.ProcessEnv): Promise<string | undefined> {
   if (!npm) return undefined;
   const route = npmCommand(npm, deps.platform ?? process.platform, env, ['view', `${OWN_PACKAGES[cli]}@latest`, 'version']);
   const result = await run(cli, route, deps, env, VERSION_TIMEOUT_MS);
@@ -233,7 +240,7 @@ async function latestOf(cli: OwnCli, npm: Executable | null, deps: CliUpdateDeps
 }
 
 /** Claude Code and Codex: in place where that is safe, else Autark's own copy beside it (see the header). */
-async function updateOwnable(cli: OwnCli, deps: CliUpdateDeps, watch: CliWatch, env: NodeJS.ProcessEnv): Promise<CliUpdateOutcome> {
+async function updateOwnable(cli: PcOwnCli, deps: CliUpdateDeps, watch: CliWatch, env: NodeJS.ProcessEnv): Promise<CliUpdateOutcome> {
   const platform = deps.platform ?? process.platform;
   const list = deps.processes ?? processes(deps.supervisor, platform);
   const running = deps.running ?? runningTest(deps.supervisor, platform, list);
@@ -373,11 +380,29 @@ async function updateAcp(cli: AcpPlanProvider, deps: CliUpdateDeps, watch: CliWa
   return 'current';
 }
 
+/** On a phone: the copies an update left behind go once nothing runs from them, plan or no plan, and a changed copy is noticed. Fetches nothing. */
+async function onPhone(cli: UpdatedCli, deps: CliUpdateDeps, watch: CliWatch, env: NodeJS.ProcessEnv): Promise<CliUpdateOutcome> {
+  const platform = deps.platform ?? process.platform;
+  const id = programOf(cli);
+  if (deps.programs && isOwnCli(id)) {
+    const own = { programs: deps.programs, platform, now: deps.now ?? Date.now, running: deps.running ?? runningTest(deps.supervisor, platform, deps.processes) };
+    if ((await ownVersions(own, id)).some((one) => one.retired)) {
+      const gone = await withLock({ ...own, alone: true }, id, () => pruneOwn(id, own));
+      if (gone?.length) deps.log.info(`${nameOf(cli)} old copies removed`, { count: gone.length });
+    }
+  }
+  if (!inUse(deps, cli)) return 'unused';
+  const now = await look(cli, deps, env);
+  if (!now) return 'missing';
+  return noticed(cli, now, deps, watch) ? 'updated' : 'current';
+}
+
 /** One update attempt of one CLI; `watch` carries what earlier attempts saw (keepClisCurrent keeps one). */
 export async function updateCli(cli: UpdatedCli, deps: CliUpdateDeps, watch: CliWatch = cliWatch()): Promise<CliUpdateOutcome> {
   if (deps.demo) return 'missing';
-  if (!inUse(deps, cli)) return 'unused';
   const env = childEnv(deps.env ?? process.env, {});
+  if (deps.phone) return onPhone(cli, deps, watch, env);
+  if (!inUse(deps, cli)) return 'unused';
   return cli === 'claude' || cli === 'codex' ? updateOwnable(cli, deps, watch, env) : updateAcp(cli, deps, watch, env);
 }
 

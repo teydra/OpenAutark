@@ -198,6 +198,8 @@ export interface Account {
    *  waiting for the reset, behind every plan that has quota left (runtime/accounts/candidates.ts inOverage). Off until the
    *  person switches it on; an account whose provider has not enabled it fails its turn and waits as before. */
   extraUsage?: boolean;
+  /** 29.12.2026: the share of the plan's week (or month) in percent that its owner keeps: agents and calls leave it (plan-reserve.ts). */
+  reservePercent?: number;
   /** 17.11.2026: a plan login that stays on this PC – its row and its login files do not travel to the company's other PCs (device sync,
    *  runtime/devices/sync/tables.ts). What "Use" on a found login starts with ("Only on this PC"); the person's switch in the account row
    *  changes it either way. Absent: shared with the company's PCs, as every account was before. */
@@ -342,7 +344,7 @@ export interface UsageSummary {
   limits?: AccountLimits;
 }
 
-export { PHONE_CLI_DOWNLOADS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type NotMyPc } from './detection.ts';
+export { isPhoneCli, PHONE_CLI_DOWNLOADS, PHONE_CLIS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type NotMyPc, type PhoneCli } from './detection.ts';
 
 // ------------------------------------------------------------------ provider keys in the environment (PR5)
 

@@ -20,6 +20,9 @@ public final class UseLinkThreadTest {
         steps();
         queuedCompletion();
         wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java"));
+        String company = source("app/src/main/java/com/teydralab/autark/android/CompanyLink.java");
+        int asks = company.indexOf("connection.onUnlisted(use::listAgain);");
+        check(asks > 0 && asks < company.indexOf("connection.start(port")); // heard from the first round on
         restricted();
         System.out.println(assertions + " phone-use thread, wiring and off-text assertions passed.");
     }
@@ -136,16 +139,19 @@ public final class UseLinkThreadTest {
         check(received > 0 && finish > received && admit > finish
                 && link.substring(received, finish).contains("order.received(job);")
                 && link.indexOf("order.received(job);", received) < link.indexOf("steps.post(", received));
-        check(link.indexOf("order.finished(job);", finish) < link.indexOf("service.finished(owner, job)", finish));
+        check(link.indexOf("order.finished(job);", finish) < link.indexOf("service.finished(side.owner, job)", finish));
         check(link.substring(admit, link.indexOf("private void handle(", admit))
-                .contains("if (!order.take(ticket)) throw new UseService.UseError(\"cancelled\", FINISHED);\n                step = service.beginStep"));
+                .contains("if (!side.order.take(ticket)) throw new UseService.UseError(\"cancelled\", FINISHED);\n"
+                        + "                if (!moon.begins(side.here, ticket.job, now())) throw new UseService.UseError(\"conflict\", MoonWay.TAKEN);\n                step = service.beginStep(side.owner,"));
+        // 28.12.2026: the runtime inside this phone is a side of its own, told apart by the channel a call came on – never by what the call says.
+        check(link.substring(received, finish).contains("Side side = peer != null && peer == link.herePeer() ? here : pc;"));
         check(link.contains("UpdatePhoneGate.beginStep()") && link.contains("UpdatePhoneGate.endStep()")); // no step while a silent update is handed over
-        check(link.contains("service.link(owner, true)") && link.contains("service.link(owner, false)")); // the bubble's status follows this link
+        check(link.contains("service.link(pc.owner, true)") && link.contains("service.link(here.owner, true)") && link.contains("service.link(side.owner, false)")); // the bubble's status follows this link
         check(link.contains("private final Runnable onService = this::changed;") && link.contains("UseService.onChange(onService)"));
         // 16.11.2026: the old company's link stops on its own thread, maybe after the next one started – it drops only its own listener.
         check(link.contains("UseService.dropChange(onService)") && !link.contains("UseService.onChange(null)"));
         check(link.contains("private void changed() {\n        if (stopped) return;\n"
-                + "        steps.post(this::attach);\n    }"));
+                + "        steps.post(this::attach);\n        steps.post(this::attachHere);\n    }"));
         switches();
         check(link.contains("link.onLinked(() -> steps.post(this::attach));")); // every link to a device attaches there, on the step thread
         check(!link.contains(" attach();") && !link.contains("{attach();")); // no direct attach() left anywhere

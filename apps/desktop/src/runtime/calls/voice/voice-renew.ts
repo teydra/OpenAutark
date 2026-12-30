@@ -49,6 +49,7 @@ export function renewable(held: Held, told: (text: string) => void, sent: (what:
     ...(raw.typed ? { typed: (text: string) => now().typed?.(text) } : {}),
     interrupt: (playedMs) => now().interrupt(playedMs),
     hush: () => now().hush?.(),
+    otherPicture: () => now().otherPicture?.(),
     inform: (text, key) => {
       if (key) {
         held.informs.delete(key);
@@ -57,7 +58,11 @@ export function renewable(held: Held, told: (text: string) => void, sent: (what:
       }
       send(key ? key.split(':')[0] : 'note', text, () => now().inform(text, key));
     },
-    tell: (text) => { send('tell', text, () => now().tell(text)); told(text); },
+    tell: (text) => {
+      if (held.route?.holds) { held.route.tells.push(text); return; } // the voice changes its way: the next session hears it (voice-route.ts)
+      send('tell', text, () => now().tell(text));
+      told(text);
+    },
     redirect: (text) => { held.rules = text; send('instructions', text, () => now().redirect(text)); },
     setQuiet: (quiet) => { held.quiet = quiet; now().setQuiet(quiet); },
     ...(raw.drain ? { drain: (maxMs: number, ask?: LastAsk) => now().drain?.(maxMs, ask) ?? Promise.resolve() } : {}),
@@ -152,7 +157,7 @@ export function unwatch(held: Held, timers: Timers): void {
 }
 
 /** For a voice that hears of the person's words instead of the words themselves (tell). */
-const stillAsked = (words: string): string => `The person said to me: "${words.replace(/"/g, "'")}" They got no answer yet. I answer them now, short.`;
+export const stillAsked = (words: string): string => `The person said to me: "${words.replace(/"/g, "'")}" They got no answer yet. I answer them now, short.`;
 
 /**
  * The voice moves onto `next` (generation `gen`): the old engine session closes, the new one gets the standing rules, quiet,

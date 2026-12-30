@@ -1,5 +1,5 @@
 // How a linked PC is reached: the address list a PC advertises (merge), the first socket of several
-// dials, and one handshake over the routes in order (direct addresses at once, then a tunnel).
+// dials, and one handshake over the routes in order (direct addresses at once, then direct WebRTC).
 // Owns: seenText, mergeAddresses with addressesPatch (what a linked PC's device.addresses changes), waysTo (the routes to a linked PC, and what came of each), firstOpen, openChannel, the MeshMeeting and MeshCompany shapes. Never: stores anything, retries, or knows
 // the mesh's links – devices/mesh.ts decides what to do with the channel or the refusal.
 
@@ -23,11 +23,28 @@ export interface MeshMeeting {
   /** 18.11.2026: a WebRTC data channel straight to that PC, agreed on through the server (rendezvous/pc-rtc.ts);
    * undefined when there is no try now (off, failed lately, not there). */
   rtc?(device: DeviceRecord): Promise<SocketLike> | undefined;
-  /** A tunnel through the server – the last fallback; undefined when that PC is not there. */
-  tunnel(device: DeviceRecord): Promise<SocketLike> | undefined;
+  /** Deprecated; ignored even if a legacy hook is supplied. */
+  tunnel?(device: DeviceRecord): Promise<SocketLike> | undefined;
   /** 16.1.4: that PC has other addresses, or (no device) the network here changed: a WebRTC try that failed may work now. */
   fresh?(device?: DeviceRecord): void;
 }
+
+/** The public relays (rendezvous/meet.ts). They open links to a linked PC by themselves; a dial only waits for what comes of it. */
+export interface MeshRelays {
+  /** Both have heard each other there once. From then on our server is asked only after the relays failed. */
+  known(device: DeviceRecord): boolean;
+  /** 'linked', or why no link came up. */
+  reach(device: DeviceRecord): Promise<string>;
+  /** A person or an agent does something that needs that PC now (NEEDS_PC), and no link stands. */
+  needed(device: DeviceRecord): void;
+  /** That PC answered on the relays a short time ago, but no way to it opens: it is on, and the networks are in the way. */
+  blocked(device: DeviceRecord): boolean;
+}
+
+/** What a person or an agent does on another PC. Everything else (sync, marks, cards) waits for the next link and starts no PC. */
+export const NEEDS_PC: ReadonlySet<string> = new Set([
+  'tools.call', 'files.put', 'computer.preview', 'phoneUse.request', 'calls.peer', 'pane.relay', 'side.pull', 'browser.pull', 'browser.takeover', 'files.path',
+]);
 
 /** identity-sync P5: the company's part of a link (runtime/company) – this device's signed rows for the hello, trust by a row, and removals (company/removed.ts). */
 export interface MeshCompany {
@@ -44,7 +61,11 @@ export interface MeshCompany {
   removed?(): boolean;
   /** The PC with this key is held here: no link with it, until it is let go (company/held-links.ts). */
   held?(key: string): boolean;
-  /** What a person reads of a device that is held here (company/held-view.ts); undefined: it is not. */
+  /** The signed removals this device shows in its hello. */
+  told?(): readonly unknown[];
+  /** A PC that is not let in here showed these removals in its hello (unchecked). */
+  contrary?(removed: readonly unknown[]): Promise<void>;
+  /** What a person reads of a device that is held here, or that they are asked about (company/held-view.ts); undefined: neither. */
   hold?(key: string): DeviceHold | undefined;
 }
 
@@ -80,7 +101,7 @@ export function addressesPatch(record: Pick<DeviceRecord, 'addresses' | 'caps'>,
   };
 }
 
-/** The route a link came over (7-2.4): straight to an address, a WebRTC channel, or the meeting server's tunnel. */
+/** The route a link came over (7-2.4): straight to an address or a direct WebRTC channel. */
 export type Via = NonNullable<Device['via']>;
 
 /** The routes to a linked PC in the order they are tried (openChannel), and what came of them. */
@@ -113,11 +134,13 @@ function whyOf(error: unknown): string {
 
 /**
  * Direct first: every address that PC told, in its pairing or over a link (one after the other in quick steps, firstOpen), then
- * WebRTC agreed on through the meeting server, then – with `tunnel` – the tunnel through it. B-087: never this PC's `own`
+ * WebRTC agreed on over the public relays or through the meeting server, without any server data path. Our server is only what
+ * the relays fall back on: before the two have heard each other there it is asked at once (that PC may run an older version),
+ * later only when the relays failed (`fellBack`). B-087: never this PC's `own`
  * addresses – the same adapter address on both PCs (VirtualBox, a hotspot) or the router's mapped address would reach this
  * PC itself first, and the real socket would close as the loser.
  */
-export function waysTo(record: DeviceRecord, own: readonly string[], dial: (address: string, to: string) => Promise<SocketLike>, meeting: MeshMeeting | undefined, tunnel: boolean): Ways {
+export function waysTo(record: DeviceRecord, own: readonly string[], dial: (address: string, to: string) => Promise<SocketLike>, meeting: MeshMeeting | undefined, relays?: MeshRelays, fellBack?: (reason: string) => void): Ways {
   const mine = new Set(own.filter(validAddress).map(originOf));
   const direct = [...new Set(record.addresses)].filter((address) => validAddress(address) && !mine.has(originOf(address)));
   const routes: Ways['routes'] = [], lost: string[] = [];
@@ -128,14 +151,22 @@ export function waysTo(record: DeviceRecord, own: readonly string[], dial: (addr
   };
   const next = (route: Via) => { way = route; if (opened) lost.push(`${opened}: not taken`); opened = undefined; }; // the handshake over the one before failed
   if (direct.length) routes.push(() => firstOpen(direct.map((address) => () => trying(kindOf(address), () => dial(address, record.fingerprint)))));
-  routes.push(() => {
+  let reason: string | undefined; // why the relays brought no link
+  const server = () => {
     next('rtc');
     const open = meeting?.rtc?.(record);
-    if (open) return trying('webrtc', () => open);
+    if (open) { if (reason) fellBack?.(reason); return trying('webrtc', () => open); }
     lost.push('webrtc: not now');
     return Promise.reject(new Error('no direct path'));
-  });
-  if (tunnel) routes.push(() => { next('tunnel'); return meeting?.tunnel(record) ?? Promise.reject(new Error('not at the meeting server')); });
+  };
+  // A link that comes up over the relays ends the whole dial (mesh-dial.ts arrived), so this route never gives a socket.
+  const wait = async (): Promise<never> => {
+    dialed = true;
+    reason = await relays!.reach(record);
+    lost.push(`relays: ${reason}`);
+    throw new Error(`no link over the relays (${reason})`);
+  };
+  routes.push(...(!relays ? [server] : relays.known(record) ? [wait, server] : [server, wait]));
   return { routes, way: () => way, dialed: () => dialed, tried: (linked) => [...lost, ...(opened ? [`${opened}: ${linked ? 'linked' : 'not taken'}`] : [])].join(', ') };
 }
 
@@ -151,7 +182,7 @@ export async function firstOpen(opens: Array<() => Promise<SocketLike>>): Promis
 /**
  * Opens the routes in order and runs the handshake on the first socket that opens. `refused`: a
  * socket closed with an explicit refusal before answering the handshake. A close without a code
- * (including a broken tunnel) is retryable. A 'not_found' from the handshake is thrown. `said`: what the routes that
+ * (including a broken channel) is retryable. A 'not_found' from the handshake is thrown. `said`: what the routes that
  * refused with a reason said (RefusedError), at most one each, in their order. Nobody has checked it, so it does not count
  * as `refused` by itself, and every other route is still tried: a wrong device may answer at an old address.
  */
@@ -170,7 +201,7 @@ export async function openChannel(
     let answered = false;
     let closedUnanswered = false;
     socket.onMessage(() => { answered = true; });
-    // Only an explicit refusal (4003) stops retries; tunnels without close codes can fail in transit.
+    // Only an explicit refusal (4003) stops retries; connections without close codes can fail in transit.
     socket.onClose((code) => { if (!answered && code === REFUSED_CLOSE) closedUnanswered = true; });
     try {
       const channel = await connectSecure(socket, signer, fingerprint);

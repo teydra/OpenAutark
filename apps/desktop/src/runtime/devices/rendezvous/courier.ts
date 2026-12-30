@@ -1,9 +1,10 @@
 // Tells the devices that were off when their person left a company on all of them (22.12.2026, 2.1.118): the parcels this PC
 // wrote down (runtime/company/parcels.ts) are delivered by any Autark that runs on it, whatever company it is – the one that
 // was left is gone here. For each parcel one quiet connection to that company's meeting server, with the parcel's one-purpose
-// key and certificate: a PC of the parcel that comes online there gets the leave through a tunnel (carry.ts); a phone finds
+// key and certificate: a PC of the parcel that comes online there gets the leave over a direct secure channel (carry.ts); a phone finds
 // this caller as a device of its company when no PC it knows is online, and after the usual handshake hears
 // {t:'left', left} and answers {t:'leftHeard'}. Each one that answered is told no more, and with the last the connection ends.
+// 29.12.2026: the PCs of a parcel hear it over the public relays too (courier-way.ts); whichever way comes first ends the other.
 // Several companies of this PC may run at once: a lock file held open (SQLite, gone with its process) lets one of them carry.
 // Owns: these connections, the lock and the pauses between tries. Never: links a device, answers a pairing request, serves
 // a phone, or decides what a leave does.
@@ -12,14 +13,16 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { AppInfo } from '../../../shared/api/host-bridge.ts';
 import type { Logger } from '../../contracts.ts';
-import type { Tunnel } from '../../../shared/link/index.ts';
+import type { DirectPeer } from './relay-shapes.ts';
 import { realTimers } from '../../flow/timers.ts';
 import { deliverable, dropParcelsOf, heardBy, parcelNow, partingId, readParcels, type Parcel, type ParcelTarget, type Parting } from '../../company/parcels.ts';
-import { acceptSecure, type SocketLike } from '../channel.ts';
+import { acceptSecure, connectSecure, type SocketLike } from '../channel.ts';
 import { b64url, fingerprintOf, fromB64url, importPrivate, signEd25519 } from '../keys.ts';
 import { meetingAddress } from '../meeting-address.ts';
 import type { Timers } from '../mesh.ts';
-import { LEFT_HEARD, carryFrame, isHeard } from './carry.ts';
+import type { Finding } from '../finding.ts';
+import { LEFT_HEARD, carryFrame } from './carry.ts';
+import { CourierWays } from './courier-way.ts';
 import { RelayClient, type RelayClientDeps } from './relay-client.ts';
 
 /** How often this PC looks for new parcels and tries a device again that is online and did not answer. */
@@ -34,6 +37,8 @@ export interface CourierDeps {
   /** Where the parcels lie (parcelsDir); undefined: none on this host. */
   dir: string | undefined;
   companies?: AppInfo['companies'];
+  /** The public relays (devices/finding.ts); none: only the meeting server carries. */
+  finding?: Finding;
   log: Logger;
   now(): number;
   timers?: Timers;
@@ -46,6 +51,8 @@ export class Courier {
   private readonly deps: CourierDeps;
   private readonly timers: Timers;
   private readonly trips = new Map<string, Trip>();
+  private readonly ways?: CourierWays;
+  private off?: () => void;
   private lock?: DatabaseSync;
   private timer?: unknown;
   private stopped = false;
@@ -53,12 +60,18 @@ export class Courier {
   constructor(deps: CourierDeps) {
     this.deps = deps;
     this.timers = deps.timers ?? realTimers;
+    const { dir, finding, companies, log } = deps;
+    if (dir && finding) this.ways = new CourierWays({ dir, finding, log, now: () => deps.now(), heard: () => this.look(), ...(companies ? { companies } : {}) });
   }
 
-  start(): void { this.look(); }
+  start(): void {
+    this.off = this.deps.finding?.onChange(() => { this.ways?.close(); this.look(); });
+    this.look();
+  }
 
   stop(): void {
     this.stopped = true;
+    this.off?.();
     if (this.timer !== undefined) this.timers.clear(this.timer);
     this.end();
   }
@@ -91,9 +104,11 @@ export class Courier {
         this.deps.log.warn('a leave cannot be carried', { error: errorText(error) });
       }
     }
+    this.ways?.look(parcels);
   }
 
   private end(): void {
+    this.ways?.close();
     for (const trip of this.trips.values()) trip.stop();
     this.trips.clear();
     try { this.lock?.close(); } catch { /* closed already */ }
@@ -175,30 +190,36 @@ class Trip {
     if (!due) return;
     this.busy.add(fp);
     try {
-      const tunnel = await this.relay.open(fp);
-      const current = this.due(fp, 'pc');
-      if (!current) { tunnel.close(); return; }
-      const { parcel, target } = current;
-      const heard = this.answer((done) => {
-        tunnel.onMessage((data, isText) => { if (isHeard(data, isText)) done(true); });
-        tunnel.onClose(() => done(false));
-        tunnel.send(carryFrame(parcel.leave, parcel.rows, parcel.told));
-      });
-      const kept = await heard;
-      tunnel.close();
-      if (kept) { this.heard(target); return; }
+      const socket = await this.relay.open(fp);
+      let kept = false;
+      try {
+        socket.send(JSON.stringify({ t: 'courier' }));
+        const signer = { deviceId: `dev_courier${fp.slice(0, 20)}`, publicKey: this.key.pub, sign: (data: Uint8Array) => this.sign(data) };
+        const channel = await connectSecure(socket, signer, fp);
+        socket.trusted();
+        const current = this.due(fp, 'pc');
+        if (!current) return;
+        const { parcel } = current;
+        kept = await this.answer((done) => {
+          channel.onMessage((value) => done((value as { t?: unknown } | null)?.t === LEFT_HEARD));
+          channel.onClose(() => done(false));
+          void channel.send(JSON.parse(carryFrame(parcel.leave, parcel.rows, parcel.told))).catch(() => done(false));
+        });
+      } finally { socket.close(); }
+      if (kept) { this.heard(due.target); return; }
     } catch (error) { this.deps.log.debug('a PC did not hear a leave', { error: errorText(error) }); } finally { this.busy.delete(fp); }
     const n = (pause?.n ?? 0) + 1;
     this.tries.set(fp, { n, at: this.deps.now() + Math.min(RETRY_MAX_MS, LOOK_MS * 2 ** Math.min(n - 1, 10)) });
   }
 
   /** A phone of the parcel dialled this caller: the usual handshake with exactly its key, then the leave. */
-  private async serve(tunnel: Tunnel): Promise<void> {
+  private async serve(tunnel: DirectPeer): Promise<void> {
     const due = this.due(tunnel.peer, 'phone');
     if (!due) { tunnel.close(); return; }
     const { target } = due;
     const signer = { deviceId: `dev_courier${tunnel.peer.replace(/[^0-9a-z]/g, '').slice(0, 20)}`, publicKey: this.key.pub, sign: (data: Uint8Array) => this.sign(data) };
     const channel = await acceptSecure(tunnel as SocketLike, signer, (pub, id) => (b64url(pub) === target.key ? id : undefined));
+    tunnel.trusted();
     if (!this.due(tunnel.peer, 'phone')) { channel.close(); return; }
     const heard = await this.answer((done) => {
       channel.onMessage((value) => { if ((value as { t?: unknown } | null)?.t === LEFT_HEARD) done(true); });

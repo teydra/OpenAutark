@@ -89,7 +89,7 @@ export interface CallVoiceState {
   planStatus?: string;
 }
 
-export { ARRIVAL, LAST_TURN, LAST_WORDS_MS, MAX_MOUTHS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, VOICE_RENEW, type LastTurnControl, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
+export { ARRIVAL, CALL_FROM, LAST_TURN, LAST_WORDS_MS, MAX_MOUTHS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, VOICE_RENEW, type LastTurnControl, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
 
 /** Where a piece of audio came from. Only person-mic and person count as the person's instruction (personSource). */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
@@ -264,6 +264,8 @@ export interface LiveVoiceSession extends VoiceHush {
   interrupt(playedMs?: number): void;
   /** A quiet fact for the voice; the same key replaces the earlier one (status lines). */
   inform(text: string, key?: string): void;
+  /** The picture this voice sees has just become another one: whoever is asking right now means the new one. An engine without it is told nothing. */
+  otherPicture?(): void;
   /** Say this now, in the voice's own words. */
   tell(text: string): void;
   /** A line typed into the chat during the call: a person's own words as context, never system authority. */
@@ -295,7 +297,7 @@ export interface CallLiveHub {
   setRole(callId: string, agentId: string, role: CallRole, by: CallRoleBy, why?: string): CallLiveState;
   setVoiceMode(callId: string, mode: 'live' | 'quiet'): void;
   /** The shared voice goes on with another model (a renewal): the call shows that one, and its lines name it. */
-  setVoiceModel(callId: string, model: string): void;
+  setVoiceModel(callId: string, model: string, route?: CallVoiceState): void; // route: the voice runs on another engine now
   setGate(callId: string, gate: { pending: boolean }): void;
   setPeople(callId: string, people: CallPersonState[]): void;
   /** VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`. */

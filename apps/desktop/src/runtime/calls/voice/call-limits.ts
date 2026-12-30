@@ -35,7 +35,7 @@ export interface Limited {
   /** Set for a seat's call: nothing is said into the meeting. */
   seat?: MeetingSeat;
   say(line: string): void;
-  end(note: string): void;
+  end(note: string, limit: Limit): void;
 }
 
 export class CallLimits {
@@ -57,7 +57,7 @@ export class CallLimits {
     let soon: unknown;
     let stopped = false;
     const { seat } = call;
-    const end = (limit: Limit, note: string) => { seat?.ended(limit); call.end(note); };
+    const end = (limit: Limit, note: string) => { seat?.ended(limit); call.end(note, limit); };
     const arm = () => {
       this.timers.clear(idle);
       idle = seat ? this.timers.set(() => end('idle', MEETING_IDLE_NOTE), MEETING_IDLE_MS) : this.timers.set(() => {
@@ -77,6 +77,12 @@ export class CallLimits {
       heard: () => { if (!stopped) arm(); },
       stop: () => { stopped = true; for (const timer of [idle, longest, soon]) this.timers.clear(timer); },
     };
+  }
+
+  /** The call's paid time is used up: no paid voice may begin in it any more. */
+  paidOver(callId: string): boolean {
+    const since = this.paidSince.get(callId);
+    return since !== undefined && this.now() - since >= PAID_MAX_MS;
   }
 
   /** The call is over: its paid start, and that its seat heard of the end, are forgotten. */

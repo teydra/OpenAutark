@@ -12,6 +12,8 @@ import type { AudioSource } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { moonLiveOf } from '../../browser/moon-live.ts';
 import { startPersonMoon } from '../../browser/moon-person.ts';
+import { startPcMoon } from '../../computer/moon-person.ts';
+import { choosePc } from '../../computer/moon-place.ts';
 import { startPhoneMoon } from '../../phone/moon-person.ts';
 import { sitesIn } from '../../moonwalk/job-text.ts';
 import { openInPane } from '../../rpc/handlers/side-view.ts';
@@ -53,7 +55,7 @@ export async function documentIn(workspace: string, name: string): Promise<strin
   return path.dirname(target) === root && (await stat(target)).isFile() ? target : undefined;
 }
 
-interface Work { stop(): boolean; phone?: boolean; page?: Promise<{ id: string; url: string } | undefined> }
+interface Work { stop(): boolean; phone?: boolean; pc?: boolean; page?: Promise<{ id: string; url: string } | undefined> }
 const epoch = new WeakMap<LiveEntry, number>();
 
 // Record only the page the job ended on. A changed URL or a tab switch invalidates a follow-up click.
@@ -78,8 +80,11 @@ async function moon(s: RuntimeServices, entry: LiveEntry, order: Extract<DirectO
   const phone = order.phone || (focus?.tile ? focus.tile.kind === 'screen' && focus.device === phoneId && !!phoneId : previous?.phone);
   const device = phone && phoneId ? s.devices.list().find((one) => one.id === phoneId) : undefined;
   if (phone && !device) { entry.session?.tell('Start this phone job in a call on that phone.'); return; }
+  const place = !device && choosePc(s, { job: order.job, after: previous?.pc ? 'pc' : previous?.page ? 'tab' : undefined });
+  const pc = typeof place === 'boolean' ? place : await place;
+  if (!current() || work.get(entry) !== previous) return;
   let tab: string | undefined;
-  if (!device && !sitesIn(order.job).length && previous?.page) {
+  if (!device && !pc && !sitesIn(order.job).length && previous?.page) {
     const saved = await previous.page;
     const active = saved && await activePage(s, saved.id);
     if (!current() || work.get(entry) !== previous) return;
@@ -89,15 +94,15 @@ async function moon(s: RuntimeServices, entry: LiveEntry, order: Extract<DirectO
     }
     tab = active.id;
   }
-  if (!device && !tab && !sitesIn(order.job).length && /^(?:click|tap|type|select|fill|klicke?|tippe?|wähle?|fülle?|scroll)/iu.test(order.job)) {
+  if (!device && !pc && !tab && !sitesIn(order.job).length && /^(?:click|tap|type|select|fill|klicke?|tippe?|wähle?|fülle?|scroll)/iu.test(order.job)) {
     entry.session?.tell('I need the site first. I can click in the browser tab I open, not in other PC apps.');
     return;
   }
-  const done = device ? startPhoneMoon(s, order.job, device) :
+  const done = device ? startPhoneMoon(s, order.job, device) : pc ? startPcMoon(s, order.job) :
     startPersonMoon(s, { job: order.job, tab }, { openTab: (url) => openInPane(s, url) });
   const mine = live.mine();
   if (!mine) return;
-  const job: Work = { phone: !!device, stop: () => live.stop(mine.id) };
+  const job: Work = { phone: !!device, pc, stop: () => live.stop(mine.id) };
   work.set(entry, job);
   entry.session?.tell('Moonwalk started. Briefly say so. Wait for its result.');
   let step = '';
@@ -162,6 +167,7 @@ export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
       consumed = this.take(agentId);
     },
     delegate(agentId: string, pass: () => void, request: string) {
+      if (turn && entry.state.voice?.engine !== 'codex-live') turn = undefined; // begun on the plan, which ends its turns itself; the voice went to the API meanwhile
       if (turn) { turn.pass ??= () => this.delegate(agentId, pass, request); return; }
       // Only a read-only selection can come from Live's own handover, after the owner's turn.
       const pick = directOrder(request);

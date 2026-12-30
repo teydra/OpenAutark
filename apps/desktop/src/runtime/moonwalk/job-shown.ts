@@ -1,9 +1,8 @@
 // Moonwalk's end of a job: does the page show what the model calls done?
 // Owns: where the shown words stand, and why a press and its answer in one breath are not believed yet. Never: ends a job.
 
-import { isTrouble } from './guard.ts';
-import { inside } from './job-press.ts';
-import type { Read } from './job-press.ts';
+import { inside, isTrouble } from './job-page.ts';
+import type { Read } from './job-page.ts';
 import { quiet } from './job-text.ts';
 import type { MoonPage } from './types.ts';
 import { bare, changes } from './words.ts';
@@ -48,6 +47,8 @@ export interface AfterPress {
   dirty: boolean;
   /** The last command was Enter in a field. */
   entered: boolean;
+  /** The last command only closed something or went back. */
+  closed: boolean;
   shown: string | undefined;
   /** Whether those words stand on a page. */
   stands: boolean;
@@ -56,15 +57,16 @@ export interface AfterPress {
 }
 
 /** The last press and the answer came together: why the page does not show yet that it took it, else null. */
-export function notYet({ page, before, now, fresh, changed, dirty, entered, shown, stands, woes }: AfterPress): string | null {
+export function notYet({ page, before, now, fresh, changed, dirty, entered, closed, shown, stands, woes }: AfterPress): string | null {
   if (page.ask) return 'the page asks something first';
   if (page.pending) return 'the page is still working on it';
-  if (inside(now) && !inside(before)) return 'a window opened';
+  if (inside(now) && (!inside(before) || now.head !== before.head)) return 'a window opened';
   if (now.login && !before.login) return 'the site asks for a login now, so it may not have taken it';
   const bad = [...fresh.filter(isTrouble), ...now.lines.filter((l) => woes.has(l))];
   if (bad.length) return `the page says "${bad[0].slice(0, 120)}"`;
   const same = before.head === now.head && (dirty ? changes(quiet(before), quiet(now)) : changes(before, now)) === null;
   if (!changed || same) return 'nothing changed on the page, it does not show yet that this is done';
   if (shown && !stands) return 'the words you give do not stand on the page';
+  if (closed) return 'that only closed something, read first what lies behind it'; // its words may stand there since before
   return entered && !shown ? 'read first what Enter brought' : null;
 }

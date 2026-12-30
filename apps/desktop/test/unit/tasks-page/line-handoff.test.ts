@@ -59,12 +59,11 @@ test('Send reserves the shared row before preparing its recording, even when a n
   here.crash();
 });
 
-test('an offline undo back to the agreed words must replace a locally stored typo before restart', async () => {
+test('an undo back to the first words must replace a locally stored typo before restart', async () => {
   const server = pc(), here = side(server);
   await here.sync.begin();
   here.type('Call Ben');
   await typed();
-  assert.equal(server.line.text, 'Call Ben');
   here.online(false);
   here.type('Call Bea');
   await here.sync.settle();

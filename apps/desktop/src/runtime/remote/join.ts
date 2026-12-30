@@ -27,21 +27,15 @@ import type { JoinKind, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel, shownLabel } from '../../shared/text/device-label.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { GRANT_MAX, inviteIdOf, openGrant, readAddress, sealInvite, type InviteCode } from '../../shared/company/index.ts';
+import { inviteIdOf, openGrant, readAddress, sealInvite, type InviteCode } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { parseJoiner } from '../devices/pair-proof.ts';
 import { companiesOf, refuseHeld, type Proven } from './find.ts';
-import { ASK_WAIT_MS, COMMIT_TTL_MS, DELIVERY_GRACE_MS, GRANT_PART, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, roleText, type Meaning } from './requests.ts';
+import { ASK_WAIT_MS, COMMIT_TTL_MS, DELIVERY_GRACE_MS, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, roleText, type Meaning } from './requests.ts';
 import { sas } from '../../shared/link/index.ts';
 import { CODE_TRIES, LAST_DIGITS_WRONG, ONLY_FOUR, againMac, judgeTyped } from './typed-code.ts';
-import { LOST, NEXT_ON, awayText, declinedText, directFirst, mayBeListed, pause, provesCode, readTarget, refusalOf, refused, withoutNames, type Asked, type ConnectInput, type JoinDeps, type Outgoing } from './join-parts.ts';
-
-const STEP_TIMEOUT_MS = 15_000;
-/** A long grant comes in pieces (requests.ts GRANT_PART), up to what openGrant takes. */
-const PARTS_MAX = Math.ceil(GRANT_MAX / GRANT_PART);
-/** One piece is asked for this often; past its burst the meeting server lets one request through every 2 s. */
-const PART_TRIES = 4;
-const PART_PAUSE_MS = 2_500;
+import { JoinWire, STEP_TIMEOUT_MS } from './join-wire.ts';
+import { LOST, NEXT_ON, awayText, declinedText, directFirst, mayBeListed, pause, provesCode, readTarget, refused, withoutNames, type Beside, type ConnectInput, type JoinDeps, type Outgoing } from './join-parts.ts';
 
 export type { ConnectInput, JoinDeps } from './join-parts.ts';
 
@@ -55,11 +49,12 @@ const labelOf = (name: string) => plainLabel(name) || 'Device';
 
 export class RemoteJoiner {
   private readonly deps: JoinDeps;
+  private readonly wire: JoinWire;
   private current?: Outgoing;
   private last?: RemoteOutgoing;
   private starting = false;
 
-  constructor(deps: JoinDeps) { this.deps = deps; }
+  constructor(deps: JoinDeps) { this.deps = deps; this.wire = new JoinWire(deps); }
 
   /** The request this device made (open or its last outcome), for the Devices page. */
   outgoing(): RemoteOutgoing | undefined { return this.current?.view ?? this.last; }
@@ -68,12 +63,13 @@ export class RemoteJoiner {
   /** That look alone, for a window that did not begin it itself: there is no request yet, and nothing to cancel. */
   looking(): boolean { return this.starting && this.current === undefined; }
 
-  async connect(input: ConnectInput): Promise<RemoteOutgoing> {
+  /** `beside`: the same device asks without the server too (join-lanes.ts), and only one of the two may bring it in. */
+  async connect(input: ConnectInput, beside?: Beside): Promise<RemoteOutgoing> {
     if (this.starting) throw new WorkforceError('conflict', 'A request is starting already. Try again in a moment.');
     this.starting = true;
     try {
       this.deps.changed();
-      return await this.start(input);
+      return await this.start(input, beside);
     } finally {
       this.starting = false;
       if (!this.current) this.deps.changed(); // it found nothing; a request has said so itself
@@ -83,7 +79,7 @@ export class RemoteJoiner {
   /** Cancels the open request (the other device's row closes) or closes the last outcome. */
   cancel(): void { void this.withdraw(); }
 
-  private async start(input: ConnectInput): Promise<RemoteOutgoing> {
+  private async start(input: ConnectInput, beside?: Beside): Promise<RemoteOutgoing> {
     const { code, by, invite } = readTarget(input.code);
     const refusal = this.deps.refusal?.();
     if (refusal) throw new WorkforceError('conflict', refusal);
@@ -97,12 +93,13 @@ export class RemoteJoiner {
     try {
       out = await this.askFirst(found, code, invite ? undefined : input.name, invite, !by.company && !by.bind);
       out.release = release;
+      out.beside = beside;
       if (input.agent) return this.holdForYes(out);
       await this.reveal(out);
       return await this.begin(out);
     } catch (error) {
       release?.();
-      if (out) void this.tellCancel(out); // it may hold the request already: no row waits there for a code nobody has
+      if (out) void this.wire.tellCancel(out); // it may hold the request already: no row waits there for a code nobody has
       throw error;
     }
   }
@@ -118,7 +115,7 @@ export class RemoteJoiner {
       await this.reveal(out);
     } catch (error) {
       this.end(out, 'failed', error instanceof WorkforceError ? error.message : 'The other device is not reachable.');
-      void this.tellCancel(out);
+      void this.wire.tellCancel(out);
       throw error;
     } finally {
       this.starting = false;
@@ -156,7 +153,7 @@ export class RemoteJoiner {
       return out.view;
     }
     if (check.left <= 1) {
-      this.endTold(out, 'failed', 'Not the same code. The device that answered is not yours. Try the QR code.');
+      this.endTold(out, 'failed', 'Not the same code. The device that answered is not yours. Try the QR code.', true);
       return out.view;
     }
     out.view = { ...view, check: { left: check.left - 1 } };
@@ -203,11 +200,11 @@ export class RemoteJoiner {
     this.endTold(out, 'failed', NAME_UNKNOWN);
   }
 
-  /** Ends it here and tells the other device. */
-  private endTold(out: Outgoing, status: RemoteOutgoing['status'], reason: string): void {
+  /** Ends it here and tells the other device. `final`: somebody there gave a wrong answer, so the way beside this one ends too. */
+  private endTold(out: Outgoing, status: RemoteOutgoing['status'], reason: string, final = false): void {
     if (this.current !== out) return; // decided or withdrawn meanwhile
-    this.end(out, status, reason);
-    void this.tellCancel(out);
+    this.end(out, status, reason, final);
+    void this.wire.tellCancel(out);
   }
 
   private async withdraw(): Promise<void> {
@@ -216,12 +213,7 @@ export class RemoteJoiner {
     if (open) this.finish(open, 'cancelled');
     this.last = undefined;
     if (had) this.deps.changed();
-    if (open) await this.tellCancel(open);
-  }
-
-  private async tellCancel(out: Outgoing): Promise<unknown> {
-    const body = { kind: 'remoteCancel', session: out.session, mac: await sas.mac(out.key, 'remote-cancel', out.session) };
-    return this.deps.post(out.address, body, { timeoutMs: 3_000 }).catch(() => undefined);
+    if (open) await this.wire.tellCancel(open);
   }
 
   /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
@@ -237,7 +229,7 @@ export class RemoteJoiner {
   }
 
   private async sendName(out: Outgoing, name: string): Promise<void> {
-    await this.call(out, { kind: 'remoteName', session: out.session, name, mac: await sas.mac(out.key, 'remote-name', out.session, name) }, STEP_TIMEOUT_MS);
+    await this.wire.call(out, { kind: 'remoteName', session: out.session, name, mac: await sas.mac(out.key, 'remote-name', out.session, name) }, STEP_TIMEOUT_MS, out.abort.signal);
   }
 
   // ---------------------------------------------------------------- the exchange
@@ -259,7 +251,7 @@ export class RemoteJoiner {
     const mine = this.deps.self();
     const eph = await sas.newEphemeral();
     const named = invite ? { invite: await inviteIdOf(invite.secret) } : {};
-    const first = await this.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code, ...named }, typed);
+    const first = await this.wire.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code, ...named }, typed);
     const reply = first.reply;
     const info = parseJoiner(reply.device);
     const ephA = sas.bytesOf(reply.eph);
@@ -287,7 +279,7 @@ export class RemoteJoiner {
       ...(typed ? { typed } : {}), ...(invite ? { invite } : {}), ...(reply.types === true ? { types: true } : {}),
     };
     if (invite && (reply.invite !== true || kind !== 'company')) { // an Autark before join codes: it would show the request – not this way
-      void this.tellCancel(out);
+      void this.wire.tellCancel(out);
       throw new WorkforceError('not_found', 'The device that answered does not know join codes. Update Autark on the device that made the code.');
     }
     return out;
@@ -296,9 +288,9 @@ export class RemoteJoiner {
   /** remote2: both sides prove their keys and reveal their nonces – the code to type on the other device shows here, or the field for an older one's (check). */
   private async reveal(out: Outgoing): Promise<void> {
     const nb = sas.newNonce();
-    if (out.typed && out.types) out.mine = String(randomInt(10_000)).padStart(4, '0');
+    if (out.typed && out.types) out.mine = out.beside?.digits ?? String(randomInt(10_000)).padStart(4, '0');
     const proof = { nb: b64url(nb), sig: b64url(this.deps.signer.sign(sas.signedBytes('B', out.t))) };
-    const second = await this.call(out, { kind: 'remote2', session: out.session, ...proof, ...(out.mine ? { digits: 8 } : {}) }, STEP_TIMEOUT_MS);
+    const second = await this.wire.call(out, { kind: 'remote2', session: out.session, ...proof, ...(out.mine ? { digits: 8 } : {}), ...(out.beside?.ask2 ? { ask2: out.beside.ask2 } : {}) }, STEP_TIMEOUT_MS, out.abort.signal);
     const na = sas.bytesOf(second.na, 16);
     if (!na || (await sas.commitment(out.ephA, out.ephB, na)) !== out.commit || !(await sas.verifySide(out.info.pub, 'A', out.t, second.sig))) {
       throw new WorkforceError('forbidden', IDENTITY_FAILED);
@@ -318,9 +310,10 @@ export class RemoteJoiner {
    * opens it. Its answer: accepted (the wait collects the grant), or why not (used, expired, revoked, not valid).
    */
   private async prove(out: Outgoing): Promise<void> {
+    if (out.beside && !out.beside.claim()) throw new WorkforceError('not_found', 'This request was cancelled.');
     const secret = out.invite!.secret;
     out.invite = undefined; // it goes once
-    const reply = await this.call(out, { kind: 'remoteInvite', session: out.session, sealed: await sealInvite(out.key, out.t, secret) }, STEP_TIMEOUT_MS);
+    const reply = await this.wire.call(out, { kind: 'remoteInvite', session: out.session, sealed: await sealInvite(out.key, out.t, secret) }, STEP_TIMEOUT_MS, out.abort.signal);
     if (reply.status !== 'accepted') throw new WorkforceError('bad_request', 'Update Autark on the device that made the join code.');
     out.view = { ...out.view, status: 'waiting', expiresAt: this.deps.now() + REQUEST_TTL_MS };
     this.deps.log.info('pairing request sent with a join code', { id: out.view.id });
@@ -337,7 +330,7 @@ export class RemoteJoiner {
       let reply: Record<string, unknown>;
       try {
         const body = { kind: 'remote3', session: out.session, parts: true, ...(out.proved ? { proved: true } : out.wrong ? { again: await againMac(out.key, out.session, out.wrong) } : {}), mac: await sas.mac(out.key, 'remote-wait', out.session) };
-        reply = await this.call(out, body, ASK_WAIT_MS, out.abort.signal);
+        reply = await this.wire.call(out, body, ASK_WAIT_MS, out.abort.signal);
       } catch (error) {
         if (out.abort.signal.aborted || this.current !== out) return;
         this.deps.log.warn('pairing wait failed', { error: errorText(error) });
@@ -351,14 +344,14 @@ export class RemoteJoiner {
       if (this.current !== out) return;
       if (out.mine && !out.proved && (reply.status === 'typed' || reply.status === 'accepted')) { // three chances, by this device's own count
         const found = await judgeTyped(out, reply);
-        if (found === 'ends') return this.endTold(out, 'failed', LAST_DIGITS_WRONG);
+        if (found === 'ends') return this.endTold(out, 'failed', LAST_DIGITS_WRONG, true);
         if (found === 'right') Object.assign(out, { proved: true, view: { ...out.view, ...out.names } });
         if (found === 'again') deadline = Math.max(deadline, this.deps.now() + 2 * DELIVERY_GRACE_MS); // the row there has a minute more too (requests.ts reopen)
         if (found === 'old') reply = { status: 'pending' }; else continue; // about another try: no answer yet
       }
-      if (reply.status === 'typed' && !out.mine) return this.endTold(out, 'failed', ONLY_FOUR);
+      if (reply.status === 'typed' && !out.mine) return this.endTold(out, 'failed', ONLY_FOUR, true);
       if (reply.status === 'accepted') return this.accepted(out, reply);
-      if (reply.status === 'declined') return this.end(out, 'declined', declinedText(out, reply.reason));
+      if (reply.status === 'declined') return this.end(out, 'declined', declinedText(out, reply.reason), true);
       if (reply.status !== 'pending') return missed && reply.status === 'expired' && mayBeListed(out) ? this.endTold(out, 'failed', LOST) : this.endTold(out, 'expired', 'Nobody accepted it in time.');
       if (this.deps.now() - started < 1_000) await pause(this.deps.timers, 3_000, out.abort.signal); // an early answer never spins
     }
@@ -369,13 +362,14 @@ export class RemoteJoiner {
     if (!info || info.id !== out.info.id || info.pub !== out.info.pub || !sas.macOk(await sas.mac(out.key, 'remote-accept', reply.device, b64url(out.t)), reply.mac)) {
       return this.endTold(out, 'failed', 'The other device could not prove its identity.');
     }
-    const sealed = reply.parts === undefined ? reply.grant : await this.collect(out, reply.parts);
+    const sealed = reply.parts === undefined ? reply.grant : await this.wire.collect(out, reply.parts);
     if (this.current !== out) return; // withdrawn while the pieces came
     if (sealed === undefined) return this.endTold(out, 'failed', 'The other device accepted, but its answer did not arrive completely. Ask again.');
     const grant = await openGrant(out.key, out.t, sealed);
     if (grant === undefined) return this.endTold(out, 'failed', 'The answer did not open with this request\'s key – update Autark on both devices.');
     while (out.naming) await out.naming;
     if (this.current !== out) return; // withdrawn while the answer was checked, or its name stayed unconfirmed
+    if (out.beside && !out.beside.claim()) return this.endTold(out, 'cancelled', 'This request was cancelled.');
     try {
       await this.deps.joined(grant, { ...out.info, name: labelOf(info.name) }, out.view.myName || undefined, out.company);
     } catch (error) {
@@ -385,33 +379,12 @@ export class RemoteJoiner {
     this.end(out, 'accepted');
   }
 
-  /** The sealed grant from its pieces, undefined when one does not come; only the whole opens. */
-  private async collect(out: Outgoing, parts: unknown): Promise<string | undefined> {
-    if (!Number.isSafeInteger(parts) || (parts as number) < 1 || (parts as number) > PARTS_MAX) return undefined;
-    let sealed = '';
-    for (let part = 0, tries = 0; part < (parts as number);) {
-      try {
-        const body = { kind: 'remote3', session: out.session, part, mac: await sas.mac(out.key, 'remote-part', out.session, part) };
-        const reply = await this.call(out, body, STEP_TIMEOUT_MS, out.abort.signal);
-        if (reply.status !== 'part' || reply.part !== part || typeof reply.grant !== 'string') return undefined; // the request ended there
-        sealed += reply.grant;
-        part++;
-        tries = 0;
-      } catch (error) {
-        if (out.abort.signal.aborted) return undefined;
-        this.deps.log.warn('pairing answer: a piece did not come', { part, of: parts, error: errorText(error) });
-        if (++tries >= PART_TRIES) return undefined;
-        await pause(this.deps.timers, PART_PAUSE_MS, out.abort.signal);
-      }
-    }
-    return sealed;
-  }
-
-  private end(out: Outgoing, status: RemoteOutgoing['status'], reason?: string): void {
+  private end(out: Outgoing, status: RemoteOutgoing['status'], reason?: string, final = false): void {
     if (this.current !== out) return;
     this.finish(out, status, reason);
     this.last = out.view;
     this.deps.changed();
+    out.beside?.ended(out.view, final);
   }
 
   private finish(out: Outgoing, status: RemoteOutgoing['status'], reason?: string): void {
@@ -424,26 +397,5 @@ export class RemoteJoiner {
     out.release = undefined;
     if (this.current === out) this.current = undefined;
     this.deps.log.info('pairing request ended', { id: out.view.id, status });
-  }
-
-  // ---------------------------------------------------------------- transport
-
-  private async call(to: Asked, body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown>> {
-    const reply = (await this.deps.post(to.address, body, { timeoutMs, signal })) as Record<string, unknown> | undefined;
-    if (reply?.ok === true) return reply;
-    throw refusalOf(to, reply?.error);
-  }
-
-  /** remote1 to the first address that answers; an answer (even a refusal) ends the search. */
-  private async postAny(addresses: string[], body: unknown, typed: boolean): Promise<{ reply: Record<string, unknown>; address: string }> {
-    let last: unknown;
-    for (const address of addresses) {
-      try { return { reply: await this.call({ address, typed }, body, STEP_TIMEOUT_MS), address }; } catch (error) {
-        if (error instanceof WorkforceError) throw error;
-        last = error;
-      }
-    }
-    this.deps.log.warn('pairing request: no address answered', { error: errorText(last) });
-    throw new WorkforceError('unavailable', 'The other device is not reachable.');
   }
 }

@@ -1,11 +1,10 @@
-// Two guests on the website's real page, Chromium's fake microphones and a local relay. No app build or real devices.
+// Two guests on the website's real page, Chromium's fake microphones and relays on this PC. No app build or real devices.
 // The guest's players are not in the DOM. Keep their native elements and read them without changing playback.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
-import { hostGuests } from '../../src/ui/meeting/guest-link.ts';
-import { startRelay } from '../unit/rendezvous/rig.ts';
-import { channel, guestBrowser, openGuest, received, until } from './lib/guest-rig.mjs';
+import { channel, guestBrowser, openGuest, openHost, received, until, waitingForAdmission } from './lib/guest-rig.mjs';
+import { localRelays } from './lib/local-relays.mjs';
 
 function watch() {
   window.testPlayers = [];
@@ -55,17 +54,19 @@ async function playback(page, level) {
 }
 
 test('a guest can turn off incoming sound before admission and adjust it during the meeting without muting their mic', { skip: !channel && !process.env.SCREENSHOTS, timeout: 120_000 }, async (t) => {
-  const relay = await startRelay();
-  const link = Promise.withResolvers();
-  let host, browser;
-  t.after(async () => { await browser?.close(); host?.close(); await relay.close(); });
-  host = await hostGuests({
-    ready: link.resolve, guests() {}, line() {}, signal() {}, relay() {}, ended() {},
-  }, relay.url);
-  browser = await guestBrowser();
+  const relays = await localRelays();
+  const browser = await guestBrowser();
+  t.after(async () => { await browser.close(); await relays.close(); });
   const seen = { asked: [], errors: [] };
-  const url = await link.promise;
-  const guest = (options) => openGuest(browser, relay, url, options, seen, [watch]);
+  // The host needs a real WebRTC stack too. Run the same guest-link module in a third context.
+  const host = await openHost(browser, relays, seen, [watch]);
+  const url = await host.evaluate(async () => {
+    const { hostGuests } = await import('./ui/meeting/guest-link.js');
+    const link = Promise.withResolvers();
+    window.host = await hostGuests({ ready: link.resolve, guests() {}, line() {}, signal() {}, relay() {}, ended: link.reject }, window.guestRpc);
+    return link.promise;
+  });
+  const guest = (options) => openGuest(browser, relays.side(), url, options, seen, [watch]);
   const phone = await guest({ viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Android 15) Chrome/143.0.0.0 Mobile Safari/537.36' });
   const desk = await guest({ viewport: { width: 1280, height: 800 } });
   await layout(desk, 'join');
@@ -78,8 +79,9 @@ test('a guest can turn off incoming sound before admission and adjust it during 
     await page.getByLabel('Your name', { exact: true }).fill(name);
     await button(page, 'Join').click();
     await page.getByText('Waiting to be let in', { exact: true }).waitFor();
+    await waitingForAdmission(page);
   }
-  host.direct(true);
+  await host.evaluate(() => window.host.direct(true));
   await phone.locator('.meeting-grid').waitFor();
   await playback(phone, 0);
   await playback(desk, 100);

@@ -46,12 +46,15 @@ const STUBS: Record<string, string> = {
     export const Note = (p) => h('div', { class: 'set-note' }, p.children);
     export const ActionButton = (p) => h('button', { onClick: p.onClick }, p.label);
     export const Row = (p) => h('div', { class: 'set-row' }, h('div', { class: 'set-row-label' }, p.label), h('div', { class: 'set-row-hint' }, p.hint), p.children);`,
+  'settings/use-plan-place.ts': `import { ON_THIS_PC } from './plan-place.ts'; export const usePlanPlace = () => ON_THIS_PC;`,
+  'lib/phone-pc.ts': 'export const usePhonePc = () => null;',
+  'settings/PhoneProgramRows.tsx': empty('PhoneProgramRows'),
   'settings/accounts-running.ts': 'export const useAccountsRunning = () => ({});',
   'lib/dialog.tsx': `export const choose = () => null; export const confirm = async (question) => { calls.push(['confirm', question.title, question.body]); return answer.yes; };`,
   'lib/icons.tsx': empty('Icon', 'EngineIcon'),
   'lib/toasts.ts': empty('pushToast', 'toastError'),
   'lib/platform.ts': empty('openExternal'),
-  'lib/limits.ts': empty('quotaLabel'),
+  'lib/limits.ts': empty('quotaLabel', 'resetClock'),
   'onboarding/sign-in-link.tsx': empty('SignInLink'),
   'settings/away-sign-in.ts': empty('openAwaySignIn', 'awayAsk', 'appOpens', 'cancelledMeanwhile', 'onAwayCancel'),
   'settings/account-actions.ts': empty('signInStarted'),
@@ -160,7 +163,7 @@ const ON_PHONE = { phone: true as const, clis: [{ provider: 'claude', download: 
 
 test('on a phone (2.1.101): only what runs there has a tile, and Claude is fetched after a yes to its size, with its progress in the line', async () => {
   const page = await setup({ connections: true }, ON_PHONE);
-  assert.deepEqual(page.names(), ['Claude plan', 'ChatGPT plan', 'API key', 'Local server']);
+  assert.deepEqual(page.names(), ['Claude plan', 'ChatGPT plan', 'Grok Build', 'Kimi Code', 'Gemini CLI', 'Copilot CLI', 'API key', 'Local server']);
   page.tile('Claude plan').click();
   await until(() => Boolean(page.listeners.installed), 'the install was asked for');
   const said = page.calls.slice(-2) as string[][];

@@ -2,15 +2,17 @@
 // phone's own PC (apps/android, docs/PHONE_RUNTIME.md). The two talk over the runtime's own pipes, one JSON line each way:
 //   app → runtime (stdin)      {"join":"AJ1-…"}   join that company; {"reconnect":true}  the phone changed network;
 //                              {"leave":true}     say goodbye to the company's PCs, which then drop this device
-//                              {"get":"claude"}   fetch Claude Code or Codex (phone-programs.ts, with the lines that answer)
+//                              {"get":"claude"}   fetch a plan's program (phone-programs.ts, with the lines that answer)
 //   runtime → app (stdout)     {"ready":true,"port":n}, {"company":"<id>"|null}  once, in this order;
 //                              {"join":"joined"|"already"|"failed","why"?}, {"left":true}, {"awake":true|false}
 // 23.12.2026, for a company that lives only on this phone and for a key the app keeps (own-company.ts):
 //   app → runtime              {"key":"<base64, 32 bytes>"}  with --key-in, the very first line: the key of the stored secrets;
 //                              {"phone":{"id","name","pub","mark"?}}  with --own: link this phone as its owner's, repeatable
 //   runtime → app              {"grant":{…}} | {"grant":null,"why":"…"}  answers each phone line, in their order;
-//                              {"peer":n|null}  with --peer self: the listener's port on 127.0.0.1, once after `company` and at
-//                              each change; it opens for the linked phone, so it comes before or after that phone's grant
+//                              {"peer":n|null,"fp":"…"}  with --peer self: the listener's port on 127.0.0.1, once after `company` and
+//                              at each change; it opens for the linked phone, so it comes before or after that phone's grant.
+//                              `fp` (28.12.2026): this runtime's fingerprint. In a company that lives on other PCs the app finds
+//                              the one inside this phone by it, and gives it the phone's screen without a way through a server
 // 23.12.2026, because a sleeping phone's processor stands still and a timer in here with it:
 //   runtime → app              {"due":<ms since 1970>|null}  when the next work is due, at each change, the first before `ready`
 //   app → runtime              {"due":true}  its alarm for that time went off: do what is due now
@@ -43,7 +45,7 @@ export type AttendedSay =
   | { awake: boolean }
   | { due: number | null }
   | OwnGrant
-  | { peer: number | null }
+  | { peer: number | null; fp: string }
   | { nets: true }
   | ProgramSay;
 

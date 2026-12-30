@@ -4,8 +4,9 @@
 // Owns: reading one answer. Never: a guess – what has not its shape is no answer.
 
 import type { Methods } from '../../../shared/api/methods.ts';
-import type { JoinStop, MyCompany, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, MyIdFalls, MyIdIs, MyIdJoining, MyIdNews, MyIdQr, MyLoad, MyLoadNo } from '../../../shared/model/my-id.ts';
+import type { JoinStop, MyCompany, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, MyIdFalls, MyIdHome, MyIdIs, MyIdJoining, MyIdNews, MyIdQr, MyLoad, MyLoadNo } from '../../../shared/model/my-id.ts';
 import { picture } from '../../pwa/phone-companies.ts';
+import { readFriendAnswer } from '../friends/answers.ts';
 import type { MyIdMethod } from './door.ts';
 
 type Fields = Record<string, unknown>;
@@ -54,18 +55,28 @@ const entry = (row?: Fields): MyIdAsking['entry'] => {
   return row.checking === true ? { group: row.group, checking: true } : undefined;
 };
 
+/** Who came with the copied link: its answer goes back by this id. */
+const tap = (row?: Fields): MyIdAsking['tap'] => (row && entryName(row.id) ? kept<NonNullable<MyIdAsking['tap']>>({ id: row.id, name: text(row.name) }) : undefined);
+
 const asking = (row?: Fields): MyIdAsking | undefined => {
   const many = count(row?.count);
   const kind = row?.kind === 'both' ? 'both' : kindOf(row?.kind);
   const until = count(row?.until);
-  return row && many && kind && until !== undefined ? kept<MyIdAsking>({ count: many, kind, until, entry: entry(fields(row.entry)), scanned: row.scanned === true || undefined, full: row.full === true || undefined }) : undefined;
+  return row && many && kind && until !== undefined ? kept<MyIdAsking>({ count: many, kind, until, entry: entry(fields(row.entry)), scanned: row.scanned === true || undefined, full: row.full === true || undefined,
+    digits: row.digits === 4 ? 4 : undefined, left: count(row.left), tap: tap(fields(row.tap)) }) : undefined;
 };
 
 const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoining>({
-  digits: typeof row.digits === 'string' && /^\d\d$/.test(row.digits) ? row.digits : undefined,
-  until: count(row.until), scanned: row.scanned === true || undefined, proved: row.proved === true || undefined,
+  digits: typeof row.digits === 'string' && /^\d\d(\d\d)?$/.test(row.digits) ? row.digits : undefined,
+  until: count(row.until), scanned: row.scanned === true || undefined, proved: row.proved === true || undefined, older: row.older === true || undefined,
   stop: STOPS.find((stop) => stop === row.stop), soon: row.soon === true || undefined, again: count(row.again),
 });
+
+/** A phone without a company: its user, once there is one. */
+const home = (row?: Fields): MyIdHome | undefined => row && kept<MyIdHome>({ begin: undefined, name: text(row.name) });
+
+/** Which own device its My ID comes from. */
+const from = (row?: Fields): MyId['from'] => row && kept<NonNullable<MyId['from']>>({ name: text(row.name), there: row.there === true || undefined, asks: row.asks === true || undefined });
 
 export function readMyId(value: unknown): MyId | undefined {
   const row = fields(value);
@@ -75,7 +86,8 @@ export function readMyId(value: unknown): MyId | undefined {
   return kept<MyId>({
     is, number: nine(row.number), waits: row.waits === 'offline' || row.waits === 'soon' ? row.waits : undefined,
     devices: each(row.devices, device), companies: count(row.companies) ?? 0, outBy: text(row.outBy), asking: asking(fields(row.asking)),
-    quiet: row.quiet === true || undefined, joining: joining(fields(row.joining)), news: each(row.news, news),
+    quiet: row.quiet === true || undefined, joining: joining(fields(row.joining)), home: home(fields(row.home)), news: each(row.news, news),
+    from: from(fields(row.from)), twin: text(row.twin),
     elsewhere: undefined, // a phone has one place that speaks for its key
   });
 }
@@ -104,7 +116,7 @@ const company = (row: Fields): MyCompany | undefined => {
   const also = names(row.also);
   return key && name ? kept<MyCompany>({
     key, name, icon: picture(row.icon, ICON_CHARS), on: text(row.on) ?? 'Another device', also: also.length ? also : undefined,
-    off: row.off === true || undefined, adding: count(row.adding), load: undefined, // a phone gets a company at once, nothing fills up here
+    shifted: row.shifted === true || undefined, off: row.off === true || undefined, adding: count(row.adding), load: undefined, // a phone gets a company at once, nothing fills up here
   }) : undefined;
 };
 
@@ -123,15 +135,20 @@ const ended = (row?: Fields): unknown => {
 };
 
 function answer(method: MyIdMethod, value: unknown): unknown {
+  if (method.startsWith('myId.friend')) return readFriendAnswer(method, value);
   const row = fields(value);
   switch (method) {
     case 'myId.qr': return value === null ? null : readQr(row);
     case 'myId.falls': return Array.isArray(row?.falls) ? { falls: each(row.falls, falls) } : undefined;
     case 'myId.remove': return row?.ok === true ? { ok: true } : row?.no === 'changed' || row?.no === 'full' ? { no: row.no } : undefined;
-    case 'myId.enter': {
+    case 'myId.link': {
+      const url = whole(row?.url, 300);
+      return value === null ? null : url?.startsWith('https://openautark.com/my-id/#') ? { url } : undefined;
+    }
+    case 'myId.enter': case 'myId.own': {
       if (row?.ok === true) return { ok: true, device: text(row.device) ?? 'The new device' };
       const no = NO.find((known) => known === row?.no);
-      return no && { no };
+      return no && kept({ no, left: count(row?.left) });
     }
     case 'myId.decline': case 'myId.qrClosed': return row?.ok === true ? { ok: true } : undefined;
     case 'myId.companies': return Array.isArray(row?.rows) ? each(row.rows, company) : undefined;

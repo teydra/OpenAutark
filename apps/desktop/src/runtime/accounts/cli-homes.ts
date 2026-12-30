@@ -19,7 +19,6 @@
 // homes' notes, whose login a home holds and the sign-out marks. Never: decides who signed in (signer.ts), signs in itself (the service's login does), deletes a home or writes into a
 // CLI's default home.
 
-import { createHash } from 'node:crypto';
 import os from 'node:os';
 import * as path from 'node:path';
 import { promises as fsp, lstatSync, readdirSync, readFileSync } from 'node:fs';
@@ -44,27 +43,10 @@ import { writeWholeSync } from '../devices/files/writer.ts';
 
 /** kv namespace of the sign-out marks of plans without a home of their own (a CLI's default home). */
 export const SIGNED_OUT = 'accounts.signed-out';
-const DISABLED_CHECK = 'accounts.disabled-check';
-type CheckedLogin = { id: string; createdAt: number; checkedAt?: number | null; home?: string | null; email?: string | null };
-// Only a fingerprint in this company: another row, home, address or check cannot inherit a success.
-function fingerprint({ createdAt, checkedAt, home, email }: CheckedLogin): string {
-  return createHash('sha256').update(JSON.stringify([createdAt, checkedAt, home, email])).digest('hex');
-}
-export function hasDisabledCheck(kv: KvRepo, row: CheckedLogin): boolean {
-  return row.checkedAt != null && kv.get<string>(DISABLED_CHECK, row.id) === fingerprint(row);
-}
-/** Disable replaces the state, not the login. Remember only an actual success, never a bare checked_at. */
-export function keepKeychainCheck(db: Db, account: Account, enabled: boolean, now: number): void {
-  if (account.provider !== 'claude' || account.auth !== 'cli' || (!enabled && !account.enabled && account.state === 'disabled')) return;
-  const kv = new KvRepo(db);
-  if (!enabled && account.enabled && (account.state === 'ok' || account.state === 'cooling') && account.checkedAt !== undefined && account.email?.trim()) {
-    kv.set(DISABLED_CHECK, account.id, fingerprint(account), now);
-  } else kv.delete(DISABLED_CHECK, account.id);
-}
 const NOTE = '.autark-login.json';
 
-/** The app's own note in a home of its own: whose login it is (`who`: the workspace that came with it from another PC, planWho), when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it, `pid` and `by` which program of which company runs it). A CLI's default home has the same note elsewhere (signer.ts placeOf). */
-export interface HomeNote { email?: string; who?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string; pid?: number; by?: string }
+/** The app's own note in a home of its own: whose login it is (`who`: the workspace that came with it from another PC, planWho), when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it, `pid` and `by` which program of which company runs it), and by what name this person's other devices know it (`line`, remote/own-logins.ts; `at`: since when; `email` and `who`: for which login). A CLI's default home has the same note elsewhere (signer.ts placeOf). */
+export interface HomeNote { email?: string; who?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string; pid?: number; by?: string; line?: { id: string; at: number; email?: string; who?: string } }
 
 export function readNote(home: string): HomeNote {
   try {
@@ -76,8 +58,8 @@ export function readNote(home: string): HomeNote {
       ...(['own', 'other', 'unclear', 'open'].includes(value?.signer as string) ? { signer: value!.signer as 'own' } : {}),
       ...(['own', 'other', 'unclear', 'none'].includes(value?.was as string) ? { was: value!.was as 'own' } : {}),
       ...(typeof value?.stamp === 'string' ? { stamp: value.stamp } : {}),
-      ...(typeof value?.pid === 'number' ? { pid: value.pid } : {}),
-      ...(typeof value?.by === 'string' ? { by: value.by } : {}),
+      ...(typeof value?.pid === 'number' ? { pid: value.pid } : {}), ...(typeof value?.by === 'string' ? { by: value.by } : {}),
+      ...(((line) => typeof line?.id === 'string' && typeof line.at === 'number' ? { line: { id: line.id, at: line.at, ...named(line.email, line.who) } } : {})(value?.line as HomeNote['line'])),
     };
   } catch { return {}; }
 }
@@ -110,8 +92,11 @@ export const signedOut = {
   },
 };
 
+/** The CLIs whose plans a person's companies and own devices share: each login is known by a file and names whose it is. Gemini CLI's names no address, Copilot CLI and Kimi Code have no file known here. */
+export const SHARED_CLIS = ['codex', 'claude', 'grok-cli'] as const;
+export type SharedCli = (typeof SHARED_CLIS)[number];
 /** A plan login in this PC's logins folder, whichever company made it; `signedIn` undefined: its login is no file here (macOS Keychain). */
-export interface SharedLogin { provider: 'codex' | 'claude'; id: string; home: string; email?: string; signedIn?: boolean; signer?: HomeNote['signer']; company?: string }
+export interface SharedLogin { provider: SharedCli; id: string; home: string; email?: string; signedIn?: boolean; signer?: HomeNote['signer']; company?: string }
 
 /** The homes Autark made for plans of one CLI in a store, <accounts>/<provider>/<id>; none behind a link. */
 export function storedHomes(accounts: string, provider: ProviderId): Array<{ id: string; home: string }> {
@@ -123,10 +108,10 @@ export function storedHomes(accounts: string, provider: ProviderId): Array<{ id:
   } catch { return []; }
 }
 
-/** The Codex and Claude Code homes in <accounts>/<provider>/<id> with their notes and whether their login file is signed in. */
+/** The homes of SHARED_CLIS in <accounts>/<provider>/<id> with their notes and whether their login file is signed in. */
 export function sharedLogins(accounts: string, platform: NodeJS.Platform = process.platform): SharedLogin[] {
   const found: SharedLogin[] = [];
-  for (const provider of ['codex', 'claude'] as const) {
+  for (const provider of SHARED_CLIS) {
     for (const { id, home } of storedHomes(accounts, provider)) {
       const note = readNote(home);
       const file = loginFiles(provider, platform)[0];
@@ -178,6 +163,9 @@ export function defaultLogin(provider: ProviderId, env: NodeJS.ProcessEnv = proc
   }
   try { return named((JSON.parse(readFileSync(path.join(home, 'google_accounts.json'), 'utf8')) as { active?: unknown } | null)?.active, undefined); } catch { return {}; }
 }
+
+/** The same, of a home in the logins folder. */
+export const homeLogin = ({ provider, home }: Pick<SharedLogin, 'provider' | 'home'>) => defaultLogin(provider, { CODEX_HOME: home, CLAUDE_CONFIG_DIR: home, GROK_HOME: home });
 
 /**
  * Which workspace a plan's login is for, to tell two plans of one address apart: what came with the login from another PC
@@ -402,17 +390,19 @@ export class CliHomes {
       for (const login of sharedLogins(root)) {
         if (login.signedIn === false || others.has(homeKey(login.home)) || logins.some((row) => row.id === login.id)) continue;
         // A pre-profile home can predate our note. Read the CLI's account label from that folder only.
-        const email = login.email ?? defaultLogin(login.provider, { CODEX_HOME: login.home, CLAUDE_CONFIG_DIR: login.home }).email;
+        const email = login.email ?? homeLogin(login).email;
         if (login.signedIn || email) logins.push({ ...login, email, company: entry.label });
       }
     }
     return logins;
   }
 
-  /** Keeps the note of the account's home naming the login's e-mail (another company adopts by it). */
+  /** Keeps the note of the account's home naming the login's e-mail (another company adopts by it); a home left empty by a sign-out gets no name of a login it never had. */
   note(account: Account): void {
     if (!account.home || !account.email || account.auth !== 'cli' || !ownHomes(account.provider) || this.noted.get(account.home) === account.email) return;
-    if (readNote(account.home).email !== account.email) writeNote(account.home, { email: account.email });
+    const has = readNote(account.home);
+    if (has.signedOut !== undefined && !has.email) return;
+    if (has.email !== account.email) writeNote(account.home, { email: account.email });
     if (readNote(account.home).email === account.email) this.noted.set(account.home, account.email); // a home not made yet: the next save
   }
 

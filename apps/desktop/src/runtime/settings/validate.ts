@@ -10,7 +10,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { COMPANY_NOTE_MAX, DEVICE_USE_MAX } from '../../shared/model/settings-scope.ts';
 import type { Settings } from '../../shared/model/system.ts';
-import { relayAddress } from '../../shared/model/relay.ts';
+import { DEFAULT_STUN, relayAddress } from '../../shared/model/relay.ts';
 import { localSpeechIds, localSpeechModel } from '../../shared/model/local-speech-models.ts';
 import { entryConnection, entryProblem } from '../../shared/model/provider-entries.ts';
 import { endpointFor } from '../engines/http/common.ts';
@@ -204,6 +204,7 @@ export function validateSettings(s: Settings): void {
   if (s.devices.rtc !== undefined) boolean(s.devices.rtc, 'devices.rtc'); // F25 (absent = on)
   if (s.devices.meetingRelay !== undefined) boolean(s.devices.meetingRelay, 'devices.meetingRelay'); // 22.12.2026 (absent = on)
   if (s.devices.wakeHelper !== undefined) boolean(s.devices.wakeHelper, 'devices.wakeHelper'); // 0.3.19 (absent = on)
+  if (s.devices.stun?.length === 1 && s.devices.stun[0] === DEFAULT_STUN[0]) s.devices.stun = [...DEFAULT_STUN]; // the default until 29.12.2026, which the file holds written out
   const stun = s.devices.stun;
   if (stun !== undefined && (!Array.isArray(stun) || stun.length > 4 || stun.some((url) => typeof url !== 'string' || !STUN_URL.test(url)))) bad('devices.stun', 'up to 4 "stun:host:port" addresses, or [] (none)');
   if (s.pointer !== undefined) { // owner 21.11.2026: the pointer's speed factor (absent = each way's default)

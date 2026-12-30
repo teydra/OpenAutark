@@ -39,6 +39,8 @@ interface SetupOptions {
   planText?: string; planFails?: boolean;
   /** Einfach-Runde 29.11.2026: the person's choice for routing.stt (default: nothing picked – the automatic order). */
   stt?: string;
+  /** Logins that are only listed (none of them hears right now). */
+  listed?: Array<{ provider: string; state: string; enabled?: boolean }>;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -69,6 +71,7 @@ function setup(options: SetupOptions = {}) {
       get: (id: string) => (options.endpoint && id === 'acc_1' ? account : options.listener && id === 'acc_l' ? hearer : undefined),
       candidates: (engine?: string, model?: string) => [...(options.endpoint && model !== 'gemini-3-flash' ? [account] : []), ...(options.listener && model === 'gemini-3-flash' ? [hearer] : [])],
       apiKey: async () => 'sk-test',
+      list: () => (options.listed ?? []).map((login, i) => ({ id: `acc_r${i}`, label: 'x', auth: 'login', priority: 0, enabled: true, detected: false, createdAt: 1, ...login })),
     },
     files: { get: (id: string) => (id === FILE_ID ? { id, mime, name: mime === 'audio/wav' ? 'take.wav' : 'take.webm', size: wav.byteLength, createdAt: 1 } : undefined), read: async () => wav, path: (id: string) => `/files/${id}`, local: async (id: string) => `/files/${id}` },
     db: { prepare: () => ({ run: (text: string) => { cached.push(text); }, get: () => undefined }), get: () => undefined, run: (_sql: string, params: unknown[]) => { cached.push(String(params?.[0])); } },
@@ -105,6 +108,7 @@ test('a WAV take is heard by the local model without any account; segments and w
   const t = setup();
   try {
     assert.equal(t.transcriber.state(), 'ready', 'no account needed');
+    assert.equal(t.transcriber.localModels().hears, 'ready');
     const heard = await t.transcriber.transcribe({ fileId: FILE_ID, language: 'de-DE' });
     assert.equal(t.requests.length, 0, 'nothing left the PC');
     assert.equal(heard.text, 'Hallo Gerd, das ist ein Test.', 'B-082: plain text');
@@ -204,9 +208,23 @@ test('B-058: with nothing set up, a free listening model transcribes (paid-only 
   const paid = setup({ installed: false, voice: { localStt: '' }, listener: 'paid' });
   try {
     assert.equal(paid.transcriber.state(), 'missing');
+    assert.equal(paid.transcriber.localModels().hears, 'missing', 'the page asks what to use');
     await assert.rejects(paid.transcriber.transcribe({ fileId: FILE_ID }), /Speech to text is not set up/);
     assert.equal(paid.listened.length, 0);
   } finally { paid.data.done(); }
+});
+
+test('an account that hears and only rests is set up: nobody is asked what to use (a resting Claude login hears nothing)', () => {
+  const hears = (listed: SetupOptions['listed'], stt?: string) => {
+    const t = setup({ installed: false, voice: { localStt: '' }, listed, ...(stt ? { stt } : {}) });
+    try { return t.transcriber.localModels().hears; } finally { t.data.done(); }
+  };
+  for (const state of ['cooling', 'error', 'unreachable']) assert.equal(hears([{ provider: 'openai', state }]), 'ready', state);
+  assert.equal(hears([{ provider: 'antigravity', state: 'cooling' }]), 'ready');
+  assert.equal(hears([{ provider: 'claude', state: 'cooling' }]), 'missing');
+  assert.equal(hears([{ provider: 'openai', state: 'needs_login' }]), 'missing');
+  assert.equal(hears([{ provider: 'openai', state: 'cooling', enabled: false }]), 'missing');
+  assert.equal(hears([{ provider: 'openai', state: 'cooling' }], 'local'), 'missing', 'this PC was chosen and has no model');
 });
 
 test('B-058 G6: a compressed take reaches the local model through the host decoder; without one the old WAV-only error stays', async () => {

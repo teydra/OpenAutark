@@ -16,18 +16,23 @@ import { toastError } from '../lib/toasts.ts';
 import { Button, Icon, MenuRows } from '../lib/ui.tsx';
 import type { MenuSection } from '../lib/ui.tsx';
 import { loadNews } from '../settings/company-load.ts';
-import { offerRows, offersFailed, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
+import { besideTiles, offerRows, offersFailed, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
 import { joinFailed, joinStarts, useConnectState } from '../settings/connect-rows.tsx';
 import { companyList } from '../settings/settings-lists.ts';
 import { AccountView } from '../shell/AccountView.tsx';
 import { CompanyTiles } from '../shell/CompanyTiles.tsx';
 import { OwnFace } from '../shell/LocalProfile.tsx';
 import { useMyIdMenu } from '../shell/my-id/menu.tsx';
-import { BarLine, companyItems, importCompany, openCompany, settingsSection, UserBar } from '../shell/ProfileMenu.tsx';
+import { AddMenu } from '../shell/AddMenu.tsx';
+import { BarLine, companyItems, openCompany, otherUsers, settingsSection, UserBar } from '../shell/ProfileMenu.tsx';
+import { myId } from '../shell/my-id/state.ts';
+import { arrivingLine } from '../shell/my-id/words.ts';
 import { goStep } from './first-run.ts';
 import { LeftNotice } from './HomeCards.tsx';
-import { connectLine, HOLDS_LINE, joinHolds } from './home-model.ts';
+import { connectLine, HOLDS_LINE, joinHolds, resumeSetup } from './home-model.ts';
 
+// A window has one home. A stale My ID answer after Back must not send it straight into setup again.
+let resumed = false;
 const nothing = (): void => undefined; // the menu stays open
 
 export function HomeMenu(props: { onConnect: () => void }) {
@@ -35,6 +40,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
   const first = useRef<HTMLButtonElement>(null);
   const [pressed, setPressed] = useState(false); // "New company", while a request is open
   const [busy, setBusy] = useState(false);
+  const [plus, setPlus] = useState<HTMLElement | null>(null); // what the plus opens hangs on it
   const { remote } = useConnectState(ANSWER_MS);
   const outgoing = remote.data?.outgoing;
   const starts = joinStarts.value || !!remote.data?.starting; // a window that was loaded again did not begin it itself
@@ -43,7 +49,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
   const all = companyList.items.value;
   const me = all.find((entry) => entry.current)?.profile?.id;
   const my = useMyIdMenu({
-    open: true, gear, show: nothing, close: nothing, settings: () => go.settings(), devices: nothing, openCompany: (id) => openCompany({ id }),
+    open: true, home: true, gear, show: nothing, close: nothing, settings: () => go.settings(), devices: nothing, openCompany: (id) => openCompany({ id }),
     nameOf: (id) => all.find((entry) => entry.id === id)?.label,
   });
   const account = my.top === 'account';
@@ -63,19 +69,27 @@ export function HomeMenu(props: { onConnect: () => void }) {
     setBusy(true);
     goStep('ai').catch((error) => toastError(error, 'Could not continue')).finally(() => setBusy(false));
   };
+  const resume = resumeSetup(myId.value, known, holds);
+  useEffect(() => {
+    if (!resume || resumed) return;
+    resumed = true;
+    start();
+  }, [resume]);
   const cancel = () => {
     setBusy(true);
     rpc.call('remote.cancel').catch((error) => toastError(error, 'Could not cancel')).finally(() => setBusy(false));
   };
 
-  const mine = companyItems(all.filter((entry) => !entry.current && !!me && entry.profile?.id === me));
+  const others = all.filter((entry) => !entry.current && !!me && entry.profile?.id === me);
+  const mine = companyItems(offered ? besideTiles(others) : others, all.find((entry) => entry.current)?.profile?.name);
   // "No company yet" only once both lists have said so; until then, and when the look failed, the tiles say how it stands.
   const noneOffered = !offered || (offerRows.value?.length === 0 && !offersFailed.value && !loadNews.value.older?.length);
   const tiles = noneOffered ? undefined : <CompanyTiles rows={offerRows.value} close={nothing} />;
+  const arriving = arrivingLine(myId.value);
   const none = noneOffered && !mine.length && companyList.loaded.value;
   const sections: MenuSection[] = [
     ...(my.request ? [{ above: my.request, items: [] }] : []),
-    { items: mine, ...(tiles ? { below: tiles } : none ? { above: <p class="home-none">No company yet</p> } : {}) },
+    { items: mine, ...(tiles ? { below: tiles } : none ? { above: <p class="home-none" role="status">{arriving || 'No company yet'}</p> } : {}) },
     ...my.sections,
     {
       above: <>
@@ -88,9 +102,9 @@ export function HomeMenu(props: { onConnect: () => void }) {
       </>,
       items: [
         ...(can('remote.connect') ? [{ label: 'Connect to an existing company', icon: 'plugs' as const, description: connectLine(outgoing, starts), onSelect: props.onConnect }] : []),
-        { label: 'Import a company', icon: 'download-simple' as const, description: 'An Autark export, as a new company', onSelect: () => { void importCompany(); } },
       ],
     },
+    ...otherUsers(all),
     settingsSection(),
   ];
   const view = account ? <AccountView onBack={my.back} request={my.request} devices={my.devices} /> : my.body;
@@ -100,7 +114,8 @@ export function HomeMenu(props: { onConnect: () => void }) {
       {my.small}
       {my.notice}
       {my.top !== 'connect' && <LeftNotice />}
-      <BarLine />
+      <BarLine onAdd={my.top ? undefined : (event) => setPlus(event.currentTarget as HTMLElement)} />
+      <AddMenu home anchor={plus} open={!!plus} onClose={() => setPlus(null)} placement="bottom-end" />
       {view || <MenuRows sections={sections} label="Profile" />}
     </section>
   );

@@ -4,7 +4,10 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { OLD_GONE } from '../../../src/runtime/chat/lifecycle.ts';
 import { removeOldLines, wentOld } from '../../../src/runtime/chat/old-lines.ts';
+import { noteAgain, removedChat } from '../../../src/runtime/devices/sync/chat-ref.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { visionFile, visionPart } from '../../../src/runtime/media/vision-image.ts';
@@ -44,6 +47,16 @@ function daily(net: Net, pc: Pc, chat: string, from: number, to: number): void {
 const bodies = (pc: Pc, chat: string) => pc.h.chats.messages(chat, { limit: 200 }).filter((m) => m.kind === 'text').map((m) => m.body);
 const numbers = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
 const clean = (pc: Pc) => removeOldLines(pc.h.services);
+/** A real blob store for one PC. */
+function store(t: TestContext, one: Pc) {
+  const temp = tempDir();
+  const { db, clock, services } = one.h;
+  const timers = new FakeTimers();
+  const files = new Blobs({ db, clock, blobs: temp.dir, log: services.log, timers });
+  services.files = files;
+  t.after(() => { files.cleanup.dispose(); temp.cleanup(); });
+  return { files, timers, paths: { ...services.paths, blobs: temp.dir, temp: temp.dir } };
+}
 
 test('a message removed as old on one PC stays on the other and does not come back, also not when it changes there', async (t) => {
   const { net, pc } = rig(t);
@@ -181,17 +194,8 @@ for (const source of ['none', 'path', 'tool'] as const) test(`a PC can first ope
   const { net, pc } = rig(t);
   const a = pc('dev_a');
   const b = pc('dev_b');
-  const store = (one: Pc) => {
-    const temp = tempDir();
-    const { db, clock, services } = one.h;
-    const timers = new FakeTimers();
-    const files = new Blobs({ db, clock, blobs: temp.dir, log: services.log, timers });
-    services.files = files;
-    t.after(() => { files.cleanup.dispose(); temp.cleanup(); });
-    return { files, timers, paths: { ...services.paths, blobs: temp.dir, temp: temp.dir } };
-  };
-  const here = store(a);
-  const there = store(b);
+  const here = store(t, a);
+  const there = store(t, b);
   link(a, b);
   const chat = a.h.chats.create({ agentIds: [MARA], createdBy: 'human' }).id;
   const bytes = source === 'none' ? new TextEncoder().encode('the plan') : SVG;
@@ -233,6 +237,87 @@ for (const source of ['none', 'path', 'tool'] as const) test(`a PC can first ope
     external: existsSync(other), fetched, opened: existsSync(there.files.path(file.id)),
   }, { row: true, stored: true, external: source === 'path', fetched: true, opened: true });
   assert.deepEqual(await there.files.read(file.id), bytes);
+});
+
+for (const way of ['message', 'chat', 'chat, by then under another reference,'] as const) test(`the file of a message that went as old here stays for the other PC, until the ${way} is deleted there`, async (t) => {
+  const { net, pc } = rig(t);
+  const a = pc('dev_a');
+  const b = pc('dev_b');
+  const here = store(t, a);
+  const there = store(t, b);
+  link(a, b);
+  const [chat, second] = [1, 2].map(() => a.h.chats.create({ agentIds: [MARA], createdBy: 'human' }).id);
+  const file = await here.files.put(new TextEncoder().encode('the plan'), 'plan.txt');
+  const attachments = [{ fileId: file.id, name: file.name, size: file.size, mime: file.mime }];
+  const first = say(a, chat, 'the plan', { attachments });
+  daily(net, a, chat, 1, 45);
+  const again = say(a, second, 'the plan once more', { attachments });
+  await settled();
+  await clean(a);
+  assert.ok(wentOld(a.h.db, first.id));
+  pass(net, 1);
+  if (way.startsWith('chat,')) {
+    // B had updated later and worked out a reference of its own; of two company PCs the higher one stands.
+    const [ref, line] = ['z_ff', b.sync.core.feed.get('conversations', chat)!];
+    b.h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [ref, chat]);
+    noteAgain(b.h.db, b.sync.core.feed, line, b.h.clock.now());
+    const before = new KvRepo(a.h.db).get(OLD_GONE, a.h.chats.get(chat)!.chatRef!);
+    relink(net);
+    await settled();
+    assert.equal(a.h.chats.get(chat)?.chatRef, ref);
+    assert.ok(before);
+    assert.equal(new KvRepo(a.h.db).get(OLD_GONE, ref), before, 'how far its old messages went is still known');
+  }
+
+  b.h.chats.removeMessage(again.id, 'human');
+  await settled();
+  await here.files.cleanup.idle();
+  assert.equal(a.h.chats.message(again.id), undefined, 'the delete arrived');
+  assert.ok(existsSync(here.files.path(file.id)), 'the other PC has the first message and not the bytes yet');
+  assert.equal(await needBlob({ ...b.h.services, ...there }, file.id), true);
+
+  if (way === 'message') b.h.chats.removeMessage(first.id, 'human');
+  else b.h.chats.remove(chat);
+  await settled();
+  await here.files.cleanup.idle();
+  assert.deepEqual([existsSync(here.files.path(file.id)), here.files.get(file.id)], [false, undefined], 'nobody needs it any more');
+  relink(net);
+  await settled();
+  assert.equal(b.h.chats.message(first.id), undefined);
+  assert.equal(a.h.chats.message(first.id), undefined);
+});
+
+test('each of several messages that went as old here lets go of its own file when it is deleted on the other PC, and only then', async (t) => {
+  const { net, pc } = rig(t);
+  const a = pc('dev_a');
+  const b = pc('dev_b');
+  const here = store(t, a);
+  store(t, b);
+  link(a, b);
+  const chat = a.h.chats.create({ agentIds: [MARA], createdBy: 'human' }).id;
+  const sent: Array<{ id: string; file: string }> = [];
+  for (const name of ['one', 'two', 'three']) {
+    const file = await here.files.put(new TextEncoder().encode(name), `${name}.txt`);
+    sent.push({ id: say(a, chat, name, { attachments: [{ fileId: file.id, name: file.name, size: file.size, mime: file.mime }] }).id, file: file.id });
+  }
+  daily(net, a, chat, 1, 45);
+  await settled();
+  await clean(a);
+  assert.ok(sent.every(({ id }) => wentOld(a.h.db, id)));
+  const stored = async () => { await settled(); await here.files.cleanup.idle(); return sent.map(({ file }) => existsSync(here.files.path(file))); };
+
+  // B wrote nothing since, so its Delete stands right above the version both had.
+  net.up = false;
+  b.h.chats.removeMessage(sent[2]!.id, 'human');
+  const line = b.sync.core.feed.get('messages', sent[2]!.id)!;
+  assert.ok(line.gone);
+  await a.sync.receive([{ k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: null, ...removedChat(line), chatRef: 'c_another' }], 'dev_b');
+  assert.deepEqual(await stored(), [true, true, true], 'the message of another chat under the same number');
+  net.up = true;
+  relink(net);
+  assert.deepEqual(await stored(), [true, true, false]);
+  b.h.chats.removeMessage(sent[1]!.id, 'human');
+  assert.deepEqual(await stored(), [true, false, false]);
 });
 
 test('a file cleaned up on one PC stays on the other, and comes again when it is sent again', async (t) => {

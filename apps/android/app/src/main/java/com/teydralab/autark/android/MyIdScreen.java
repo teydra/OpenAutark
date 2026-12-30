@@ -1,5 +1,5 @@
 // Owns: the phone around PersonPage. Only the installed app's main page has a port here. The page asks for a native pad,
-// but only the pad gives an entry its two numbers. App headers and links never carry a press or a code.
+// but only the pad gives an entry its numbers. App headers and links never carry a press or a code.
 // Never: a company, a second WebView, or a connection. With Parts.ON off no instance is made.
 package com.teydralab.autark.android;
 
@@ -31,6 +31,8 @@ import org.json.JSONObject;
 
 final class MyIdScreen implements PersonPage.Here, Timers {
     private final MainActivity activity;
+    /** The page of a phone without a company; null while it is switched off. */
+    private final HomePage home;
     private final Handler main = new Handler(Looper.getMainLooper());
     final PersonPage page = new PersonPage(this, Start::with, main::post, this);
     private final OwnInput input = new OwnInput();
@@ -39,8 +41,13 @@ final class MyIdScreen implements PersonPage.Here, Timers {
     private MyIdCamera camera;
     private Runnable status, returned;
     private final Runnable change = page::updated;
+    private final Consumer<Map<String, Object>> friends = page::friends;
 
-    MyIdScreen(MainActivity activity) { this.activity = activity; }
+    MyIdScreen(MainActivity activity, HomePage home) { this.activity = activity; this.home = home; }
+
+    @Override public Map<String, Object> home() { return home == null ? null : home.person(); }
+    @Override public void linkedUser() { if (home != null) home.linkedUser(); }
+    @Override public String newUser(String name, String picture) { return home.newUser(name, picture); }
 
     void open(WebView view, Consumer<String> send, Runnable status) {
         web = view;
@@ -50,6 +57,7 @@ final class MyIdScreen implements PersonPage.Here, Timers {
         pad = new MyIdPad(activity, this, view, send);
         page.opened(send);
         Start.onChanged(change);
+        Start.onFriends(friends);
     }
 
     boolean ready() {
@@ -64,6 +72,7 @@ final class MyIdScreen implements PersonPage.Here, Timers {
     void close() {
         if (web == null) return;
         Start.offChanged(change);
+        Start.offFriends(friends);
         page.closed();
         pad.close();
         cameraOff();
@@ -79,6 +88,7 @@ final class MyIdScreen implements PersonPage.Here, Timers {
         MyIdNotice.here(this, true);
         if (web == null) return;
         Start.onChanged(change);
+        Start.onFriends(friends);
         returned.run();
         status.run();
         if (asks()) MyIdNotice.seen(activity);

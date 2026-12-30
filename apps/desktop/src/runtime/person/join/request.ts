@@ -48,6 +48,9 @@ interface Deps {
   /** The key this device joins with. */
   key: string;
   kind: MyDeviceKind;
+  /** The first two of the four the new way shows (lanes.ts), and that request's name for whoever hears both. */
+  digits?: string;
+  ask2?: string;
   tries: Tries;
   clock: Clock;
   timers: Timers;
@@ -56,7 +59,7 @@ interface Deps {
 
 export class Request {
   readonly #deps: Deps;
-  readonly #digits = newDigits();
+  readonly #digits: string;
   readonly #code: ScanCode | undefined;
   readonly #ones = new Set<One>();
   /** A lost session can be replaced, but its device still counts against the limit of this run. */
@@ -94,6 +97,7 @@ export class Request {
 
   constructor(deps: Deps) {
     this.#deps = deps;
+    this.#digits = deps.digits ?? newDigits();
     this.#code = 'code' in deps.to ? deps.to.code : undefined;
     this.#timer = deps.timers.set(() => this.#end({ stop: 'late' }, CODES.timeout), OPEN_MS);
   }
@@ -158,7 +162,7 @@ export class Request {
       const asked = await mine.message;
       const { e, cipher } = await openTalk(device.box);
       usable = true;
-      const c = await sealJson(cipher, { v: VERSION, kind: this.#deps.kind, ask: asked.ask });
+      const c = await sealJson(cipher, { v: VERSION, kind: this.#deps.kind, ask: asked.ask, ...(this.#deps.ask2 ? { ask2: this.#deps.ask2 } : {}) });
       if (!this.inTime()) return;
       const talk = await ask(device.fp, { e, c, ...(this.#code ? { scanned: true as const } : {}) });
       if (!near) this.#unanswered.delete(device.pub);
@@ -305,7 +309,7 @@ export class Request {
   #why(): Stop {
     const said = (...codes: string[]) => codes.some((code) => this.#refusals.has(code));
     if (said(CODES.blocked, CODES.rateLimited)) return { stop: 'busy', again: this.#deps.clock.now() + (this.#wait ?? 60) * 1_000 };
-    return { stop: said(CODES.full, CODES.sameAddress) ? 'full' : said(CODES.oldApp) ? 'old-app' : said(CODES.timeout, CODES.noMatch) ? 'late' : this.#code && this.#refusals.size ? 'scan' : 'nobody' };
+    return { stop: said(CODES.full, CODES.sameAddress) ? 'full' : said(CODES.oldApp, CODES.updateRequired) ? 'old-app' : said(CODES.timeout, CODES.noMatch) ? 'late' : this.#code && this.#refusals.size ? 'scan' : 'nobody' };
   }
 
   #end(outcome: Right | Stop, code: string): void {

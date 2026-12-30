@@ -8,9 +8,13 @@
 import { randomBytes } from 'node:crypto';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { FRIEND_CALLS, type FriendCallName } from '../../shared/model/friends.ts';
 import type { LineGiven, LineWish } from '../../shared/model/my-id.ts';
+import { isJoin, isKey as isPersonKey, isSig } from '../../shared/person/index.ts';
 import { dirOf, siblings } from '../remote/profile-pc.ts';
 import { callCompany } from '../root/companies.ts';
+import type { LetIn } from './joining.ts';
+import { cardOf } from './notes.ts';
 
 export type LineApp = Pick<AppInfo, 'dataDir' | 'companies'>;
 /** The longest an ask may wait for its answer. */
@@ -62,10 +66,21 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const isKey = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 100;
 const isKeys = (value: unknown): value is string[] => Array.isArray(value) && value.every(isKey);
 
+/** What a linked device says to come in, from another process or over a company line (linked.ts). */
+export function readLetIn(value: unknown): LetIn | undefined {
+  if (!isObject(value)) return undefined;
+  const { root, key, join, sig } = value;
+  if (!isPersonKey(root) || !isPersonKey(key) || !isJoin(join) || !isSig(sig)) return undefined;
+  const card = cardOf(value.card);
+  return { root, key, join, sig, ...(card ? { card } : {}) };
+}
+
 function readWish(value: unknown): LineWish | undefined {
   if (!isObject(value)) return undefined;
   const { what, key, kind, body, ms, but } = value;
   if (what === 'fresh') return but === undefined ? { what } : isKey(but) ? { what, but } : undefined;
+  if (what === 'letIn') { const word = readLetIn(value); return word && { what, ...word }; }
+  if (what === 'friend') return FRIEND_CALLS.includes(value.call as FriendCallName) ? { what, call: value.call as FriendCallName, input: value.input } : undefined;
   if (!isKey(key) || typeof kind !== 'string') return undefined;
   if (what === 'send') return { what, key, kind, body };
   return what === 'ask' && typeof ms === 'number' && ms >= 0 && ms <= MAX_ASK_MS ? { what, key, kind, body, ms } : undefined;
@@ -75,6 +90,18 @@ function readGiven(value: unknown, what: LineWish['what']): LineGiven | undefine
   if (!isObject(value)) return undefined;
   const { not, sent, answer, news } = value;
   if (not === true) return { not };
+  if (what === 'letIn') {
+    const { letIn } = value;
+    if (letIn === null) return { letIn };
+    if (!isObject(letIn) || !Array.isArray(letIn.list)) return undefined;
+    const card = cardOf(letIn.card);
+    return { letIn: { list: letIn.list, ...(card ? { card } : {}) } };
+  }
+  if (what === 'friend') {
+    const { friend, friendNo } = value;
+    if (isObject(friendNo) && typeof friendNo.code === 'string' && typeof friendNo.message === 'string') return { friendNo: { code: friendNo.code, message: friendNo.message } };
+    return isObject(friend) ? { friend } : undefined;
+  }
   if (what === 'send') return typeof sent === 'boolean' ? { sent } : undefined;
   if (what === 'ask') return !isObject(answer) ? undefined : { answer: typeof answer.no === 'string' ? { no: answer.no } : { body: answer.body } };
   return isObject(news) && isKeys(news.heard) && isKeys(news.silent) ? { news: { heard: news.heard, silent: news.silent } } : undefined;

@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { connectSecure, type SocketLike } from '../../../src/runtime/devices/channel.ts';
+import { acceptSecure, connectSecure, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { Courier } from '../../../src/runtime/devices/rendezvous/courier.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -21,6 +21,7 @@ import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { PARCEL_MS, dropParcelsOf, parcelName, writeParcel, parcelsDir, parcelsFor, phoneHeard, type Parcel } from '../../../src/runtime/company/parcels.ts';
 import type { Leave } from '../../../src/shared/company/index.ts';
 import { silentLog } from '../devices/fakes.ts';
+import { pair as rtcPair } from '../rendezvous/local-rtc.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import type { FakeNumbers } from './fake-numbers.ts';
 import { settle, type Dev } from './rig.ts';
@@ -350,7 +351,7 @@ for (const later of ['local removal', 'another all-device leave']) {
   });
 }
 
-test('a sibling courier waiting on a tunnel and a phone see a committed rejoin before replay, even when withdrawal fails', async (t) => {
+test('a sibling courier waiting on a direct route and a phone see a committed rejoin before replay, even when withdrawal fails', async (t) => {
   const stage = await Stage.open(t);
   const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
   const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
@@ -385,22 +386,29 @@ test('a sibling courier waiting on a tunnel and a phone see a committed rejoin b
     kv.set('company', 'joining', { ...rest, company: 'another' }, 1);
     assert.equal(left().length, 1, 'another load must not block this delivery');
     courier.start();
-    type Trip = { relay: { open(): Promise<unknown> }; tell(fp: string): Promise<void> };
+    type Trip = { relay: Pick<RelayClient, 'open'>; tell(fp: string): Promise<void> };
     const [trip] = (courier as unknown as { trips: Map<string, Trip> }).trips.values();
     assert.ok(trip);
-    let waited = false, sent = false;
-    const opened = Promise.withResolvers<void>();
-    trip.relay.open = async () => {
-      waited = true;
-      await opened.promise;
-      return { close() {}, send() { sent = true; }, onMessage() {}, onClose(done: () => void) { done(); } };
-    };
+    const [socket, peer, wire] = rtcPair();
+    const trusted = t.mock.method(socket, 'trusted');
+    const [parcel] = parcels(pa);
+    peer.route(() => {
+      // The direct router consumes the courier preamble before the pinned-key handshake.
+      void acceptSecure(peer, b.identity, (pub, id) => Buffer.from(pub).toString('base64url') === parcel.key.pub ? id : undefined)
+        .catch(() => peer.close());
+      return false;
+    });
+    peer.onMessage((_data, isText) => { if (!isText) peer.close(); }); // fail fast if a leave is replayed
+    const opened = Promise.withResolvers<typeof socket>();
+    const dial = t.mock.method(trip.relay, 'open', () => opened.promise);
     const delivery = trip.tell(b.identity.fingerprint);
-    assert.ok(waited);
+    assert.equal(dial.mock.callCount(), 1);
     kv.set('company', 'joining', { ...rest, company }, 2); // the other runtime's commit, before finishGrant
-    opened.resolve();
+    opened.resolve(socket);
     await delivery;
-    assert.equal(sent, false);
+    assert.equal(wire.sent[0], '{"t":"courier"}');
+    assert.equal(trusted.mock.callCount(), 1, 'the direct handshake completed');
+    assert.ok(wire.sent.every((frame) => typeof frame === 'string'), 'no encrypted leave was sent');
     assert.deepEqual(left(), []);
     const obstacle = path.join(dir, readdirSync(dir).find((name) => name.endsWith('.json'))! + '.withdrawn');
     mkdirSync(obstacle);

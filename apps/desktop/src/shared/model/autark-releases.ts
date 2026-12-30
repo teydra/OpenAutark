@@ -16,10 +16,13 @@ export const offersBetas = (platform: string): boolean => platform === 'win32' |
  */
 export const DEB_BY_HAND = 'sudo apt install "$(ls -t ~/Downloads/autark-linux-x64*.deb | head -n1)"';
 
-/** `deb`: this Linux install came from the .deb package, so its next version is a .deb too. */
-export function downloadName(platform: string, arch: string, deb = false): string | null {
+/**
+ * `deb`: this Linux install came from the .deb package, so its next version is a .deb too. The Mac's notarized DMG has its
+ * version in the name (scripts/release-publish.mjs neededFiles): without an official `version` no name is known.
+ */
+export function downloadName(platform: string, arch: string, deb = false, version?: string): string | null {
   if (platform === 'win32' && arch === 'x64') return 'autark-windows-x64.exe';
-  if (platform === 'darwin' && (arch === 'x64' || arch === 'arm64')) return 'autark-mac-universal.dmg';
+  if (platform === 'darwin' && (arch === 'x64' || arch === 'arm64')) return version && !isBeta(version) ? `Autark-${version}-mac-universal-notarized.dmg` : null;
   if (platform === 'linux' && arch === 'x64') return deb ? 'autark-linux-x64.deb' : 'autark-linux-x64.AppImage';
   return null;
 }

@@ -39,7 +39,9 @@ public final class TestShellService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        try { home = AndroidPhone.linux(this); } catch (IOException e) { throw new IllegalStateException(e); }
+        // This disposable emulator host stands in for a listed company in files-app.sh.
+        getSharedPreferences(Hosts.prefs(0), MODE_PRIVATE).edit().putString(HostedPc.COMPANY, "probe").apply();
+        try { home = AndroidPhone.linux(this, 0); } catch (IOException e) { throw new IllegalStateException(e); }
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Autark on this phone", NotificationManager.IMPORTANCE_LOW));
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:phonepc");
         awake.setReferenceCounted(false);
@@ -73,7 +75,7 @@ public final class TestShellService extends Service {
         exit.delete();
         String code;
         try {
-            home.prepare((step, done, total) -> { });
+            prepare();
             code = String.valueOf(home.run(Arrays.asList("/bin/sh", "-c", command), log));
         } catch (IOException | InterruptedException | RuntimeException e) {
             StringWriter text = new StringWriter();
@@ -82,6 +84,14 @@ public final class TestShellService extends Service {
             code = "failed";
         }
         append(exit, code + "\n");
+    }
+
+    /** As PcRun does it: no connection is a pause, no failure. An app started a moment ago was told there is no network while the Wi-Fi was up (Android 16, 29.12.2026). */
+    private void prepare() throws IOException, InterruptedException {
+        for (long until = System.nanoTime() + 60_000_000_000L;; Thread.sleep(2_000)) {
+            try { home.prepare((step, done, total) -> { }); return; }
+            catch (LinuxFailure e) { if (e.reason != LinuxFailure.Reason.OFFLINE || System.nanoTime() > until) throw e; }
+        }
     }
 
     private static void append(File file, String text) {

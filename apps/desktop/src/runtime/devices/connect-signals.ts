@@ -12,14 +12,15 @@ export const nudgesMeeting = (event: PowerEvent): boolean => event === 'resume' 
 /** Where a tap on a pairing request's notice lands: the accept rows in Settings › Devices (ui/lib/router.ts). */
 export const DEVICES_ROUTE = '#/settings/devices';
 
-
 /** The notice for a pairing request; `route` rides along on the 'notify' event and to the push channels (spread as is). */
 export function connectNotice(view: RemoteIncoming): NotificationInput & { route: string } {
+  // without the server nobody knows who asks until the four digits are right: the notice names no one
+  if (view.typed === 'digits') return { kind: 'important', title: 'Somebody wants to join', body: 'Type the four digits the new device shows: Settings › Devices.', route: DEVICES_ROUTE };
   const what = view.deviceKind === 'pc' ? view.name : `The ${view.deviceKind === 'phone' ? 'phone' : 'browser'} ${view.name}`;
   const as = view.kind === 'personal' && view.user ? `As ${view.user.name}'s device. ` : view.kind === 'company' ? 'As a device of the company. ' : '';
   return {
     kind: 'important', title: `${what} asks to join`,
-    body: `${as}To accept, type the code it shows in Settings › Devices.`,
+    body: `${as}${view.typed === 'accept' ? 'To accept, open Settings › Devices.' : 'To accept, type the code it shows in Settings › Devices.'}`,
     route: DEVICES_ROUTE,
   };
 }

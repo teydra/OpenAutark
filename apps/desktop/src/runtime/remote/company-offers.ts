@@ -25,10 +25,12 @@ import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { callCompany, companyAnswers, companyRuns, withPictures } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
-import { heldKey, sameName, storedPerson } from './company-keys.ts';
-import { START_MS, startCompany } from './follow-lock.ts';
+import { heldKey, offeredKey, sameName, storedPerson } from './company-keys.ts';
+import { START_MS, askAgain, startCompany } from './follow-lock.ts';
 import { BACK_MS, FOLLOW_MS, GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
 import { loadRows, retryOf } from './load-rows.ts';
+import { AskedCompanies, type Answer } from './asked-company.ts';
+import { bound } from '../root/person.ts';
 import { grantPhone, ownerOf } from './profile-phone.ts';
 
 /** The device that asks, as this PC's list knows it: `key` its key here, `mark` what it says about itself. */
@@ -71,10 +73,10 @@ const isKey = (value: unknown): value is string => typeof value === 'string' && 
 
 /** An offer from another PC, every field checked; `on` is that PC's name in this one's own list. */
 function readOffer(value: unknown, on: string): Offer | undefined {
-  const { key, name, icon, ask, code } = (value ?? {}) as Partial<Record<keyof Offer, unknown>>;
+  const { key, name, icon, ask, code, shifted } = (value ?? {}) as Partial<Record<keyof Offer, unknown>>;
   if (!isKey(key) || typeof name !== 'string' || !name.trim()) return undefined;
   return {
-    key, name: name.trim().slice(0, 80), on, ...(typeof icon === 'string' && icon.length <= ICON_MAX && ICON.test(icon) ? { icon } : {}),
+    key, ...(shifted === true ? { shifted: true as const } : {}), name: name.trim().slice(0, 80), on, ...(typeof icon === 'string' && icon.length <= ICON_MAX && ICON.test(icon) ? { icon } : {}),
     ...(ask === true ? { ask: true as const, ...(typeof code === 'string' && /^\d{9}$/.test(code) ? { code } : {}) } : {}),
   };
 }
@@ -115,7 +117,15 @@ export class AccountOffers {
   private readonly linked = new Set<string>();
   private tidy?: ReturnType<typeof setTimeout>;
 
-  constructor(deps: OffersDeps) { this.deps = deps; }
+  private readonly making: AskedCompanies;
+
+  constructor(deps: OffersDeps) {
+    this.deps = deps;
+    this.making = new AskedCompanies({
+      app: deps.here().app, log: deps.log, open: (id) => deps.open({ id, background: true }),
+      person: () => { const who = bound(deps.here().app); return who?.written && !who.failed ? who.id : undefined; },
+    });
+  }
 
   start(): void {
     const { bus, mesh } = this.deps;
@@ -170,6 +180,11 @@ export class AccountOffers {
     return listOf(await this.theirs(phone), here);
   }
 
+  /** The phone asks for a new company: made for the user of this PC, and only when the phone is that person's own. */
+  createForPhone(deviceId: string, input: unknown): Answer {
+    return this.phone(deviceId, (input as { mark?: unknown } | null)?.mark)?.key ? this.making.ask(input) : { no: 'refused' };
+  }
+
   /** The phone tapped "Add to this device": the company's grant for the new key it made, or what it takes instead – within TAP_MS. */
   async addToPhone(deviceId: string, input: unknown): Promise<Added> {
     const end = this.deps.now() + TAP_MS, left = () => end - this.deps.now();
@@ -177,9 +192,9 @@ export class AccountOffers {
     const phone = this.phone(deviceId, mark);
     const pub = (device as { pub?: unknown } | null)?.pub;
     if (!phone?.key || !isKey(company) || !isKey(pub) || pub === phone.key || !await addOk(phone.key, company, pub, sig)) return { error: 'This phone cannot add companies here.' };
-    const own = this.siblingWith(company);
-    const now = () => (left() > 0 ? this.phone(deviceId, mark) : undefined);
-    const here = own && await this.bring(own, { key: phone.key, pub, end, now });
+    const own = this.siblingWith(company), now = () => (left() > 0 ? this.phone(deviceId, mark) : undefined);
+    const ask = async (entry = this.siblingWith(company)) => entry && this.bring(entry, { key: phone.key!, pub, end, now });
+    const here = await ask(own);
     if (here) return here;
     let on = own !== undefined, off: string | undefined; // `on`: a PC that is on has it, so no other one has to be turned on
     for (const { pc, offer } of left() < LEAST_MS ? [] : await this.theirs(phone)) {
@@ -196,7 +211,8 @@ export class AccountOffers {
         this.deps.log.warn('another PC did not add its company to a phone', { error: errorText(error) });
       }
     }
-    return off !== undefined && !on ? { off: true, on: off } : { error: NOT_ADDED };
+    if (off !== undefined && !on) return { off: true, on: off };
+    return await askAgain(ask, () => left() >= LEAST_MS && now()?.key === phone.key, this.deps.time) ?? { error: NOT_ADDED };
   }
 
   /** "Add to this device" on this PC: the company is here afterwards, or `ask`: the request it takes, `code` as the pair link of exactly this company. A second tap waits with the first. */
@@ -253,16 +269,16 @@ export class AccountOffers {
   /** The other companies of this local profile here, each as it stands with that device; one that does not run or gives no answer is offered when it is the same person's, and looks at the tap. */
   private async local(device: Asking): Promise<Offer[]> {
     const { app, numbers } = this.deps.here();
-    const { read = heldKey, person: whose = storedPerson, runs = companyRuns } = this.deps;
+    const { read, person: whose = storedPerson, runs = companyRuns } = this.deps;
     const person = numbers?.user(numbers.self()?.user ?? 0)?.name.trim();
     const mine = person ? siblings(app) : undefined;
     if (!mine || !person) return [];
     const pictured = withPictures(app, mine.others.slice(0, OFFERS_MAX));
     const offers = await Promise.all(pictured.map(async (entry): Promise<Offer | undefined> => {
       const dir = dirOf(app, entry);
-      const key = read(dir);
-      if (!isKey(key)) return undefined;
-      const offer: Offer = { key, name: entry.label.slice(0, 80), on: this.deps.name(), ...(entry.logo && entry.logo.length <= ICON_MAX && ICON.test(entry.logo) ? { icon: entry.logo } : {}) };
+      const source = read ? { key: read(dir) } : offeredKey(dir);
+      if (!source || !isKey(source.key)) return undefined;
+      const offer: Offer = { ...source, key: source.key, name: entry.label.slice(0, 80), on: this.deps.name(), ...(entry.logo && entry.logo.length <= ICON_MAX && ICON.test(entry.logo) ? { icon: entry.logo } : {}) };
       const stands = runs(dir) ? await this.standing(entry, mine.own.folder, person, device) : 'silent';
       if (stands === 'silent') return sameName(whose(dir) ?? '') === sameName(person) ? offer : undefined;
       return stands && (stands.as === 'tap' ? offer : { ...offer, ask: true, ...(stands.code ? { code: stands.code } : {}) });
@@ -300,14 +316,14 @@ export class AccountOffers {
     try {
       await this.started(entry, left());
       const { app, numbers } = this.deps.here();
-      const mine = siblings(app);
+      const mine = siblings(app), phone = now();
       const person = numbers?.user(numbers.self()?.user ?? 0)?.name.trim();
-      const phone = now();
-      if (!mine || !person || phone?.key !== key) return { error: NOT_ADDED };
+      if (!mine || !person || phone?.key !== key) { this.deps.log.warn('a phone asked for a company this PC cannot give it now', { mine: !!mine, person: !!person, phone: phone?.key === key }); return { error: NOT_ADDED }; }
       const stands = await this.standing(entry, mine.own.folder, person, phone, Math.min(STARTED_MS, left()));
       if (stands === 'silent') return undefined;
       if (stands?.as === 'accept') return stands.code ? { ask: true, code: stands.code } : { error: NOT_ADDED };
       const grant = stands?.as === 'tap' && wanted() && await grantPhone(app, entry, { name: phone.name, pub }, { person, key }, phone.mark, this.deps.call, wanted, left());
+      if (!grant) this.deps.log.warn('a company gave a phone no place', { as: stands?.as });
       return grant ? { grant } : { error: NOT_ADDED };
     } catch (error) {
       this.deps.log.warn('a company was not added to a phone', { error: errorText(error) });

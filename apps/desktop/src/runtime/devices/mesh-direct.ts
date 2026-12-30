@@ -17,6 +17,7 @@
 // - An older version on the other side knows none of this: it cuts the tunnel as it takes the straight link, and lets a
 //   tunnel replace a straight one. Both end with one link here, because what is held steps in or closes with it. So a try
 //   waits for a quiet moment of the tunnel (QUIET_MS), when there is little to cut.
+// - Of two straight links only the PC with the smaller id closes one; the other end holds both until then (`meet`).
 // Owns: which of two links to one PC is used (`meet`: the tie-break too), the tries and their timers, the links held beside
 // the one in use, their end, the log lines 'peer direct try' (kinds of ways and reasons; info when it linked or a reason is
 // new since the last straight link, else debug) and 'peer link moved' – never an address. Never: dials a PC without a link
@@ -36,6 +37,8 @@ const RACE_MS = 10_000;
 export const ALIVE_MS = 10_000;
 /** A replaced tunnel stays at least this long: until then both sides know whether the new link answers (ALIVE_MS). */
 export const GRACE_MS = 15_000;
+/** A second straight link that is silent for this long, while the one in use answers, ended without a word: what waits on it goes on over the other. */
+const LOST_MS = 3_000;
 /** The longest a replaced tunnel stays for the calls on it: the longest command a colleague runs on a linked PC (one hour). */
 export const DRAIN_MS = 60 * 60_000;
 /** How long an opened straight socket waits for a moment without a call on the tunnel (the other side gives its handshake 10 s). */
@@ -93,20 +96,23 @@ export class MeshDirect {
   meet(deviceId: string, current: DirectLink, next: DirectLink): boolean {
     if (onTunnel(next) && !onTunnel(current)) { void this.check(deviceId, this.hold(deviceId, next)); return false; }
     if (onTunnel(current) && !onTunnel(next)) return true;
-    // Both sides dialed at once: each side keeps the link dialed by the smaller id. B-087: once – a second dial of the
+    // Both sides dialed at once: each side uses the link dialed by the smaller id. B-087: once – a second dial of the
     // other PC shows it does not hold that link (live 09.11.: 20 of its dials closed in 10 s while nothing synced).
-    const smaller = this.host.me < deviceId ? this.host.me : deviceId;
+    const smaller = this.host.me < deviceId ? this.host.me : deviceId, decides = this.host.me === smaller;
     if (current.dialer === smaller && next.dialer !== smaller && next.at - current.at < RACE_MS && !current.raced) {
       current.raced = true;
-      next.peer.channel.close();
+      if (decides) next.peer.channel.close(); else this.wait(deviceId, next);
       return false;
     }
+    // Each PC may open several ways at once, and the links arrive in another order at each end. If both ends closed one,
+    // none might be left: only the smaller id closes, the other end holds what it does not use until then (`attached`, `wait`).
+    if (!decides) return true;
     current.replaced = true;
     current.peer.channel.close();
     return true;
   }
 
-  /** `link` is the one in use now; `from`: the one before it, if any (still open: the tunnel it took over from). */
+  /** `link` is the one in use now; `from`: the one before it, if any (still open: the tunnel it took over from, or a second straight one that the other PC closes). */
   attached(deviceId: string, link: DirectLink, from?: DirectLink): void {
     this.release(deviceId, link.peer);
     const slot = this.slot(deviceId), now = this.host.now();
@@ -120,7 +126,10 @@ export class MeshDirect {
     }
     slot.straightAt = now;
     slot.said.clear();
-    if (from && !from.peer.channel.closed) { this.moved(deviceId, from, link); this.hold(deviceId, from); }
+    if (from && !from.peer.channel.closed) {
+      this.moved(deviceId, from, link);
+      if (onTunnel(from)) this.hold(deviceId, from); else this.wait(deviceId, from);
+    }
     // Also one held since before: its `check` found no link while the last one had ended and its end was not told yet (channel.ts).
     for (const spare of this.held(deviceId)) if (onTunnel(spare) && !spare.watched) void this.check(deviceId, spare);
   }
@@ -133,9 +142,8 @@ export class MeshDirect {
     if (!slot.running) this.arm(deviceId, slot);
   }
 
-  /** The link in use ended: a held one takes its place (true), or there is none (or `meet` has the next one) and that PC is offline. */
+  /** The link in use ended: a held one takes its place (true), or there is none and that PC is offline. */
   fallBack(deviceId: string, ended: DirectLink): boolean {
-    if (ended.replaced) return false;
     const slot = this.slots.get(deviceId);
     if (slot) this.disarm(slot);
     const held = this.held(deviceId), next = held.find((spare) => !onTunnel(spare)) ?? held[0];
@@ -240,6 +248,16 @@ export class MeshDirect {
     this.spares.set(deviceId, all.set(peer, spare));
     peer.channel.onClose(() => { if (this.holds(deviceId, spare)) this.release(deviceId, peer); });
     return spare;
+  }
+
+  /** Holds a second straight link until the PC with the smaller id closes one of the two (`meet`). Both still here after GRACE_MS: one end was lost without a word, and a ping shows which. */
+  private wait(deviceId: string, link: DirectLink): void {
+    const spare = this.hold(deviceId, link), now = this.host.link(deviceId);
+    if (now) void Promise.all([answers(now.peer, LOST_MS), answers(spare.peer, LOST_MS)]).then(([used, held]) => { if (used && !held && this.host.link(deviceId) === now && this.holds(deviceId, spare)) spare.peer.channel.close(); });
+    spare.handles.push(this.host.timers.set(() => {
+      const used = this.host.link(deviceId);
+      if (used) void answers(used.peer, ALIVE_MS).then((alive) => { if (this.holds(deviceId, spare)) (alive ? spare : used).peer.channel.close(); });
+    }, GRACE_MS));
   }
 
   /** No longer held (it is the link in use, or closed); its timers go. */

@@ -83,7 +83,7 @@ function Rows(props: { chat: ConversationSummary }) {
           </Row>
         )}
         {(editable || outsideLink) && (
-          <Row label="Google Meet, Teams or Zoom" hint={zoom ? 'Open the link yourself. Calls and agents cannot join Zoom.' : restricted ? 'Opens in that app. People there are not connected to this call' : 'The link of this meeting only'}>
+          <Row label="Outside meeting" hint={restricted ? 'Opens in that app. People there are not connected to this call' : zoom ? 'Calls here join this Zoom meeting. Press “Finish joining” in the call.' : 'Google Meet, Teams, Zoom, Riverside or another web meeting. Calls here join it.'}>
             {editable && <TextField label="Meeting link" placeholder="Link, Meet code or Zoom number" wide value={outsideLink ?? ''} onCommit={(link) => void setOutsideLink(chat, link)} />}
             {outsideLink && <ActionButton label="Open" onClick={() => openExternal(outsideLink)} />}
           </Row>

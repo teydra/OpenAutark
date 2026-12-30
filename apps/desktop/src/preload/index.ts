@@ -14,7 +14,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import { IPC, PORT_MESSAGE, TITLE_BAR_HEIGHT } from '../shared/api/desktop.ts';
-import type { FolderPurpose, FolderSelection, BrokerStatus, BubbleHandleState, IpcResult, NavigateRequest, PickChat, PickKind, RuntimeStatus, WorkforceDesktopApi } from '../shared/api/desktop.ts';
+import type { FolderPurpose, FolderSelection, BrokerStatus, BubbleHandleState, IpcResult, NavigateRequest, PickChat, PickKind, RestartStep, RuntimeStatus, WorkforceDesktopApi } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
 import type { MacRightsStatus } from '../shared/model/mac-rights.ts';
 import { installMainWorld } from './main-world.ts';
@@ -95,12 +95,14 @@ function connect(): Promise<void> {
 
 // ------------------------------------------------------------------ prepare restart
 
-const restartHandlers = new Set<() => Promise<void> | void>();
+const restartHandlers = new Set<(step: (name: RestartStep) => void) => Promise<void> | void>();
 
 ipcRenderer.on(IPC.prepareRestart, async (_event, requestId: unknown) => {
   let ok = true;
+  const step = (name: RestartStep) => { ipcRenderer.send(IPC.prepareRestartStep, requestId, name); };
+  step('heard');
   try {
-    await Promise.all([...restartHandlers].map(handler => handler()));
+    await Promise.all([...restartHandlers].map(handler => handler(step)));
   } catch {
     ok = false;
   }
@@ -124,7 +126,6 @@ const api: WorkforceDesktopApi = {
     onKey: listener => listen<[BrowserKeyEvent]>(WORKSPACE_BROWSER.key, listener), // a browser shortcut pressed inside a page, or the page menu's Send page to chat
   },
   platform: process.platform,
-  ...(process.argv.includes('--autark-local-users') ? { showLocalUsers: () => invoke<void>(IPC.showLocalUsers) } : {}),
   ...(process.argv.includes('--autark-company') ? { holdsCompany: true } : {}),
   development: process.argv.includes('--autark-development'), // main/window.ts adds it only when the app is not packaged
   titleBarHeight: TITLE_BAR_HEIGHT,

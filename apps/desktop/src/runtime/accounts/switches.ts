@@ -4,23 +4,46 @@
 // choice (settings.voice.engine) decides.
 // 24.12.2026: with several CEOs "Only me" names its person (only-me.ts), and only whoever signed in to a plan says that of it:
 // it takes the plan off the other CEOs' PCs, so on one of those it would take the plan from its owner.
-// Owns: which account may carry which switch, and the word a plan starts with. Never: the person-only checks
+// Owns: which account may carry which switch, the word a plan starts with, and that a login worked when it was switched off
+// (remote/keychain-offer.ts asks). Never: the person-only checks
 // (rpc/handlers/providers.ts) or saving.
 
+import { createHash } from 'node:crypto';
 import { WorkforceError } from '../../shared/errors.ts';
 import { creditsPossible, extraUsageOf } from '../../shared/model/charge.ts';
+import { canReserve, RESERVE_MAX } from '../../shared/model/plan-reserve.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { isCeo, listedDevices, severalCeos } from '../company/rules.ts';
+import type { Db } from '../db/database.ts';
 import { planFrom } from '../devices/sync/employee.ts';
+import { KvRepo } from '../store/kv.ts';
 import { byAddress } from './address-home.ts';
 import { syncedHere } from './home-access.ts';
 import { keptTo, removalMark, type OnlyFor } from './only-me.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
 import { signedByMe } from './signer.ts';
 
+const DISABLED_CHECK = 'accounts.disabled-check';
+type CheckedLogin = { id: string; createdAt: number; checkedAt?: number | null; home?: string | null; email?: string | null };
+// Only a fingerprint in this company: another row, home, address or check cannot inherit a success.
+function fingerprint({ createdAt, checkedAt, home, email }: CheckedLogin): string {
+  return createHash('sha256').update(JSON.stringify([createdAt, checkedAt, home, email])).digest('hex');
+}
+export function hasDisabledCheck(kv: KvRepo, row: CheckedLogin): boolean {
+  return row.checkedAt != null && kv.get<string>(DISABLED_CHECK, row.id) === fingerprint(row);
+}
+/** Disable replaces the state, not the login. Remember only an actual success, never a bare checked_at. */
+export function keepKeychainCheck(db: Db, account: Account, enabled: boolean, now: number): void {
+  if (account.provider !== 'claude' || account.auth !== 'cli' || (!enabled && !account.enabled && account.state === 'disabled')) return;
+  const kv = new KvRepo(db);
+  if (!enabled && account.enabled && (account.state === 'ok' || account.state === 'cooling') && account.checkedAt !== undefined && account.email?.trim()) {
+    kv.set(DISABLED_CHECK, account.id, fingerprint(account), now);
+  } else kv.delete(DISABLED_CHECK, account.id);
+}
+
 /** `ceos`: beside thisPcOnly, every CEO keeps the plan, not this person alone. */
-export interface AccountSwitches { credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; ceos?: boolean }
+export interface AccountSwitches { credits?: boolean; extraUsage?: boolean; reservePercent?: number; thisPcOnly?: boolean; ceos?: boolean }
 
 type Here = Pick<AccountServiceDeps, 'db' | 'app' | 'numbers'>;
 
@@ -37,6 +60,12 @@ export function applySwitches(account: Account, next: Account, patch: AccountSwi
     if (!can.ok) throw new WorkforceError('bad_request', can.why);
     next.extraUsage = true;
   } else if (patch.extraUsage === false) delete next.extraUsage;
+  if (patch.reservePercent === 0) delete next.reservePercent;
+  else if (patch.reservePercent !== undefined) { // 29.12.2026: the share of a plan's week kept for the person (plan-reserve.ts)
+    if (!canReserve(account)) throw new WorkforceError('bad_request', 'Only a plan that says how much of its week is left can keep a reserve.');
+    if (!Number.isInteger(patch.reservePercent) || patch.reservePercent < 0 || patch.reservePercent > RESERVE_MAX) throw new WorkforceError('bad_request', `A reserve is a whole number from 0 to ${RESERVE_MAX} percent.`);
+    next.reservePercent = patch.reservePercent;
+  }
   // who uses a plan login: this person, the CEOs, or everyone in the company (PCs that lose it drop their copy)
   if (typeof patch.thisPcOnly === 'boolean') {
     if (account.auth !== 'cli') throw new WorkforceError('bad_request', 'Only a plan login can stay on this PC.');

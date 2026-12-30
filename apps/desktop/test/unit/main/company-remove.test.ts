@@ -6,12 +6,13 @@
 // and the first company's data into one folder beside the others – Electron's own entries, the mark and this PC's
 // logins folder stay. A bin that refuses keeps everything and says where; an old mark's failure is only logged.
 // 21.12.2026: the wake helper ends (unwake) after the start at sign-in went and before the bin; a failing one blocks nothing.
-// 22.12.2026: the only company goes too – a new empty one takes its place (also when it was removed hidden) –, and one the
+// 22.12.2026: the only company goes too – a new empty one takes its place (also when it was removed hidden; so it is with
+// lastCompany off, else its person stays: last-company.test.ts) –, and one the
 // person put back from the bin counts again: its mark goes, the first company's data returns to the app's own folder.
 // HostServices routes company.remove.
 // Owns: these assertions only. Never: starts a process, uses the real bin or touches the real data folders.
 
-import { after, test } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -23,9 +24,16 @@ import { commitStop, FOLLOW_FILE } from '../../../src/host/company-loading.ts';
 import { openStop, prepareStop } from '../../../src/host/stop-mark.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { LOCAL_PROFILE_FILE, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
+import { lastCompany } from '../../../src/shared/model/my-id.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-company-remove-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
+
+function switchedOff(t: TestContext) {
+  const before = lastCompany.on;
+  lastCompany.on = false;
+  t.after(() => { lastCompany.on = before; });
+}
 
 let n = 0;
 /** A PC with the first company (a data entry and Electron's own) and company-2 / company-3, plus the logins folder. */
@@ -70,7 +78,8 @@ test('company.remove: a bad or unknown id is refused before anything; the mark n
   assert.equal(await code(() => removeCompany({ id: 'company-3' }, r.deps)), 'not_found', 'once marked it is gone from here');
 });
 
-test('22.12.2026: the only company on a PC goes like any other; a new empty one starts in its place, in the background where no window showed', async () => {
+test('22.12.2026: the only company on a PC goes like any other; a new empty one starts in its place, in the background where no window showed', async (t) => {
+  switchedOff(t);
   const p = pc();
   for (const id of ['company-2', 'company-3']) renameSync(path.join(p.dir, id), path.join(tmp, `away-${++n}`));
   const shown = removeDeps(p.companies, null);
@@ -87,7 +96,8 @@ test('22.12.2026: the only company on a PC goes like any other; a new empty one 
   assert.deepEqual(hidden.calls, ['spawn --company=company-3 --background', 'tick', 'quit'], 'left from another device: the app stays in the tray');
 });
 
-test('the new one in the only company\'s place is of the same user where they were added on this PC; else, and with the switch off, it names nobody', async () => {
+test('the new one in the only company\'s place is of the same user where they were added on this PC; else, and with the switch off, it names nobody', async (t) => {
+  switchedOff(t);
   const added = '1c9f8a52-7f0e-4d2b-9a61-3f5b8c7d2e10';
   const older = '2c9f8a52-7f0e-4d2b-9a61-3f5b8c7d2e10';
   for (const [usersOn, saved, named] of [

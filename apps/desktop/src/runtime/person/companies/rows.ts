@@ -7,14 +7,14 @@ import path from 'node:path';
 import type { AppInfo } from '../../../shared/api/host-bridge.ts';
 import type { CompanyEntry } from '../../../shared/model/companies.ts';
 import { isKey } from '../../../shared/person/index.ts';
-import { heldKey, type KeyRead } from '../../remote/company-keys.ts';
+import { heldKey, offeredKey } from '../../remote/company-keys.ts';
 import { companyFolder, withPictures } from '../../root/companies.ts';
 import { companiesOfUser } from '../../root/local-users.ts';
 import { loadingOf } from '../../remote/loading.ts';
 import { bound } from '../../root/person.ts';
 
 export type App = Pick<AppInfo, 'dataDir' | 'companies'>;
-export interface Row { key: string; name: string; digest?: string; state: 'here' | 'loading' }
+export interface Row { key: string; shifted?: true; name: string; digest?: string; state: 'here' | 'loading' }
 export interface Here { rows: Row[]; pictures: Map<string, string>; current?: string }
 export const MAX_ROWS = 60;
 export const MAX_PICTURES = 8;
@@ -40,7 +40,12 @@ export function currentHere(app: App, person: string): string | undefined {
   return isKey(key) && belongs(app, person) && !loadingHere(dir) ? key : undefined;
 }
 
-export function companiesHere(app: App, person: string, loading: (dir: string) => boolean | ReturnType<typeof loadingOf> = loadingOf, read: (dir: string) => KeyRead = heldKey): Here {
+/** Only confirmed companies go to the person's other devices. Local duplicate
+ * checks still count every held key, including a pending reservation. */
+export const companiesToOffer = (app: App, person: string): Here =>
+  companiesHere(app, person, loadingOf, offeredKey);
+
+export function companiesHere(app: App, person: string, loading: (dir: string) => boolean | ReturnType<typeof loadingOf> = loadingOf, read: (dir: string) => { key?: string | null; shifted?: true } | undefined = (dir) => ({ key: heldKey(dir) })): Here {
   const here: Here = { rows: [], pictures: new Map() };
   if (!belongs(app, person)) return here;
   for (const entry of companiesOfUser(app)) {
@@ -48,14 +53,14 @@ export function companiesHere(app: App, person: string, loading: (dir: string) =
     if ((entry as CompanyEntry & { home?: boolean }).home || existsSync(path.join(dir, 'user-home.json'))) continue;
     const stage = loading(dir);
     if (!belongs({ ...app, dataDir: dir }, person) || (stage && stage !== 'filling')) continue;
-    const key = read(dir); // also for this process: a stored key, no removed-here
+    const { key, shifted } = read(dir) ?? {}; // also for this process: a stored key, no removed-here
     if (!isKey(key) || loading(dir) !== stage || !belongs({ ...app, dataDir: dir }, person)) continue;
     if (entry.current && !stage) here.current = key;
     if (here.rows.length === MAX_ROWS || here.rows.some((row) => row.key === key)) continue;
     const icon = withPictures(app, [entry])[0]?.logo;
     const digest = isPicture(icon) ? digestOf(icon) : undefined;
     if (digest && icon) here.pictures.set(digest, icon);
-    here.rows.push({ key, name: entry.label.trim().slice(0, 80), state: stage ? 'loading' : 'here', ...(digest ? { digest } : {}) });
+    here.rows.push({ key, ...(shifted && { shifted }), name: entry.label.trim().slice(0, 80), state: stage ? 'loading' : 'here', ...(digest ? { digest } : {}) });
   }
   return here;
 }
@@ -65,11 +70,12 @@ export function rowsOf(value: unknown): Row[] | undefined {
   if (!Array.isArray(value) || value.length > MAX_ROWS || Buffer.byteLength(JSON.stringify(value)) > MAX_BYTES) return undefined;
   const rows: Row[] = [];
   for (const item of value) {
-    const { key, name, digest, state } = (item ?? {}) as Partial<Row>;
+    const { key, name, digest, state, shifted } = (item ?? {}) as Partial<Row>;
+    if (shifted !== undefined && shifted !== true) return undefined;
     if (!isKey(key) || rows.some((row) => row.key === key) || typeof name !== 'string' || name.length > 80 || !name.trim()) return undefined;
     if (digest !== undefined && !isDigest(digest)) return undefined;
     if (state !== 'here' && state !== 'loading') return undefined;
-    rows.push({ key, name: name.trim(), state, ...(digest ? { digest } : {}) });
+    rows.push({ key, ...(shifted && { shifted }), name: name.trim(), state, ...(digest ? { digest } : {}) });
   }
   return rows;
 }

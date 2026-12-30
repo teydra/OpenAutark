@@ -113,14 +113,17 @@ function unfinishedTask(ctx: ToolContext, id: string): boolean {
  * Feedback 4DC52B8C (08.12.2026): "Lea: merge #380 (task 3.4.2)" waited on 3.4.2, and a line naming a finished task made a
  * wait on it – the follow-up repair then reopened the task and woke its owner, who set the same line again, four times.
  * So the name first wins (as the tool says: "a name or task id first"), and a finished task is context, never a wait.
+ * 30.12.2026: "(3.1.33 #580)" cites a line of that task's chat, and the to-do's own quest (`quest`) says where it belongs:
+ * neither is a wait. Read as one, the first save after it was refused each time ("cannot come after … a task it is part of").
  */
-export function waitOf(ctx: ToolContext, line: string): Omit<TaskWait, 'since'> | string {
+export function waitOf(ctx: ToolContext, line: string, quest?: string): Omit<TaskWait, 'since'> | string {
   const why = line.trim();
   if (!why) return 'A wait names what it waits on, in one line.';
   const head = /^([^:–\n]{1,60})\s*[:–]/.exec(why)?.[1]?.trim();
   const who = head ? receiverOf(ctx, head) : undefined;
   if (typeof who === 'string' && who !== ctx.agent.id && who !== 'team') return { on: 'who', who, why };
-  const ids = [...new Set(why.match(TASK_REF) ?? [])].filter((id) => unfinishedTask(ctx, id)); // shared/ids.ts: the one rule for a task id in text
+  const named = [...why.matchAll(TASK_REF)].filter((ref) => !/^\s*#\d/.test(why.slice(ref.index + ref[0].length))).map((ref) => ref[0]); // shared/ids.ts: the one rule for a task id in text
+  const ids = [...new Set(named)].filter((id) => id !== quest && unfinishedTask(ctx, id));
   if (ids.length) {
     for (const id of ids) requireTask(ctx, id);
     return { on: 'task', ids, why };
@@ -223,8 +226,6 @@ async function add(args: AddArgs, ctx: ToolContext) {
   if (quest && (args.at?.trim() || args.repeat?.trim() || args.minutes !== undefined)) return failure(QUEST_TIME);
   const time = timeOf(ctx, args.at, 'at');
   if ('refused' in time) return failure(time.refused);
-  const wait = args.waiting ? waitOf(ctx, args.waiting) : undefined; // "" is no wait; a blank line is refused
-  if (typeof wait === 'string') return failure(wait);
   const conversationId = chatIfAny(ctx, undefined);
   let widget: UiBlock | undefined;
   let notes = args.notes?.trim() ?? '';
@@ -246,6 +247,8 @@ async function add(args: AddArgs, ctx: ToolContext) {
   if (typeof to !== 'string') return failure(to.refused);
   if (widget && !isPerson(to)) return failure('An ask is how a person answers: for names a person.');
   const parentId = quest ? undefined : questOf(ctx, args.quest);
+  const wait = args.waiting ? waitOf(ctx, args.waiting, parentId) : undefined; // "" is no wait; a blank line is refused
+  if (typeof wait === 'string') return failure(wait);
   if (isPerson(to) && !quest) { // the same ask again: the one that stands (its time included)
     const same = openAsk(ctx, args.title, { owner: to, parentId, type: widget?.type });
     if (same) return json(answer(ctx, same, { already: true }));
@@ -328,7 +331,7 @@ async function change(args: SaveArgs, ctx: ToolContext) {
   if (args.minutes === undefined && time.day && current.minutes !== undefined) patch.minutes = null; // the length went with the clock time the day replaces
   if (args.quest !== undefined) patch.parentId = into ?? null;
   if (args.waiting) { // the line alone marks it waiting; a blank one is refused, as before
-    const wait = waitOf(ctx, args.waiting);
+    const wait = waitOf(ctx, args.waiting, into);
     if (typeof wait === 'string') return failure(wait);
     patch.status = 'waiting';
     patch.waitingOn = wait;

@@ -43,11 +43,13 @@ const FEEDS: Record<string, string[]> = {
   'latest.yml': ['autark-windows-x64.exe'], 'latest-linux.yml': ['autark-linux-x64.AppImage', 'autark-linux-x64.deb'],
   'latest-mac.yml': ['autark-mac-universal-notarized.zip'],
 };
+const PHONES: Record<string, string> = { 'latest-android.json': 'autark-android.apk', 'latest-android-lite.json': 'autark-android-lite.apk' };
 
 /** Every asset of a complete release of `tag`, the lists with the text the build writes. */
 function complete(tag: string): Asset[] {
   const files = tag.includes('-beta.') ? BETA_FILES : OFFICIAL_FILES;
   const text = (name: string) => name === 'ui.json' ? JSON.stringify({ n: 1, shell: 2, files: Object.fromEntries(UI.map((f, i) => [`f${i}.js`, f])) })
+    : PHONES[name] ? `${JSON.stringify({ versionCode: 92, versionName: tag.slice(1), url: `https://github.com/teydra/OpenAutark/releases/download/${tag}/${PHONES[name]}`, sha256: 'ab', bytes: files[PHONES[name]] })}\n`
     : FEEDS[name] && `version: ${tag.slice(1)}\nfiles:\n${FEEDS[name].map((url) => `  - url: ${url}\n    sha512: AbC/+==\n    size: ${files[url]}\n${url.endsWith('.AppImage') ? '    blockMapSize: 166000\n' : ''}`).join('')}path: ${FEEDS[name][0]}\nsha512: AbC/+==\nreleaseDate: '2026-12-28T03:50:00.000Z'\n`;
   const named = Object.entries(files).map(([name, size]) => ({ name: name.replace('0.3.76', tag.slice(1)), size, text: text(name) }));
   return [...UI.map((f) => ({ name: f.sha256, size: f.bytes })), ...named].map((f, i) => ({ id: 1000 + i, state: 'uploaded', ...f }));
@@ -222,8 +224,47 @@ test('a list that does not fit the files beside it is refused: replaced, missing
   await refusedFor('v0.3.71', changed(complete('v0.3.71'), 'autark-mac-universal-notarized.zip', { size: 5 }), /latest-mac\.yml names autark-mac-universal-notarized\.zip/);
   await refusedFor(BETA, without(complete(BETA), UI[3].sha256), new RegExp(`ui\\.json names ${UI[3].sha256} with 1003 bytes, the release has none`));
   await refusedFor(BETA, changed(complete(BETA), 'latest.yml', { text: 'version: 0.3.76\n' }), /latest\.yml names no file/);
-  await refusedFor(BETA, changed(complete(BETA), 'ui.json', { text: '{' }), /ui\.json names no file/);
+  await refusedFor(BETA, changed(complete(BETA), 'ui.json', { text: '{' }), /ui\.json cannot be read/);
   await refusedFor(BETA, changed(complete(BETA), 'ui.json', { text: '{"files":{"a.js":{}}}' }), /ui\.json names undefined/);
+});
+
+/** The release with the text of one list changed. */
+const edited = (tag: string, list: string, change: (text: string) => string) => {
+  const assets = complete(tag), text = assets.find((a) => a.name === list)!.text!;
+  assert.notEqual(change(text), text, 'the case changes something');
+  return changed(assets, list, { text: change(text) });
+};
+const DEB_ENTRY = / {2}- url: autark-linux-x64\.deb\n(?: {4}.*\n)+/;
+
+test("an updater's list names exactly its files: one left out, twice, foreign or unreadable is refused", async () => {
+  const linux = (entry: (found: string) => string) => edited(BETA, 'latest-linux.yml', (t) => t.replace(DEB_ENTRY, entry));
+  await refusedFor(BETA, linux(() => ''), /latest-linux\.yml names autark-linux-x64\.AppImage instead of autark-linux-x64\.AppImage, autark-linux-x64\.deb/);
+  await refusedFor(BETA, linux((entry) => entry + entry), /latest-linux\.yml names .* instead of/);
+  await refusedFor(BETA, linux(() => '  - sha512: AbC/+==\n    url: missing.deb\n    size: 133808752\n'), /names autark-linux-x64\.AppImage, missing\.deb instead of/);
+  await refusedFor(BETA, linux(() => '  - autark-linux-x64.deb\n'), /latest-linux\.yml cannot be read/);
+  await refusedFor(BETA, edited(BETA, 'latest.yml', (t) => t.replaceAll('autark-windows-x64.exe', 'autark-linux-x64.deb')), /latest\.yml names autark-linux-x64\.deb instead of autark-windows-x64\.exe/);
+  await refusedFor(BETA, edited(BETA, 'latest.yml', (t) => t.replace(/size: \d+/, '$&x')), /latest\.yml names autark-windows-x64\.exe with 142000944x bytes/);
+  await refusedFor(BETA, edited(BETA, 'latest.yml', (t) => t.replace(/ +size: \d+\n/, '')), /latest\.yml names autark-windows-x64\.exe with undefined bytes/);
+  await refusedFor('v0.3.71', edited('v0.3.71', 'latest-mac.yml', (t) => t.replaceAll('-notarized.zip', '.zip')), /latest-mac\.yml names autark-mac-universal\.zip instead of/);
+});
+
+test("an updater's list passes however its writer orders, quotes, indents or ends its lines", async () => {
+  for (const change of [(t: string) => t.replace(/ {2}- url: (.*)\n {4}(sha512: .*)\n/g, '  - $2\n    url: $1\n'), (t: string) => t.replace(/url: (.*)/g, 'url: "$1"'),
+    (t: string) => t.replaceAll('\n', '\r\n'), (t: string) => t.replace(/^ {2}(?=[ -])/gm, '')]) {
+    const gh = github({ releases: BETA_DRAFT, assets: edited(BETA, 'latest-linux.yml', change) });
+    assert.equal((await publishRelease({ tag: BETA, env: ACTIONS, call: gh.call, sourceGate })).published, true);
+  }
+});
+
+test("a phone's list names its own APK of this tag with its size", async () => {
+  for (const [list, apk] of Object.entries(PHONES)) {
+    await refusedFor(BETA, changed(complete(BETA), apk, { size: 16241688 }), new RegExp(`${list} names ${apk} with 16032666 bytes, the release has 16241688`));
+    await refusedFor(BETA, edited(BETA, list, (t) => t.replace('"bytes":16032666', '"bytes":1')), new RegExp(`${list} names ${apk} with 1 bytes`));
+    await refusedFor(BETA, edited(BETA, list, (t) => t.replace(`/${BETA}/`, '/v0.3.75/')), new RegExp(`${list} names https://.*/v0.3.75/${apk} instead of ${apk}`));
+    await refusedFor(BETA, edited(BETA, list, (t) => t.replace(apk, 'autark-linux-x64.deb')), new RegExp(`${list} names autark-linux-x64.deb instead of ${apk}`));
+    await refusedFor(BETA, changed(complete(BETA), list, { text: '{}' }), new RegExp(`${list} names undefined instead of ${apk}`));
+    for (const text of ['{', 'null', '']) await refusedFor(BETA, changed(complete(BETA), list, { text }), new RegExp(`${list} cannot be read`));
+  }
 });
 
 test('ui.json and its signature come together; held back on purpose (0.3.76) both may be absent, and the answer says so', async () => {

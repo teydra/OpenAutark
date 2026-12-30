@@ -7,10 +7,13 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MyId } from '../../shared/model/my-id.ts';
 import { Header } from '../lib/header.tsx';
 import { ANSWER_MS } from '../lib/in-time.ts';
-import { isMobile } from '../lib/platform.ts';
+import { isMobile, platform } from '../lib/platform.ts';
 import { loadAll, loadError } from '../lib/store.ts';
+import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
-import { Photo } from '../shell/LocalProfile.tsx';
+import { Photo, RegistrationNote } from '../shell/LocalProfile.tsx';
+import { openUser, userGroups, userName } from '../shell/user-groups.ts';
+import { companyList, pcUsers } from '../settings/settings-lists.ts';
 import { ConnectView } from '../shell/my-id/join.tsx';
 import { askAgain, createUser, leaveRequest, requestLeft } from '../shell/my-id/state.ts';
 import { backFromConnect, homeNow, photoReading, pressHome, typedUser } from './home.ts';
@@ -54,9 +57,12 @@ export function LeftNotice() {
 }
 
 export function WhoCard() {
+  companyList.use(platform === 'desktop');
+  const others = userGroups(companyList.items.value, pcUsers.value).filter((user) => !user.current);
   return (
     <Card id="first-run-who" title="Who uses this device?" actions={null}>
       <div class="first-run-choices">
+        {others.map((user) => <Choice key={user.id} title={userName(user)} text="Already on this PC." onClick={() => openUser({ profileId: user.id })} />)}
         <Choice primary title="Create a new user" text="Your name first. You can add a company later." onClick={() => pressHome('create')} />
         <Choice title="Connect to my other device" text="You already use Autark on another PC or phone." onClick={() => pressHome('connect')} />
       </div>
@@ -65,7 +71,8 @@ export function WhoCard() {
   );
 }
 
-export function CreateCard() {
+/** `note`: what comes after it, where that is not the menu. */
+export function CreateCard(props: { note?: string; linked?: boolean; onBack?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const reading = photoReading.value; // a user saved now would go without the picture
@@ -80,11 +87,11 @@ export function CreateCard() {
     createUser(ready, photo).then((next) => { if (next) typedUser.value = { name: '' }; }).catch(() => { setFailed(true); }).finally(() => setBusy(false));
   };
   return (
-    <Card id="first-run-create" title="Create a new user" busy={busy}
+    <Card id="first-run-create" title={props.linked ? 'What is your name?' : 'Create a new user'} busy={busy}
       status={<StatusLine text={failed ? 'Could not save. Try again.' : ''} tone={failed ? 'error' : undefined} />}
       actions={<>
-        <Button variant="secondary" disabled={busy} onClick={() => pressHome('who')}>Back</Button>
-        <Button variant="primary" busy={busy} disabled={!ready || reading} onClick={create}>Create user</Button>
+        {!props.linked && <Button variant="secondary" disabled={busy} onClick={props.onBack ?? (() => pressHome('who'))}>Back</Button>}
+        <Button variant="primary" busy={busy} disabled={!ready || reading} onClick={create}>{props.linked ? 'Save name' : 'Create user'}</Button>
       </>}>
       <label class="first-run-field">
         <span>Name</span>
@@ -93,20 +100,21 @@ export function CreateCard() {
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); create(); } }} />
       </label>
       <Photo name={name} photo={photo} disabled={busy || reading} reading={(on) => { photoReading.value = on; }} change={(value) => { typedUser.value = { name: typedUser.peek().name, ...(value ? { photo: value } : {}) }; }} />
-      <p class="first-run-note">Saved on this device. You can add a company later.</p>
+      <p class="first-run-note">{props.note ?? 'Saved on this device. You can add a company later.'}</p>
+      {platform === 'desktop' && !props.linked && <RegistrationNote kind="user" />}
       <LeftNotice />
     </Card>
   );
 }
 
-export function DeviceCard(props: { state: MyId }) {
+export function DeviceCard(props: { state: MyId; onBack?: () => void }) {
   const body = useRef<HTMLDivElement>(null);
   const { joining } = props.state;
   const step = joining && `${joining.stop ?? ''}:${joining.digits ?? ''}:${joining.proved ?? ''}`;
   useEffect(() => { body.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true }); }, [step]);
   return (
     <Card id="first-run-device" title="Connect to my other device" actions={null}>
-      <div ref={body} class="my-id-view home-connect"><ConnectView state={props.state} onBack={backFromConnect} /></div>
+      <div ref={body} class="my-id-view home-connect"><ConnectView state={props.state} onBack={props.onBack ?? backFromConnect} /></div>
     </Card>
   );
 }

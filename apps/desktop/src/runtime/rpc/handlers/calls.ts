@@ -23,13 +23,14 @@ import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
 import { relayLogin } from '../../calls/relay/relay-wiring.ts';
+import { bridgesOf } from '../../calls/outside/wiring.ts';
 import { voiceOffer, voiceReached } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, recordingsOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { actorOf } from '../actor.ts';
 import { liveForDevice, mayCall } from '../ring-device.ts';
-import { callSignalKey } from '../call-signal.ts';
+import { requireCallSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { base64Length, decodeBase64 } from '../uploads.ts';
 import { bad, id, input, num, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
@@ -83,12 +84,6 @@ export function callDevice(ctx: Pick<HandlerContext, 'scope' | 'services'> & { s
   let name = '';
   try { name = ctx.services.devices.self().name?.trim() ?? ''; } catch { name = ''; }
   return { key: 'pc', name: name.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 60) || 'This PC', personId, ...signs };
-}
-
-function requireCallSignalKey(scope: ClientScope): string {
-  const key = callSignalKey(scope);
-  if (!key) throw new WorkforceError('forbidden', 'Call signaling is only for the desktop window and securely connected paired devices.');
-  return key;
 }
 
 function callLog(ctx: Pick<HandlerContext, 'services'>) {
@@ -403,14 +398,14 @@ export function register(table: HandlerTable): void {
     mayCall(ctx, conversationId);
     return callPeers(ctx.services, conversationId, text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLog(ctx));
   });
-  table.add('calls.relay', { agent: 'person', secure: true, params: {
+  table.add('calls.pcRelay', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'The login at the relay of the call this device is in (a PC of the company, else the meeting server\'s), for devices with no direct way to each other.',
+    description: 'The login at the relay of the call this device is in (a PC of the company), for devices with no direct way to each other.',
     properties: { guests: { type: ['array', 'null'], maxItems: 8, items: { type: 'string', maxLength: 40 } } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const { guests } = input(params);
-    return relayLogin(ctx.services, requireCallSignalKey(ctx.scope), Array.isArray(guests) ? guests.map(String) : undefined, () => ctx.extras.relay.media());
+    return relayLogin(ctx.services, requireCallSignalKey(ctx.scope), Array.isArray(guests) ? guests.map(String) : undefined);
   });
   table.add('calls.signal', { agent: 'person', secure: true, params: {
     type: 'object',
@@ -429,6 +424,18 @@ export function register(table: HandlerTable): void {
     const conversationId = id(o, 'conversationId');
     mayCall(ctx, conversationId);
     return { sent: await sendSignal(ctx.services, conversationId, text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data, callLog(ctx)) };
+  });
+  table.add('calls.outsideJoin', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'The person finishes joining the outside meeting of this call: its window comes to the screen of the PC that holds the call, or a try that ended starts again.',
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    const conversationId = id(o, 'conversationId');
+    mayCall(ctx, conversationId);
+    const done = await bridgesOf(ctx.services)?.finish(conversationId, text(o, 'callId', { max: 64 }));
+    return done ?? Promise.reject(new WorkforceError('unavailable', 'Another PC holds this call. Finish joining there.'));
   });
   registerPersonVoice(table); // F-52: people's utterance upload and transcription
 }

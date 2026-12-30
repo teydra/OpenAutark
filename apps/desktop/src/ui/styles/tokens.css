@@ -67,7 +67,6 @@
   --av-3-bg: #d4e2f2; --av-3-fg: #3c5d86;
   --av-4-bg: #ead9e3; --av-4-fg: #7b4967;
   --av-5-bg: #e3e5d0; --av-5-fg: #5f6335;
-  --human-bg: #efb340; --human-fg: #49330c;
 
   /* shadows */
   --shadow-composer: 0 2px 10px #00000005;
@@ -117,6 +116,13 @@
   --line-fill: linear-gradient(var(--line), var(--line));
   --fade-to-surface: linear-gradient(to right, transparent, var(--surface));
   --fade-to-elevated: linear-gradient(to right, transparent, var(--elevated)); /* over the end of the phone's row of plans (plan-rings.css) */
+
+  /* the chat's work view (work-view.css): a bar and a column fill towards their full green, a stream of dots fades at both ends,
+     and a line's words fade under the buttons at its end */
+  --work-fill-row: linear-gradient(90deg, color-mix(in srgb, var(--success) 45%, transparent), var(--success));
+  --work-fill-column: linear-gradient(0deg, color-mix(in srgb, var(--success) 45%, transparent), var(--success));
+  --mask-work-flow: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  --fade-work-end: linear-gradient(90deg, transparent, var(--surface) 24px);
 
   --fade-above: linear-gradient(transparent, var(--surface)); /* over a pinned foot bar's edge: content scrolling under it fades out (first-run.css) */
 

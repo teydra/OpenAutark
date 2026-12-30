@@ -14,13 +14,13 @@ import '../contracts/people.ts'; // RuntimeServices.people
 import { endWork } from '../agents/work-stop.ts';
 import { endCallsHere } from '../calls/end-here.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
+import { b64url, fromB64url } from '../devices/keys.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { removedHere } from '../devices/removed-here.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { deviceKey, givenAt } from '../devices/sync/kinds/assigned.ts';
 import { followHolds } from './held-links.ts';
 import { noticeHolds } from './held-notice.ts';
-import { holdOf } from './held-view.ts';
 import { Company } from './index.ts';
 import { interrupted } from '../../host/follow-legacy.ts';
 import { commitStop, loadingOf, readMark } from '../../host/company-loading.ts';
@@ -41,7 +41,7 @@ import { explicitCompanyName } from '../../shared/model/companies.ts';
 export interface CompanyInput {
   s: RuntimeServices;
   identity: DeviceIdentity;
-  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit' | 'unlink' | 'linked'>;
+  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit' | 'unlink' | 'linked' | 'reconnect'>;
   /** This folder is a company (its first run is done). */
   setUp(): boolean;
   /** A removed phone or browser: its tokens and row go (pwa/service.ts revoke). */
@@ -76,7 +76,9 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
       if (!record) return;
       if (record.kind === 'pc') mesh.revoke(record.id, at, removed.lastWord(key)); else input.removePhone(record.id, at);
     },
-    removedHere: (removal) => removed.here(removal),
+    removedHere: (removal, first) => removed.here(removal, first),
+    backHere: () => removed.back(),
+    ...(input.mergedAway ? { mergedAway: input.mergedAway } : {}),
   });
   const endAll = (reason: string) => { // agents that fail to stop keep neither the calls nor the links open
     try { endWork(s, reason); } catch (error) { s.log.warn('agent work did not end', { error: String(error) }); }
@@ -112,11 +114,13 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     refused: (said) => removed.hear(said).catch((error: unknown) => { s.log.warn('a refusal was not read', { error: String((error as Error)?.message ?? error) }); return false; }),
     removed: () => removedHere(s.db) !== undefined,
     held: (key) => s.numbers !== undefined && heldDevice(s.numbers, key) !== undefined,
-    hold: (key) => holdOf(s.numbers, company.selfKey, key),
+    hold: (key) => company.holdOf(key),
+    told: () => company.state.hello(),
+    contrary: (values) => company.hearHello(values).catch((error: unknown) => { s.log.warn('a hello\'s removals were not read', { error: String((error as Error)?.message ?? error) }); }),
   });
   const numbers = () => s.numbers; // both before the start, which works out who is held
   const endLinks = followHolds({ bus: s.bus, numbers, mesh });
-  const notices = noticeHolds({ db: s.db, clock: s.clock, bus: s.bus, numbers, selfKey: company.selfKey, notify: (note) => s.notifications.notify(note), warn: (message, facts) => s.log.warn(message, facts) });
+  const notices = noticeHolds({ db: s.db, clock: s.clock, bus: s.bus, numbers, selfKey: company.selfKey, asks: () => company.asks(), onAsks: (listener) => company.onChange(listener), notify: (note) => s.notifications.notify(note), warn: (message, facts) => s.log.warn(message, facts) });
   void company.start().catch((error: unknown) => s.log.warn('company island not started', { error: String((error as Error)?.message ?? error) }));
   const self = new RemoveSelf({ s, company, mesh });
   const stop = company.stop.bind(company);
@@ -136,6 +140,8 @@ export async function removeThisCompany(s: Pick<RuntimeServices, 'host'>): Promi
 export interface LeavingInput {
   s: RuntimeServices;
   company: Company;
+  /** What this PC shares with each device goes into the parcel; its private key never does. */
+  identity: Pick<DeviceIdentity, 'pairRoot'>;
   mesh: Pick<DeviceMesh, 'online' | 'bye'>;
   /** Takes the lists of a linked PC now (devices/sync/lists.ts takeLists). */
   lists(deviceId: string): Promise<boolean>;
@@ -157,8 +163,12 @@ function parcelFor(input: LeavingInput, leave: Parting, to: ParcelTarget[]): Par
   }
   const signer = isGone(leave) ? undefined : company.rowFor(leave.by);
   const rows = isGone(leave) ? [] : leave.by === company.selfKey ? company.state.rows() : signer ? [signer] : [];
-  return [{ leave, rows, relay, to, told: isGone(leave) ? [] : company.leaves.told(leave), made: s.clock.now() }, (key) => company.certFor(self.device, user.n, key)];
+  return [{ leave, rows, relay, from: company.selfKey, to, told: isGone(leave) ? [] : company.leaves.told(leave), made: s.clock.now() }, (key) => company.certFor(self.device, user.n, key)];
 }
+
+/** A key that is none has no root: that device is told the other ways only. */
+const withRoots = (identity: LeavingInput['identity'], to: ParcelTarget[]): Promise<ParcelTarget[]> =>
+  Promise.all(to.map(async (target) => { try { return { ...target, root: b64url(await identity.pairRoot(fromB64url(target.key))) }; } catch { return target; } }));
 
 /** Writes down whom this PC still has to tell. */
 function sendLater(input: LeavingInput, dir: string | undefined, leave: Parting, to: ParcelTarget[]): void {
@@ -202,6 +212,7 @@ export function createLeaving(input: LeavingInput): Leaving {
   const leaving = new Leaving({
     company, numbers: () => s.numbers, mesh, log: s.log, now: () => s.clock.now(),
     parcels: {
+      ways: (to) => withRoots(input.identity, to),
       write: (leave, to) => sendLater(input, dir, leave, to), withdraw: (leave) => { if (dir) dropParcel(dir, leave); },
       decide: (stop, gone, to) => decideHere(input, stop, gone, to), heard: (stop) => goodbyeHeard(s.host.app.dataDir, stop),
     },

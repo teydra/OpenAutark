@@ -33,18 +33,20 @@ async function withBeta(t: TestContext, told: boolean) {
   return { ...all, beta, at, dials, answering };
 }
 
-test('a presence line\'s addresses are not dialled: the PC goes on to the tunnel', async (t) => {
+test('a presence line\'s addresses are not dialled: only a direct introduction is tried', async (t) => {
   const { dev, seat, beta, at, dials } = await withBeta(t, false);
   for (let i = 0; i < 3; i++) {
     seat.present(beta, { addrs: [at, 'http://192.168.1.1', 'http://localhost:9229', 'http://[::1]:3000', 'https://router.local'] });
-    const opens = await until(() => seat.frames.filter((frame) => frame.t === 'open'), (all) => dials.length > 0 || all.length > i, 'the PC asking for a tunnel to Beta');
+    const opens = await until(() => seat.frames.filter((frame) => frame.t === 'intro' && frame.op === 'offer'), (all) => dials.length > 0 || all.length > i, 'the PC requesting a direct introduction to Beta');
     assert.deepEqual(dials, [], 'an address the server named');
+    assert.equal(opens.at(-1)?.to, beta.fp);
     seat.send({ t: 'presence', fp: beta.fp, online: false });
     seat.send({ t: 'error', code: 'offline', ref: opens.at(-1)!.ref }); // Beta is gone again: this dial ends
     await until(() => dev.repo.get(BETA)?.status, (status) => status === 'offline', 'the end of the dial');
     await pause(100);
   }
   assert.deepEqual(dials, []);
+  assert.ok(!seat.frames.some(({ t }) => t === 'open' || t === 'pair' || t === 'turn'));
 });
 
 test('control: the address the linked PC told itself is dialled, and its own key there is linked', async (t) => {
@@ -67,8 +69,8 @@ test('another key answering at a linked PC\'s address gets no link', async (t) =
 test('a device that found this PC by a code hears which PC it is, and nothing while it takes no requests', async (t) => {
   const { dev, seat } = await atServer(t);
   const finder = await actor();
-  assert.deepEqual(await seat.pair(finder.fp, { op: 'wellKnown' }), { ok: true, deviceId: dev.identity.deviceId, fingerprint: dev.identity.fingerprint });
+  assert.deepEqual(await seat.pair(finder, { op: 'wellKnown' }), { ok: true, deviceId: dev.identity.deviceId, fingerprint: dev.identity.fingerprint });
   dev.findable = false;
-  const hidden = await Promise.race([seat.pair(finder.fp, { op: 'wellKnown' }), pause(1_000).then(() => ({ error: 'no answer' }))]) as { deviceId?: string };
+  const hidden = await Promise.race([seat.pair(finder, { op: 'wellKnown' }), pause(1_000).then(() => ({ error: 'no answer' }))]) as { deviceId?: string };
   assert.equal(hidden.deviceId, undefined);
 });

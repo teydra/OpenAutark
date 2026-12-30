@@ -8,7 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { b64url, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { Book, MAX_TIES } from '../../../src/runtime/person/companies/book.ts';
-import { companiesHere, digestOf, rowsOf, said, type Row } from '../../../src/runtime/person/companies/rows.ts';
+import { companiesHere, companiesToOffer, digestOf, rowsOf, said, type Row } from '../../../src/runtime/person/companies/rows.ts';
+import { cardHere, UNDATED } from '../../../src/runtime/person/companies/profile.ts';
 import { companyBegins, PersonCompanies, ROUND_MS } from '../../../src/runtime/person/companies/start.ts';
 import { finishTie, halfTie, tieOf } from '../../../src/runtime/person/companies/ties.ts';
 import { writeFollowMark } from '../../../src/runtime/remote/follow-folders.ts';
@@ -16,6 +17,7 @@ import { loadRows } from '../../../src/runtime/remote/load-rows.ts';
 import type { Links } from '../../../src/runtime/person/links.ts';
 import { OwnDevices } from '../../../src/runtime/person/own-devices.ts';
 import { DB_FILE } from '../../../src/runtime/portability/backup.ts';
+import { saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { ANNA, BEN, folder, root } from './app.ts';
 import { userEntries } from '../../../src/runtime/numbers/entries.ts';
 import { selfNumbers } from '../../../src/runtime/numbers/store.ts';
@@ -68,6 +70,21 @@ test('only stored companies of this user: not another user, a home, a removed co
   assert.equal(local(undefined), 'here');
   assert.deepEqual(Object.keys(here.rows[0]!).sort(), ['key', 'name', 'state']);
   assert.deepEqual(companiesHere(app, BEN).rows, [], 'not even through a window of another user');
+});
+
+test('a pending company stays held locally but only a confirmed offer carries the shifted marker', (t) => {
+  const { dataDir, app } = profile(t);
+  const pub = held(dataDir);
+  using db = new DatabaseSync(path.join(dataDir, DB_FILE));
+  const set = db.prepare("UPDATE kv SET value=? WHERE ns='company' AND key='key'");
+  set.run(JSON.stringify({ pub, shifted: true }));
+  assert.equal(companiesHere(app, ANNA).current, pub);
+  assert.deepEqual(companiesToOffer(app, ANNA).rows, []);
+  set.run(JSON.stringify({ pub, shifted: true, confirmed: true }));
+  const offered = companiesToOffer(app, ANNA).rows;
+  assert.equal(offered[0]?.shifted, true);
+  assert.deepEqual(rowsOf(offered), offered);
+  assert.equal(rowsOf([{ ...offered[0], shifted: 1 }]), undefined);
 });
 
 const picture = 'data:image/png;base64,QQ==';
@@ -158,7 +175,7 @@ async function desk(t: TestContext, junior = false) {
   } as unknown as Links;
   const store = office.store;
   const myId = { links, sign: (data: Uint8Array) => office.speaker.sign(data) };
-  own.attach({ app, timers: time.timers, look: () => store.look(), kept: () => ({ cards }), links: () => links });
+  own.attach({ app, timers: time.timers, look: () => store.look(), blocks: () => false, kept: () => ({ cards }), links: () => links });
   const rows = new PersonCompanies({ own, timers: time.timers, person: ANNA, app, store, myId, identity: identity() });
   t.after(() => { rows.stop(); own.close(); });
   const tell = (body: unknown, from = laptop.me) => own.kinds.of('companies')!({ from, body, ask: false });
@@ -203,7 +220,7 @@ test('another window reads availability from the speaker, and a new snapshot rep
   const { rows, app, time, change, office, laptop, pass, tell } = await desk(t);
   const own = new OwnDevices();
   const store = office.store;
-  own.attach({ app, timers: time.timers, look: () => store.look(), kept: () => ({ cards: {} }), links: () => undefined });
+  own.attach({ app, timers: time.timers, look: () => store.look(), blocks: () => false, kept: () => ({ cards: {} }), links: () => undefined });
   const reader = new PersonCompanies({ own, timers: time.timers, person: ANNA, app, store,
     myId: { links: undefined, sign: () => assert.fail() } });
   t.after(() => { reader.stop(); own.close(); });
@@ -355,7 +372,7 @@ test('after laptop joins office by My ID, both offer their separate company, for
     const own = new OwnDevices();
     const { links, on } = site(t, wire, pc, own.kinds);
     const timers = wire.time.timers;
-    own.attach({ app, timers, look: () => store.look(), kept: () => ({ cards: {} }), links: () => links });
+    own.attach({ app, timers, look: () => store.look(), blocks: () => false, kept: () => ({ cards: {} }), links: () => links });
     on.noted = () => own.noted();
     const myId = { links, sign: (data: Uint8Array) => pc.speaker.sign(data) };
     const rows = new PersonCompanies({ own, timers, person: ANNA, app, store, myId, identity: identity() });
@@ -370,4 +387,42 @@ test('after laptop joins office by My ID, both offer their separate company, for
   await wire.pass(10 * ROUND_MS);
   assert.deepEqual(left.menu(), [[b, false]]);
   assert.deepEqual(right.menu(), [[a, false]]);
+});
+
+test('a device just linked hears who the person is, without any company; a thumbnail saved later is no newer name', async (t) => {
+  const { app, pass, calls, laptop, own } = await desk(t);
+  const face = 'data:image/jpeg;base64,QQ==';
+  const heard = () => calls.filter(({ kind }) => kind === 'companies').map(({ key, body }) => {
+    assert.equal(key, laptop.me, 'only the person\'s own device');
+    return (body as { profile?: { name: string; at: number; digest?: string } }).profile;
+  });
+  await pass(ROUND_MS);
+  assert.deepEqual(heard(), [{ name: 'Test', at: UNDATED }], 'the name this PC shows, though nobody saved it as a profile');
+  saveProfile(app, 'Test', face, 'f'.repeat(64));
+  await pass(ROUND_MS);
+  const digest = digestOf(face);
+  assert.deepEqual(heard().at(-1), { name: 'Test', at: UNDATED, digest });
+  const ask = (from: string) => own.kinds.of('pictures')!({ from, body: { digests: [digest] }, ask: true });
+  assert.deepEqual(await ask(laptop.me), { [digest]: face });
+  assert.equal(await ask(identity().key), undefined, 'nobody else gets the picture');
+
+  const before = Date.now();
+  saveProfile(app, 'Alex River');
+  await pass(ROUND_MS);
+  const { at } = heard().at(-1)!;
+  assert.ok(at >= before);
+  assert.deepEqual(heard().at(-1), { name: 'Alex River', at, digest });
+  saveProfile(app, 'Alex River', null);
+  await pass(ROUND_MS);
+  assert.deepEqual(heard().at(-1), { name: 'Alex River', at });
+  saveProfile(app, 'Alex');
+  await pass(ROUND_MS);
+  assert.ok(heard().at(-1)!.at > at, 'a new name is always the later one');
+});
+
+test('another user of this PC, or one without a name, is not said', (t) => {
+  const { dataDir, app } = profile(t);
+  assert.equal(cardHere(app, BEN, new Map()), undefined);
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ profile: { name: ' ' } }));
+  assert.equal(cardHere(app, ANNA, new Map()), undefined);
 });

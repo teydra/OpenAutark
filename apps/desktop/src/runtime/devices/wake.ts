@@ -6,10 +6,9 @@
 //   the helper (sleeper.ts), and kept current while the app runs (wake-keeper.ts). 12.1.21 (24.12.2026): also without a meeting
 //   server or a linked device – the helper then connects to nothing and only starts what is open or due.
 //   W (19.11.2026, owner: "vom Handy … auch erwachen lassen. Auch wenn die App komplett zu ist"): my own paired phones are
-//   pinned too, so a phone wakes this PC itself through the meeting server when none of my PCs is online.
+//   pinned too, so a phone wakes this PC itself over a direct channel when none of my PCs is online.
 // - sendWake: the Start button (devices.wake → mesh.ts wake): the meeting server finds the helper by its key's Remote ID,
-//   and one sealed request carries the signed wake (wake-sign.ts) – the relay's existing 'find' and 'pair' frames, so the
-//   meeting server needs no change.
+//   and a direct channel carries the sealed, signed wake (wake-sign.ts). Over the public relays: relay-wake.ts, at the same time.
 // - helperWaits (23.12.2026, devices.waiting): the same find without the wake. A helper that waits proves that the PC is on
 //   and only its Autark is closed – what the views may then say (ui/settings/device-start.ts). It starts nothing.
 // - startResting (24.12.2026, 12.1.3): the start this PC asks for by itself (rest-wake.ts). Its wake is marked, so the helper there
@@ -32,8 +31,8 @@ import { MAX_PINS, WAKE_FILE, signWake, wakeFpOf, type WakeFile } from './wake-s
 
 const NS = 'device';
 const KEY = 'wake';
-/** How long a wake waits for the helper's answer through the meeting server. */
-export const WAKE_REPLY_MS = 10_000;
+/** How long a wake waits for the direct connection and the helper's answer. */
+export const WAKE_REPLY_MS = 20_000;
 /** How long the question "is only its Autark closed?" waits for the meeting server: a view shows the answer, so it is short. */
 export const WAITING_MS = 4_000;
 
@@ -76,10 +75,10 @@ const ownPhone = (record: DeviceRecord): boolean =>
   record.kind === 'phone' && !record.self && !record.revokedAt && record.status !== 'revoked' && !record.personId && Boolean(record.publicKey);
 
 /** The helper's file: the meeting server when one is set, and my own linked PCs and phones as its pins (none: nobody could wake this one). */
-export function wakeFileFor(input: { relay: string | undefined; key: WakeFile['key']; devices: readonly DeviceRecord[] }): WakeFile {
+export function wakeFileFor(input: { relay: string | undefined; find?: boolean; stun?: string[]; key: WakeFile['key']; devices: readonly DeviceRecord[] }): WakeFile {
   const pinned = [...input.devices.filter(ownPc), ...input.devices.filter(ownPhone)];
   const pins = pinned.map((record) => ({ fp: record.fingerprint, pub: record.publicKey! })).slice(0, MAX_PINS);
-  return { v: 1, ...(input.relay ? { relay: input.relay } : {}), key: input.key, pins };
+  return { v: 1, ...(input.relay ? { relay: input.relay } : {}), ...(input.find ? { find: true as const } : {}), ...(input.stun ? { stun: input.stun } : {}), key: input.key, pins };
 }
 
 /** Writes (owner-only file mode where the system has one) or removes <dir>/wake.json; true when written. Never throws. */
@@ -112,12 +111,22 @@ export interface Waker {
 /** `more`: `silent` – no helper waits there; `answered` – its helper did, so that PC is on (wol.ts wakeOwn, sync/wake-near.ts). */
 const unavailable = (message: string, deviceId: string, more: { silent?: true; answered?: true } = {}) => new WorkforceError('unavailable', message, { details: { deviceId, ...more } });
 
-/** The helper of a linked own PC at the meeting server, found under its key; `entry` is undefined when none waits there. */
-async function findHelper(waker: Waker | undefined, record: DeviceRecord | undefined, signal?: AbortSignal) {
+export const silent = (record: DeviceRecord) => unavailable(`${record.name} does not answer: it is off, asleep or offline, or Autark was not closed normally there.`, record.id, { silent: true });
+export const notAccepted = (record: DeviceRecord) => unavailable(`${record.name} did not accept the start.`, record.id, { answered: true });
+export const wakeClosed = (record: DeviceRecord) => new WorkforceError('unavailable', `Autark was closed on ${record.name}.`, { details: { deviceId: record.id, closed: true, answered: true } });
+
+/** An own PC and the key of its helper. */
+export function wakeKeyOf(record: DeviceRecord | undefined): { record: DeviceRecord; pub: string } {
   if (!record || !ownPc(record)) throw new WorkforceError('not_found', 'That PC is not one of your linked PCs.');
   const pub = record.caps.wakeKey;
   if (!pub) throw unavailable(`${record.name} runs an Autark that cannot be started from here yet – start it there once.`, record.id);
-  if (!waker) throw unavailable('Starting goes through the meeting server, and this PC is not connected to one.', record.id);
+  return { record, pub };
+}
+
+/** The helper of a linked own PC at the meeting server, found under its key; `entry` is undefined when none waits there. */
+async function findHelper(waker: Waker | undefined, device: DeviceRecord | undefined, signal?: AbortSignal) {
+  const { record, pub } = wakeKeyOf(device);
+  if (!waker) throw unavailable('Finding the wake helper needs a meeting server, and this PC is not connected to one.', record.id);
   const fp = wakeFpOf(pub);
   return { record, fp, entry: (await waker.find(remoteIdOf(fp), signal, { fp })).find((found) => found.fp === fp && found.pub === pub) };
 }
@@ -140,11 +149,10 @@ export async function startResting(record: DeviceRecord | undefined, online: boo
 }
 
 /** One wake to a linked own PC's helper: found at the meeting server under its key, then the signed wake, sealed; `auto`: this PC asks by itself. */
-export async function sendWake(waker: Waker | undefined, device: DeviceRecord | undefined, sign: (data: Uint8Array) => Uint8Array, now: number, auto = false): Promise<void> {
+export async function sendWake(waker: Waker | undefined, device: DeviceRecord | undefined, sign: (data: Uint8Array) => Uint8Array, now: number, auto = false, nonce = b64url(randomBytes(18))): Promise<void> {
   const { record, fp, entry } = await findHelper(waker, device);
-  if (!entry) throw unavailable(`${record.name} does not answer: it is off, asleep or offline, or Autark was not closed normally there.`, record.id, { silent: true });
-  const reply = await waker!.request(fp, entry.box, signWake(sign, fp, entry.box, now, b64url(randomBytes(18)), auto), { timeoutMs: WAKE_REPLY_MS }) as { ok?: unknown; error?: { code?: unknown } } | undefined;
+  if (!entry) throw silent(record);
+  const reply = await waker!.request(fp, entry.box, signWake(sign, fp, entry.box, now, nonce, auto), { timeoutMs: WAKE_REPLY_MS }) as { ok?: unknown; error?: { code?: unknown } } | undefined;
   if (reply?.ok === true) return;
-  if (reply?.error?.code === WAKE_CLOSED) throw new WorkforceError('unavailable', `Autark was closed on ${record.name}.`, { details: { deviceId: record.id, closed: true, answered: true } });
-  throw unavailable(`${record.name} did not accept the start.`, record.id, { answered: true });
+  throw reply?.error?.code === WAKE_CLOSED ? wakeClosed(record) : notAccepted(record);
 }

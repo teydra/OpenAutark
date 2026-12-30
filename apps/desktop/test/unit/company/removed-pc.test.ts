@@ -7,15 +7,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KEEP_MS, READS_REFUSAL, type Removed } from '../../../src/runtime/company/removed.ts';
 import { commOnlyDevice, toolRefusal } from '../../../src/runtime/devices/comm-only.ts';
-import { b64url } from '../../../src/runtime/devices/keys.ts';
+import { b64url, fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { removalText, type Removal } from '../../../src/shared/company/index.ts';
-import { apart, company as companyOf, join, level, makePc, type Pc } from './pcs.ts';
+import { apart, company as companyOf, join, level, makePc, pair, type Pc } from './pcs.ts';
+import { phoneKeys } from './phone.ts';
 import { World, settle, type HandTimers } from './rig.ts';
 
 const id = (pc: Pc) => pc.dev.identity.deviceId;
 const key = (pc: Pc) => pc.dev.company.selfKey;
 const out = (pc: Pc) => removedHere(pc.dev.db);
+/** The removal it believes, without what the mark keeps beside it: whose word it was first and when it was heard. */
+const word = (pc: Pc) => { const { key: of, at, by } = out(pc) ?? {}; return { key: of, at, by }; };
 /** What the side that refuses or removes does (company/removed.ts). */
 const texts = (pc: Pc) => (pc.dev.company as typeof pc.dev.company & { removed: Pick<Removed, 'refusal' | 'pins' | 'hear'> }).removed;
 /** What `by` answers a dial of the removed `pc`. */
@@ -77,7 +80,7 @@ test('a PC that was off hears it at its next dial, from any PC of the company', 
   b.dev.off = false;
   assert.equal(await dials(b, c), false);
   const kept = a.dev.company.state.removals()[0]!;
-  assert.deepEqual(out(b), { key: key(b), at: kept.at, by: key(c) }, 'the CEO\'s other PC says it in its own name, with the time it happened');
+  assert.deepEqual(word(b), { key: key(b), at: kept.at, by: key(c) }, 'the CEO\'s other PC says it in its own name, with the time it happened');
   assert.equal(kept.by, key(a));
   assert.equal(halted.length, 1);
 });
@@ -122,7 +125,7 @@ test('a CEO\'s new PC removes one, and only a member\'s PC is there to say so: a
 
   t.dev.off = false;
   assert.equal(await dials(t, b), false);
-  assert.deepEqual(out(t), { key: key(t), at: kept.at, by: key(b) }, 'the removed one believes the member\'s PC');
+  assert.deepEqual(word(t), { key: key(t), at: kept.at, by: key(b) }, 'the removed one believes the member\'s PC');
 
   // what the member's PC says at a link-up, before any list of it is taken
   const heard = await c.dev.company.state.receive(b.dev.company.state.message(undefined, (removal) => b.dev.company.passedOn(removal)), key(b));
@@ -151,7 +154,7 @@ test('taken out by a PC that joined while it was off: it hears it from the one i
   assert.deepEqual([lists(), out(b)], [before, undefined]);
   b.dev.off = false;
   await dials(b, a);
-  assert.deepEqual(out(b), { key: key(b), at: by.at, by: key(a) });
+  assert.deepEqual(word(b), { key: key(b), at: by.at, by: key(a) });
 });
 
 test('taken out by a PC that was out itself by then: a PC that has not heard that yet refuses the dial, and it is not believed', async () => {
@@ -284,11 +287,39 @@ test('each PC of the CEO waits for the removed one at the meeting server, for 30
   await remove(a, b);
   await level(a, c);
   const { at } = a.dev.company.state.removals()[0]!;
-  const waits = [{ fp: b.dev.identity.fingerprint, pub: key(b), until: at + KEEP_MS }];
-  assert.deepEqual([pins(a), pins(c)], [waits, waits], 'also the one that did not remove it');
+  const waits = (heard: number) => [{ fp: b.dev.identity.fingerprint, pub: key(b), until: heard + KEEP_MS }];
+  assert.deepEqual([pins(a), pins(c)], [waits(at), waits(c.s.clock.now())], 'also the one that did not remove it, from when it heard that by its own clock');
   assert.deepEqual(pins(b), [], 'the removed one waits for nobody');
   a.clock.advance(at + KEEP_MS - a.s.clock.now());
   assert.deepEqual(pins(a), []);
   a.clock.advance(-2 * KEEP_MS);
   assert.deepEqual(pins(a), [], 'a removal far ahead of this clock does not hold it longer');
+});
+
+test('a removed phone is waited for at the meeting server too, for 30 days or until it is paired again', async () => {
+  const { a, b } = await two();
+  const keys = phoneKeys();
+  const phone = a.dev.numbers.device(await pair(a, { keys }))!;
+  await level(a, b);
+  assert.deepEqual([texts(a).pins(), texts(b).pins()], [[], []]);
+  a.clock.advance(1000);
+  a.dev.company.remove(phone.key);
+  await level(a, b);
+  const at = a.dev.numbers.deviceByKey(phone.key)!.removedAt!;
+  const waits = [{ fp: fingerprintOf(fromB64url(phone.key)), pub: phone.key, until: at + KEEP_MS }];
+  assert.deepEqual([texts(a).pins(), texts(b).pins()], [waits, waits], 'on each PC: the phone may know only one of them');
+  b.clock.advance(at + KEEP_MS - b.s.clock.now());
+  assert.deepEqual(texts(b).pins(), []);
+  a.clock.advance(1000);
+  await pair(a, { keys });
+  assert.deepEqual(texts(a).pins(), [], 'paired again: its new row says it');
+});
+
+test('a phone whose row ended for another one of the same phone is not waited for', async () => {
+  const { a } = await two();
+  const old = a.dev.numbers.device(await pair(a))!;
+  a.clock.advance(3_600_000); // a phone in use a moment ago is not replaced
+  await pair(a, { replace: true });
+  assert.notEqual(a.dev.numbers.deviceByKey(old.key)!.removedAt, undefined);
+  assert.deepEqual(texts(a).pins(), []);
 });

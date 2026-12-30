@@ -18,11 +18,12 @@ import java.util.Map;
 
 final class OfferCode {
     private static final class Shown {
+        final int slot;
         final String text, code;
         final Runnable cancel;
         /** Not before this moment (uptime): a device that lets the phone in by itself needs no code. */
         final long due;
-        Shown(String text, String code, long due, Runnable cancel) { this.text = text; this.code = code; this.due = due; this.cancel = cancel; }
+        Shown(int slot, String text, String code, long due, Runnable cancel) { this.slot = slot; this.text = text; this.code = code; this.due = due; this.cancel = cancel; }
     }
 
     /** By the company's key, in the order they were asked for: the first one shows. */
@@ -35,8 +36,8 @@ final class OfferCode {
     private OfferCode() {}
 
     /** Shows it on the screen that is open, else on the next one; after `quietMs` when the other device may need no code. */
-    static void show(String key, String text, String code, long quietMs, Runnable cancel) {
-        WAITING.put(key, new Shown(text, code, SystemClock.uptimeMillis() + quietMs, cancel));
+    static void show(String key, int slot, String text, String code, long quietMs, Runnable cancel) {
+        WAITING.put(key, new Shown(slot, text, code, SystemClock.uptimeMillis() + quietMs, cancel));
         if (key.equals(openKey)) close();
         if (quietMs > 0) MAIN.postDelayed(() -> again(MainActivity.front()), quietMs);
         else again(MainActivity.front());
@@ -51,10 +52,11 @@ final class OfferCode {
 
     static void again(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
-        if (open != null && on == activity) return;
+        int slot = MainActivity.selectedUser();
+        if (open != null && on == activity && WAITING.get(openKey).slot == slot) return;
         close(); // it stood on a screen that is gone
         String next = null;
-        for (Map.Entry<String, Shown> row : WAITING.entrySet()) if (next == null && row.getValue().due <= SystemClock.uptimeMillis()) next = row.getKey();
+        for (Map.Entry<String, Shown> row : WAITING.entrySet()) if (next == null && row.getValue().slot == slot && row.getValue().due <= SystemClock.uptimeMillis()) next = row.getKey();
         if (next == null) return;
         String key = next;
         Shown shown = WAITING.get(key);
@@ -62,6 +64,7 @@ final class OfferCode {
         LinearLayout column = look.column(look.bg);
         column.addView(look.text(shown.text, 18, look.ink, true), look.spaced(16, 0));
         TextView digits = look.text(CodeWords.spaced(shown.code), 44, look.ink, true);
+        digits.setVisibility(shown.code.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE); // only the Accept there is left
         digits.setMaxLines(1);
         digits.setAutoSizeTextTypeUniformWithConfiguration(20, 44, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         column.addView(digits, look.spaced(16, 64));

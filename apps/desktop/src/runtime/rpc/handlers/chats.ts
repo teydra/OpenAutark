@@ -22,14 +22,14 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, type ConversationSettings, type ConversationSummary, type KeepTime } from '../../../shared/model/chat.ts';
 import { OUTSIDE_LINK_HELP, OUTSIDE_LINK_MAX, outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
-import { meetingLink } from '../../../shared/model/outside-meeting.ts';
+import { seatLink } from '../../../shared/model/outside-meeting.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
 import { isMeeting, isRestricted, whenOf, type MeetingWhen } from '../../../shared/model/meeting.ts';
 import { canMatchRoom } from '../../../shared/model/room-topics.ts';
 import { timedMeetings } from '../../calendar/meetings.ts';
 import { INVITED_ADD } from '../../chat/members-change.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
-import { lookAt } from '../../chat/glance.ts';
+import { looked } from '../../chat/ask-words.ts';
 import { setParent } from '../../chat/children.ts';
 import { oldLines, oldRemoved } from '../../chat/old-lines.ts';
 import { SHARED_ROOMS, sharedRooms } from '../../chat/shared-rooms.ts';
@@ -66,7 +66,7 @@ function checkDeviceSettings(ctx: HandlerContext, settings: Partial<Conversation
 function outsideLink(value: unknown, param = 'settings.outsideLink'): string | undefined {
   if (typeof value === 'string' && !value.trim()) return undefined;
   const link = typeof value === 'string' ? outsideLinkOf(value) : undefined;
-  if (!link || !meetingLink(link)) throw new WorkforceError('bad_request', OUTSIDE_LINK_HELP, { details: { param } });
+  if (!link || !seatLink(link)) throw new WorkforceError('bad_request', OUTSIDE_LINK_HELP, { details: { param } });
   return link;
 }
 
@@ -180,10 +180,10 @@ export function register(table: HandlerTable): void {
     const summary = named(ctx.services, who, ctx.services.chats.summary(access.chat.id));
     return access.readOnly ? { ...summary, readOnly: true } : summary;
   });
-  table.add('chats.look', { ...PEOPLE, params: { type: 'object', description: 'Somebody has this chat before them while work runs for it: its jobs may get short progress lines (runtime/chat/glance.ts).', properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'] } }, (params, ctx) => {
-    const { chat } = actorOf(ctx).reads(id(input(params)));
-    if (!asideScope(ctx.scope)) void lookAt(ctx.services, chat.id); // an agent with the app on its own screen is nobody who looks
-    return { ok: true };
+  table.add('chats.look', { ...PEOPLE, params: { type: 'object', description: 'Somebody has this chat before them while work runs for it: its jobs may get short progress lines (runtime/chat/glance.ts), its open questions (asks: their to-dos) a few words each.', properties: { id: { type: 'string', maxLength: 128 }, asks: { type: 'array', items: { type: 'string', maxLength: 128 }, maxItems: 20 } }, required: ['id'] } }, (params, ctx) => {
+    const o = input(params), who = actorOf(ctx), { chat } = who.reads(id(o)), asks = optIds(o, 'asks', 20);
+    if (asideScope(ctx.scope)) return { ok: true }; // an agent with the app on its own screen is nobody who looks
+    return { ok: true, ...looked(ctx.services, chat.id, asks, who.id) };
   });
   table.add('chats.create', { ...PEOPLE, agent: chatNeed, params: {
     type: 'object',

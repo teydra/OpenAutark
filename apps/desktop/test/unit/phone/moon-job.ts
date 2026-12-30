@@ -1,5 +1,4 @@
-// One Moonwalk job on a pretend phone, from the worker's line to the touch, while both checks answer "harmless": what stays
-// unpressed was held by the guard alone. Never: a real phone, model, app or account.
+// One Moonwalk job on a pretend phone, from the worker's line to the touch. Never: a real phone, model, app or account.
 import assert from 'node:assert/strict';
 import type { MoonScreen } from '../../../src/runtime/phone/moon-touch.ts';
 import { workPhoneMoon, type PhoneMoonWork } from '../../../src/runtime/phone/moon-work.ts';
@@ -13,17 +12,17 @@ type Line = string | ((n: Aim) => string);
 /** A name as the worker is shown it: without signs nobody sees. */
 const escaped = (text: string): string => text.normalize('NFC').replace(/\p{Cf}/gu, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Works one screen with these answers of the worker; both checks always say "harmless". */
-export async function work(rows: Row[], lines: Line[], more: Partial<MoonScreen> = {}, onAct?: (phone: PretendPhone, act: string) => void) {
+/** Works one screen with these answers of the worker. */
+export async function work(rows: Row[], lines: Line[], more: Partial<MoonScreen> = {}, onAct?: (phone: PretendPhone, act: string) => void, own: { job?: string; secrets?: object; app?: string } = {}) {
   const phone = new PretendPhone(rows, more);
   if (onAct) phone.onAct = (act) => onAct(phone, act);
   const h = await company([entered('acc_key', 'anthropic')]);
-  Object.assign(h.services, { secrets: { redact: (s: string) => s }, spend: { record: () => {} } });
+  Object.assign(h.services, { secrets: own.secrets ?? { redact: (s: string) => s }, spend: { record: () => {} } });
   const seen: string[] = [];
   const missed: string[] = [];
   let at = 0;
   const mock = provider((sent: Sent) => {
-    if (!JSON.stringify(sent.body.system ?? '').includes('You work one Android phone')) return answered('harmless');
+    if (/sonnet/.test(String(sent.body.model))) return answered('x "stop"'); // the stronger model, asked before the worker's x ends the job
     const text = JSON.stringify(sent.body.messages);
     seen.push(text);
     const line = [...lines, 'x "stop"'][Math.min(at, lines.length)]!;
@@ -36,12 +35,12 @@ export async function work(rows: Row[], lines: Line[], more: Partial<MoonScreen>
       return all.at(-1)?.[1] ?? '999';
     }));
   });
-  const phoneOf = { moon: async (_serial: string | undefined, args: Record<string, unknown>) => phone.step(args), open: async () => {}, appFor: async () => ({ pkg: phone.now.pkg }) };
+  const phoneOf = { moon: async (_serial: string | undefined, args: Record<string, unknown>) => (args.act === 'open' ? { ...await phone.step({ still: true }) as object, done: true } : phone.step(args)), open: async () => {}, appFor: async () => ({ pkg: phone.now.pkg }) };
   const { result } = await workPhoneMoon(h.services, {
-    job: 'Look what is on this screen and go on.', phone: phoneOf as unknown as PhoneMoonWork['phone'], signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1',
+    job: own.job ?? 'Look what is on this screen and go on.', phone: phoneOf as unknown as PhoneMoonWork['phone'], signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1', ...(own.app ? { app: own.app } : {}),
   }, { fetch: mock.fetch, pause: noPause });
   assert.deepEqual(missed, [], `the test itself: not on the screen the worker was sent: ${seen[0]?.slice(-600)}`);
-  return { phone, result, seen, sent: JSON.stringify(mock.sent.map((s) => s.body)) };
+  return { phone, result, seen, sent: JSON.stringify(mock.sent.map((s) => s.body)), events: JSON.stringify(h.events) };
 }
 
 export const ROOT: Row = { cls: 'FrameLayout' };

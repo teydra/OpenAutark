@@ -2,8 +2,11 @@
 // or an agent), their word per app and per caller on top. Off until they switch it on; an app that is off leaves only its
 // package and name behind. A caller's name comes from outside: it narrows on any app, and widens only where the phone
 // takes it from the person's own contacts.
+// An app whose rule names an agent (agentId) is one the person switched on for it in the settings: its calls are answered.
 // Owns: the rules (kv 'appcalls.rules'), the choice 'off', 'only me' or only set-up apps (kv 'appcalls.default'), the named callers
-// (kv 'appcalls.callers'), one row per person each, and when a phone's call watch last spoke (kv 'appcalls.watch').
+// (kv 'appcalls.callers'), one row per person each, when a phone's call watch last spoke (kv 'appcalls.watch'),
+// that a phone told its calling apps (kv 'appcalls.installed'), whether an app's sound was ever heard (kv 'appcalls.sound') and
+// the Android build on which a phone kept the sound of its ordinary calls to itself (kv 'appcalls.deaf', by phone).
 // Never: keeps who called or when.
 
 import { APP_CALL_MAX, type AppCallCaller, type AppCallChoice, type AppCallMode, type AppCallRule } from '../../../shared/model/app-calls.ts';
@@ -15,14 +18,19 @@ const NS = 'appcalls.rules';
 const DEFAULT_NS = 'appcalls.default';
 const CALLERS_NS = 'appcalls.callers';
 const WATCH_NS = 'appcalls.watch';
+const INSTALLED_NS = 'appcalls.installed';
+const SOUND_NS = 'appcalls.sound';
+const DEAF_NS = 'appcalls.deaf';
 
 /** The phone apps of Android and Samsung. */
 export const DIALERS: ReadonlySet<string> = new Set(['com.android.dialer', 'com.google.android.dialer', 'com.samsung.android.dialer', 'com.android.server.telecom', 'com.android.incallui', 'com.samsung.android.incallui']);
+/** An ordinary phone call. Android's telecom service shows other apps' calls too, so nothing of its counts as one. */
+export const ordinary = (app: string): boolean => DIALERS.has(app) && app !== 'com.android.server.telecom';
 /** Their call shows a saved contact's name, an unsaved caller as a number (WhatsApp may add their own name behind a ~).
  *  Every other app shows whatever name the caller gave themselves. */
 const CONTACT_NAMES: ReadonlySet<string> = new Set([
   // Android's telecom service also shows other apps' calls, under whatever name the caller chose.
-  ...[...DIALERS].filter((app) => app !== 'com.android.server.telecom'), 'com.whatsapp', 'com.whatsapp.w4b',
+  ...[...DIALERS].filter(ordinary), 'com.whatsapp', 'com.whatsapp.w4b',
 ]);
 /** Offered before their first call: their package is the same on every phone (a dialer's is not). */
 const USUAL: readonly AppCallRule[] = [{ app: 'com.whatsapp', label: 'WhatsApp', mode: 'off' }, { app: 'com.discord', label: 'Discord', mode: 'off' }];
@@ -50,17 +58,33 @@ export function setCallDefault(s: Deps, personId: string, value: CallDefault): v
 function resolved(rule: AppCallRule, helperId: string | undefined, chosen: CallDefault): AppCallRule {
   if (chosen === 'off') return { ...rule, mode: 'off' };
   // Under 'only me' an app given to an agent that is gone stays with the person.
-  if (chosen === 'private') return rule.discovered || (rule.mode === 'agent' && !helperId) ? { ...rule, mode: 'private' } : rule;
+  if (chosen === 'private') return rule.discovered || (rule.mode === 'agent' && !rule.agentId && !helperId) ? { ...rule, mode: 'private' } : rule;
   if (!rule.discovered) return rule;
   if (helperId && !chosen) return { ...rule, mode: 'agent' };
   return { app: rule.app, label: rule.label, mode: 'off' };
 }
 
-/** Every app seen or set up, as stored; the usual ones also before their first call. */
+/** Every app seen or set up, as stored; the usual ones also before their first call, until a phone said what it has. */
 export function knownApps(s: Deps, personId: string): AppCallRule[] {
   const rules = stored(s, personId);
+  if (new KvRepo(s.db).get<boolean>(INSTALLED_NS, personId)) return rules;
   const unseen = USUAL.filter((usual) => !rules.some((rule) => rule.app === usual.app)).map((usual): AppCallRule => ({ ...usual, discovered: true }));
   return [...rules, ...unseen];
+}
+
+/** The app whose rule holds for a call of `app`: a phone shows ordinary calls through its phone app or a call screen of its
+ *  own, and the person's word about one of them counts for all. */
+export function ruledBy(s: Deps, personId: string, app: string): string {
+  if (!ordinary(app)) return app;
+  const set = stored(s, personId).filter((rule) => ordinary(rule.app) && !rule.discovered);
+  return (set.find((rule) => rule.app === app) ?? set[0])?.app ?? app;
+}
+
+/** The same for the settings: a phone's screens that were only seen need no row beside the one set up, or beside the phone app. */
+export function oneForPhone(rules: AppCallRule[]): AppCallRule[] {
+  const phones = rules.filter((rule) => ordinary(rule.app));
+  const shown = phones.find((rule) => !rule.discovered) ?? phones.find((rule) => !rule.app.endsWith('.incallui')) ?? phones[0];
+  return rules.filter((rule) => !ordinary(rule.app) || rule === shown || !rule.discovered);
 }
 
 /** `chosen`: the rules as they would read under another choice. */
@@ -86,6 +110,47 @@ export function sawApp(s: Deps, personId: string, app: string, label: string, he
   if (!kept) return { app, label, mode: 'off' }; // no room to offer an Off switch
   save(s, personId, [...kept, added]);
   return resolved(added, helperId, chosen);
+}
+
+/** The calling apps on the person's phone, told by the phone: offered in the settings, never set up by this. */
+export function sawInstalled(s: Deps, personId: string, apps: ReadonlyArray<{ app: string; label: string }>): void {
+  if (!apps.length) return;
+  for (const { app, label } of apps) if (!stored(s, personId).some((rule) => rule.app === app)) sawApp(s, personId, app, label);
+  new KvRepo(s.db).set(INSTALLED_NS, personId, true, s.clock.now());
+}
+
+/** Everything was off: what was set up before that does not come back with the first app or caller switched on. */
+export function startFresh(s: Deps, personId: string): void {
+  if (callDefault(s, personId) !== 'off') return;
+  for (const rule of stored(s, personId)) resetRule(s, personId, rule.app);
+  setCallDefault(s, personId, 'rules');
+}
+
+/** The person's choice for one app in the settings: what they see there afterwards is what holds. */
+export function switchApp(s: Deps, personId: string, app: string, mode: AppCallMode, title?: string, agent?: { agentId: string; company: boolean }): void {
+  if (mode !== 'off') startFresh(s, personId);
+  setRule(s, personId, app, mode, title);
+  if (ordinary(app)) for (const rule of stored(s, personId)) if (rule.app !== app && ordinary(rule.app) && !rule.discovered) resetRule(s, personId, rule.app);
+  if (!agent) return;
+  save(s, personId, stored(s, personId).map((rule) => (rule.app === app ? { ...rule, agentId: agent.agentId, ...(agent.company ? { company: true as const } : {}) } : rule)));
+  if (appSound(s, personId, app) === false) new KvRepo(s.db).delete(SOUND_NS, `${personId}/${app}`); // they want it tried again
+  if (ordinary(app)) for (const { key } of new KvRepo(s.db).list<string>(DEAF_NS)) setDeafBuild(s, key, undefined);
+}
+
+export const deafBuild = (s: Pick<Deps, 'db'>, deviceId: string): string | undefined => new KvRepo(s.db).get<string>(DEAF_NS, deviceId);
+
+export const anyDeaf = (s: Pick<Deps, 'db'>): boolean => new KvRepo(s.db).list<string>(DEAF_NS).length > 0;
+
+export function setDeafBuild(s: Deps, deviceId: string, build: string | undefined): void {
+  if (build === undefined) new KvRepo(s.db).delete(DEAF_NS, deviceId);
+  else new KvRepo(s.db).set(DEAF_NS, deviceId, build, s.clock.now());
+}
+
+/** Whether the app's sound ever reached the AI: false after a call that was silent from its first second, undefined untried. */
+export const appSound = (s: Deps, personId: string, app: string): boolean | undefined => new KvRepo(s.db).get<boolean>(SOUND_NS, `${personId}/${app}`);
+
+export function setAppSound(s: Deps, personId: string, app: string, heard: boolean): void {
+  if (appSound(s, personId, app) !== heard) new KvRepo(s.db).set(SOUND_NS, `${personId}/${app}`, heard, s.clock.now());
 }
 
 /** `title` absent keeps the stored one, '' removes it. `appName`: the label of an app no call was seen from. */
@@ -141,10 +206,11 @@ const SAID: Record<AppCallMode, string> = { off: 'off', private: 'only me', comp
 /** What differs from the one choice, one line each, so a wider reach than it says never stays unseen. */
 export function callExceptions(s: Deps, personId: string, choice: AppCallChoice, helperId: string | undefined): string[] {
   const usual: AppCallMode = choice === 'off' ? 'off' : choice === 'me' ? 'private' : 'agent';
-  const said = (mode: AppCallMode): AppCallMode => (mode === 'agent' && !helperId && choice === 'me' ? 'private' : mode);
+  const said = (mode: AppCallMode, own?: string): AppCallMode => (mode === 'agent' && !own && !helperId && choice === 'me' ? 'private' : mode);
   const lines = new Set<string>();
   for (const rule of stored(s, personId)) {
-    if (!rule.discovered && said(rule.mode) !== usual) lines.add(`${rule.label}: ${SAID[said(rule.mode)]}`);
+    const mode = said(rule.mode, rule.agentId);
+    if (!rule.discovered && mode !== usual) lines.add(`${rule.label}: ${SAID[mode]}`);
     if (rule.title) lines.add(`${rule.label} calls are named “${rule.title}”`);
   }
   for (const caller of listCallers(s, personId)) lines.add(`${caller.name}: ${SAID[said(caller.mode)]}`);

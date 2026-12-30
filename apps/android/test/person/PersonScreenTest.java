@@ -31,6 +31,10 @@ public class PersonScreenTest {
         tests.put("what an agent did takes every press before it away", PersonScreenTest::agent);
         tests.put("typed: the new phone shows two digits, they are typed on the old one, and it is in", PersonScreenTest::typed);
         tests.put("scanned: the camera reads the code, two digits, and it is in", PersonScreenTest::scanned);
+        tests.put("four digits, and the first two where a page is older, on either side", PersonScreenTest::fourPlaces);
+        tests.put("this version's code: the camera alone brings the phone in", PersonScreenTest::newCode);
+        tests.put("the copied link: the phone that gave it says yes", PersonScreenTest::byLink);
+        tests.put("what a pasted text brings", PersonScreenTest::pasted);
         tests.put("without the person's press nothing is asked, let in, sent away or removed", PersonScreenTest::noPress);
         tests.put("an agent that uses the phone gets nothing done, not even right after the person's press", PersonScreenTest::agentWorks);
         tests.put("with a screen reader the page says why", PersonScreenTest::reader);
@@ -45,7 +49,18 @@ public class PersonScreenTest {
         tests.put("many changes at once are one word for the page", PersonScreenTest::news);
         tests.put("sent away, removed, and who would go as well", PersonScreenTest::others);
         tests.put("companies of the other devices: seen without a press, loaded only with the person's own", PersonScreenTest::companies);
+        tests.put("friends on the page: added by the number, a line, a call, removed", PersonScreenTest::friends);
+        tests.put("a friend's code: its picture, and the camera that reads it", PersonScreenTest::friendCode);
+        tests.put("a friend's code ends with its page", PersonScreenTest::friendCodeGone);
+        tests.put("no agent makes or ends a friendship, and another screen hears nothing of friends", PersonScreenTest::friendAgent);
+        tests.put("what a friend's call may bring", PersonScreenTest::friendShapes);
+        tests.put("a friend's notice opens the chat once", PersonScreenTest::friendNotice);
         tests.put("while My ID does not run the page hears so", PersonScreenTest::off);
+        tests.put("a phone without a company: the person says who they are, and has a My ID of their own", PersonScreenTest::newUser);
+        tests.put("a company's page neither sets up a person nor hears of one", PersonScreenTest::notHere);
+        tests.put("a person is set up by their own finger, with a name and a small picture", PersonScreenTest::newUserShape);
+        tests.put("nobody yet, or a request that runs: no My ID begins by itself", PersonScreenTest::nobody);
+        tests.put("a My ID that could not begin takes nobody away and is tried once for each page", PersonScreenTest::begunOnce);
         Map<String, PersonLineTest.Case> cases = new LinkedHashMap<>();
         for (Map.Entry<String, Runnable> one : tests.entrySet()) cases.put(one.getKey(), any -> one.getValue().run());
         List<Map<String, Object>> own = new ArrayList<>();
@@ -209,6 +224,8 @@ public class PersonScreenTest {
         String noCamera;
         PersonPage.Scan scan;
         int off, calls;
+        /** The page of this version: it can show four digits. */
+        boolean four;
 
         Screen(Home home) {
             this.home = home;
@@ -221,6 +238,7 @@ public class PersonScreenTest {
                 return runs;
             }, world.time::post, world.time);
             home.tells = page::updated;
+            home.hears = page::friends;
             load();
         }
 
@@ -234,8 +252,17 @@ public class PersonScreenTest {
         }
         @Override public void cameraOff() { off++; }
         @Override public boolean ofCompany(String code) { return code.equals(COMPANY); }
-        @Override public String picture(String text) { return "data:image/png;base64," + text.length(); }
+        String pictured;
+        @Override public String picture(String text) { pictured = text; return "data:image/png;base64," + text.length(); }
         @Override public void digits(boolean shown) { digits = shown; }
+        /** Null: a company's page. */
+        Map<String, Object> person;
+        String unsaved;
+        @Override public Map<String, Object> home() { return person == null ? null : new LinkedHashMap<>(person); }
+        @Override public String newUser(String name, String picture) {
+            if (unsaved == null) person = Json.map("name", name);
+            return unsaved;
+        }
 
         /** The page is loaded, the first time or again. */
         List<Map<String, Object>> load() {
@@ -251,6 +278,7 @@ public class PersonScreenTest {
             String id = "page:" + ++calls;
             Map<String, Object> word = Json.map("t", "myId", "id", id, "call", call);
             if (params.length > 0) word.put("params", Json.map(params));
+            else if (four && call.equals("get")) word.put("params", Json.map("four", true));
             page.heard(Json.write(word));
             settle();
             return id;
@@ -321,10 +349,188 @@ public class PersonScreenTest {
         return both;
     }
 
+    /** Both know the way without the server as well. */
+    private static Screen[] bothWays(boolean four) {
+        World world = new World();
+        world.air = new PlayedAir(world.time);
+        Home[] homes = { world.home("Office", PersonServiceTest.together(1)[0]), world.home("Phone", new Phone()) };
+        for (Home one : homes) one.start();
+        world.later(MINUTE);
+        Screen[] both = { new Screen(homes[0]), new Screen(homes[1]) };
+        for (Screen one : both) { one.four = four; one.gets("get"); }
+        return both;
+    }
+
+    /** Two pages of this version: four digits. An older page on either side: two, and the phone still comes in. */
+    private static void fourPlaces() {
+        for (boolean asks : new boolean[] { true, false }) for (boolean takes : new boolean[] { true, false }) {
+            Screen[] both = bothWays(asks);
+            Screen office = both[0], phone = both[1];
+            office.four = takes;
+            phone.tap();
+            phone.gets("connect", "number", office.number());
+            phone.world.later(5 * SECOND);
+            String digits = phone.shownDigits(), when = "asks " + asks + ", takes " + takes;
+            equal(asks ? 4 : 2, digits.length(), "digits on the new phone, " + when);
+            equal(asks ? 4.0 : null, office.asking().get("digits"), "places, " + when);
+            equal(Json.map("ok", true, "device", "Phone"), office.types(takes ? digits : digits.substring(0, 2)), "the answer, " + when);
+            phone.world.later(MINUTE);
+            together(office, phone);
+        }
+    }
+
+    /** The code of this version, by the camera: nothing to type, nothing to answer, whatever the page knows. */
+    private static void newCode() {
+        for (boolean four : new boolean[] { true, false }) {
+            Screen[] both = bothWays(four);
+            Screen office = both[0], phone = both[1];
+            Map<String, Object> code = office.gets("qr", "size", "large");
+            equal(office.number(), code.get("number"), "the number beside it");
+            phone.tap();
+            String id = phone.asks("scan");
+            check(phone.scan.read((String) code.get("url"), said -> check(false, said)), "the camera closes");
+            phone.settle();
+            check(cast(phone.result(id)).get("joining") != null, "the page hears that it asks");
+            phone.world.later(MINUTE);
+            together(office, phone);
+        }
+    }
+
+    /** The copied link: the phone that gave it says yes, with a finger of its own. */
+    private static void byLink() {
+        Screen[] both = bothWays(true);
+        Screen office = both[0], phone = both[1];
+        equal(PersonPage.NOT_YOU, office.refused("link"), "a link nobody pressed for");
+        office.tap();
+        String url = (String) office.gets("link").get("url");
+        equal(url, OwnInput.pasted("Open this: " + url + "\nBye"), "what the new phone finds in the text it pastes");
+        phone.tap();
+        phone.gets("connect", "url", url);
+        phone.world.later(5 * SECOND);
+        equal(null, phone.joining().get("digits"), "nothing to type");
+        equal(true, phone.joining().get("scanned"), "it waits");
+        String id = (String) cast(office.asking().get("tap")).get("id");
+        equal(PersonPage.NOT_YOU, office.refused("own", "id", id, "yes", true), "a yes nobody pressed");
+        office.tap();
+        String yes = office.asks("own", "id", id, "yes", true);
+        phone.world.later(2 * SECOND);
+        equal(Json.map("ok", true, "device", "Phone"), office.result(yes), "the answer");
+        phone.world.later(MINUTE);
+        together(office, phone);
+    }
+
+    private static void pasted() {
+        char[] value = new char[91];
+        Arrays.fill(value, 'a');
+        String link = "https://openautark.com/my-id/#id2." + new String(value) + ".id";
+        equal(link, OwnInput.pasted(link), "the link alone");
+        equal(link, OwnInput.pasted("  " + link + ".\n"), "with a full stop behind it");
+        equal("123456789", OwnInput.pasted(" 123 456-789 "), "the digits");
+        for (String no : new String[] { null, "", "12345678", "1234567890", "call 123456789", link.replace("id2", "id1"), link + "x", link.replace("https", "http"),
+                link.replace("openautark.com", "openautark.com.example.org"), link.replace("aaaa.id", ".id"), link + new String(new char[4000]).replace('\0', ' ') })
+            equal(null, OwnInput.pasted(no), "nothing of a My ID: " + no);
+        OwnInput pad = new OwnInput();
+        pad.pressed("connect", link, null, false);
+        check(!pad.takes("connect", Json.map("url", link + "x")), "another link");
+        pad.pressed("connect", link, null, false);
+        check(!pad.takes("connect", Json.map("number", "123456789")), "a number instead of the link");
+        pad.pressed("connect", link, null, false);
+        check(pad.takes("connect", Json.map("url", link)), "the pasted link");
+    }
+
     private static void together(Screen office, Screen phone) {
         equal("in", phone.home.is(), "the new phone");
         equal(office.home.root(), phone.home.root(), "one My ID");
         equal(PersonServiceTest.set(office.home.me(), phone.home.me()), office.home.in(), "whom the office knows");
+    }
+
+    // ------------------------------------------------------------------ a phone without a company
+
+    private static final String PICTURE = "data:image/png;base64,AAAA";
+
+    /** A new phone on the page without a company. */
+    private static Screen alone() {
+        Screen phone = two()[1];
+        phone.person = Json.map();
+        return phone;
+    }
+
+    private static void newUser() {
+        Screen phone = alone();
+        Map<String, Object> before = phone.gets("get");
+        equal("ask", before.get("is"), "a new phone");
+        equal(Json.map(), before.get("home"), "nobody uses it yet");
+        phone.tap();
+        String id = phone.asks("newUser", "name", "Mia", "picture", PICTURE);
+        phone.world.later(5 * SECOND);
+        Map<String, Object> after = cast(phone.result(id));
+        equal(Json.map("name", "Mia"), after.get("home"), "who uses it");
+        equal("in", after.get("is"), "with a My ID of their own");
+        check(phone.gets("get").get("number") != null, "and its number, for another device");
+        equal("in", phone.home.is(), "the phone itself");
+    }
+
+    private static void notHere() {
+        Screen phone = two()[1];
+        phone.tap();
+        equal(PersonPage.NOT_HERE, phone.refused("newUser", "name", "Mia"), "a company's page");
+        equal(null, phone.person, "nobody was set up");
+        check(!phone.gets("get").containsKey("home"), "a company's page hears nothing of a person");
+        equal("ask", phone.home.is(), "and no My ID began");
+    }
+
+    private static void newUserShape() {
+        Screen phone = alone();
+        equal(PersonPage.NOT_YOU, phone.refused("newUser", "name", "Mia"), "no finger");
+        phone.acted = phone.now();
+        phone.tap();
+        equal(PersonPage.AGENT, phone.refused("newUser", "name", "Mia"), "an agent");
+        phone.acted = 0;
+        phone.tap();
+        for (Object[] wrong : new Object[][] { {}, { "name", "" }, { "name", String.join("", Collections.nCopies(81, "a")) }, { "name", 7 },
+            { "name", "Mia", "picture", "https://openautark.com/a.png" }, { "name", "Mia", "picture", null }, { "name", "Mia", "id", "x" },
+            { "name", "Mia", "picture", "data:image/png;base64," + String.join("", Collections.nCopies(FirstUser.PICTURE_MOST, "A")) } })
+            equal(PersonPage.WRONG, phone.refused("newUser", wrong), "what it may bring");
+        equal(Json.map(), phone.person, "nobody was set up");
+        phone.unsaved = "Enter a name.";
+        equal("Enter a name.", phone.refused("newUser", "name", "Mia"), "what the phone says");
+        phone.runs = false;
+        phone.unsaved = null;
+        phone.tap();
+        equal(PersonPage.OFF, phone.refused("newUser", "name", "Mia"), "My ID does not run");
+        equal(Json.map(), phone.person, "then nobody is set up either");
+    }
+
+    private static void nobody() {
+        Screen[] both = two();
+        Screen office = both[0], phone = both[1];
+        phone.person = Json.map();
+        phone.gets("get");
+        phone.world.later(5 * SECOND);
+        equal("ask", phone.gets("get").get("is"), "nobody said who they are");
+        phone.tap();
+        phone.gets("connect", "number", office.number());
+        phone.world.later(5 * SECOND);
+        phone.person = Json.map("name", "Mia"); // set up meanwhile
+        phone.load();
+        check(phone.joining() != null, "the request still runs");
+        office.types(phone.shownDigits());
+        phone.world.later(5 * SECOND);
+        together(office, phone);
+        equal(Json.map("name", "Mia"), phone.gets("get").get("home"), "the person stays");
+    }
+
+    private static void begunOnce() {
+        Screen phone = alone();
+        phone.person = Json.map("name", "Mia"); // the app ended between the person and their My ID
+        phone.home.phone.disk.full = true;
+        equal("ask", phone.gets("get").get("is"), "no room for a My ID");
+        equal(Json.map("name", "Mia"), phone.gets("get").get("home"), "the person stays");
+        phone.home.phone.disk.full = false;
+        phone.world.later(MINUTE);
+        equal("ask", phone.gets("get").get("is"), "not again on this page");
+        phone.load();
+        equal("in", phone.gets("get").get("is"), "but on the next one");
     }
 
     private static void typed() {
@@ -469,7 +675,7 @@ public class PersonScreenTest {
         phone.tap();
         Object[][] wrong = {
             { "rename" }, { "" }, { "myId.get" }, { "open" }, { "get", "digits", true }, { "first", "instead", "yes" }, { "first", "instead", null },
-            { "connect" }, { "connect", "url", code }, { "connect", "number", number, "url", code }, { "connect", "number", 123456789 },
+            { "connect" }, { "connect", "url", "" }, { "get", "four", "yes" }, { "own" }, { "own", "id", "e1" }, { "own", "id", "e1", "yes", "yes" }, { "link", "size", "small" }, { "connect", "number", number, "url", code }, { "connect", "number", 123456789 },
             { "connect", "number", number + number + number + number + number }, { "connect", "number", number, "press", true },
             { "again", "number", number }, { "cancel", "waiting", longKey }, { "cancel", "waiting", "" }, { "qr" }, { "qr", "size", "huge" },
             { "falls" }, { "falls", "key", "" }, { "falls", "key", longKey }, { "remove", "key", me }, { "remove", "key", me, "asked", none },
@@ -491,6 +697,8 @@ public class PersonScreenTest {
         equal("error", phone.answer(phoneAsksList(phone)).containsKey("error") ? "error" : "result", "params that are a list");
         phone.tap();
         check(phone.refused("connect", "number", "12").startsWith("This is no My ID."), "what My ID itself says");
+        phone.tap();
+        equal(PersonPage.OTHER_LINK, phone.refused("connect", "url", code), "a code that names a number is for the camera");
     }
 
     private static String phoneAsksList(Screen phone) {
@@ -717,6 +925,147 @@ public class PersonScreenTest {
         equal(PersonServiceTest.set(office.home.me()), office.home.in(), "whom the office knows");
         office.tap();
         equal("This device is not in your list any more.", office.refused("remove", "key", key, "asked", new ArrayList<>(), "mine", new ArrayList<>()), "a second time");
+    }
+
+    // ------------------------------------------------------------------ friends
+
+    /** Mia has a phone and nothing else, Ben has his; each in a My ID of their own. */
+    private static Screen[] strangers() {
+        World world = new World();
+        world.air = new PlayedAir(world.time);
+        Home[] homes = { world.home("Mia's phone", PersonServiceTest.together(1)[0]), world.home("Ben's phone", PersonServiceTest.together(1)[0]) };
+        homes[0].person = "Mia";
+        homes[1].person = "Ben";
+        for (Home one : homes) one.start();
+        world.later(MINUTE);
+        Screen[] both = { new Screen(homes[0]), new Screen(homes[1]) };
+        both[0].person = Json.map("name", "Mia");
+        return both;
+    }
+    private static Object of(Screen at, String part) { return at.gets("friends").get(part); }
+    private static int people(Screen at) { return ((List<?>) of(at, "friends")).size(); }
+
+    private static void friends() {
+        Screen[] both = strangers();
+        Screen mia = both[0], ben = both[1];
+        String number = (String) of(ben, "number");
+        check(!mia.gets("friends").containsKey("home"), "friends are not the page of a person");
+        check(mia.gets("friendAdd", "number", number).containsKey("friends"), "no press is needed");
+        mia.world.later(5 * SECOND);
+        String digits = (String) cast(of(mia, "adding")).get("digits");
+        check(mia.digits && !ben.digits, "the screen with the digits stays on, the other one need not");
+        mia.gets("get");
+        check(mia.digits, "also when the page asks for My ID");
+        check(of(ben, "asking") != null && ben.words("myId.friends") > 0, "Ben's page hears it");
+        String id = ben.asks("friendEnter", "digits", digits);
+        ben.world.later(5 * SECOND);
+        equal("Mia", cast(ben.result(id)).get("name"), "who it is");
+        check(!mia.digits, "the digits are gone, though the page did not ask");
+        equal(1, people(mia), "Mia has Ben");
+        equal(1, people(ben), "Ben has Mia");
+        mia.gets("friendSend", "id", ben.home.root(), "line", "l1", "text", "Hi Ben");
+        mia.world.later(5 * SECOND);
+        equal(1, ben.words("myId.friendLine"), "a line");
+        equal(1, ((List<?>) ben.gets("friendChat", "id", mia.home.root()).get("lines")).size(), "the chat");
+        equal(Json.map(), ben.gets("friendRead", "id", mia.home.root()), "read");
+        equal(Json.map(), mia.gets("friendCall", "id", ben.home.root(), "call", "c1", "do", "ring"), "a call");
+        mia.world.later(SECOND);
+        check(ben.words("myId.friendCall") > 0, "it rings");
+        mia.gets("friendRemove", "id", ben.home.root());
+        equal(0, people(mia), "removed");
+        equal("This friend is not in your list any more.", mia.refused("friendChat", "id", ben.home.root()), "a sentence for the page");
+    }
+
+    private static void friendCode() {
+        Screen[] both = strangers();
+        Screen mia = both[0], ben = both[1];
+        Map<String, Object> shown = ben.gets("friendCode");
+        equal(PersonServiceTest.set("url", "qrDataUrl", "until"), new java.util.TreeSet<>(shown.keySet()), "what it says");
+        String code = ben.pictured, device = (String) ben.gets("qr", "size", "large").get("url");
+        check(!code.equals(shown.get("url")), "the picture adds at once, the link does not");
+        List<String> said = new ArrayList<>();
+        String id = mia.asks("friendScan");
+        for (String text : new String[] { device, device, "https://example.com" }) check(!mia.scan.read(text, said::add), "it stays open");
+        equal(Arrays.asList(PersonPage.DEVICE_CODE, PersonPage.NO_FRIEND_CODE), said, "a sentence for each code");
+        check(mia.scan.read(code, said::add), "the camera closes");
+        mia.world.later(5 * SECOND);
+        check(cast(mia.result(id)).containsKey("friends"), "the page hears that it adds");
+        equal(1, people(mia), "Mia has Ben");
+        equal(1, people(ben), "Ben has Mia");
+        id = mia.asks("friendScan");
+        mia.scan.closed();
+        mia.settle();
+        equal(null, mia.result(id), "closed by the person");
+        mia.tap();
+        mia.asks("scan");
+        said.clear();
+        check(!mia.scan.read(code, said::add), "a friend's code adds no device");
+        equal(Collections.singletonList(PersonPage.FRIEND_CODE), said, "and says where it belongs");
+    }
+
+    /** The page that showed a code is gone. The code has its last minutes and then counts for nothing. */
+    private static void friendCodeGone() {
+        Screen[] both = strangers();
+        both[1].gets("friendCode");
+        String code = both[1].pictured;
+        both[1].page.closed();
+        both[1].world.later(Desk.CODE_MS + SECOND);
+        both[0].asks("friendAdd", "url", code);
+        both[0].world.later(5 * SECOND);
+        equal(0, people(both[0]), "a code nobody shows any more");
+    }
+
+    private static void friendAgent() {
+        Screen[] both = strangers();
+        Screen mia = both[0], ben = both[1];
+        Object[][] makes = { { "friendAdd", "number", of(ben, "number") }, { "friendEnter", "digits", "4217" }, { "friendTap", "id", "x", "yes", true },
+            { "friendRemove", "id", "x" }, { "friendCode" }, { "friendScan" } };
+        mia.acted = mia.now();
+        for (Object[] one : makes) equal(PersonPage.AGENT, mia.refused((String) one[0], Arrays.copyOfRange(one, 1, one.length)), "an agent: " + one[0]);
+        check(mia.gets("friends") != null, "what stands may be seen");
+        mia.acted = 0;
+        mia.aside = true;
+        for (Object[] one : makes) equal(PersonPage.AGENT, mia.refused((String) one[0], Arrays.copyOfRange(one, 1, one.length)), "aside: " + one[0]);
+        equal(PersonPage.AGENT, mia.refused("friends"), "nor what stands");
+        ben.gets("friendAdd", "number", mia.home.view().get("number"));
+        ben.world.later(5 * SECOND);
+        equal(0, mia.words("myId.friends"), "what another screen hears");
+        mia.aside = false;
+        check(of(mia, "asking") != null, "the phone's own screen does");
+        mia.gets("friendNo");
+        mia.asks("friendScan");
+        PersonPage.Scan scan = mia.scan;
+        mia.world.later(SECOND);
+        mia.acted = mia.now();
+        ben.gets("friendCode");
+        check(scan.read(ben.pictured, no -> {}), "the camera closes");
+        mia.acted = 0;
+        mia.world.later(5 * SECOND);
+        equal(0, people(mia), "a code an agent held up");
+    }
+
+    private static void friendShapes() {
+        Screen mia = strangers()[0];
+        String text = String.join("", Collections.nCopies(Friends.TEXT_MAX + 1, "a")), sdp = String.join("", Collections.nCopies(Friends.SDP_MAX + 1, "a"));
+        Object[][] wrong = { { "friends", "id", "x" }, { "friendAdd" }, { "friendAdd", "number", "123456789", "url", "x" }, { "friendAdd", "number", 5 }, { "friendEnter" },
+            { "friendTap", "id", "x" }, { "friendTap", "id", "x", "yes", "yes" }, { "friendSend", "id", "x", "line", "l" }, { "friendSend", "id", "x", "line", "l", "text", text },
+            { "friendSend", "id", "x", "line", "l", "text", "a", "by", "me" }, { "friendChat" }, { "friendChat", "id", "x", "before", 7 }, { "friendCall", "id", "x", "call", "c" },
+            { "friendCall", "id", "x", "call", "c", "do", "offer", "sdp", sdp }, { "friendScan", "instead", true }, { "friendLine", "id", "x" } };
+        for (Object[] one : wrong) equal(PersonPage.WRONG, mia.refused((String) one[0], Arrays.copyOfRange(one, 1, one.length)), "a wrong call: " + one[0]);
+        equal(null, mia.scan, "no camera");
+    }
+
+    private static void friendNotice() {
+        Screen mia = strangers()[0];
+        mia.page.friendShow("ben");
+        equal(0, mia.words("myId.friendShow"), "a page that may not have its port yet");
+        mia.page.answered();
+        mia.page.answered();
+        equal(1, mia.words("myId.friendShow"), "once");
+        equal(Json.map("t", "myId.friendShow", "id", "ben"), mia.heard.get(mia.heard.size() - 1), "with the friend");
+        mia.page.friendShow(null);
+        equal(Json.map("t", "myId.friendShow"), mia.heard.get(mia.heard.size() - 1), "somebody who asks");
+        equal(0, mia.words("myId.show"), "no device asks");
     }
 
     private static void off() {

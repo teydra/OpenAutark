@@ -127,6 +127,8 @@ import { withMediaHook } from '../media/hook.ts';
 import { createDecisionHub } from './decisions.ts';
 import { dialPeer } from './peer-dial.ts';
 import { Transcriber } from '../voice/transcribe.ts';
+import { ClaudeEar } from '../voice/claude/ear.ts';
+import { ClaudeHearing } from '../voice/claude/hearing.ts';
 import { LocalSpeech } from '../voice/local/service.ts';
 import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
@@ -313,7 +315,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     version: options.version, // PR8: the client version ACP sign-in probes report
     enginePrompts: enginePromptDir(paths), // B-049 F3: Gemini CLI's own prompt replaced by ours (engines/acp/providers.ts)
     engines: () => s.engines,
-    ...(host.noScreen ? { phone: { programs, awake: () => host.keepAwake('a program for this phone is fetched') } } : {}), // task 2.1.101: a runtime on a phone fetches Claude Code and Codex itself, and only when asked
+    ...(host.noScreen ? { phone: { programs, awake: () => host.keepAwake('a program for this phone is fetched') } } : {}), // task 2.1.101: a runtime on a phone fetches the plans' programs itself, and only when asked
     settings, // settings.json's `providers` section is where API connections live (accounts/provider-file.ts)
     chatModel: (account, listed) => chatModelFor(services(), account, listedModels(priors, account, engineFor(account.provider)!, listed)),
     secrets: {
@@ -360,7 +362,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   securityTopics(s); // Sicher-Runde: the topic files' watcher entry exists before the first turn (security/topics.ts)
   knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher, chats get tagged; stop step 'memory'
   const localSpeech = new LocalSpeech({ services });
-  s.stt = new Transcriber({ services, local: localSpeech }); // dictation (RPC voice) and agents hearing recordings; B-047 D14: local speech models
+  const claudeCode = options.fakeEngine || process.env.WORKFORCE_TEST_DATA ? { find: async () => null } : finder; // a test never starts the real one
+  const claude = new ClaudeHearing({ services, kv: new KvRepo(db), onPhone: host.noScreen, ear: new ClaudeEar({ supervisor, executables: claudeCode, tempDir: paths.temp, log }) }).follow();
+  s.stt = new Transcriber({ services, local: localSpeech, claude }); // dictation (RPC voice) and agents hearing recordings; B-047 D14: local speech models
 
   const tools = new Registry({
     services,

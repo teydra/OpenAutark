@@ -72,7 +72,7 @@ export function plansPc(t: { after(fn: () => void): void }, net: Net, id: string
     await settle();
     pc.detach();
     pc.h.db.close();
-    rmSync(base, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true, maxRetries: 5 }); // Windows lets go of a file a moment later
   });
   const file = (plan: string) => path.join(accounts.repo.get(plan)?.home ?? path.join(logins, 'claude', plan), '.credentials.json');
   return Object.assign(pc, {

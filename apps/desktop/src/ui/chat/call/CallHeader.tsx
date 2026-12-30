@@ -22,6 +22,7 @@ import { conversationMap } from '../../lib/store.ts';
 import { demo, demoHere, demoSeat, dropLive, liveInChat, startScoped } from '../../calls/call-live-store.ts';
 import { offeredCalls } from './call-notices.ts';
 import { callLinkLost } from './call-link.ts';
+import { cameFrom, hungUpNow, justHungUp } from './call-origin.ts';
 import { stopShare } from './call-view.ts';
 import { stopRealtime, talking } from './realtime-call.ts';
 import { startOnce } from './start-turn.ts';
@@ -67,6 +68,7 @@ export function hangUp(conversationId: string, callId?: string): void {
     else dropLive(callId);
     return;
   }
+  hungUpNow(conversationId);
   stopRealtime(conversationId);
   void stopVoice(conversationId);
 }
@@ -148,6 +150,7 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
     }
     // Native call links do not carry the audience the user saw. Require a fresh tap here after sharing.
     if (chat.settings.roomPublished) return;
+    cameFrom(chat.id, asked.chatRef === undefined ? 'bubble' : 'spoken');
     start(asked.chatRef);
   }, [asked, chat.id]);
   if (!callable(chat)) return { id: CALL_CELL, placeholder: true };
@@ -156,5 +159,8 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
   const group = joinsDirectly(chat);
   if (!live && !busy && !group) return { id: CALL_CELL, slot: <CallStart chat={chat} /> };
   const label = review ? 'Open meeting' : live ? (live.state === 'ringing' ? 'Answer' : 'Join') : group ? 'Join' : 'Call';
-  return { id: CALL_CELL, icon: 'phone', label, busy, class: 'call-cell call-start', onClick: () => start() };
+  return { id: CALL_CELL, icon: 'phone', label, busy, class: 'call-cell call-start', onClick: () => {
+    if (live?.state !== 'ringing' && justHungUp(chat.id)) return; // End stood here a moment ago: a second tap on it starts no new call
+    start();
+  } };
 }

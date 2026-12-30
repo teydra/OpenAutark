@@ -36,7 +36,10 @@ export interface ShareHost extends TimerHooks {
   beta(): boolean;
   service: UpdateService;
   facts(): Promise<HostFacts>;
-  drain(to?: string): Promise<void>;
+  /** Asks this company's window alone whether a restart loses nothing there; rejects with the reason. Stops no work. */
+  windowReady(): Promise<void>;
+  /** Stops this company's work, its window asked first unless it just said yes (`asked`). */
+  drain(to?: string, asked?: boolean): Promise<void>;
   /** Takes a drain back; false: nothing was held. */
   resume(): boolean;
   /** Closes this drained company for the install. */
@@ -189,16 +192,20 @@ export class UpdateShare {
   }
 
   /** Stops this company's work, one stop at a time: asked again while it runs, it is the same one, and a call-off before that no longer holds. */
-  private drainHere(to?: string): Promise<void> {
+  private drainHere(to?: string, asked = false): Promise<void> {
     if (this.held === 'taken-back') this.held = 'no';
-    return this.draining ??= this.host.drain(to).finally(() => { this.draining = undefined; });
+    return this.draining ??= this.host.drain(to, asked).finally(() => { this.draining = undefined; });
   }
 
   private async drainRound(to: string | undefined, by: LinkPeer | undefined): Promise<void> {
     if (this.round) throw new InstallRefused('Another update is being installed right now.', 'retry');
     const round: Round = { to, by, asked: new Set(by ? [by] : []), answers: [] };
     this.round = round;
-    round.answers.push(this.drainHere(to).then(() => undefined, (error: unknown) => this.refusal(this.host.company(), said(error)).message));
+    // The owner's window first: its no must not cost the other companies' agents their turns.
+    const no = await this.host.windowReady().then(() => undefined, (error: unknown) => this.refusal(this.host.company(), said(error)));
+    if (this.left || this.round !== round) throw new InstallRefused('The update was called off.', 'retry');
+    if (no) { if (by) this.resumeAll(by); throw no; }
+    round.answers.push(this.drainHere(to, true).then(() => undefined, (error: unknown) => this.refusal(this.host.company(), said(error)).message));
     for (const peer of this.link?.peers ?? []) this.askDrain(round, peer);
     let refused: string | undefined;
     for (let next = 0; next < round.answers.length; next += 1) refused ??= await round.answers[next]; // one that starts meanwhile joins (hello)

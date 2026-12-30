@@ -565,7 +565,7 @@ public final class RemotePairTest {
         final List<Map<String, Object>> seen = new ArrayList<>();
         final Map<String, Object> info = Json.map("id", "dev_pc0000000001", "name", "Büro-PC", "kind", "pc", "pub", PC, "addresses", new ArrayList<Object>(Collections.singletonList("http://192.168.1.2:47812")));
         byte[] certSeed = COMPANY_SEED;
-        boolean sealWrong, takesName, silent, partsEnded, mixParts;
+        boolean sealWrong, takesName, invites, silent, partsEnded, mixParts;
         /** Above 0: the grant comes in pieces of this length; `failParts` requests for the second piece fail first. */
         int partSize, failParts, parts;
         /** So many waits end undecided first. */
@@ -620,6 +620,7 @@ public final class RemotePairTest {
                     Map<String, Object> reply = Json.map("ok", true, "session", "sess1", "device", info, "eph", Crypto.b64url(eph[1]), "commit", commit,
                             "kind", kind, "company", "Teydra Lab", "cert", cert(certSeed, companyPub, 1, 1, PC));
                     if (types != null) reply.put("types", types);
+                    if (invites && body.containsKey("invite")) reply.put("invite", true);
                     if (eph1 != null) reply.put("eph", eph1);
                     if ("personal".equals(kind)) { reply.put("user", user); reply.put("person", "Ana"); }
                     else reply.put("people", people);
@@ -669,12 +670,13 @@ public final class RemotePairTest {
                     else accepted.put("grant", sealed);
                     return accepted;
                 }
+                case "remoteInvite": return Json.map("ok", true, "status", "accepted");
                 default: return Json.map("ok", true);
             }
         }
 
         /** As remote/accept.ts grantFor plus the phone part. */
-        private Map<String, Object> grant() {
+        Map<String, Object> grant() {
             Map<String, Object> row = Json.map("device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel 8", "key", grantFor, "ref", "dev_phone0000000000001", "addedAt", 1, "addedBy", 1),
                     "user", Json.map("n", 2, "kind", "human", "name", "Ana", "role", "member", "ref", "per_ana"), "by", PC, "sig", repeat('s', 86));
             List<Object> devices = new ArrayList<>(Arrays.asList(

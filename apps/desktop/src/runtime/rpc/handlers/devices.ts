@@ -73,6 +73,8 @@ export const pushHandlers = {
 
 /** The mesh behind extras.mesh (compose/network.ts passes core.mesh): its goodbye and wake. */
 const meshOf = (ctx: HandlerContext) => ctx.extras.mesh as MeshApi & Partial<Pick<DeviceMesh, 'bye' | 'wake' | 'waiting'>>;
+/** Those that are out while a person is asked about them (company/asks.ts); none where no mesh runs. */
+const askedOf = (ctx: HandlerContext) => ((ctx.extras as HandlerContext['extras'] | undefined)?.mesh as MeshApi | undefined)?.asked?.() ?? [];
 
 /**
  * devices.bye: the goodbye to every live link, then the wake helper's file (written fresh, or removed: wake-keeper.ts currentWakeFile).
@@ -111,7 +113,7 @@ export function register(table: HandlerTable): void {
     if (scope?.kind === 'owner' && scope.agentId) {
       throw new WorkforceError('forbidden', 'Use the devices.list tool for the agent-view of linked devices.');
     }
-    const devices = ctx.services.devices.list();
+    const devices = [...ctx.services.devices.list(), ...askedOf(ctx)]; // and one that is out, while its person is asked about it
     if (scope?.kind === 'person') return devices.filter(ofCompany).map(forPerson);
     // main 63d926cd: the person's devices need the key to wake directly; an unbound CLI/token keeps the list, not the key.
     return !scope || isPersonScope(scope) || fromMain(scope) ? devices : devices.map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
@@ -132,7 +134,9 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const deviceId = id(o);
     const companies = Array.isArray(o.companies) ? o.companies as string[] : [];
-    const list = () => ctx.services.devices.list();
+    // a person asked about one that is out already may say that it stays out (company/asks.ts); an agent has no part in that
+    const asked = !ctx.scope || isPersonScope(ctx.scope) || ctx.scope.kind === 'person' ? askedOf(ctx) : [];
+    const list = () => [...ctx.services.devices.list(), ...asked];
     const device = list().find((entry) => entry.id === deviceId);
     // a person removes what devices.list shows them: a PC of another company linked here is none of theirs
     if (!device || (ctx.scope?.kind === 'person' && !ofCompany(device))) throw new WorkforceError('not_found', 'Device not found.');
@@ -153,7 +157,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('devices.keep', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'Lets a device go that is on hold here: it came into the company after another one was removed, maybe through it, and waits until a person who knows it presses Keep in Settings › Devices. The person\'s alone in every mode, as it lets a device in.',
+    description: 'Lets a device go that is on hold here: it came into the company after another one was removed, maybe through it, and waits until a person who knows it presses Keep in Settings › Devices. Also for one that another device took out which was removed itself: Keep says that it is still the person\'s. The person\'s alone in every mode, as it lets a device in.',
     properties: { id: { type: 'string', maxLength: 128 } },
     required: ['id'],
     additionalProperties: false,

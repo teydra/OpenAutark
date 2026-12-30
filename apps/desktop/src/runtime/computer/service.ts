@@ -33,7 +33,7 @@ import { registerWindowApps } from '../security/apps.ts';
 import { driverFor } from './drivers.ts';
 import { forbiddenCombo, parseCombo } from './keys.ts';
 import { helperShot, hostShot, type Screenshot } from './capture.ts';
-import { parseNodes, RefTable, renderTree, TREE_DEPTH, type RefCounter } from './tree.ts'; // B-080 wave 3: the one default depth
+import { parseNodes, RefTable, renderTree, TREE_DEPTH, type RefCounter, type RefTarget } from './tree.ts'; // B-080 wave 3: the one default depth
 import { bindComputerActivity, ComputerActivity } from './activity.ts';
 import { PointerLease, type ComputerCaller } from './lease.ts';
 import { WindowMemory } from './window-memory.ts';
@@ -42,7 +42,9 @@ import { ScreenPointers } from './screen-pointers.ts';
 import { PointerInput, type PointerResult } from './pointer-input.ts';
 import { elementAct, type ActInput, type ActResult } from './element-act.ts';
 import { recordingWait, type ComputerInputDeps } from './input-record.ts';
+import { programNames, startProgram, type OpenDeps } from './moon-open.ts';
 import { PcPrograms } from './programs.ts';
+import { parsePreview, parseWindow, parseWindowNodes, windowId, type WindowInfo, type WindowNodes } from './helper-answers.ts';
 import { MonitorCheck } from './linux-monitor.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 
@@ -58,18 +60,7 @@ export interface ComputerDeps {
   now?: () => number;
 }
 
-export interface WindowInfo {
-  hwnd: number;
-  title: string;
-  process: string;
-  pid: number;
-  rect?: [number, number, number, number];
-  minimized: boolean;
-  foreground: boolean;
-  /** A window of the Workforce app itself. */
-  app: boolean;
-}
-
+export type { WindowInfo, WindowNodes } from './helper-answers.ts';
 export interface ScreenInfo { index: number; x: number; y: number; width: number; height: number; primary: boolean; name: string }
 
 type TreeInput = { window?: number; depth?: number; maxNodes?: number; signal?: AbortSignal; caller?: ComputerCaller };
@@ -220,6 +211,19 @@ export class ComputerService {
   /** The same read with throwaway refs (computer/pay-check.ts): each observed ref keeps the name and role act() expects. */
   windowText(input: TreeInput = {}): Promise<UiTree> { return this.readTree(input, new RefTable()); }
 
+  /** The elements themselves with their whole field texts, for a job that reads and acts step by step (computer/moon-side.ts). */
+  async nodes(input: { window: number; signal?: AbortSignal; caller?: ComputerCaller }): Promise<WindowNodes> {
+    this.requireWindows('Reading a program'); if (this.recording) throw new WorkforceError('conflict', recordingWait('reading windows'));
+    const result = await this.helper().call<unknown>('tree', { hwnd: input.window, depth: 40, maxNodes: 2000, job: true }, { signal: input.signal });
+    const read = parseWindowNodes(result, input.window);
+    this.windowMemory.title(read.hwnd, read.title);
+    this.windowMemory.note(input.caller, read.hwnd);
+    return read;
+  }
+
+  /** The ref by which act() finds an element of such a reading again. */
+  refTo(target: RefTarget, caller?: ComputerCaller): string { return this.refsOf(caller).ref(target); }
+
   async find(input: { window?: number; name?: string; automationId?: string; role?: string; max?: number; signal?: AbortSignal; caller?: ComputerCaller }): Promise<{ text: string; count: number; truncated: boolean }> {
     this.requireWindows('Finding elements'); if (this.recording) throw new WorkforceError('conflict', recordingWait('computer.find'));
     if (!input.name && !input.automationId && !input.role) throw new WorkforceError('bad_request', 'Give a name, automationId or role to search for.');
@@ -314,6 +318,13 @@ export class ComputerService {
     return { supervisor: this.deps.supervisor, recorder: unpackedPath(`${this.deps.resourcesDir}\\computer\\windows-record.ps1`),
       helper: () => this.helper(), lease: this.lease, guardHuman: () => this.guardHuman(), windows: (signal) => this.windows(signal),
       setRecording: (on) => { this.recording = on; }, platform: this.platform, own: this.own };
+  }
+  /** Starts a program by the name people know it by. False: there is none of that name. */
+  launch(name: string, signal?: AbortSignal): Promise<boolean> { return startProgram(this.openDeps(), name, signal); }
+  /** The names `launch` could be given. */
+  programNames(signal?: AbortSignal): Promise<string[]> { return programNames(this.openDeps(), signal); }
+  private openDeps(): OpenDeps {
+    return { supervisor: this.deps.supervisor, script: unpackedPath(`${this.deps.resourcesDir}\\computer\\windows-open.ps1`), platform: this.platform };
   }
   /** The PC's other programs: which are in use, and the request to one to close (computer.memory, the regular cleaning). */
   programs(): PcPrograms {
@@ -414,12 +425,6 @@ export function unpackedPath(file: string): string {
   return file.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
 }
 
-/** The window a tree/search answer belongs to (refs are keyed by it). */
-function windowId(answered: unknown, asked: number | undefined): number {
-  if (typeof answered === 'number' && Number.isFinite(answered)) return answered;
-  return asked ?? 0;
-}
-
 function clampInt(value: number, min: number, max: number): number {
   const number = Math.round(finite(value, 'value'));
   return Math.min(max, Math.max(min, number));
@@ -427,23 +432,4 @@ function clampInt(value: number, min: number, max: number): number {
 
 function platformName(platform: NodeJS.Platform): string {
   return platform === 'darwin' ? 'macOS' : platform === 'linux' ? 'Linux' : platform;
-}
-
-function parseWindow(value: unknown): WindowInfo | undefined {
-  if (!value || typeof value !== 'object') return undefined;
-  const item = value as Record<string, unknown>;
-  if (typeof item.hwnd !== 'number') return undefined;
-  const rect = Array.isArray(item.rect) && item.rect.length === 4 ? item.rect as [number, number, number, number] : undefined;
-  return {
-    hwnd: item.hwnd, title: String(item.title ?? ''), process: String(item.process ?? ''), pid: Number(item.pid ?? 0), rect,
-    minimized: item.minimized === true, foreground: item.foreground === true, app: item.app === true,
-  };
-}
-
-function parsePreview(value: unknown): { dataUrl: string; width: number; height: number; at: number } {
-  const item = (value ?? {}) as Record<string, unknown>;
-  if (typeof item.dataUrl !== 'string' || !/^data:image\/(png|jpeg);base64,/.test(item.dataUrl)) {
-    throw new WorkforceError('unavailable', 'The linked PC returned no screen image.');
-  }
-  return { dataUrl: item.dataUrl, width: Number(item.width) || 0, height: Number(item.height) || 0, at: Number(item.at) || Date.now() };
 }

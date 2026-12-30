@@ -5,8 +5,9 @@
 //   ("Cloud PC") – a new person unless one member, no CEO, has that name. The CEO's agents run their work there (an
 //   employee's PC runs its employer's calls, devices/mesh-methods.ts); it gets no secrets and none of the CEO's chats.
 // - 'own': one of the maker's own devices, with everything their devices share (secrets too, for a CEO).
-// Stored here only (kv `remote.invites`, never synced): a hash of the secret, never the secret; the code's text is shown
-// once. One use: the first device key that proves it owns it; the same key again (its answer got lost) gets the same.
+// Stored here only (kv `remote.invites`, never synced): a hash of the secret, and until the code runs out its last part sealed
+// by this PC's keychain, because the device that comes without the server is met under it (typed-doors.ts). The code's text is
+// shown once. One use: the first device key that proves it owns it; the same key again (its answer got lost) gets the same.
 // Owns: making, listing, revoking and redeeming join codes. Never: the handshake (requests.ts), storing devices (accept.ts).
 
 import { randomBytes } from 'node:crypto';
@@ -32,7 +33,12 @@ interface Stored {
   /** The user who made it (this device's user then). */
   by: number;
   usedAt?: number; usedBy?: string; revokedAt?: number; failures?: number;
+  /** The code's last part, sealed (base64). */
+  sealed?: string;
 }
+
+/** A code that can still be met: its last 43 characters. */
+export interface OpenCode { id: string; last: string; until: number }
 
 /** What a proven code makes the device: whose it is (absent: a new person), and whether only that user's devices could accept it. */
 export interface Redeemed { user?: number; newPerson?: NewPerson; own: boolean }
@@ -49,6 +55,8 @@ export interface InviteDeps {
   devicePub(): string;
   /** The user whose device the key `pub` already is here, else undefined. */
   listedUser(pub: string): number | undefined;
+  /** This PC's keychain. Absent: a code is met only until this process ends. */
+  seal?: { encrypt(plain: string): Promise<Uint8Array>; decrypt(cipher: Uint8Array): Promise<string> };
 }
 
 const TEXT = {
@@ -63,6 +71,7 @@ const sameName = (name: string) => plainLabel(name, 80).toLowerCase();
 export class Invites {
   private readonly deps: InviteDeps;
   private readonly kv: KvRepo;
+  private readonly last = new Map<string, string>();
 
   constructor(deps: InviteDeps) { this.deps = deps; this.kv = new KvRepo(deps.db); }
 
@@ -85,8 +94,26 @@ export class Invites {
     const secret = new Uint8Array(randomBytes(16));
     const id = await inviteIdOf(secret);
     const stored: Stored = { verifier: await inviteVerifierOf(secret), role, name, createdAt: now, expiresAt: now + INVITE_TTL_MS, by: mine.user };
-    if (!this.kv.insert(NS, id, stored, now)) throw new WorkforceError('conflict', 'Try again.');
-    return { code: inviteText(companyId, await bindOf(pub, this.deps.devicePub()), secret), invite: this.view(id, stored, now) };
+    const code = inviteText(companyId, await bindOf(pub, this.deps.devicePub()), secret), last = code.slice(-43);
+    const sealed = await this.deps.seal?.encrypt(last).catch(() => undefined); // no keychain now: it is met until this process ends
+    if (!this.kv.insert(NS, id, { ...stored, ...(sealed ? { sealed: Buffer.from(sealed).toString('base64') } : {}) }, now)) throw new WorkforceError('conflict', 'Try again.');
+    this.last.set(id, last);
+    return { code, invite: this.view(id, stored, now) };
+  }
+
+  /** The codes a device may still come with, also the one that used it: its answer may have got lost. */
+  async open(): Promise<OpenCode[]> {
+    const now = this.deps.now(), open: OpenCode[] = [];
+    for (const { key: id, value } of this.kv.list<Stored>(NS)) {
+      if (value.revokedAt !== undefined || now >= value.expiresAt) {
+        this.last.delete(id);
+        if (value.sealed) { const { sealed: _gone, ...rest } = value; this.kv.set(NS, id, rest, now); }
+        continue;
+      }
+      const last = this.last.get(id) ?? (value.sealed ? await this.deps.seal?.decrypt(Buffer.from(value.sealed, 'base64')).catch(() => undefined) : undefined);
+      if (last) { this.last.set(id, last); open.push({ id, last, until: value.expiresAt }); }
+    }
+    return open;
   }
 
   /** The codes made here, newest first (used, expired and revoked ones for a day). */

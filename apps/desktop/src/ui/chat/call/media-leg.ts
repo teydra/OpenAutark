@@ -33,7 +33,7 @@ import { roomHears } from './room-speech.ts';
 import { METER_MS } from './speaking.ts';
 import type { VoiceTap } from './voice-out.ts';
 import type { VoiceSight } from './voice-sight.ts';
-import { offerSight } from './offer-sight.ts';
+import { lineLost, offerSight } from './offer-sight.ts';
 import { followCallVolume } from './call-volume.ts';
 
 /** The voice counts as speaking until it was quiet this long. */
@@ -280,7 +280,7 @@ export class MediaLeg {
     } catch {
       closePeer(pc);
     } finally {
-      this.renewing = null;
+      this.renewing = null; if (this.pc) this.state(this.pc.connectionState); // the old one may have failed meanwhile
     }
   }
 
@@ -354,10 +354,10 @@ export class MediaLeg {
   }
 
   private state(state: string): void {
-    if (this.closed) return;
+    if (this.closed || (this.renewing && state !== 'connected')) return; // the next connection is on its way
     // nobody hears the person before this: only now is the call "listening" (until then the screens say "Connecting…")
     if (state === 'connected') { if (!this.connected && !this.speaking) this.events.phase('listening'); this.connected = true; return; }
-    if (state === 'failed' || (state === 'closed' && this.connected)) this.end(fallbackLine('ended'));
+    if (state === 'failed' || (state === 'closed' && this.connected)) { const { pc } = this; lineLost(this.hung ? undefined : this.callId, this.deps.call, () => { if (this.pc === pc) this.end(fallbackLine('ended')); }); }
   }
 
   /** The call left calls.live (ended) or another device holds it. */

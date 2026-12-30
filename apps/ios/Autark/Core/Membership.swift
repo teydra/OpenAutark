@@ -13,6 +13,7 @@ public struct Membership: Equatable {
     public let companyPub: String
     public let companyName: String
     public let companyId: String
+    let shifted: Bool
     public let user: Int
     public let device: Int
     public let cert: Proofs.Cert
@@ -24,10 +25,11 @@ public struct Membership: Equatable {
     /// The row as JSON (the hello's `rows: [row]`).
     public var row: JSONObject { (try? Json.object(rowText)) ?? [:] }
 
-    init(cert: Proofs.Cert, name: String, row: JSONObject, privateKey: String?) {
+    init(cert: Proofs.Cert, name: String, row: JSONObject, privateKey: String?, shifted: Bool = false) {
         self.companyPub = cert.company
         self.companyName = name
-        self.companyId = Crypto.companyId(cert.company)
+        self.shifted = shifted
+        self.companyId = Crypto.companyId(cert.company, shifted: shifted)
         self.user = cert.user
         self.device = cert.device
         self.cert = cert
@@ -41,9 +43,10 @@ public struct Membership: Equatable {
               let cert = Proofs.cert(grant["cert"], key: myPub), cert.company == pub, let me = grant["me"] as? JSONObject,
               let row = grant["row"] as? JSONObject, mine(row, myPub) else { return nil }
         if Proofs.n(me["user"]) != cert.user || Proofs.n(me["device"]) != cert.device { return nil }
+        guard key["shifted"] == nil || key["shifted"] as? Bool == true else { return nil }
         let pkcs8 = Json.str(key, "pkcs8")
         return Membership(cert: cert, name: label(Json.str(company, "name")), row: row,
-                          privateKey: pkcs8.flatMap { $0.isEmpty || $0.count > 512 ? nil : $0 })
+                          privateKey: pkcs8.flatMap { $0.isEmpty || $0.count > 512 ? nil : $0 }, shifted: key["shifted"] as? Bool == true)
     }
 
     /// The company's PCs in a grant or enrolment answer (devices of kind 'pc' whose key no removal names), at most 16.
@@ -64,13 +67,23 @@ public struct Membership: Equatable {
     }
 
     /// As stored next to the pairing (never the private key): {pub, name, id, cert, row}.
-    public var json: JSONObject { ["pub": companyPub, "name": companyName, "id": companyId, "cert": cert.json, "row": row] }
+    public var json: JSONObject {
+        var saved: JSONObject = ["pub": companyPub, "name": companyName, "id": companyId, "cert": cert.json, "row": row]
+        if shifted { saved["shifted"] = true }
+        return saved
+    }
 
     /// Read back from json and the private key kept next to the seed; nil when it does not read (the phone then re-enrols).
     public static func read(_ stored: Any?, privateKey: String?) -> Membership? {
         guard let saved = stored as? JSONObject, let cert = Proofs.cert(saved["cert"], key: nil), let row = saved["row"] as? JSONObject,
               cert.company == Json.str(saved, "pub"), mine(row, cert.key) else { return nil }
-        return Membership(cert: cert, name: label(Json.str(saved, "name")), row: row, privateKey: privateKey.flatMap { $0.isEmpty ? nil : $0 })
+        guard saved["shifted"] == nil || saved["shifted"] as? Bool == true else { return nil }
+        let member = Membership(cert: cert, name: label(Json.str(saved, "name")), row: row,
+                                privateKey: privateKey.flatMap { $0.isEmpty ? nil : $0 }, shifted: saved["shifted"] as? Bool == true)
+        if member.shifted || Crypto.shiftedCompanyId(Json.str(saved, "id") ?? "") {
+            guard Json.str(saved, "id") == member.companyId else { return nil }
+        }
+        return member
     }
 
     /// "Joining" texts and the company list: the company's name, or "" when it gave none (control characters out, ≤ 80 characters).

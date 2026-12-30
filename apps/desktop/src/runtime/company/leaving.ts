@@ -62,6 +62,8 @@ export interface LeavingDeps {
    * from now on, with the goodbye it owes; throws when it does not. `heard`: that goodbye is told.
    */
   parcels: {
+    /** Adds what each of these devices is told with on the public relays, while this PC's key is still here (parcels.ts root). */
+    ways?(to: ParcelTarget[]): Promise<ParcelTarget[]>;
     write(leave: Parting, to: ParcelTarget[]): void; withdraw(leave: Parting): void;
     decide(stop: string, gone: Gone | undefined, to: ParcelTarget[]): void; heard(stop: string): void;
   };
@@ -128,7 +130,7 @@ export class Leaving {
     const pcs = (this.deps.numbers()?.devices() ?? []).filter((device) => device.kind === 'pc' && device.key && device.key !== company.selfKey);
     const ref = company.rowFor(company.selfKey)?.device.ref;
     const gone = !removed && ref && pcs.length ? company.gones.make(ref) : undefined;
-    const to = pcs.map(({ key }): ParcelTarget => ({ key, kind: 'pc', any: true }));
+    const to = await this.withWays(pcs.map(({ key }): ParcelTarget => ({ key, kind: 'pc', any: true })));
     if (stop) parcels.decide(stop, gone, to);
     if (removed) return () => undefined;
     if (gone) {
@@ -253,7 +255,7 @@ export class Leaving {
       await this.reach(numbers, leave, asker);
       const missing = this.missing(numbers, leave, new Set(leaves.told(leave)));
       if (missing.length) {
-        try { this.deps.parcels.write(leave, missing); } catch (error) { this.deps.log.warn('the devices that are off do not hear this leave from this PC', { error: errorText(error) }); }
+        try { this.deps.parcels.write(leave, await this.withWays(missing)); } catch (error) { this.deps.log.warn('the devices that are off do not hear this leave from this PC', { error: errorText(error) }); }
       }
     }
     await this.deps.mesh.bye(LEFT);
@@ -290,6 +292,8 @@ export class Leaving {
     }));
     leaves.addTold(leave, kept);
   }
+
+  private async withWays(to: ParcelTarget[]): Promise<ParcelTarget[]> { return await this.deps.parcels.ways?.(to) ?? to; }
 
   /** The person's devices nobody told yet, held ones too, and – while no other person's PC has it – those PCs that have a say: one of them is enough. */
   private missing(numbers: Numbers, leave: Leave, reached: ReadonlySet<string>): ParcelTarget[] {

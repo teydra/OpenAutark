@@ -356,7 +356,7 @@ export class DeviceSync {
       const holding = !!position.scan || !!this.scanning(id);
       const batch = !order.chatsFirst && !this.scanning(id) ? scanBatch(kv, id, position, this.pageSize) : undefined;
       if (batch) order.retry = batch;
-      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, who, holding, deviceUse: true, relist: true, ...order } satisfies Ask)) as Page;
+      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, who, holding, deviceUse: true, relist: true, past: true, ...order } satisfies Ask)) as Page;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next) || typeof page.epoch !== 'string') throw new Error('no list from that device');
       const now = this.who(id);
       if (!now) return undefined; // no lists either while the peer is on hold
@@ -390,7 +390,7 @@ export class DeviceSync {
         held.push(row);
         return false;
       }) : files.rows;
-      const failed = await this.apply(rows, from, position.first, answered);
+      const failed = await this.apply(rows, from, position.first, { ...answered, past: page.past === true });
       this.exchanged(rows);
       if (!current()) return undefined; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);

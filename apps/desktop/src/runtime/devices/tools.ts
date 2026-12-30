@@ -24,6 +24,7 @@ import type { PhoneFileStep } from '../phone/files.ts';
 import type { MaintenancePhone, PhonesHere } from '../phone/drivers.ts';
 import { computerTools } from '../computer/tools.ts';
 import { computerInputTools } from '../computer/input-tools.ts';
+import { pcMoonTool } from '../computer/moon-tool.ts';
 import { browserTools } from '../browser/tools.ts';
 import { phoneTools } from '../phone/tools.ts';
 import { phoneInputTools } from '../phone/input-tools.ts';
@@ -54,7 +55,7 @@ export interface DeviceToolDeps {
 }
 
 export function deviceTools(deps: DeviceToolDeps): ToolDef[] {
-  const computer = [...computerTools(deps.computer), ...computerInputTools(deps.computer)].map((tool) => watched(tool, deps.computer.activity));
+  const computer = [...computerTools(deps.computer), ...computerInputTools(deps.computer), pcMoonTool(deps.computer)].map((tool) => watched(tool, deps.computer.activity));
   // B-080: browser.open where: 'chrome' works in the person's own Chrome through this PC's computer use.
   const link = deps.link ? [devicesConnect(deps.link), devicesRequests(deps.link), devicesDecide(deps.link), devicesInvite(deps.link)] : [];
   const removal = deps.removal ? [devicesRemove(deps.removal)] : [];

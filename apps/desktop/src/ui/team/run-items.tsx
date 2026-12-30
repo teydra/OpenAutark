@@ -1,4 +1,4 @@
-// Run items as the person sees them – shared by the chat's live block (chat/LiveBarMore.tsx) and the splits (splits/SplitRows.tsx, SplitView.tsx), on
+// Run items as the person sees them – shared by the chat's live block (chat/WorkMore.tsx) and the splits (splits/SplitRows.tsx, SplitView.tsx), on
 // desktop and phone. Every step is one compact line – icon, verb, target (step-view.ts), a spinner while it runs, red when
 // it failed, a click opens its input and output; reasoning summaries are muted "Thought · <headline>" lines; plans, errors
 // and the answer's branch are one line each (run-steps.tsx). The chat's live block shows the newest few with

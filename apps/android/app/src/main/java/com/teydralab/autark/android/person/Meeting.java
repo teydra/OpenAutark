@@ -1,7 +1,7 @@
 // The person's own connection to the meeting server, as the desktop's runtime/person/meeting.ts and the part of rendezvous/
 // relay-client.ts that connects again. It stands beside the companies' connections, with the person's key alone (relay/RelayLink over a
 // Pipe). On each new connection the phone asks for its number again (TakeNumber) and lets itself be found once the server said yes to
-// `have`. The devices of the list meet over it: their tunnels are one of the two ways Links dials.
+// `have`. The devices of the list meet over it: introductions let Links dial directly when local discovery fails.
 // Owns: when it connects and asks again, whom it wants to meet, what the page says while there is no number. Never: who is trusted (Links
 // asks the list at every handshake), a number, digit or key in a log, a company's server, name or certificate. On My ID's one thread.
 package com.teydralab.autark.android.person;
@@ -27,7 +27,7 @@ import java.util.function.Supplier;
 final class Meeting implements Links.Way {
     /** So long an answer about the number, and one about a tunnel, may take. */
     static final long NUMBER_MS = 20_000;
-    static final long OPEN_MS = 10_000;
+    static final long OPEN_MS = 32_000;
     /** A try to connect that comes to no end counts as failed; a connection on which the server does not take this phone in ends as a silent one does. */
     static final long DIAL_MS = 40_000;
     static final long READY_MS = 65_000;
@@ -144,7 +144,7 @@ final class Meeting implements Links.Way {
         RelayLink now = link;
         if (now == null || !now.isUp() || !now.online(fp)) return false;
         CompletableFuture<Map<String, Object>> asked;
-        try { asked = now.open(fp, then); } catch (RuntimeException notNow) { return false; } // the key does not sign at the moment
+        try { asked = now.open(fp, raw -> then.accept(finds.wrap(raw))); } catch (RuntimeException notNow) { return false; } // the key does not sign at the moment
         if (asked != null) ends(asked, OPEN_MS);
         return true;
     }
@@ -220,7 +220,11 @@ final class Meeting implements Links.Way {
         }
         @Override public void presence(boolean online) { if (!old()) around.presence(); }
         @Override public void incoming(Pipe tunnel) { if (old()) tunnel.close(); else around.incoming(tunnel); }
-        @Override public void talks(Map<String, Object> frame) { if (!old()) finds.frame(frame); }
+        @Override public boolean post(Runnable work) { return timers.set(work, 0) != null; }
+        @Override public void joinFull() { if (!old()) around.full(); }
+        @Override public void introduced(Pipe raw, String fp, String src) {
+            if (old()) raw.close(); else finds.incoming(raw, fp, src, box, this::incoming);
+        }
         @Override public void down(String reason) { failed(one); }
     }
 

@@ -51,6 +51,7 @@ function setup(overrides: Partial<IpcDeps> = {}) {
       setRendererReady: ready => { calls.push(`ready:${ready}`); },
     },
     restartAck: (id, ok) => { calls.push(`ack:${id}:${ok}`); },
+    restartStep: (id, step) => { calls.push(`step:${id}:${step}`); },
     armMedia: kinds => { calls.push(`arm:${kinds.join('+')}`); },
     capture: { window: async () => 'data:image/png;base64,AA==', screen: async () => { throw new WorkforceError('unavailable', 'The screen could not be captured.'); } },
     files: {
@@ -75,22 +76,6 @@ test('every channel of the contract is registered', () => {
     if (pushOnly.has(channel)) continue;
     assert.ok(ipc.handlers.has(channel) || ipc.listeners.has(channel), channel);
   }
-});
-
-test('only the company window may ask for the user picker; no arguments or data in return', async () => {
-  let times = 0;
-  const { ipc, e } = setup({ showLocalUsers: async () => { ++times; } });
-  for (const event of [e.subFrame, e.otherWindow, e.navigatedAway]) {
-    assert.equal((await ipc.invoke(event, IPC.showLocalUsers)).ok, false);
-  }
-  assert.equal((await ipc.invoke(e.app, IPC.showLocalUsers, { op: 'list' })).ok, false);
-  assert.equal(times, 0);
-  assert.deepEqual(await ipc.invoke(e.app, IPC.showLocalUsers), { ok: true, value: null });
-  assert.equal(times, 1);
-  const unavailable = await setup().ipc.invoke(e.app, IPC.showLocalUsers);
-  assert.equal(unavailable.ok, false);
-  const failure = setup({ showLocalUsers: async () => { throw new Error('private details'); } });
-  assert.deepEqual(await failure.ipc.invoke(e.app, IPC.showLocalUsers), unavailable);
 });
 
 test('bubble handle accepts a gesture only from the main app, and reports the current state', async () => {
@@ -177,13 +162,16 @@ test('argument validation: bad input never reaches the action', async () => {
   await bad(IPC.openExternal, 'file:///C:/Windows/System32/cmd.exe');
   // fire-and-forget channels drop invalid input silently
   ipc.send(e.app, IPC.prepareRestartAck, -1, true);
+  for (const step of ['Call Anna at nine', '', null, 3]) ipc.send(e.app, IPC.prepareRestartStep, 4, step); // only known names reach the log
+  ipc.send(e.subFrame, IPC.prepareRestartStep, 4, 'heard');
   assert.deepEqual(calls, []);
   // valid input passes
+  ipc.send(e.app, IPC.prepareRestartStep, 4, 'open chat');
   ipc.send(e.app, IPC.prepareRestartAck, 4, true);
   ipc.send(e.app, IPC.updateReady, true);
   assert.deepEqual(await ipc.invoke(e.app, IPC.filesOpen, 'a'.repeat(64), true), { ok: true, value: null });
   assert.deepEqual(await ipc.invoke(e.app, IPC.openExternal, 'https://example.com'), { ok: true, value: null });
-  assert.deepEqual(calls, ['ack:4:true', 'ready:true', 'open:true', 'external:https://example.com/']);
+  assert.deepEqual(calls, ['step:4:open chat', 'ack:4:true', 'ready:true', 'open:true', 'external:https://example.com/']);
 });
 
 test('runtime connect posts a port to the asking renderer (none when the runtime is stopped)', async () => {

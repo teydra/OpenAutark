@@ -46,6 +46,9 @@ final class Arrivals<T> {
     /** Those of them that `which` names wait no more, and nothing takes them. */
     void drop(Predicate<T> which) { waiting.removeIf(next -> which.test(next.one)); }
 
+    /** A cold start may select its host before opening a page, but must never reorder two arrivals. */
+    T only() { return waiting.size() == 1 ? last() : null; }
+
     /** The last one that still waits, or null. */
     T last() { return waiting.isEmpty() ? null : waiting.peekLast().one; }
 

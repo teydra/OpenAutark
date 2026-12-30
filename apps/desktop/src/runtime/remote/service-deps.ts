@@ -9,17 +9,24 @@ import type { Bus } from '../bus.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { Candidate, HelloAnswer } from '../devices/discovery.ts';
+import type { Finding } from '../devices/finding.ts';
+import type { Pairing } from '../devices/typed.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { PeerInfo } from '../devices/pair-proof.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import type { Company } from '../company/index.ts';
 import type { FindBy } from '../devices/rendezvous/relay-shapes.ts';
 import type { Found } from './find.ts';
+import type { InviteDeps } from './invites.ts';
 import type { ShownMesh } from './shown.ts';
 import type { Timers } from './requests.ts';
 
 export interface RemoteDeps {
   db: Db;
+  /** Ways to other devices over the public relays (devices/finding.ts). Absent: none, as in a test without relays. */
+  finding?: Finding;
+  /** Pairing over them and in the home network (devices/typed.ts). Absent: only the old way. */
+  pairing?: Pairing;
   identity: Pick<DeviceIdentity, 'deviceId' | 'fingerprint' | 'sign'>;
   clock: Clock;
   bus: Bus;
@@ -29,6 +36,8 @@ export interface RemoteDeps {
   /** The linked devices: this device's info, storing a proven PC and dialing it; with peer methods the requests show on other devices too. */
   mesh: { selfInfo(): PeerInfo; add(info: PeerInfo, options: { side: 'joiner' | 'inviter'; personId?: string; joinedAs?: 'employee' | 'colleague'; user?: number }): Device; list(): Device[]; linked(deviceId: string, side: 'joiner' | 'inviter'): void }
     & Partial<Pick<ShownMesh, 'register' | 'call'>>;
+  /** Keeps the secret of an open join code (host encrypt): this device answers for it until it runs out, also after a restart. */
+  seal?: InviteDeps['seal'];
   /** This company's name (its profile), told to a device that asks to join ("Joining Dojo"). */
   companyName(): string;
   /** The person's time zone here, for a further PC of theirs that joins (devices/join-zone.ts; undefined: none to hand over). */

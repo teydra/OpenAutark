@@ -3,9 +3,8 @@
 // settings.devices.findable and the company key here), the requests other devices make here (requests.ts, decided by a
 // person here or on another device that may accept – shown.ts), this device's own request (join.ts, find.ts) and what
 // Accept and an accepted answer do (accept.ts, grant.ts). While findable and the peer listener is open, LAN hello probes are
-// answered with this device's key, certificate and the users it answers for (devices/discovery.ts). 11.12.2026: a device
-// with nothing linked keeps both closed (no Windows Firewall question on a fresh install) – requests reach it through the
-// meeting server – until the person looks at its codes (codesShown: a short linking window, http/peer-server.ts holdFor).
+// answered with this device's key, certificate and the users it answers for. On a fresh install LAN stays closed
+// until the codes are shown (http/peer-server.ts holdFor); a remote introduction opens a direct connection.
 // Turning requests off ends every open request. stop() ends the LAN answers for good (shutdown). 21.12.2026 (2.1.87): the
 // join codes made here (invites.ts) – an Accept given ahead, for a device with nobody at it (a cloud PC).
 // What it needs from the runtime (RemoteDeps): service-deps.ts.
@@ -15,9 +14,9 @@
 import type { RemoteIncoming, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { backOk, personalIdOf, type About, type Back } from '../../shared/company/index.ts';
-import type { Candidate } from '../devices/discovery.ts';
+import { backOk, type About, type Back } from '../../shared/company/index.ts';
 import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
+import { b64url } from '../devices/keys.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { isCeo, mayAccept, mayShow } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
@@ -28,13 +27,16 @@ import type { Asking, Standing } from './company-offers.ts';
 import { forgetWord } from './plan-offers.ts';
 import { followGate } from './followed.ts';
 import { applyGrant, finishGrant, joinRefusal, type GrantDeps, type LocalFollow } from './grant.ts';
-import { companiesOf, findCode, refuseHeld, type FindBy, type HeldLook } from './find.ts';
-import { RemoteJoiner, type ConnectInput } from './join.ts';
+import { companiesOf, findCode, placesNear, refuseHeld, seenSoon, type FindBy, type HeldLook } from './find.ts';
+import type { ConnectInput } from './join.ts';
+import { JoinLanes } from './join-lanes.ts';
 import { ShownRequests, type Decision } from './shown.ts';
-import { secureHolderText, TargetRequests, type Accepted, type Meaning, type Naming, type Timers } from './requests.ts';
+import { OwnCodes } from './own-codes.ts';
+import { secureHolderText, TargetRequests, type Accepted, type Decided, type Naming, type Timers } from './requests.ts';
 import { Invites, type InviteRole, type InviteView } from './invites.ts';
 import type { RemoteDeps } from './service-deps.ts';
 import { standingOf, type Speaks } from './standing.ts';
+import { TypedRequests, type TypedDeps } from './typed-requests.ts';
 
 export type { RemoteDeps } from './service-deps.ts';
 
@@ -50,10 +52,12 @@ const errorText = (error: unknown) => String((error as Error)?.message ?? error)
 export class RemoteService {
   private readonly deps: RemoteDeps;
   private readonly target: TargetRequests;
-  private readonly joiner: RemoteJoiner;
+  /** Requests that need no server; absent in a test without relays. */
+  private readonly typed?: TypedRequests;
+  private readonly codes: OwnCodes;
+  private readonly joiner: JoinLanes;
   private readonly invitesHere: Invites;
   private readonly shown?: ShownRequests;
-  private answers?: { of: string; map: Map<string, number> };
   private lastFindable?: boolean; private stopped = false;
   private readonly offCompany: () => void;
 
@@ -62,23 +66,19 @@ export class RemoteService {
     const timers = deps.timers ?? realTimers;
     const now = () => deps.clock.now(), numbers = () => deps.numbers();
     const listedUser = (pub: string) => { const listed = numbers()?.deviceByKey(pub); return listed?.removedAt === undefined ? listed?.user : undefined; };
+    this.codes = new OwnCodes(deps);
     this.invitesHere = new Invites({
-      db: deps.db, now, numbers, listedUser,
+      ...(deps.seal ? { seal: deps.seal } : {}), db: deps.db, now, numbers, listedUser,
       companyPub: () => deps.company.keys.pub(),
       companyId: () => deps.company.ids().companyId,
       devicePub: () => deps.mesh.selfInfo().pub,
     });
-    this.target = new TargetRequests({
-      now, timers, log: deps.log, signer: deps.identity,
-      findable: () => this.findable(),
+    const both: Omit<TypedDeps, 'pairing' | 'sign' | 'at' | 'invites'> = {
+      now, timers, log: deps.log,
       self: () => this.self(),
-      meaning: (code) => this.meaning(code),
-      cert: () => deps.company.cert(),
-      company: () => deps.companyName(),
       person: (user) => numbers()?.user(user)?.name ?? '',
       people: () => (numbers()?.users() ?? []).filter((user) => user.kind === 'human' && user.status !== 'removed'),
       listedUser,
-      invites: this.invitesHere,
       mayAccept: (decider, forUser, own, agent) => { const n = numbers(); return agent && deps.trustAi?.() !== true ? secureHolderText(this.self().name || 'This PC') : n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; }, // agent: an agent's Accept, only in Trust AI mode (2.1.82)
       link: async (accepted) => {
         const grant = await this.link(accepted);
@@ -92,12 +92,26 @@ export class RemoteService {
           return grant;
         }
       },
-      back: (back, info, mark) => this.back(back, info, mark),
       notLinked: (note) => deps.linked?.(note),
       shown: (view) => deps.notify?.(view),
       changed: () => this.changed(),
+    };
+    this.target = new TargetRequests({
+      ...both, signer: deps.identity, invites: this.invitesHere,
+      findable: () => this.findable(),
+      meaning: (code) => this.codes.meaning(code),
+      cert: () => deps.company.cert(),
+      company: () => deps.companyName(),
+      back: (back, info, mark) => this.back(back, info, mark),
+      twin: (request) => this.typed?.twin(request) ?? 'shown',
     });
-    this.joiner = new RemoteJoiner({
+    const sign = (text: string) => b64url(deps.identity.sign(new TextEncoder().encode(text)));
+    if (deps.pairing) this.typed = new TypedRequests({
+      ...both, pairing: deps.pairing, invites: this.invitesHere, at: () => (this.findable() ? this.codes.at() : undefined), sign,
+    });
+    this.joiner = new JoinLanes({
+      ...(deps.pairing ? { pairing: deps.pairing } : {}), sign,
+      places: (code, by, at) => (deps.lan ? placesNear(() => deps.lan!(at ? [at] : undefined), code, deps.identity.deviceId, by) : Promise.resolve([])),
       now, timers, log: deps.log, signer: deps.identity,
       self: () => this.self(),
       refusal: () => joinRefusal(deps.db, deps.company) ?? deps.byHand?.(),
@@ -115,11 +129,11 @@ export class RemoteService {
         bus: deps.bus, now, timers, log: deps.log,
         own: () => this.incomingHere(),
         mayShow: (deviceId, row) => this.mayShow(deviceId, row),
-        decide: (decision, from) => this.decideFor(decision, new DevicesRepo(deps.db).get(from)?.publicKey ?? ''),
+        decide: async (decision, from) => this.decideFor(decision, new DevicesRepo(deps.db).get(from)?.publicKey ?? ''),
         changed: () => this.emitState(),
       });
     }
-    this.offCompany = deps.company.onChange(() => { this.answers = undefined; this.refresh(); this.emitState(); });
+    this.offCompany = deps.company.onChange(() => { this.codes.forget(); this.refresh(); this.emitState(); });
   }
 
   state(): RemoteState {
@@ -129,12 +143,13 @@ export class RemoteService {
     const mine = this.deps.company.self();
     const ceo = mine && numbers ? isCeo(numbers.user(mine.user)) : false;
     const enter = this.deps.handed?.code(), removed = this.deps.removed?.();
+    const elsewhere = this.shown?.rows() ?? [];
     return {
       self: {
         deviceId: self.id, name: self.name, fingerprint: this.deps.identity.fingerprint, findable: this.findable(), ...this.deps.company.ids(),
         ...(mine ? { user: mine.user, device: mine.device } : {}), ...(ceo ? { ceo: true as const } : {}),
       },
-      incoming: [...this.incomingHere(), ...(this.shown?.rows() ?? [])],
+      incoming: [...this.incomingHere(), ...(this.typed?.waiting(elsewhere) ?? []), ...elsewhere],
       ...(outgoing ? { outgoing } : {}), ...(this.joiner.looking() ? { starting: true as const } : {}), ...(enter ? { enter } : {}), ...(this.deps.adding?.() ? { adding: true as const } : {}), ...(removed ? { removed } : {}),
     };
   }
@@ -145,8 +160,9 @@ export class RemoteService {
     const findable = this.findable();
     let lan = true;
     try { lan = this.deps.lanOpen?.() ?? true; } catch { lan = false; }
-    this.deps.responder?.answer(findable && lan ? () => this.hello() : undefined);
+    this.deps.responder?.answer(findable && lan ? () => this.codes.hello(this.findable()) : undefined);
     if (!findable) this.target.closeAll();
+    void this.typed?.sync();
     if (this.lastFindable !== undefined && this.lastFindable !== findable) this.changed();
     this.lastFindable = findable;
   }
@@ -155,6 +171,8 @@ export class RemoteService {
     this.stopped = true;
     this.offCompany();
     this.target.stop();
+    this.typed?.stop();
+    this.joiner.stop();
     this.shown?.stop();
     this.deps.responder?.answer(undefined);
   }
@@ -181,12 +199,20 @@ export class RemoteService {
   async invite(input: { name?: string; role?: InviteRole } = {}): Promise<{ code: string; invite: InviteView }> {
     await this.deps.company.keys.ready();
     if (!this.findable()) throw new WorkforceError('unavailable', 'This device does not accept requests to join now (Settings › Devices, or it holds no company key yet): a join code could not be used here.');
-    return this.invitesHere.create(input);
+    const made = await this.invitesHere.create(input);
+    await this.typed?.sync();
+    return made;
   }
   /** The join codes made here (open, and used, expired or revoked ones for a day). */
   invites(): InviteView[] { return this.invitesHere.list(); }
   /** Revokes a join code by its id, or 'all' open ones: how many. */
-  revokeInvite(id: string): number { return this.invitesHere.revoke(id); }
+  revokeInvite(id: string): number {
+    const revoked = this.invitesHere.revoke(id);
+    void this.typed?.sync();
+    return revoked;
+  }
+  /** The text of the company's QR code (typed-doors.ts): for one device, half an hour from now. Undefined while no request is taken here. */
+  qrText(): Promise<string | undefined> { return this.typed?.qr() ?? Promise.resolve(undefined); }
 
   /** "Enter a code": this device asks to join the company the code names. */
   async connect(input: ConnectInput): Promise<RemoteOutgoing> {
@@ -195,15 +221,16 @@ export class RemoteService {
     return out;
   }
   /**
-   * Is a device of the company `code` (nine digits; `by`: its key, when known) names reachable? None: not_found. Nobody is asked to accept.
+   * Is the company `code` (nine digits; `by`: its key, when known) names not here yet? Nobody found: not_found, or no answer (find.ts seenSoon). Nobody is asked to accept.
    * A company this folder or another one here (`held`) holds already – a stopped copy too – is refused here, before "+" › Connect makes a new folder:
    * one whose key is known at once, so also when none of its devices answers.
    */
   async find(code: string, by: FindBy = {}, held?: HeldLook['by']): Promise<void> {
     const refuse = (companies: readonly string[]) => refuseHeld(companies, (company) => this.deps.alreadyHere?.(company), { by: held, own: this.deps.company.keys.heldPub() });
     if (by.company) refuse([by.company]);
-    refuse(companiesOf(await this.search(code, by)));
+    refuse(companiesOf(await seenSoon(this.search(code, by), this.deps.pairing !== undefined)));
   }
+  deviceKey(): string { return this.self().pub; }
   private search(code: string, by: FindBy, at?: string) {
     const lan = this.deps.lan;
     return findCode({ self: this.deps.identity.deviceId, ...(lan ? { lan: () => lan(at ? [at] : undefined) } : {}), meeting: this.deps.meeting }, code, by);
@@ -219,9 +246,9 @@ export class RemoteService {
 
   /** The requests waiting here; a phone's with this company's older rows of the same phone that Accept could end (main 9b75c069). */
   private incomingHere(): RemoteIncoming[] {
-    return this.target.incoming().map((row) => {
+    return [...this.target.incoming(), ...(this.typed?.proven() ?? [])].map((row) => {
       if (row.account && row.user?.n !== this.deps.numbers()?.self()?.user) delete row.account;
-      const twins = row.deviceKind === 'phone' ? this.deps.twins?.(this.target.sentName(row.id) || row.name) ?? [] : [];
+      const twins = row.deviceKind === 'phone' ? this.deps.twins?.(this.typed?.sentName(row.id) || this.target.sentName(row.id) || row.name) ?? [] : [];
       // a My ID join names its person already: only that person's older rows (the owner's carry no person)
       const ref = row.user ? this.deps.numbers()?.user(row.user.n)?.ref : undefined;
       const replaces = row.user ? twins.filter((twin) => (twin.personId ?? HUMAN_ID) === ref) : twins;
@@ -336,19 +363,20 @@ export class RemoteService {
 
   /**
    * A person's answer here, or an agent's (`naming.byAgent`, devices.decide): a request this device holds is decided at once
-   * (throws); one held elsewhere is decided there – an agent's Accept says so, and that device takes it only in Trust AI mode.
+   * (throws; 'accept': its digits were right, Accept is still to come); one held elsewhere is decided there – an agent's Accept says so, and that device takes it only in Trust AI mode.
    */
-  decide(id: string, accept: boolean, naming: Naming = {}): void | Promise<void> {
+  decide(id: string, accept: boolean, naming: Naming = {}): Decided {
     if (naming.accountLink) {
       const row = this.target.incoming().find((request) => request.id === id);
       if (!row?.account || !row.user || row.user.n !== this.deps.numbers()?.self()?.user) throw new WorkforceError('forbidden', 'Use your own My ID on this PC.');
     }
-    if (!this.target.holds(id) && this.shown?.holderOf(id)) return this.shown.decide({ id, accept, ...(accept && naming.code !== undefined ? { code: naming.code } : {}), ...(naming.replace ? { replace: true } : {}), ...(naming.as !== undefined ? { as: naming.as } : {}), ...(accept && naming.byAgent ? { byAgent: true } : {}) });
-    this.target.decide(id, accept, naming);
+    if (this.typed?.holds(id)) return this.typed.decide(id, accept, naming);
+    if (this.target.holds(id) || !this.shown?.holderOf(id)) return this.target.decide(id, accept, naming);
+    return this.shown.decide({ id, accept, ...(naming.name ? { name: naming.name } : {}), ...(accept && naming.code !== undefined ? { code: naming.code } : {}), ...(naming.replace ? { replace: true } : {}), ...(naming.as !== undefined ? { as: naming.as } : {}), ...(accept && naming.byAgent ? { byAgent: true } : {}) });
   }
 
   /** A new Company ID (a CEO's device; runtime/company): the old key's certificates stop proving anything. */
-  newCompanyId(): Promise<string> { return this.deps.company.newCompanyId(); }
+  newCompanyId(): Promise<string | undefined> { return this.deps.company.newCompanyId(); }
 
   /** POST /peer/pair with a pairing kind. */
   handle(body: Record<string, unknown>, remote: { address?: string }): Promise<Reply> { return this.target.handle(body, remote); }
@@ -374,23 +402,6 @@ export class RemoteService {
     return { id: info.id, name: info.name, kind: 'pc', pub: info.pub, addresses: info.addresses };
   }
 
-  /** What `code` means here: this company's ID, or the Personal ID of a user this device answers for. */
-  private async meaning(code: string): Promise<Meaning | undefined> {
-    if (!this.deps.company.keys.has()) await this.deps.company.keys.ready(); // 5.1.7: the stored key, loaded again
-    if (code === this.deps.company.ids().companyId) return { kind: 'company' };
-    const pub = this.deps.company.keys.pub();
-    const users = this.deps.company.relay().users;
-    if (!pub) return undefined;
-    const of = `${pub}|${users.join(',')}`;
-    if (this.answers?.of !== of) {
-      const map = new Map<string, number>();
-      for (const n of users) map.set(await personalIdOf(pub, n), n);
-      this.answers = { of, map };
-    }
-    const user = this.answers.map.get(code);
-    return user !== undefined ? { kind: 'personal', user } : undefined;
-  }
-
   private mayShow(deviceId: string, row: RemoteIncoming): boolean {
     const numbers = this.deps.numbers();
     const key = new DevicesRepo(this.deps.db).get(deviceId)?.publicKey;
@@ -398,9 +409,9 @@ export class RemoteService {
     return mayShow(numbers, key, row.kind === 'company' || !row.user ? { kind: 'company' } : { kind: 'personal', user: row.user.n });
   }
 
-  private decideFor(decision: Decision, key: string): void {
+  private decideFor(decision: Decision, key: string): unknown {
     const { id, accept, ...naming } = decision;
-    this.target.decide(id, accept, naming, key);
+    return this.typed?.holds(id) ? this.typed.decide(id, accept, naming, key) : this.target.decide(id, accept, naming, key);
   }
 
   /** Before the first link, if the last start ended between the join and the end of the first run. */
@@ -425,19 +436,9 @@ export class RemoteService {
     this.refresh();
   }
 
-  /** A LAN hello probe gets this device's public identity, certificate, the users it answers for and its company's name. */
-  private hello(): Candidate | undefined {
-    const cert = this.deps.company.cert();
-    if (!cert && this.findable()) void this.deps.company.keys.ready(); // 5.1.7: a probe loads the stored key again; the next one finds it
-    if (!this.findable() || !cert) return undefined;
-    const self = this.deps.mesh.selfInfo();
-    let company = '';
-    try { company = this.deps.companyName().trim().slice(0, 80); } catch { /* the answer goes without it */ }
-    return { deviceId: self.id, name: self.name, fingerprint: this.deps.identity.fingerprint, pub: self.pub, addresses: self.addresses, cert, users: this.deps.company.relay().users, ...(company ? { company } : {}) };
-  }
-
   /** This device's own requests changed: the state goes to the window and phones, the list to the devices that may show it. */
   private changed(): void {
+    this.target.twins();
     this.emitState();
     this.shown?.send();
   }

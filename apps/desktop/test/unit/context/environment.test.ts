@@ -104,13 +104,13 @@ test('the other companies on this PC by name, never by folder, only when there a
   // where this PC has several users: those of this company's one (root/local-users.ts)
   const kim = createLocalUser({ dataDir: first, companies: { first, dir } }, 'Kim Reed').id;
   bind(path.join(dir, 'company-2'), { id: kim, storeId: randomUUID() });
-  assert.equal(whereSection(f.services, WIN), three, 'as before while the switch is off');
-  const before = usersApart.on;
-  t.after(() => { usersApart.on = before; });
-  usersApart.on = true;
+  assert.equal(usersApart.on, true, 'the installed default separates users');
   const two = whereSection(f.services, WIN);
   assert.match(two, /This Autark system holds 2 companies on this PC; the other is another Acme \((created|made) [^)]+\)\.$/);
   assert.doesNotMatch(two, /Globex/);
+  t.after(() => { usersApart.on = true; });
+  usersApart.on = false;
+  assert.equal(whereSection(f.services, WIN), three, 'legacy single-user view');
 });
 
 test('devices by kind, each with its number; none is the main one; removed ones apart, a colleague\'s names its owner', () => {

@@ -44,6 +44,7 @@ import { DictationCancelled, errorText, KEEP_TAKE_MS, keptOf, TakeNotTranscribed
 import type { DictationDeps, DictationResult, HeardPiece, HearOptions, KeptPiece, Stored, Take, TakeFile, TakePiece } from './dictation-take.ts';
 import { authorConnected, localAuthor } from './draft-author.ts';
 import { maxFileBytes, uploadRef } from './files.ts';
+import { heardLive, openLive } from './live-ear.ts';
 import { liveMicrophone } from './live-microphone.ts';
 import { openMicrophone } from './microphone.ts';
 import type { Microphone } from './microphone.ts';
@@ -58,6 +59,7 @@ import { takeHere, takeUpload } from './take-chat.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
 import { takeStore } from './take-store.ts';
+import { readLocalModels } from '../settings/speech-models.ts';
 import { markedOf, stamped } from './take-text.ts';
 import { pushToast } from './toasts.ts';
 
@@ -118,6 +120,7 @@ export class Dictation {
     dictationLevels.clear();
     let mic: Pick<Microphone, 'close'>;
     try {
+      if (take.options.live) await openLive(take); // without one the microphone opens in the same step as the tap
       mic = await this.deps.openMicrophone((samples, rate, pcm) => this.heard(take, samples, rate, pcm), take.abort.signal, () => {
         if (this.take !== take || take.lost) return;
         // Release the live indicator, but let the owner finish or keep the buffered audio.
@@ -126,6 +129,7 @@ export class Dictation {
         onLost?.();
       });
     } catch (error) {
+      take.options.live?.cancel();
       if (take.abort.signal.aborted) throw new DictationCancelled();
       if (this.take === take) this.own(null);
       throw error;
@@ -145,6 +149,7 @@ export class Dictation {
   }
 
   private async resultOf(take: Take, sound?: boolean | 'quiet'): Promise<DictationResult> {
+    await heardLive(take);
     for (const piece of take.pieces) this.queue(take, piece);
     await take.chain;
     if (take.cancelled) return { text: '' }; // left meanwhile (leave): its pieces are held, its words go nowhere
@@ -164,7 +169,7 @@ export class Dictation {
       const entry = keptOf(stored, piece);
       if (entry) kept.push(entry); else lost += 1;
     }
-    if (!joined.text && failure !== undefined) throw new TakeNotTranscribed(failure, kept, lost);
+    if (!joined.text && failure !== undefined) { take.options.live?.missed(kept.length > 0); throw new TakeNotTranscribed(failure, kept, lost); }
     const whole = sound && joined.text && !kept.length && !lost ? await this.soundOf(take, sound === 'quiet') : undefined;
     if (take.cancelled) return { text: '' };
     return { ...joined, ...(kept.length ? { kept } : {}), ...(lost ? { lost } : {}), ...(whole ? { sound: whole } : {}) };
@@ -204,6 +209,7 @@ export class Dictation {
   async keep(): Promise<{ kept: KeptPiece[]; lost: number }> {
     const take = this.stopTake();
     if (!take) return { kept: [], lost: 0 };
+    take.options.live?.cancel();
     return this.end(take, async () => {
       const stored = await Promise.all(take.pieces.map(async (piece) => ({ entry: keptOf(await this.storedOf(piece), piece), voiced: !piece.voiceless })));
       return { kept: stored.flatMap(({ entry }) => (entry ? [entry] : [])), lost: stored.filter(({ entry, voiced }) => !entry && voiced).length };
@@ -234,7 +240,7 @@ export class Dictation {
         this.heardPieces.value = [];
       }
     }
-    const pieces = takes.flatMap((take) => { take.cancelled = true; return take.pieces.filter((piece) => !piece.voiceless); });
+    const pieces = takes.flatMap((take) => { take.cancelled = true; take.options.live?.cancel(); return take.pieces.filter((piece) => !piece.voiceless); });
     await Promise.all(pieces.map((piece) => (piece.stored = this.holdPiece(piece, new Error('The recording waits for the person who recorded it.'), true))));
   }
 
@@ -273,6 +279,7 @@ export class Dictation {
   /** The person gave the take up: nothing more of it is heard, and what this page holds of it goes. */
   private forget(take: Take): void {
     take.cancelled = true;
+    take.options.live?.cancel();
     this.compact.get(take)?.cancel();
     for (const piece of take.pieces) void piece.stored?.then((stored) => { if ('held' in stored) this.deps.drop?.(stored.held.key, piece.author, piece.chatRef); });
   }
@@ -289,7 +296,7 @@ export class Dictation {
       pcm = take.encoder.push(samples);
     }
     const piece = take.cutter.push(pcm);
-    if (piece) this.addPiece(take, piece, take.options.hear !== false);
+    if (piece) this.addPiece(take, piece, take.options.hear !== false && !take.options.live);
   }
 
   private addPiece(take: Take, piece: Piece, hear: boolean): void {
@@ -304,7 +311,7 @@ export class Dictation {
     if (span && span.length < piece.pcm[0].length) {
       entry.recognition = span;
     }
-    if (!this.deps.direct?.ready() && !entry.voiceless) void this.storedOf(entry); // keep() still stores a voiceless piece
+    if (!this.deps.direct?.ready() && !entry.voiceless && !take.options.live) void this.storedOf(entry); // keep() still stores a voiceless piece
     take.pieces.push(entry);
     if (voiced) this.compact.get(take)?.add(file.blob.slice(WAV_HEADER_BYTES));
     if (hear) this.queue(take, entry);
@@ -411,6 +418,7 @@ export class Dictation {
     const last = take.cutter.flush();
     if (last) this.addPiece(take, last, false);
     this.compact.get(take)?.end();
+    if (!take.pieces.length) take.options.live?.cancel();
     return take.pieces.length ? take : null;
   }
 }
@@ -424,7 +432,7 @@ export const dictation = new Dictation({
   upload: async (blob, name, author, chatRef) => uploadRef(blob, name, undefined, undefined, takeUpload(author, chatRef)),
   transcribe: async (params, author, chatRef) => {
     takeUpload(author, chatRef);
-    return rpc.call('voice.transcribe', params);
+    return rpc.call('voice.transcribe', params).catch((error: unknown) => { void readLocalModels(); throw error; }); // perhaps nothing hears any more: the next tap asks (settings/hear-choice.ts)
   },
   now: () => Date.now(),
   lost: (error) => unanswered(error, rpc.status.peek() === 'open'),

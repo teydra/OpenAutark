@@ -10,16 +10,20 @@
 // are neither yes nor no. So nobody answers for a number without a signature that goes back to the R that took it.
 // Limits count per address (limits.ts wideOf) in memory only: new numbers per hour and per day in all, and searches nobody
 // answered. A free number and a taken one whose devices are off get the same answer, so a search tells nobody which it is.
+// New companies can reserve a distinct kind of number with a company signature. Same store and limits, no device data.
 // Owns: the derivation of a number, the check of a proof, the two commands with their limits. Never: sockets, the database
 // itself (number-store.ts), logging a number, a key or an address.
 
 import { codeOf } from './company.ts';
+import type { CountStore } from './counts.ts';
 import { Recent, type Limits } from './limits.ts';
 import { b64url, fingerprintOf, key32, luhnDigit, opaque, signed } from './protocol.ts';
 
 const HOUR = 60 * 60 * 1000;
 /** Added to the check digit, so that a person's number can never equal a Remote ID, a Company ID or a Personal ID. */
 const SHIFT = 5;
+// Plain Luhn is already in use even by *offline* companies, devices and Personal IDs. Never allocate from it.
+const NEW_COMPANY_SHIFT = 2;
 /** Devices in a row a proof may have (each let the next one in). */
 export const MAX_PERSON_LINKS = 32;
 /** Numbers remembered as taken, so that a device that comes back needs no database. */
@@ -27,7 +31,7 @@ const MAX_KNOWN = 50_000;
 /** After the database did not answer it is left alone this long. */
 const REST_MS = 5_000;
 
-const shifted = (digit: string): string => String((Number(digit) + SHIFT) % 10);
+const shifted = (digit: string, shift = SHIFT): string => String((Number(digit) + shift) % 10);
 
 /** The number of a person: from the fingerprint of R, so whoever has the long form can check that it fits the nine digits. */
 export function personNumberOf(long: string): string {
@@ -37,6 +41,18 @@ export function personNumberOf(long: string): string {
 
 /** Nine digits with the check digit of a person's number (every older kind of ID has the unshifted one). */
 export const isPersonNumber = (id: string): boolean => /^\d{9}$/.test(id) && shifted(luhnDigit(id.slice(0, 8))) === id[8];
+
+/** New companies only. Neither membershipOf nor a legacy hello opts a company into a new number. */
+export function newCompanyNumberOf(long: string): string {
+  const code = codeOf(`wf-company-id-v2|${long}`);
+  return code.slice(0, 8) + shifted(code[8], NEW_COMPANY_SHIFT);
+}
+export const isNewCompanyNumber = (id: string): boolean =>
+  /^\d{9}$/.test(id) && shifted(luhnDigit(id.slice(0, 8)), NEW_COMPANY_SHIFT) === id[8];
+
+/** An explicit reservation signed by the company itself, not a certificate of any one device.
+ * Replaying this can only confirm the same key's reservation. It never grants membership or presence. */
+export const companyNumberText = (company: string, number: string): string => `wf-company-number-v2|${company}|${number}`;
 
 /** What R signs for the person's first device. */
 export const openText = (root: string, first: string): string => `wf-person-open-v1|${root}|${first}`;
@@ -93,6 +109,7 @@ export function personOf(value: unknown, fp: string): PersonProof | undefined {
 
 /** What is stored of a number, whole. */
 export interface NumberRecord { long: string; state: 'taken' | 'set up' }
+type Reservation = { number: string; long: string };
 
 /** Where taken numbers are kept. Every call throws when the database did not answer; none of them ever frees a number. */
 export interface NumberStore {
@@ -100,6 +117,8 @@ export interface NumberStore {
   /** Creates the record as "taken" only when there is none, in one step (two servers at once: one yes). False: there was one. */
   create(number: string, long: string): Promise<boolean>;
   setUp(number: string): Promise<void>;
+  /** Where the server's counts of its own use go, if the database keeps them too (counts.ts). */
+  add?: CountStore['add'];
 }
 
 /** `wait`: after how many seconds it is worth asking again. */
@@ -109,6 +128,8 @@ export type NumberAnswer = { yes: boolean } | NumberRefusal;
 export interface Numbers {
   take(proof: PersonProof, address: string): Promise<NumberAnswer>;
   have(proof: PersonProof, address: string): Promise<NumberAnswer>;
+  /** Count command(address) first, just as for a person's proof. Only 'take' may allocate. Caller checks membership for 'have'. */
+  company(action: 'take' | 'have', claim: unknown, address: string): Promise<NumberAnswer | { error: 'bad_request' }>;
   /** Whether `address` may check another proof now; counts it. */
   command(address: string): NumberRefusal | undefined;
   /** Whether `address` may search for a person's number now; counts the search. */
@@ -152,7 +173,7 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
   const rests = (): NumberRefusal | undefined => (now() < restUntil ? { error: 'busy', wait: seconds(restUntil - now()) } : undefined);
 
   /** Writes "set up". It decides nothing, so a failure takes no yes back and holds nobody up; a later `have` tries again. */
-  async function setUp(proof: PersonProof): Promise<void> {
+  async function setUp(proof: Reservation): Promise<void> {
     if (now() < Math.max(restUntil, setUpFrom)) return;
     try {
       await store.setUp(proof.number);
@@ -168,7 +189,7 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     if (misses.wait(address, limits.missesPerHour) && !resting.wait(address, 1)) resting.add(address);
   }
 
-  async function take(proof: PersonProof, address: string): Promise<NumberAnswer> {
+  async function take(proof: Reservation, address: string): Promise<NumberAnswer> {
     const held = known.get(proof.number);
     if (held?.long === proof.long) return { yes: true };
     newDay();
@@ -204,7 +225,7 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     }
   }
 
-  async function have(proof: PersonProof, address: string): Promise<NumberAnswer> {
+  async function have(proof: Reservation, address: string): Promise<NumberAnswer> {
     let record = known.get(proof.number);
     if (record?.long !== proof.long) {
       const rest = resting.wait(address, 1);
@@ -218,6 +239,15 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     if (record.state !== 'set up') await setUp(proof);
     return { yes: true };
   }
+
+  const company: Numbers['company'] = async (action, claim, address) => {
+    const { company, number, sig } = (claim ?? {}) as { company?: unknown; number?: unknown; sig?: unknown };
+    if (!isPersonKey(company) || typeof number !== 'string' || (action === 'take' && !isPersonSig(sig))) return { error: 'bad_request' };
+    const key = Buffer.from(company, 'base64url');
+    const long = fingerprintOf(key);
+    if (number !== newCompanyNumberOf(long) || (action === 'take' && !signed(key, companyNumberText(company, number), sig))) return { error: 'bad_request' };
+    return (action === 'take' ? take : have)({ number, long }, address);
+  };
 
   function command(address: string): NumberRefusal | undefined {
     const wait = commands.wait(address, limits.numberCommandsPerMinute);
@@ -233,5 +263,5 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     return undefined;
   }
 
-  return { take, have, command, search, missed, sweep: () => { newDay(); for (const recent of [taken, misses, resting, commands, searches]) recent.sweep(); } };
+  return { take, have, company, command, search, missed, sweep: () => { newDay(); for (const recent of [taken, misses, resting, commands, searches]) recent.sweep(); } };
 }

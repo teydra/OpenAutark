@@ -758,7 +758,7 @@ test('a private call stays with the helper: no other turn, task or colleague get
 
   const running = { agentId: r.agent.id, runId: ctx.runId, startedAt: 1, note: 'private words', step: 'private words', chats: [id] };
   const live = new LiveSync(r.services, { snapshot: () => [running], all: () => [], of: () => [], setRemote() {}, onChange: () => () => {} }, async () => undefined, 0);
-  r.phoneRow('dev_pc', 'My other PC', 'pc'); // the live bar goes to PCs only
+  r.phoneRow('dev_pc', 'My other PC', 'pc'); // the work view goes to PCs only
   const sent = JSON.stringify(live.follow({ look: true }, 'dev_pc'));
   assert.match(sent, /run_incoming/);
   assert.doesNotMatch(sent, /private words/);

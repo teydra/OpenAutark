@@ -77,7 +77,7 @@ public class PersonBesideTest {
                             heard.add(new String(data, StandardCharsets.ISO_8859_1));
                             Map<String, Object> frame = Json.object(new String(data, StandardCharsets.UTF_8));
                             if (!works) line.close();
-                            else if ("hello".equals(frame.get("t"))) line.sendText(Json.write(Json.map("t", "ready", "online", new ArrayList<>())));
+                            else if ("hello".equals(frame.get("t"))) line.sendText(Json.write(Json.map("t", "ready", "directOnly", true, "online", new ArrayList<>())));
                             else if (frame.containsKey("ref")) line.sendText(Json.write(Json.map("t", "number", "ref", frame.get("ref"), "yes", true)));
                         }
                         @Override public void closed() {}
@@ -116,7 +116,7 @@ public class PersonBesideTest {
             () -> OffersTest.main(new String[0]), () -> LeaveTellerTest.main(new String[0]))) test.run();
         List<String> heard = CompanyHeard.end();
         check(heard.size() > 50, "the companies' servers heard the phone: " + heard.size());
-        check(heard.stream().anyMatch(one -> one.contains("\"pub\"")), "keys among it");
+        check(new ArrayList<>(heard).stream().anyMatch(one -> one.contains("\"pub\"")), "keys among it");
         return heard;
     }
 
@@ -182,12 +182,16 @@ public class PersonBesideTest {
     /**
      * Who outside this package names what of My ID; whoever needs more of it is written down here first. KeepAlive and MainActivity start
      * and end it, behind the switch in Parts. The rest is what a person sees of it: the page, the camera, the notice, and the words on the
-     * pairing screens. RelayPeers opens the tunnels of every RelayLink, so it knows of a line of My ID as RelayLink does. LeaveHeard and
+     * pairing screens. RelayPeers announces pins and RtcMeet introduces peers on the My ID line. CompanyLink
+     * lends it the line to the PC on screen, which may have the person's My ID already. LeaveHeard and
      * Proofs check a company's signatures by the same strict rule (Keys, Signatures); that rule holds nothing of the person.
+     * Pairing without our server is one ceremony for a company, a person and an own device (ProofV2, find/Asker): for a device it checks the
+     * signed device list and signs the joining, by the words this package keeps for both ways. MyIdPad reads a copied link or number (OwnInput).
      */
     private static final Set<String> KNOWN = new TreeSet<>(Arrays.asList(
-        "KeepAlive.java [Parts, Start]", "LoadedCompanies.java [Start]", "MainActivity.java [Parts, Start]", "MyIdScreen.java [OwnInput, PersonPage, Start, Timers]",
-        "MyIdCamera.java [PersonPage]", "MyIdNotice.java [\"my-id\", MyIdService]", "PairScreens.java [Parts]", "RelayPeers.java [Person]",
+        "CompanyLink.java [MyIdService, Start]", "FoundPcs.java [Keys, Signatures]", "Messages.java [Keys]", "Rows.java [DeviceList, Entry, Keys, Signatures]", "HomePage.java [FirstUser, Profile, Start]", "HomeRule.java [Parts]", "KeepAlive.java [Parts, Start]", "LoadedCompanies.java [MyIdService, Profile, Start]", "MainActivity.java [Parts, Start]", "MyIdPad.java [OwnInput]", "MyIdScreen.java [OwnInput, PersonPage, Start, Timers]",
+        "MyIdCamera.java [PersonPage]", "MyIdNotice.java [\"my-id\", MyIdService]", "PairScreens.java [Parts]", "PairWords.java [PersonProof]", "RelayPeers.java [Person]", "RtcMeet.java [Person]",
+        "Asker.java [Entry]", "ProofV2.java [DeviceList, Entry, Keys, PersonProof, Signatures]",
         "LeaveHeard.java [Keys, Signatures]", "Proofs.java [Keys, Signatures]"));
 
     /** Off by one switch: only the files in KNOWN know My ID, no company's code does, and it knows no company. */
@@ -210,7 +214,7 @@ public class PersonBesideTest {
         check(own[0] > 20, "the sources of My ID are found: " + own[0]);
         equal(Collections.emptySet(), companies, "My ID names no company's class");
         equal(KNOWN, name, "who outside names My ID, and what of it");
-        equal(Collections.emptySet(), users, "nobody asks yet whose a saved company is");
+        equal(Collections.singleton("FirstUser.java"), users, "only the first user is made; nobody asks yet whose a saved company is");
     }
 
     private static List<Path> java(Path root) throws IOException {

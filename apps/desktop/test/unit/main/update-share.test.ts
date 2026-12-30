@@ -51,6 +51,7 @@ function company(t: TestContext, address: string, id: string | null, name: strin
   const share: UpdateShare = new UpdateShare({
     address, companyId: id, company: () => name, beta: () => wish.beta, service,
     facts: async () => ({ ...facts }),
+    windowReady: async () => {},
     drain: async (to) => { order.push(`drain:${to}`); await can.drain; if (can.refuses) throw new Error(can.refuses); },
     resume: () => { order.push('resume'); return true; },
     quit: () => { order.push('quit'); },
@@ -447,7 +448,7 @@ const SETUP = 'C:\\Users\\me\\dist\\autark-windows-x64.exe';
 async function desktop(t: TestContext, address: string, id: string | null, name: string, setTimer = (fn: () => void, ms: number): unknown => setTimeout(fn, ms / 50), beta = () => false) {
   const { updater, calls, emit } = fakeUpdater();
   const log: string[] = [];
-  const can = { stop: Promise.resolve(), installing: false, auto: false };
+  const can = { stop: Promise.resolve(), installing: false, auto: false, saved: true };
   const window = new RendererLink({ onReadyChange: () => updates?.reevaluate() });
   const h = desktopDeps({
     updater, autoDownload: () => can.auto, beta, log: (line) => { log.push(line); }, renderer: window,
@@ -460,14 +461,14 @@ async function desktop(t: TestContext, address: string, id: string | null, name:
   });
   h.deps.runtime.stop = async () => { await can.stop; h.order.push('stop'); };
   let updates: DesktopUpdates | undefined;
-  window.attach({ id: 1, isDestroyed: () => false, send: (channel, request) => { if (channel === IPC.prepareRestart) { h.order.push('drafts'); window.ack(Number(request), true); } } });
+  window.attach({ id: 1, isDestroyed: () => false, getOSProcessId: () => 0, setBackgroundThrottling: () => {}, send: (channel, request) => { if (channel === IPC.prepareRestart) { h.order.push('drafts'); window.ack(Number(request), can.saved); } } });
   window.finishedLoading();
   window.setReady(true);
   updates = new DesktopUpdates(h.deps);
   t.after(() => updates.dispose());
   updates.start();
   await until(() => log.some((line) => /this company checks|another company has them/.test(line)), `${name} to connect`);
-  return { updates, calls, can, window, order: h.order, updater, emit };
+  return { updates, calls, can, window, order: h.order, log, updater, emit };
 }
 /** Three companies; the one at `slow` stays in the middle of its stop until `go`. */
 async function stopping(t: TestContext, slow: 0 | 1 | 2) {
@@ -479,6 +480,23 @@ async function stopping(t: TestContext, slow: 0 | 1 | 2) {
   return { all, go: () => go(), stopped };
 }
 const resumed = (...some: Array<{ order: string[] }>) => until(() => some.every((one) => one.order.at(-1) === 'start'), 'the others to go on');
+
+test("wired: a no of the owner's window stops no other company, and the log says why", { skip }, async (t) => {
+  const address = testAddress();
+  const all = [await desktop(t, address, null, 'Alpha'), await desktop(t, address, 'b', 'Beta')];
+  const [first, second] = all;
+  first.can.saved = false;
+  const why = () => first.log.find((line) => line.startsWith('update not installed'));
+  await first.updates.updateNow();
+  await until(() => why() !== undefined, 'the refusal');
+  await settle();
+  assert.deepEqual([first.order, second.order], [['drafts'], []], 'no agent of the other company lost its turn');
+  assert.match(why() ?? '', /\(retry\): .*“Alpha” cannot restart now\. The window did not confirm that its drafts are saved\./);
+  first.can.saved = true;
+  await first.updates.apply();
+  assert.equal(first.calls.install, 1);
+  assert.deepEqual(second.order, ['drafts', 'pause:0.3.0', 'stop']);
+});
 
 test('wired: a follower whose beta switch is on makes the owner check on the beta channel', { skip }, async (t) => {
   const address = testAddress();

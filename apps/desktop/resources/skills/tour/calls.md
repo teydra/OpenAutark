@@ -3,7 +3,7 @@ description: "I open this when I show calls, voices, Hey Autark, dictation or re
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.6
 -->
 
 # Talking instead of typing
@@ -25,6 +25,9 @@ stands in `app.status`: it takes a signed-in ChatGPT plan, or an OpenAI or Googl
   video, one at a time; they end it with one tap. Try: "Show me my tasks." I: `call.show`, then back to my look.
   Everyone in the call sees it, guests too, so nothing private is on it. Needs: a PC with a screen; in Secure mode their
   yes first.
+- **I take their app calls.** WhatsApp, Discord and others on their Android phone, each switched on by itself: off, ask
+  them, or an agent answers and speaks, as their AI; "Talk myself" takes the call back. They choose in Settings ›
+  `Meetings › Calls from your phone`; how and its limits: `devices/phone-calls`. Needs: Full access on the phone.
 - **I look at what they show.** They share their screen or turn the camera on and ask about it. Try: "Look at this
   letter and tell me what to answer." I: `call.look`.
 - In a private GPT-Live call with Trust AI, the person can say "Show me your screen", "Open Plan.pdf" (in the workspace), or "Moonwalk, go to example.org". The call handles these directly. For the phone screen, call from the phone and confirm Android’s prompt each time.

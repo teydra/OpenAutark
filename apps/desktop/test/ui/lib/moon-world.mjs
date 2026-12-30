@@ -1,5 +1,5 @@
 // One server on this PC that is the website, the model behind a Claude key and the speech service, for the window tests of
-// Moonwalk (moonwalk-people-window, moonwalk-agent-window, moonwalk-phone-window). In a tab the model presses Orders, on a phone
+// Moonwalk (moonwalk-agent-window, moonwalk-phone-window). In a tab the model presses Orders, on a phone
 // it opens Anna's mail; both times it answers with the screen's own words.
 // Owns: that server and the app settings that point at it. Never: checks anything, or reaches a real model, account or site.
 

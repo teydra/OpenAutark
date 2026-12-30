@@ -44,6 +44,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 final class Dictation {
     /** The take's end (main thread, once): its text ("" when nothing was heard yet) and a line for the person, or null. */
@@ -120,7 +121,7 @@ final class Dictation {
     Dictation(Context context, UseLink link, String language, File takes, BubbleSound sound, Done done, Runnable full, MicSource source) {
         this.mic = source;
         this.context = context;
-        this.held = HeldAudio.take(takes, System.currentTimeMillis());
+        this.held = HeldAudio.take(takes, System.currentTimeMillis(), link == null ? null : link.origin());
         this.sound = sound;
         this.link = link;
         this.done = done;
@@ -173,6 +174,7 @@ final class Dictation {
 
     /** Whether it is such a take. */
     boolean later() { return later; }
+    String origin() { return link == null ? "" : link.origin(); }
 
     /** Nothing came back because the take waits on the disk for its PC (read in done). */
     boolean waits() { return waits; }
@@ -316,13 +318,13 @@ final class Dictation {
      * voice.transcribe in the person's language, the words before it as context); Unheard when neither could hear it now.
      */
     static HeldAudio.Hearer hearer(UseLink link, String language, Runnable smallModelOnly) {
-        int[] pieces = { 0 };
+        AtomicInteger pieces = new AtomicInteger(); // the moon's ear reads several at once
         return (wav, before) -> {
             if (link == null) throw new HeldAudio.Unheard("no link");
             try { return link.hearing().hear(wav, "audio/wav", language); }
             catch (PlanHearing.Missed missed) { /* the PC hears it */ }
             try {
-                String fileId = TodoPost.fileId(link.request("files.upload", SpokenAudio.upload(wav, ++pieces[0]), UPLOAD_MS));
+                String fileId = TodoPost.fileId(link.request("files.upload", SpokenAudio.upload(wav, pieces.incrementAndGet()), UPLOAD_MS));
                 if (fileId == null) throw new HeldAudio.Unheard("Autark did not take the recording");
                 Object answer = link.request("voice.transcribe", SpokenAudio.transcribe(fileId, language, before, null), HEAR_MS);
                 if (SpokenAudio.smallModelOnly(answer)) smallModelOnly.run();

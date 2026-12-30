@@ -18,7 +18,8 @@ import javax.crypto.spec.GCMParameterSpec;
 
 public final class KeystoreSeal implements Seal {
     private static final String STORE = "AndroidKeyStore";
-    private static final String ALIAS = "autark-my-id";
+    private final String alias;
+    KeystoreSeal(int slot) { alias = "autark-my-id" + (slot == 0 ? "" : "-" + slot); }
     private static final String CIPHER = "AES/GCM/NoPadding";
     private static final int TAG_BITS = 128;
     private static final int LEAST_IV = 12;
@@ -45,17 +46,17 @@ public final class KeystoreSeal implements Seal {
     }
 
     /** The Keystore's key; null: it has none. A Keystore that does not answer throws: that is no "none". */
-    private static SecretKey kept() throws Exception {
+    private SecretKey kept() throws Exception {
         KeyStore store = KeyStore.getInstance(STORE);
         store.load(null);
-        Key key = store.getKey(ALIAS, null);
-        if (key == null && store.containsAlias(ALIAS)) throw new IllegalStateException("the Keystore does not give its key");
+        Key key = store.getKey(alias, null);
+        if (key == null && store.containsAlias(alias)) throw new IllegalStateException("the Keystore does not give its key");
         return (SecretKey) key;
     }
 
-    private static SecretKey made() throws Exception {
+    private SecretKey made() throws Exception {
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE);
-        generator.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+        generator.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)

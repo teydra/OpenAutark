@@ -24,6 +24,8 @@ const realFiles: TokenFiles = { size: (file) => statSync(file).size, read: (file
 
 /** Why no call can open on this login, said to the person (no path, no id). */
 export const LOGIN_NEEDS_SIGN_IN = 'The ChatGPT login for calls needs a fresh sign-in in Codex.';
+/** The login is good, but OpenAI has no live voice for it: 404 when the call is created (a free plan, seen 29.12.2026). */
+export const NO_LIVE_VOICE = 'This ChatGPT login offers no live voice right now.';
 
 /** A Codex home's tokens as the file holds them; the account id and the auth mode may be missing. */
 export interface CodexTokens { token: string; accountId?: string; authMode?: unknown }

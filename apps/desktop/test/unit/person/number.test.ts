@@ -119,18 +119,20 @@ test('the server\'s database loses its answer, then is down, and Autark and the 
   const through = (server: { url: string }) => office.restart({ relay: { url: server.url, random: () => 0 } });
   const waits = async () => {
     const now = await office.get();
-    assert.deepEqual([now.is, now.number, now.waits], ['in', undefined, 'soon']);
+    assert.equal(now.is, 'in');
+    assert.ok(now.number, 'the number shows without the server');
+    assert.equal(new Notes(office.pc.store.notes).read().number, undefined, 'but the server has not said yes');
     assert.equal(office.pc.store.look().root, root);
   };
   const down = await meetingServer(t, { records: at.records });
   down.store.mode = 'down';
   await through(down);
   await until('it asks again', () => down.calls.length);
-  await until('it knows that it has to wait', async () => (await office.get()).waits === 'soon');
   await waits();
   const up = await meetingServer(t, { records: at.records });
   await through(up);
   const number = await numberOf(office);
+  await until('the yes of the server', () => new Notes(office.pc.store.notes).read().number === root);
   assert.equal(at.records.size, 1);
   assert.equal(office.pc.store.look().root, root);
   await office.restart();
@@ -158,7 +160,7 @@ test('a server that gives out no numbers hears nothing: no key, no signature, no
   await until('it was there twice', () => came() > 1);
   assert.deepEqual(heard, []);
   assert.equal((await office.get()).is, 'in');
-  assert.ok((await office.get()).waits); // and on the screen nothing went wrong
+  assert.ok((await office.get()).number); // and on the screen nothing went wrong
 });
 
 test('the person\'s own connection says hello with the person\'s key and names no company and no device', async (t) => {
@@ -167,7 +169,7 @@ test('the person\'s own connection says hello with the person\'s key and names n
   await office.service.start();
   const hello = await until('hello', () => heard[0]);
   assert.equal(hello.pub, office.pc.me);
-  assert.deepEqual(Object.keys(hello).sort(), ['box', 'boxSig', 'findable', 'peers', 'pub', 'sig', 't', 'v']);
+  assert.deepEqual(Object.keys(hello).sort(), ['box', 'boxSig', 'directOnly', 'findable', 'peers', 'pub', 'sig', 't', 'v']);
   assert.deepEqual([hello.peers, hello.findable], [[], false]);
   assert.doesNotMatch(JSON.stringify(heard), /Office|company-of/);
 });
@@ -178,7 +180,7 @@ test('it goes to our own meeting server, whatever server the person has set for 
   await office.service.start(); // the service is given no setting at all: there is nothing it could read another address from
   await until('it tries', () => urls.length);
   assert.deepEqual([...new Set(urls)], [DEFAULT_RELAY]);
-  assert.equal((await office.get()).waits, 'offline');
+  assert.ok((await office.get()).number, 'its number needs no server');
 });
 
 test('two devices of one person have one number, and the second one never takes one', async (t) => {

@@ -1,6 +1,6 @@
 // My ID as the page sees it, as the desktop's runtime/person/view.ts: the signed list with the names that stand beside it, in the shape of
 // the desktop's shared/model/my-id.ts, field for field. A device whose name was never heard has none; the page says "PC" or "Phone" for it.
-// What a phone answers differently: it never begins by itself, so without a record it always asks; and no other window speaks for its key.
+// What a phone answers differently: it never begins by itself, so without a record it always asks, or says which PC its My ID comes from; and no other window speaks for its key.
 // Owns: the answer to myId.get and to myId.falls. Never: a decision, a change, a file.
 package com.teydralab.autark.android.person;
 
@@ -39,12 +39,17 @@ public final class View {
         Desk.State asking;
         /** Too many requests came to nothing: new ones do not ring. */
         boolean quiet;
+        /** Its nine digits; null: they do not count yet. */
+        String number;
         /** The entry that digits typed now belong to, and the one that still waits; null: none. */
         String group, waiting;
         /** Digits are being tried. */
         boolean checking;
         /** Its request to join; null: there is none. */
         JoinRun.State joining;
+        /** Where the My ID of a phone without one comes from, and the PC that has another one; null: neither (Linked). */
+        Map<String, Object> from;
+        String twin;
         /** The page asks that shows the digits, and where the person types those of a new device. */
         boolean digits;
     }
@@ -68,6 +73,15 @@ public final class View {
             if (now.checking) entry.put("checking", true);
             answer.put("entry", entry);
         }
+        if (state.digits == 4) {
+            answer.put("digits", 4);
+            answer.put("left", state.left);
+        }
+        if (state.tap != null && now.digits) { // a yes counts from the person's own screen alone
+            Map<String, Object> tap = Json.map("id", state.tap);
+            if (state.name != null) tap.put("name", state.name);
+            answer.put("tap", tap);
+        }
         if (state.scanned) answer.put("scanned", true);
         if (state.full) answer.put("full", true);
         return answer;
@@ -85,6 +99,7 @@ public final class View {
         else if (state.digits != null) {
             if (digits) answer.put("digits", state.digits);
             answer.put("until", state.until);
+            if (state.older) answer.put("older", true);
         }
         return answer;
     }
@@ -104,9 +119,12 @@ public final class View {
         answer.put("devices", in ? devices(now.online) : Collections.emptyList());
         answer.put("news", known ? news() : Collections.emptyList());
         if (in) {
-            if (look.root.equals(kept.number)) answer.put("number", PersonProof.numberOf(PersonProof.longOf(look.root))); // only once the server has said yes to it, twice
+            if (now.number != null) answer.put("number", now.number);
+            else if (look.root.equals(kept.number)) answer.put("number", PersonProof.numberOf(PersonProof.longOf(look.root))); // the server said yes to it, twice
             else answer.put("waits", now.waits == null ? SOON : now.waits);
+            if (now.twin != null) answer.put("twin", now.twin);
         }
+        if (is.equals("ask") && now.from != null) answer.put("from", now.from);
         if (is.equals("out")) {
             Taking.Notice notice = Taking.noticeFor(look.list, look.me);
             Notes.Card by = notice == null ? null : kept.cards.get(notice.removal.by);

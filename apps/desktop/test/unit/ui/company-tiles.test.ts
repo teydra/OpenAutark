@@ -51,15 +51,15 @@ const bundle = async (on: boolean): Promise<string> => (await build({
         return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
       });
       esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: path.join(UI, path.dirname(args.path)) }));
-      if (on) esbuild.onLoad({ filter: /[\\/]shared[\\/]model[\\/]my-id\.ts$/ }, ({ path: file }) => {
+      esbuild.onLoad({ filter: /[\\/]shared[\\/]model[\\/]my-id\.ts$/ }, ({ path: file }) => {
         const parts = readFileSync(file, 'utf8').split(SWITCH);
         assert.equal(parts.length, 2, 'the switch stands there once');
-        return { contents: parts.join(SWITCH.replace('false', 'true')), loader: 'ts' };
+        return { contents: parts.join(`export const MY_ID_ON: boolean = ${on};`), loader: 'ts' };
       });
     },
   }],
 })).outputFiles[0]!.text;
-const SWITCH = 'export const MY_ID_ON: boolean = false;';
+const SWITCH = /export const MY_ID_ON: boolean = (?:true|false);/;
 const OFF = await bundle(false);
 const ON = await bundle(true);
 
@@ -138,7 +138,7 @@ test('Settings › Devices has no companies: the profile menu and the menu of a 
   for (const file of readdirSync(UI, { recursive: true }) as string[]) {
     if (/\.tsx?$/.test(file) && /\b(useOffers|offerRows)\b/.test(readFileSync(path.join(UI, file), 'utf8'))) users.push(file.split(path.sep).join('/'));
   }
-  assert.deepEqual(users.sort(), ['onboarding/HomeMenu.tsx', 'settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
+  assert.deepEqual(users.sort(), ['onboarding/HomeMenu.tsx', 'onboarding/PhoneHomeMenu.tsx', 'settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
   assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies/);
   const leadsTo = (section: string, words: string) => searchSections(words).some(({ id }) => id === section);
   assert.ok(leadsTo('team', 'company id') && !leadsTo('devices', 'company id'), 'the Company ID stands under Team, at its +');
@@ -409,5 +409,74 @@ test('the phone with My ID on: a refusal leaves "Ask to join", and an Accept is 
   assert.equal(page.button(ADD), undefined, 'waiting: only the line');
   page.say({ t: 'offerAdded', key, ok: true, id: 'c-star' });
   await page.says('North Star is on this device now.');
+  page.end();
+});
+
+test('the phone with My ID on: a tap My ID could not finish goes on over the PC this phone is linked to, by itself', async () => {
+  const ends: (() => unknown)[] = [() => { throw new Error('My ID did not load it.'); }, () => ({ reason: 'late' }), () => ({ reason: 'busy' }), () => ({ reason: 'accept', on: 'Office PC' })];
+  for (const end of ends) {
+    const page = open('pwa', {}, { is: 'in', devices: [] }, ({ call }) => call === 'companies'
+      ? { rows: [{ key: 'star', name: 'North Star', on: 'Office PC', shifted: true }], older: [], loads: [] } : end());
+    const taps = () => page.sent.filter(({ t }) => t === 'offerAdd');
+    await page.says('North Star');
+    page.press(page.tiles()[0]);
+    await page.says('On Office PC');
+    page.press(page.button(ADD));
+    await page.settled();
+    assert.deepEqual(taps(), [{ t: 'offerAdd', key: 'star', shifted: true }], 'one tap of the person, both ways');
+    await page.says('Adding it to this device…');
+    assert.equal(page.button(ADD), undefined, 'still on its way');
+    page.say({ t: 'offerAdded', key: 'star', ok: true, id: 'c-star' });
+    await page.says('North Star is on this device now.');
+    page.press(page.button('Open'));
+    await page.settled();
+    assert.deepEqual(page.sent.at(-1), { t: 'switch', id: 'c-star' });
+    page.end();
+  }
+});
+
+test('the phone with My ID on: when the second way fails too, the line and the button stand there; nothing goes round by itself', async () => {
+  const page = open('pwa', {}, { is: 'in', devices: [] }, ({ call }) => call === 'companies'
+    ? { rows: [{ key: 'star', name: 'North Star', on: 'Office PC' }], older: [], loads: [] } : { reason: 'late' });
+  const taps = () => page.sent.filter(({ t }) => t === 'offerAdd').length;
+  await page.says('North Star');
+  page.press(page.tiles()[0]);
+  await page.says('On Office PC');
+  page.press(page.button(ADD));
+  await page.settled();
+  page.say({ t: 'offerAdded', key: 'star', off: true, on: 'Office PC' });
+  await page.says('This company could not be added now. Try again in a moment.');
+  page.tick();
+  await page.settled();
+  assert.equal(taps(), 1);
+  page.press(page.button(ADD));
+  await page.settled();
+  assert.equal(taps(), 2, 'a new tap begins anew');
+  page.say({ t: 'offerAdded', key: 'star', error: 'Office PC did not answer.' });
+  await page.says('Office PC did not answer.');
+  assert.ok(page.button(ADD));
+  page.end();
+});
+
+test('the phone with My ID on: a company My ID sees offline has its button while the linked PC can add it', async () => {
+  const page = open('pwa', {}, { is: 'in', devices: [] }, ({ call }) => {
+    if (call !== 'companies') throw new Error('My ID reaches nobody who has it');
+    return { rows: [{ key: 'star', name: 'North Star', on: 'Laptop', off: true }, { key: 'shop', name: 'Side Shop', on: 'Laptop', off: true }], older: [], loads: [] };
+  });
+  await page.says('Side Shop');
+  page.say({ t: 'offers', list: [{ key: 'star', name: 'North Star', on: 'Office PC' }, { key: 'shop', name: 'Side Shop', on: 'Office PC', off: true }] });
+  await page.settled();
+  assert.equal(page.tiles().length, 2, 'one tile each');
+  const tile = (name: string) => page.tiles().find(({ attributes }) => attributes.title === name);
+  page.press(tile('Side Shop'));
+  await page.says('Laptop is offline. Turn it on to add Side Shop.');
+  assert.equal(page.button(ADD), undefined);
+  page.press(tile('North Star'));
+  await page.says('On Office PC');
+  page.press(page.button(ADD));
+  await page.settled();
+  assert.deepEqual(page.sent.filter(({ t }) => t === 'offerAdd'), [{ t: 'offerAdd', key: 'star' }]);
+  page.say({ t: 'offerAdded', key: 'star', ok: true, id: 'c-star' });
+  await page.says('Added to this device');
   page.end();
 });

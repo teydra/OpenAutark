@@ -3,13 +3,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RULES } from '../../../src/runtime/moonwalk/rules.ts';
-import { address, bare, changes, parse, un, web } from '../../../src/runtime/moonwalk/words.ts';
+import { inGerman, address, bare, changes, parse, un, web } from '../../../src/runtime/moonwalk/words.ts';
 
 test('the lines of the model as commands', () => {
   for (const [line, want] of [
-    ['923', { do: 'press', n: 923 }], ['923 Edit', { do: 'press', n: 923, tail: 'Edit' }],
+    ['923', { do: 'press', n: 923 }], ['pick 923', { do: 'press', n: 923 }], ['k 923', { do: 'press', n: 923 }], ['923 Edit', { do: 'press', n: 923, tail: 'Edit' }],
     ['!923 "delete the draft"', { do: 'press', n: 923, final: 'delete the draft' }], ['! 923', { do: 'press', n: 923, final: '' }],
-    ['$ 923 "Two cups"', { do: 'ready', n: 923, text: 'Two cups' }],
+    ['? "Which of the two?"', { do: 'ask', text: 'Which of the two?' }],
     ['t 923 "a \\"b\\"\\nc"', { do: 'type', n: 923, text: 'a "b"\nc', enter: false }],
     ['s 923 "Graz"', { do: 'type', n: 923, text: 'Graz', enter: true }], ['a 923 "x"', { do: 'add', n: 923, text: 'x', enter: false }],
     ['c 923 "old" "new"', { do: 'change', n: 923, old: 'old', text: 'new' }],
@@ -50,6 +50,11 @@ test('words without numbers, brackets and quotes', () => {
   assert.equal(bare('[923 Edit] | [field 924 Name] “Ben”  #2'), 'edit name ben 2');
   assert.equal(un('a\\nb\\"c\\\\'), 'a\nb"c\\');
   assert.equal(un(undefined), '');
+  // A path as a person writes it, and the same one escaped.
+  assert.equal(un('C:\\notes\\new list.txt'), 'C:\\notes\\new list.txt');
+  assert.equal(un('C:\\\\notes\\\\new list.txt'), 'C:\\notes\\new list.txt');
+  assert.equal(un('\\\\server\\notes'), '\\\\server\\notes');
+  assert.equal(un('see C:\\nBen'), 'see C:\nBen');
 });
 
 test('an address has one meaning for the check and for the browser', () => {
@@ -62,4 +67,10 @@ test('an address has one meaning for the check and for the browser', () => {
     ['shop.example/x', 'http://shop.example/', 'http://shop.example/x'], ['javascript:alert(1)', here, null], ['file:///c:/x', here, null],
     ['about:blank', here, null], ['', here, null], [null, null, null],
   ] as const) assert.equal(address(typed, from), want, String(typed));
+});
+
+test('an order is taken for German only by a word no other language has', () => {
+  for (const order of ['Wähle die große Größe und klicke auf Speichern', 'Schreib Tom, dass ich mit dem Zug komme', 'Öffne bitte den Kalender', 'Geh zu den Einstellungen', 'Lies mir den Text vor',
+    'Such den Film mit Tom Hanks', 'Kauf das Buch mit dem roten Einband', 'Spiel das Lied von Adele', 'Lad den Film herunter']) assert.equal(inGerman(order), true, order);
+  for (const order of ['Choose the large size and click Save', 'Write to Tom that the die is cast', 'Open the mail from Müller im Büro', 'Speichern', 'Find the last speech of Ursula von der Leyen', 'Send den til dem i morgen', 'Skicka den till dem', 'Lad den ligge hos dem', 'Stuur de foto naar Jan van den Berg']) assert.equal(inGerman(order), false, order);
 });

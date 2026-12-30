@@ -136,7 +136,7 @@ final class JoinLine implements JoinFinds.Server {
         }
         @Override public void presence(boolean online) {}
         @Override public void incoming(Pipe tunnel) { tunnel.close(); }
-        @Override public void talks(Map<String, Object> frame) { if (!old()) finds.frame(frame); }
+        @Override public boolean post(Runnable work) { return timers.set(work, 0) != null; }
         @Override public void down(String reason) { failed(one); }
     }
 }

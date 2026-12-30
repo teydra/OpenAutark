@@ -1,14 +1,13 @@
-// The sides the unsent-line tests play with: several LineSync (a window, a phone) over the real rule of the PC's store
-// (runtime/tasks/draft.ts) with a map as its database, and storage that outlives a page.
+// The sides the unsent-line tests play with: LineSync on one or more devices, a PC that may still have the line both once
+// shared (runtime/tasks/draft.ts), and storage that outlives a page.
 // Owns: this rig. Never: an assertion about the line, a page, a socket or a microphone.
 
 import assert from 'node:assert/strict';
 import { signal } from '@preact/signals';
 import type { Attachment } from '../../../src/shared/model/chat.ts';
-import type { DraftState, SaveTaskDraft, TaskDraft } from '../../../src/shared/model/task-draft.ts';
+import type { DraftState, SaveTaskDraftResult, TaskDraft } from '../../../src/shared/model/task-draft.ts';
 import { NO_CHOICE, type PhraseChoice } from '../../../src/shared/model/task-line.ts';
 import type { KeyValue } from '../../../src/ui/lib/outbox.ts';
-import type { Dropped } from '../../../src/ui/tasks/line-base.ts';
 import type { AsideLine } from '../../../src/ui/tasks/page-state.ts';
 
 (globalThis as unknown as { indexedDB: unknown }).indexedDB = {};
@@ -23,32 +22,32 @@ const { LineSync } = await import('../../../src/ui/tasks/line-sync.ts');
 export const rec = (id: string): Attachment => ({ fileId: id, name: `${id}.wav`, mime: 'audio/wav', size: 9, durationMs: 1200 });
 export const lost = () => new RpcError({ code: 'unavailable', message: 'gone' });
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-export const typed = () => wait(700); // longer than the save's pace
+export const typed = () => wait(40); // the line is kept on the device
 
-/** The PC: one line, its revision, and who hears of a change. The rule is runtime/tasks/draft.ts's (tested there over a database). */
+/** The PC with the line that was left on it. `put`: what stood there, or what a phone app of before wrote; `empty` is the rule of
+ *  runtime/tasks/draft.ts (tested there over a database). */
 export function pc() {
   let now: TaskDraft = { store: '', rev: 0, text: '', attachments: [] };
-  const ears = new Set<(event: { store: string; rev: number; save: string }) => void>();
-  const files = new Map(['a', 'b', 'c'].map((id) => [id, rec(id)]));
-  const ids = (list: Array<{ fileId: string }>) => list.map((file) => file.fileId).join(' ');
+  const ears = new Set<() => void>();
+  const set = (text: string, files: string[], save: string) => {
+    now = { store: now.store || `store${Math.random()}`, rev: now.rev + 1, text, attachments: files.map(rec), save };
+    for (const ear of ears) ear();
+    return now;
+  };
   return {
-    ears, files, saves: 0,
+    ears, emptied: 0,
     get line() { return now; },
-    wipe() { now = { store: '', rev: 0, text: '', attachments: [] }; },
-    save(draft: SaveTaskDraft) {
-      this.saves += 1;
-      const attachments = draft.attachments.flatMap((file) => files.get(file.fileId) ?? []);
-      const missing = draft.attachments.filter((file) => !files.has(file.fileId)).map((file) => file.fileId);
-      const saved = () => ({ saved: true as const, store: now.store, rev: now.rev, ...(missing.length ? { missing } : {}) });
-      if (now.text === draft.text && ids(now.attachments) === ids(attachments)) return saved();
-      if (draft.store !== now.store || draft.rev !== now.rev) return { saved: false as const, ...now };
-      now = { store: now.store || `store${Math.random()}`, rev: now.rev + 1, text: draft.text, attachments, save: draft.save };
-      for (const ear of ears) ear({ store: now.store, rev: now.rev, save: draft.save });
-      return saved();
+    put(text: string, files: string[] = [], save = 'before') { return set(text, files, save); },
+    empty(from: DraftState): SaveTaskDraftResult {
+      if (now.text || now.attachments.length) {
+        if (from.store !== now.store || from.rev !== now.rev) return { saved: false, ...now };
+        this.emptied += 1;
+        set('', [], `empty${this.emptied}`);
+      }
+      return { saved: true, store: now.store, rev: now.rev };
     },
   };
 }
-
 export const storage = (): KeyValue & { map: Map<string, unknown>; fails?: boolean } => {
   const map = new Map<string, unknown>();
   return {
@@ -86,22 +85,18 @@ export async function cold(fileId: string) {
 let seq = 0;
 /** One side: its field, its storage (a restart gets the same one), its link. */
 export function side(server: ReturnType<typeof pc>, kv = storage()) {
-  const field = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false), aside: signal<AsideLine | undefined>(undefined) };
-  const gone: string[] = [], tooBig: string[] = [];
-  const bubble = { took: [] as DraftState[], taken: [] as DraftState[], dropped: [] as Dropped[], gone: undefined as Dropped | undefined, listens: false };
+  const field = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false), aside: signal<AsideLine | undefined>(undefined), onPc: signal<TaskDraft | undefined>(undefined) };
   const state = { open: true, loseAnswers: 0, expire: 0, calls: 0, block: undefined as Promise<void> | undefined };
   const link = () => { if (!state.open) throw lost(); if (state.expire > 0) { state.expire -= 1; throw lost(); } }; // expire: no answer in time, the link stays
   const sync = new LineSync({
-    line: field, gone: (files) => gone.push(...files.map((file) => file.fileId)), tooBig: (what) => tooBig.push(what),
+    line: field,
     queue: new LineOutbox('owner', kv),
     box: new LineDrafts('taskdraft:', kv),
-    took: (agreed) => { if (bubble.listens) bubble.took.push(agreed); return bubble.listens; }, taken: () => bubble.taken,
-    dropped: (what) => { if (bubble.listens) bubble.dropped.push(what); return bubble.listens; }, droppedThere: () => bubble.gone,
     open: () => state.open, id: () => `save${++seq}`, zone: () => 'UTC',
     read: async () => { state.calls += 1; link(); await state.block; return structuredClone(server.line); },
-    save: async (draft) => {
+    empty: async (from) => {
       state.calls += 1; link();
-      const answer = structuredClone(server.save(draft));
+      const answer = structuredClone(server.empty(from));
       if (state.loseAnswers > 0) { state.loseAnswers -= 1; state.open = false; throw lost(); }
       await state.block;
       return answer;
@@ -124,12 +119,14 @@ export function side(server: ReturnType<typeof pc>, kv = storage()) {
     await sync.sendAside(sound);
     return true;
   };
-  const hear = (event: { store: string; rev: number; save: string }) => { if (state.open) sync.news(event); };
+  const hear = () => { if (state.open) sync.news(); };
   server.ears.add(hear);
   return {
-    line, gone, tooBig, state, sync, kv, bubble,
+    line, state, sync, kv,
     /** What stands in the field alone, and in the row under it. */
     field, row: () => row.peek()?.text,
+    /** What it shows of the line left on the PC. */
+    onPc: () => field.onPc.peek()?.text,
     /** The unsent tasks under the field. */
     entries: () => new LineOutbox('owner', kv).list(),
     type: (text: string) => { line.text.value = text; },

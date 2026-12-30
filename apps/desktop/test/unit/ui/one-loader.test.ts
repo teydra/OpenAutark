@@ -31,12 +31,15 @@ const FINE: Record<string, string> = {
 /** Every movement without an end that is not the loader, and the state it stands for. A new one belongs here only when nothing loads while it runs. */
 const STATES: Record<string, string> = {
   'desktop/src/main/float-bar-page.ts pulse': 'the bubble records or an agent works',
+  'desktop/src/main/moon-page.ts pulse': 'Moonwalk works on the order its line shows',
   'desktop/src/ui/styles/base.css avatar-working': 'an agent works',
   'desktop/src/ui/styles/call.css call-ringing': 'a call rings',
   'desktop/src/ui/styles/call.css call-speaking': 'someone speaks',
   'desktop/src/ui/styles/calls.css call-pulse': 'a call is recorded or runs',
   'desktop/src/ui/styles/chat.css wf-caret': 'where the next word appears',
   'desktop/src/ui/styles/widgets.css wf-rec': 'the microphone records',
+  'desktop/src/ui/styles/work-view.css work-flow': 'a job works',
+  'desktop/src/ui/styles/work-view.css work-now': 'a job works',
   'website/src/assets/home.css blink': 'the caret in a drawing',
   'website/src/assets/home.css ride': 'a drawing',
   'website/src/assets/styles.css drip': 'the line that says there is more below',
@@ -83,12 +86,16 @@ function loadingSigns(files: ReadonlyMap<string, string>): string[] {
 }
 // #endregion
 
-/** Every page source of the app and the website by its path under apps/. */
+/**
+ * Every page source of the app and the website by its path under apps/. Without the finished guest pages in public/meet:
+ * they stay as they were published, for the links of older hosts; today's page is built from desktop/src.
+ */
 function pages(): Map<string, string> {
   const files = new Map<string, string>();
   const walk = (dir: string) => {
     for (const entry of readdirSync(path.join(APPS, dir), { withFileTypes: true })) {
       const file = `${dir}/${entry.name}`;
+      if (file === 'website/public/meet') continue;
       if (entry.isDirectory()) { if (entry.name !== 'vendor') walk(file); }
       else if (/\.(tsx?|css|html|m?js)$/.test(entry.name)) files.set(file, readFileSync(path.join(APPS, file), 'utf8'));
     }
@@ -132,7 +139,7 @@ test('every kind of a second loading sign is named with its file and line', () =
   ] as const) assert.deepEqual(one(file, text), []);
 });
 
-test("the bubble's page, the user picker and the pull on a phone take the loader from the same source", () => {
+test("the bubble's page and the pull on a phone take the loader from the same source", () => {
   const css = readFileSync(path.join(APPS, LOADER_CSS), 'utf8');
   const page = floatPage(css);
   assert.ok(page.includes(css), "its movement is the app's own stylesheet");
@@ -141,5 +148,4 @@ test("the bubble's page, the user picker and the pull on a phone take the loader
   assert.match(loaderHtml(16), /^<span class="spinner" style="width:16px;height:16px" aria-hidden="true"><i class="spur small"/);
   const build = readFileSync(path.join(APPS, 'desktop/scripts/build.mjs'), 'utf8');
   assert.match(build, /src\/ui\/styles\/loader\.css'\), path\.join\(out, 'loader\.css'\)/);
-  assert.match(build, /preload: \(\) => build\(\{ \.\.\.common, define: \{ \.\.\.common\.define, __LOADER_CSS__: JSON\.stringify\(readFileSync\(path\.join\(root, 'src\/ui\/styles\/loader\.css'\), 'utf8'\)\)/);
 });

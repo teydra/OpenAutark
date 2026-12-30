@@ -21,7 +21,7 @@ import { loadRows, stopLoad } from '../../../src/runtime/remote/load-rows.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { companiesOfUser, createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, LEGACY, type App } from '../../../src/runtime/root/person.ts';
-import { createForLocalUser, createForProfile, localProfile, profileEntries } from '../../../src/runtime/root/profiles.ts';
+import { reserveLocalCompany, createForProfile, localProfile, profileEntries } from '../../../src/runtime/root/profiles.ts';
 import { FIRST, handlers, hasMark, loopback, tmp, twoPcs } from './account-rig.ts';
 import { CALLERS, sent, TRUST } from './rig.ts';
 
@@ -40,7 +40,7 @@ async function laptop(label: string, whose: Whose) {
   const app = two.app(a2Dir);
   const kim = createLocalUser(app, 'Kim').id;
   const dir = two.dir('company-2');
-  if (whose === 'Kim') createForLocalUser(app, { profileId: kim, company: 'Kims' });
+  if (whose === 'Kim') reserveLocalCompany(app, kim, { company: 'Kims' });
   else if (whose === 'same id') createForProfile(app, profileEntries(app, listCompanies(app)), { start: 'join', profileId: localProfile(app)!.id });
   else { mkdirSync(dir, { recursive: true }); bind(dir, { id: randomUUID(), storeId: LEGACY, start: 'join' }); }
   const { keys } = two as unknown as { keys: Map<string, string> };
@@ -175,7 +175,7 @@ function pc() {
   }
   named(null, 'Workshop', 'Lou');
   named('company-2', 'Side Shop', 'Lou');
-  assert.equal(createForLocalUser(at(null), { profileId: createLocalUser(at(null), 'Kim').id, company: 'Harbour Cafe' }), 'company-3');
+  assert.equal(reserveLocalCompany(at(null), createLocalUser(at(null), 'Kim').id, { company: 'Harbour Cafe' }), 'company-3');
   named('company-3', 'Harbour Cafe', 'Kim');
   return { at, named };
 }
@@ -224,7 +224,7 @@ test('the own company is named as its user\'s menu names it: told apart from the
 
 test('the code of a company running on this PC: the own one is named, also under another profile id, another user\'s is not, and its folder only to the person at this PC', async (t) => {
   const valid = Array.from({ length: 10 }, (_, i) => String(300_000_000 + i)).filter(validRemoteId)[0]!;
-  const server = createServer((_req, res) => { res.end(JSON.stringify({ id: 1, result: { companyId: { code: valid } } })); });
+  const server = createServer((_req, res) => { res.end(JSON.stringify({ id: 1, result: { sameCompany: true } })); /* asked with the code (remote.qr), it says so itself */ });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   t.after(() => server.close());
   const { port } = server.address() as AddressInfo;

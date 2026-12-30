@@ -24,7 +24,7 @@ import { laps } from './system/laps.ts';
 import { FileLogger } from './system/log.ts';
 import { systemClock } from './system/clock.ts';
 import { createCore, type Core } from './compose/services.ts';
-import { createNetwork, type Network } from './compose/network.ts';
+import { createNetwork, type Network, type NetworkOptions } from './compose/network.ts';
 import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts';
 import { keepPrivateChats } from './chat/agent-space.ts';
 import { firstDirect, keepArchivedDirects } from './chat/direct.ts';
@@ -42,6 +42,8 @@ import { giveFeedTasks } from './texts/tasks.ts';
 import { endSecondOnes } from './tasks/once.ts';
 import { endCopyTasks, giveCopyTask, startDataTasks } from './db/quarantine-task.ts';
 import { finishPreUpdateCopy } from './db/upgrade.ts';
+import { markNewCompany } from './company/keys.ts';
+import { foundAsked } from './remote/asked-company.ts';
 import { companyBegins, homeSteps } from './onboarding/home-steps.ts';
 import { inHome, publishHome, startHome } from './onboarding/user-home.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
@@ -61,8 +63,10 @@ import { startContextAnswers } from './context/context-ask.ts';
 import { startHearingAnswers } from './voice/linked-hearing.ts';
 import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
+import { startProofs } from './accounts/proof.ts';
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
-import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
+import { isPhoneCli } from '../shared/model/providers.ts';
+import { keepClisCurrent, type UpdatedCli } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
 import { programsFolder } from './root/companies.ts'; // 22.12.2026: Autark's own CLI copies (accounts/programs.ts)
 import { planFrom } from './devices/sync/employee.ts'; // 22.11.2026: a plan that came from the company this PC works for
 import { warmCatalog } from './library/catalog.ts'; // 04.12.2026: the public library's local catalogue
@@ -91,6 +95,8 @@ export interface RuntimeOptions {
   peer?: 'lan' | 'tailscale' | 'self' | 'off';
   /** 2.1.87: the meeting server for this process (CLI `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
   relay?: string;
+  /** Tests: public relays of their own (devices/connect.ts). */
+  find?: NetworkOptions['find'];
 }
 
 export interface Runtime {
@@ -136,7 +142,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const coreMs = Date.now() - coreAt;
   const links = laps(); // 23.12.2026: 18 s of one start lay between the core and the reconciliation, in no number
   const s = core.services;
-  const { prepare, begin } = homeSteps(s, startHome(s, startOwed(s)));
+  const foundRest = foundAsked(s); // 3.1.37: a company asked for on a phone needs no Start; named before the look whether this is a home
+  const recoveringStart = startOwed(s);
+  if (recoveringStart) markNewCompany(s.db); // the network may make the first key before resumeStart runs
+  const { prepare, begin } = homeSteps(s, startHome(s, recoveringStart));
   if (userHomes.on && probeShells) prepare('shells', probeShells);
   const offProfile = followProfile(options.host.app, (name, company) => {
     const current = s.settings.get().profile;
@@ -144,7 +153,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     if (current.name !== name || initial.company) s.settings.update({ profile: { name, ...initial } });
   }, () => log.warn('Could not read the local profile'));
   const offOwnPicture = startOwnPicture({ app: options.host.app, files: s.files, settings: s.settings, bus: s.bus, log }); // 21.12.2026: one picture in all the person's companies
-  const network = await createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer, relay: options.relay });
+  const network = await createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer, relay: options.relay, find: options.find });
   links.lap('network');
 
   // Linked PCs share chats, tasks, agents, settings, files and secrets (devices/sync) – idle while no PC is linked. Its
@@ -160,7 +169,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offMoves = startMoves(s, { mesh: core.mesh, sync: sync.core }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
   startContextAnswers(s, core.mesh); // 23.12.2026: … and what an agent's model was last sent here (context/context-ask.ts)
   startRouteAnswers(s, core.mesh); // 2.1.172: the other PCs ask here what an agent of this PC runs on next (agents/route-ask.ts)
-  startHearingAnswers(s, core.mesh); // 7.1.15: … and have a recording heard here that they cannot hear themselves (voice/linked-hearing.ts)
+  const offHearing = startHearingAnswers(s, core.mesh); // 7.1.15: … and have a recording heard here that they cannot hear themselves (voice/linked-hearing.ts)
 
   // ---- reconciliation after a crash, update or power loss (before anything runs)
   links.lap('agents');
@@ -241,13 +250,14 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offOldLines = startOldLines(s); // once a day, messages older than their chat's time (chat/old-lines.ts)
   let offHeld = (): void => {};
   begin('timed tasks and watches', () => loading.run(() => { offHeld = afterFirstStart(s, () => { core.scheduler.start(); watches.start(); }); })); // a company opened from a backup waits for its Start
+  const offProofs = prepare('plan proofs', () => startProofs(s)); // a plan that signs in and still refuses every prompt (accounts/proof.ts)
   // Initial read, provider pushes and bounded automatic refreshes; the first checks wait for logins the person's other PCs renewed meanwhile.
   let reads = false; // before that not at a wake either: a home asks no AI account anything
   prepare('plan readings', () => { reads = true; loading.run(() => core.accountMonitor.start(firstPulled(s, sync.core))); });
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
   core.mesh.start(); // dials every linked PC; a newly connected PC is stored and dialled by the mesh itself
-  const myId = startMyId(s, { identity: core.identity, demo: options.fakeEngine, ...options.myId });
+  const myId = startMyId(s, { identity: core.identity, finding: network.finding, pairing: network.pairing, mesh: core.mesh, demo: options.fakeEngine, ...options.myId });
   // The peer listener (re)opened: linked PCs may reach this PC again – dial them now.
   const offPeerOpened = network.peer.onOpened(() => core.mesh.reconnect());
   prepare('models', () => { core.catalog.start(); });
@@ -261,18 +271,23 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.
   prepare('AI tools', () => void core.refreshDetection().then(() => { core.accountMonitor.activity(); return core.catalog.refresh({ startup: true }); }).catch((error) => log.warn('initial catalog refresh failed', { error: String(error) })));
 
+  void foundRest?.().catch((error: unknown) => log.warn('a company asked for on a phone was not set up', { error: String(error) }));
+
   // Plan CLIs learn new models with new versions: Claude Code, Codex and Gemini CLI check shortly after start and every 30 min,
   // the others every 2 h. When the copy Autark starts changed, its engine drops what the old one said (the Claude Code probe,
   // the Codex app-servers, the ACP agents and their offers) before the catalog lists again.
+  // On a phone it fetches nothing: the person's tap does, and its end relists at once.
+  const cliChanged = (cli: UpdatedCli) => void core.engines.cliChanged(cli === 'claude' || cli === 'codex' ? cli : 'acp')
+    .catch((error: unknown) => log.warn('engine kept its old CLI answers', { cli, error: String(error) }))
+    .then(() => core.catalog.refresh({ force: true })).catch(() => undefined);
+  if (options.host.noScreen) s.bus.on('account.installing', ({ provider, state }) => { if (state === 'done' && isPhoneCli(provider)) { core.finder.clear(); cliChanged(provider); } });
   const offCliUpdate = prepare('newer AI tools', () => keepClisCurrent({
-    supervisor: core.supervisor, finder: core.finder, log, demo: options.fakeEngine, cwd: paths.temp,
+    supervisor: core.supervisor, finder: core.finder, log, demo: options.fakeEngine, cwd: paths.temp, phone: options.host.noScreen,
     programs: programsFolder({ dataDir: paths.data, companies: options.host.app.companies }),
     // A plan row that came from the company this PC's person works for (employee PC) is no use of the person's own CLI here: that
     // install is theirs and their terminals share it. Only the person's own plans, or this company's own, keep it current.
     accounts: () => s.accounts.list().filter((account) => planFrom(s.db, account.id) === undefined),
-    onUpdated: (cli) => void core.engines.cliChanged(cli === 'claude' || cli === 'codex' ? cli : 'acp')
-      .catch((error: unknown) => log.warn('engine kept its old CLI answers', { cli, error: String(error) }))
-      .then(() => core.catalog.refresh({ force: true })).catch(() => undefined),
+    onUpdated: cliChanged,
   }));
 
   const powerOff = options.host.onPower((event) => afterPower(event, {
@@ -302,6 +317,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       sync.stop();
       offBackWake();
       offMoves();
+      offHearing();
       offOldData();
       offFirstAnswer();
       offGitHub?.();
@@ -309,6 +325,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offPicture?.();
       offHeld();
       offOldLines();
+      offProofs();
       watches.stop();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });

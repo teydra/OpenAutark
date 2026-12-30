@@ -10,7 +10,7 @@
 // injected).
 
 import { IPC } from '../shared/api/desktop.ts';
-import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, BubbleHome, IpcResult, PickChat, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
+import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, BubbleHome, IpcResult, PickChat, PickKind, RestartStep, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
 import { bubbleHomeOf } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
 import type { MacRightsStatus } from '../shared/model/mac-rights.ts';
@@ -32,7 +32,6 @@ export interface IpcMainLike {
 export interface IpcDeps {
   /** webContents id of our window, null when it is closed. */
   windowContentsId(): number | null;
-  showLocalUsers?(): Promise<void>;
   runtime: { desktopPort(): Promise<unknown | null>; status(): RuntimeStatus };
   updates: {
     state(): UpdateState;
@@ -42,6 +41,7 @@ export interface IpcDeps {
     setRendererReady(ready: boolean): void;
   };
   restartAck(id: number, ok: boolean): void;
+  restartStep(id: number, step: RestartStep): void;
   armMedia(kinds: MediaKind[]): void;
   capture: { window(): Promise<string>; screen(): Promise<string> };
   files: {
@@ -166,6 +166,7 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   handle(IPC.updateDefer, () => deps.updates.defer());
   on(IPC.updateReady, (_event, ready) => deps.updates.setRendererReady(ready === true));
   on(IPC.prepareRestartAck, (_event, id, ok) => deps.restartAck(args.requestId(id), ok === true));
+  on(IPC.prepareRestartStep, (_event, id, step) => deps.restartStep(args.requestId(id), args.restartStep(step)));
 
   // microphone / camera arming (a user gesture in the UI)
   handle(IPC.mediaArm, kinds => { deps.armMedia(args.mediaKinds(kinds)); });
@@ -199,13 +200,6 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   handle(IPC.brokerSetUp, async () => deps.broker?.setUp() ?? { state: 'unavailable' });
   handle(IPC.macRightsGet, async () => deps.macRights?.status() ?? null);
   handle(IPC.macRightsShow, async () => { deps.macRights?.show(); });
-  handle(IPC.showLocalUsers, async (...values) => {
-    if (values.length) throw new args.IpcArgError('request');
-    try {
-      if (!deps.showLocalUsers) throw new Error();
-      await deps.showLocalUsers();
-    } catch { throw new Error('The user picker is unavailable.'); }
-  });
 
   // B-044: network back. A hidden window that shares the preload sends it too – dropped without a refusal line.
   ipc.on(IPC.online, event => {

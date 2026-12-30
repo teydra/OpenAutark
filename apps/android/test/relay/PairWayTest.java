@@ -33,6 +33,7 @@ public final class PairWayTest {
         inTime();
         forgotten();
         itsOwnNo();
+        searchLimit();
         tooOld();
         backWhileAway();
         PairTargetTest.Company[] same = PairTargetTest.sameDigits();
@@ -43,8 +44,10 @@ public final class PairWayTest {
         pcStartsAgain();
         noOtherDevice();
         serverIsBusy();
+        updateRequired();
         backWithoutAWay();
         piecesOverTwoLinks();
+        backDuringPacing();
         System.out.println(assertions + " pairing way assertions passed.");
     }
 
@@ -194,6 +197,18 @@ public final class PairWayTest {
         equal(0L, t.clock, "and over at once");
     }
 
+    /** A search refusal is final, whether waiting for the decision or a piece. */
+    private static void searchLimit() throws Exception {
+        for (boolean part : new boolean[] { false, true }) {
+            Time t = new Time(false, true);
+            t.typed = t.decided = 0;
+            if (part) t.pc.partSize = 1_000;
+            t.blockedAt = part ? 1 : 0;
+            equal(new RelayLink.SearchLimit(17).getMessage(), t.ends(), "the server's wait, not a lost connection");
+            equal(t.blockedAt + 1, t.waits.size(), "no retry");
+        }
+    }
+
     /** An older Autark's long answer never arrives: the phone names that cause, where it can be the cause. */
     private static void tooOld() throws Exception {
         for (boolean digitsAlone : new boolean[] { false, true }) {
@@ -247,7 +262,7 @@ public final class PairWayTest {
          *  phone's person goes back, how long the phone waits before it asks for the answer. */
         long typed = NEVER, decided = NEVER, gone, back = NEVER, pause;
         /** The answer to the wait of this number is lost (-1: none); the first wait's answer is lost after so long a silence. */
-        int lose = -1;
+        int lose = -1, blockedAt = -1;
         long silent;
         /** From and to: the phone sleeps deeply and hears only then what the open wait brought (`cut`: that its connection ended). */
         long[] sleeps = { NEVER, NEVER };
@@ -289,6 +304,7 @@ public final class PairWayTest {
             if (wait) waits.add(clock);
             for (long[] none : away) if (clock >= none[0] && clock < none[1]) throw new IOException("The meeting server connection ended.");
             if (!wait) return pc.send(body, timeoutMs);
+            if (waits.size() - 1 == blockedAt) throw new RelayLink.SearchLimit(17);
             if (silent > 0) { clock += silent; silent = 0; throw new IOException("No answer in time."); }
             boolean proves = pc.types != null && eight && !Boolean.TRUE.equals(body.get("proved"));
             long decides = proves ? typed : decided, forgets = gone > 0 ? gone : Math.max(300_000, decided == NEVER ? 0 : decided + 60_000);
@@ -320,7 +336,7 @@ public final class PairWayTest {
             run.pair(typed ? own.digits : PairTarget.company(own.key)).ends();
             check(run.paired != null && fp(PC_SEED).equals(run.paired.answered), "the wait goes on: " + run.why);
             equal(2, run.server.accepted.get(), "over a new connection");
-            equal(2, run.finds().size(), "looked up again, once");
+            equal(run.frames("intro").size(), run.finds().size(), "a fresh lookup for each introduction");
             equal(own.key, run.finds().get(1).get("company"), "with the company's key");
             equal(Collections.singleton(fp(PC_SEED)), run.asked(), "and no other device was asked");
         }
@@ -371,20 +387,34 @@ public final class PairWayTest {
                 run.server.last.close();
                 return false;
             };
-            run.pair(PairTarget.company(own.key)).ends();
-            equal(Collections.singleton(fp(PC_SEED)), run.asked(), "only the device that showed the code");
-            check(run.paired != null && run.finds().size() == 2, "and it answers: " + run.why);
+            run.pair(PairTarget.company(own.key));
+            eventually(() -> run.finds().size() >= 4, "the phone looks for the original PC again");
+            run.back("Back while only the other PC is online");
+            equal(Collections.singleton(fp(PC_SEED)), run.asked(), "no introduction to the other device");
         }
     }
 
-    /** The server wants fewer requests: a rest, but no new connection and no lookup on top. */
+    /** The server wants fewer requests: a rest, then another single-use lookup on the same connection. */
     private static void serverIsBusy() throws Exception {
         try (Run run = new Run()) {
             run.meanwhile = (body) -> { if ("remote2".equals(body.get("kind"))) run.server.refusals.add("rate_limited"); return true; };
             run.pair(PairTarget.company(own.key)).ends();
             check(run.paired != null && run.server.refusals.isEmpty(), "the wait goes on: " + run.why);
             equal(1, run.server.accepted.get(), "over the same connection");
-            equal(1, run.finds().size(), "without a lookup");
+            equal(run.frames("intro").size(), run.finds().size(), "even the busy offer spent its lookup");
+        }
+    }
+
+    private static void updateRequired() throws Exception {
+        for (boolean afterCode : new boolean[] {false, true}) try (Run run = new Run()) {
+            if (!afterCode) run.server.refusals.add("update_required");
+            else run.meanwhile = body -> {
+                if ("remote2".equals(body.get("kind"))) run.server.refusals.add("update_required");
+                return true;
+            };
+            run.pair(PairTarget.company(own.key)).ends();
+            equal(RelayLink.UPDATE_DEVICES, run.why, "the introduction refusal reaches the person, even while waiting for acceptance");
+            check(run.paired == null && (afterCode || run.kinds().isEmpty()), "no data on an incompatible route");
         }
     }
 
@@ -414,8 +444,11 @@ public final class PairWayTest {
     private static void piecesOverTwoLinks() throws Exception {
         try (Run run = new Run()) {
             run.pc.partSize = 1_000;
+            java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong();
+            run.pairing.clock = clock::get;
             boolean[] cut = { false };
             run.meanwhile = (body) -> {
+                clock.addAndGet(10_000); // time on the wire, so the minute's searches replenish
                 if (cut[0] || Json.num(body, "part", -1) != 1) return true;
                 cut[0] = true;
                 run.server.last.close();
@@ -424,6 +457,19 @@ public final class PairWayTest {
             run.pair(PairTarget.company(own.key)).ends();
             check(run.paired != null && cut[0], "the rest comes over a new connection: " + run.why);
             equal(2, run.server.accepted.get(), "one more");
+        }
+    }
+
+    /** A fast multipart answer runs into pacing. Back still gets its own lookup immediately. */
+    private static void backDuringPacing() throws Exception {
+        try (Run run = new Run()) {
+            run.pc.partSize = 1_000;
+            run.pairing.clock = () -> 0;
+            run.pair(PairTarget.company(own.key));
+            eventually(() -> run.kinds().size() == 7, "seven requests got through");
+            run.back("Back during multipart pacing");
+            equal(8, run.finds().size(), "only cancel got another lookup");
+            equal("remoteCancel", run.kinds().get(7), "the PC hears it");
         }
     }
 
@@ -482,8 +528,9 @@ public final class PairWayTest {
         }
 
         void ends() throws InterruptedException {
-            thread.join(8_000);
-            check(!thread.isAlive(), "the pairing ends");
+            // Even a split grant needs a lookup, a new channel and a sealed exchange per piece.
+            thread.join(15_000);
+            check(!thread.isAlive(), "the pairing ends: " + kinds() + ", lookups: " + finds().size());
         }
 
         /** The person goes back: over within the 3 s the cancel may take, and nothing holds the connection. */
@@ -502,7 +549,7 @@ public final class PairWayTest {
         /** The fingerprints the pairing's messages went to. */
         java.util.Set<String> asked() {
             java.util.Set<String> out = new java.util.TreeSet<>();
-            for (Map<String, Object> frame : frames("pair")) out.add(Json.str(frame, "to"));
+            for (Map<String, Object> frame : frames("intro")) out.add(Json.str(frame, "to"));
             return out;
         }
 

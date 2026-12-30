@@ -228,6 +228,7 @@ export async function runCodexTurn(args: {
       case 'item/agentMessage/delta': {
         const id = str(p.itemId) ?? '';
         const delta = str(p.delta) ?? '';
+        if (input.finalResultOnly && !texts.has(id) && !commentary.has(id)) emit({ type: 'answer', at: 'start' }); // a repeated try comes as an item of its own
         texts.set(id, (texts.get(id) ?? '') + delta);
         if (delta && !commentary.has(id)) emit({ type: 'text', delta });
         break;
@@ -257,6 +258,7 @@ export async function runCodexTurn(args: {
           const id = str(item.id) ?? '';
           if (item.phase === 'commentary') commentary.add(id);
           if (note.method === 'item/completed' && typeof item.text === 'string') {
+            if (input.finalResultOnly && texts.has(id) && !commentary.has(id)) emit({ type: 'answer', at: 'end' });
             texts.set(id, item.text);
             done.set(id, item.text);
             if (commentary.has(id) && item.text.trim()) emit({ type: 'commentary', text: item.text });
@@ -413,7 +415,7 @@ export async function runCodexTurn(args: {
     if (billingText(said) || (typeof info === 'string' && /payment|billing/i.test(info))) return { ...result, stop: 'error', error: billingError('OpenAI', said) }; // 06.12.2026: a payment problem of the plan
     if (info === 'contextWindowExceeded') return { ...result, stop: 'error', error: ERR.rebase('The conversation is too long for this session.') };
     if (codexDown(info)) return { ...result, stop: 'error', error: ERR.unavailable(providerDownMessage('OpenAI')) }; // B-059 #184: an outage, not a model failure
-    return { ...result, stop: 'error', error: ERR.failed() };
+    return { ...result, stop: 'error', error: { ...ERR.failed(), ...(said ? { details: { said: said.slice(0, 300) } } : {}) } }; // its own words, for the log
   } finally {
     clearTimeout(quiet);
     input.signal.removeEventListener('abort', onAbort);

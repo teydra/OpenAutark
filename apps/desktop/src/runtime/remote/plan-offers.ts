@@ -98,7 +98,7 @@ export function heardFrom(reply: unknown): Heard {
     out.push({
       ...(typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? { resumedAfter: after } : {}),
       key, provider, where: plan.where === 'this-pc' ? 'this-pc' : 'other-company',
-      ...(email ? { email } : {}), ...(who ? { who } : {}), ...(company ? { company } : {}), ...(plan.declined === true ? { declined: true as const } : {}),
+      ...(email ? { email } : {}), ...(who ? { who } : {}), ...(company ? { company } : {}), ...(plan.declined === true ? { declined: true as const } : {}), ...(plan.travels === true ? { travels: true as const } : {}),
     });
   }
   return { plans: out };

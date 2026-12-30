@@ -2,7 +2,7 @@
 // the person's suggestion in the chat never routes), reports it on its activity row with whether the engine sends it, writes it into its
 // chat row (shown form "0.3" / "≈0.3"), its finished row and its run's route; a change of my own temperature alone gets the
 // quiet switch line "<Agent> → <model> · <effort> · temperature T – <why>", the same temperature again none, its end none (14.11.:
-// routing's, the live bar shows it); a model.set now switched inside the turn keeps its temperature for my next turn.
+// routing's, the work view shows it); a model.set now switched inside the turn keeps its temperature for my next turn.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -67,12 +67,12 @@ test('my own temperature request runs the turn – engine, activity, switch line
   assert.deepEqual(r.answers().map((message) => message.body), ['Done.']);
   assert.equal(shownTemperature(r.finished[0]!.route!.temperature!, r.finished[0]!.route!.temperatureSent!), '≈0.6', 'the model samples at its own setting');
 
-  // The request is used up: back to the model's own temperature – the live bar and the row show it, the chat gets no line.
+  // The request is used up: back to the model's own temperature – the work view and the row show it, the chat gets no line.
   r.ran('run_1', 0.6);
   await r.run('run_2');
   assert.equal(r.inputs[1]?.temperature, undefined);
   assert.equal(r.lines().length, 1);
-  assert.equal(r.routes[1]?.temperature, undefined, 'the activity row (live bar) says it');
+  assert.equal(r.routes[1]?.temperature, undefined, 'the activity row (work view) says it');
   assert.equal(r.answers().at(-1)?.meta.temperature, undefined, 'no temperature, none on the row');
   assert.equal(r.finished.at(-1)?.route?.temperature, undefined);
   // Nothing again: no line.

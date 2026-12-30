@@ -17,6 +17,7 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Task, TaskResult } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { goOn } from '../agents/team-rest.ts';
 import { markAddressed } from '../chat/addressed.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts';
 import { FILE_ID } from '../files/references.ts';
@@ -86,6 +87,7 @@ export function postAnswer(s: ReceiptDeps, post: AnswerPost): void {
   if (!post.wake || !author) return;
   const agent = s.org ? s.org.get(author) : undefined;
   if (s.org && (agent === undefined || agent.archivedAt !== undefined)) return;
+  if (human && s.clock) goOn({ clock: s.clock, org: s.org, log: s.log }, [author]); // 3.1.65: an answer is asking it to go on, like a typed line
   // The ask is a part of a task (one log, P4): the asker is woken on its own task there – its own part when it owns the
   // top task's part, not the top task – else on the top task, as before.
   const top = post.task?.parentId;

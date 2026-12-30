@@ -8,7 +8,7 @@ import { heardNames, nearNames } from './spoken-names.ts';
 export { heardNames } from './spoken-names.ts';
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { AH, asksToRing, calling, FILLER, givenUp, lastSentence, later, MEETING, NAME_WORDS, NO_ABROAD, nothing, notRung, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, timePieces, verb } from './spoken-words.ts';
+import { AH, asksToRing, calling, FILLER, givenUp, later, MEETING, NAME_WORDS, NO_ABROAD, nothing, notRung, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, timePieces, verb } from './spoken-words.ts';
 
 /** Taking something back, a call out of a longer dictation, and making work out of a sentence said near the phone need more. */
 export const VERY_SURE = 0.8;
@@ -23,7 +23,7 @@ const RATHER = new Set(['rather', 'actually', 'lieber', 'eher', 'besser', 'doch'
 /** What a recognizer makes of a "no": "mein", "kein", "now", "know". "Not" and "nur" are words of their own: "Thomas, not Clara". */
 const LIKE_NO = /^(?!not|nie|nur)(n[aeiou]\w{0,2}|\w?ein|know)$/;
 /** A "no" as an answer: what a recognizer makes of it ("Mein.", "Kein."), and short ones of other languages. Anywhere else these are words of their own. */
-const NO_ANSWER = /^(nein|nee?|no|nope|[dkmsw]ein|n[ao][hijmno]|ne[ijmn]|nie|know|njet|nyet|hay[iı]r)$/;
+export const NO_ANSWER = /^(nein|nee?|no|nope|[dkmsw]ein|n[ao][hijmno]|ne[ijmn]|nie|know|njet|nyet|hay[iı]r)$/;
 /** What turns down the name or the word beside it. */
 const NOT = /^(not|nich?t?|don|dont|never|nie|pas|kein\w{0,2}|niet|nunca|jamais)$/;
 /** "Thomas, not the other one": it is not Thomas who is turned down. */
@@ -33,7 +33,7 @@ const OTHER_ONE = /\b(the|den|die|der|dem|das|el|al|la|l|le|all|lo|o|a|ao|de) (o
 /** How "Hey Autark" begins, also in other spellings – "He is late, Thomas." does not. */
 const HEY = /^(h[ea][iyj]|he(?! (is|was|has|had|will|s|can|says|said|wants|needs|comes) )|ey|ei) /;
 /** Words that greet: "Hey, thank you Thomas." is said to him, and what was made of our name is none of these. */
-const GREETS = /^(thanks?|danke\w*|gru(ss|sse|sst)|good|guten?|morning|morgen|evening|abend|night|nacht|hello|hallo|hi|sorry|happy|frohe\w*|congratulations|gluckwunsch|bye|tschuss|welcome|willkommen)$/;
+export const GREETS = /^(thanks?|danke\w*|gru(ss|sse|sst)|good|guten?|morning|morgen|evening|abend|night|nacht|hello|hallo|hi|sorry|happy|frohe\w*|congratulations|gluckwunsch|bye|tschuss|welcome|willkommen)$/;
 /** What may stand behind the name that ends a correction: "Lieber Clara, bitte." */
 const POLITE = /^(bitte|please|warte|wait)$/;
 /** … and beside it, of a message: "No, tell Clara.", "Nein, das war für Clara." */
@@ -416,22 +416,6 @@ export function alike(picked: Pick<SpokenPlace, 'id'>, all: readonly CallTarget[
   const first = (one: CallTarget) => soundOf(plain(one.name)[0] ?? '');
   const hits = heardNames(said, all.filter((one) => first(one) === first(target))).map((hit) => hit.target);
   return all.filter((one) => one !== target && (soundOf(one.name) === soundOf(target.name) || hits.includes(one)));
-}
-
-/**
- * What stands around the order for `target`: the last sentence, or the one that names it when talk went on behind it. That talk is the
- * person's or a television's, nobody can tell: it is kept with a dictation before the order, and alone it is not worth a draft.
- * "Thomas has not answered since Monday. Call him.": the sentence with the name is dictation, and it stays.
- */
-export function orderIn(text: string, target: CallTarget, amid = false): { before: string; after: string } {
-  const sentences = text.match(/[^.!?…\n]+[.!?…\s]*/gu) ?? [text];
-  const names = (sentence: string) => heardNames(plain(sentence), [target]).filter((hit) => hit.full).map((hit) => hit.from);
-  let at = sentences.findLastIndex((one) => { const from = names(one); return from.length > 0 && verb(plain(one), from) !== undefined; });
-  const naming = sentences.findLastIndex((one) => names(one).length > 0);
-  if (at < 0 && naming === sentences.length - 1) at = naming;
-  const around = (to: number, from: number) => ({ before: sentences.slice(0, to).join('').trim(), after: sentences.slice(from).join('').trim() });
-  if (at >= 0) return around(at, at + 1);
-  return amid && naming >= 0 ? around(naming + 1, naming + 1) : { before: lastSentence(text).before, after: '' }; // which one says "him" nobody can tell there: all of it stays
 }
 
 /** The pieces taken back, without the end of a sentence that stands before the order itself: "The tiles come on Monday, and the plumber needs the plan. Call Thomas. No, Clara." lost its second half once in five times, and a lost dictation is worse than a stray one. The order is the first piece that names somebody. */

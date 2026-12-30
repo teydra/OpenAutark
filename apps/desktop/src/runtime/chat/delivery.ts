@@ -51,7 +51,7 @@ export class DeliveryServiceImpl implements DeliveryService {
   }
 
   onMessage(message: Message, evidence?: WakeInitiatorEvidence, source?: 'queued' | 'replay'): void {
-    if (!this.dictation.hold(message, updated => this.deliver(updated, source))) this.deliver(message, source, evidence);
+    if (!this.dictation.hold(message, updated => this.deliver(updated, source, undefined, true))) this.deliver(message, source, evidence);
   }
 
   recover(): number {
@@ -67,7 +67,7 @@ export class DeliveryServiceImpl implements DeliveryService {
     return count;
   }
 
-  private deliver(message: Message, source?: 'queued' | 'replay', evidence?: WakeInitiatorEvidence): void {
+  private deliver(message: Message, source?: 'queued' | 'replay', evidence?: WakeInitiatorEvidence, held = source === 'replay'): void {
     if (message.kind === 'status') {
       // Real task progress breaks agent ping-pong.
       if (message.meta.status?.type.startsWith('task_')) this.router.progress(message.conversationId);
@@ -89,7 +89,7 @@ export class DeliveryServiceImpl implements DeliveryService {
       if (message.silent && !message.mentions.some(id => id !== message.authorId && (id === HUMAN_ID || members.some(m => m.memberId === id && m.kind !== 'external')))) return;
       const important = this.important(message);
       if (source !== 'replay') notify = () => this.notifyHumans(message, members, important);
-      this.router.route(message, members, important, evidence);
+      this.router.route(message, members, important, evidence, held);
       written = message.authorKind === 'human' && !message.silent;
     };
     try { this.s.db.tx(route); } finally { notify?.(); }

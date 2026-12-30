@@ -1,12 +1,14 @@
 // What an agent's hidden meeting window runs in the page before the meeting service's own code (19.12.2026). The page gets
 // an invented microphone and screen instead of this PC's, and the window itself is the other end of the agent's voice call:
 // what the meeting says goes to the voice, what the voice says goes to the meeting, and neither ever comes back (no echo).
-// A whole call's seat (`camera`) also has an invented camera: the names of who is in that call.
+// A whole call's seat (`camera`, `pictures`) also has an invented camera: the call's own pictures as the bridge page mixes them,
+// else the names of who is in it. What the meeting shows goes back over the same connection as one picture (28.12.2026).
 // Frames of the same origin share one seat (Zoom joins inside a frame).
 // Owns: the seat object main talks to (window.autarkSeat), the two sound paths, the shared picture and its crop.
 // Never: reads anything outside itself – Electron sends this one function into the page as text (preload/meeting.ts) –,
 // hands the page a real device, or decides anything: main calls it (main/meeting-window.ts).
 
+import type { PictureMix } from '../shared/media/picture-mix.ts';
 import type { MeetingCrop, MeetingPage } from '../shared/model/outside-meeting.ts';
 
 /** What main calls, and what the page's other frames need. */
@@ -17,13 +19,13 @@ export interface Seat extends MeetingPage {
   camera(): MediaStreamTrack;
 }
 
-export function meetingPage(camera = false): void {
+export function meetingPage(camera = false, pictures = false): void {
   type Frame = VideoFrame;
   interface Pipe {
     MediaStreamTrackProcessor: new (init: { track: MediaStreamTrack }) => { readable: ReadableStream<Frame> };
     MediaStreamTrackGenerator: new (init: { kind: 'video' }) => MediaStreamTrack & { writable: WritableStream<Frame> };
   }
-  type SeatWindow = Window & typeof globalThis & { autarkSeat?: Seat };
+  type SeatWindow = Window & typeof globalThis & { autarkSeat?: Seat; autarkMix?: () => PictureMix<MediaStreamTrack> };
   const here = window as SeatWindow;
   const devices = navigator.mediaDevices;
   if (!devices || typeof RTCPeerConnection !== 'function') return; // no secure page: nothing to join with
@@ -104,11 +106,40 @@ export function meetingPage(camera = false): void {
     let names: string[] = [];
     let film: MediaStreamTrack | null = null;
     let films: MediaStreamTrack[] = [];
+    let filming: WritableStreamDefaultWriter<Frame> | null = null;
+    let passed = -Infinity; // when the call's own picture went out last
+    let shows = false; // somebody in the call is seen, as the bridge page says
+    /** The call's picture in place of the card. */
+    const pass = (track: MediaStreamTrack): void => {
+      const { MediaStreamTrackProcessor: Processor } = window as unknown as Pipe;
+      const reader = new Processor({ track }).readable.getReader();
+      void (async () => {
+        for (;;) {
+          const { value: frame, done } = await reader.read();
+          if (done || !frame) return;
+          if (shows && filming) {
+            passed = performance.now();
+            const next = new VideoFrame(frame, { timestamp: Math.round(passed * 1000) });
+            filming.write(next).catch(() => next.close());
+          }
+          frame.close();
+        }
+      })().catch(() => undefined);
+    };
+    const theirs = pictures ? here.autarkMix?.() : undefined; // who is seen in the meeting
+    let line: RTCDataChannel | null = null;
+    let told = '';
+    if (theirs) setInterval(() => {
+      theirs.tick();
+      const now = theirs.live() ? 'seen' : 'off';
+      if (now !== told && line?.readyState === 'open') { line.send(now); told = now; }
+    }, 80);
+
     /** A card with the names. It is sent again and again, as a camera would: who joins later gets a picture too. */
     const filmed = (): MediaStreamTrack => {
       const { MediaStreamTrackGenerator: Generator } = window as unknown as Pipe;
       const out = new Generator({ kind: 'video' });
-      const writer = out.writable.getWriter();
+      const writer = filming = out.writable.getWriter();
       const canvas = document.createElement('canvas');
       canvas.width = 1280;
       canvas.height = 720;
@@ -133,6 +164,7 @@ export function meetingPage(camera = false): void {
       };
       draw();
       setInterval(() => {
+        if (shows && performance.now() - passed < 1500) return;
         if (drawn !== names.join('\n')) draw();
         const frame = new VideoFrame(canvas, { timestamp: Math.round(performance.now() * 1000) });
         writer.write(frame).catch(() => frame.close());
@@ -144,6 +176,10 @@ export function meetingPage(camera = false): void {
       roster: (next) => { names = next; },
       camera: () => { film ??= filmed(); const mine = film.clone(); films.push(mine); return mine; },
       hear: (track) => {
+        if (track.kind === 'video' && theirs) {
+          theirs.put(track.id, { track });
+          track.addEventListener('ended', () => theirs.remove(track.id));
+        }
         if (track.kind !== 'audio' || voices.has(track)) return;
         voices.add(track);
         join(track, heard, () => voices.delete(track));
@@ -156,8 +192,15 @@ export function meetingPage(camera = false): void {
         const last = leg;
         const pc = leg = new NativePeer();
         pc.addTrack(toVoice.stream.getAudioTracks()[0], toVoice.stream);
-        pc.ontrack = ({ track }) => join(track, said);
-        pc.createDataChannel('oai-events', { ordered: true }); // Live expects it
+        if (theirs) pc.addTransceiver(theirs.track, { direction: 'sendrecv' });
+        pc.ontrack = ({ track }) => (track.kind === 'video' ? pass(track) : join(track, said));
+        const channel = pc.createDataChannel('oai-events', { ordered: true }); // Live expects it
+        if (theirs) {
+          line = channel;
+          told = '';
+          shows = false;
+          channel.onmessage = ({ data }) => { if (line === channel) shows = data === 'seen'; };
+        }
         await pc.setLocalDescription(await pc.createOffer());
         last?.close();
         if (pc.iceGatheringState !== 'complete') await new Promise<void>((done) => {
@@ -216,6 +259,32 @@ export function meetingPage(camera = false): void {
     if (name in Navigator.prototype) give(Navigator.prototype, name, (wanted: MediaStreamConstraints, done: (stream: MediaStream) => void, failed: (error: unknown) => void) => { void devices.getUserMedia(wanted).then(done, failed); });
   }
   if (!seat) return;
+  // Zoom's web client plays the others through Web Audio, with no track a connection would show: there the seat also hears
+  // what the page sends to the speaker. Only there – elsewhere a voice would be heard twice.
+  if (typeof AudioNode === 'function' && /(^|\.)zoom\.us$/.test(top!.location.hostname ?? '')) {
+    type Wire = (this: AudioNode, ...to: unknown[]) => unknown;
+    const connect = AudioNode.prototype.connect as unknown as Wire;
+    const disconnect = AudioNode.prototype.disconnect as unknown as Wire;
+    const taps = new WeakMap<BaseAudioContext, MediaStreamAudioDestinationNode>();
+    give(AudioNode.prototype, 'connect', function (this: AudioNode, ...to: unknown[]) {
+      const done = connect.apply(this, to);
+      const at = this.context;
+      if (at instanceof AudioContext && to[0] === at.destination) {
+        try {
+          let tap = taps.get(at);
+          if (!tap) { taps.set(at, tap = at.createMediaStreamDestination()); seat.hear(tap.stream.getAudioTracks()[0]); }
+          connect.call(this, tap, to[1] ?? 0);
+        } catch { /* the page's own sound goes on */ }
+      }
+      return done;
+    });
+    // What the page takes off the speaker (a guest sent back to the waiting room) the seat stops hearing too.
+    give(AudioNode.prototype, 'disconnect', function (this: AudioNode, ...from: unknown[]) {
+      disconnect.apply(this, from);
+      const tap = taps.get(this.context);
+      if (tap && from[0] === this.context.destination) try { disconnect.call(this, tap); } catch { /* it was not wired to it */ }
+    });
+  }
   // The window may refuse the real permission; the invented devices are there all the same, and a page asks first.
   if (typeof Permissions === 'function') {
     const query = Permissions.prototype.query;

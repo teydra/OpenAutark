@@ -11,6 +11,7 @@ import { companyArgs, openCompany, startingCompany, toOpen } from '../../../src/
 import { removeCompany } from '../../../src/main/company-remove.ts';
 import { prepareStop } from '../../../src/host/stop-mark.ts';
 import { LOCAL_PROFILE_FILE, REMOVED_FILE, RUNTIME_FILE } from '../../../src/shared/model/companies.ts';
+import { staysHome } from '../../../src/shared/model/my-id.ts';
 import { CompanyKeys } from '../../../src/runtime/company/keys.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -233,7 +234,7 @@ for (const ready of [true, false]) {
       mkdirSync(done);
       writeFileSync(path.join(done, 'settings.json'), '{}');
     }
-    const next = ready ? 'company-3' : 'company-2';
+    const next = ready || staysHome() ? 'company-3' : 'company-2'; // not ready: the new home of whoever took their last company off
     assert.equal(toOpen(companies, ['company-2', null]), null, 'the first company is a real choice');
     assert.equal(startingCompany(null, companies), null);
     const spawns: string[][] = [];

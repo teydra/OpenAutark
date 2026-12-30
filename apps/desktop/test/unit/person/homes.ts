@@ -9,8 +9,10 @@ import { requireOwnScreen, type Press } from '../../../src/runtime/person/own-sc
 import type { Server } from './meeting-server.ts';
 import { joins, pc, type Pc } from './pcs.ts';
 
-/** Waits until `done` gives something; a wait that never ends names what it waited for. */
-export async function until<T>(what: string, done: () => T | undefined | false | Promise<T | undefined | false>, ms = 8_000): Promise<T> {
+/** Waits until `done` gives something; a wait that never ends names what it waited for. The limit only has to end a wait for
+ *  something that never comes: on a full PC a device alone needs more than 8 s to start. How soon the app does a thing is
+ *  measured on a clock of the test's own (link/typed-paths.test.ts), not here. */
+export async function until<T>(what: string, done: () => T | undefined | false | Promise<T | undefined | false>, ms = 30_000): Promise<T> {
   for (const end = Date.now() + ms; Date.now() < end;) {
     const value = await done();
     if (value) return value;
@@ -22,6 +24,8 @@ export async function until<T>(what: string, done: () => T | undefined | false |
 export interface Home {
   pc: Pc;
   service: MyIdService;
+  /** The meeting server it was made with. */
+  at: Server | undefined;
   /** Every line it logged. */
   lines: string[];
   events: number;
@@ -53,7 +57,7 @@ export async function home(t: TestContext, name: string, at: Server | undefined,
     ...more, ...extra,
   });
   self = {
-    pc: one, service: made({}), lines, events: 0,
+    pc: one, service: made({}), at, lines, events: 0,
     get: () => self!.service.get(),
     restart: async (extra = {}) => { self!.service.stop(); self!.service = made(extra); await self!.service.start(); },
     beside: (extra = {}) => { const service = made(extra); others.push(service); return { ...self!, service, get: () => service.get(), stop: () => service.stop() }; },

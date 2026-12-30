@@ -69,7 +69,11 @@ public class PersonServiceTest {
         /** Devices the test plays, for a phone that joins them. */
         final PlayedPlaces places = new PlayedPlaces();
         /** The meeting server between the phones that run here, in a world without played devices. */
-        final PlayedMeeting meeting = new PlayedMeeting();
+        final PlayedMeeting meeting = new PlayedMeeting(time);
+        /** The new way between them; null: this world has none. */
+        PlayedAir air;
+        /** Who has a version that knows the server's way alone, by name. */
+        final java.util.Set<String> older = new TreeSet<>();
         void later(long ms) { time.until(time.at + ms); }
 
         Home home(String name, Phone phone) {
@@ -117,8 +121,6 @@ public class PersonServiceTest {
         Runnable tells = () -> {};
         int dials;
         final List<String> said = new ArrayList<>();
-        /** The longest frame of each kind that went to the server. */
-        final Map<String, Integer> longest = new TreeMap<>();
         /** The own network while the service has one, and how many it had. */
         Room room;
         int rooms;
@@ -138,7 +140,8 @@ public class PersonServiceTest {
             this.phone = phone;
             this.address = address;
             parts = Parts.open(true, () -> phone.disk, () -> phone.seal, this::now, Crypto::random);
-            service = new MyIdService(parts, this::now, world.time, Crypto::random, () -> 0.5, this, this::dial, () -> new Room(this));
+            service = new MyIdService(parts, this::now, world.time, Crypto::random, () -> 0.5, this, this::dial, () -> new Room(this),
+                    world.air == null || world.older.contains(name) ? Joining.Doors.NONE : world.air.doors());
         }
 
         private long now() { return world.time.at + wrong; }
@@ -146,10 +149,24 @@ public class PersonServiceTest {
 
         @Override public Notes.Card card() { return new Notes.Card(name, "phone"); }
         @Override public int companies() { return 2; }
+        /** The PC it is linked to, and the companies it knows (LinkedTest). */
+        MyIdService.Pc pc;
+        List<String> mine;
+        @Override public MyIdService.Pc pc() { return pc; }
+        @Override public List<String> mine() { return mine; }
         @Override public void changed() { changes++; tells.run(); }
         /** What the person was told of new devices; "-": the notice went. */
         final List<String> rings = new ArrayList<>();
         @Override public void ring(String kind) { rings.add(kind == null ? "-" : kind); }
+        /** The person's own name; what the People screen heard, and the notices about friends, "-" for one that went (FriendMeetTest). */
+        String person;
+        final List<Map<String, Object>> events = new ArrayList<>();
+        final List<String> notices = new ArrayList<>();
+        @Override public String myName() { return person; }
+        /** The page that hears it as well. */
+        java.util.function.Consumer<Map<String, Object>> hears = event -> {};
+        @Override public void friends(Map<String, Object> event) { events.add(event); hears.accept(event); }
+        @Override public void friendNotice(String kind, String friend, String name, String text) { notices.add(text == null ? "-" : (kind + " " + name + " " + text).trim()); }
 
         Look look() { return parts.store.look(); }
         String me() { return look().me; }
@@ -188,13 +205,13 @@ public class PersonServiceTest {
             Consumer<Map<String, Object>> back = frame -> both[1].sendText(Json.write(frame));
             both[1].listen(new Pipe.Listener() {
                 @Override public void message(byte[] data, boolean isText) {
-                    if (!isText) return;
+                    check(isText, "no data on the discovery socket");
                     Map<String, Object> frame = Json.object(new String(data, StandardCharsets.UTF_8));
                     String t = (String) frame.get("t");
                     said.add(t);
-                    longest.merge(t, data.length, Math::max);
+                    check(!java.util.Arrays.asList("ask", "asked", "say", "end", "open", "pair").contains(t), "discovery only: " + t);
                     if (t.equals("hello")) world.meeting.comes(frame, back);
-                    if (t.equals("hello")) both[1].sendText(Json.write(Json.map("t", "ready", "fp", Whom.fingerprintOf((String) frame.get("pub")), "online", new ArrayList<>())));
+                    if (t.equals("hello")) both[1].sendText(Json.write(Json.map("t", "ready", "directOnly", true, "fp", Whom.fingerprintOf((String) frame.get("pub")), "online", new ArrayList<>())));
                     if (!t.equals("take") && !t.equals("have")) { if (server != Says.NOTHING) between(frame); return; }
                     if (t.equals("have") && server == Says.YES) world.meeting.takes(frame, back);
                     switch (server) {
@@ -207,9 +224,11 @@ public class PersonServiceTest {
                     }
                 }
                 private void between(Map<String, Object> frame) {
-                    if (!world.places.devices.isEmpty() || !world.meeting.frame(frame, back)) world.places.frame(frame, back);
+                    if ("find".equals(frame.get("t"))) world.time.lookup();
+                    if ("intro".equals(frame.get("t"))) world.meeting.intro(frame, back, world.places);
+                    else if ("find".equals(frame.get("t")) && (!world.places.devices.isEmpty() || !world.meeting.find(frame, back))) world.places.find(frame, back);
                 }
-                @Override public void closed() { world.places.dropped(back); world.meeting.dropped(back); }
+                @Override public void closed() { world.meeting.dropped(back); }
             });
             world.time.post(() -> then.accept(both[0]));
             if (server != Says.NOTHING) world.time.post(() -> both[1].sendText(Json.write(Json.map("t", "challenge", "v", 1.0, "n", "n1", "max", 2.0, "numbers", 1.0))));

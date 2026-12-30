@@ -18,6 +18,7 @@ import { LEG_PERSON, type CallMember, type CallPeer, type LiveCall } from '../..
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
 import { isRestricted } from '../../../shared/model/meeting.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
+import { pictureTurns } from '../../camera/camera-picture.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can, session } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
@@ -197,6 +198,7 @@ function meterOf(stream: MediaStream): (() => number) | null {
 export function videoFor(conversationId: string, callId: string, share = callShare.value): Outgoing['video'] {
   const chat = conversationMap.value.get(conversationId);
   if (share?.conversationId !== conversationId || !chat || !joinsDirectly(chat) || !showingToPeople(share, callId)) return null;
+  void pictureTurns.value; // the camera's picture was set anew: another track or size in the same stream
   const track = share.stream.getVideoTracks()[0];
   return track ? { kind: share.kind, track } : null;
 }

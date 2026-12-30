@@ -3,7 +3,7 @@ description: "I open this before I connect an AI provider (plan, API key, local 
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.8
 -->
 
 # Connecting AI providers and choosing models
@@ -52,10 +52,14 @@ need. Reading it again afterwards shows the same entry, or the reason above it w
 Plans come through their own sign-in and stay detected, they are not in the file: `wf call accounts.detect` finds what is on
 this PC, `wf call accounts.add '{"provider":"codex"}'` starts the sign-in. `wf call accounts.add` with a key or address also works
 for an API connection and writes the same entry. Every signed-in plan of a provider takes turns: the one whose week resets first runs
-first, one at its limit steps aside until it is free again. `priority` (Move up / down in Settings › Models) orders plans
+first, one at its limit steps aside until it is free again. `reservePercent` (Details › Keep in reserve; `accounts.update` sets it
+too) keeps a share of the plan's week for the person: agents leave the plan there, on Codex 10 points earlier, live calls at the
+share itself; dictation goes on. `priority` (Move up / down in Settings › Models) orders plans
 without a reading and keys. A plan's sign-in lives once on this PC and every company here runs on that one login: what one
 company signs in is a plan of the others from their next `accounts.detect`, switched on; switching it off or removing it acts
-in that company only, signing out ends the login for all of them.
+in that company only, signing out ends the login for all of them. Claude and ChatGPT plans also follow a person to their own
+devices linked with My ID, signed in: on in the company set up there, an offer (Use) in their others. Claude on a Mac and other
+plans need a sign-in there.
 
 ## Which protocol
 

@@ -43,7 +43,7 @@ export interface FloatElectron {
   globalShortcut: { register(accelerator: string, callback: () => void): boolean; unregister(accelerator: string): void };
 }
 
-const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'take', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup', 'details', 'go', 'ear']);
+const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'take', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup', 'details', 'go', 'ear', 'moon']);
 
 /** The page's JSON as an action, or null (anything else is refused). */
 export function readAction(value: unknown): FloatAction | null {
@@ -246,6 +246,7 @@ export function startFloatBar(
   },
   deps: {
     followMoon?: MoonWindowDeps['follow'];
+    moonSettings?: MoonWindowDeps['settings'];
     rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot' | 'indexOf'>; file: string; oldFile: string; log(line: string): void;
     window: { show(): void; load(): void; onPageGone(listener: () => void): void };
     renderer: { send(channel: string, ...args: unknown[]): void; sendWhenLoaded(channel: string, ...args: unknown[]): void };
@@ -260,7 +261,12 @@ export function startFloatBar(
   const { screen } = electron;
   const { BrowserWindow, globalShortcut } = electron;
   let moonKeys: boolean | undefined;
-  const hey = deps.hey && { ...deps.hey, spokenMoon: (state: import('../shared/model/moonwalk.ts').MoonwalkState) => opened.moon?.spoken(state) };
+  const heyOn = deps.hey?.on;
+  let moonHears = () => false;
+  const hey = deps.hey && { ...deps.hey,
+    on: () => !!heyOn?.() && !moonHears(), // one ear at a time
+    openMoon: () => { opened.moon?.open(); },
+    spokenMoon: (state: import('../shared/model/moonwalk.ts').MoonwalkState) => opened.moon?.spoken(state) };
   const opened: OpenFloatBar = openFloatBar({ BrowserWindow, fromPartition: (name, options) => electron.session.fromPartition(name, options), screen, globalShortcut }, {
     rpc: deps.rpc,
     shot: async (point) => {
@@ -279,15 +285,19 @@ export function startFloatBar(
     closing: deps.closing,
     loaderCss: deps.loaderCss,
     hey,
+    ...(deps.followMoon ? { moon: () => { opened.moon?.open(); } } : {}),
     log: deps.log,
   });
   if (deps.followMoon) {
     const moon = opened.moon = moonWindow(electron, {
-      rpc: deps.rpc, follow: deps.followMoon, hear: wav => opened.bar.moonWords(wav),
+      rpc: deps.rpc, follow: deps.followMoon, hear: (wav, take) => opened.bar.moonWords(wav, take), listening: () => opened.wake(),
       show(tab) { window.show(); renderer.sendWhenLoaded(IPC.navigate, { moonTab: tab } satisfies NavigateRequest); },
+      settings: () => deps.moonSettings?.(),
+      setup() { window.show(); renderer.sendWhenLoaded(IPC.navigate, { moonSettings: true } satisfies NavigateRequest); },
       log: deps.log,
     });
     moonKeys = moon.keyed;
+    moonHears = moon.hearing;
     const close = opened.close;
     opened.close = () => { moon.close(); close(); };
   }

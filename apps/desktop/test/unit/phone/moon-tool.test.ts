@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { moonLiveOf, type MoonLive } from '../../../src/runtime/browser/moon-live.ts';
 import { MoonTabPage } from '../../../src/runtime/browser/moon-page.ts';
-import { phoneCheckingStep, phoneStepOf } from '../../../src/runtime/moonwalk/job-steps.ts';
+import { phoneStepOf } from '../../../src/runtime/moonwalk/job-steps.ts';
 import type { MoonLine } from '../../../src/runtime/moonwalk/words.ts';
 import { workJob } from '../../../src/runtime/moonwalk/work.ts';
 import { BUBBLE_EVERY_MS, MoonBubble } from '../../../src/runtime/phone/moon-bubble.ts';
@@ -15,7 +15,6 @@ import { moonTool } from '../../../src/runtime/phone/moon-tool.ts';
 import { phoneSide, workPhoneMoon, type PhoneMoonWork } from '../../../src/runtime/phone/moon-work.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import type { MoonPermit } from '../../../src/shared/model/moon-permit.ts';
 import { inOwnBrowser, onPhoneFor, type MoonwalkJob } from '../../../src/shared/model/moonwalk.ts';
 import { cleanupB055, textOf } from '../browser/b055-fakes.ts';
 import { noPause, type Sent } from '../moonwalk/ask-company.ts';
@@ -30,13 +29,13 @@ const settle = () => new Promise<void>((done) => { setImmediate(done); });
 type Worker = Array<string | ((sent: Sent) => string)>;
 
 /** Ada's tool on this phone, with everything that is said about the job while it runs. */
-async function stage(phone: PretendPhone, worker: (live: MoonLive) => Worker, over: { check?: (sent: Sent) => string; driver?: Record<string, unknown> } = {}) {
+async function stage(phone: PretendPhone, worker: (live: MoonLive) => Worker, over: { driver?: Record<string, unknown> } = {}) {
   const { ctx, all, events } = await services({ devices: { list: () => [{ id: PHONE, name: 'Test phone' }] } });
   const live = moonLiveOf(all);
   const status: string[] = [];
   const header: Array<string | undefined> = [];
   const bubble: string[] = [];
-  const mock = models(worker(live), over.check);
+  const mock = models(worker(live));
   const driver = {
     ...driverOf(phone), devices: async () => [{ serial: PHONE, model: 'Pixel 8' }],
     say: async (_serial: string | undefined, line: string) => { bubble.push(line); }, ...over.driver,
@@ -79,15 +78,16 @@ test('Stop while the model thinks: nothing is touched, the agent hears who it wa
   assert.equal(s.header.at(-1), undefined);
 });
 
-test('what a job leaves behind comes with its report, so the agent can press Send without a look of its own', async () => {
+test('what an agent\'s job needs to know comes back as its result, with the screen, so the agent can go on without a look of its own', async () => {
   const phone = new PretendPhone(INBOX);
   phone.onAct = (act, node) => { if (act === 'tap' && node?.text === 'New mail') phone.show([...DRAFT, { in: 0, cls: 'TextView', text: 'test-marker', bounds: [0, 1300, 1000, 1400] }], { title: 'New mail', window: 8 }); };
   const s = await stage(phone, () => [
     (sent) => numberOf(sent, 'New mail'),
-    (sent) => `t ${numberOf(sent, 'Message')} "Yes, noon is fine."\n${numberOf(sent, 'Send')}`,
-  ], { check: (sent) => (/at least final/.test(JSON.stringify(sent.body)) ? 'final yes' : 'harmless') });
-  const said = textOf(await s.run({ job: 'Write Anna that noon is fine and send it.' }));
-  assert.match(said, /^READY: I left "Send" undone: .* Look at the screen below and check what is filled in before acting\.$/m);
+    (sent) => `t ${numberOf(sent, 'Message')} "Yes, noon is fine."`,
+    '? "Shall I send it?"',
+  ]);
+  const said = textOf(await s.run({ job: 'Write Anna that noon is fine.' }));
+  assert.match(said, /needs an answer before it goes on[^]*Worker said: "Shall I send it\?"/);
   assert.doesNotMatch(said, /fresh snapshot|test-marker/);
   const [report, screen] = said.split('THE SCREEN NOW, as phone.ui_tree writes it: ');
   assert.match(report!, /The phone shows "New mail" com\.mail\n$/);
@@ -144,43 +144,6 @@ test('✕ before the first look: no app opens, no model is asked, and the job sa
   assert.deepEqual(s.header, ['opening Mail', undefined]);
 });
 
-// A phone's "no" can follow a touch that had its effect, so no permission for a final press reaches one.
-const PERMIT: MoonPermit = { button: 'Send', to: 'anna@test.example', toField: 'To', fields: [{ name: 'Message', text: 'Yes, noon is fine.' }] };
-const filled = () => new PretendPhone(DRAFT.map((row) => (row.hint ? { ...row, text: row.hint === 'To' ? PERMIT.to : PERMIT.fields[0]!.text } : row)), { title: 'New mail' });
-
-test('the tool has no input for the permission of a final press', async () => {
-  const { tool } = await stage(filled(), () => ['x "no"']);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties as object).sort(), ['app', 'job']);
-  assert.equal(tool.inputSchema.additionalProperties, false);
-});
-
-test('a permission handed to the job anyway is not used on a phone: Send stays with the agent', async () => {
-  const { all } = await services();
-  const signal = new AbortController().signal;
-  const send = (sent: Sent) => numberOf(sent, 'Send');
-  const final = (sent: Sent) => (/at least final/.test(JSON.stringify(sent.body)) ? 'final yes' : 'harmless');
-  const order = { job: 'Send this mail to anna@test.example.', signal, payer: 'ag_ada', ref: 'run_1', send: PERMIT };
-  const byPhone = filled();
-  const first = models([send, 'x "Only Send is left."'], final);
-  const one = await workPhoneMoon(all, { ...order, phone: asDriver(driverOf(byPhone)) } as PhoneMoonWork, { fetch: first.fetch, pause: noPause });
-  const byLoop = filled();
-  const second = models([send, 'x "Only Send is left."'], final);
-  const page = new MoonTabPage(new MoonPhone(phoneSide({ phone: asDriver(driverOf(byLoop)), signal })).run, { apps: true, signal });
-  const two = await workJob(all, { ...order, page, rules: PHONE_RULES, cut: { answer: '', plain: '' } }, { fetch: second.fetch, pause: noPause });
-  for (const [{ result }, phone] of [[one, byPhone], [two, byLoop]] as const) {
-    assert.deepEqual([result.end, result.button, phone.did], ['ready', 'Send', []]);
-  }
-});
-
-test('the phone\'s own hands refuse a step with a permission, whoever sends it', async () => {
-  const phone = filled();
-  const page = await new MoonTabPage(new MoonPhone(phoneSide({ phone: asDriver(driverOf(phone)), signal: new AbortController().signal })).run, { apps: true, now: () => 0 }).open();
-  await page.look();
-  const n = Number(Object.keys(page.names).find((key) => page.names[Number(key)] === 'Send'));
-  assert.match(await page.do({ do: 'press', n, permit: PERMIT }) ?? '', /takes no permission for a final press/);
-  assert.deepEqual(phone.did, []);
-});
-
 const PRIVATE = /Anna|Berger|Lunch|noon|test\.example|Holiday|Dating/i;
 
 test('no step names what is tapped or typed: on a phone that is mostly a person, a message or a file', () => {
@@ -193,13 +156,11 @@ test('no step names what is tapped or typed: on a phone that is mostly a person,
         assert.ok(said);
         assert.doesNotMatch(said, PRIVATE, act);
       }
-      assert.doesNotMatch(phoneCheckingStep(line({ do: act }), name), PRIVATE, act);
     }
   }
   // Words every app gives its own buttons say more than "the screen" and name nobody.
   assert.equal(phoneStepOf(line({ do: 'press' }), 'Send'), 'tapping "Send"');
   assert.equal(phoneStepOf(line({ do: 'press' }), 'Anna Berger'), 'tapping on the screen');
-  assert.equal(phoneCheckingStep(line({ do: 'press' }), 'Send'), 'checking "Send" first');
   assert.equal(phoneStepOf(line({ do: 'key', keys: 'a' }), ''), 'pressing a key');
 });
 
@@ -214,10 +175,10 @@ test('a whole job that writes a mail leaves no private word in the chat, the liv
       (sent) => { note(); return `t ${numberOf(sent, 'To')} "anna@test.example"\nt ${numberOf(sent, 'Message')} "Yes, noon is fine."\n${numberOf(sent, 'Send')}`; },
       () => { note(); return 'x "The message is ready, only Send is left."'; },
     ];
-  }, { check: (sent) => (/at least final/.test(JSON.stringify(sent.body)) ? 'final yes' : 'harmless') });
+  });
   await s.run({ job: 'Answer Anna Berger that noon is fine: write to anna@test.example and send it.' });
   await settle();
-  assert.deepEqual(phone.did, ['tap LinearLayout', 'text To=set anna@test.example', 'text Message=set Yes, noon is fine.']);
+  assert.deepEqual(phone.did, ['tap LinearLayout', 'text To=set anna@test.example', 'text Message=set Yes, noon is fine.', 'tap Send']);
   for (const step of ['tapping on the screen', 'typing into a field']) {
     assert.ok(s.status.includes(step) && s.header.includes(step) && steps.includes(step), step);
   }

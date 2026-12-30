@@ -22,6 +22,15 @@ export const RELAY_BEAT = 'beat';
 /** A meeting-server connection without any frame or ping this long is ended (the server pings and beats every 30 s). */
 export const RELAY_WATCHDOG_MS = 60_000;
 
+declare const __APP_VERSION__: string | undefined; // set by the build (scripts/build.mjs; the website's guest page)
+/**
+ * What a hello to the meeting server says of the app, spread into it: its version number, so the server can count which
+ * versions still use it. Nothing where there is none (a run from source) or in a form the server does not count.
+ */
+export function helloApp(version = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : undefined): { app?: string } {
+  return version && /^\d{1,2}\.\d{1,3}\.\d{1,4}(-beta\.\d{1,3})?$/.test(version) ? { app: version } : {};
+}
+
 /** What Settings › Devices shows about the meeting server (remote.relay; `relay.updated` carries changes). */
 export interface RelayState {
   /** Off: no address set (devices.relay empty); a code then reaches only devices on this network. */
@@ -67,8 +76,8 @@ export function relayLimitText(until: number, clock: (at: number) => string): st
 }
 
 /** F25 (Konrad 16.11.2026): the STUN server a new install offers for the WebRTC way between PCs (settings.devices.stun) –
- * Cloudflare, which already stands in front of the meeting server, so no new party sees the devices' addresses. */
-export const DEFAULT_STUN = ['stun:stun.cloudflare.com:3478'];
+ * Cloudflare, and Google beside it (29.12.2026): where one does not answer, a device still learns its outside address. */
+export const DEFAULT_STUN = ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'];
 
 const LOOPBACK_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 const ADDRESS = /^(wss?):\/\/(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::([0-9]{1,5}))?(\/[A-Za-z0-9._~\/-]*)?$/;

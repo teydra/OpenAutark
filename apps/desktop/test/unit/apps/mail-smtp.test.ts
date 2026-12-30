@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import * as net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { connectMail } from '../../../src/runtime/apps/mail/index.ts';
-import { dotStuff, sendMail, SmtpError } from '../../../src/runtime/apps/mail/smtp.ts';
+import { dotStuff, refusalOf, sendMail, SmtpError } from '../../../src/runtime/apps/mail/smtp.ts';
 import { parseMessage } from '../../../src/runtime/apps/mail/mime.ts';
 import { McpTransportError, ReconnectNeeded, type MailTarget, type McpCallResult } from '../../../src/runtime/apps/types.ts';
 import { FakeImap } from '../../fixtures/apps/mail-fake-imap.ts';
@@ -42,7 +42,7 @@ test('submission: EHLO, AUTH PLAIN, MAIL, RCPT, DATA with dot-stuffing, QUIT; a 
   await withSmtp({}, async (fake) => {
     const message = raw('Subject: hi\n\n.leading dot\nbody\n');
     const result = await sendMail({ server: { host: '127.0.0.1', port: fake.port, tls: 'implicit' }, login: LOGIN, from: 'me@example.com', to: ['a@x.org', 'reject@x.org', 'b@y.org'], raw: message, sockets: SOCKETS });
-    assert.deepEqual(result, { accepted: ['a@x.org', 'b@y.org'], rejected: ['reject@x.org'] });
+    assert.deepEqual(result, { accepted: ['a@x.org', 'b@y.org'], rejected: [{ address: 'reject@x.org', detail: 'SMTP 550 5.1.1 at RCPT TO' }] });
     assert.deepEqual(fake.dialogue.map((l) => l.replace(/\[[^\]]+\]/, '[ip]')), ['EHLO [ip]', 'AUTH PLAIN <hidden>', 'MAIL FROM:<me@example.com>', 'RCPT TO:<a@x.org>', 'RCPT TO:<reject@x.org>', 'RCPT TO:<b@y.org>', 'DATA', 'QUIT']);
     assert.equal(fake.mails[0].wire, 'Subject: hi\r\n\r\n..leading dot\r\nbody\r\n');
     assert.equal(fake.mails[0].message, 'Subject: hi\r\n\r\n.leading dot\r\nbody\r\n');
@@ -110,6 +110,27 @@ test('send: To, Cc and Bcc delivered, Bcc only in the envelope, a copy in Sent; 
     assert.equal(allRefused.isError, true);
     assert.match(textOf(allRefused), /^Not sent: /);
   } finally { await m.close(); }
+});
+
+test('a refusal names code, enhanced code, step and wait, says whether it is one recipient or a sending limit, never the server text', async () => {
+  const said = async (opts: FakeSmtpOptions, to: string | string[]) => {
+    const m = await mailbox('127.0.0.1', opts);
+    try { return textOf(await m.conn.callTool('send', { to, subject: 's', text: 't' })); } finally { await m.close(); }
+  };
+  // report b3b504f2: a recipient whose domain has no working DNS, as IONOS answered it on 30 Dec 2026
+  assert.equal(await said({ rcptReply: '451-Requested action aborted: local error in processing\r\n451 1M5Q6n-1xhyw627GP' }, 'defer@x.org'),
+    'Not sent: The mail server could not take the recipient defer@x.org right now (SMTP 451 at RCPT TO) – try again later. It took the sign-in and the sender, so the cause may be this recipient or its domain alone.');
+  assert.match(await said({ rcptReply: '450 4.2.0 <defer@x.org>: Greylisted, please try again in 5 minutes' }, 'defer@x.org'), /\(SMTP 450 4\.2\.0 at RCPT TO, retry after 300 s\)/);
+  const limit = '450-Requested mail action not taken: mailbox unavailable\r\n450 Mail send limit exceeded for id 77';
+  assert.equal(await said({ rcptReply: limit }, 'defer@x.org'), 'Not sent: The mail server names a sending limit (SMTP 450 at RCPT TO) – hold further mail from this mailbox and try again later.');
+  assert.match(await said({ fromReply: limit }, 'a@x.org'), /names a sending limit \(SMTP 450 at MAIL FROM\)/);
+  assert.match(await said({ dataReply: '432 4.3.0 secret-host busy' }, 'a@x.org'), /could not take the message right now \(SMTP 432 4\.3\.0 at DATA\) – try again later\.$/);
+  assert.match(await said({ rcptReply: '421 4.7.0 closing' }, ['a@x.org', 'defer@x.org']), /^Not sent: .*\(SMTP 421 4\.7\.0 at RCPT TO\)/);
+  assert.equal(await said({}, ['reject@x.org', 'defer@x.org']), 'Not sent: The mail server took none of the recipients: reject@x.org (SMTP 550 5.1.1 at RCPT TO), defer@x.org (SMTP 451 at RCPT TO).');
+  assert.match(await said({}, ['a@x.org', 'defer@x.org']), /^Sent .*Not delivered to: defer@x\.org \(SMTP 451 at RCPT TO\)\./);
+  // a full or too small mailbox at the other end is no limit of ours
+  for (const text of ['4.2.2 mailbox over quota, limit exceeded', '4.5.3 too many recipients, limit reached', 'message size limit exceeded']) assert.equal(refusalOf({ code: 452, lines: [text] }).limit, undefined, text);
+  assert.deepEqual(refusalOf({ code: 451, lines: ['10.4.1.1 at host, 5.1.1'] }), { code: 451 });
 });
 
 test('reply-all: Re: subject, In-Reply-To / References, quoted original, \\Answered on the original; Gmail keeps no extra copy', async () => {

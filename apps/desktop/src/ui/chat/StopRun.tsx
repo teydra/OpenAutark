@@ -1,12 +1,12 @@
 // Feedback 16.11.2026 (F20, owner; Mika's UX pass): one agent's own Stop – icon and the word, so it reads without
 // hover and on touch. While runs.cancel goes out and until the run's row goes it says "Stopping…"; a failure says
-// why in a toast and offers Stop again. Used at the end of each line of the chat's live bar (F21, LiveBar.tsx – a run
+// why in a toast and offers Stop again. Used at each job of the chat's work view (F21, WorkRow.tsx – a run
 // on another of the person's PCs too: runs.cancel forwards it) and on an agent's Work card (team/WorkNow.tsx).
 // 20.11.2026 (2F66178A): in a chat's line it names that line's agent and chat too, so the runtime stops what the line
 // shows even when its run id is a moment behind (rpc/handlers/org.ts stopShown). A Stop that went through while its line
 // still shows after AGAIN_MS offers Stop again (the button lives only while its run is shown: a run that goes takes it along).
 // 27.12.2026: a split part's line stops exactly that part (`part`: splits.stop) – its agent and the other parts go on.
-// Owns: that button. Never: stops another run than its own, or all agent work (shell/work-stop.ts).
+// Owns: that button. Never: stops another run than its own, all work of a chat (ChatStop.tsx) or all agent work (shell/work-stop.ts).
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { rpc } from '../lib/rpc.ts';

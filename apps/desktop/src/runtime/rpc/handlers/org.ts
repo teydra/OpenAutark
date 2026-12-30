@@ -28,6 +28,7 @@
 
 import { HOME_MAX_CHARS, MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
+import { goOn } from '../../agents/team-rest.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import { staleBase } from '../../root/text-doc.ts';
@@ -233,7 +234,7 @@ function stoppedChats(s: HandlerContext['services'], runId: string, bar: boolean
 type StopServices = Pick<HandlerContext['services'], 'runs' | 'dispatcher' | 'db' | 'bus'>;
 
 /**
- * The Stop of a run (runs.cancel): stopped here, or by the PC whose live state names it (F21); `shown` (the live bar's
+ * The Stop of a run (runs.cancel): stopped here, or by the PC whose live state names it (F21); `shown` (the work view's
  * Stop: its agent and chat) – when that run is over or unknown, the agent's run of the same job that chat's bar shows now,
  * here or on its PC (27.12.2026: one agent has several jobs in a chat, and a late Stop of one never ends another);
  * when nothing of it runs any more, the bar hears so again and the Stop is done. False: no PC knows the run.
@@ -301,8 +302,12 @@ export function updateAgent(params: unknown, ctx: HandlerContext, by: string): A
   }
   checkPlacement(ctx, patch, agentId);
   checkPause(ctx, patch, agentId);
+  const resumed = patch.status !== undefined && patch.status !== 'paused';
   // Values are validated by the org service (names, avatars, policies, cycles).
-  return ctx.services.org.update(agentId, patch as AgentPatch, { by });
+  const saved = ctx.services.org.update(agentId, patch as AgentPatch, { by });
+  if (!resumed) return saved;
+  goOn(ctx.services, [agentId]); // Resume ends a Stop too (3.1.65)
+  return ctx.services.org.get(agentId) ?? saved;
 }
 
 /** An agent's setup and place: the owner's own agents keep them as he set them (people/access.ts ownersOwnAgent). */

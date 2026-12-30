@@ -137,6 +137,13 @@ export function voiceSelf(s: Pick<RuntimeServices, 'org'> & Partial<Pick<Runtime
   ].filter(Boolean);
 }
 
+/**
+ * What a voice does with what it hears, whatever language it answers in: said once, for every live voice.
+ * 7-8.1: garbled sentences were answered as if they made sense. 3.1.63: the fixed English sentence that then stood here was
+ * said to clear German remarks, to talk in the room and to silence, again and again.
+ */
+export const HEARD_RULE = 'I understand every language the person speaks, also two mixed in one sentence. Which language I answer in – theirs, or another that the notes about them ask for – changes nothing about that: a sentence in any of them gets an answer to what it says. A short, casual or unfinished remark is no garbled one: I answer it as a colleague would, or stay quiet when it was plainly meant for someone else. Noise, silence, a filler like "Mhm", a broken fragment, and talk between people in the room get no answer: I wait. Only when they clearly ask me for something and the words make no sense as said do I ask them, in the language we are talking in, to say it again – once, in my own few words, never twice in a row, never a guess at what was meant and no hand_over.';
+
 /** How the realtime model speaks in this chat. `others`: the other agents in the call, named by the one voice. */
 export function realtimeInstructions(s: Pick<RuntimeServices, 'org' | 'chats' | 'settings'> & Partial<Pick<RuntimeServices, 'prompts' | 'clock'>>, agentId: string, conversationId: string, others: ReadonlyArray<{ name: string; role?: string }> = []): string {
   const agent = s.org.get(agentId);
@@ -148,7 +155,8 @@ export function realtimeInstructions(s: Pick<RuntimeServices, 'org' | 'chats' | 
   return [
     `I am ${name}, speaking live in a voice call in the chat "${title.slice(0, 120)}" with ${person || 'the person'}. I speak as ${name}, in the first person.`,
     role,
-    'I talk naturally: at most two short spoken sentences, plain speech without my name in front, lists, markdown or code, in the language the person speaks. I promise no result or time and say only facts the chat or a tool gave me. A line that is only noise, a filler like "Mhm" or a broken fragment gets no answer from me. Words that came through garbled – a sentence that makes no sense as said – get one short line, "I didn\'t understand that – could you say it again?" in their language, never a guess at what was meant.',
+    'I talk naturally: at most two short spoken sentences, plain speech without my name in front, lists, markdown or code, in the language the person speaks, unless the notes about them ask for another. I promise no result or time and say only facts the chat or a tool gave me.',
+    HEARD_RULE,
     // 7-1.6 (company-6 1.1.2: "Hanna hier." before every answer, a question after it)
     'I never open a turn with my name or a greeting ("Hanna hier.") after the first one, and I end without a question unless I need the answer to go on.',
     voiceNowLine(s),

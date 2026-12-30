@@ -8,8 +8,9 @@ import { holdRefusal, isAcpPlan, keyRefused, PROVIDER_NAMES, type Account, type 
 
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { accountOrder } from '../../shared/model/account-order.ts';
-import { extraUsageAllowed } from '../../shared/model/plan-quota.ts';
-import { quotaLabel } from '../lib/limits.ts';
+import { extraUsageAllowed, monthlyPlan, quotaResetAt } from '../../shared/model/plan-quota.ts';
+import { reserveOf, reserveUntil } from '../../shared/model/plan-reserve.ts';
+import { quotaLabel, resetClock } from '../lib/limits.ts';
 import { PLAN_LABELS, type PlanProvider } from '../onboarding/plan-setup.ts';
 
 // Kept in step with the agent launch flags by claude-secure.test.ts.
@@ -33,13 +34,13 @@ export const STATE_LABELS: Record<Account['state'], string> = {
  * running. One line for a beginner: what is wrong and the one way out; the runtime asks again by itself (monitor.ts), so the
  * row turns "Connected" without a click.
  */
-export function unreachableHint(providerName: string): string {
-  return `${notRunningText(providerName)}, then this row turns Connected by itself.`;
+export function unreachableHint(providerName: string, where?: string): string {
+  return `${notRunningText(providerName, where)}, then this row turns Connected by itself.`;
 }
 
 /** The one first sentence for a local server that is down (09.12.2026); Settings and the waiting banner each add their own ending. */
-export function notRunningText(providerName: string): string {
-  return `${providerName} is not running on this PC. Start ${providerName}`;
+export function notRunningText(providerName: string, where = 'this PC'): string {
+  return `${providerName} is not running on ${where}. Start ${providerName}`;
 }
 
 /** A cooling without a used-up limit window is the short pause after an overloaded or unanswered provider. */
@@ -75,11 +76,21 @@ export function stateLabel(account: Account, now = Date.now()): string {
   if (!account.enabled) return account.hold?.reason === 'billing' ? `Off: ${holdRefusal(account.hold).chip}` : STATE_LABELS.disabled; // 06.12.2026: switched off reads as that, never as a quota or "Connected"
   if (claudeFreePlan(account)) return FREE_PLAN_LABEL;
   const quota = isUsableState(account) ? quotaLabel(account.limits, now, extraUsageAllowed(account)) : undefined;
+  const reserve = isUsableState(account) ? reserveUntil(account, now) : undefined; // 29.12.2026: agents leave the share the person keeps
+  if (reserve !== undefined && reserve > (quotaResetAt(account.limits, now) ?? 0)) return `At its reserve until ${resetClock(reserve, now)}`;
   if (quota) return quota;
   if (account.auth === 'api_key' && keyRefused(account)) return KEY_REFUSED_LABEL;
   if (account.state !== 'cooling') return STATE_LABELS[account.state];
   const usedUp = account.limits?.windows.some((window) => window.usedPercent >= 100 && (window.resetsAt === undefined || window.resetsAt > now));
   return usedUp ? STATE_LABELS.cooling : SHORT_PAUSE_LABEL;
+}
+
+/** What a reserve of `percent` does to this plan, in one line (29.12.2026, shared/model/plan-reserve.ts). */
+export function reserveHint(account: Account, percent: number): string {
+  const span = monthlyPlan(account.limits) ? 'month' : 'week';
+  const agents = reserveOf({ ...account, reservePercent: percent });
+  if (agents === undefined) return `Agents may use the whole ${span}.`;
+  return agents === percent ? `Agents stop at ${percent}% of the ${span} left.` : `Agents stop at ${agents}% of the ${span} left, calls at ${percent}%. Dictation goes on.`;
 }
 
 /** The row's marker while an account carries turns (accounts-running.ts): "Running now · 1 turn"; undefined while it runs nothing. */

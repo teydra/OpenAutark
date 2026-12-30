@@ -1,18 +1,18 @@
 // The two codes a person types to reach a company (identity-sync §3.2, P5 30.11.2026): the Company ID – 9 digits of the
-// company key's fingerprint, the same on every device of the company – and the Personal ID of user n – 9 digits of
-// H(company key ‖ n), the same on all devices of that person. Eight digits come from a SHA-256, the ninth is a Luhn check
-// digit, so a typo is caught before anything is sent (the derivation of the old Remote ID: a Company ID is the Remote ID
-// of the company key). A code is an address, not a proof: the device that answers proves it belongs with its certificate
+// the company key's fingerprint – and the Personal ID of user n – 9 digits of H(company key ‖ n). Legacy codes use a
+// plain Luhn digit. Newly reserved companies have their own domain and check digit, separate from My ID as well.
+// A code is an address, not a proof: the device that answers proves it belongs with its certificate
 // (proofs.ts). Which company is meant, the pair link says – it names the company's key before the digits, and only its
 // devices are asked –, or the person, who types the code the new device shows on their other one (shared/link/sas.ts). The
 // meeting server (services/remote-relay/src/protocol.ts) derives the same digits; the runtime and the
 // Android app (relay/Crypto.java) share these bytes – test/unit/company/vectors.test.ts holds the vectors.
 // Owns: the derivation, the check digit, the pair link, reading a typed or scanned code. Never: network, storage or trust decisions.
 
-import { validRemoteId } from '../model/remote.ts';
+import { luhnDigit, validRemoteId } from '../model/remote.ts';
 import { PHONE_PAIR_LINK } from '../api/methods-phone.ts';
 import { b64url, fromB64url, hex } from '../bytes.ts';
 import { sha256 } from '../link/crypto.ts';
+import { readQr } from '../link/find/links.ts';
 import { codeOf, numberOfKey } from '../link/number.ts';
 
 export const CODE_LENGTH = 9;
@@ -22,8 +22,21 @@ export { codeOf };
 /** The fingerprint (sha256 hex) of a raw public key given in base64url. */
 export const fingerprintOfKey = async (pub: string): Promise<string> => hex(await sha256(fromB64url(pub)));
 
-/** The Company ID of a company key (raw Ed25519 public key, base64url): the Remote ID of its fingerprint. */
+/** The legacy Company ID of a company key (raw Ed25519 public key, base64url): the Remote ID of its fingerprint. */
 export const companyIdOf = async (companyPub: string): Promise<string> => numberOfKey(fromB64url(companyPub));
+
+// Same bytes as services/remote-relay/src/numbers.ts. Only the reservation lifecycle chooses the new format.
+export const companyNumberInput = (fingerprint: string): string => `wf-company-id-v2|${fingerprint}`;
+const shifted = (digit: string): string => String((Number(digit) + 2) % 10);
+export const shiftCompanyCode = (code: string): string => code.slice(0, 8) + shifted(code[8]);
+export const isNewCompanyId = (id: string): boolean => /^\d{9}$/.test(id) && shifted(luhnDigit(id.slice(0, 8))) === id[8];
+
+export const newCompanyIdOf = async (companyPub: string): Promise<string> =>
+  shiftCompanyCode(await codeOf(companyNumberInput(await fingerprintOfKey(companyPub))));
+
+/** After checking the certificate, verify the digits against its company key in the domain they specify. */
+export const companyIdMatches = async (companyPub: string, id: string): Promise<boolean> =>
+  id === await (isNewCompanyId(id) ? newCompanyIdOf(companyPub) : companyIdOf(companyPub));
 
 /** The Personal ID of user `n` in the company with this key. */
 export const personalIdOf = (companyPub: string, n: number): Promise<string> => codeOf(`wf-personal-id-v1|${companyPub}|${n}`);
@@ -50,8 +63,12 @@ export const pairText = (code: PairCode): string => (code.company ? codeLink(cod
 const PAIR_LINK = /\/pair\/?(?:#|%23)(.*)$/is;
 export const CUT_LINK = 'This link is not complete. Scan the QR code again.';
 
-/** Whether a text is what pairText writes: nine digits, or the whole link that names the company's key with them. */
+/** The text of the QR code a company shows: it names one device and a value of its own, neither the number nor the company's key. */
+export const isCompanyQr = (text: unknown): boolean => readQr(text)?.want === 'company';
+
+/** Whether a text is what pairText writes: nine digits, or the whole link that names the company's key with them. The QR code's text stands as it is. */
 export function isPairText(text: unknown): text is string {
+  if (isCompanyQr(text)) return true;
   try { return typeof text === 'string' && pairText(readPairCode(text)) === text; } catch { return false; }
 }
 
@@ -91,6 +108,6 @@ function readDigits(text: string): string {
   const digits = text.replace(/[\s-]/g, '');
   if (!/^\d+$/.test(digits)) throw new Error('Enter the 9-digit Company ID or My ID.');
   if (digits.length !== CODE_LENGTH) throw new Error('A code has 9 digits.');
-  if (!validRemoteId(digits)) throw new Error('This code has a typo. Check the digits.');
+  if (!validRemoteId(digits) && !isNewCompanyId(digits)) throw new Error('This code has a typo. Check the digits.');
   return digits;
 }

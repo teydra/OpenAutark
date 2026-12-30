@@ -106,7 +106,7 @@ public final class PairCancelTest {
                     return Json.map("ok", true);
                 }
                 if (open.equals(kind)) {
-                    if (stall) try { Thread.sleep(60_000); } catch (InterruptedException error) { return null; }
+                    if (stall) server.stall = true;
                     return null;
                 }
                 try { return pc.send(body, 0); } catch (java.io.IOException error) { return null; }

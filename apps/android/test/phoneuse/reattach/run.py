@@ -18,7 +18,7 @@ package = "com.teydralab.autark.android"
 # widget layout or AccessibilityService. Missing boundaries must fail compilation/setup.
 disclosure = (phone / "UseDisclosure.java").read_text(encoding="utf-8")
 start = disclosure.index("agree.setOnClickListener(")
-agree = disclosure[start:disclosure.index("buttons.addView(agree", start)]
+agree = disclosure[start:disclosure.index("buttons.addView(agree", start)].replace("AgentsHere.", package + ".AgentsHere.").replace("Toast.", "android.widget.Toast.")
 service = (phone / "UseService.java").read_text(encoding="utf-8")
 start = service.index("public static synchronized void onChange(")
 notify = service.index("public static void notifyChanged()", start)
@@ -59,6 +59,7 @@ stubs = {
     """,
     "android.util.DisplayMetrics": "public int widthPixels = 360, heightPixels = 720;",
     "android.util.Log": "public static void w(String tag, String line) { System.err.println(line); }",
+    "android.os.SystemClock": "public static long elapsedRealtime() { return System.nanoTime() / 1_000_000; }",
     "android.os.Build": 'public static String MANUFACTURER = "Synthetic", MODEL = "Phone";',
     package + ".AgentsHere": """
         public static volatile Boolean said; // null: nobody touched the phone's own switch
@@ -75,6 +76,7 @@ stubs = {
         public static void link(Runnable listener) {}
         public static void unlink(Runnable listener) {}
         public static void tell() {}
+        public static void allowMoon(Object context) { throw new AssertionError("no moon was tapped"); }
     """,
     package + ".AppNotices": "public static void event(Object context, Object data) {}",
     package + ".CallNotice": "public static void restore(Object context, Object link) {}",
@@ -99,6 +101,8 @@ stubs = {
     """,
     package + ".phoneuse.UseDisclosure extends android.content.Context": """
         private java.util.function.Consumer<Object> listener;
+        private boolean moon, turnsOn; // opened without the moon
+        private final String section = "";
         void setOnClickListener(java.util.function.Consumer<Object> action) { listener = action; }
         void clickAgree() {
             UseDisclosure agree = this;
@@ -108,6 +112,9 @@ stubs = {
         void finish() {}
         void openSettings() { throw new AssertionError("service already connected"); }
     """,
+    package + ".phoneuse.BubblePull": "static void moonGoes() {}",
+    package + ".phoneuse.DisclosureText": 'static String moonSwitch(String section) { return ""; }',
+    "android.widget.Toast": "public static final int LENGTH_LONG = 1; public static Toast makeText(Object context, String words, int length) { return new Toast(); } public void show() {}",
     package + ".phoneuse.TodoButton": """
         static int starts;
         TodoButton(UseService service) {}
@@ -153,6 +160,10 @@ stubs = {
         public static void end(String device) {}
         public static void stopped() {}
     """,
+    package + ".phonepc.PhonePc": """
+        public static boolean wanted(Object context) { return false; }
+        public static java.util.Map<String,Object> state(Object context, Object activity) { return null; }
+    """,
     package + ".phoneuse.EnablePrompt": "static void show(Object context) {}",
     package + ".phoneuse.RecordSession": 'static boolean busy() { return false; } static String ALREADY_OPEN = "";',
     package + ".phoneuse.KeptLogins": "static Object of(Object context) { return null; }",
@@ -174,7 +185,7 @@ with TemporaryDirectory() as out:
     sources = [here / "ConsentReattachTest.java", app / "UpdatePhoneGate.java", app / "AgentsRule.java",
                app / "relay/Json.java", app / "relay/PageLink.java"]
     sources.extend(phone / (name + ".java") for name in
-                   ("UseLink", "UseState", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder"))
+                   ("UseLink", "MoonWay", "UseState", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder"))
     for name, body in stubs.items():
         qualified, _, base = name.partition(" extends ")
         namespace, _, cls = qualified.rpartition(".")

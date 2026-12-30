@@ -1,18 +1,20 @@
-// Receipts and questions only. Remove always opens the normal review of this device.
-// Owns: the notices under the person's devices. Never: removes a device by itself.
+// Questions only: what a device loaded stands at the person's devices (devices.tsx). Remove always opens the normal review of this device.
+// Owns: the questions about the person's devices in the menu. Never: removes a device by itself.
 import type { MyDevice, MyId } from '../../../shared/model/my-id.ts';
 import { Button } from '../../lib/ui.tsx';
-import { loadedText, loadNews, mine, missedText, warningText } from '../../settings/company-load.ts';
+import { loadNews, mine, warningText } from '../../settings/company-load.ts';
 import { act } from '../../settings/controls.tsx';
 
+const deviceOf = (state: MyId, key: string) => state.devices.find((entry) => entry.key === key);
+/** The questions there are: without one the menu has no section for them. */
+export const waitingLines = (state: MyId) => loadNews.value.waiting.filter(({ key }) => deviceOf(state, key));
+
 export function LoadNotices({ state, remove, show }: { state: MyId; remove(device: MyDevice): void; show?: () => void }) {
-  const { loads, waiting } = loadNews.value;
-  const device = (key: string) => state.devices.find((entry) => entry.key === key);
-  const review = (entry?: MyDevice) => entry && !entry.here &&
+  const review = (entry: MyDevice) => !entry.here &&
     <Button role="menuitem" class="small" onClick={() => remove(entry)}>Remove {entry.name || 'device'}</Button>;
   return <>
-    {waiting.map(({ key, by, byName }) => {
-      const row = device(key);
+    {waitingLines(state).map(({ key, by, byName }) => {
+      const row = deviceOf(state, key);
       if (!row) return null;
       const name = row.name || 'This device';
       const source = byName || 'An old device';
@@ -23,9 +25,5 @@ export function LoadNotices({ state, remove, show }: { state: MyId; remove(devic
         {review(row)}
       </div>;
     })}
-    {loads.filter((one) => !device(one.person)?.here).map((one) => <div key={one.holder + one.id} class="company-strip">
-      <span>{loadedText(one)}{missedText(one).map((text) => <span> {text}</span>)}</span>
-      {review(device(one.person))}
-    </div>)}
   </>;
 }

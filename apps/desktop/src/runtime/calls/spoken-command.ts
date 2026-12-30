@@ -36,10 +36,11 @@ import { bareOrder, beforeOrders, onlyReply, orderAlone, closes, tasksAtEnd, rep
 import { callsLater, inContext, moreOnCall, newMessage, reported, rungFirst } from './spoken-context.ts';
 import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
+import { alike, AROUND, ENDS, fromOrder, heardNames, NO, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
+import { behindCall, bentOrder, orderIn, otherName } from './spoken-behind.ts';
 import { roomOrder } from './spoken-room.ts';
 import { byPlaceOrNumber, namesIn, shows } from './spoken-names.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, moonwalkJob, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
+import { asksToRing, bareMoonwalk, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, moonwalkJob, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
 
 import type { SpokenInput } from './spoken-input.ts';
 export type { SpokenInput } from './spoken-input.ts';
@@ -82,6 +83,7 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   if (input.moonwalk !== undefined && !input.closingOnly && mentionsMoonwalk(plain(input.words))) {
     const words = opened(input.words);
     const keep: SpokenJudged = input.final ? { kind: 'request', text: words } : { kind: 'more' };
+    if (bareMoonwalk(words)) return input.moonwalk && input.final && !(input.locked || input.doubt || input.called || input.draft || input.amid || input.asked) ? { kind: 'moonwalk', text: '' } : keep;
     const text = moonwalkJob(words);
     if (!input.moonwalk || !text || text.length > 4000 || input.locked || input.doubt || input.called || input.draft || input.amid || input.asked) return keep;
     // One small question without chats, tasks or possible recipients. No guessed or rewritten job.
@@ -189,7 +191,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   /** What was dictated around the order and stays. Of a call that was taken back nothing does; what came before that one does, however short it is – only a single word that leads into the order is what was made of our name ("Hey, all, I called Thomas."). */
   const keptOf = (text: string, reading: SpokenReading, target?: CallTarget): string => {
     const { before, after } = target ? orderIn(text, target, input.amid) : { before: lastSentence(text).before, after: '' };
-    if (!reading.back) return short || after ? (plain(before).length >= KEEP_WORDS ? `${before} ${after}`.trim() : '') : before ? `${before} ${after}`.trim() : text;
+    if (!reading.back) return short || after ? (plain(before).length >= KEEP_WORDS ? `${before} ${after}`.trim() : input.places && !input.amid ? behindCall(after, all, KEEP_WORDS) : '') : before ? `${before} ${after}`.trim() : text;
     const own = pieces(text), behind = pieces(after), back = fromOrder(own, reading.back, all);
     const named = target ? own.findLastIndex((piece) => heardNames(plain(piece), [target]).length > 0) : 0;
     const ahead = untaken(before || after ? pieces(before) : own.slice(0, Math.max(0, named)), own.length, back);
@@ -221,7 +223,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   };
   /** The question back about a call that must not start as it was read (unheard, uncalled); undefined when it may. While somebody still speaks, and in a longer dictation, it is no question either. */
   const whomOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand | undefined => {
-    const others = unheard(target, all, text, reading) ?? (kindOf(target, reading.want) === 'call' && uncalled(target, all, text) ? [] : undefined);
+    const others = unheard(target, all, text, reading) ?? (kindOf(target, reading.want) === 'call' && (uncalled(target, all, text) || (!reading.back && otherName(target, text))) ? [] : undefined);
     if (!others) return undefined;
     const kept = keptBy(text, reading, target, others);
     if (input.amid || !(short || reading.back) || (kept && !input.places)) return rest;
@@ -360,15 +362,14 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const among = hits.map((hit) => hit.target);
     return wants && input.final ? ask(wants.kind, among, input.places && saysMore(whole, among) ? words : '') : rest;
   }
-  const sure = reading.sure >= SURE;
-  const held = heldOf(reading, words);
+  const sure = reading.sure >= SURE, held = heldOf(reading, words);
   if (held) return held.asks ?? rest;
   const timed = input.places && sure && reading.at !== undefined;
   if (mentions && !timed && (reading.want === 'task' || reading.want === 'note')) {
     if (input.draft || input.amid || reading.at !== undefined || reading.want !== 'task' || !moonwalk(words)) return rest;
     return sure && (input.final || reading.done) ? { ...placed('note', words, reading), tasks: true } : goesOn(reading);
   }
-  const first = /^(task|note|stop|tell)$/.test(reading.want) && reading.at === undefined && input.places && !input.amid ? rungFirst(words, all, reading) : [];
+  const first = /^(task|note|stop|tell)$/.test(reading.want) && reading.at === undefined && input.places && !input.amid ? [...rungFirst(words, all, reading), ...(input.called && reading.want !== 'stop' && reading.want !== 'tell' ? bentOrder(words, all) : [])] : [];
   if (first.length) return ask(kindOf(first[0], 'call'), first, words); // a question costs a yes, a silent note costs the call
   switch (reading.want) {
     case 'call':
