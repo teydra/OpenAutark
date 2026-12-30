@@ -89,6 +89,21 @@ test('declined, and three times the wrong digits', async () => {
   assert.deepEqual([third.ended?.ok, pcs(home)], [false, []]);
 });
 
+test('in the name of another CEO who has a device: not accepted here, but declined', async () => {
+  const at = world(), home = await add(at, 'Home', 1), eva = await add(at, 'Laptop', 2, { setUp: false }), next = await add(at, 'Second', 3, { setUp: false });
+  const number = home.company.ids().companyId!;
+  await ask(eva, { number, digits: '1111' }, 'Eva');
+  await soon(home.remote.decide(rows(home)[0]!.id, true, { code: '1111' }));
+  await soon(home.remote.decide(rows(home)[0]!.id, true, { byHand: true }));
+  home.numbers.users().find((user) => user.name === 'Eva')!.role = 'ceo';
+  const asked = await ask(next, { number, digits: '2222' }, 'Eva');
+  await soon(home.remote.decide(rows(home)[0]!.id, true, { code: '2222' }));
+  await soon(assert.rejects(async () => home.remote.decide(rows(home)[0]!.id, true, { byHand: true }), /Eva is a CEO and adds their own devices/));
+  assert.equal(rows(home).length, 1, 'still open');
+  await soon(home.remote.decide(rows(home)[0]!.id, false));
+  assert.deepEqual([asked.ended, rows(home), pcs(home)], [{ ok: false, why: 'declined' }, [], ['Laptop']]);
+});
+
 test('the QR code: no digits, Accept stays; after it was used the screen has a new one', async () => {
   const at = world(), home = await add(at, 'Home', 1), eva = await add(at, 'Laptop', 2, { setUp: false }), mia = await add(at, 'Tablet', 3, { setUp: false });
   const text = await home.remote.qrText(), qr = readQr(text!)!;

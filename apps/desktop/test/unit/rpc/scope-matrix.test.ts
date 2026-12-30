@@ -56,6 +56,18 @@ test('people reach only their variants', () => {
   assert.equal(table.get('chats.list')!.rule.person, 'member');
 });
 
+test('what is secure for the owner\'s devices and open to another CEO is secure for that CEO\'s browser too', () => {
+  const table = createHandlerTable();
+  const ceo = (secure: boolean): ClientScope => ({ ...PERSON, role: 'ceo', secure } as ClientScope);
+  const methods = table.methods().filter((method) => table.get(method)!.rule.secure && table.get(method)!.rule.person === 'ceo');
+  for (const method of ['people.save', 'people.revoke', 'people.remove', 'people.removeDevice']) assert.ok(methods.some((one) => one === method), method);
+  for (const method of methods) {
+    const rule = table.get(method)!.rule;
+    assert.equal(scopeDenial(rule, ceo(true)), undefined, `${method}: over HTTPS`);
+    assert.equal(scopeDenial(rule, ceo(false)), 'insecure', `${method}: never over plain LAN http`);
+  }
+});
+
 test('session.info lists exactly the methods the server allows, and those it would allow over a secure transport', async (t) => {
   const table = createHandlerTable();
   const f = rpcFixture({ table });
