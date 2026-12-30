@@ -15,6 +15,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { MY_ID_ON } from '../../shared/model/my-id.ts';
 import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import { startClipboard } from '../clipboard/index.ts';
+import { clipboardRead } from '../clipboard/tool.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { broadcastAddresses } from '../devices/discovery.ts';
 import type { Finding } from '../devices/finding.ts';
@@ -249,7 +250,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     if (moved) changed(); // what stood on the screen was the other profile's
   };
 
-  for (const tool of [addMine(), removeMine(), loadMine()]) s.tools.register(tool);
+  for (const tool of [addMine(), removeMine(), loadMine(), clipboardRead()]) s.tools.register(tool);
   say();
   follow();
   const offs = [s.bus.on('numbers.changed', onDevices), s.bus.on('device.upserted', onDevices), s.bus.on('link.up', () => s.myIdLinked?.wake())];

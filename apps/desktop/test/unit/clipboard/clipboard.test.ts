@@ -8,6 +8,11 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { sharedClipboard, type ClipboardDeps } from '../../../src/runtime/clipboard/index.ts';
 import type { ClipEvents } from '../../../src/runtime/clipboard/system.ts';
+import { clipboardRead } from '../../../src/runtime/clipboard/tool.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { MAX_TEXT_CHARS } from '../../../src/runtime/tools/outputs.ts';
+import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
+import type { Agent } from '../../../src/shared/model/org.ts';
 
 function setup(t: TestContext) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clipboard-'));
@@ -108,4 +113,32 @@ test('without a connected device nothing watches', (t) => {
   pc.clipboard.turn(false);
   pc.clipboard.turn(true);
   assert.equal(pc.state.watching, false);
+});
+
+test('an agent reads it only when the owner asks in their own 1:1 with it', async () => {
+  const copies = [{ id: '1', text: 'x'.repeat(100_000), mine: true, at: 0 }, { id: '2', text: 'older words', mine: false, at: 0 }];
+  const read = async (change: { members?: string[]; settings?: object; asked?: boolean; on?: boolean } = {}) => {
+    const agent = { id: 'agent' };
+    const org = { get: () => agent };
+    const services = {
+      org,
+      chats: {
+        get: () => ({ id: 'chat', settings: change.settings ?? {} }),
+        members: () => (change.members ?? ['human', 'agent']).map((memberId) => ({ memberId })),
+      },
+      clipboard: { on: () => change.on ?? true, kept: { list: async () => copies } },
+    } as unknown as RuntimeServices;
+    const ctx = { ...localAgentTurn(services, agent as Agent, 'run'), services, conversationId: 'chat', ownerAsked: () => change.asked ?? true };
+    return await clipboardRead().run({}, ctx as unknown as ToolContext);
+  };
+  const said = (output: Awaited<ReturnType<typeof read>>) => (output.content[0] as { text: string }).text;
+
+  const all = await read();
+  assert.ok(!all.isError && said(all).includes('older words') && said(all).length <= MAX_TEXT_CHARS);
+  for (const refused of [{ asked: false }, { members: ['human', 'agent', 'other'] }, { members: ['per_guest', 'agent'] },
+    { settings: { room: true } }, { settings: { ownOf: 'per_second' } }, { on: false }]) {
+    const output = await read(refused);
+    assert.ok(output.isError && !said(output).includes('older words'), JSON.stringify(refused));
+  }
+  assert.equal(clipboardRead().hideResult, true);
 });

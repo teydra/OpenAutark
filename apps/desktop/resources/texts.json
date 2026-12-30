@@ -528,10 +528,11 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 11,
-   "sha256": "761a58b91468f906f2856c7b2f2ccc947c7fa35b971e1430369840b2a1ca7723",
+   "v": 12,
+   "sha256": "2ad4aae6ce20d4033641dc1b3b95ec9f6b9bbe253147882aedcde17e88b0802a",
    "minApp": "0.3.77",
    "uses": [
+    "clipboard.read",
     "cloud.run",
     "devices.decide",
     "devices.list",
