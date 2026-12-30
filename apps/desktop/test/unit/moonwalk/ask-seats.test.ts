@@ -9,6 +9,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { isPaidLock } from '../../../src/runtime/accounts/paid-lock.ts';
 import { pickSeat, type MoonSeat } from '../../../src/runtime/moonwalk/ask-seats.ts';
 import type { MoonRole } from '../../../src/runtime/moonwalk/types.ts';
+import type { MoonwalkModel } from '../../../src/shared/model/moonwalk.ts';
 import { company, plan } from './ask-company.ts';
 
 const ROLES: MoonRole[] = ['work', 'help', 'pick-login'];
@@ -91,4 +92,29 @@ test('the seat of the question before stays while it can run, and only then', as
   assert.equal(pickSeat(h.services, 'work', new Set(), second).account.id, second.account.id);
   h.accounts.markLimited(second.account.id, h.clock.now() + 60_000);
   assert.equal(pickSeat(h.services, 'work', new Set(), second).account.id, first.account.id);
+});
+
+test('the model chosen in Settings presses first, Sol at Ultrafast speed over the key, and the usual list stands behind it', async () => {
+  const key = entered('acc_openai', 'openai');
+  const h = await company([claude, codex, key]);
+  const extra = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'].map((model) => ({ model, name: model, efforts: ['low' as const, 'medium' as const], vision: true }));
+  for (const engine of ['codex', 'openai'] as const) h.engine(engine).lists.set(engine, extra);
+  await h.catalog.refresh({ force: true });
+  const choose = (model: MoonwalkModel) => { h.settings.update({ moonwalk: { model } }); };
+  const now = (last?: MoonSeat) => { const seat = pickSeat(h.services, 'work', undefined, last); return `${said(seat)}${seat.fast ? ' fast' : ''}`; };
+
+  const before = pickSeat(h.services, 'work');
+  assert.equal(now(), 'claude-haiku-5-5 low plan acc_claude');
+  choose('sonnet');
+  assert.equal(now(), 'claude-sonnet-5-6 low plan acc_claude');
+  assert.equal(now(before), 'claude-sonnet-5-6 low plan acc_claude'); // Haiku from the question before does not stay in its place
+  choose('astra');
+  assert.equal(now(), 'gpt-6.3-astra low plan acc_codex');
+  choose('sol');
+  assert.equal(now(), 'gpt-6.2-sol low plan acc_openai fast');
+  assert.equal(pickSeat(h.services, 'pick-login').model.model, 'gpt-6.2-sol');
+  h.accounts.remove('acc_openai');
+  assert.equal(now(), 'gpt-6.2-sol low plan acc_codex'); // the plan has no Ultrafast
+  h.accounts.remove('acc_codex');
+  assert.equal(now(before), 'claude-haiku-5-5 low plan acc_claude');
 });

@@ -1,7 +1,9 @@
-// Who answers a quick press (quick.ts): GPT-6 Luna over OpenAI's /v1/decisions, first in the list for a press wherever the company
-// has an OpenAI key for it. That address takes an API key only, a ChatGPT plan's login does not open it (OpenAI's docs, 29.12.2026).
-// It can only make a job faster: no key, a refusal, a used-up budget or a late answer is null at once, and the next model in the
-// list takes that same press. An answer that comes too late is dropped, so nothing is ever pressed twice.
+// Who answers a quick press (quick.ts): the decision model of a GitHub Copilot plan where one is signed in (engines/acp/copilot-decisions.ts),
+// else GPT-6 Luna over OpenAI's /v1/decisions wherever the company has an OpenAI key for it. That address takes an API key only, a
+// ChatGPT plan's login does not open it (OpenAI's docs, 29.12.2026).
+// It can only make a job faster: nobody there, a refusal, a used-up budget or a late answer is null at once, and the next model in the
+// list takes that same press. An answer that comes too late is dropped, so nothing is ever pressed twice. A plan that is late or
+// fails twice in a job leaves the rest of it to the key.
 // Owns: the account and its lock on paid use, the open connection, the time limit, the rest after a refusal, what it cost.
 // Never: which thing is pressed or how sure is sure enough (quick.ts), a word of the screen in a log.
 
@@ -11,6 +13,7 @@ import { entryModels, servesAuto, type ProviderEntries } from '../../shared/mode
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { assertChargeAllowed, paidAllowed, workCause } from '../accounts/paid-lock.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import type { PlanDecisions } from '../engines/acp/copilot-decisions.ts';
 import { streamOver } from '../engines/http/base.ts';
 import { endpointFor, HttpEngineError, postJson, type FetchFn } from '../engines/http/common.ts';
 import { defaultPolicy, excludes } from '../routing/policies.ts';
@@ -34,6 +37,9 @@ const LATE_MOST = 2;
 /** Dollars per token read; answers cost nothing (OpenAI's price list, 29.12.2026). */
 const TOKEN_USD = 1e-7;
 const MODEL = { id: `openai:${QUICK_MODEL}`, provider: 'openai', model: QUICK_MODEL } as const;
+/** How a press by a Copilot plan is named, in the log and to the job. */
+const PLAN = 'copilot';
+const PLAN_MODEL = { id: `${PLAN}:${QUICK_MODEL}`, provider: PLAN, model: QUICK_MODEL } as const;
 
 /** One connection for all jobs: opening it takes half a second, an answer over an open one a seventh of a second. */
 const open = streamOver(new https.Agent({ keepAlive: true }));
@@ -43,6 +49,8 @@ const resting = new WeakMap<RuntimeServices, Map<string, Rest>>();
 /** While its connection is being opened a press does not wait for it, the next model takes that one. */
 const warming = new WeakSet<RuntimeServices>();
 const answeredAt = new WeakMap<RuntimeServices, number>();
+/** Copilot account → its decision model, known once its program was found. */
+const plans = new WeakMap<RuntimeServices, Map<string, PlanDecisions>>();
 
 /** Whether a key is open for the quick press. Kept to other uses in settings.json, it is once its entry names this model. Named without
  *  uses the model does this and nothing else by itself: with `decision` every small helper call could go to the key too. */
@@ -62,6 +70,37 @@ export function quickAccount(s: RuntimeServices): Account | undefined {
   } catch { return undefined; }
 }
 
+/** The Copilot plan a press may go to now. */
+function planAccount(s: RuntimeServices): Account | undefined {
+  try {
+    if (excludes(defaultPolicy(s)?.avoid ?? [], PLAN_MODEL)) return undefined;
+    const now = s.clock.now();
+    const { providers } = s.settings.get();
+    return s.accounts.candidates('acp').find((account) => account.provider === PLAN && opens(account, providers)
+      && (paidAllowed(s.settings) || !workCause(account, now)));
+  } catch { return undefined; }
+}
+
+/** The decision model of that plan, while its connection is open. */
+function openPlan(s: RuntimeServices): PlanDecisions | undefined {
+  const account = planAccount(s);
+  const plan = account && plans.get(s)?.get(account.id);
+  return plan?.ready() ? plan : undefined;
+}
+
+/** Starts the plan's program before the first press needs it. Never fails: without it the key or the next model presses. */
+async function warmPlan(s: RuntimeServices): Promise<void> {
+  const account = planAccount(s);
+  if (!account) return;
+  try {
+    const plan = (await s.accounts.acpLaunch?.(account))?.decisions;
+    const known = plans.get(s) ?? new Map<string, PlanDecisions>();
+    if (plan) known.set(account.id, plan); else known.delete(account.id);
+    plans.set(s, known);
+    plan?.warm();
+  } catch (error) { s.log.warn('moonwalk copilot plan not opened', { account: account.id, error: String(error) }); }
+}
+
 async function keyOf(s: RuntimeServices, account: Account): Promise<string> {
   const key = await s.accounts.apiKey(account.id);
   const current = s.accounts.get(account.id);
@@ -70,8 +109,9 @@ async function keyOf(s: RuntimeServices, account: Account): Promise<string> {
   return key;
 }
 
-/** Opens the connection before the first press needs it, with a request that costs nothing. Without a key it does nothing. */
+/** Opens the connections before the first press needs them, with a request that costs nothing. Without a plan or a key it does nothing. */
 export function warmQuick(s: RuntimeServices, fetch: FetchFn = open): void {
+  void warmPlan(s);
   const account = quickAccount(s);
   if (!account || warming.has(s) || performance.now() - (answeredAt.get(s) ?? -OPEN_MS) < OPEN_MS) return;
   warming.add(s);
@@ -120,28 +160,40 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
   const pressed = new Set<string>();
   let first = true;
   let late = 0;
+  let planLate = 0;
   let words: string | undefined;
 
   return async ({ job, look, page, did, last, signal, beside }) => {
-    if (words !== last?.words) late = 0; // a new order gets its own tries
+    if (words !== last?.words) late = planLate = 0; // a new order gets its own tries
     words = last?.words;
-    if (late >= LATE_MOST || signal.aborted) return null;
-    const account = quickAccount(s);
-    const body = account && quickBody({ job, look, page, did, last }, options.safe);
-    if (!account || !body) return null;
+    if (signal.aborted) return null;
+    const plan = planLate < LATE_MOST ? openPlan(s) : undefined;
+    const account = late < LATE_MOST ? quickAccount(s) : undefined;
+    const body = (plan || account) && quickBody({ job, look, page, did, last }, options.safe);
+    if (!body) return null;
     const apps = openable({ job, look, page, did, last }, options.apps?.() ?? []);
     const questions = [...body.questions as unknown[], ...appQuestions(apps)];
-    if (warming.has(s) && !beside) {
+    if (!plan && warming.has(s) && !beside) {
       log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: 0, why: 'opening' });
       return null;
     }
+    let model: string = plan ? PLAN : QUICK_MODEL;
+    const ask = async (): Promise<unknown> => {
+      const asked = { ...body, questions };
+      const answer = await plan?.ask(asked, signal, REQUEST_MS);
+      if (answer) return answer;
+      model = QUICK_MODEL; // the plan's connection just closed, or this screen is larger than its model takes
+      if (!account) return undefined;
+      return decide(s, account, asked, signal, options);
+    };
     const from = performance.now();
     const most = waitMs ?? (beside ? BESIDE_MS : first ? FIRST_MS : WAIT_MS);
     first = false;
     let timer: NodeJS.Timeout | undefined;
     const tooLate = new Promise<QuickSaid>((done) => { timer = setTimeout(() => done({ why: 'late' }), most); });
     const said = await Promise.race([
-      decide(s, account, { ...body, questions }, signal, options).then((answer) => {
+      ask().then((answer): QuickSaid => {
+        if (!answer) return { why: 'nobody' };
         const { answers } = (answer ?? {}) as { answers?: unknown };
         if (!apps.length || !Array.isArray(answers) || answers.length !== questions.length) return quickSaid(answer, { job, look, page, last });
         const own = questions.length - apps.length - 1;
@@ -155,13 +207,14 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
     const screen = `${said.n ?? said.move ?? said.app}\n${last?.did ?? 0}\n${look.head}\n${look.lines.join('\n')}`;
     // The same press on the same screen a second time led nowhere the first time.
     const why = said.why ?? (pressed.has(screen) ? 'again' : undefined);
-    if (why === 'failed' || (why === 'late' && !beside)) late += 1;
+    if (model === PLAN && (why === 'failed' || why === 'late')) planLate += 1;
+    else if (why === 'failed' || (why === 'late' && !beside)) late += 1;
     if ((said.n === undefined && !said.move && !said.app) || why) {
-      log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: ms, ...(said.sure === undefined ? {} : { sure: said.sure }), why });
+      log.info('moonwalk quick passed on', { model, asked: ms, ...(said.sure === undefined ? {} : { sure: said.sure }), why });
       return null;
     }
     pressed.add(screen);
-    return { ...(said.app ? { app: said.app } : said.move ? { move: said.move } : { n: said.n }), model: QUICK_MODEL, asked: ms, sure: said.sure };
+    return { ...(said.app ? { app: said.app } : said.move ? { move: said.move } : { n: said.n }), model, asked: ms, sure: said.sure };
   };
 }
 

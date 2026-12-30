@@ -16,7 +16,7 @@
 // Never: routes chat turns (the router does), reads keys, or picks a general chat model.
 
 import type { RuntimeServices } from '../contracts.ts';
-import { functionCandidates, type Account, type ModelFunction, type ModelInfo, type ProviderId } from '../../shared/model/providers.ts';
+import { functionCandidates, HEARING_ONLY_PROVIDERS, type Account, type ModelFunction, type ModelInfo, type ProviderId } from '../../shared/model/providers.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { HEAR_CLAUDE, LOGIN_CHOICES, PLAN_DICTATION, routeUse, routeValue, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseLogin } from '../../shared/model/models-uses.ts';
 import { servesAuto } from '../../shared/model/provider-entries.ts';
@@ -112,7 +112,10 @@ type Reachable = { model: ModelInfo; source: 'settings' | 'auto'; accounts: Acco
 
 /** Automatic candidates under the money rule: free connections first, then API keys (allowed only while paid use is on). */
 function autoOrder(pool: Reachable[]): Reachable[] {
-  // accountsFor lists free accounts first, so accounts[0] is paid only when the model has no free one.
+  // accountsFor lists free accounts first, so accounts[0] is paid only when the model has no free one. A key for hearing only
+  // (Deepgram) was stored to be heard with, so it goes before both.
+  const hears = pool.filter((entry) => HEARING_ONLY_PROVIDERS.includes(entry.model.provider));
+  if (hears.length) return [...hears, ...autoOrder(pool.filter((entry) => !hears.includes(entry)))];
   return [...pool.filter((entry) => !paid(entry.accounts[0])), ...pool.filter((entry) => paid(entry.accounts[0]))];
 }
 
