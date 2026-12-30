@@ -1,6 +1,6 @@
 // B-080 – Codex engine (engines/codex/engine.ts, turn.ts): setModel sends turn/settings/update for the running turn
 // (its thread and turn id, the nearest effort the model lists) and is true only when Codex answers 'applied' – then the
-// turn's events say so; 'targetUnavailable', a refusal or a turn not started yet is false. A new agent thread is
+// turn's events say so; a turn not started yet is false, 'targetUnavailable' or a refusal throws. A new agent thread is
 // announced after thread/start ('session'); a resumed one is not.
 // Owns: these assertions only. Never: a real Codex binary.
 
@@ -58,21 +58,21 @@ test('codex: setModel switches the running turn through turn/settings/update –
   const update = fake.state.requests.find((r) => r.method === 'turn/settings/update');
   assert.deepEqual(update.params, { threadId: 'thr_1', turnId: 'turn_1', model: 'gpt-x', effort: 'medium' }, 'the nearest effort the model lists');
   assert.deepEqual(events.filter((event: any) => event.type === 'model'), [{ type: 'model', model: 'gpt-x', effort: 'high' }]);
-  assert.equal(await e.setModel('run_1', 'gpt-x', 'xhigh'), false, "'targetUnavailable' is no switch");
+  await assert.rejects(e.setModel('run_1', 'gpt-x', 'xhigh'), /targetUnavailable/, 'no switch, and the caller gets the reason');
   assert.equal(events.filter((event: any) => event.type === 'model').length, 1);
   finish();
   assert.equal((await running).stop, 'done');
   await e.dispose();
 });
 
-test('codex: a refused turn/settings/update is false', { timeout: 10_000 }, async () => {
+test('codex: a refused turn/settings/update throws, so the caller logs why', { timeout: 10_000 }, async () => {
   const fake = appServer(() => ({ error: { code: -32600, message: 'unsupported field' } }));
   const e = engine(fake.spawn);
   const { input, events } = turnInput({ model: 'gpt-x' });
   const running = e.run(input);
   const finish = await untilTurn(fake.state, running);
   await tick();
-  assert.equal(await e.setModel('run_1', 'gpt-y', 'medium'), false);
+  await assert.rejects(e.setModel('run_1', 'gpt-y', 'medium'));
   assert.equal(events.some((event: any) => event.type === 'model'), false);
   finish();
   await running;

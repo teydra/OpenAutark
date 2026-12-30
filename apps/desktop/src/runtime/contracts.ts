@@ -308,6 +308,8 @@ export interface Dispatcher {
    * the running turn takes it at its next step without a cut (Engine.setModel); else the cut above.
    */
   continueNow?(agentId: string, runId: string, note: string, target?: { modelId: string; effort?: Effort }): boolean;
+  /** 1.1.110: a part's running turn `runId` takes `target` inside itself – true only once its engine confirmed it; false: that turn stays on its model. */
+  switchPart?(agentId: string, runId: string, target: { modelId: string; effort?: Effort }): Promise<boolean>;
   /** B-050 K4 round 3: a person's quiet line reached chats of these agents (chat/delivery.ts) – each one with no turn running picks it up a little later (chat/quiet-pickup.ts). */
   quietArrived?(agentIds: readonly string[]): void;
 }
