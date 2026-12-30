@@ -7,15 +7,15 @@ package com.teydralab.autark.android;
 
 final class AgentsRule {
     enum Choice { NONE, ON, OFF }
-    /** What the page's row "Use its screen and apps" shows: STEP = agreed here, only Android's own switch is missing. */
+    /** What the page says of its screen and apps: STEP = agreed here, only Android's own switch is missing. */
     enum Screen { ON, OFF, STEP }
 
     /** What an agent reads after a refusal. An older PC hands it on as it is (at most 300 characters), so it must not begin with
      *  "Phone use is off" or name the disclosure: to those the PC answers "ask the person to turn it on". */
     static final String OFF = "The person does not let agents work on this phone: \"Agents may work on this phone\" is off in its own "
             + "Settings › Devices, and only they change that, there. I go on without the phone and say what is left.";
-    static final String SCREEN_OFF = "The person does not let agents use this phone's screen and apps: \"Use its screen and apps\" is off in its own "
-            + "Settings › Devices, and only they change that, there. I go on without it and say what is left.";
+    static final String SCREEN_OFF = "The person does not let agents use this phone's screen and apps: only they change that, in its own "
+            + "Settings › Devices, at \"Agents may work on this phone\". I go on without it and say what is left.";
 
     private AgentsRule() {}
 
@@ -31,9 +31,6 @@ final class AgentsRule {
 
     /** Untouched, and nothing set up beneath it: off, but an agent may still ask the person for it, on the phone. Their no ends that. */
     static boolean asks(Choice choice, boolean anything) { return choice == Choice.NONE && !anything; }
-
-    /** Its screen shows off only because the person never agreed to phone use: an agent may still ask for it here, until they say no to that. */
-    static boolean screenAsks(Choice choice, boolean wanted, boolean agreed) { return choice != Choice.OFF && wanted && !agreed; }
 
     static Screen screenShown(Choice choice, boolean wanted, boolean agreed, boolean service) {
         if (!wanted || choice == Choice.OFF) return Screen.OFF;

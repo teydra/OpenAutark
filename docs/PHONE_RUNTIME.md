@@ -61,8 +61,8 @@ Autark app (its own process, foreground service PhonePcService)
 ## The switch: this phone as one of your PCs
 
 **One place for agents on this phone.** On the phone, Settings › Devices begins with "Agents on this phone". Its first row, "Agents may
-work on this phone", decides for the whole phone; beneath it stand "Use its screen and apps", the shared files, "Code from agents" and "Run agents on this
-phone", the switch this page is about. Off on top ends all of them on the phone itself, also when the PC is off, unreachable or older and
+work on this phone", decides for the whole phone, its screen and apps with it; beneath it stand "Full access", the shared files, "Code from agents" and "Use this
+phone as a PC", the switch this page is about. Off on top ends all of them on the phone itself, also when the PC is off, unreachable or older and
 still believes it is allowed: `AgentsRule` says what holds, `AgentsHere` keeps the person's word, and `UseLink` asks it before every
 step. What was on beneath comes back when the top one goes on again. Every PC the phone is paired with hears of it (`phoneUse.agents`)
 and shows it in its own list as the phone's switch, without a second one. It is one switch for the whole phone: in two companies, the
@@ -73,11 +73,11 @@ shows on. With none of them it shows off and says that an agent has to ask here 
 makes the phone show its person the request "Let the AI use this phone" (`AgentsRule.asks`). "Don't ask" beside the switch, or tapping it
 off, is the firm no: from then on an agent's step shows nothing and is refused.
 
-Only the website's full version has this place. The website's Lite app keeps "Run agents on this phone" under "This phone", as before;
+Only the website's full version has this place. The website's Lite app keeps "Use this phone as a PC" under "This phone", as before;
 the Play version has none of these rows. What the switch cannot do: refuse a PC that holds the phone over a debugging cable. There the
 PC's phone tools refuse, once it has heard of the switch.
 
-**What the person sees.** "Run agents on this phone" is off. Turning it on says how much the phone fetches and keeps
+**What the person sees.** "Use this phone as a PC" is off. Turning it on says how much the phone fetches and keeps
 and asks; then the row shows each step, and in the end "On as … (Linux)". The phone's PC is a device of its own beside the phone, with
 shell, files and git, without a screen and without a browser. While it is on Android shows a notice, "Agents on this phone", with Stop. Off stops the runtime and
 keeps everything; on again needs no download and no code. "Remove" in the row's menu says goodbye to the company, then takes the Linux,
@@ -388,7 +388,7 @@ refuses musl. A Gemini API key works. Ollama and other models on the machine its
 The phone's Linux starts without all six: they are a lot of somebody's data plan, so none is ever fetched by itself. The person
 taps "Get", or in Trust mode an agent does it for them.
 
-**What the person sees.** While "Run agents on this phone" is on, a row for each program stands beneath it. "Get" names the
+**What the person sees.** While "Use this phone as a PC" is on, a row for each program stands beneath it. "Get" names the
 download and what stays on the phone and asks; then the row counts the megabytes, also while the app is in the background, until it says "On this
 phone". Once the maker has a newer release, "Update" stands there with the size of its download, and asks before it fetches (28.12.2026). A PC
 of the company need not be there for it, and the rows mean this phone also while the page is connected to a PC. On the page of
