@@ -104,6 +104,7 @@ stubs = {
         public boolean stopped;
         public void onCreate() {}
         public void onDestroy() {}
+        public void onConfigurationChanged(android.content.res.Configuration now) {}
         public int onStartCommand(android.content.Intent intent, int flags, int id) { return START_NOT_STICKY; }
         public android.os.IBinder onBind(android.content.Intent intent) { return null; }
         public void stopSelf() { stopped = true; }
@@ -150,6 +151,7 @@ stubs = {
     """,
     "android.content.IntentFilter": "public IntentFilter(String action) {}",
     "android.content.pm.PackageManager": "public static final int PERMISSION_GRANTED = 0;",
+    "android.content.res.Configuration": "",
     "android.content.pm.ServiceInfo": """
         public static final int FOREGROUND_SERVICE_TYPE_PHONE_CALL = 4, FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION = 32,
             FOREGROUND_SERVICE_TYPE_MICROPHONE = 128, FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING = 512;
@@ -363,6 +365,8 @@ stubs = {
         public static final java.util.List<Boolean> voices = new java.util.ArrayList<>();
         public static void voiceChanged() { voices.add(com.teydralab.autark.android.KeepAlive.voiceLive()); }
     """,
+    # Lite's bubble has no part in a share.
+    package + ".phoneuse.LiteBubble": "public static void look(android.app.Service carrier) {} public static void close() {} public static void screenTurned() {}",
     package + ".phoneuse.PhoneAudio": release,
     # The question itself is Android's; the person's answer goes through the production code.
     package + ".phoneuse.PhoneAudioAsk extends android.app.Activity": """

@@ -498,7 +498,7 @@ public final class TodoTest {
         // Owner 20.11.2026 (Home and Back vanished with the keyboard): the overlay never takes key focus; the words come
         // through BubbleTyping, an app window, so the keyboard stays below the navigation bar.
         check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, host);"));
-        check(button.contains("TYPE_ACCESSIBILITY_OVERLAY"));
+        check(button.contains("service.windowType(),")); // the accessibility service's own, in Lite the app's (LiteBubbleTest)
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),

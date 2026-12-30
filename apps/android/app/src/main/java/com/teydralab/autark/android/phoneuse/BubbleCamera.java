@@ -85,7 +85,7 @@ final class BubbleCamera {
     /** The last choice, as long as this process lives. */
     private static final CameraSettings SET = new CameraSettings();
 
-    private final Context context;
+    private final BubbleHost context;
     private final WindowManager windows;
     private final Listener listener;
     private final int thumbPx;
@@ -121,7 +121,7 @@ final class BubbleCamera {
     /** The place on the sensor the person tapped, for FOCUS_MS; null: the camera chooses. */
     private MeteringRectangle[] spot;
 
-    BubbleCamera(Context context, WindowManager windows, int thumbPx, Listener listener) {
+    BubbleCamera(BubbleHost context, WindowManager windows, int thumbPx, Listener listener) {
         this.context = context;
         this.windows = windows;
         this.thumbPx = thumbPx;
@@ -241,7 +241,7 @@ final class BubbleCamera {
         bar = new CameraBar(context, hands);
         box.addView(bar, new FrameLayout.LayoutParams(-1, -1));
         WindowManager.LayoutParams window = new WindowManager.LayoutParams(at[2], at[3],
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                context.windowType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);

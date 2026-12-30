@@ -117,9 +117,10 @@ stubs = {
     "android.widget.Toast": "public static final int LENGTH_LONG = 1; public static Toast makeText(Object context, String words, int length) { return new Toast(); } public void show() {}",
     package + ".phoneuse.TodoButton": """
         static int starts;
-        TodoButton(UseService service) {}
+        TodoButton(BubbleHost host) {}
         void start() { starts++; }
     """,
+    package + ".phoneuse.BubbleHost": "static BubbleHost of(UseService service) { return new BubbleHost(); }",
     package + ".phoneuse.UseService extends android.content.Context": """
         private TodoButton todo;
         """ + button + """

@@ -44,8 +44,9 @@ public final class Hotword {
     public static boolean on(Context context) { return available(context) && place(context).getBoolean(KEY, false); }
 
     /** Android 10 and newer: before it, an app that keeps the microphone open keeps every other app from it (the phone's own
-     *  assistant, a voice message, a video) all the time (review of PR 837). */
-    public static boolean available(Context context) { return supported() && hasMicrophone(context); }
+     *  assistant, a voice message, a video) all the time (review of PR 837). Not yet in Lite's bubble: the background service has no
+     *  right to the microphone there so far, and a switch that hears nothing would be a lie. */
+    public static boolean available(Context context) { return supported() && hasMicrophone(context) && !BubbleHost.floats(context); }
 
     private static boolean supported() { return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q; }
 

@@ -45,7 +45,7 @@ public final class DisclosureTest {
             String open = disclosure.substring(disclosure.indexOf("private void openSettings()"));
             check(open.contains("new ComponentName(this, UseService.class).flattenToString()") && open.contains("args.putString(\":settings:fragment_args_key\", row)")
                     && open.contains(".putExtra(\":settings:fragment_args_key\", row)") && open.contains(".putExtra(\":settings:show_fragment_args\", args)"));
-            check(pull.contains("if (service == null || !UseConsent.agreed(activity)) { enable(activity); return; }") && pull.contains("new Intent(activity, UseDisclosure.class)"));
+            check(pull.contains("if (LiteBubble.button() == null && (service == null || !UseConsent.agreed(activity))) { enable(activity); return; }") && pull.contains("new Intent(activity, UseDisclosure.class)"));
             // task_244tjyzf (S9): buttons fixed below the scrolling text, the scroll bar always shown, the dot hides,
             // and agreeing with the service already on opens no settings
             check(disclosure.contains("screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));") && disclosure.contains("screen.addView(buttons,")

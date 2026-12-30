@@ -6,7 +6,6 @@
 package com.teydralab.autark.android.phoneuse;
 
 import android.animation.ValueAnimator;
-import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -26,7 +25,7 @@ final class WakeGlow {
     private static final int RINGS = 3;
     private static final float REACH_DP = 190;
 
-    private final Context context;
+    private final BubbleHost context;
     private final WindowManager windows;
     private final Handler main;
     private final int color;
@@ -34,7 +33,7 @@ final class WakeGlow {
     private ValueAnimator run;
     private final Runnable limit = this::end;
 
-    WakeGlow(Context context, WindowManager windows, Handler main, int color) {
+    WakeGlow(BubbleHost context, WindowManager windows, Handler main, int color) {
         this.context = context;
         this.windows = windows;
         this.main = main;
@@ -55,7 +54,7 @@ final class WakeGlow {
         Light light = new Light(x, y);
         light.setId(R.id.autark_flash);
         WindowManager.LayoutParams where = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                context.windowType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);

@@ -122,8 +122,9 @@ public final class UseService extends AccessibilityService {
     /** Main thread: protect the AI's run/question and the person's bubble (including a hidden draft). */
     public static boolean updateBusy() {
         UseService service = current;
-        return service != null && (service.asking != null || service.state.inSession()
-                || service.todo != null && service.todo.updateBusy());
+        TodoButton button = BubbleHost.todo();
+        return service != null && (service.asking != null || service.state.inSession())
+                || button != null && button.updateBusy();
     }
 
     /** The Autark app's main screen is in front (MainActivity tells; the main thread): read when the to-do button appears. */
@@ -131,22 +132,19 @@ public final class UseService extends AccessibilityService {
 
     /** MainActivity stepped back behind the bubble's connected call (TodoButton.callBack). Main thread only. */
     public static void callBack() {
-        UseService service = current;
-        TodoButton button = service == null ? null : service.todo;
+        TodoButton button = BubbleHost.todo();
         if (button != null) button.callBack();
     }
 
     /** Autark's page is given the microphone now (PhoneChrome): "Hey Autark" lets go of it first. Main thread. */
     public static void microphone() {
-        UseService service = current;
-        TodoButton button = service == null ? null : service.todo;
+        TodoButton button = BubbleHost.todo();
         if (button != null) button.microphone();
     }
 
     /** A voice of the app began or ended (KeepAlive.voiceLive, the page's take): "Hey Autark" looks whether it may listen. Main thread. */
     public static void voiceChanged() {
-        UseService service = current;
-        TodoButton button = service == null ? null : service.todo;
+        TodoButton button = BubbleHost.todo();
         if (button != null) button.voiceChanged();
     }
 
@@ -173,8 +171,7 @@ public final class UseService extends AccessibilityService {
     /** MainActivity came to the front or left it: the resting to-do button is hidden in the open app and returns after it (DotDodge). */
     public static void appFront(boolean front) {
         appFront = front;
-        UseService service = current;
-        TodoButton button = service == null ? null : service.todo;
+        TodoButton button = BubbleHost.todo();
         if (button != null) button.appFront(front);
     }
 
@@ -187,8 +184,7 @@ public final class UseService extends AccessibilityService {
      *  company at `origin` were written for the company the phone forgets; they go with it (the Forget dialog says so) instead
      *  of going out to a company paired later on that origin. */
     public static void forgetDraft(Context context, String origin) {
-        UseService service = current;
-        TodoButton button = service == null ? null : service.todo;
+        TodoButton button = BubbleHost.todo();
         if (button != null) { button.forgetDraft(origin); return; }
         File files = context.getFilesDir(); // no bubble running: its entries, its takes and its recordings on the disk go
         new Outbox(new File(files, Outbox.FOLDER)).forget(origin);
@@ -357,7 +353,7 @@ public final class UseService extends AccessibilityService {
     /** Main thread, both when already agreed and when the disclosure returns while connected. */
     private void startButton() {
         if (todo != null || !UseConsent.agreed(this)) return;
-        todo = new TodoButton(this);
+        todo = new TodoButton(BubbleHost.of(this));
         todo.start();
     }
 
@@ -1403,9 +1399,11 @@ public final class UseService extends AccessibilityService {
     }
 
     /** The default home screen's package, or null ("android" is Android's chooser: no default). */
-    String homePackage() {
+    String homePackage() { return homePackage(this); }
+
+    static String homePackage(Context context) {
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-        android.content.pm.ResolveInfo info = getPackageManager().resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        android.content.pm.ResolveInfo info = context.getPackageManager().resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
         String pkg = info == null || info.activityInfo == null ? null : info.activityInfo.packageName;
         return "android".equals(pkg) ? null : pkg;
     }

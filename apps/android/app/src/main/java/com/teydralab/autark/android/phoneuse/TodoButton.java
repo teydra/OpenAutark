@@ -205,7 +205,7 @@ final class TodoButton {
     /** SharedPreferences "todo_button": the person hid the button (its settings or the app's icon; the app's pull brings it back). */
     static final String HIDDEN = "hidden"; // Hotword reads it, and its switch brings the bubble back
 
-    private final UseService service;
+    private final BubbleHost service;
     private final WindowManager windows;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SharedPreferences place;
@@ -591,7 +591,7 @@ final class TodoButton {
         return thread;
     });
 
-    TodoButton(UseService service) {
+    TodoButton(BubbleHost service) {
         this.service = service;
         this.windows = (WindowManager) service.getSystemService(AccessibilityService.WINDOW_SERVICE);
         this.place = service.getSharedPreferences("todo_button", Context.MODE_PRIVATE);
@@ -957,7 +957,7 @@ final class TodoButton {
         root.addView(dot, new FrameLayout.LayoutParams(dotPx, dotPx));
         root.addView(tab, new FrameLayout.LayoutParams(dp(TAB_W_DP), dp(TAB_H_DP)));
         params = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                service.windowType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
@@ -4262,7 +4262,7 @@ final class TodoButton {
         }
         // Android 8–10 (minSdk 26) cannot take a screenshot at all: the words go out without one and say so (deliver),
         // instead of a bubble that never sends there (Felix, S9 on Android 10, 27.11.2026).
-        if (Build.VERSION.SDK_INT < 30) return null;
+        if (!service.takesPictures()) return null;
         shotFailed(none);
         throw new NoPicture(none);
     }

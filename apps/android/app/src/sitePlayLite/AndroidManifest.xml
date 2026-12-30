@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Owns: the one permission only the website's lite APK asks for (flavor site with buildType playLite): "Display over other apps", so
+     that the bubble floats there without phone use (phoneuse/BubbleHost, LiteBubble). The person allows it in Android's settings.
+     Never: reaches Google Play's lite bundle (playPlayLite) or the whole version, whose bubble comes from the accessibility service. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+</manifest>

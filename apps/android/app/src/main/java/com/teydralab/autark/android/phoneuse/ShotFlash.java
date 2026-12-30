@@ -6,7 +6,6 @@
 package com.teydralab.autark.android.phoneuse;
 
 import android.animation.ValueAnimator;
-import android.content.Context;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.os.Handler;
@@ -21,13 +20,13 @@ final class ShotFlash {
     /** A fade Android never drew (the screen went off) must not leave its window behind. */
     private static final long LIMIT_MS = 1_000;
 
-    private final Context context;
+    private final BubbleHost context;
     private final WindowManager windows;
     private final Handler main;
     private View shown;
     private final Runnable limit = this::end;
 
-    ShotFlash(Context context, WindowManager windows, Handler main) {
+    ShotFlash(BubbleHost context, WindowManager windows, Handler main) {
         this.context = context;
         this.windows = windows;
         this.main = main;
@@ -42,7 +41,7 @@ final class ShotFlash {
         light.setBackgroundColor(Color.WHITE);
         light.setAlpha(LIGHT);
         WindowManager.LayoutParams at = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                context.windowType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
