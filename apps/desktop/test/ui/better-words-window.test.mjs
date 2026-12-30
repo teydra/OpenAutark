@@ -117,7 +117,7 @@ test('better words: they replace the first ones in the chat\'s field and the tas
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
 
   /** One text field with its microphone: a dictation is recorded, its first words stand in it. */
-  const fieldOf = (area, input) => {
+  const fieldOf = (area, input, { placesCaret = false } = {}) => {
     const field = page.locator(`${area} ${input}`);
     const button = (label) => page.locator(`${area} button[aria-label="${label}"]`);
     const holds = async (words) => {
@@ -138,14 +138,28 @@ test('better words: they replace the first ones in the chat\'s field and the tas
         await button('Dictate').click();
         await button('Stop dictation').waitFor({ timeout: 15_000 });
         await page.waitForTimeout(ms);
+        // The chat's field puts the cursor behind the spoken words a moment after they stand there; what is typed or selected
+        // before that would be torn apart, so the test goes on once the app has done it.
+        if (placesCaret) {
+          await field.evaluate((node) => {
+            window.caretPlaced = false;
+            node.setSelectionRange = function placed(...at) {
+              delete this.setSelectionRange;
+              this.setSelectionRange(...at);
+              window.caretPlaced = true;
+            };
+          });
+        }
         await button('Stop dictation').click();
-        return holds(PLAIN);
+        const now = await holds(PLAIN);
+        if (placesCaret) await page.waitForFunction(() => window.caretPlaced, undefined, { timeout: 15_000 });
+        return now;
       },
     };
   };
 
   // 1. The chat's field: typed, spoken, typed on; the cursor stands inside the first typed words when the better ones come
-  const composer = fieldOf('.composer', 'textarea.composer-input');
+  const composer = fieldOf('.composer', 'textarea.composer-input', { placesCaret: true });
   await composer.button('Dictate').waitFor({ timeout: 15_000 });
   await composer.field.fill('Das Paket: ');
   speech.hold();
