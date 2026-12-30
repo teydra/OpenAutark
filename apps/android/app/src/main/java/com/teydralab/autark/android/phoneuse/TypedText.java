@@ -26,9 +26,14 @@ final class TypedText {
         return hint != null && !plain(hint).isEmpty() && shown.equals(plain(hint));
     }
 
-    /** The same visible words – zero-width characters and outer spaces left out. */
+    /** The same visible words – zero-width characters, U+FFFC and outer spaces left out. */
     static boolean same(CharSequence a, CharSequence b) {
         return plain(a).equals(plain(b));
+    }
+
+    /** What goes into a field: U+FFFC stands for a picture, without it it is only a character nobody sees. */
+    static String written(CharSequence text) {
+        return text == null ? "" : text.toString().replace("\ufffc", "");
     }
 
     static String plain(CharSequence text) {
@@ -36,7 +41,7 @@ final class TypedText {
         StringBuilder out = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            if (c == 0x200B || c == 0x200C || c == 0x200D || c == 0x2060 || c == 0xFEFF) continue;
+            if (c == 0x200B || c == 0x200C || c == 0x200D || c == 0x2060 || c == 0xFEFF || c == 0xFFFC) continue;
             out.append(c);
         }
         return out.toString().trim();

@@ -316,14 +316,14 @@ export class AccountOffers {
     try {
       await this.started(entry, left());
       const { app, numbers } = this.deps.here();
-      const mine = siblings(app);
+      const mine = siblings(app), phone = now();
       const person = numbers?.user(numbers.self()?.user ?? 0)?.name.trim();
-      const phone = now();
-      if (!mine || !person || phone?.key !== key) return { error: NOT_ADDED };
+      if (!mine || !person || phone?.key !== key) { this.deps.log.warn('a phone asked for a company this PC cannot give it now', { mine: !!mine, person: !!person, phone: phone?.key === key }); return { error: NOT_ADDED }; }
       const stands = await this.standing(entry, mine.own.folder, person, phone, Math.min(STARTED_MS, left()));
       if (stands === 'silent') return undefined;
       if (stands?.as === 'accept') return stands.code ? { ask: true, code: stands.code } : { error: NOT_ADDED };
       const grant = stands?.as === 'tap' && wanted() && await grantPhone(app, entry, { name: phone.name, pub }, { person, key }, phone.mark, this.deps.call, wanted, left());
+      if (!grant) this.deps.log.warn('a company gave a phone no place', { as: stands?.as });
       return grant ? { grant } : { error: NOT_ADDED };
     } catch (error) {
       this.deps.log.warn('a company was not added to a phone', { error: errorText(error) });

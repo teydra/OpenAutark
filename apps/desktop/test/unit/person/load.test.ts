@@ -173,7 +173,7 @@ for (const what of ['hold', 'fresh', 'reserve', 'give'] as const) test('a step t
   Object.assign(deps, { [what]: () => { throw new Error('not now'); } });
   await hear();
   assert.ok(events.includes('busy') && !events.includes('loaded'), 'the phone asks again by itself');
-  assert.equal(logged.length, 2, 'what went wrong, and what the phone heard');
+  assert.equal(logged.length, 3, 'that it asked, what went wrong, and what the phone heard');
   assert.ok(!JSON.stringify(logged).includes(ask.person) && !JSON.stringify(logged).includes(ask.company), 'without keys');
   Object.assign(deps, { [what]: works });
   await hear();

@@ -74,6 +74,7 @@ export class Hand {
     const me = d.me();
     const load = me && askOk(body, from, me, (body as Load | null)?.company ?? '', d.nonce(from));
     if (!load) { d.log.info('a tap on another device did not fit its line'); return; }
+    d.log.info('a tap on another device asks for a company');
     const { id, n } = load;
     const current = () => !this.#closed && d.trusts(from) && d.me() === me && d.nonce(from) === n;
     const wanted = () => current() && !d.claim(from);
@@ -126,7 +127,7 @@ export class Hand {
       done = d.hold();
       wait();
       ({ silent } = await d.fresh(from));
-      if (!current()) return;
+      if (!current()) { d.log.info('a tap on another device lost its line'); return; }
       if (d.claim(from)) { await reply({ reason: 'claim' }); return; }
       release = d.reserve(load);
       // The ticket is taken only after the company starts, while the very same line is still wanted.
@@ -140,12 +141,14 @@ export class Hand {
           if (!wanted()) return;
           if (d.send(from, 'loaded', { id, grant: answer.grant, holder: answer.holder })) {
             sent = true;
+            d.log.info('a tap on another device got its company');
             seen.sent.set(id, load);
             return;
           }
           await this.#pause();
         }
       } finally {
+        if (!sent) d.log.info('a tap on another device was gone before its company went out');
         // Never undo an existing link, or a retry on another live line. A broken connection alone is not a removal.
         const { undo } = answer;
         if (!undo) stands = sent;

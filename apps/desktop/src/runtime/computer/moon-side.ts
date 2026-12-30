@@ -10,7 +10,7 @@ import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import type { MoonPhoneSide, MoonPhoneStep } from '../phone/moon-run.ts';
 import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
-import { pcMark, pcNothing, pcScreen, type PcReading, type PcRow } from './moon-pc-screen.ts';
+import { OBJECT, pcMark, pcNothing, pcScreen, wordsOf, type PcReading, type PcRow } from './moon-pc-screen.ts';
 import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf } from './moon-pc-steps.ts';
 import { plain, windowNamed, worked } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
@@ -353,9 +353,12 @@ export class MoonPcSide implements MoonPhoneSide {
     return (await this.politely(() => computer.act({ ref, action, ...(value === undefined ? {} : { value }), settleMs: 0, ...this.how() }))).now;
   }
 
-  private async write(row: PcRow, { mode, text = '', old = '' }: MoonPhoneStep): Promise<void> {
+  private async write(row: PcRow, { mode, text: given = '', old = '' }: MoonPhoneStep): Promise<void> {
     const { node } = row;
-    const has0 = node.value === undefined ? undefined : breaks(String(node.value));
+    const text = wordsOf(given);
+    const words = wordsOf(node.value);
+    // A picture among the words: setting the whole value would lose it, so there the new words are only typed.
+    const has0 = node.value === undefined || (words && String(node.value).includes(OBJECT)) ? undefined : breaks(words);
     const settable = has(node, 'value') && !node.readonly;
     if (mode === 'change') {
       if (!settable || has0 === undefined || has0.length >= WHOLE_VALUE || !old || has0.split(old).length !== 2) throw new Refused('words');
