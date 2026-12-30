@@ -3,7 +3,7 @@
 
 import type { VNode } from 'preact';
 import { AudioPicker } from '../calls/AudioPicker.tsx';
-import { CameraPicture } from '../camera/CameraPicture.tsx';
+import { CallCameraPicture } from '../calls/CallCameraPicture.tsx';
 import { audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRoute } from '../calls/phone-route.ts';
 import { callShares, canShare, flipCamera, openCamera, shareReady, toggleShare } from '../chat/call/call-view.ts';
 import { answerCall } from '../chat/call/CallHeader.tsx';
@@ -42,7 +42,7 @@ export function Controls(props: { conversationId: string; phone: boolean; record
             word="Camera" on={camera}
             onClick={() => void toggleShare(conversationId, 'camera')}
           />
-          <CameraPicture caret stream={shares.find((one) => one.kind === 'camera')?.stream} open={openCamera} says="This is how the others see you." />
+          <CallCameraPicture caret stream={shares.find((one) => one.kind === 'camera')?.stream} open={openCamera} says="This is how the others see you." />
         </span>
       )}
       {props.phone && camera && <Control icon="camera-rotate" disabled={!ready} label="Switch between front and back camera" word="Flip" onClick={() => void flipCamera(conversationId)} />}

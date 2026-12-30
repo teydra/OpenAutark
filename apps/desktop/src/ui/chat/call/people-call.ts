@@ -304,7 +304,7 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
 }
 
 /** A member's window in the same call whose app knows guests too. */
-export interface MemberLine { conversationId: string; callId: string; peerId: string; name: string; /** The line to this agent's picture (agent-pictures.ts). */ agent?: string }
+export interface MemberLine { conversationId: string; callId: string; peerId: string; name: string; /** The line to this agent's picture (agent-pictures.ts). */ agent?: string; /** To another device of this window's own person. */ own?: true }
 export interface MemberLines {
   /** The text line to it is open (`send`) or gone (null). */
   open(line: MemberLine, send: ((text: string) => boolean) | null): void;
@@ -318,7 +318,7 @@ export function onMemberLines(to: MemberLines): void { memberLines = to; }
 function startPeopleAudio(conversationId: string, callId: string, restricted: () => boolean): { refresh(): void; stop(): void } {
   const known = new Map<string, CallPeer>();
   const name = (peerId: string) => known.get(peerId)?.name ?? '';
-  const line = (peerId: string): MemberLine => { const agent = known.get(peerId)?.agent; return { conversationId, callId, peerId, name: name(peerId), ...(agent ? { agent } : {}) }; };
+  const line = (peerId: string): MemberLine => { const { agent, own } = known.get(peerId) ?? {}; return { conversationId, callId, peerId, name: name(peerId), ...(agent ? { agent } : {}), ...(own ? { own } : {}) }; };
   const wire: Pick<Required<CircleInput>, 'conversationId' | 'callId' | 'send' | 'side'> = {
     conversationId, callId,
     send: (to, data) => rpc.call('calls.signal', { conversationId, callId, to, data }).then((answer) => answer.sent, () => false),

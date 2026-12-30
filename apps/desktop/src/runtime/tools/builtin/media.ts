@@ -111,7 +111,7 @@ const transcribe = defineTool<{ file: string; from?: number }>({
       return failure(error instanceof WorkforceError ? error.message : 'The transcription failed.');
     }
     if (transcript === undefined) return failure('Stopped before the transcript was ready.');
-    const tagged = await taggedTranscript(ctx, info); // a caller that cannot hear: heard again with the unsure places marked
+    const tagged = await taggedTranscript(ctx, info); // a caller that cannot hear: heard again, with the model's notes under the words
     if (ctx.signal.aborted) return failure('Stopped before the transcript was ready.');
     if (tagged) transcript = tagged;
     const from = args.from ?? 0;

@@ -5,8 +5,6 @@
 import type { ResultOf } from '../../shared/api/methods.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import type { FileRef } from '../../shared/model/system.ts';
-import type { MarkedText, TextMarks } from '../../shared/voice/marks.ts';
-import type { SpokenPiece, TakeSound } from '../../shared/voice/stamps.ts';
 import type { DirectHearing } from './dictation-direct.ts';
 import type { Microphone } from './microphone.ts';
 import type { Pcm16Encoder } from './pcm.ts';
@@ -20,8 +18,8 @@ export const KEEP_TAKE_MS = 1000;
 /** A piece that was not heard: its upload (`ref`) or, with the link down, held in this page (`held`); `error`: why. */
 export interface KeptPiece { ref?: FileRef; held?: HeldTake; error?: string; lengthMs: number }
 
-/** A finished take: its text ('' when nothing was heard), the marks beside it, the pieces kept unheard, `lost`: voiced pieces that could be neither uploaded nor held, `sound` (asked for, every piece heard, small enough to send): what was said as one file. */
-export interface DictationResult { text: string; marks?: TextMarks; kept?: KeptPiece[]; lost?: number; sound?: TakeFile }
+/** A finished take: its text ('' when nothing was heard), the pieces kept unheard, `lost`: voiced pieces that could be neither uploaded nor held, `sound` (asked for, every piece heard, small enough to send): what was said as one file. */
+export interface DictationResult { text: string; kept?: KeptPiece[]; lost?: number; sound?: TakeFile }
 
 /** Nothing of the take was heard; `kept` holds its pieces worth keeping (`recording`: the first upload), `lost` those that could not be kept. */
 export class TakeNotTranscribed extends Error {
@@ -106,7 +104,7 @@ export type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 export interface TakeFile { blob: Blob; name: string; author?: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). `holding`: its one place in this page (holdPiece). */
-export interface TakePiece { file: TakeFile; recognition?: Uint8Array; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; author?: string; chatRef?: string; stored?: Promise<Stored>; holding?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
+export interface TakePiece { file: TakeFile; recognition?: Uint8Array; lengthMs: number; owner?: string; author?: string; chatRef?: string; stored?: Promise<Stored>; holding?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: { text: string }; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
 
 export interface Take {
   mic: Pick<Microphone, 'close'> | null;

@@ -1,7 +1,7 @@
 // Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*):
 // "Agents on this phone" (the full Android app only): the phone's own switch for agents (PhoneAgentsGroup.tsx).
 // "This phone" (a phone or browser only): install, notifications, delete from this phone; where the app has no such switch also shared files and
-// "Run agents on this phone" (PhonePcRow.tsx); first, in the website's Lite app only, "Whole version" (FullVersionRow, 24.12.2026).
+// "Use this phone as a PC" (PhonePcRow.tsx); first, in the website's Lite app only, "Whole version" (FullVersionRow, 24.12.2026).
 // "Devices" (2.1.163): each person with their picture, the one using this page first, and below them their devices
 // (device-people.ts), this one first and marked; a PC inside a phone's app stands under its phone. The company's other users with their
 // devices stand in one closed list below the person's own (OtherUsers, 23.12.2026): every user removes any device there, a CEO's too. A row says whether the device

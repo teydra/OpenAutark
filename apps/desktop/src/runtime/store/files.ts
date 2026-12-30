@@ -5,13 +5,18 @@
 
 import type { Db, Row } from '../db/database.ts';
 import type { FileRef } from '../../shared/model/system.ts';
+import { readStored } from '../../shared/voice/heard.ts';
 import { compact, nul, optNumber } from './rows.ts';
 
 /** Length of the text head exposed on FileRef (the full cached text stays in the row). */
 export const PREVIEW_HEAD = 400;
 
+/** A recording's cached text is what was heard, its notes with it (shared/voice/heard.ts); any other file's is the text itself. */
+export const isSound = (mime: string): boolean => /^(?:audio|video)\//i.test(mime);
+
 function toFile(row: Row): FileRef {
-  const text = row.text_preview;
+  const stored = row.text_preview;
+  const text = typeof stored === 'string' && isSound(String(row.mime)) ? readStored(stored).text : stored;
   return compact({
     id: String(row.id),
     name: String(row.name),

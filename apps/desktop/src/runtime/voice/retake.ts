@@ -2,9 +2,9 @@
 // When a model that hears runs on a free or plan account of the company, the recording is heard once more in the
 // background – in every chat (2.1.84 review, from the owner's "Können wir eigentlich immer nehmen"), also where each agent
 // hears and gets the sound itself beside these words – at low effort, with everything that helps (the chat's recent lines, the people's names, the learned words, the task's or
-// named chat's title): bad sound, background voices that do not belong (left out), more than one speaker (⟦@Name⟧) and
-// the unsure places (⟦?reading|sure %|other readings %|note⟧, shared/voice/marks.ts). Its text replaces the stored one –
-// plain body, the tags as meta.marks, never seen in the field, the shown message or a copy – and is stored with the file.
+// named chat's title): bad sound, background voices that do not belong (left out) and more than one speaker. It answers
+// the words and its notes apart (shared/voice/heard.ts): the words replace the stored ones, the notes stand beside them in
+// meta.marks for the agent, never in the field, the shown message or a copy; both are stored with the file.
 // The message's delivery waits for it up to a minute (chat/delivery.ts DictationWait, DICTATION_WAIT_MS). A model that hears gets the
 // recording itself besides (context/voice-input.ts). An answer that says the same as an earlier line of the chat and not
 // what the plain service heard is that line, not this recording (a model that got no sound wrote its context): the plain
@@ -12,12 +12,12 @@
 // again on any free or plan account, a $20 plan too (owner 21.12.2026: "auch im 20-Dollar-Plan"); 'off' never. A stored 'on' (the old "also on $20 plans") is 'auto' now.
 // The same rule holds for every other recording (owner 20.12.2026): an attached sound file, a task's or an answer's recording,
 // the float bar's, a call's – each first heard plainly (voice/transcribe.ts) – is heard again the same way (file()) when the
-// model that reads it cannot hear; its tagged text replaces the stored transcript (context/attachments.ts waits for it, as
+// model that reads it cannot hear; its words and notes replace the stored transcript (context/attachments.ts waits for it, as
 // media.transcribe does); a model that hears gets the sound itself.
 // 2.1.84 (owner 21.12.2026; company-8's "Verona" for "Freilassing"): the person keeps seeing the plain service's text at once;
 // the hearing again asks for the strongest model that hears first (listener `best`, failover to the next account – there the
 // cheapest, Antigravity's Gemini Helium without a licence, refused at once and nothing else was tried), without the plain text
-// as a hint (it pulled the model toward its mistakes), and marks every unsure name, place or term. Every fresh voice message
+// as a hint (it pulled the model toward its mistakes), and notes every unsure name, place or term. Every fresh voice message
 // whose text stays the plain service's gets one info line in runtime.log: its id and why (unheard / untaken), no words.
 // 2.1.114 (owner 20.12.2026: the hearing model's text everywhere he speaks): one hearing per recording, whoever asks first – a
 // take ended with Stop in the field (best), the takes of a partly typed line (spoken-takes.ts), a voice message, a file.
@@ -26,10 +26,12 @@
 import { existsSync } from 'node:fs';
 import type { Message } from '../../shared/model/chat.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
-import { cleanMarks, spansFromInline, type MarkedText } from '../../shared/voice/marks.ts';
+import { asStored, notesOf, withNote } from '../../shared/voice/heard.ts';
+import { cleanMarks, type MarkedText } from '../../shared/voice/marks.ts';
+import { notesMissing } from '../../shared/voice/notes.ts';
 import { piecePrompt } from '../../shared/voice/pieces.ts';
-import { doubtedWords, isNotTranscript } from '../../shared/voice/not-transcript.ts';
-import { echoesContext, RETAKE_SYSTEM, retakePrompt, sureMarksOff, type RetakeContext } from '../../shared/voice/retake-prompt.ts';
+import { isNotTranscript } from '../../shared/voice/not-transcript.ts';
+import { echoesContext, retakePrompt, type RetakeContext } from '../../shared/voice/retake-prompt.ts';
 import { putSpan } from '../../shared/voice/span-text.ts';
 import type { SpokenFrom } from '../../shared/voice/spoken-from.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -46,7 +48,8 @@ import { isCallTranscript } from '../calls/recording-text.ts';
 import { dictated } from '../media/dictation.ts';
 import { storedForAgent, storedHearing, storeHearing } from './hear-file.ts';
 import { heardAs, inPieces, TOO_LONG } from './hear-pieces.ts';
-import { LISTEN_TIMEOUT_MS, listenSkip, listenWords } from './listen-transcribe.ts';
+import { BLOCKED, listenNoted, type NotedAsk } from './listen-noted.ts';
+import { LISTEN_TIMEOUT_MS, listenSkip } from './listen-transcribe.ts';
 import { planFirst } from './plan-hear.ts';
 import { sameWords, spokenOf, typedOf, type Spoken, type Take } from './spoken-takes.ts';
 
@@ -117,10 +120,10 @@ const ECHOED = 'the hearing model wrote an earlier line of the chat, not this re
 /** The reason logged when a plan that hears is kept out only because its quota has not been read (paid-lock.ts). */
 const QUOTA_UNREAD = 'a plan that hears is kept out until its quota is read (no fresh reading yet)';
 
-/** What one recording's hearing again gave: its text with the marks inline, or why there is none (for the log, no words). */
-interface Heard { inline?: string; reason?: string; data?: Record<string, unknown> }
-/** A recording's one hearing again: running, or done with the plain `words` it gave (none: it gave no text). */
-interface Job { heard: Promise<Heard>; done?: true; failed?: true; words?: string }
+/** What one recording's hearing again gave: its words with their notes, or why there is none (for the log, no words). */
+interface Heard { better?: MarkedText; reason?: string; data?: Record<string, unknown> }
+/** A recording's one hearing again: running, or done with what it gave (no `better`: it gave no text). */
+interface Job { heard: Promise<Heard>; done?: true; failed?: true; better?: MarkedText }
 /** What its hearing is told beside the sound. */
 interface Ask { fast: string; signal?: AbortSignal; conversationId?: string; beforeSeq?: number; what?: string; typed?: string; from?: SpokenFrom }
 
@@ -169,11 +172,18 @@ export class VoiceRetake {
     return !this.tried.has(message.id) && this.open(message) !== undefined && this.unheard(message) === undefined;
   }
 
-  /** The line's takes that still hold the plain service's words: not those whose better words stood in the draft already. */
+  /** The line's takes that still hold the plain service's words, or miss the notes on them: not those whose better words stood in the draft already. */
   private open(message: Message): Spoken | undefined {
     const spoken = spokenOf(message);
-    const takes = spoken?.takes.filter((take) => { const words = this.jobs.get(take.fileId)?.words; return words === undefined || !sameWords(words, take.words); });
+    const noted = notesOf({ text: message.body, marks: message.meta?.marks });
+    const takes = spoken?.takes.filter((take) => !this.had(take) || notesOf(this.had(take)!).some((note) => !noted.includes(note)));
     return takes?.length ? { ...spoken!, takes } : undefined;
+  }
+
+  /** The take's better words when they stand in its line already, in the line's own letters: at most their notes are missing there. */
+  private had({ fileId, words }: Take): MarkedText | undefined {
+    const better = this.jobs.get(fileId)?.better;
+    return better && sameWords(better.text, words) ? { ...better, text: words } : undefined;
   }
 
   /**
@@ -284,35 +294,35 @@ export class VoiceRetake {
   }
 
   /**
-   * Hears the recording again with the tags and stores the tagged text with the file (storeHearing: every later reader
-   * gets it), once; resolves true when a text was stored. `conversationId`: the chat it was posted in (its lines and
+   * Hears the recording again and stores its words and notes with the file (storeHearing: every later reader
+   * gets them), once; resolves true when a text was stored. `conversationId`: the chat it was posted in (its lines and
    * people are the context). The caller bounds its wait (FILE_RETAKE_WAIT_MS); the hearing goes on without it.
    */
   async file(fileId: string, conversationId?: string): Promise<boolean> {
     if (!this.wantsFile(fileId)) return false;
     const s = this.services();
-    return (await this.worded(s, fileId, { fast: storedForAgent(s.db, fileId) ?? '', conversationId, what: 'recording' })).inline !== undefined;
+    return (await this.worded(s, fileId, { fast: storedForAgent(s.db, fileId) ?? '', conversationId, what: 'recording' })).better !== undefined;
   }
 
   /**
    * 2.1.114 (owner 20.12.2026: a take ended with Stop gets the hearing model's words in the field too): the better words of a
-   * take in a draft or a task's line, with their marks; no `better`: the plain ones stay. The line sent later finds this
-   * hearing (jobs). `missed`: nothing here could hear it now – the person's phone may still ask; not for silence or 'off'.
+   * take in a draft or a task's line, with their notes; no `better`: the plain ones stay. The line sent later finds this
+   * hearing (jobs). `missed`: nothing here could hear it now – the person's phone may still ask; not for silence, a stopped answer or 'off'.
    */
   async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed' | 'from' | 'what' | 'signal'>): Promise<{ better?: MarkedText; missed?: true }> {
     const s = this.services();
     if (this.skip(s, fileId) === QUOTA_UNREAD) await this.quota(s);
     if (ask.signal?.aborted) return {};
-    const { inline, reason } = await this.worded(s, fileId, ask);
+    const { better, reason } = await this.worded(s, fileId, ask);
     if (ask.signal?.aborted) return {};
-    if (inline !== undefined) return { better: spansFromInline(inline) };
-    return reason === SILENT || retakeChoice(s) === 'off' ? {} : { missed: true };
+    if (better) return { better };
+    return reason === SILENT || reason === BLOCKED || retakeChoice(s) === 'off' ? {} : { missed: true };
   }
 
   /** The recording's hearing; none is one log line with the reason, never words. */
   private async worded(s: RuntimeServices, fileId: string, ask: Ask): Promise<Heard> {
     const heard = await this.once(s, fileId, ask);
-    if (!ask.signal?.aborted && heard.inline === undefined) s.log.info('recording not heard again', { fileId, reason: heard.reason, ...heard.data });
+    if (!ask.signal?.aborted && !heard.better) s.log.info('recording not heard again', { fileId, reason: heard.reason, ...heard.data });
     return heard;
   }
 
@@ -326,7 +336,7 @@ export class VoiceRetake {
     const why = this.skip(s, fileId);
     if (why) return Promise.resolve({ reason: why });
     const job: Job = { heard: this.listenTo(s, fileId, ask).catch((): Heard => ({ reason: FAILED })).then((heard) => {
-      if (!ask.signal?.aborted && heard.inline !== undefined) { storeHearing(s, fileId, heard.inline); job.words = spansFromInline(heard.inline).text; }
+      if (!ask.signal?.aborted && heard.better) { storeHearing(s, fileId, asStored(heard.better)); job.better = heard.better; }
       if (heard.reason === FAILED) job.failed = true;
       job.done = true;
       return heard;
@@ -349,10 +359,10 @@ export class VoiceRetake {
     const s = this.services();
     const spoken = this.open(message)!;
     const ask = { conversationId: message.conversationId, beforeSeq: message.seq, typed: spoken.whole ? '' : typedOf(message), from: message.meta?.speech?.from ?? (message.meta?.via === 'phone' ? { way: 'bubble' as const } : undefined) };
-    const heard = await Promise.all(spoken.takes.map(async (take) => ({ take, ...await this.once(s, take.fileId, { ...ask, fast: take.words }) })));
-    const missed = heard.find((one) => one.inline === undefined);
+    const heard = await Promise.all(spoken.takes.map(async (take) => ({ take, ...(this.had(take) ? { better: this.had(take) } : await this.once(s, take.fileId, { ...ask, fast: take.words })) })));
+    const missed = heard.find((one) => !one.better);
     if (missed) this.untaken(s, message.id, missed.reason ?? FAILED, missed.data);
-    if (heard.every((one) => one.inline === undefined)) return undefined;
+    if (heard.every((one) => !one.better)) return undefined;
     const written = this.write(s, message.id, spoken, heard);
     if (!written) this.untaken(s, message.id, 'the words were changed meanwhile (kept as they are)');
     return written;
@@ -367,29 +377,22 @@ export class VoiceRetake {
     const context = this.context(s, ask);
     const avoid = retakeAvoid(s) ?? [];
     const listen = this.listener ?? planFirst(s, createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS }));
-    const hear = async (audio: ListenInput['audio'], prompt: string): Promise<string> => {
-      let inline: string;
-      try {
-        // 2.1.84: an answer about the recording is no text unless the fast one says the same – then the fast one stays
-        inline = sureMarksOff(await listenWords(listen, { audio, signal: ask.signal, allowPaid: false, use: 'stt', avoid, effort: 'low', best: true, system: RETAKE_SYSTEM, prompt }, ask.fast));
-      } catch (error) {
-        const doubted = ask.fast.trim() ? undefined : doubtedWords(error); // nothing heard before: words a person may have said stand
-        if (doubted === undefined) throw error;
-        inline = doubted;
-      }
+    const hear = async (audio: ListenInput['audio'], prompt: NotedAsk['prompt'], part?: number): Promise<MarkedText> => {
+      const better = await listenNoted(listen, { input: { audio, signal: ask.signal, allowPaid: false, use: 'stt', avoid, effort: 'low', best: true }, prompt, fast: ask.fast, part });
       // before it is stored: an echo of the chat is neither the line's words nor the file's (review n2)
-      if (echoesContext(spansFromInline(inline).text, context.lines, ask.fast)) throw new WorkforceError('unavailable', ECHOED);
-      return inline;
+      if (echoesContext(better.text, context.lines, ask.fast)) throw new WorkforceError('unavailable', ECHOED);
+      return better;
     };
     try {
-      const prompt = retakePrompt(context);
-      const inline = heardAs(s, file) === 'pieces'
-        ? await inPieces(s, fileId, ({ audio, index, before }) => hear(audio, piecePrompt(prompt, index, before)))
+      const prompt: NotedAsk['prompt'] = (form) => retakePrompt(context, form);
+      const better = heardAs(s, file) === 'pieces'
+        ? await inPieces(s, fileId, ({ audio, index, before }) => hear(audio, (form) => piecePrompt(prompt(form), index, before), index + 1))
         : await hear({ path: await s.files.local(fileId), name: file.name, mime: file.mime }, prompt);
-      return spansFromInline(inline).text.trim() ? { inline } : { reason: SILENT };
+      return better.text.trim() ? { better } : { reason: SILENT };
     } catch (error) {
       const said = String((error as Error)?.message ?? error);
-      if (said === ECHOED || said === TOO_LONG) return { reason: said };
+      if (said === BLOCKED && ask.fast.trim()) return { better: withNote({ text: ask.fast.trim() }, notesMissing()), reason: said }; // the plain words, and the agent knows that no notes came
+      if (said === ECHOED || said === TOO_LONG || said === BLOCKED) return { reason: said };
       const details = error instanceof WorkforceError ? error.details ?? {} : {};
       return { reason: isNotTranscript(error) ? 'the hearing model gave no transcript' : FAILED, data: {
         fileId, error: said.slice(0, 160), code: (error as WorkforceError)?.code,
@@ -423,18 +426,15 @@ export class VoiceRetake {
     return { fast, lines, people: [...new Set(people)], ...(vocabulary ? { vocabulary } : {}), ...(topic.trim() ? { topic } : {}), ...(what ? { what } : {}), ...(typed ? { typed } : {}), ...(from ? { from } : {}) };
   }
 
-  /** The tagged text in place of the fast one, take by take – only while the body is still the one heard from (nobody changed it). */
+  /** The better words with their notes in place of the fast ones, take by take – only while nobody changed the body they were heard for. */
   private write(s: RuntimeServices, id: string, spoken: Spoken, heard: ReadonlyArray<Heard & { take: Take }>): Message | undefined {
     const repo = new MessageRepo(s.db);
     const message = repo.get(id);
     if (!message || message.body !== spoken.body) return undefined;
     const { marks: fast, dictation, ...meta } = message.meta ?? {};
     let next: MarkedText = { text: message.body, marks: fast };
-    for (const { take, inline } of [...heard].sort((a, b) => b.take.start - a.take.start)) { // from the last on: the offsets before it hold
-      if (inline === undefined) continue;
-      const piece = spansFromInline(inline);
-      next = spoken.whole ? piece : putSpan(next.text, next.marks, { start: take.start, end: take.end, file: take.fileId }, piece);
-    }
+    for (const { take, better } of [...heard].sort((a, b) => b.take.start - a.take.start)) // from the last on: the offsets before it hold
+      if (better) next = spoken.whole ? better : putSpan(next.text, next.marks, { start: take.start, end: take.end, file: take.fileId }, better);
     const body = next.text.length > LINE_TEXT_MAX ? `${next.text.slice(0, LINE_TEXT_MAX)}…` : next.text;
     const kept = next.marks ? cleanMarks(body, next.marks) : undefined;
     // whom the new words name, else the agent it replies to (as send and edit decide); a name only the plain text had goes

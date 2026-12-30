@@ -27,9 +27,9 @@ async function until(check: () => boolean, label: string): Promise<void> {
   assert.fail(label);
 }
 
-test('voice.retranscribe hears my failed recording again: plain body, marks beside it, `failed` gone', async () => {
+test('voice.retranscribe hears my failed recording again: plain body, `failed` gone', async () => {
   let down = true;
-  const t = sttSetup({ respond: () => (down ? new Response('{"error":"busy"}', { status: 500 }) : transcriptResponse('Call ⟦?Ben|40%⟧ at noon.')) });
+  const t = sttSetup({ respond: () => (down ? new Response('{"error":"busy"}', { status: 500 }) : transcriptResponse('Call Ben at noon.')) });
   try {
     const table = new HandlerTable();
     register(table);
@@ -47,7 +47,7 @@ test('voice.retranscribe hears my failed recording again: plain body, marks besi
     assert.deepEqual(await call(message.id), { ok: true });
     const stored = t.h.chats.message(message.id)!;
     assert.equal(stored.body, 'Call Ben at noon.');
-    assert.deepEqual(stored.meta.marks, { uncertain: [{ start: 5, end: 8, pct: 40, alts: [] }] });
+    assert.equal(stored.meta.marks, undefined);
     assert.deepEqual(stored.meta.dictation, { fileId: file.id });
 
     await assert.rejects(Promise.resolve(call(message.id)), (error: unknown) => error instanceof WorkforceError && error.code === 'conflict', 'nothing failed any more');

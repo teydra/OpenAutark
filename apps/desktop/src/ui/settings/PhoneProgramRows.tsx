@@ -1,4 +1,4 @@
-// Settings › Devices, and Models › "On this phone" › the plans' programs beneath "Run agents on this phone" (2.1.101, docs/PHONE_RUNTIME.md stage 3): whether
+// Settings › Devices, and Models › "On this phone" › the plans' programs beneath "Use this phone as a PC" (2.1.101, docs/PHONE_RUNTIME.md stage 3): whether
 // each is in this phone's Linux, and the button that gets it – or, where its maker has a newer version, the one that updates it with its size (28.12.2026). The app asks its own runtime (lib/phone-pc.ts), so the rows mean this phone
 // also while the page is connected to a PC. They are there while that runtime runs and only where it says something about them (an
 // older app or runtime says nothing).

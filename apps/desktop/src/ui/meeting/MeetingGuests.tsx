@@ -29,8 +29,8 @@ const CopyLink = (props: { chat: ConversationSummary; busy?: boolean; copy: () =
   <button type="button" class="meeting-invite" aria-label={`Copy the link to ${meetingName(props.chat)}`} disabled={props.busy} onClick={() => void props.copy()}>Copy link</button>
 );
 
-/** Beside Invite and Join on the card: Autark's guest link, copied with one press. The first press makes it, not looking at
- *  the page: it makes this window findable at the meeting server. A meeting with its own link has Copy link in that link's row. */
+/** Beside Invite and Join on the card: the meeting's one guest link, copied with one press. The first press makes it, not looking
+ *  at the page: from then on this PC answers it. A meeting with its own link has Copy link in that link's row. */
 export function CopyGuestLink(props: { chat: ConversationSummary }) {
   const { chat } = props;
   if (!guestLinkOf(chat)) return null;
@@ -48,7 +48,7 @@ export function MeetingLink(props: { chat: ConversationSummary }) {
   const own = chat.settings.outsideLink;
   const room = guestRoom(chat.id);
   const shown = own ?? (guestLinkOf(chat) ? room.link || (room.busy ? 'Making the link…' : '') : '');
-  const note = own || !guestLinkOf(chat) ? '' : room.link ? 'Works while Autark is open here, until you leave the meeting.' : room.status;
+  const note = own || !guestLinkOf(chat) ? '' : room.status || (room.link && 'Works while Autark is open on this PC.');
   if (!shown && !note) return null;
   return (
     <span class="meeting-link">
@@ -100,8 +100,8 @@ export function GuestSheet(props: { conversationId: string; open: boolean; onClo
               <button type="button" class="button primary" disabled={!room.link} onClick={() => void copyLink(room.link)}>Copy link</button>
             </div>
             <p class="call-sheet-note">
-              They need only a browser. The link works until you leave the meeting.{' '}
-              <button type="button" class="button ghost small" disabled={!room.link} onClick={() => endGuests(conversationId)}>End link</button>
+              They need only a browser. The link stays the same and works while Autark is open on this PC.{' '}
+              <button type="button" class="button ghost small" disabled={!room.link} onClick={() => void endGuests(conversationId)}>End link</button>
             </p>
           </>
         ) : <button type="button" class="button primary" onClick={() => void startGuests(conversationId)}>New link</button>)}

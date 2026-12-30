@@ -41,8 +41,8 @@ export interface AudioPortDeps {
   /** The port's current token. */
   token: () => Promise<string>;
   leg?: (onAudio: (pcm: Uint8Array) => void, onClosed: (why: string) => void) => PortLeg;
-  /** Only the in-process link of an app call's own sound (app/talk.ts): it may open the call of that private meeting. */
-  phoneAudio?: boolean;
+  /** Only the in-process link of an app call's own sound (app/talk.ts): it may open the call of that private meeting, under the caller's name. */
+  phoneAudio?: { name: string };
 }
 
 /** What a link needs of its socket (a WebSocket, or the in-process pair of app/talk.ts). */
@@ -222,7 +222,8 @@ class PortLink {
 
   private async attachWebrtc(voice: VoiceCalls, conversationId: string, take: string | undefined): Promise<void> {
     // a running call: the Audio Port joins it (call-log.ts attach – it is no person, so it never answers a ring or moves a call)
-    const callId = take ? this.deps.log.attach(conversationId, take, AUDIO_PORT_DEVICE, { signal: this.abort.signal }).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal, undefined, { phoneAudio: this.deps.phoneAudio === true });
+    const device: CallDevice = { ...AUDIO_PORT_DEVICE, ...this.deps.phoneAudio };
+    const callId = take ? this.deps.log.attach(conversationId, take, device, { signal: this.abort.signal }).callId : this.deps.log.start(conversationId, device, this.abort.signal, undefined, { phoneAudio: !!this.deps.phoneAudio });
     this.callId = callId;
     this.off.push(this.deps.log.onEnd((_chat, ended) => { if (ended === callId) this.close('ended'); })); // over here at once, whoever ended it
     const leg = this.newLeg();

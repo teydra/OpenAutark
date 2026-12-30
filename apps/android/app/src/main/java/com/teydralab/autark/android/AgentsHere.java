@@ -1,5 +1,5 @@
 // Owns: "May agents work on this phone?" (Stanislaus, 22.12.2026: one switch, on the phone itself, in one place with phone use): the
-// stored choice, the one beneath it for the phone's screen and apps, and what follows from them. The phone refuses by itself (UseLink
+// stored choice, an earlier no to the phone's screen and apps alone, and what follows from them. The phone refuses by itself (UseLink
 // asks here before every step), so off holds with the PC gone or older; each company's PC is told and shows it (UseLink, phoneUse.agents).
 // Off ends what runs: a step, a question, a recording, the phone's own agents (phonepc/PhonePc), what full access runs, code an agent wrote (code/AgentCode). What was on beneath it stays
 // remembered and comes back with it. Only in the full version from the website: the Lite app and the Play builds have no such
@@ -54,8 +54,7 @@ public final class AgentsHere {
         Choice choice = choice(context);
         boolean anything = UseConsent.agreed(context) || SharedFiles.any(context) || PhonePc.wanted(context);
         AgentsRule.Screen screen = AgentsRule.screenShown(choice, wanted(context), UseConsent.agreed(context), UseService.current() != null);
-        return Json.map("t", "agentsHere", "on", AgentsRule.shown(choice, anything), "asks", AgentsRule.asks(choice, anything), "screen", screen.name().toLowerCase(Locale.ROOT),
-            "screenAsks", AgentsRule.screenAsks(choice, wanted(context), UseConsent.agreed(context)));
+        return Json.map("t", "agentsHere", "on", AgentsRule.shown(choice, anything), "asks", AgentsRule.asks(choice, anything), "screen", screen.name().toLowerCase(Locale.ROOT));
     }
 
     /** The person's tap on the switch. */
@@ -72,7 +71,7 @@ public final class AgentsHere {
         changed();
     }
 
-    /** The person's tap on "Use its screen and apps". On leads to what is still missing: the agreement, Android's switch. */
+    /** Its screen and apps, asked for at the switch: leads to what is still missing, the agreement or Android's switch. Off comes only from a page before 30.12.2026, and holds. */
     static void setScreen(Activity activity, boolean on) {
         if (!built(activity) || !allowed(activity)) return;
         prefs(activity).edit().putBoolean(SCREEN, on).commit();

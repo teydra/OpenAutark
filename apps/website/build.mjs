@@ -50,8 +50,8 @@ for (const module of [
   'shared/link/crypto', 'shared/link/seal', 'shared/link/sdp-check', 'shared/person/keys', 'shared/person/main-group',
   'shared/link/find/address', 'shared/link/find/clock', 'shared/link/find/event', 'shared/link/find/finder', 'shared/link/find/knock', 'shared/link/find/line', 'shared/link/find/links', 'shared/link/find/messages',
   'shared/link/find/roots', 'shared/link/find/tries', 'shared/link/find/walk', 'shared/link/find/way', 'shared/link/find/web',
-  'ui/meeting/guest-direct', 'ui/lib/pcm', 'ui/calls/digest-line',
-  'ui/chat/call/people-audio', 'ui/chat/call/people-channel', 'ui/chat/call/people-large', 'ui/chat/call/people-media', 'ui/chat/call/people-sdp', 'ui/chat/call/speaking', 'ui/chat/call/levels',
+  'ui/meeting/device-rows', 'ui/meeting/guest-browser', 'ui/meeting/guest-direct', 'ui/lib/pcm', 'ui/calls/digest-line',
+  'ui/chat/call/device-list', 'ui/chat/call/people-audio', 'ui/chat/call/people-channel', 'ui/chat/call/people-large', 'ui/chat/call/people-media', 'ui/chat/call/people-sdp', 'ui/chat/call/speaking', 'ui/chat/call/levels',
   'ui/meeting/guest-endpoint', 'ui/meeting/guest-finder', 'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-reading-player', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
 ]) {
   const source = await readFile(join(root, '../desktop/src', module + '.ts'), 'utf8');

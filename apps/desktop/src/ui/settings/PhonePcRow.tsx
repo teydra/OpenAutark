@@ -1,4 +1,4 @@
-// Settings › Devices › "Run agents on this phone" (22.12.2026, docs/PHONE_RUNTIME.md stage 1; the website's Android apps only):
+// Settings › Devices › "Use this phone as a PC" (22.12.2026, docs/PHONE_RUNTIME.md stage 1; the website's Android apps only):
 // beneath the phone's own switch for agents (PhoneAgentsGroup.tsx), or under "This phone" where the app has no such switch (Lite, an
 // older app). Off until the person turns it on. Turning it on says what is downloaded and asks; the yes makes a one-time join code
 // for one more device of this person (role 'own', as InviteRows' for a member) and hands it to the app. That tap is the
@@ -16,7 +16,7 @@ import { can } from '../lib/session.ts';
 import { Row, Toggle, useInline } from './controls.tsx';
 import { PhoneProgramRows } from './PhoneProgramRows.tsx';
 
-const TITLE = 'Run agents on this phone';
+const TITLE = 'Use this phone as a PC';
 
 /** Turning it on or trying again: a new code unless the phone's PC is in the company already – one that was cut off is gone. */
 async function start(state: PhonePcState): Promise<void> {

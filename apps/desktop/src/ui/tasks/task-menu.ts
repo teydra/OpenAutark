@@ -30,7 +30,7 @@ async function finishTask(task: TaskView, status: 'done' | 'dropped'): Promise<v
   const parts = openParts(task);
   const ends = parts ? ` Its ${parts === 1 ? 'open part ends' : `${parts} open parts end`} with it.` : '';
   if ((status === 'dropped' || parts) && !(await confirm({ title: status === 'done' ? 'Close this task as done?' : 'Drop this task?', body: `${task.title}.${ends}`, confirmLabel: status === 'done' ? 'Done' : 'Drop task' }))) return;
-  await act(() => rpc.call('tasks.finish', { id: task.id, ...(status === 'dropped' ? { status } : {}), clientId: newId('up') }), status === 'done' ? 'Could not complete' : 'Could not drop it');
+  await act(() => rpc.call('tasks.finish', { id: task.id, ...(status === 'dropped' ? { status } : task.widget?.id ? { answer: { done: true, asked: task.widget.id } } : {}), clientId: newId('up') }), status === 'done' ? 'Could not complete' : 'Could not drop it');
 }
 
 async function deleteTask(task: TaskView): Promise<void> {

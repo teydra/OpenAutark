@@ -2957,8 +2957,7 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
   then a listening model, then the speech-to-text endpoint, then another PC of the person, then a downloaded local model; `off` hears nothing), stores
   the text once with the file (`files.text_preview`) and answers from it the next time; a failure that may pass is
   tried again after `againIn(tries, PACE.work)`. There is no correction pass any more (the owner: a listening model
-  simply transcribes; local is for cost or privacy, never beside it). For a dictation the listening model writes what it
-  is unsure of as "Kasse [oder: Tasse]". The older description below names the ways; their order is the one above.
+  simply transcribes; local is for cost or privacy, never beside it). It answers words only. The older description below names the ways; their order is the one above.
   Another PC (7.1.15, `voice/linked-hearing.ts`): what this PC cannot hear goes, up to 5 MB, to an online PC of the same
   person (`voice.hear`, own PCs only). It hears with its own ways (`hearAlone`) and asks no further PC; one that says it
   cannot hear is left out for ten minutes. The sound leaves it once heard (`files/store.ts` `borrow`); the entry with the words
@@ -2975,16 +2974,17 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
   transcription endpoint and realtime voice use it; this PC's local models and the listening fallback
   do not. Local speech
   output is Supertonic, voice activity Silero.
-* **B-082 – dictation over the Codex plan, hidden marks, nothing lost.** With a Codex plan the hear thread and the merge
+* **B-082 – dictation over the Codex plan, notes beside the words, nothing lost.** With a Codex plan the hear thread and the merge
   helper run on gpt-6-luna, low (`engines/codex/helper-thread.ts`); the plan voice meter counts session time, silence
-  included. `voice.transcribe { fileId, language?, chatId?, before?, live? }` answers plain text + `marks` (SpanMark[]),
+  included. `voice.transcribe { fileId, language?, chatId?, before?, live? }` answers plain text,
   plus who heard it (`by`: plan, local, service, listener or linked) and `planMissed` when the plan was asked first and gave
   nothing – then the take shows one info line ("ChatGPT dictation was not reachable", 16.11.);
-  inline ⟦?…⟧ exists only inside the hearing and in the agent's view. A message body is plain; unsure/dictated spans
-  travel as `meta.marks` (`shared/voice/marks.ts`, checked by `cleanMarks`, dropped on edit and on condensed/search
-  copies); `context/render.ts agentBody` writes them in for the agent (also mid-turn, `agents/dispatch-steer.ts`),
-  MARKS_LEGEND once. The composer keeps them in `Draft.marks` (`composer/draft-marks.ts`), paints them behind the
-  textarea (`MarkLayer.tsx`) and edits them in a popover (`MarkMenu.tsx`). Capture: `ui/lib/take-pieces.ts` cuts a take
+  a message body is plain, always. What was heard beside the words lies on the spoken part in `meta.marks.dictated`
+  (`shared/voice/marks.ts`: the recording, `notes`; checked by `cleanMarks`, dropped on edit and on condensed/search
+  copies); `context/render.ts agentBody` writes it for the agent as `⟦Heard: …⟧` under the text (also mid-turn,
+  `agents/dispatch-steer.ts`), MARKS_LEGEND once. A note quotes the words it means and holds no offset, so it goes when
+  the person changes those words (`shared/voice/notes.ts`). The composer keeps in `Draft.marks` which part was spoken with
+  which recording (`composer/draft-marks.ts`); nothing of it shows. Capture: `ui/lib/take-pieces.ts` cuts a take
   at pauses, each piece heard at once with the earlier text as `before`; `ui/lib/take-store.ts` holds pieces whose
   upload failed (IndexedDB, `held/<key>` chips); a failed take is an audio chip (play, Transcribe again, delete); a
   failed sent recording is heard again with `voice.retranscribe` (`rpc/handlers/voice-retry.ts` → `media/dictation.ts
@@ -3015,9 +3015,11 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
   agent hears (2.1.84 review) – and any other recording when its reader cannot hear, by a hearing
   model on a free or plan account – the strongest first (listener `best`; a fast failure goes on to the next account,
   `LISTEN_TRIES`), low effort, with the chat's recent lines, the people's names, the learned words and the task's or named
-  chat's title as context, never the plain text as a hint; background voices are left out, speakers tagged `⟦@Name⟧`, unsure
-  places `⟦?reading|pct|alts|note⟧` (the note: what was heard / the tone) – every unsure name, place or term among them;
-  a mark of 95 % or more without another reading becomes plain words (`sureMarksOff`). A plan kept out only for a missing
+  chat's title as context, never the plain text as a hint. It answers in two parts, `<words by="Name">…</words>` and
+  `<notes>…</notes>` (`shared/voice/heard.ts readAnswer`): only what stands in `words` can become the message, the notes are
+  free lines (unsure names, feelings, somebody in the background). An answer not in that form is no transcript: the next
+  account is asked, else the plain service's words stay. Until 0.3.78 both stood mixed in one text
+  (`⟦?reading|pct|alts|note⟧`) and leaked; stored files, older phones and linked PCs still hold it, `plainOfOld` reads it. A plan kept out only for a missing
   or old quota reading is read first (`accounts.checkNow`, at most 8 s, the delivery waits) and then hears. An answer
   of 8 words or more that says the same as an earlier line of the chat and not what the plain service heard is that
   line (a model that got no sound wrote its context): the plain text stays, nothing is stored (`echoesContext`). A take
@@ -3027,8 +3029,8 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
   (30 minutes in a format the app window decodes: `AUDIO_DECODE_LIMITS.wholeMs`) nothing is heard again.
   The person sees the plain service's text at once either way. A fresh voice message whose text stays the plain service's
   gets one info line in `runtime.log` ("voice message text not from the hearing model": id and reason, never words). A
-  voice message's body is replaced (plain body, tags as `meta.marks`) unless it was edited meanwhile, and its
-  delivery waits up to 60 s (`chat/delivery.ts`); for an attachment the tagged text replaces the stored transcript
+  voice message's body is replaced (plain body, speakers and notes in `meta.marks`) unless it was edited meanwhile, and its
+  delivery waits up to 60 s (`chat/delivery.ts`); for an attachment the text with its notes replaces the stored transcript
   (`context/attachments.ts` and `media.transcribe` wait for it). `settings.voice.retake`: `auto` (default; any free or
   plan account, a $20 plan too), `off`; never a pay-per-use key. In a mixed message each take keeps its own
   `⟦Diktat⟧…⟦/Diktat⟧` pair, so the typed text stands between the cuts. The same holds for to-do and answer recordings,

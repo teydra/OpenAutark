@@ -2,7 +2,7 @@
 // listener has on 127.0.0.1 right now. PhoneConnection asks it: that PC is there while its port is known, with the meeting
 // server reachable, away or blocked, and is dialed at that port before anything else. The port changes with every start of
 // the runtime, so it is kept here in memory only and never in the stored pairing.
-// 28.12.2026: a phone can also be one more PC of a company that lives on others ("Run agents on this phone"). That one is
+// 28.12.2026: a phone can also be one more PC of a company that lives on others ("Use this phone as a PC"). That one is
 // `beside`: it never counts as the company being there and never takes the page by itself, but it is dialed at its port too,
 // so a job on this phone's screen runs in here, with no PC and no server in between (PhoneConnection.openBeside).
 // Never: decides trust (whatever answers on that port passes the same pinned handshake as any other address), starts or

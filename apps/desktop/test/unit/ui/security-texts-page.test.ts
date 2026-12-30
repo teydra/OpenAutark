@@ -49,7 +49,7 @@ const STUBS: Record<string, string> = {
   'lib/ui.tsx': `import { h } from 'preact';
     export const Button = (props) => h('button', { class: props.class, disabled: props.disabled, onClick: props.onClick, onMouseDown: props.onMouseDown }, props.children);
     export const Icon = () => null;`,
-  'settings/place.ts': 'export const pcTitle = (pc) => pc ?? "This PC"; export const thePc = "this PC";',
+  'settings/place.ts': 'export const PLACE = "pc"; export const pcTitle = (pc) => pc ?? "This PC"; export const thePc = "this PC";',
   'settings/security-switches.tsx': `import { createContext, h } from 'preact';
     export const SwitchRow = (props) => h('switch', { name: props.name }); export const ScopeList = () => null; export const SaveSecurity = createContext(undefined);`,
 };

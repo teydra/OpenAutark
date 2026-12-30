@@ -35,8 +35,8 @@ import { dayName, dueText } from '../context/time.ts';
 import { roomOf, threadOf } from './thread.ts';
 import { askDropped } from './ask-back.ts';
 import { askerOf } from './answer-receipt.ts';
+import { askChanged } from './earlier-ask.ts';
 import { renewAsk } from './human.ts';
-
 
 /** The notice, after the name, when the one a wait named ended it (exported: tests of what memory may draw from it read the same words). */
 export const waitEndedWords = (title: string, createdBy?: string): string =>
@@ -62,7 +62,9 @@ export class TaskLifecycle {
   changed(before: Task, task: Task, by: string): void {
     const change = by === SYSTEM_ID ? undefined : changeText(this.t, before, task);
     if (change) this.t.line(task, { type: 'note', text: ownLine(this.t, task.id, by) ? change : `${change} (by ${nameOf(this.t.s, by)})`, details: { taskId: task.id } }, by);
-    renewAsk(this.t.s, before, task, by);
+    renewAsk({ db: this.t.s.db, chats: this.t.s.chats, org: this.t.s.org, log: this.t.s.log, tasks: this.t }, before, task, by);
+    // a phone notice still carries the old question's buttons
+    if (before.widget && askChanged(before, task)) this.t.s.bus.emit('notify', { kind: 'info', title: '', body: '', toast: false, to: 'phone', clear: true, taskId: task.id });
     withdrawWait(this.t.s, before, task); // before a new request goes out under the same key
     if (before.status === task.status && before.waitingOn?.why === task.waitingOn?.why && before.waitingOn?.who === task.waitingOn?.who) return;
     if (before.status === 'waiting' && task.status === 'waiting') dropWaitLine(this.t, task); // only the wait changed
@@ -208,6 +210,8 @@ function changeText(t: TaskServiceImpl, before: Task, task: Task): string | unde
   const doneWhen = task.doneWhen?.trim() ?? '';
   if (doneWhen !== (before.doneWhen?.trim() ?? '')) parts.push(doneWhen ? `Done when: ${excerpt(doneWhen, 80)}` : 'Done-when cleared');
   if (task.notes !== before.notes) parts.push('Notes updated');
+  if (askChanged(before, task)) parts.push(task.widget ? 'Question updated' : 'Question taken off');
+  if (task.ledger.hidden !== before.ledger.hidden) parts.push(task.ledger.hidden ? 'Out of the list for now' : 'Back in the list');
   return parts.length ? parts.join(' · ') : undefined;
 }
 

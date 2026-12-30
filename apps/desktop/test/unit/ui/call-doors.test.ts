@@ -146,7 +146,6 @@ test('the Meetings page: company meetings on top, yours below, each once, and Ne
       groups: Object.fromEntries(lists.map((one) => [one.attributes['aria-label'], one.all('li').map((row) => row.attributes['data-chat'])])),
       cards: root.all('li').filter((one) => (one.attributes.class ?? '').includes('meeting-card')).map((one) => one.attributes['data-chat']),
       tap(css: string, index = 0) { newMeeting.value = false; root.all('button').filter((one) => (one.attributes.class ?? '').includes(css))[index]!.fire('Click'); return { ...newMeeting.value as object }; },
-      count: (css: string) => root.all('button').filter((one) => (one.attributes.class ?? '').includes(css)).length,
     };
   };
 
@@ -154,10 +153,8 @@ test('the Meetings page: company meetings on top, yours below, each once, and Ne
   assert.deepEqual(full.groups, { Company: ['ch_plan', 'ch_lounge'], Yours: ['ch_away', 'ch_own'] }, 'a time first, everything once');
   assert.deepEqual(full.cards, ['ch_plan', 'ch_lounge', 'ch_own'], 'with Join and settings, where this device holds the chat');
   assert.deepEqual([full.tap('meeting-add', 0), full.tap('meeting-add', 1)], [{ access: 'company' }, { access: 'restricted' }]);
-  assert.equal(full.count('meeting-first'), 0);
 
   const none = await show([], []);
   assert.deepEqual(none.groups, {});
-  assert.deepEqual([none.tap('meeting-first', 0), none.tap('meeting-first', 1)], [{ access: 'company' }, { access: 'restricted' }], 'an empty group offers its first meeting');
-  assert.equal(none.count('meeting-add'), 0, 'one way in, not two');
+  assert.deepEqual([none.tap('meeting-add', 0), none.tap('meeting-add', 1)], [{ access: 'company' }, { access: 'restricted' }], 'the same New without a meeting');
 });

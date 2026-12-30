@@ -77,6 +77,12 @@ public final class PlanHearing {
         Missed(String why) { super(why); }
     }
 
+    /** OpenAI's filter stopped the hearing model's answer: the page asks for the words alone instead of the same again (best-direct.ts). */
+    public static final class Blocked extends Missed {
+        private static final long serialVersionUID = 1L;
+        Blocked(String filter) { super("blocked by " + filter); }
+    }
+
     /** The PC: its voice.planLogin answer (a map) for `language` (a tag or null), or Missed; which company it is of (`place`), and
      *  which of its PCs the link is on now (`id`: its fingerprint, or null). */
     interface Pc {
@@ -185,8 +191,8 @@ public final class PlanHearing {
     }
 
     /**
-     * 2.1.114: a take's words as the plan's hearing model writes them, its marks inline; Missed when it gave none, or when
-     * nothing here says which model hears. `prompt`: the context and the ask, written by the page. Not the main thread.
+     * 2.1.114: the answer of the plan's hearing model to a take, as it came (the page reads words and notes from it); Missed when it gave
+     * none (Blocked: a filter stopped it), or when nothing here says which model hears. `prompt`: the context and the ask, written by the page. Not the main thread.
      */
     public String best(byte[] audio, String mime, String prompt) throws Missed, InterruptedException {
         if (!"audio/wav".equals(mime) || audio == null || audio.length == 0 || audio.length > MAX_AUDIO || prompt == null || prompt.isEmpty()) throw new Missed("not a take");
@@ -197,7 +203,10 @@ public final class PlanHearing {
             Reply reply = post(HearingModel.ENDPOINT, headers, "application/json",
                     HearingModel.body(Json.str(login.hearing, "model"), Json.str(login.hearing, "system"), prompt, audio, mime), BEST_MS);
             answered(reply);
-            String text = HearingModel.read(reply.body == null ? "" : reply.body);
+            String stream = reply.body == null ? "" : reply.body;
+            String text = HearingModel.read(stream);
+            String filter = text == null ? HearingModel.blockedBy(stream) : null;
+            if (filter != null) throw new Blocked(filter);
             if (text == null) throw new Missed("the hearing model gave no text");
             return clean(text, login.token);
         });
