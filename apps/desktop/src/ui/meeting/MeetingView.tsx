@@ -33,7 +33,7 @@ import { callShares } from '../chat/call/call-view.ts';
 import { callMuted } from '../chat/call/mute.ts';
 import { peopleHeard, peopleMuted, peopleSpeaking, peopleUnlinked, peopleVideo, tileKey } from '../chat/call/people-call.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
-import { quietHere } from '../chat/call/quiet-here.ts';
+import { quietHere } from '../chat/call/quiet-state.ts';
 import { liveMiss } from '../chat/call/realtime-call.ts';
 import { ChatView } from '../chat/ChatView.tsx';
 import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';

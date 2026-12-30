@@ -36,7 +36,7 @@ import { PeopleAudio, type LinkState, type PeerLike, type PeopleAudioDeps } from
 import { handheld, vp8Codecs, type Outgoing, type PeerMedia } from './people-media.ts';
 import { Players } from './players.ts';
 import { pictureCircle } from './agent-pictures.ts';
-import { quietHere } from './quiet-here.ts';
+import { quietHere } from './quiet-state.ts';
 import { analyserMeter, METER_MS, Speaking } from './speaking.ts';
 import { peerVoiced, voiceOut } from './voice-out.ts';
 

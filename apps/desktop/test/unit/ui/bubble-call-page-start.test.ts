@@ -43,7 +43,7 @@ const STUBS: Record<string, string> = {
     export const boundTalk = (id, chatRef) => ({ chatRef });
     const leg = kind => async (id, call, deps) => { globalThis.started.push(id); globalThis.legs.push([kind, deps?.chatRef].join(':')); };
     export const startCall = leg('start'), answerRing = leg('answer'), joinCall = leg('join');`,
-  'chat/call/call-notices.ts': signals({ offeredCalls: '[]' }),
+  'chat/call/call-notices.ts': signals({ liveCalls: '[]', offeredCalls: '[]' }),
   'calls/call-live-store.ts': `${signals({ inCallOpen: 'null', liveStates: '[]', rings: '[]' })} export const demo = false; export const watchLive = () => () => {}; ${nothing('demoHere', 'demoSeat', 'dropLive', 'liveInChat')} export const startScoped = async ({ conversationId }) => { globalThis.started.push(conversationId); };`,
   'calls/InCall.tsx': nothing('InCall', 'useNow'),
   'calls/in-call-model.ts': nothing('pillLine'),

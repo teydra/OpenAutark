@@ -12,7 +12,7 @@ import { askMediaRelay, iceServers, mediaRelayServers } from './media-relay.ts';
 import { PeopleAudio, type PeerLike, type PeopleAudioDeps } from './people-audio.ts';
 import { vp8Codecs } from './people-media.ts';
 import { Players } from './players.ts';
-import { quietHere } from './quiet-here.ts';
+import { quietHere } from './quiet-state.ts';
 
 export interface AgentPicture {
   conversationId: string; callId: string;

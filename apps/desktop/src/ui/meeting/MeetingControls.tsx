@@ -8,7 +8,7 @@ import { audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRou
 import { callShares, canShare, flipCamera, openCamera, shareReady, toggleShare } from '../chat/call/call-view.ts';
 import { answerCall } from '../chat/call/CallHeader.tsx';
 import { setCallMuted } from '../chat/call/mute.ts';
-import { quietCall } from '../chat/call/quiet-here.ts';
+import { quietCall } from '../chat/call/quiet-state.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { look } from './MeetingTiles.tsx';
 import { RoundButton, type ButtonProps } from './stage.ts';
