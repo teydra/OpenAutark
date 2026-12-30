@@ -1,6 +1,7 @@
 // The live line (task 3.1.71): the words of a sentence while it is spoken, straight from this phone to OpenAI's realtime transcription with
 // the plan login the phone hears with anyway (PlanHearing.line), so also without the PC. OpenAI documents it for API keys only and may
 // close it any day: the ear reads the sentence itself then (MoonEar). The PC's twin: runtime/voice/live-hearing.ts and main/moon-line.ts.
+// 18.1.15: a line at Deepgram (Flux) comes first where the PC gives a pass for one; when it ends, the next dial takes the plan's.
 // Owns: the connection of one open ear, dialling again, and which words belong to which piece. Pure Java.
 // Never: sees the login, keeps or logs sound or words, or blocks the microphone's thread.
 package com.teydralab.autark.android.phoneuse;
@@ -15,8 +16,15 @@ import java.util.List;
 import java.util.Map;
 
 final class MoonLine implements MoonEar.Line {
-    /** Dials with the phone's login and says hello(); blocks. */
-    interface Dial { WebSocketClient dial(WebSocketClient.Listener listener) throws PlanHearing.Missed; }
+    /** Dials Deepgram, or with the phone's login and says hello(); blocks. */
+    interface Dial { Open dial(WebSocketClient.Listener listener) throws PlanHearing.Missed, InterruptedException; }
+
+    /** A dialled line. `lost`: it is Flux, and this is called when it ended by itself; null: the plan's. */
+    static final class Open {
+        final WebSocketClient socket;
+        final Runnable lost;
+        Open(WebSocketClient socket, Runnable lost) { this.socket = socket; this.lost = lost; }
+    }
 
     static final String URL = "wss://api.openai.com/v1/realtime?intent=transcription";
     private static final String MODEL = "gpt-live-transcribe";
@@ -25,6 +33,8 @@ final class MoonLine implements MoonEar.Line {
     private static final long PING_MS = 15_000, SILENT_MS = 40_000;
     /** In the queue: a piece ends here. */
     private static final short[] END = new short[0];
+    /** 40 ms at 16 kHz: Flux ends a line that gets no sound. */
+    private static final List<short[]> SILENCE = List.of(new short[640]);
 
     private final Dial dial;
     private final Object lock = new Object();
@@ -94,12 +104,15 @@ final class MoonLine implements MoonEar.Line {
                 }
                 try { talk(now); } catch (PlanHearing.Missed | IOException | RuntimeException lost) { /* the ear reads the sentence itself, and the next one is dialled below */ }
                 WebSocketClient socket;
+                boolean itself;
                 synchronized (lock) {
                     now.gone = true;
                     out.clear();
                     socket = now.socket;
+                    itself = !closed;
                 }
                 if (socket != null) socket.close();
+                if (itself && now.lost != null) now.lost.run();
                 ear.lost();
                 synchronized (lock) {
                     for (long left; !closed && (left = began + AGAIN_MS - clock()) > 0;) lock.wait(left);
@@ -110,9 +123,12 @@ final class MoonLine implements MoonEar.Line {
 
     /** Dials and sends what the ear gives, until the line is over. */
     private void talk(One now) throws PlanHearing.Missed, IOException, InterruptedException {
-        WebSocketClient socket = dial.dial(now);
+        Open open = dial.dial(now);
+        WebSocketClient socket = open.socket;
+        boolean flux = open.lost != null;
         synchronized (lock) {
             now.socket = socket;
+            now.lost = open.lost;
             for (long until = clock() + READY_MS, left; !closed && !now.gone && !now.up && (left = until - clock()) > 0;) lock.wait(left);
             if (!now.up) return;
         }
@@ -127,9 +143,19 @@ final class MoonLine implements MoonEar.Line {
                     if (next == END) ends = true; else sounds.add(next);
                 }
             }
-            if (!sounds.isEmpty()) socket.sendText(Json.write(Json.map("type", "input_audio_buffer.append", "audio", Crypto.b64urlStd(pcm(sounds)))));
+            if (flux) {
+                if (sounds.isEmpty() && !ends) sounds = SILENCE;
+                if (!sounds.isEmpty()) {
+                    byte[] bytes = pcm(sounds);
+                    now.pieces.sound(bytes.length / 2); // before it goes out: its words may be back at once
+                    socket.sendBinary(bytes);
+                }
+                if (ends) now.pieces.end();
+                if (ends || sounds != SILENCE) continue;
+            }
+            else if (!sounds.isEmpty()) socket.sendText(Json.write(Json.map("type", "input_audio_buffer.append", "audio", Crypto.b64urlStd(pcm(sounds)))));
             if (ends) socket.sendText("{\"type\":\"input_audio_buffer.commit\"}");
-            if (ends || !sounds.isEmpty()) continue;
+            if (ends || !sounds.isEmpty() && sounds != SILENCE) continue;
             if (System.currentTimeMillis() - socket.lastFrameAt() > SILENT_MS) return;
             socket.ping();
         }
@@ -157,7 +183,10 @@ final class MoonLine implements MoonEar.Line {
     private final class One implements WebSocketClient.Listener {
         // ---- under lock ----
         WebSocketClient socket;
+        Runnable lost;
         boolean up, gone;
+        /** Flux's words; the plan's line names its pieces itself. */
+        final FluxPieces pieces = new FluxPieces();
         // ---- the reader's ----
         private final List<String> items = new ArrayList<>();
         private final List<String> words = new ArrayList<>();
@@ -168,8 +197,14 @@ final class MoonLine implements MoonEar.Line {
             try { message = Json.object(text); } catch (IllegalArgumentException notJson) { return; }
             String type = Json.str(message, "type"), item = Json.str(message, "item_id");
             if (type == null) return;
-            if ("session.updated".equals(type)) synchronized (lock) { up = true; lock.notifyAll(); }
+            if ("session.updated".equals(type) || "Connected".equals(type)) synchronized (lock) { up = true; lock.notifyAll(); }
             else if ("error".equals(type)) end();
+            else if ("TurnInfo".equals(type) || type.contains("Error")) {
+                List<Integer> fresh = pieces.heard(message);
+                if (fresh == null) { end(); return; }
+                synchronized (lock) { if (gone || closed) return; }
+                for (int n : fresh) ear.heard(n, pieces.words(n));
+            }
             else if ("input_audio_buffer.committed".equals(type)) { if (place(item) != committed++) end(); } // the pieces keep the order they were sent in
             else if (type.endsWith("input_audio_transcription.delta")) {
                 String delta = Json.str(message, "delta");

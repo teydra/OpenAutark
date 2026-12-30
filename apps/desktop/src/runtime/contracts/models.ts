@@ -5,6 +5,7 @@ import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import type { Engine } from '../engines/types.ts';
+import type { PlanDecisions } from '../engines/acp/copilot-decisions.ts';
 import type { HomeOffer, OtherPcs } from '../accounts/adoption.ts';
 import type { RemovedLogin, RemovedRow } from '../accounts/removed-logins.ts';
 import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
@@ -152,6 +153,8 @@ export interface AccountService {
   newer?(provider: PhoneCli): Promise<boolean>;
   /** Healthy accounts able to run `engine`, best first (plans before paying keys, the week that resets first, priority, headroom). */
   candidates(engine: EngineId, model?: string): Account[];
+  /** How the program of an ACP plan is started, once its detection confirmed it. `decisions`: a GitHub Copilot plan's model for quick presses (18.1.22). */
+  acpLaunch?(account: Account): Promise<{ decisions?: PlanDecisions } | undefined>;
   markLimited(id: string, until: number, limits?: AccountLimits): void;
   /** A local reading names its source: a Codex plan can change its login folder mid-turn. A synced reading has no local home. */
   updateLimits(id: string, limits: AccountLimits, source?: Pick<Account, 'provider' | 'home'>): void;

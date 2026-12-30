@@ -11,7 +11,7 @@
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
-import { PROVIDER_NAMES, type Account, type CliDownload, type ModelInfo, type PhoneCli, type ProviderId } from '../../shared/model/providers.ts';
+import { HEARING_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type CliDownload, type ModelInfo, type PhoneCli, type ProviderId } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { canReserve, reserveUntil } from '../../shared/model/plan-reserve.ts';
 import { isPlanProvider, isUsableState, readsUsage } from '../../shared/model/plan-roles.ts';
@@ -172,7 +172,7 @@ export function AccountRow(props: { account: Account; place?: PlanPlace; sibling
   const credits = creditsPossible(account); // an Anthropic/OpenAI key: no sign-in, no reset in its slot
   const reset = cli && signedIn ? planReset(account.provider, account.limits) : undefined; // keys and local servers are no plan
   // the runtime takes a person's switching on as their yes to this key (rpc/handlers/providers.ts accounts.update)
-  const waits = !newKey && settings.value?.routing.allowPaidFallback === false && keyWaits(account) && listed.some((model) => !model.functions?.length);
+  const waits = !newKey && settings.value?.routing.allowPaidFallback === false && keyWaits(account) && (HEARING_ONLY_PROVIDERS.includes(account.provider) || listed.some((model) => !model.functions?.length));
   const menu = (): MenuSection[] => {
     const order: MenuItem[] = [];
     if (siblings.length > 1) order.push({ label: 'Move up', disabled: index <= 0, onSelect: () => move(-1) }, { label: 'Move down', disabled: index >= siblings.length - 1, onSelect: () => move(1) });

@@ -26,6 +26,7 @@ export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 /** The longest decoded piece one request uploads: 10 minutes of 16 kHz PCM16 are 19.2 MB, below MAX_AUDIO_BYTES. */
 export const PIECE_MS = 10 * 60_000;
 const MAX_ANSWER_BYTES = 1024 * 1024;
+const MAX_TIMED_BYTES = 16 * 1024 * 1024; // Deepgram's answer lists every word with its times
 const MAX_TEXT = 100_000;
 /** G8: OpenAI's gpt-transcribe models take `languages[]` (developers.openai.com speech-to-text). */
 export const LANGUAGES_FIELD = /^gpt-transcribe/i;
@@ -120,6 +121,8 @@ export interface EndpointCall {
   /** The login's account terms: its name, written for a pause, comes off each answer (shared/voice/hint.ts). */
   names?: readonly string[];
   fetch: FetchFn; timeoutMs: number; signal?: AbortSignal; headers?: Readonly<Record<string, string>>;
+  /** Deepgram's own request (18.1.15): the sound itself as the body, model and language in the address, the text in its own place. */
+  deepgram?: true;
   /** 30.11.2026: asked right before each request (the cost lock, accounts/paid-lock.ts); a throw sends nothing more. */
   before?: () => void;
 }
@@ -137,26 +140,34 @@ export async function endpointHeard(call: EndpointCall, upload: Upload): Promise
   return upload.partial ? { text, partial: upload.partial } : { text };
 }
 
-/** One request with its own timeout: the piece's text ('' when no words were heard). */
-async function ask(call: EndpointCall, piece: UploadPiece): Promise<string> {
+/** What an OpenAI-compatible endpoint takes: the file and the rest as a form. */
+function formOf(call: EndpointCall, piece: UploadPiece): FormData {
   const body = new FormData();
   body.set('file', new Blob([new Uint8Array(piece.bytes)], { type: piece.mime }), piece.name);
   if (call.model) { body.set('model', call.model); body.set('response_format', 'json'); }
   if (call.language) body.set(call.model && LANGUAGES_FIELD.test(call.model) ? 'languages[]' : 'language', call.language);
   if (call.prompt) body.set('prompt', call.prompt);
+  return body;
+}
+
+/** One request with its own timeout: the piece's text ('' when no words were heard). */
+async function ask(call: EndpointCall, piece: UploadPiece): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), call.timeoutMs);
   (timer as { unref?: () => void }).unref?.();
   try {
-    const response = await post(call, body, call.signal ? AbortSignal.any([controller.signal, call.signal]) : controller.signal);
+    const signal = call.signal ? AbortSignal.any([controller.signal, call.signal]) : controller.signal;
+    const response = call.deepgram
+      ? await post(call, new Blob([new Uint8Array(piece.bytes)], { type: piece.mime }), signal)
+      : await post(call, formOf(call, piece), signal);
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       if (response.status === 401 || response.status === 403) throw new WorkforceError('unavailable', 'The transcription provider rejected the account. Reconnect it in Settings › Models.', { details: { status: response.status } });
       if (response.status === 429) throw new WorkforceError('rate_limited', 'The transcription provider limit was reached. Try again later.');
       throw new WorkforceError('bad_request', 'The transcription service did not accept the audio. Check the speech-to-text model (routing.stt in settings.json).');
     }
-    const result = await readJson(response) as { text?: unknown } | null;
-    const textValue = result?.text;
+    const result = await readJson(response, call.deepgram ? MAX_TIMED_BYTES : MAX_ANSWER_BYTES) as { text?: unknown; results?: { channels?: Array<{ alternatives?: Array<{ transcript?: unknown }> }> } } | null;
+    const textValue = call.deepgram ? result?.results?.channels?.[0]?.alternatives?.[0]?.transcript : result?.text;
     // No text string at all is a broken or misconfigured server, never silence (SM9).
     if (typeof textValue !== 'string') throw new WorkforceError('unavailable', 'The transcription provider returned an invalid answer.');
     if (!textValue.trim()) return '';
@@ -172,9 +183,9 @@ async function ask(call: EndpointCall, piece: UploadPiece): Promise<string> {
 }
 
 /** One POST to the transcription endpoint; network failures become user-safe errors. */
-async function post(call: EndpointCall, body: FormData, signal: AbortSignal): Promise<Response> {
+async function post(call: EndpointCall, body: FormData | Blob, signal: AbortSignal): Promise<Response> {
   try {
-    const headers = { ...(call.key ? { Authorization: `Bearer ${call.key}` } : {}), ...call.headers };
+    const headers = { ...(call.key ? { Authorization: `${call.deepgram ? 'Token' : 'Bearer'} ${call.key}` } : {}), ...call.headers };
     return await call.fetch(call.url, { method: 'POST', headers, body, redirect: 'error', signal });
   } catch {
     if (signal.aborted) throw new WorkforceError('timeout', 'The transcription timed out. Try again when the connection is better.');
@@ -182,10 +193,10 @@ async function post(call: EndpointCall, body: FormData, signal: AbortSignal): Pr
   }
 }
 
-async function readJson(response: Response): Promise<unknown> {
+async function readJson(response: Response, most: number): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) throw new WorkforceError('unavailable', 'The transcription returned no answer.');
-  const { bytes, over } = await readUpTo(reader, MAX_ANSWER_BYTES);
+  const { bytes, over } = await readUpTo(reader, most);
   if (over) throw new WorkforceError('unavailable', 'The transcription answer is too large.');
   try { return JSON.parse(Buffer.from(bytes.buffer).toString('utf8')); } catch { throw new WorkforceError('unavailable', 'The transcription provider returned an invalid answer.'); }
 }
