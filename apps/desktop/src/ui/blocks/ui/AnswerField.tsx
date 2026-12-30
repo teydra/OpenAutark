@@ -40,7 +40,8 @@ export interface Answering {
 
 const MAX_FILES = 20; // what an answer carries (runtime/tasks/answer-files.ts)
 
-export function useAnswering(draftKey: string, initial = ''): Answering {
+/** `optional`: nothing is an answer too. */
+export function useAnswering(draftKey: string, initial = '', optional = false): Answering {
   const key = `${draftKey}.note`;
   const [text, keepText] = useDraft(key, initial);
   const [files, keepFiles] = useDraft<Attachment[]>(`${draftKey}.files`, []);
@@ -62,13 +63,13 @@ export function useAnswering(draftKey: string, initial = ''): Answering {
     add: (list) => { for (const file of list) void addOne(file); },
     remove: (file) => setFiles(now.current.files.filter((other) => other !== file)),
     uploading: uploads > 0,
-    ready: uploads === 0 && (Boolean(text.trim()) || files.length > 0 || mic.active || mic.transcribing),
+    ready: uploads === 0 && (optional || Boolean(text.trim()) || files.length > 0 || mic.active || mic.transcribing),
     take: async () => {
       const said = await mic.settle();
       if (said) setText(joinSaid(now.current.text, said));
       const words = now.current.text.trim();
       const sent = now.current.files;
-      if (!words && !sent.length) return undefined;
+      if (!optional && !words && !sent.length) return undefined;
       return { text: words, ...(sent.length ? { files: { files: sent.map((file) => file.fileId), names: sent.map((file) => file.name ?? 'File') } } : {}) };
     },
   };

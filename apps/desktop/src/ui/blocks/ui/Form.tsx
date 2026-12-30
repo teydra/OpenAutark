@@ -158,7 +158,7 @@ export function Form(props: AskWidgetProps) {
 
 function OneField(props: AskWidgetProps) {
   const field = fieldsOf(props.block.fields)[0]!;
-  const answering = useAnswering(props.draftKey, String(initialValue(field)));
+  const answering = useAnswering(props.draftKey, String(initialValue(field)), !field.required);
   return (
     <>
       {field.placeholder && <span class="field-label"><Inline text={field.label} /></span>}
