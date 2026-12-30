@@ -72,9 +72,16 @@ export function heldBack(page: MoonPage, step: MoonLine, n: number, written: Rea
   if (!sets && /^(?:box|pick|choice|upload|item|drawing field)$/.test(kindOf)) return 'you have to see how it is set now';
   if (!/\p{L}/u.test(own) || UNREAD.test(own)) return 'you have to see what it does';
   if (!sets && [...written].some((one) => page.order.includes(one) && !isSearch(page, one))) return 'it may send off what was written here';
+  return isFinal(page, n) ? 'you have to see what it does' : null;
+}
+
+/** By its name a press here sends, saves, pays, deletes or agrees: nothing takes it back. */
+export function isFinal(page: MoonPage, n: number): boolean {
+  const name = plain(page.what[n] ?? page.names[n] ?? '');
+  const own = plain(page.names[n] ?? '');
   const kind = classifyBrowserCommit({
     action: 'click', role: 'button', name: own, url: page.url, nearbyText: name,
     inForm: false, formHasText: page.order.some((one) => filled(page, one) && !isSearch(page, one)), formHasPayment: false,
   }).kind;
-  return kind !== 'none' || FINAL.test(name) || PRICE.test(name) ? 'you have to see what it does' : null;
+  return kind !== 'none' || FINAL.test(name) || PRICE.test(name);
 }
