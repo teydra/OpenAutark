@@ -30,6 +30,8 @@ public final class Host extends Activity {
             Log.i("TRIAL", "install status=" + status + " " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
             text.setText("Install status " + status);
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) startActivity((Intent) intent.getParcelableExtra(Intent.EXTRA_INTENT));
+        } else if (intent.hasExtra("do")) {
+            startService(new Intent(this, Work.class).putExtras(intent));
         } else if (intent.hasExtra("fetch")) {
             String from = intent.getStringExtra("fetch");
             new Thread(() -> { try { install(from); } catch (Exception error) { Log.e("TRIAL", "install failed", error); } }).start();

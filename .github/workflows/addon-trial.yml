@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [session, chrome]
+        way: [session, journey]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
