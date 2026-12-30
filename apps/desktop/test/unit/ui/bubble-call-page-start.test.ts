@@ -37,6 +37,7 @@ const STUBS: Record<string, string> = {
   'chat/call/mute.ts': `${signals({ callMuted: 'false' })} export const setCallMuted = () => {};`,
   'chat/call/realtime-call.ts': `${signals({ realtimeChat: 'null' })} export const talking = () => false; export const stopRealtime = () => {};`,
   'chat/call/call-view.ts': `${signals({ callShare: 'null', callShares: '[]' })} export const stopShare = () => {};`,
+  'chat/call/quiet-here.ts': nothing('inCall', 'leaveQuiet'),
   'chat/call/share-link.ts': 'export const watchShare = () => () => {};',
   'chat/call/CallCard.tsx': nothing('CallCard'),
   'chat/call/call-start.ts': `
