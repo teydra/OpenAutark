@@ -244,3 +244,28 @@ test('a program opened while they still spoke is waited for, not started again',
   assert.ok(later.took >= 900 && later.looks < 15, `${later.looks} looks`);
   await assert.rejects(begin(0, false), /no program "Mail"/);
 });
+
+test('a program opened while they still spoke that never came or was closed again is started when it is asked for once more', async () => {
+  for (const came of [false, true]) {
+    let now = 1000;
+    let mail = came;
+    const started: string[] = [];
+    const at = (hwnd: number, process: string, foreground: boolean) => ({ hwnd, title: process, process, pid: hwnd, rect: [0, 0, 800, 600], minimized: false, foreground, app: false });
+    const computer = {
+      windows: async () => (mail ? [at(9, 'Mail', true), at(7, 'Notes', false)] : [at(7, 'Notes', true)]),
+      nodes: async ({ window }: { window: number }) => ({ hwnd: window, title: 'x', popups: [], truncated: false, nodes: [
+        { d: 0, p: -1, rid: '1', role: 'window', name: `window ${window}`, rect: [0, 0, 800, 600] }, { d: 1, p: 0, rid: '2', role: 'button', name: `Button of ${window}`, rect: [10, 10, 80, 20], patterns: ['invoke'] },
+      ] }),
+    } as unknown as PcHands;
+    const side = new MoonPcSide({
+      computer, caller: {} as never, signal: new AbortController().signal, launch: async (name) => { started.push(name); mail = true; return true; }, wait: async (ms) => { now += ms; }, now: () => now,
+      ahead: { name: 'Mail', windows: [at(7, 'Notes', true)] as never, opened: Promise.resolve(true) },
+    });
+    const first = await side.step({ act: 'open', app: 'Mail' } as never);
+    assert.deepEqual([first.done, started], [came, []], 'the first time it is waited for');
+    mail = false;
+    const again = await side.step({ act: 'open', app: 'Mail' } as never);
+    assert.deepEqual([again.done, started], [true, ['Mail']]);
+    assert.match(JSON.stringify(again.screen?.nodes), /Button of 9/);
+  }
+});

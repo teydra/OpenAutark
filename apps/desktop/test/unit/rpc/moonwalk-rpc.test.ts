@@ -95,6 +95,7 @@ test('a start is checked before anything runs, and one job of theirs runs at a t
 test('words that are still being said are taken, and refused only when they are none', async () => {
   const { run } = rig();
   assert.deepEqual(await run('moonwalk.warm', { pc: true, words: 'Open Paint and' }), await run('moonwalk.warm', { pc: true }));
+  assert.deepEqual(await run('moonwalk.warm', { pc: true, words: '' }), { ready: false }, 'the moon was put away');
   await assert.rejects(run('moonwalk.warm', { pc: true, words: 7 }), { code: 'bad_request' });
 });
 

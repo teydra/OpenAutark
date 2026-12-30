@@ -17,6 +17,12 @@ test('only an app whose name was said is asked about, the one said last first', 
   ] as [string, string[]][]) assert.deepEqual(namedApps(APPS, words), want, words);
 });
 
+test('words that point at the screen name no app, so what they mean stays in front', () => {
+  const asked = ['WhatsApp', 'Maps', 'Telegram'];
+  for (const words of ['Teile das Bild hier über WhatsApp', 'Share this photo on WhatsApp', 'Copy these and open Maps', 'Schick diesen Link per Telegram', 'Dieses Bild auf WhatsApp']) assert.deepEqual(namedApps(asked, words), [], words);
+  for (const words of ['Where is there Diesel, look in Maps', 'Schau in Maps nach Paradies']) assert.deepEqual(namedApps(asked, words), ['Maps'], words);
+});
+
 test('an answer counts from nine in ten on, for an app that was asked about', () => {
   const asked = ['Paint', 'Uhr'];
   const answer = (choice: unknown, confidence: unknown) => ({ answers: [{ choice, confidence }] });

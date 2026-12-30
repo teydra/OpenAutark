@@ -89,8 +89,10 @@ export class MoonPcSide implements MoonPhoneSide {
   private calm = -Infinity;
   /** The field in which the step before this one marked everything: what is written there now takes its place. */
   private marked: string | undefined;
+  /** For the first `open` only: a program that never came or was closed again is started like any other. */
+  private ahead: PcAhead | undefined;
 
-  constructor(deps: PcSideDeps) { this.deps = deps; this.wanted = deps.window; }
+  constructor(deps: PcSideDeps) { this.deps = deps; this.wanted = deps.window; this.ahead = deps.ahead; }
 
   closed(pkg: string): string | undefined {
     if (pkg === OWN) return 'this is Autark\'s own window, no job works there: open the program with u "Name"';
@@ -166,7 +168,8 @@ export class MoonPcSide implements MoonPhoneSide {
 
   private async open(name: string): Promise<Answer> {
     const { computer, signal, caller } = this.deps;
-    const ahead = this.deps.ahead?.name === name ? this.deps.ahead : undefined;
+    const ahead = this.ahead?.name === name ? this.ahead : undefined;
+    this.ahead = undefined;
     const now = await computer.windows(signal);
     const windows = ahead?.windows ?? now;
     const had = new Set(windows.map((w) => w.hwnd));

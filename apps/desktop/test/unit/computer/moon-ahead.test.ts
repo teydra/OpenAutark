@@ -4,7 +4,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
-import { hearAhead, listPrograms, takeAhead, type AheadComputer } from '../../../src/runtime/computer/moon-ahead.ts';
+import { dropAhead, hearAhead, listPrograms, takeAhead, type AheadComputer } from '../../../src/runtime/computer/moon-ahead.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { FetchFn } from '../../../src/runtime/engines/http/common.ts';
 import { cleanupB055, toolCtx } from '../browser/b055-fakes.ts';
@@ -109,6 +109,20 @@ test('nothing opens any more once the job began, or while one runs', async () =>
   busy.live.begin({ job: 'Look at the page' } as never);
   await busy.hear('open Word');
   assert.deepEqual(busy.asked, []);
+});
+
+test('the moon put away while Luna is still asked: nothing opens, also not for the words that waited', async () => {
+  const waiting: (() => void)[] = [];
+  const r = await rig({ sure: () => new Promise((done) => { waiting.push(() => done(0.97)); }) });
+  for (const words of ['open Word', 'open Word and Excel']) await r.hear(words);
+  dropAhead(r.services);
+  waiting[0]!();
+  await settled();
+  assert.deepEqual([r.asked, r.did], [['open Word'], []]);
+  await r.hear('open Word');
+  waiting[1]!();
+  await settled();
+  assert.deepEqual(r.did, ['start Word'], 'opened again, the same words count');
 });
 
 test('words that hold a saved secret go to no model, and a question is paid for as the person\'s', async () => {

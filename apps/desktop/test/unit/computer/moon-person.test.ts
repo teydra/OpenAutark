@@ -79,10 +79,10 @@ test('a program opened while they still spoke is where the job begins, whatever 
   const computer = r.computer as never;
   listPrograms(r.services, computer);
   await settled();
-  hearAhead(r.services, 'I need Notepad for this', { computer, fetch: async () => Response.json({ answers: [{ choice: '0', confidence: 0.97 }] }) });
+  hearAhead(r.services, 'I need Notepad for a moment', { computer, fetch: async () => Response.json({ answers: [{ choice: '0', confidence: 0.97 }] }) });
   await settled();
   assert.deepEqual(r.launched, ['Notepad']);
-  await r.start('I need Notepad for this: what does it say?');
+  await r.start('I need Notepad for a moment: what does it say?');
   assert.deepEqual(r.launched, ['Notepad']);
   assert.deepEqual([...new Set(r.read)], [NOTEPAD]);
   assert.equal(r.live.state().jobs[0]!.end!.kind, 'answer');

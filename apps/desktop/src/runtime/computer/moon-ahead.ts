@@ -67,7 +67,7 @@ export function hearAhead(s: RuntimeServices, words: string, given: { computer?:
     onUsage: (used) => bookTurnCost(s, HUMAN_ID, REF, combineCosts([priceAttempt(s, used, used.usage, REF)])),
   }).then(async (answer) => {
     const said = appSaid(answer, named);
-    if (!said || round !== ahead.round || moonLiveOf(s).mine()) return; // the job began without it
+    if (!said || round !== ahead.round || moonLiveOf(s).mine()) return; // the job began without it, or the moon is closed
     await openAhead(s, ahead, computer, said.app, { asked: Math.round(performance.now() - from), sure: said.sure });
   }).catch(() => {}).finally(() => { // the job opens it itself then
     ahead.asking = false;
@@ -97,13 +97,19 @@ async function openAhead(s: RuntimeServices, ahead: Ahead, computer: AheadComput
 
 const fresh = (last: Opened): boolean => performance.now() - last.at < KEEP_MS;
 
-/** What was opened, for the job that starts now; what is still being asked opens nothing any more. */
-export function takeAhead(s: RuntimeServices): PcAhead | undefined {
+/** What is still being asked opens nothing any more: the job began, or they put the moon away. */
+export function dropAhead(s: RuntimeServices): void {
   const ahead = aheadOf(s);
-  const { last } = ahead;
   ahead.round += 1;
   ahead.last = ahead.next = undefined;
   ahead.heard = '';
+}
+
+/** What was opened, for the job that starts now. */
+export function takeAhead(s: RuntimeServices): PcAhead | undefined {
+  const ahead = aheadOf(s);
+  const { last } = ahead;
+  dropAhead(s);
   if (!last || !fresh(last)) return undefined;
   s.log.info('moonwalk begins where it was opened ahead', { ahead: Math.round(performance.now() - last.at) });
   return last;
