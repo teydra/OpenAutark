@@ -7,6 +7,7 @@ import type { MoonRun } from '../../shared/model/moon-call.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
+import { savedLogins } from '../moonwalk/saved-logins.ts';
 import { moonActive, moonSafe, workJob, type MoonWork as MoonJobWork, type MoonWorked } from '../moonwalk/work.ts';
 import { gotchaAction } from '../tools/builtin/gotcha.ts';
 import type { MoonGate } from './moon-gate.ts';
@@ -46,8 +47,8 @@ function preview(signal: AbortSignal, run: MoonRun): MoonRun {
       // Even in an agent's own tab, copy and cut could overwrite the person's clipboard.
       const clipboard = call.step.do === 'key' && (((held & 6) && /^(?:c|x|v|insert)$/.test(last))
         || ((held & 8) && (last === 'insert' || last === 'delete')));
-      if (call.step.do === 'upload' || call.step.do === 'secret' || clipboard) {
-        return { why: 'No files, logins or clipboard shortcuts in this preview.' };
+      if (call.step.do === 'upload' || clipboard) {
+        return { why: 'No files or clipboard shortcuts in this preview.' };
       }
     }
     const answer = await run(call);
@@ -70,5 +71,5 @@ const CUT = { answer: 'An interrupted step may have reached the page. Check the 
 export function workMoon(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
   const { run, human, gate, ...job } = work;
   const page = new MoonTabPage(preview(work.signal, run), { human, gate, passed: work.url, refuse, signal: work.signal });
-  return workJob(services, { ...job, page, cut: CUT }, options);
+  return workJob(services, { logins: savedLogins(services, work.payer), ...job, page, cut: CUT }, options);
 }

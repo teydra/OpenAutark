@@ -5,9 +5,12 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal } from './lease.ts';
-import type { PcRow } from './moon-pc-screen.ts';
+import type { PcReading, PcRow } from './moon-pc-screen.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { UiNode } from './tree.ts';
+
+/** What a step answers: whether it was done, else why not, and the screen after it. */
+export interface Answer { done: boolean; why?: string; over?: string; changed?: boolean; screen: PcReading['screen'] | null }
 
 export class Refused extends Error { readonly why: string; constructor(why: string) { super(why); this.why = why; } }
 

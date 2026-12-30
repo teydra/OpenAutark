@@ -58,6 +58,8 @@ export interface MoonPage {
   /** The address as it is (raw) and without secrets (url). */
   raw: string;
   url: string;
+  /** With `apps`: the site a browser shows, `app:<package>` or `pc:<program>`, '' where it can't be told for sure. */
+  readonly site?: string;
   /** The things of the last look, in reading order, and what stands about each. */
   order: number[];
   index: Record<number, number>;
@@ -112,9 +114,11 @@ export type MoonQuick = (now: MoonNow) => Promise<MoonFound | null>;
 
 /** The logins the agent handed over. The loop and the model see names only; a value goes from here to the hands. */
 export interface MoonLogins {
-  noted(host: string): string[];
-  open(): { name: string; about: string }[];
-  allow(name: string, host: string): void;
+  noted(place: string): string[];
+  /** Those that may be picked for a place none is noted for. */
+  open(place: string): { name: string; about: string }[];
+  /** Lets the picked one go there. False: it may not. */
+  allow(name: string, place: string): Promise<boolean>;
   about(name: string): string;
   value(ref: string, host: string): Promise<{ value: string } | { why: string }>;
 }

@@ -10,8 +10,9 @@ import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import type { MoonPhoneSide, MoonPhoneStep } from '../phone/moon-run.ts';
 import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
+import { fillPassword, withFilled, type LoginHands } from './moon-pc-login.ts';
 import { OBJECT, pcMark, pcNothing, pcScreen, wordsOf, type PcReading, type PcRow } from './moon-pc-screen.ts';
-import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf } from './moon-pc-steps.ts';
+import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf, type Answer } from './moon-pc-steps.ts';
 import { plain, windowNamed, worked, type PcAhead, type PcGlance } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
@@ -65,8 +66,6 @@ const TYPE_MAX = 4000;
 /** The helper clips a longer value: a piece of it can't be exchanged without losing the rest. */
 const WHOLE_VALUE = 3900;
 const KEPT = 4;
-
-interface Answer { done: boolean; why?: string; over?: string; changed?: boolean; screen: PcReading['screen'] | null }
 
 export class MoonPcSide implements MoonPhoneSide {
   readonly pc = true as const;
@@ -212,13 +211,13 @@ export class MoonPcSide implements MoonPhoneSide {
   // ---- reading ----
 
   private async read(): Promise<PcReading> {
-    const { computer, signal, caller } = this.deps;
+    const { signal } = this.deps;
     for (let tries = 0; ; tries += 1) {
       const window = await this.current();
       const process = !window ? '' : window.app ? OWN : window.process;
       if (!window || this.closed(process)) return this.keep(pcNothing(window, process));
       try {
-        const reading = this.keep(pcScreen(await computer.nodes({ window: window.hwnd, signal, caller }), { process, rect: window.rect }, 0));
+        const reading = this.keep(pcScreen(await this.hands.nodes(window.hwnd), { process, rect: window.rect }, 0));
         if (this.over.has(window.hwnd)) reading.screen.front = true;
         return reading;
       } catch (error) {
@@ -295,6 +294,7 @@ export class MoonPcSide implements MoonPhoneSide {
         return;
       }
       case 'text':
+        if (step.secret) return fillPassword(need(row), step.text ?? '', { site: before.screen.site, process: before.screen.pkg }, this.hands);
         if (step.row !== undefined) return this.write(need(row), step);
         await this.front(); // no field: the window itself takes the keys
         return this.type(step.text ?? '');
@@ -314,6 +314,8 @@ export class MoonPcSide implements MoonPhoneSide {
       default: throw new Refused('changed');
     }
   }
+
+  private readonly hands: LoginHands = { filled: new Set(), nodes: async (window) => withFilled(await this.deps.computer.nodes({ window, signal: this.deps.signal, caller: this.deps.caller }), this.hands.filled), element: (...a) => this.element(...a), front: () => this.front(), cursor: (row) => this.cursor(row), keys: (combo, sure) => this.keys(combo, sure), type: (text, sure) => this.type(text, sure) };
 
   private how(): { caller: ComputerCaller; signal: AbortSignal; motion?: MotionStyle; asked?: boolean } {
     const { caller, signal, motion, asked } = this.deps;
@@ -384,8 +386,8 @@ export class MoonPcSide implements MoonPhoneSide {
     }
   }
 
-  private async type(line: string): Promise<void> {
-    for (let at = 0; at < line.length; at += TYPE_MAX) await this.politely(() => this.deps.computer.type({ text: line.slice(at, at + TYPE_MAX), ...this.how() }));
+  private async type(line: string, sure?: () => Promise<void>): Promise<void> {
+    for (let at = 0; at < line.length; at += TYPE_MAX) await this.politely(() => this.deps.computer.type({ text: line.slice(at, at + TYPE_MAX), ...this.how() }), sure);
   }
 
   /** Sets the value of a field by itself. False: it did not take it. */
@@ -412,7 +414,7 @@ export class MoonPcSide implements MoonPhoneSide {
     if (!(await this.fresh(row))?.focused) await this.pointer(row, 'click');
   }
 
-  private async keys(combo: string): Promise<void> { await this.politely(() => this.deps.computer.key({ combo, ...this.how() })); }
+  private async keys(combo: string, sure?: () => Promise<void>): Promise<void> { await this.politely(() => this.deps.computer.key({ combo, ...this.how() }), sure); }
 
   /** Brings the job's window in front, for what goes through mouse and keyboard. */
   private async front(): Promise<void> {
@@ -424,10 +426,11 @@ export class MoonPcSide implements MoonPhoneSide {
     if (!focused) throw new Refused('over');
   }
 
-  /** The person goes first, and another agent finishes: a step waits for both a little, then it says so. */
-  private async politely<T>(go: () => Promise<T>): Promise<T> {
+  /** The person goes first, and another agent finishes: a step waits for both a little, then it says so. `sure` looks before each try. */
+  private async politely<T>(go: () => Promise<T>, sure?: () => Promise<void>): Promise<T> {
     for (const until = this.time() + YIELD_MS; ;) {
       try {
+        await sure?.();
         return await go();
       } catch (error) {
         const partly = error instanceof WorkforceError && error.details?.wheel !== undefined;

@@ -5,6 +5,7 @@
 import { nameOf, nameOnly } from './job-page.ts';
 import { pcStepOf, phoneStepOf, stepOf } from './job-steps.ts';
 import { isHidden } from './job-text.ts';
+import { ENTER, TRIES } from './login-tries.ts';
 import type { MoonCommand } from './types.ts';
 import { address } from './words.ts';
 import type { MoonLine } from './words.ts';
@@ -19,18 +20,26 @@ function commandOf(c: MoonLine): MoonCommand {
   return { do: c.do as MoonCommand['do'], n, text, old, enter, submit, keys, to, side, up, points, whole };
 }
 
+const LOCKS = 'and the site did not take it, a third try may lock the account: stop with x';
+
+/** What this step may send a form with: a button by its name, or Enter. Null: it sends nothing. */
+function senderOf(page: JobState['page'], c: MoonLine): string | null {
+  if (c.do === 'key') return /(?:^|\+)(?:enter|return)$/i.test(c.keys ?? '') ? ENTER : null;
+  return (c.do === 'press' || c.do === 'double') && c.n !== undefined && page.kinds[c.n] === '' ? nameOf(page, c.n) : null;
+}
+
 /** One command for the hands. A stored value goes from the logins into it and nowhere else. */
 async function hand(walk: JobState, c: MoonLine): Promise<string | null> {
   const { page } = walk;
   const command = commandOf(c);
   if (c.do === 'secret' && c.n !== undefined) {
     const ref = c.ref ?? '';
-    const host = walk.host();
+    const host = walk.place();
     const v = walk.logins ? await walk.wait(walk.logins.value(ref, host)) : { why: 'no logins were handed over' };
     if ('why' in v) return v.why;
     command.open = isUser(ref);
     if (!command.open && !isHidden(page, c.n)) return `${c.n} "${nameOf(page, c.n)}" is no password field, everybody could read it there`;
-    if (!command.open && (walk.put.get(`${host} ${ref}`) ?? 0) >= 2) return 'this password went in here twice already and the site did not take it, a third try may lock the account: stop with x';
+    if (!command.open && walk.tries.fills(host, ref) >= TRIES) return `this password went in here twice already ${LOCKS}`;
     command.text = v.value;
     command.host = host;
   }
@@ -39,9 +48,14 @@ async function hand(walk: JobState, c: MoonLine): Promise<string | null> {
     const r = 35 * Math.min(w, h);
     command.points = ROUND.map(([x, y]) => [50 + (x * r) / w, 50 + (y * r) / h]);
   }
+  const place = walk.place();
+  const by = walk.loginStands() ? senderOf(page, c) : null;
+  if (by !== null && walk.tries.sends(place, by) >= TRIES) return `this password was sent from here twice already ${LOCKS}`;
   walk.alive();
   walk.step(told(page, c));
-  return page.do(command);
+  const why = await page.do(command);
+  if (!why && by !== null) walk.tries.send(place, by);
+  return why;
 }
 
 function told(page: JobState['page'], c: MoonLine): string {
@@ -91,10 +105,15 @@ function keep(walk: JobState, c: MoonLine, label: string): void {
   const { n } = c;
   walk.acted += 1;
   walk.lastOne = c;
-  if (c.do === 'secret' && !isUser(c.ref ?? '')) walk.often(c.ref ?? '');
+  if (c.do === 'secret' && !isUser(c.ref ?? '')) walk.tries.fill(walk.place(), c.ref ?? '');
   const writes = /^(?:type|add|change|secret)$/.test(c.do);
   const kind = n === undefined || c.submit ? '' : page.kinds[n] ?? '';
+  if (writes || walk.going) walk.typed.clear(); // handed on: the PIN or the next amount starts afresh
+  else walk.typed.other();
+  if (walk.going) walk.out.push(walk.going);
+  walk.going = null;
   walk.dirty = !writes || !!c.enter;
+  if (c.do === 'address' && page.apps) walk.opened(c.text ?? '');
   if (writes && n !== undefined) walk.written.add(n);
   if (writes || /^(?:box|pick|choice|upload)$/.test(kind)) walk.wrote = true;
   walk.did.push(didOf(c, label, c.to === undefined ? '' : nameOf(page, c.to)));

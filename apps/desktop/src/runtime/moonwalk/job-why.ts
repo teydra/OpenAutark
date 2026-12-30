@@ -4,6 +4,7 @@
 
 /** The first that fits counts. */
 export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] = [
+  ['old_app', /is too old to fill a login/], // first: it follows another reason
   // the thing itself
   ['gone', /is not on the page any more|is not on this page|has nothing with these words/],
   ['covered', /lies over/],
@@ -25,14 +26,14 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['not_shown', /do not stand on (?:the|any) page/],
   // somebody else, or not allowed
   ['locked', /is locked, only the person can open it/],
-  ['secret_field', /a secret field, only the person fills it/],
+  ['secret_field', /a secret field: only a saved login goes in there|a secret field, no user name goes in there/],
   ['person_touched', /the person is using the mouse|Android broke the touch off/],
   ['agent_has_it', /another agent has the mouse/],
   ['autark_itself', /this is Autark(?: itself|'s own window)/],
   ['permission', /asks here for a permission|asks for a permission or a password here/],
   ['other_app', /this job may only work in/],
   ['not_here', /this can't be done here|opens apps, not addresses/],
-  ['login', /no logins were handed over|is no password field|this password went in here twice|asks for a login now|sign in with|signing in by itself/],
+  ['login', /takes no saved login|this saved login can't be typed|no logins were handed over|is no password field|this password went in here twice|this password was sent from here twice|asks for a login now|sign in with|signing in by itself/],
   // held back until somebody looked (ahead.ts)
   ['same_name', /several things here have this name/],
   ['no_such_name', /nothing here has this name|it names nothing/],

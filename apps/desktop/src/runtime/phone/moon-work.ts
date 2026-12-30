@@ -8,6 +8,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { MOON_STOPPED } from '../browser/moon-live.ts';
 import { MoonTabPage } from '../browser/moon-page.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
+import { savedLogins } from '../moonwalk/saved-logins.ts';
 import { moonActive, moonSeats, moonWords, workJob, type MoonWork, type MoonWorked } from '../moonwalk/work.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
 import { MoonBubble } from './moon-bubble.ts';
@@ -97,7 +98,7 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
     // person paused it; behind a lock the app opens and the screen says so (moon-run.ts).
     const page = new MoonTabPage(hand.run, { apps: true, signal });
     const worked = await workJob(services, {
-      ...rest, url: undefined, signal, page, rules: PHONE_RULES, cut: CUT,
+      logins: savedLogins(services, work.payer), ...rest, url: undefined, signal, page, rules: PHONE_RULES, cut: CUT,
       // An agent hears that its app is missing. A person's job goes on, like one that names none; ✕ and Stop still end it.
       ...(app ? { startApp: () => hand.start(app).catch((error: unknown) => {
         if (!without || signal.aborted) throw error;

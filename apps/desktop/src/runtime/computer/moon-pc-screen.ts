@@ -5,6 +5,7 @@
 
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 import type { Box, MoonNode, MoonScreen } from '../phone/moon-touch.ts';
+import { browsersOwn, pcSite, pcTakesLogin } from './moon-pc-login.ts';
 import type { WindowInfo, WindowNodes } from './service.ts';
 import type { UiNode } from './tree.ts';
 
@@ -68,6 +69,7 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
 
   const nodes: Row[] = [];
   const rows: PcRow[] = [];
+  const takes = pcTakesLogin(read, window.process);
   /** Per element: the row it became or, when it is none, the row it belongs to. -2: it and all in it is left out. */
   const place: number[] = [];
   const starts: { bounds: Box; name: string; from: number }[] = [];
@@ -103,6 +105,7 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
         ...state, cls: 'EditText', edit: true, clickable: true, ...(id ? { id } : {}), ...(node.name ? { hint: node.name.slice(0, TEXT_MAX) } : {}),
         ...(secret ? { password: true, ...(value ? { filled: true } : {}) } : value ? { text: value } : {}),
         ...(!secret && many(node) ? { lines: true, long: true } : {}), ...(node.up ? { up: true } : {}), ...(node.down ? { down: true } : {}),
+        ...(takes(i) ? { login: true } : {}), ...(node.password && browsersOwn(read, window.process, i) ? { apart: true } : {}),
       }, parent, source);
       return;
     }
@@ -147,7 +150,7 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
 
   return {
     screen: {
-      id, nodes, pkg: window.process, title: read.title, window: read.hwnd, width: Math.max(1, width), height: Math.max(1, height),
+      id, nodes, pkg: window.process, site: pcSite(read, window.process), title: read.title, window: read.hwnd, width: Math.max(1, width), height: Math.max(1, height),
       covers: starts, ...(starts.length ? { front: true } : {}),
     },
     rows, origin: { x, y },

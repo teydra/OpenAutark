@@ -9,6 +9,7 @@ import { MoonTabPage } from '../browser/moon-page.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { moonMarksOf } from '../moonwalk/marks.ts';
+import { savedLogins } from '../moonwalk/saved-logins.ts';
 import { moonActive, moonSeats, moonWords, workJob, type MoonWork, type MoonWorked } from '../moonwalk/work.ts';
 import { MoonPhone } from '../phone/moon-run.ts';
 import type { MoonScreen } from '../phone/moon-touch.ts';
@@ -78,7 +79,7 @@ export async function workPcMoon(services: RuntimeServices, work: PcMoonWork, op
   try {
     const page = new MoonTabPage(hand.run, { apps: true, pc: true, signal });
     const worked = await workJob(services, {
-      ...rest, url: undefined, page, rules: PC_RULES, cut: CUT,
+      logins: savedLogins(services, work.payer), ...rest, url: undefined, page, rules: PC_RULES, cut: CUT,
       ...(app ? { startApp: async () => {
         // An agent hears that its program is missing. A person's job goes on from what is in front, like one that names none.
         await hand.start(app).catch((error: unknown) => { if (!asked || signal.aborted) throw error; });

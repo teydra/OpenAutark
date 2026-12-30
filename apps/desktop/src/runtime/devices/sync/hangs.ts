@@ -57,6 +57,9 @@ export function waits(s: RuntimeServices, wire: Wire, others: (task: string) => 
   }
 }
 
+/** On a company's PC: whether a row waits for a to-do that is private on a member's PC now. */
+export const isWaiting = (s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>): boolean => new KvRepo(s.db).get<string>(HUNG, `${wire.k}/${wire.id}`) !== undefined;
+
 /**
  * To another PC of the company: a row that waits here for a to-do goes out with it. So that PC waits as well, and a row
  * without one says that it was taken out, not that the to-do is private.

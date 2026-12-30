@@ -72,11 +72,11 @@ export function address(a: string | null | undefined, here: string | null | unde
 
 /**
  * One line of the model. Beside what the hands can do (MoonCommand) there are lines only the job loop answers:
- * ask = the person is asked and answers, lines = show lines with these words, more = the JOB breaks off and its rest
+ * pad = keys pressed by the signs on them (pad.ts), ask = the person is asked and answers, lines = show lines with these words, more = the JOB breaks off and its rest
  * is still being spoken, done and stop = the end.
  */
 export interface MoonLine extends Omit<MoonCommand, 'do'> {
-  do: MoonCommand['do'] | 'ask' | 'lines' | 'more' | 'done' | 'stop';
+  do: MoonCommand['do'] | 'pad' | 'ask' | 'lines' | 'more' | 'done' | 'stop';
   /** A step prepared for a page not seen yet: the name of its thing, which has no number so far (ahead.ts). */
   ahead?: string;
   /** press: words after the number that belong to no command. */
@@ -99,7 +99,7 @@ const undressed = (line: string): string => line.trim().replace(/^[-*•] /, '')
   .replace(/^(?:press|click|tap|pick|box|k) (?=\d{3,4}$)/i, '');
 
 /** A line that can't be read, but was meant as a command. Every other one is talk: it is passed over, and what follows it goes. */
-export const meant = (line: string): boolean => /^(?:!|\?|=|\.\.\.|…|\d{3,4}(?!\d)|> ?(?:"|[ts] )|a \d|[tscpwkorhdgfvlbux] )/.test(undressed(line));
+export const meant = (line: string): boolean => /^(?:!|\?|=|\.\.\.|…|\d{3,4}(?!\d)|> ?(?:"|[ts] )|a \d|[tscpwkorhdgfvlbuxn] )/.test(undressed(line));
 
 /** Whether the words behind a number only repeat the name of its thing ("104 Reply"). "104 is the Reply button" is a sentence. */
 export function repeatsName(tail: string, name: string): boolean {
@@ -124,6 +124,7 @@ export function parse(line: string): MoonLine | null {
   if ((r = m(`([tas]) (\\d{3,4}) ${Q}`))) return { do: r[1] === 'a' ? 'add' : 'type', n: +r[2], text: un(r[3]), enter: r[1] === 's' };
   if ((r = m(`c (\\d{3,4}) ${Q} ${Q}`))) return { do: 'change', n: +r[1], old: un(r[2]), text: un(r[3]) };
   if ((r = m('p (\\d{3,4}) "?@?([\\w-]+\\.\\w+)"?'))) return { do: 'secret', n: +r[1], ref: `@${r[2]}` };
+  if ((r = m(`n ${Q}`))) return { do: 'pad', text: un(r[1]) };
   if ((r = m(`w ${Q}`))) return { do: 'write', text: un(r[1]) };
   if ((r = m(`(!?) ?k "?([^\\s"]+)"?(?: ${Q})?`)) && (r[1] || r[3] === undefined)) return { do: 'key', keys: r[2], ...(r[1] ? { final: un(r[3]) } : {}) };
   if ((r = m(`(!?) ?([orh]) (\\d{3,4})(?: ${Q})?`)) && (r[1] || r[4] === undefined)) {

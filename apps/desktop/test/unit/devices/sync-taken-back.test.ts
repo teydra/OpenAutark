@@ -541,6 +541,73 @@ test('on her other PC the steps stay under the quest she made private as well', 
   assert.deepEqual([a, lena, second].map(tree), [['Book the stand'], whole, whole]);
 });
 
+/** All that went to a PC since then, as text. */
+const wentTo = (net: Net, pc: Pc, since: number): string => JSON.stringify(net.calls.slice(since).filter((call) => call.to === pc.id));
+
+for (const who of ['Tom', 'the company'] as const) for (const away of [false, true]) {
+  test(`a step ${who} takes out of her quest, or moves to another, goes from her PC and comes back with the step${away ? ' (her PC was away)' : ''}`, async () => {
+    const { net, a, b, lena, tom, quest, his } = await twoOffices();
+    const hall = todo(tom, 'The hall');
+    await back(net);
+    const pc = who === 'Tom' ? tom : a;
+    for (const parentId of [null, hall.id]) {
+      assert.deepEqual(tree(lena), WHOLE);
+      const since = net.calls.length;
+      if (away) { net.part(a, lena); net.part(b, lena); }
+      later(pc, () => pc.h.tasks.update(his.id, { parentId, title: 'Build it at the lake' }, 'human'));
+      await settled();
+      if (away) { net.together(a, lena); net.together(b, lena); }
+      await back(net);
+      assert.deepEqual(tree(lena), ['Book the stand < The fair', 'The fair']);
+      later(pc, () => pc.h.tasks.update(his.id, { title: 'Build it at the river' }, 'human')); // no more of it reaches her
+      await back(net);
+      assert.deepEqual(tree(lena), ['Book the stand < The fair', 'The fair']);
+      assert.ok(wentTo(net, lena, since).includes(his.id), 'its removal is seen here');
+      assert.doesNotMatch(wentTo(net, lena, since), /lake|river|The hall/);
+      assert.deepEqual([a, b, tom].map((one) => one.h.tasks.get(his.id)?.parentId ?? null), Array(3).fill(parentId), 'the step itself stays');
+      later(pc, () => pc.h.tasks.update(his.id, { parentId: quest.id, title: 'Build the stand' }, 'human'));
+      await back(net);
+    }
+    assert.deepEqual(tree(lena), WHOLE);
+  });
+}
+
+test('her own step taken out of her quest stays on her PC, and of a to-do she never had she hears nothing', async () => {
+  const { net, a, lena, hers } = await twoOffices();
+  const since = net.calls.length;
+  const other = a.h.tasks.create({ title: 'Order the chairs', assigneeKind: 'human', createdBy: 'human', assigneeId: TOM });
+  later(a, () => a.h.tasks.update(hers.id, { parentId: null }, 'human'));
+  await back(net);
+  later(a, () => a.h.tasks.update(other.id, { title: 'Order the tables' }, 'human'));
+  await back(net);
+  assert.deepEqual(tree(lena), ['Book the stand', 'Build the stand < The fair', 'The fair']);
+  assert.ok(!wentTo(net, lena, since).includes(other.id));
+});
+
+test('a step the company changes while her quest is private stays under it on her PC', async () => {
+  const { net, a, lena, his, share } = await twoOffices();
+  await share(false);
+  later(a, () => a.h.tasks.update(his.id, { title: 'Build a big stand' }, 'human'));
+  await back(net);
+  assert.ok(tree(lena).some((line) => line.endsWith('stand < The fair') && line.startsWith('Build')), tree(lena).join(', '));
+  await share(true);
+  assert.deepEqual(tree(lena), ['Book the stand < The fair', 'Build a big stand < The fair', 'The fair']);
+});
+
+test('a step taken out goes from both PCs of hers', async () => {
+  const { net, a, lena } = await start();
+  person(a, TOM, 'Tom');
+  const second = await secondSeat(net, a, lena);
+  const quest = todo(lena, 'The fair');
+  await settled();
+  const his = under(a, 'Build the stand', quest.id, { assigneeId: TOM });
+  await back(net);
+  assert.deepEqual([lena, second].map(tree), Array(2).fill(['Build the stand < The fair', 'The fair']));
+  later(a, () => a.h.tasks.update(his.id, { parentId: null }, 'human'));
+  await back(net);
+  assert.deepEqual([a, lena, second].map(tree), [['Build the stand', 'The fair'], ['The fair'], ['The fair']]);
+});
+
 test('an appointment of the company for a to-do she made private stays with it on her PC, and is for it again at the company once she shares it', async () => {
   const { net, a, lena } = await start();
   const slides = todo(lena, 'Prepare the slides');

@@ -47,6 +47,7 @@ export class MoonTabPage implements MoonPage {
   focus: number | null = null;
   raw = '';
   url = '';
+  site = '';
   order: number[] = [];
   index: Record<number, number> = {};
   kinds: Record<number, string> = {};
@@ -213,6 +214,7 @@ export class MoonTabPage implements MoonPage {
     this.focus = view.focus;
     this.raw = view.raw;
     this.url = view.url;
+    this.site = view.site ?? '';
     this.ask = view.ask;
     this.dialog = view.dialog;
     this.pending = view.pending;
