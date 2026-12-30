@@ -1,6 +1,7 @@
 // Another app as the next step of a phone job: "Settings, battery", said while a chat is open. Two kinds of yes-or-no questions go along with
 // the ones about the screen (quick.ts), only for apps the order names, so the list of what is installed never goes to a model.
-// Asked about 63 orders on pretend screens (30.12.2026): 22 of 28 opened the right app, none of the other 35 opened one.
+// Asked about 79 orders on pretend screens, with the phone in German and in English (30.12.2026): 43 of 56 opened the right app, none of the
+// other 102 opened one.
 // Owns: which apps are asked about, the questions, and what their answers count as. Never: sends anything or opens an app.
 
 import { namedApps } from './app-said.ts';
@@ -11,6 +12,10 @@ import type { MoonNow } from './types.ts';
 const SURE = 0.8;
 const BEFORE = 0.5;
 
+/** The apps every phone has, as its icons call them in German and in English: "Einstellungen, Akku" on a phone set to English. */
+const SAME = [['settings', 'einstellungen'], ['clock', 'uhr'], ['calendar', 'kalender'], ['camera', 'kamera'], ['gallery', 'galerie'], ['phone', 'telefon'],
+  ['messages', 'nachrichten'], ['contacts', 'kontakte'], ['calculator', 'rechner'], ['weather', 'wetter'], ['files', 'dateien']];
+
 const plain = (text: string): string => ` ${text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 
 /**
@@ -20,7 +25,9 @@ const plain = (text: string): string => ` ${text.normalize('NFKC').toLowerCase()
 export function openable({ job, look, page, did, last }: Pick<MoonNow, 'job' | 'look' | 'page' | 'did' | 'last'>, apps: readonly string[]): string[] {
   if (!page.apps || page.pc || did.slice(last?.did ?? 0).some((one) => one.startsWith('went to "'))) return [];
   const here = [look.head, ...page.order.map((n) => page.names[n] ?? '')].map(plain);
-  return namedApps(apps, last?.words ?? job, 1).filter((app) => !here.some((text) => text.includes(plain(app))));
+  const words = last?.words ?? job;
+  const other = SAME.filter((names) => names.some((name) => plain(words).includes(plain(name)))).flat();
+  return namedApps(apps, [...other, words].join(' '), 1).filter((app) => !here.some((text) => text.includes(plain(app))));
 }
 
 export const appQuestions = (apps: readonly string[]): Record<string, unknown>[] => (apps.length ? [

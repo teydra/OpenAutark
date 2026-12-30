@@ -102,4 +102,6 @@ test('no question about an app whose name stands on the screen, nor about any ap
   assert.deepEqual(openable(now, APPS), []);
   assert.deepEqual(openable({ ...now, job: 'Open maps.' }, APPS), ['Maps']);
   assert.deepEqual(openable({ ...now, job: 'Open maps.' }, []), []);
+  assert.deepEqual(openable({ ...now, job: 'Einstellungen, Akku.' }, ['Settings', 'Maps']), ['Settings'], 'the phone speaks English, the order German');
+  assert.deepEqual(openable({ ...now, job: 'Kalender.' }, APPS), [], 'and on the screen it is the press on it again');
 });
