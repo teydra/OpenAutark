@@ -98,8 +98,8 @@ export class MediaLeg {
     this.sight = deps.sight?.(callId);
     this.playback = new PlaybackWatch({
       now: deps.now,
-      changed: (still, ms, by) => {
-        this.tell({ type: PLAYBACK, still, ms: Math.round(ms), ...(by ? { by } : {}) } satisfies PlaybackEvent);
+      changed: (still, ms, why, by) => {
+        this.tell({ type: PLAYBACK, still, ms: Math.round(ms), ...(why ? { why } : {}), ...(by ? { by } : {}) } satisfies PlaybackEvent);
         if (still) deps.phone?.mend('still');
       },
       repair: (step) => { void this.replay(step); },

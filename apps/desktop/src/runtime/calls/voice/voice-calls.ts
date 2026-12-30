@@ -232,7 +232,7 @@ export class VoiceCalls {
         continue;
       }
       if (event.type === CALL_FROM) { quiet(() => this.s.log.info('call started from', { callId, by: String(event.by ?? '').slice(0, 20) }), undefined); continue; }
-      if (event.type === PLAYBACK) quiet(() => this.s.log.warn('call voice playback', { callId, still: event.still === true, ms: Number(event.ms) || 0, by: String(event.by ?? '').slice(0, 20) }), undefined);
+      if (event.type === PLAYBACK) quiet(() => this.s.log.warn('call voice playback', { callId, still: event.still === true, ms: Number(event.ms) || 0, why: String(event.why ?? '').slice(0, 80), by: String(event.by ?? '').slice(0, 20) }), undefined);
       if (event.type === MIC_LOUD) this.hangUps.loud(held); else if (event.type === ARRIVAL) this.arrived(held, event.ms); else held.session?.feed?.(event);
     }
   }
