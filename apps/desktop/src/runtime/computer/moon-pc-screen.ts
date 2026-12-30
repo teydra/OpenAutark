@@ -156,7 +156,7 @@ export function pcNothing(window: WindowInfo | undefined, process: string): PcRe
   };
 }
 
-/** What a reading shows, to tell whether a step changed anything. */
-export function pcMark({ screen }: PcReading): string {
-  return JSON.stringify([screen.window, screen.title, screen.nodes.map((n) => [n.cls, n.text, n.desc, n.checked, n.selected, n.enabled, n.focused, n.bounds])]);
+/** What a reading shows, to tell whether a step changed anything. A scroll moves the focus at once and the page later: `focus` false leaves it out. */
+export function pcMark({ screen }: PcReading, focus = true): string {
+  return JSON.stringify([screen.window, screen.title, screen.nodes.map((n) => [n.cls, n.text, n.desc, n.checked, n.selected, n.enabled, focus && n.focused, n.bounds])]);
 }

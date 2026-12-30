@@ -93,9 +93,10 @@ export interface MoonLine extends Omit<MoonCommand, 'do'> {
 
 const Q = '"((?:[^"\\\\]|\\\\.)*)"';
 
-/** A command in the dress a model puts on it now and then: as code, bold, as a list item, or with the word for a press. */
+/** A command in the dress a model puts on it now and then: as code, bold, as a list item, or with a word for a press: its own, the kind
+ *  the page shows ("pick 116") or the k of a key, which never has three digits. */
 const undressed = (line: string): string => line.trim().replace(/^[-*•] /, '').replace(/^(`+|\*\*)(.+)\1$/, '$2').trim()
-  .replace(/^(?:press|click|tap) (?=\d{3,4}$)/i, '');
+  .replace(/^(?:press|click|tap|pick|box|k) (?=\d{3,4}$)/i, '');
 
 /** A line that can't be read, but was meant as a command. Every other one is talk: it is passed over, and what follows it goes. */
 export const meant = (line: string): boolean => /^(?:!|\?|=|\.\.\.|…|\d{3,4}(?!\d)|> ?(?:"|[ts] )|a \d|[tscpwkorhdgfvlbux] )/.test(undressed(line));
@@ -147,3 +148,8 @@ export function parse(line: string): MoonLine | null {
   if ((r = m(`([=x]) ${Q}(?: ${Q})?`) ?? /^([=x]) "(.*?)"(?: "(.*)")?$/.exec(s))) return { do: r[1] === '=' ? 'done' : 'stop', text: un(r[2]), shown: un(r[3]) };
   return null;
 }
+
+/** Whether an order is German: two different everyday words no English order has. The rules are in English, and a small model answered
+ *  every second German order in English (30.12.2026). */
+export const inGerman = (order: string): boolean =>
+  new Set(order.toLowerCase().match(/(?<!\p{L})(?:und|der|das|den|dem|ein|eine|einen|auf|mit|bei|ist|nicht|bitte|für|zu|von|im|mir|mich|ich|wie|öffne|schick|schreib)(?!\p{L})/gu)).size >= 2;

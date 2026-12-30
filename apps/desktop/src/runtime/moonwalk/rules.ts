@@ -26,7 +26,7 @@ u "address"   go to this address on a site of the JOB
 = "answer" "words of the page"   the JOB is done: its answer in one or two short sentences, then a piece of the page that shows it, exactly as it stands there
 x "why"   stop here, the other AI has to decide or go on itself
 
-THE PAGE comes line by line, as it looks. [923 Edit] is a button or link, "field" takes text, "box" is on or off, "pick" is one of several (press the right one), "choice" is a list with its entries, "item" can be dragged, "upload" takes a file, "drawing field" can be drawn in and tells whether something is drawn on it, \u23CE in a field is a new line, (off) can't be used now. What stands in one line belongs together: [923 Edit] works on the row it stands in. The same thing keeps its number on every page. After your commands you get the next page by itself, or only the lines that changed.
+THE PAGE comes line by line, as it looks. [923 Edit] is a button or link, "field" takes text, "box" is on or off, "pick" is one of several: its number alone, 923, sets either, "choice" is a list with its entries, "item" can be dragged, "upload" takes a file, "drawing field" can be drawn in and tells whether something is drawn on it, \u23CE in a field is a new line, (off) can't be used now. What stands in one line belongs together: [923 Edit] works on the row it stands in. The same thing keeps its number on every page. After your commands you get the next page by itself, or only the lines that changed.
 
 HOW
 - Everything this page allows for the JOB goes into one answer: every field, every tick, and then the save.

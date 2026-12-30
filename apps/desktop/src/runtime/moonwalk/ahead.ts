@@ -55,9 +55,10 @@ export function thingFor(page: MoonPage, step: MoonLine): { n: number } | { why:
 
 /**
  * Why a prepared step does not run by itself on this page, or null. `written`: the fields this job wrote into. Beside one that
- * is still there every button may send it off, whatever it is called and in whatever language.
+ * is still there every button may send it off, whatever it is called and in whatever language. `seen`: the press was chosen with
+ * this page in view (a quick press), so a box or a pick that stands on "off" may be set. One that is on stays: a press would undo it.
  */
-export function heldBack(page: MoonPage, step: MoonLine, n: number, written: ReadonlySet<number>): string | null {
+export function heldBack(page: MoonPage, step: MoonLine, n: number, written: ReadonlySet<number>, seen = false): string | null {
   if (page.ask) return 'the page asks something first';
   if (step.do === 'type') {
     if (filled(page, n)) return 'something stands in this field already';
@@ -66,9 +67,11 @@ export function heldBack(page: MoonPage, step: MoonLine, n: number, written: Rea
   const name = plain(page.what[n] ?? page.names[n] ?? '');
   const own = plain(page.names[n] ?? '');
   if (isField(page, n)) return null; // only puts the cursor there
-  if (/^(?:box|pick|choice|upload|item|drawing field)$/.test(page.kinds[n] ?? '')) return 'you have to see how it is set now';
+  const kindOf = page.kinds[n] ?? '';
+  const sets = seen && /^(?:box|pick)$/.test(kindOf) && page.state[n] === 'off';
+  if (!sets && /^(?:box|pick|choice|upload|item|drawing field)$/.test(kindOf)) return 'you have to see how it is set now';
   if (!/\p{L}/u.test(own) || UNREAD.test(own)) return 'you have to see what it does';
-  if ([...written].some((one) => page.order.includes(one) && !isSearch(page, one))) return 'it may send off what was written here';
+  if (!sets && [...written].some((one) => page.order.includes(one) && !isSearch(page, one))) return 'it may send off what was written here';
   const kind = classifyBrowserCommit({
     action: 'click', role: 'button', name: own, url: page.url, nearbyText: name,
     inForm: false, formHasText: page.order.some((one) => filled(page, one) && !isSearch(page, one)), formHasPayment: false,
