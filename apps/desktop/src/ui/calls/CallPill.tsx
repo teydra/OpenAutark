@@ -10,6 +10,7 @@ import { addBackLayer } from '../lib/back-layers.ts';
 import { conversationMap, isMobile, shownConversationId } from '../lib/store.ts';
 import { isRoom, openMeeting } from '../meeting/open-meeting.ts';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
+import { quietHere } from '../chat/call/quiet-here.ts';
 import { Icon } from '../lib/ui.tsx';
 import { answerIncoming, callable, hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
 import { answerRequest, callLink, callRequest, navigate, route, type AnswerRequest, type CallRequest } from '../lib/router.ts';
@@ -126,7 +127,7 @@ function CallPill(props: { state: CallLiveState }) {
       {shown && <span class="call-pill-share" title={`Sharing your ${shown}`}><Icon name={shown === 'camera' ? 'camera' : 'monitor'} size={12} /></span>}
       {meeting && !!chat?.unread && <span>{chat.unread} unread</span>}
     </button>
-    <button type="button" class="icon-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={() => setCallMuted(!muted)}><Icon name="microphone" size={18} /></button>
+    {!quietHere(props.state.conversationId) && <button type="button" class="icon-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={() => setCallMuted(!muted)}><Icon name="microphone" size={18} /></button>}
     <button type="button" class="icon-button" aria-label={meeting ? 'Leave meeting' : 'End call'} onClick={() => hangUp(props.state.conversationId, props.state.callId)}><Icon name="phone-disconnect" size={18} /></button></div>
   );
 }

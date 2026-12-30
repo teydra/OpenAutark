@@ -38,6 +38,7 @@ import { TurnMeter } from '../call/turn-meter.ts';
 import { browserCapture, ConversationCapture } from './conversation-audio.ts';
 import type { CaptureDeps } from './conversation-audio.ts';
 import { browserSpeech, type SpeechOutput } from './device-speech.ts';
+import { stayIn } from '../call/quiet-here.ts';
 import { peerVoiced } from '../call/voice-out.ts';
 import { shownWith } from '../call/call-view.ts';
 import type { ResultOf } from '../../../shared/api/methods.ts';
@@ -68,6 +69,8 @@ export interface PageConversationDeps {
   nameOf?(agentId: string): string | undefined;
   /** Meetings v2: the chat call's live voice arrives here from another person's PC (call/voice-out.ts). */
   voicedElsewhere?(conversationId: string): boolean;
+  /** Another device of the person took the call's sound, and this one is still in it (call/quiet-here.ts). */
+  takenOver?(conversationId: string, callId: string): void;
   /** Owner 19.11.2026: the picture this device shows on the chat's call (call/call-view.ts shownWith). */
   shown?(conversationId: string, chatRef?: string): Promise<Attachment[]>;
   publish(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void;
@@ -138,6 +141,7 @@ export class PageConversation {
         return deps.shown?.(id, ref) ?? Promise.resolve([]);
       },
       voicedElsewhere: (conversationId) => deps.voicedElsewhere?.(conversationId) ?? false,
+      takenOver: (conversationId, callId) => deps.takenOver?.(conversationId, callId),
     });
     deps.rpc.onOpen?.(() => { void this.sessions.resync(); }); // a call the PC ended while the connection was away
   }
@@ -433,6 +437,7 @@ export function createBrowserConversation(publish: PageConversationDeps['publish
     nameOf: (agentId) => agentMap.peek().get(agentId)?.name,
     shown: shownWith,
     voicedElsewhere: (conversationId) => peerVoiced.peek().has(conversationId),
+    takenOver: stayIn,
     publish,
     after: (ms, fn) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
     newId: () => newId('msg'),

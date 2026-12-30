@@ -6,7 +6,9 @@ import { AudioPicker } from '../calls/AudioPicker.tsx';
 import { CameraPicture } from '../camera/CameraPicture.tsx';
 import { audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRoute } from '../calls/phone-route.ts';
 import { callShares, canShare, flipCamera, openCamera, shareReady, toggleShare } from '../chat/call/call-view.ts';
+import { answerCall } from '../chat/call/CallHeader.tsx';
 import { setCallMuted } from '../chat/call/mute.ts';
+import { quietCall } from '../chat/call/quiet-here.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { look } from './MeetingTiles.tsx';
 import { RoundButton, type ButtonProps } from './stage.ts';
@@ -23,12 +25,15 @@ export function Controls(props: { conversationId: string; phone: boolean; record
   const waitCamera = !ready && !camera, waitScreen = !ready && !screen;
   const routes = phoneRoutes.value;
   const next = nextRoute(routes); // the Android app: one tap to the phone's next sound route
+  const quiet = quietCall(conversationId);
   return (
     <div class="meeting-controls" role="toolbar" aria-label="Meeting controls">
-      <span class="meeting-mute">
+      {quiet ? (
+        <Control icon="microphone-slash" label="Talk and listen on this device" word="Sound here" on tone="off" onClick={() => void answerCall(conversationId, quiet, true)} />
+      ) : <span class="meeting-mute">
         <Control icon={muted ? 'microphone-slash' : 'microphone'} label={muted ? 'Unmute' : 'Mute'} on={muted} tone={muted ? 'off' : undefined} onClick={() => setCallMuted(!muted)} />
         <AudioPicker compact />
-      </span>
+      </span>}
       {canShare('camera') && (
         <span class="meeting-mute">
           <Control

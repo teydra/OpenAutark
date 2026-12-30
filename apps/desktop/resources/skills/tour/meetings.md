@@ -63,7 +63,8 @@ a written record afterwards. They live on the Meetings page.
 - **Their camera picture:** turn it, mirror it, zoom in and drag the section. It opens from the small arrow on the
   Camera button of a meeting, also before the camera is on, and from "Adjust" in a call or before a video recording.
   The others, I and the recording get it that way; "Reset" brings the plain picture back.
-- **Several of their devices in one call:** the sound stays on one; "Join" moves it.
+- **Several of their devices in one call:** the sound stays on one; "Join" moves it. In a meeting every device stays in: a
+  second one joins without sound and microphone, and "Sound here" moves them to it.
 - **Microphone and speaker** are picked in the call.
 - **When a network blocks a direct link,** the call keeps trying. Switch one device to another network and check the sound again.
 - **Transcripts stay searchable:** "What did Friday's meeting say about the price?"

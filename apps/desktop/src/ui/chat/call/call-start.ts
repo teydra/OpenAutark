@@ -6,7 +6,8 @@
 // voice left a meeting (VOICE_LEFT), this device stays in it with the voice conversation, and nothing is shown.
 // Join is the one way into a running call. It opens this device's microphone before it asks: the PC's answer brings the person's
 // sound here and quiets the device that had it, so a device that cannot hear them asks for nothing, says why, and the other one talks
-// on (7.1.16). When this device now holds the call's audio (no `joined`), it talks like any start. Beside another person's device (`joined`) it talks
+// on (7.1.16). In a meeting the person's second device comes in quietly instead, before any microphone opens (3.1.86, quiet-here.ts):
+// Join there once more is what brings the sound. When this device now holds the call's audio (no `joined`), it talks like any start. Beside another person's device (`joined`) it talks
 // with the voice conversation, never a second voice of the call; when that cannot start, it leaves again. A Call that finds the
 // chat's call held by another person's device does the same (LiveFailed `beside`); while the person's own other device has their
 // sound (`own`), nothing opens here: the call goes on there, and Join brings it.
@@ -23,6 +24,7 @@
 import { CALL_ENDED, TAKEN_OVER } from '../../../shared/model/call.ts';
 import { DROP_GRACE_MS } from '../../../shared/model/call-share.ts';
 import { VOICE_LEFT } from '../../../shared/model/call-voice-keys.ts';
+import { isMeeting } from '../../../shared/model/meeting.ts';
 import { CALL_LOST, VoiceTargetChanged } from '../../../shared/voice/conversation-parts.ts';
 import { atRingingPc } from '../../calls/accepted-call.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
@@ -32,12 +34,13 @@ import { localAuthor } from '../../lib/draft-author.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure, RpcError } from '../../lib/rpc-error.ts';
 import { nativeCan } from '../../pwa/native-port.ts';
-import { settings } from '../../lib/store.ts';
+import { conversationMap, settings } from '../../lib/store.ts';
 import { clearCallEnded, toastError } from '../../lib/toasts.ts';
 import { startVoice } from '../composer/voice.ts';
 import { leaveCall, startError, startThroughBreak } from './lost-pc.ts';
 import { callTarget, forCall, type CallTarget } from './call-target.ts';
-import { browserDeps, browserMediaDeps, discardRealtimeOutput, leaveLost, leaveUnheld, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, reportMiss, startLive, startRealtime, unmuteUnheld, type VoiceEnd } from './realtime-call.ts';
+import { notQuiet, quietHere, sitQuiet, stayIn } from './quiet-here.ts';
+import { browserDeps, browserMediaDeps, discardRealtimeOutput, leaveLost, leaveUnheld, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, reportMiss, startLive, startRealtime, talking, unmuteUnheld, type VoiceEnd } from './realtime-call.ts';
 import { inTurn, START_ASK_MS, startingChat, startsNow, whileOpening, type Still } from './start-turn.ts';
 import { staying } from './stay.ts';
 
@@ -113,8 +116,11 @@ export function startOpened(conversationId: string, callId: string, from: TalkDe
  *  B-085: a call starts unmuted, however the last one ended. While it starts Mute is the person's: the voice that takes over from one that did not connect leaves it (7.1.30). */
 async function begun(conversationId: string, callId: string | undefined, deps: TalkDeps, run: (still: Still) => Promise<void>): Promise<void> {
   unmuteUnheld();
-  try { await inTurn(conversationId, run, callId === undefined ? START_ASK_MS : DROP_GRACE_MS); } catch (error) {
-    if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId, false, deps.chatRef);
+  try {
+    await inTurn(conversationId, run, callId === undefined ? START_ASK_MS : DROP_GRACE_MS);
+    if (talking(conversationId)) notQuiet(conversationId); // the sound is here now
+  } catch (error) {
+    if (connectionFailure(error)) { notQuiet(conversationId); void leaveLost(deps.call, conversationId, callId, false, deps.chatRef); }
     throw startError(error);
   } finally { unmuteUnheld(); }
 }
@@ -202,6 +208,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
   if (live && 'engine' in live) {
     try {
       await ring((here) => deps.live(conversationId, (reason) => {
+        if (reason === TAKEN_OVER) stayIn(conversationId, callId);
         if (!reason || reason === TAKEN_OVER) return; // the call ended, or goes on on another device
         if (reason === CALL_LOST) { deps.error(new Error(reason), 'Call ended', true); return; }
         if (reason !== VOICE_LEFT) deps.error(new Error(reason), 'Live voice ended');
@@ -223,6 +230,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
   if (!deps.realtimeOn()) { deps.discard(output); await takeFree(); return; }
   try {
     await ring((here) => deps.realtime(conversationId, (reason) => {
+      if (reason === TAKEN_OVER) stayIn(conversationId, callId);
       if (reason === TAKEN_OVER || reason === CALL_ENDED) return; // the call goes on on another device, or is over
       if (reason && reason !== VOICE_LEFT) deps.error(new Error(reason), 'Realtime voice ended');
       return goOn(conversationId, deps, still);
@@ -265,10 +273,19 @@ export async function joinCall(conversationId: string, callId: string, deps: Tal
 
 /** joinCall from the point where the audio output exists. */
 async function join(conversationId: string, callId: string, deps: TalkDeps, output: AudioContext | null, still: Still): Promise<void> {
+  let beside: Awaited<ReturnType<typeof besideOwn>>;
+  try { beside = await besideOwn(conversationId, callId, deps, still); } catch (error) { deps.discard(output); throw error; }
+  if (beside === 'quiet' || !still()) {
+    deps.discard(output);
+    if (beside === 'quiet' && still()) sitQuiet(conversationId, callId);
+    else if (beside) leaveUnheld(deps.call, conversationId, callId, !still.hungUp());
+    return;
+  }
   let microphone: Awaited<ReturnType<TalkDeps['microphone']>>;
   try { microphone = await deps.microphone(); } catch (error) {
     deps.discard(output);
-    if (still()) throw error; // nothing was asked: this person's other device still has the sound
+    if (beside) await leaveCall(deps.call, callId, true).catch(() => undefined); // nobody would hear the person in it
+    if (still()) throw error; // the sound was not asked for: this person's other device still has it
     return;
   }
   if (!still()) { microphone.close(); deps.discard(output); return; }
@@ -288,6 +305,25 @@ async function join(conversationId: string, callId: string, deps: TalkDeps, outp
 }
 
 /**
+ * 3.1.86: joins a meeting without asking for the person's sound. 'quiet': another device of theirs has it, and this one is in
+ * beside it; 'in': none has, so this one goes on to talk. Undefined: not asked – no meeting, or this device is quietly in already
+ * and the person wants the sound here – or a PC of an older Autark refused the word; the Join goes on as in a call.
+ */
+async function besideOwn(conversationId: string, callId: string, deps: TalkDeps, still: Still): Promise<'quiet' | 'in' | undefined> {
+  const chat = conversationMap.peek().get(conversationId);
+  if (!chat || !isMeeting(chat.settings) || quietHere(conversationId)) return undefined;
+  try {
+    const { own } = await startThroughBreak(() => deps.call('calls.start', { conversationId, callId, handoff: false }), () => !still());
+    return own ? 'quiet' : 'in';
+  } catch (error) {
+    if (!connectionFailure(error)) return undefined;
+    if (still()) throw error;
+    void leaveLost(deps.call, conversationId, callId, still.hungUp(), deps.chatRef);
+    return undefined;
+  }
+}
+
+/**
  * Beside the device that holds the call this one talks with the voice conversation, started without the call's id: with it, it
  * would read out what that device says already. When it cannot start, this device leaves again, as one that dropped out (nobody hung
  * up: the other person talks on) – never one that holds the call itself (not `joined`).
@@ -295,5 +331,5 @@ async function join(conversationId: string, callId: string, deps: TalkDeps, outp
 async function besideHolder(conversationId: string, callId: string, deps: TalkDeps, still: Still, joined = true): Promise<void> {
   if (await whileOpening(() => deps.voice(conversationId))) return;
   if (!still()) leaveUnheld(deps.call, conversationId, callId, !still.hungUp());
-  else if (joined) await leaveCall(deps.call, callId, true).catch(() => undefined);
+  else if (joined) { notQuiet(conversationId); await leaveCall(deps.call, callId, true).catch(() => undefined); }
 }

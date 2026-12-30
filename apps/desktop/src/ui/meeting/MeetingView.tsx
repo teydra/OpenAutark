@@ -33,6 +33,7 @@ import { callShares } from '../chat/call/call-view.ts';
 import { callMuted } from '../chat/call/mute.ts';
 import { peopleHeard, peopleMuted, peopleSpeaking, peopleUnlinked, peopleVideo, tileKey } from '../chat/call/people-call.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
+import { quietHere } from '../chat/call/quiet-here.ts';
 import { liveMiss } from '../chat/call/realtime-call.ts';
 import { ChatView } from '../chat/ChatView.tsx';
 import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
@@ -98,8 +99,9 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   useEffect(() => { if (wanted) { inviteTo.value = undefined; setInviting(true); } }, [wanted]);
 
   const guests = guestRoom(conversationId);
-  const muted = callMuted.value;
-  const selfSpeaking = useSelfSpeaking(joined && !muted);
+  const quiet = quietHere(conversationId); // the person's sound is on another device of theirs
+  const muted = callMuted.value && !quiet;
+  const selfSpeaking = useSelfSpeaking(joined && !muted && !quiet);
   const pictures = usePictures(conversationId, callId, joined);
   const order = useRef<string[]>([]);
   order.current = trackShares(order.current, pictures.filter((one) => one.kind === 'screen').map((one) => shareKey(one.personId)));
@@ -193,8 +195,9 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
             </div>
           )}
 
+          {quiet && <p class="meeting-notice" role="status">You are in with another device too. Sound and microphone are off here.</p>}
           <RecordingSign conversationId={conversationId} />
-          {joined && callId && roomMatching(chat) && <RoomSpeechControl key={`speech:${callId}`} conversationId={conversationId} callId={callId} />}
+          {joined && !quiet && callId && roomMatching(chat) && <RoomSpeechControl key={`speech:${callId}`} conversationId={conversationId} callId={callId} />}
           {joined && callId && <RoomEnd key={`end:${callId}`} conversationId={conversationId} callId={callId} />}
           <CameraWatch conversationId={conversationId} />
           {outside && <p class="meeting-notice outside" role="status">{outside.text}</p>}
