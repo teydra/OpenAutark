@@ -87,7 +87,7 @@ export class JobNext extends JobEnds {
       });
       if (!found || busy() || !page.order.includes(found.n)) return;
       const press: MoonLine = { do: 'press', n: found.n };
-      const why = heldBack(page, press, found.n, this.written);
+      const why = heldBack(page, press, found.n, this.written, true);
       if (why !== null) {
         this.note({ quickly: why, ...found });
         return;

@@ -20,6 +20,8 @@ import type { MoonQuick } from './types.ts';
 
 /** So long a press waits for this answer before the next model is asked. The usual answer takes 110 to 340 ms. */
 const WAIT_MS = 400;
+/** The first press of a job waits longer: its answer sometimes took just over 400 ms, and the next model needs two seconds for it. */
+const FIRST_MS = 700;
 /** A late request still ends by itself, so that its connection stays open and what it cost is booked. */
 const REQUEST_MS = 3000;
 /** So long after an answer its connection still counts as open: seen open after 110 s. */
@@ -92,8 +94,9 @@ export interface QuickOptions {
 
 /** The quick presses of one job, on a phone, a PC or a web page. */
 export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): MoonQuick {
-  const { fetch = open, waitMs = WAIT_MS, log = s.log } = options;
+  const { fetch = open, waitMs, log = s.log } = options;
   const pressed = new Set<string>();
+  let first = true;
   let late = 0;
 
   /** One request to its end, whoever still waits for it. */
@@ -125,8 +128,10 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
       return null;
     }
     const from = performance.now();
+    const most = waitMs ?? (first ? FIRST_MS : WAIT_MS);
+    first = false;
     let timer: NodeJS.Timeout | undefined;
-    const tooLate = new Promise<QuickSaid>((done) => { timer = setTimeout(() => done({ why: 'late' }), waitMs); });
+    const tooLate = new Promise<QuickSaid>((done) => { timer = setTimeout(() => done({ why: 'late' }), most); });
     const said = await Promise.race([
       send(account, body, signal).then((answer) => quickSaid(answer, { job, look, page }), (): QuickSaid => ({ why: 'failed' })),
       tooLate,

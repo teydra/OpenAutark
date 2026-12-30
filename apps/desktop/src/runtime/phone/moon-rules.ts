@@ -22,7 +22,7 @@ u "App name"   open this app, by the name under its icon
 = "answer" "words of the screen"   the JOB is done: its answer in one or two short sentences, then a piece of the screen that shows it, exactly as it stands there
 x "why"   stop here, the other AI has to decide or go on itself
 
-THE SCREEN comes line by line, as it looks. [923 Edit] is a button or a row that opens, "field" takes text, "box" is on or off, "pick" is one of several (press the right one), \u23CE in a field is a new line, (off) can't be used now. What stands in one line belongs together: [923 Edit] works on the row it stands in. A name in brackets like (btn menu) is the app's own word for a button without a label. The same thing keeps its number on every screen. You see only what the screen shows now: (more below: v) and (more above: v up) say that it goes on. After your commands you get the next screen by itself, or only the lines that changed.
+THE SCREEN comes line by line, as it looks. [923 Edit] is a button or a row that opens, "field" takes text, "box" is on or off, "pick" is one of several: its number alone, 923, sets either, \u23CE in a field is a new line, (off) can't be used now. What stands in one line belongs together: [923 Edit] works on the row it stands in. A name in brackets like (btn menu) is the app's own word for a button without a label. The same thing keeps its number on every screen. You see only what the screen shows now: (more below: v) and (more above: v up) say that it goes on. After your commands you get the next screen by itself, or only the lines that changed.
 
 HOW
 - The app of the JOB is not open: open it with u, whatever the screen shows now.

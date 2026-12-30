@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RULES } from '../../../src/runtime/moonwalk/rules.ts';
-import { address, bare, changes, parse, un, web } from '../../../src/runtime/moonwalk/words.ts';
+import { inGerman, address, bare, changes, parse, un, web } from '../../../src/runtime/moonwalk/words.ts';
 
 test('the lines of the model as commands', () => {
   for (const [line, want] of [
-    ['923', { do: 'press', n: 923 }], ['923 Edit', { do: 'press', n: 923, tail: 'Edit' }],
+    ['923', { do: 'press', n: 923 }], ['pick 923', { do: 'press', n: 923 }], ['k 923', { do: 'press', n: 923 }], ['923 Edit', { do: 'press', n: 923, tail: 'Edit' }],
     ['!923 "delete the draft"', { do: 'press', n: 923, final: 'delete the draft' }], ['! 923', { do: 'press', n: 923, final: '' }],
     ['? "Which of the two?"', { do: 'ask', text: 'Which of the two?' }],
     ['t 923 "a \\"b\\"\\nc"', { do: 'type', n: 923, text: 'a "b"\nc', enter: false }],
@@ -67,4 +67,9 @@ test('an address has one meaning for the check and for the browser', () => {
     ['shop.example/x', 'http://shop.example/', 'http://shop.example/x'], ['javascript:alert(1)', here, null], ['file:///c:/x', here, null],
     ['about:blank', here, null], ['', here, null], [null, null, null],
   ] as const) assert.equal(address(typed, from), want, String(typed));
+});
+
+test('an order is taken for German only by words no English one has', () => {
+  for (const order of ['Wähle die große Größe und klicke auf Speichern', 'Schreib Tom, dass ich mit dem Zug komme', 'Öffne bitte den Kalender']) assert.equal(inGerman(order), true, order);
+  for (const order of ['Choose the large size and click Save', 'Write to Tom that the die is cast', 'Open the mail from Müller im Büro', 'Speichern']) assert.equal(inGerman(order), false, order);
 });

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { heldBack } from '../../../src/runtime/moonwalk/ahead.ts';
+import { quickSaid } from '../../../src/runtime/moonwalk/quick.ts';
 import { parse } from '../../../src/runtime/moonwalk/words.ts';
 import { StagePage, A, B, F } from '../moonwalk/job-stage.ts';
 import { button, field, ROOT, work, words, type Aim } from './moon-job.ts';
@@ -78,6 +79,39 @@ test('what pays, sends, deletes or agrees never runs by itself, in any words', a
   for (const name of yes) assert.equal(await run(name), null, name);
 });
 
+test('a box or a pick that is off may be set by a press chosen with the page in view, and by no prepared step', async () => {
+  const set = (kind: string, name: string, state: string) => B(name, '', kind, { state });
+  const page = new StagePage(A([F('Name', 'Müller'), set('pick', 'Groß', 'off'), set('pick', 'Klein', 'on'), set('box', 'Hafermilch', 'off'), set('box', 'Vanille', 'on'),
+    set('box', 'Zucker', 'off (off)'), set('box', 'Agree to the terms', 'off'), set('choice', 'Size', '"S" of S / M'), B('Weiter')]));
+  await page.look();
+  const [name, ...rest] = page.order as [number, ...number[]];
+  const goes = (seen: boolean) => rest.filter((n) => heldBack(page, parse(String(n))!, n, new Set([name]), seen) === null).map((n) => page.names[n]);
+  assert.deepEqual(goes(true), ['Groß', 'Hafermilch']);
+  assert.deepEqual(goes(false), []);
+});
+
+test('a box that is off and named in the job goes with its neighbour close behind, a button or a box named otherwise does not', async () => {
+  const box = (name: string, state: string) => B(name, '', 'box', { state });
+  const page = new StagePage(A([box('Hafermilch', 'off'), box('Vanille', 'off'), box('Zucker', 'on'), B('Weiter')]));
+  await page.look();
+  const said = (job: string, name: string, sure: number, next: number, ready = 0.95) => {
+    const n = page.order.find((one) => page.names[one] === name)!;
+    const rate = (probability: number) => ({ type: 'predicate', probability });
+    const press = { type: 'choice', choice: String(n), confidence: sure, probabilities: [{ value: String(n), probability: sure }, { value: 'x', probability: next }] };
+    const { n: goes, why } = quickSaid({ answers: [press, rate(0), rate(0), rate(ready)] }, { job, look: { lines: [] } as never, page });
+    return goes === n ? 'goes' : why;
+  };
+  assert.equal(said('Setz den Haken bei Hafermilch', 'Hafermilch', 0.63, 0.16), 'goes');
+  assert.equal(said('Setz den Haken bei Hafermilch', 'Hafermilch', 0.63, 0.3), 'unsure', 'the neighbour is too close');
+  assert.equal(said('Setz den Haken bei Hafermilch', 'Hafermilch', 0.9, 0.03, 0.81), 'goes');
+  assert.equal(said('Mit einer Vanillen Kugel', 'Vanille', 0.9, 0.03, 0.81), 'goes', 'German bends the name');
+  assert.equal(said('Nimm Vanillezucker', 'Vanille', 0.9, 0.03, 0.81), 'unsure');
+  assert.equal(said('Klick auf Weiter', 'Weiter', 0.9, 0.03, 0.81), 'unsure', 'only a box is so easy to take back');
+  assert.equal(said('Ohne Hafermilch', 'Hafermilch', 0.4, 0.05), 'unsure', 'the model is not sure itself');
+  assert.equal(said('Tick oat milk', 'Hafermilch', 0.63, 0.16), 'unsure');
+  assert.equal(said('Nimm Zucker', 'Zucker', 0.63, 0.16), 'unsure', 'it is on already');
+  assert.equal(said('Klick auf Weiter', 'Weiter', 0.63, 0.16), 'unsure', 'a button leads away from the page');
+});
 test('beside a field this job wrote into, no button goes by itself, and nothing that stands in a field is replaced', async () => {
   const page = new StagePage(A([F('Message', 'Noon works.'), B('Weiter')]));
   await page.look();

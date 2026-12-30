@@ -18,7 +18,7 @@ import type { MoonResult } from './job-result.ts';
 import { LISTENING_STEP, openingStep, PHONE_READING, readingStep } from './job-steps.ts';
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
-import { changes, meant, parse, quotedOnly, repeatsName } from './words.ts';
+import { changes, inGerman, meant, parse, quotedOnly, repeatsName } from './words.ts';
 import type { MoonRole } from './types.ts';
 import type { MoonLine } from './words.ts';
 import { act } from './job-action.ts';
@@ -188,7 +188,7 @@ class Walk extends JobNext {
     await this.signIn();
     const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const files = Object.keys(page.files);
-    let head = `JOB: ${this.job}\nTODAY: ${today}${files.length ? `\nFILES: ${files.join(', ')}` : ''}\n${this.parts ? PARTS : ''}`;
+    let head = `JOB: ${this.job}\nTODAY: ${today}${inGerman(this.job) ? '\nTHE PERSON SPEAKS German: write what they hear, inside = and ?, in German' : ''}${files.length ? `\nFILES: ${files.join(', ')}` : ''}\n${this.parts ? PARTS : ''}`;
     while (!this.end) {
       await this.quickly();
       const content = await this.content(head);
