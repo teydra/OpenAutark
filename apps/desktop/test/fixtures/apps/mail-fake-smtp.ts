@@ -8,8 +8,9 @@ import { createServer, type Server, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
 
 /** `token`: the one access token AUTH XOAUTH2 accepts (default 'good-token'); a wrong one gets 334 <error json>, then 535.
- *  `dataReply`: the answer after the body ('drop' closes the connection instead). */
-export interface FakeSmtpOptions { user?: string; password?: string; token?: string; auth?: string[]; starttls?: boolean; dataReply?: string }
+ *  `dataReply`: the answer after the body ('drop' closes the connection instead). `fromReply`: the answer to MAIL.
+ *  `rcptReply`: the answer to a recipient with "defer" in it (may hold several lines). */
+export interface FakeSmtpOptions { user?: string; password?: string; token?: string; auth?: string[]; starttls?: boolean; dataReply?: string; rcptReply?: string; fromReply?: string }
 export interface FakeMail { from: string; to: string[]; wire: string; message: string }
 
 export class FakeSmtp {
@@ -90,10 +91,11 @@ export class FakeSmtp {
           if (m && m[1] === (this.opts.user ?? 'me@example.com') && m[2] === (this.opts.token ?? 'good-token')) say('235 2.7.0 Accepted');
           else { login = 'oauth'; say(`334 ${Buffer.from('{"status":"400","schemes":"Bearer","scope":"https://mail.google.com/"}').toString('base64')}`); }
         } else if (verb === 'AUTH' && /^AUTH LOGIN$/i.test(line)) { login = 'user'; say('334 VXNlcm5hbWU6'); }
-        else if (verb === 'MAIL') { from = /<([^>]*)>/.exec(line)?.[1] ?? ''; to = []; say('250 2.1.0 ok'); }
+        else if (verb === 'MAIL') { from = /<([^>]*)>/.exec(line)?.[1] ?? ''; to = []; say(this.opts.fromReply ?? '250 2.1.0 ok'); }
         else if (verb === 'RCPT') {
           const rcpt = /<([^>]*)>/.exec(line)?.[1] ?? '';
           if (rcpt.includes('reject')) say('550 5.1.1 no such user here');
+          else if (rcpt.includes('defer')) say(this.opts.rcptReply ?? '451 local error');
           else { to.push(rcpt); say('250 2.1.5 ok'); }
         } else if (verb === 'DATA') { data = ''; say('354 go ahead'); }
         else if (verb === 'RSET') say('250 ok');
