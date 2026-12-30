@@ -1,5 +1,6 @@
-// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it), in the group "This device": only what
-// belongs to the device it is opened on (the theme, Enter sends and the sound are the person's: PersonPrefs.tsx, on the same page). Here:
+// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it), under the device it is opened on:
+// only what belongs to that device. The theme, the sound and the notifications are the person's (PersonPrefs.tsx, Settings ›
+// Preferences); one row leads there, because they stood here until 30.12.2026. Here:
 // appearance (21.11.2026 the Labels and Text sizes in px, kept on this device – lib/text-size.ts) and what the Android app
 // keeps itself, not settings.json: "Include phone audio" (28.11.2026, lib/phone-audio.ts), "Hey Autark" (16.12.2026,
 // lib/hotword.ts; the way to its switches in the bubble; an app from before 23.12.2026 has them here; the iPhone app: the way to its setup page) and "Count my use anonymously" (21.12.2026, lib/phone-usage.ts: the phone's own signal only). In the
@@ -12,6 +13,8 @@ import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
 import { openBubbleGear, setHotword, setHotwordAlways, setHotwordLocked, useBubbleHey, useHotword } from '../lib/hotword.ts';
 import { setPhoneUsage, usePhoneUsage } from '../lib/phone-usage.ts';
 import { bridge, os } from '../lib/platform.ts';
+import { navigate } from '../lib/router.ts';
+import { can } from '../lib/session.ts';
 import { phoneStatus } from '../pwa/phone-companies.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
@@ -33,6 +36,11 @@ export function GeneralPage() {
         <Row label="Text size" hint={`Chats and long texts${bridge ? ` – also ${os === 'mac' ? '⌘' : 'Ctrl'} + and −` : ''}`}>
           <PxField label="Text size" value={textPx.value} min={TEXT.min} max={TEXT.max} onCommit={(px) => setSize(TEXT, px)} />
         </Row>
+        {can('settings.update') && (
+          <Row label={bridge ? 'Theme, sound and notifications' : 'Sound and notifications'} hint="The same on all your devices">
+            <button type="button" class="button ghost small" onClick={() => navigate({ view: 'settings', section: 'preferences' }, { replace: true })}>Preferences</button>
+          </Row>
+        )}
       </Group>
       {(phoneAudio || wake || hey !== undefined || heySetup || usage) && (
         <Group title="Behavior">

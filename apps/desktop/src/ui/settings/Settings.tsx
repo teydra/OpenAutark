@@ -87,9 +87,10 @@ function PcPage() {
   return <><PcBehavior />{can('calls.audioPort') && <AudioPortGroup />}<SpeechModelRows /></>;
 }
 
-// CEO 17.12.2026: this device, this user, this company (sections.ts). The PC's rows are General's in its own window, a page of their own elsewhere.
+// CEO 30.12.2026: this user, this company, devices (sections.ts). The PC's rows are General's in its own window, a page of their own elsewhere.
 const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
-  general: () => <><GeneralPage /><PersonPrefs />{PLACE === 'pc' && <PcPage />}</>,
+  preferences: PersonPrefs,
+  general: () => <><GeneralPage />{PLACE === 'pc' && <PcPage />}</>,
   pc: PcPage,
   security: SecurityPage,
   devices: DevicesGroup,
