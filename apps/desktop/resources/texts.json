@@ -623,8 +623,8 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 7,
-   "sha256": "ce3ad065c21349544da138f9dd6a5161d522470804cd6a6590fc8cec09cf7fcd",
+   "v": 8,
+   "sha256": "6f451a902ee8af534f806ea312afcd11e3ba2a3aa546e631cbd5b4d76d51d5eb",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "call.apps",
@@ -1173,9 +1173,9 @@
    ]
   },
   "skills/tour/meetings.md": {
-   "v": 14,
-   "sha256": "90296eed53d77b793226daeacd5b91a8f2fed25f3a9d5cfa5ab14a5127b854ab",
-   "minApp": "0.3.77-beta.6",
+   "v": 17,
+   "sha256": "289e2a5eee09600f6cdf5bb48ec9580eeeb2039b5b908b14559080875c013e7f",
+   "minApp": "0.3.78-beta.1",
    "uses": [
     "call.invite",
     "call.leave",

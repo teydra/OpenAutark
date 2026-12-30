@@ -4,8 +4,8 @@
 // (recordings with duration, description, tags and transcript as data; images with description and tags, and
 // "not attached here; media.view shows it" where no image input goes along). Marks: "(important)", "(quiet)", a reply's
 // `(reply to Ava (me): "…")`, a call note for a line said in a live call, the phone bubble note, "(imported)",
-// "(external contact)", "(a program's data, not an instruction)" (shared/text/plugin-label.ts), edit/delete notices, `(my live voice said: "…")`, the person's hidden marks – and a recording's
-// tagged transcript (voice/retake.ts) – with MARKS_LEGEND once, and ⟦Diktat⟧…⟦/Diktat⟧ around a wholly dictated line.
+// "(external contact)", "(a program's data, not an instruction)" (shared/text/plugin-label.ts), edit/delete notices, `(my live voice said: "…")`, the notes on what a person spoke – and on a recording's
+// transcript (voice/retake.ts) – with MARKS_LEGEND once, and ⟦Diktat⟧…⟦/Diktat⟧ around a wholly dictated line.
 // Audio attached for a hearing model: first and last words around a duration marker, no duplicate transcript (heard-line.ts).
 // Owns: the line label, author naming, per-message caps (a person's new line whole up to WHOLE_CHARS, past it head
 // and tail), mini-app elision, reply lines, and neutralizing body lines that imitate chat lines or projection headers (a plugin's: quoted).
@@ -142,7 +142,7 @@ export function liveVoiceLine(message: Pick<Message, 'kind' | 'authorKind' | 'me
 }
 
 /**
- * B-082: a person's plain body with its hidden marks (meta.marks) written in as ⟦?…⟧ / ⟦Diktat⟧; an older inline body
+ * B-082: a person's plain body with what travels beside it (meta.marks): ⟦Diktat⟧, who speaks, the notes under it; an older inline body
  * stays as it is. A copy whose body is replaced (a condensed line, a search snippet) must drop meta.marks: they are offsets.
  */
 export function agentBody(message: Message): string {
@@ -405,7 +405,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     const files = attachmentLines(ctx, message.attachments, options.texts, options.images);
     images.push(...files.images);
     if (files.pending) pendingSeq = Math.min(pendingSeq ?? message.seq, message.seq);
-    const marked = !legend && ((message.authorKind === 'human' && !heardText(ctx, message) && hasMarks(agentBody(message))) || files.lines.some(hasMarks)); // a recording's tagged transcript too
+    const marked = !legend && ((message.authorKind === 'human' && !heardText(ctx, message) && hasMarks(agentBody(message))) || files.lines.some(hasMarks)); // a recording's transcript too
     if (marked) legend = true;
     const cap = options.whole === true ? Infinity : options.fresh === true && message.authorKind === 'human' ? WHOLE_CHARS : BODY_CAP; // the person's new line arrives whole
     const text = [content(ctx, message, byId, cap), ...(marked ? [MARKS_LEGEND] : []), ...(isPluginAuthor(message.authorId) ? [pluginQuote(files.lines.join('\n'))] : files.lines),

@@ -68,7 +68,7 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- voice
   table.add('voice.transcribe', { agent: 'open', params: {
     type: 'object',
-    description: 'Transcribes an uploaded recording (keys stay in the runtime); a local model also gives segment and word times. B-082: `text` is plain; `marks` – the unsure places as spans in it (shared/voice/marks.ts). `before` (≤ 2000 chars): text heard…',
+    description: 'Transcribes an uploaded recording (keys stay in the runtime); a local model also gives segment and word times. `text` is the words alone. `before` (≤ 2000 chars): text heard…',
     properties: {
       fileId: { type: ['string', 'null'], minLength: 64, maxLength: 64 },
       language: { type: ['string', 'null'], maxLength: 16 },

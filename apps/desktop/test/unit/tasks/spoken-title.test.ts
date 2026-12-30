@@ -12,11 +12,11 @@ import { VoiceRetake } from '../../../src/runtime/voice/retake.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { AddLineResult } from '../../../src/shared/model/task-center.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
-import { LOCAL, models, wav } from '../voice/retake-harness.ts';
+import { LOCAL, models, said, wav } from '../voice/retake-harness.ts';
 
 const FAST = 'fahr nach Verona';
 
-function setup(answer: () => string | Promise<string> = () => 'Fahr nach ⟦?Freilassing|80%|Verlassing 20%|⟧') {
+function setup(answer: () => string | Promise<string> = () => said('Fahr nach Freilassing', '"Freilassing" 80 %, maybe "Verlassing"')) {
   const f = rpcFixture({ table: createHandlerTable() });
   Object.assign(f.services, models([LOCAL]), { stt: { state: () => 'ready' } });
   const told: unknown[] = [];
@@ -43,7 +43,7 @@ test('a spoken to-do is heard again: its line, its title and what its card asks 
   await f.settle();
   const line = f.line(task.id);
   assert.equal(line.body, 'Montag: Fahr nach Freilassing');
-  assert.equal(line.meta.marks?.uncertain?.length, 1, 'the unsure place, for whoever works on it');
+  assert.equal(line.meta.marks?.dictated?.[0].notes?.length, 1, 'the note, for whoever works on it');
   assert.equal(f.tasks.get(task.id)!.title, 'Montag: Fahr nach Freilassing');
   const widget = f.tasks.get(task.id)!.widget;
   assert.equal(widget?.type === 'confirm' && widget.instructions, 'Montag: Fahr nach Freilassing');
@@ -66,7 +66,7 @@ test('a title somebody changed meanwhile stays; so does one without a recording 
   const task = await f.say(FAST, await f.sound(), 'spoken-3');
   await f.owner.call('tasks.save', { id: task.id, patch: { title: 'Ausflug' } }).catch(() => f.tasks.update(task.id, { title: 'Ausflug' }, HUMAN_ID));
   await f.settle();
-  give('Fahr nach Freilassing');
+  give(said('Fahr nach Freilassing'));
   await f.settle();
   assert.equal(f.line(task.id).body, 'Fahr nach Freilassing');
   assert.equal(f.tasks.get(task.id)!.title, 'Ausflug');

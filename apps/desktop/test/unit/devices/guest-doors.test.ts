@@ -34,9 +34,10 @@ function setup(t: { after(run: () => void): void }, through?: () => Promise<Pass
   const changes = new Set<() => void>();
   const finding = { on: true };
   const offers: { to: string; offer: GuestOffer }[] = [];
+  const looks: string[] = [];
   const doors = new GuestDoors({
     finding: { way: (spec) => (finding.on ? host.way(spec) : undefined), onChange: (run) => { changes.add(run); return () => changes.delete(run); } } as Pick<Finding, 'way' | 'onChange'>,
-    offer: (to, offer) => offers.push({ to, offer }),
+    offer: (to, offer) => { if ('look' in offer) looks.push(to); else offers.push({ to, offer }); },
     through,
     timers: net.time.timers,
   });
@@ -51,14 +52,14 @@ function setup(t: { after(run: () => void): void }, through?: () => Promise<Pass
     });
     return { way, tries, heard };
   };
-  return { net, doors, offers, guest, turn(on: boolean) { finding.on = on; for (const run of changes) run(); } };
+  return { net, doors, offers, looks, guest, turn(on: boolean) { finding.on = on; for (const run of changes) run(); } };
 }
 
 test('two guests at once reach the window that opened the door, over the lines its PC has already', async (t) => {
   const { net, doors, offers, guest } = setup(t);
   const [one, other] = [await link(), await link()];
-  assert.equal(doors.listen('pc', { door: 'a', ...one }), true);
-  assert.equal(doors.listen('dev_phone', { door: 'b', ...other }), true);
+  assert.equal(doors.listen('pc', { door: 'a', ...one, inCall: false }).on, true);
+  assert.equal(doors.listen('dev_phone', { door: 'b', ...other, inCall: false }).on, true);
   await net.time.advance(5 * SECOND);
   for (const relay of net.relays) assert.ok(relay.listeners().filter((device) => device === 'host').length <= 1, 'one line per relay, however many links');
 
@@ -75,13 +76,17 @@ test('two guests at once reach the window that opened the door, over the lines i
   for (const { offer } of offers) doors.met('pc', 'a', offer.id); // said twice, said too late: no matter
 });
 
-test('nobody but the window that opened a door uses it; a refused guest gets no answer', async (t) => {
-  const { net, doors, offers, guest } = setup(t);
+test('nobody but the window that holds a door uses it, until one in the call takes it; a refused guest gets no answer', async (t) => {
+  const { net, doors, offers, looks, guest } = setup(t);
   const one = await link();
-  doors.listen('pc', { door: 'a', ...one });
-  for (const use of [() => doors.listen('dev_phone', { door: 'a', ...one }), () => doors.answer('dev_phone', 'a', 'x'), () => doors.met('dev_phone', 'a', 'x'), () => doors.close('dev_phone', 'a')]) {
-    assert.throws(use, { code: 'forbidden' });
-  }
+  doors.listen('pc', { door: 'a', ...one, inCall: false });
+  assert.equal(doors.listen('dev_phone', { door: 'a', ...one, inCall: false }).holds, false);
+  for (const use of [() => doors.answer('dev_phone', 'a', 'x'), () => doors.met('dev_phone', 'a', 'x')]) assert.throws(use, { code: 'forbidden' });
+  doors.close('dev_phone', 'a');
+  assert.equal(doors.listen('dev_phone', { door: 'a', ...one, inCall: true }).holds, true);
+  assert.deepEqual([looks, doors.listen('pc', { door: 'a', ...one, inCall: false }).holds], [['pc'], false]);
+  doors.close('dev_phone', 'a');
+  assert.equal(doors.listen('pc', { door: 'a', ...one, inCall: false }).holds, true);
   const { tries, heard } = guest('g1', one, 5001);
   await net.time.advance(3 * SECOND);
   tries.ring();
@@ -96,7 +101,7 @@ test('through a PC: the window gets the login this PC asked for, never one a gue
   let ended = 0;
   const { net, doors, offers, guest } = setup(t, async () => ({ logins: [login('host'), login('guest')], end: () => { ended++; } }));
   const one = await link();
-  doors.listen('pc', { door: 'a', ...one });
+  doors.listen('pc', { door: 'a', ...one, inCall: false });
   await net.time.advance(3 * SECOND);
   const { tries, way, heard } = guest('g1', one, 5001);
   await net.time.advance(3 * SECOND);
@@ -125,7 +130,7 @@ test('a word under the number of a guest who is in ends nothing of that guest, o
   let made = 0;
   const { net, doors, offers, guest } = setup(t, async () => { const nth = ++made; return { logins: [login(`host${nth}`), login(`guest${nth}`)], end: () => { ended.push(nth); } }; });
   const one = await link();
-  doors.listen('pc', { door: 'a', ...one });
+  doors.listen('pc', { door: 'a', ...one, inCall: false });
   await net.time.advance(3 * SECOND);
   const { tries, way } = guest('g1', one, 5001);
   await net.time.advance(3 * SECOND);
@@ -150,9 +155,9 @@ test('a door closes when its window is gone, and comes back with the Finder', as
   const { net, doors, offers, guest, turn } = setup(t);
   const one = await link();
   turn(false);
-  assert.equal(doors.listen('pc', { door: 'a', ...one }), false);
+  assert.equal(doors.listen('pc', { door: 'a', ...one, inCall: false }).on, false);
   turn(true);
-  assert.equal(doors.listen('pc', { door: 'a', ...one }), true);
+  assert.equal(doors.listen('pc', { door: 'a', ...one, inCall: false }).on, true);
   const { tries } = guest('g1', one, 5001);
   await net.time.advance(3 * SECOND);
   tries.ring();
@@ -162,7 +167,7 @@ test('a door closes when its window is gone, and comes back with the Finder', as
   tries.ring();
   await net.time.advance(20 * SECOND);
   assert.equal(offers.length, 1, 'nobody asked for the door any more');
-  assert.equal(doors.listen('dev_phone', { door: 'a', ...one }), true, 'and its name is free');
+  assert.equal(doors.listen('dev_phone', { door: 'a', ...one, inCall: false }).on, true, 'and its name is free');
   doors.stop();
 });
 
@@ -183,21 +188,23 @@ test('over RPC only a call window or a paired phone opens a door, and only it he
   Object.assign(h.services, { people: { caller: () => ({ id: 'per_x' }) } });
   const asked: unknown[] = [];
   const answers: unknown[] = [];
-  Object.assign(h.extras, { guests: { listen: (key: string, door: { door: string; root: Uint8Array; place: Uint8Array }) => { asked.push([key, door.door, door.root.length, door.place.length]); return true; }, answer: (...said: unknown[]) => { answers.push(said); } } });
-  const door = { door: 'a', root: b64url(bytes(32)), place: b64url(bytes(8)) };
+  const state = { link: 'x', on: true, holds: true };
+  Object.assign(h.extras, { guests: { list: () => ['a'], listen: async (key: string, ask: object) => { asked.push([key, ask]); return state; }, doors: { answer: (...said: unknown[]) => { answers.push(said); } } } });
+  const door = { door: 'a', box: b64url(bytes(32)) };
   const [win, mobile, ...others] = [desktop, phone, ...Object.values(denied)].map((scope) => new TestClient(h.server, scope));
   for (const client of [win!, mobile!, ...others]) await client.call('events.subscribe', { topics: ['system'] });
   for (const [at, label] of Object.keys(denied).entries()) {
-    for (const [method, params] of [['guests.listen', door], ['guests.answer', { door: 'a', id: 'x' }], ['guests.met', { door: 'a', id: 'x' }], ['guests.left', { door: 'a', id: 'x' }], ['guests.close', { door: 'a' }]] as const) {
+    for (const [method, params] of [['guests.links', {}], ['guests.listen', door], ['guests.answer', { door: 'a', id: 'x' }], ['guests.met', { door: 'a', id: 'x' }], ['guests.left', { door: 'a', id: 'x' }], ['guests.close', { door: 'a' }]] as const) {
       assert.equal((await others[at]!.request(method, params)).error?.code, 'forbidden', `${label} ${method}`);
     }
   }
-  assert.deepEqual(await win!.call('guests.listen', door), { on: true });
-  assert.deepEqual(await mobile!.call('guests.listen', door), { on: true });
-  assert.deepEqual(asked, [['pc', 'a', 32, 8], ['dev_phone', 'a', 32, 8]]);
-  assert.equal((await win!.request('guests.listen', { ...door, root: b64url(bytes(31)) })).error?.code, 'bad_request');
+  assert.deepEqual(await win!.call('guests.links', {}), { doors: ['a'] });
+  assert.deepEqual(await win!.call('guests.listen', { ...door, make: true }), state);
+  assert.deepEqual(await mobile!.call('guests.listen', { ...door, inCall: true, asking: ['Jo'] }), state);
+  assert.deepEqual(asked, [['pc', { ...door, inCall: false, asking: [], make: true }], ['dev_phone', { ...door, inCall: true, asking: ['Jo'], make: undefined }]]);
+  assert.equal((await win!.request('guests.listen', { ...door, box: b64url(bytes(31)) })).error?.code, 'bad_request');
 
-  const offer: GuestOffer = { door: 'a', id: 'x', f: 'f'.repeat(16), sdp: 'v=0' };
+  const offer: GuestOffer = { door: 'a', id: 'x', f: 'f'.repeat(16), sdp: 'v=0', pass: { urls: ['turn:93.184.216.34:47814?transport=udp'], user: 'host', word: 'word', until: 2_000_000_000 } };
   h.bus.emit('guests.offer', { ...offer, to: 'dev_phone' });
   await settle();
   assert.deepEqual(mobile!.events('guests.offer'), [{ event: 'guests.offer', data: offer }]);

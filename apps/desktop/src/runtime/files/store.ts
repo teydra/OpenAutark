@@ -20,8 +20,9 @@ import type { Clock, FileStore, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { FileRef } from '../../shared/model/system.ts';
+import { readStored } from '../../shared/voice/heard.ts';
 import { MediaRepo } from '../media/repo.ts';
-import { FileRepo } from '../store/files.ts';
+import { FileRepo, isSound } from '../store/files.ts';
 import { ROOT_SETTINGS } from '../root/layout.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import { BlobCleanup, graceFromEnv, type Reclaimer } from './cleanup.ts';
@@ -256,7 +257,7 @@ export class Blobs implements FileStore, Reclaimer {
     const file = this.get(id);
     if (!file) return undefined;
     const cached = this.repo.cachedText(id);
-    if (cached !== undefined) return cached ? cached.slice(0, maxChars) : undefined;
+    if (cached !== undefined) return (isSound(file.mime) ? readStored(cached).text : cached).slice(0, maxChars) || undefined;
     if (!isTextMime(file.mime) && file.mime !== 'application/pdf' && !officeKind(file.mime)) return undefined;
 
     // One extraction per file at a time, however many callers ask concurrently.

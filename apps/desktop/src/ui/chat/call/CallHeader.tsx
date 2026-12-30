@@ -24,6 +24,7 @@ import { offeredCalls } from './call-notices.ts';
 import { callLinkLost } from './call-link.ts';
 import { cameFrom, hungUpNow, justHungUp } from './call-origin.ts';
 import { stopShare } from './call-view.ts';
+import { inCall, leaveQuiet } from './quiet-here.ts';
 import { stopRealtime, talking } from './realtime-call.ts';
 import { startOnce } from './start-turn.ts';
 
@@ -71,11 +72,12 @@ export function hangUp(conversationId: string, callId?: string): void {
   hungUpNow(conversationId);
   stopRealtime(conversationId);
   void stopVoice(conversationId);
+  leaveQuiet(conversationId);
 }
 
-/** This device is in the chat's call – it talks there, or the demo shows a call in it. */
+/** This device is in the chat's call – it talks there or is in it quietly, or the demo shows a call in it. */
 export function inCallHere(conversationId: string, shown = demo ? liveInChat(conversationId) : undefined): boolean {
-  return talking(conversationId) || (!!shown && demoHere(shown));
+  return inCall(conversationId) || (!!shown && demoHere(shown));
 }
 
 const LEAVE_CLASS = cellClass({ id: CALL_CELL, icon: 'phone-disconnect', label: 'End voice', tone: 'danger', class: 'call-cell call-leave' });
@@ -143,7 +145,7 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
   useEffect(() => {
     if (asked?.conversationId !== chat.id || callRequest.peek() !== asked) return;
     callRequest.value = null;
-    if (!callable(chat) || talking(chat.id)) return;
+    if (!callable(chat) || inCall(chat.id)) return;
     if (asked.chatRef !== undefined && asked.chatRef !== chat.chatRef) {
       toastError(new Error('The chosen chat changed. Please ask again.'));
       return;

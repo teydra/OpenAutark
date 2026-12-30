@@ -17,6 +17,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { DeviceCaps } from '../../shared/model/devices.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
+import { readStored } from '../../shared/voice/heard.ts';
+import { plainOfOld } from '../../shared/voice/marks.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { links, ownPc } from '../devices/sync/home.ts';
 import { decodeBase64 } from '../rpc/uploads.ts';
@@ -36,7 +38,7 @@ export const SHUT_MS = 30_000;
 const NAME_MAX = 200;
 const BEFORE_MAX = 20_000;
 
-/** What the other PC heard: the text with its inline marks, as its own chain gives it. */
+/** What the other PC heard, as its own chain gives it. */
 export type LinkedHeard = Pick<Hearing, 'text' | 'partial' | 'words' | 'segments' | 'fallback'>;
 
 /** The asking side, one per Transcriber. */
@@ -65,11 +67,11 @@ export class LinkedHearing {
   async hear(s: RuntimeServices, ref: FileRef, options: HearOptions, signal: AbortSignal): Promise<LinkedHeard> {
     const limit = LIMITS[options.purpose];
     const until = Date.now() + limit.all;
-    const { language, before, chatId, live, wordsOnly, purpose } = options;
+    const { language, before, chatId, live, purpose } = options;
     const question = {
       dataBase64: Buffer.from(await s.files.read(ref.id)).toString('base64'), name: ref.name.slice(0, NAME_MAX), mime: ref.mime, purpose,
       ...(language ? { language } : {}), ...(before ? { before: before.slice(-BEFORE_MAX) } : {}), ...(chatId ? { chatId } : {}),
-      ...(live ? { live: true } : {}), ...(wordsOnly ? { wordsOnly: true } : {}),
+      ...(live ? { live: true } : {}), wordsOnly: true, // a PC from before 0.3.78 writes its doubts into the words otherwise
     };
     let failed: unknown = new WorkforceError('not_found', 'No other PC of this person hears recordings now.');
     for (const id of this.near(s)) {
@@ -97,7 +99,7 @@ function heardOf(answer: unknown): LinkedHeard {
   const { text, partial, words, segments, fallback } = answer;
   const timed = (list: unknown): boolean => Array.isArray(list) && list.length > 0 && list.every((one) => isObject(one) && typeof one.text === 'string' && isTime(one.start) && isTime(one.end));
   return {
-    text,
+    text: plainOfOld(text).text, // a PC from before 0.3.78 marks its small model's weakest words inside them
     ...(isObject(partial) && isTime(partial.heardMs) && isTime(partial.durationMs) ? { partial: { heardMs: partial.heardMs, durationMs: partial.durationMs } } : {}),
     ...(timed(words) ? { words: words as LinkedHeard['words'] } : {}),
     ...(timed(segments) ? { segments: segments as LinkedHeard['segments'] } : {}),
@@ -108,7 +110,7 @@ function heardOf(answer: unknown): LinkedHeard {
 /** voice.hear from another PC of this person: the recording it sent, heard with this PC's own ways. */
 export async function serveHearing(s: RuntimeServices, params: unknown): Promise<LinkedHeard> {
   const ask = isObject(params) ? params : {};
-  const { dataBase64, name, mime, purpose, language, before, chatId, live, wordsOnly } = ask;
+  const { dataBase64, name, mime, purpose, language, before, chatId, live } = ask;
   if (typeof dataBase64 !== 'string' || typeof name !== 'string' || typeof mime !== 'string' || !/^(audio|video)\//i.test(mime) || (purpose !== 'dictation' && purpose !== 'file')) {
     throw new WorkforceError('bad_request', 'This needs a recording (dataBase64, name, mime) and what its text is for.');
   }
@@ -120,10 +122,11 @@ export async function serveHearing(s: RuntimeServices, params: unknown): Promise
   try {
     const heard = await s.stt.hearAlone(kept.ref.id, {
       purpose, ...(spoken ? { language: spoken } : {}), ...(earlier ? { before: earlier } : {}), ...(chat ? { chatId: chat } : {}),
-      ...(live === true ? { live } : {}), ...(wordsOnly === true ? { wordsOnly } : {}),
+      ...(live === true ? { live } : {}),
     });
     return {
-      text: heard.text, ...(heard.partial ? { partial: heard.partial } : {}), ...(heard.words?.length ? { words: heard.words } : {}),
+      text: readStored(heard.text).text, // heard here before, it is stored with its notes: the PC that asks gets the words
+      ...(heard.partial ? { partial: heard.partial } : {}), ...(heard.words?.length ? { words: heard.words } : {}),
       ...(heard.segments?.length ? { segments: heard.segments } : {}), ...(heard.fallback ? { fallback: heard.fallback } : {}),
     };
   } finally {

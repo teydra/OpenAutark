@@ -43,7 +43,7 @@ test('an admitted Chrome guest receives a member reading once and stops on inter
       signal(from, to, data) {
         if (to === me) void window.memberAudio.receive(from, data);
       },
-    }, window.guestRpc);
+    }, window.guestRpc, { door: 'meeting', make: true });
     const { PeopleAudio } = await import('/meet/3/ui/chat/call/people-audio.js');
     window.memberAudio = new PeopleAudio({
       peer: () => new RTCPeerConnection({ iceServers: [] }),

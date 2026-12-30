@@ -7,13 +7,10 @@
 // FLOOR_RISE_MS), never above QUIET_MAX, and – once the take's voice is heard (VOICE_MIN) – never above half of its
 // loudest recent block (falls over VOICE_FALL_MS) unless that is below 1.5 × the floor (steady noise alone stays a pause). STIMME 21.11.2026 ("another person's recording does not record
 // properly"): without that ceiling quiet speech in a noisy room (speech RMS 0.008 over noise 0.004, measured: 60 s of
-// dictation kept as 1 s) was all taken for one long pause and cut away. joinPieces joins the pieces' texts with one
-// space and moves their marks along. C30: each piece also carries what its samples say (shared/voice/stamps.ts soundOf:
-// the pauses with their real length, before they are shortened here, and the phrases' loudness).
+// dictation kept as 1 s) was all taken for one long pause and cut away.
 // Owns: these pure rules (16 kHz PCM16 mono bytes in, pieces out). Never: the microphone, uploads or text hearing.
 
-import { someMarks, type MarkedText, type SpanMark, type Stamp } from '../../shared/voice/marks.ts';
-import { pcmLevel, QuietGauge, soundOf, type SoundBlock, type TakeSound } from '../../shared/voice/stamps.ts';
+import { pcmLevel, QuietGauge } from '../../shared/voice/stamps.ts';
 
 export const PIECE_MIN_MS = 25_000;
 export const CUT_PAUSE_MS = 600;
@@ -24,10 +21,10 @@ export const LONG_PAUSE_MS = 1_200;
 export const KEEP_PAUSE_MS = 600;
 const BYTES_PER_MS = 32; // 16 kHz × 2 bytes
 
-/** A finished piece: its PCM16 chunks (long pauses shortened), their length and what they sound like (a cutter whose words get no stamps leaves that out: a live line). */
-export interface Piece { pcm: Uint8Array[]; ms: number; sound?: TakeSound }
+/** A finished piece: its PCM16 chunks (long pauses shortened) and their length. */
+export interface Piece { pcm: Uint8Array[]; ms: number }
 
-interface Block extends SoundBlock { pcm: Uint8Array }
+interface Block { ms: number; level: number; quiet: boolean; pcm: Uint8Array }
 
 /** Cuts a running take into pieces; push() every encoded block, flush() at Stop. */
 export class PieceCutter {
@@ -35,8 +32,6 @@ export class PieceCutter {
   private ms = 0;
   /** Quiet ms at the end of the current piece. */
   private run = 0;
-  /** Quiet ms just before the current piece's first block: a pause's part in the piece before, and what was trimmed. */
-  private before = 0;
   private readonly gauge = new QuietGauge();
 
   /** One block of 16 kHz PCM16; a finished piece when this block completed one. */
@@ -62,13 +57,12 @@ export class PieceCutter {
     this.blocks = [];
     this.ms = 0;
     this.run = 0;
-    return rest.length ? shorten(rest, this.before) : null;
+    return rest.length ? shorten(rest) : null;
   }
 
   private trimPause(): void {
     let drop = 0;
     for (let left = this.ms; drop < this.blocks.length - 1 && left - this.blocks[drop].ms >= KEEP_PAUSE_MS; drop++) left -= this.blocks[drop].ms;
-    this.before += lengthOf(this.blocks.slice(0, drop));
     this.blocks = this.blocks.slice(drop);
     this.ms = lengthOf(this.blocks);
     this.run = this.ms;
@@ -105,9 +99,7 @@ export class PieceCutter {
     this.blocks = this.blocks.slice(cut);
     this.ms = lengthOf(this.blocks);
     this.run = quietEnd(this.blocks);
-    const before = this.before;
-    this.before = quietEnd(piece) + (piece.every((block) => block.quiet) ? before : 0);
-    return shorten(piece, before);
+    return shorten(piece);
   }
 }
 
@@ -127,8 +119,8 @@ function indexAfter(blocks: readonly Block[], start: number, ms: number): number
   return index;
 }
 
-/** The piece's PCM with every pause above LONG_PAUSE_MS cut to KEEP_PAUSE_MS (half at each edge), and its sound; `before`: quiet ms that came before it. */
-function shorten(blocks: readonly Block[], before: number): Piece {
+/** The piece's PCM with every pause above LONG_PAUSE_MS cut to KEEP_PAUSE_MS (half at each edge). */
+function shorten(blocks: readonly Block[]): Piece {
   const pcm: Uint8Array[] = [];
   let ms = 0;
   const keep = (block: Block) => { pcm.push(block.pcm); ms += block.ms; };
@@ -144,31 +136,5 @@ function shorten(blocks: readonly Block[], before: number): Piece {
     for (; index < head; index++) keep(blocks[index]);
     for (index = tail; index < end; index++) keep(blocks[index]);
   }
-  return { pcm, ms, sound: soundOf(blocks, (runMs) => (runMs <= LONG_PAUSE_MS ? runMs : KEEP_PAUSE_MS), before) };
-}
-
-/** The pieces' texts as one: trimmed, one space between, their marks moved to where each text now starts. */
-export function joinPieces(pieces: readonly MarkedText[]): MarkedText {
-  let text = '';
-  const uncertain: SpanMark[] = [];
-  const dictated: Array<{ start: number; end: number }> = [];
-  const stamps: Stamp[] = [];
-  for (const piece of pieces) {
-    const raw = typeof piece?.text === 'string' ? piece.text : '';
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const lead = raw.length - raw.trimStart().length;
-    const offset = text ? text.length + 1 : 0;
-    text = text ? `${text} ${trimmed}` : trimmed;
-    const move = <T extends { start: number; end: number }>(span: T): T | null => {
-      const start = Math.max(0, Math.min(span.start - lead, trimmed.length));
-      const end = Math.max(0, Math.min(span.end - lead, trimmed.length));
-      return end > start ? { ...span, start: start + offset, end: end + offset } : null;
-    };
-    for (const span of piece.marks?.uncertain ?? []) { const moved = move(span); if (moved) uncertain.push(moved); }
-    for (const span of piece.marks?.dictated ?? []) { const moved = move(span); if (moved) dictated.push(moved); }
-    for (const stamp of piece.marks?.stamps ?? []) stamps.push({ ...stamp, at: Math.max(0, Math.min(stamp.at - lead, trimmed.length)) + offset });
-  }
-  const marks = someMarks({ uncertain, dictated, stamps });
-  return marks ? { text, marks } : { text };
+  return { pcm, ms };
 }

@@ -4,7 +4,7 @@
 // words come over the connection's side line, a video's sound plays at the call's volume and is part of a recording.
 // Owns: those connections, that signal and Stop. Never: when a call runs (people-call.ts) or what an agent may show.
 
-import { computed, signal, type ReadonlySignal } from '@preact/signals';
+import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import type { CallPeer } from '../../../shared/model/call.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { soundArrived } from './call-sound.ts';
@@ -12,6 +12,7 @@ import { askMediaRelay, iceServers, mediaRelayServers } from './media-relay.ts';
 import { PeopleAudio, type PeerLike, type PeopleAudioDeps } from './people-audio.ts';
 import { vp8Codecs } from './people-media.ts';
 import { Players } from './players.ts';
+import { quietHere } from './quiet-state.ts';
 
 export interface AgentPicture {
   conversationId: string; callId: string;
@@ -52,6 +53,7 @@ export interface PictureCircleInput {
 export function pictureCircle(input: PictureCircleInput): { audio: PeopleAudio; stop(): void } {
   const { conversationId, callId } = input;
   const players = new Players();
+  const offQuiet = effect(() => players.silence(quietHere(conversationId)));
   const words = new Map<string, string>();
   const streams = new Map<string, MediaStream>();
   const key = (peerId: string) => `${callId} ${peerId}`;
@@ -89,6 +91,7 @@ export function pictureCircle(input: PictureCircleInput): { audio: PeopleAudio; 
   return {
     audio,
     stop() {
+      offQuiet();
       audio.close();
       players.stop();
       for (const peerId of [...streams.keys()]) { streams.delete(peerId); show(peerId); }
