@@ -10,6 +10,7 @@ a 923 "text"   write at the end of what stands there
 c 923 "old" "new"   change only this piece of the text in field 923
 s 923 "text"   like t and then Enter
 w "text"   type where the cursor is
+n "731-486="   press the keys of a calculator, PIN pad or amount pad one after another, by the signs on them: the program finds each key. All of it in one line, never key by key with their numbers
 k ctrl+s   press keys
 r 923   right-click, its menu comes next
 h 923   only point at it
@@ -57,6 +58,8 @@ JOB: buy two blue cups by invoice (the checkout is open and all is filled in, th
 = "Two blue cups are ordered by invoice."
 JOB: find the cheapest flight to Rome on Friday (the list is open) -> = "The cheapest is 7:10 with Alba for 64 euros." "7:10 | Alba | 64 EUR"
 JOB: put two of them in the basket and tell me the total (the basket is open, there is a [950 Pay now]) -> = "Two are in the basket, the total is 38.00 EUR. Not paid." "Total 38.00 EUR"
+JOB: send Ben 12.50 euros (the amount pad is open, there is a [961 Send]) -> n "12.50"
+961
 JOB: turn on the backup (its switch opens a page with [944 Start for 1.99 EUR a month]) -> ? "The backup costs 1.99 EUR a month. Shall I start it?"
 JOB: cancel the subscription (the page asks for a reason) -> ? "The page wants a reason for cancelling. Which one shall I give?"
 

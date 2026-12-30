@@ -3,11 +3,37 @@
 
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import { linesOf, notYet, place } from './job-shown.ts';
+import { handsOn, told } from './display.ts';
 import { JobState } from './job-state.ts';
-import { bare } from './words.ts';
+import { padNames, showsPad } from './pad.ts';
+import { quote } from '../../shared/model/moon-look.ts';
+import { bare, inGerman } from './words.ts';
 import type { MoonLine } from './words.ts';
 
 export class JobEnds extends JobState {
+  /** It was asked once about a number that is typed and not handed on. */
+  private unsent = false;
+
+  /** Says which pad is in front, before what was typed is used. */
+  protected onPad(): void {
+    if (showsPad(this.page)) this.typed.on(`${this.place()} ${padNames(this.page)}`);
+  }
+
+  /**
+   * A number stands on the pad and its Send or Call was never pressed: "Sending 264.90 euros" was the answer after the display had held
+   * the first Send back (30.12.2026). Asked once, since a job may only want it typed.
+   */
+  private notHandedOn(): string | null {
+    const { page } = this;
+    this.onPad();
+    if (this.unsent || !this.typed.text) return null;
+    const n = page.order.find((one) => handsOn(page, one));
+    if (n === undefined) return null;
+    this.unsent = true;
+    const button = quote(page.names[n] ?? '');
+    return `${button} was not pressed, so nothing went out. If the JOB wants it, look at the number and press it now; if not, answer again and say that it is not pressed`;
+  }
+
   /** The model says the job is done, or that it can't be. */
   protected async finish(c: MoonLine, how: 'done' | 'stop'): Promise<void> {
     const { page, at } = this;
@@ -25,12 +51,22 @@ export class JobEnds extends JobState {
       const no = how === 'done'
         ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, closed: this.lastOne?.do === 'back' || /^esc(ape)?$/i.test(this.lastOne?.keys ?? ''), shown: c.shown, stands: on !== null, woes: this.woes }) : null;
       this.dirty = false;
+      const open = how === 'done' ? this.notHandedOn() : null;
+      if (open) {
+        this.failed.push(`= : ${open}`);
+        return;
+      }
       if (no) {
         this.failed.push(`= : ${no}`);
         return;
       }
       const said = fresh.filter((l) => !/^\[/.test(l) && !/^#/.test(l) && !/ \| /.test(l) && l.length < 200).slice(0, 2);
       this.end = { end, ...says, said, shown: on && linesOf(on, c.shown ?? '') };
+      return;
+    }
+    const open = how === 'done' ? this.notHandedOn() : null;
+    if (open) {
+      this.failed.push(open);
       return;
     }
     const want = bare(c.shown ?? '');
@@ -63,11 +99,15 @@ export class JobEnds extends JobState {
       where = await this.wait(page.find(end.shown.replace(/[[\]|]/g, ' ').trim())).catch(() => null);
     }
     const safe = (x: string): string => page.safe(x);
+    const plain = end.end === 'answer' ? told(end.answer, this.out, inGerman(this.job)) ?? end.plain : end.plain;
+    const handed = this.out.map(({ button, shown }) => (shown === null
+      ? `When ${quote(button)} was pressed, the number on the display could not be read.` : `When ${quote(button)} was pressed, the display showed ${quote(shown)}.`));
     return {
       ...end,
+      ...(handed.length ? { handed: handed.map(safe) } : {}),
       answer: safe(end.answer),
       ...(end.claim ? { claim: safe(end.claim) } : {}),
-      ...(end.plain ? { plain: safe(end.plain) } : {}),
+      ...(plain ? { plain: safe(plain) } : {}),
       ...(end.shown ? { shown: safe(end.shown) } : {}),
       ...(end.shownAt ? { shownAt: safe(end.shownAt) } : {}),
       ...(end.said ? { said: end.said.map(safe) } : {}),

@@ -23,6 +23,8 @@ import { changes, inGerman, meant, parse, quotedOnly, repeatsName } from './word
 import type { MoonRole } from './types.ts';
 import type { MoonLine } from './words.ts';
 import { act } from './job-action.ts';
+import { handsOn, numberTexts, takesBack } from './display.ts';
+import { digitOn, keyFor, signsIn } from './pad.ts';
 import { JobNext } from './job-next.ts';
 import { Stopped } from './job-state.ts';
 import type { MoonJob } from './job-state.ts';
@@ -115,9 +117,16 @@ class Walk extends JobNext {
       return;
     }
     // Claude thinks aloud now and then and writes its press a second time: one order was saved twice (30.12.2026). It may well mean a "+" twice.
-    const final = c.do === 'press' && c.n !== undefined && isFinal(page, c.n) ? `final ${c.n}` : '';
-    if ((this.repeats && !MAY_REPEAT.test(c.do) && this.went.has(line.trim())) || this.went.has(final)) {
+    const undo = c.do === 'press' && c.n !== undefined && takesBack(page, c.n); // one press per digit
+    const final = c.do === 'press' && c.n !== undefined && !undo && isFinal(page, c.n) ? `final ${c.n}` : '';
+    if ((this.repeats && !undo && !MAY_REPEAT.test(c.do) && this.went.has(line.trim())) || this.went.has(final)) {
       if (!SAME_TWICE.test(c.do)) this.failed.push(`"${line.slice(0, 80)}" stands twice in this answer and went once. If a second one is meant, send it again now, with all that follows`);
+      return;
+    }
+    // One row number per digit is where the worker slips, and a Call or Send behind it would go out with the wrong number.
+    const digit = c.do === 'press' && c.ahead === undefined ? digitOn(page, c.n) : null;
+    if (digit !== null) {
+      this.failed.push(`${c.n} is the key ${digit} of a pad: type there with n and the signs on the keys, all in one line, like n "${digit}". The program finds the keys`);
       return;
     }
     if (c.do === 'more') {
@@ -126,6 +135,11 @@ class Walk extends JobNext {
       return;
     }
     if (c.do === 'ask') {
+      // "Do you want me to send it now?" stood right behind the Send that went (30.12.2026). A yes to it could pay twice.
+      if ([...this.went].some((one) => one.startsWith('final '))) {
+        this.failed.push(`the question "${(c.text ?? '').slice(0, 80)}" was not asked: the press before it went out. See what the screen shows now, then ask only if it is still open`);
+        return;
+      }
       this.asked = c.text ?? '';
       return;
     }
@@ -170,9 +184,48 @@ class Walk extends JobNext {
       }
     }
     if (c.ahead !== undefined && !(await this.fits(c, line, old))) return;
+    // A web page is not looked at again after words went into a field; what stands there now decides whether a Send goes.
+    if (c.do === 'press' && !page.apps && this.acted && c.n !== undefined && handsOn(page, c.n)) await this.look();
+    const off = c.do === 'press' ? this.offDisplay(c.n) : null;
+    if (off !== null) {
+      this.failed.push(off);
+      return;
+    }
     this.went.add(line.trim());
+    if (c.do === 'pad') return this.pad(c.text ?? '', line);
     if (final) this.went.add(final);
     await act(this, c, line);
+    this.going = null;
+  }
+
+  /** Types on a pad, key by key. A sign without a key: nothing goes. A key that is gone on the way: the rest does not go. */
+  private async pad(text: string, line: string): Promise<void> {
+    const { page } = this;
+    const signs = signsIn(text);
+    const lost = signs.filter((sign) => !keyFor(page, sign));
+    if (!signs.length || lost.length) {
+      this.failed.push(signs.length ? `n: no key here for ${[...new Set(lost)].join(' ')}, so nothing was typed. Write only signs that stand on a key` : 'n: it names no key');
+      return;
+    }
+    this.onPad();
+    this.typed.start(numberTexts(page, this.at.last.lines));
+    for (const [i, sign] of signs.entries()) {
+      if (i) {
+        await this.settle();
+        await this.look();
+      }
+      const key = page.ask || this.waiting ? null : keyFor(page, sign);
+      if (!key) {
+        if (!this.waiting) this.failed.push(`n: only the first ${i} of ${signs.length} keys went, then the screen had no key ${sign}. See what stands there now`);
+        return;
+      }
+      await act(this, { do: key.long ? 'right' : 'press', n: key.n }, line);
+      if (this.failed.length) {
+        this.failed.push(`n: ${i} of ${signs.length} keys went before that`);
+        return;
+      }
+      this.typed.key(sign);
+    }
   }
 
   // ---- the walk ----

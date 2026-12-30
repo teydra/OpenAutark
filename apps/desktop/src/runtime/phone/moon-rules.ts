@@ -12,6 +12,7 @@ c 923 "old" "new"   change only this piece of the text in field 923
 s 923 "text"   like t and then Enter
 p 923 @name.user   write a login value that you never see: @name.user or @name.password, only names that LOGINS shows; the password only into a secret field
 w "text"   write where the cursor is
+n "731−486="   press the keys of a calculator, dial pad or amount pad one after another, by the signs on them: the program finds each key. All of it in one line, never key by key with their numbers
 k esc   close the keyboard or the window in front
 r 923   press 923 long, its menu comes next
 d 923 941   drag 923 and drop it on 941; d 923 before 941 or d 923 after 941 drops it just above or just below
@@ -47,6 +48,8 @@ JOB: write Ben that I come at 8 (another app is open) -> u "Chat"
 > "Ben"
 > t "Message" "I come at 8."
 JOB: is there a customer from Graz, and what is her phone number (the app is open) -> s 916 "Graz"
+JOB: call 555 0142 (the dial pad is open, there is a [961 Call]) -> n "5550142"
+961
 JOB: turn on battery saver (Settings is open, there is a [box 943 Battery saver off]) -> 943
 = "Battery saver is on now."
 JOB: put milk on the shopping list, then turn on the alarm for 7 (milk now stands on the list) -> u "Clock"
