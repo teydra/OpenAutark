@@ -3,6 +3,7 @@
 import { until } from './company.mjs';
 import { Glass } from './emulator-glass.mjs';
 import { APP, look } from './emulator-page.mjs';
+import { sleep } from './stand-in.mjs';
 
 export const NEW_USER = 'Create a new userStart with a name.';
 export const OTHER_DEVICE = 'Connect with My IDUse the same user as on your other device.';
@@ -28,7 +29,14 @@ export function picker(phone) {
     await choose(NEW_COMPANY);
     await until(() => phone.page.eval(`document.querySelector('[data-card="phone-users"]')?.innerText.includes('Who is the new company for?')`), (ok) => ok === true, 'the company’s user choice', 15_000);
   };
-  const accept = async (next = 'who') => { await at('terms'); await phone.tap('button', 'Accept and continue'); await at(next); };
+  /** The app's own screens for the basic rights lie over the page right after the first yes to the terms (FirstRights). */
+  const asksRights = () => look('dumpsys activity activities | grep -E "ResumedActivity.*FirstRights" || true').then((line) => /FirstRights/.test(line));
+  const notNow = async () => {
+    for (let n = 0; n < 8 && !await asksRights(); n++) await sleep(500);
+    for (let n = 0; n < 4 && await asksRights(); n++) { await phone.pressText('Not now'); await sleep(1200); }
+    if (await asksRights()) throw new Error('"Not now" does not lead past the screens for the basic rights');
+  };
+  const accept = async (next = 'who', rights = notNow) => { await at('terms'); await phone.tap('button', 'Accept and continue'); await rights(); await at(next); };
   // Create user is a My ID press (PersonPage). Measure before the keyboard covers the middle of the screen.
   const submitUser = async (name) => {
     await at('create');

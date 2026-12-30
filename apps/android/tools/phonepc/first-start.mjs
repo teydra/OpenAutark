@@ -140,12 +140,26 @@ async function main() {
     await looks('terms', 'terms');
     await leaves('terms');
     await ended();
+    await shell(`pm revoke ${APP} android.permission.POST_NOTIFICATIONS`); // the setup allowed it; step 2 sees the question
     await opened('terms');
     fact('1: Back leads out of the app, and ended without a yes it asks for the terms again');
   }, true);
 
-  await step('2 Who uses the phone, and the name', async () => {
-    await accept();
+  await step('2 The basic rights, who uses the phone, and the name', async () => {
+    await accept('who', async () => {
+      const allowed = (right) => look(`dumpsys package ${APP} | grep "android.permission.${right}: granted=true" || true`);
+      const asked = async (title, yes, answer, right, name) => {
+        await until(async () => phone.words(await phone.onScreen()), (words) => typeof words === 'string' && words.includes(title), `the screen "${title}"`, 40_000, 1000);
+        await phone.picture(`right-${name}`);
+        await phone.pressText(yes);
+        await phone.pressText(answer);
+        await yesAllowed(() => allowed(right), right);
+      };
+      const yesAllowed = (read, right) => until(read, (line) => /granted=true/.test(line), `${right} to be allowed`, 15_000);
+      await asked('Hear when something happens', 'Allow notifications', 'Allow', 'POST_NOTIFICATIONS', 'notifications');
+      await asked('Talk instead of typing', 'Allow the microphone', 'While using the app', 'RECORD_AUDIO', 'microphone');
+      fact('2: after the terms the app asks for notifications and the microphone, one after another, and both are allowed');
+    });
     await looks('who', 'who');
     await leaves('who');
     await ended();

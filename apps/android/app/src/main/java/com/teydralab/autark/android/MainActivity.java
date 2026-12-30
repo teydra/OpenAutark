@@ -740,6 +740,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private boolean atHome() { return home != null && home.stands(origin); }
 
     @Override public boolean linked() { return link != null; }
+    @Override public void termsAccepted() { if (companies.size() == 0 && companies.screen() == null) FirstRights.offer(this); }
     @Override public void pairFromHome(String code) { showPair(code, true, () -> openHome(null)); }
     @Override public void homeSilent(String code) { showPair(code, companies.currentId() != null); }
     @Override public void homeAgain() { openHome(null); }

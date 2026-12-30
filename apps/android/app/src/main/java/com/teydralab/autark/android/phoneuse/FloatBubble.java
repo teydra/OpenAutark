@@ -41,6 +41,9 @@ public final class FloatBubble {
         created.start();
     }
 
+    /** The bubble would float here, and the person has not allowed it yet. */
+    public static boolean missing(Context context) { return BubbleHost.floats(context) && !Settings.canDrawOverlays(context); }
+
     /** The service ends, or the permission went. */
     public static void close() {
         TodoButton gone = button;

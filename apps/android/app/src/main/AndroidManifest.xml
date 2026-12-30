@@ -148,6 +148,8 @@
         <!-- A saved file for the app that opens it, on Android 8–9 (SavedFiles). -->
         <provider android:name=".SavedFiles" android:authorities="${applicationId}.saved"
             android:exported="false" android:grantUriPermissions="true" />
+        <!-- The few basic rights on a new phone, one after another, right after the terms. -->
+        <activity android:name=".FirstRights" android:exported="false" />
         <activity android:name=".phoneuse.UseDisclosure" android:exported="false" android:excludeFromRecents="true"
             android:launchMode="singleTop" />
         <activity android:name=".phoneuse.BubbleTyping" android:exported="false"
