@@ -171,7 +171,7 @@ class Walk extends JobNext {
       }
     }
     if (c.ahead !== undefined && !(await this.fits(c, line, old))) return;
-    if (this.newButton(c, line) || this.backTwice(c, line)) return;
+    if (this.newButton(c, line) || this.doneAlready(c, line)) return;
     // A web page is not looked at again after words went into a field; what stands there now decides whether a Send goes.
     if (c.do === 'press' && !page.apps && this.acted && c.n !== undefined && handsOn(page, c.n)) await this.look();
     const off = c.do === 'press' ? this.offDisplay(c.n) : null;

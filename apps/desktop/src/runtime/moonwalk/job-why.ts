@@ -42,7 +42,7 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['no_such_name', /nothing here has this name|it names nothing/],
   ['may_send', /may send it off|may send off what was written/],
   ['new_button', /a new button came with the words/],
-  ['back_twice', /went back for this order already/],
+  ['done_already', /the program did just this already/],
   ['already_on', /stands on already/],
   ['final', /nothing takes this press back/],
   ['look_first', /look at this page first|read first what|you have to see|stands in this field already/],

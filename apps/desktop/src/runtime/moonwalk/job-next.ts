@@ -3,7 +3,7 @@
 // Owns: whether such a press goes, and when the worker counts as stuck. Never: what a line means (words.ts), or the order of a job (job.ts).
 
 import { heldBack, thingFor } from './ahead.ts';
-import { act, SCROLLED, WENT_BACK, WENT_HOME } from './job-action.ts';
+import { act, didOf, SCROLLED, WENT_BACK, WENT_HOME } from './job-action.ts';
 import { handsOn, numberTexts } from './display.ts';
 import { JobEnds } from './job-ends.ts';
 import type { Read } from './job-page.ts';
@@ -92,23 +92,25 @@ export class JobNext extends JobEnds {
     return come !== undefined;
   }
 
-  /** The worker was just told that a quick press went back for the order it is at. */
-  private leftAlready = false;
+  /** The last step of the quick press, as the worker was just told it. */
+  private quickDid: string | null = null;
 
   /** What quick presses did, for the worker's next question; and what it knows once it has read that and the page. */
   protected tellWorker(): string[] {
     this.shown = new Set(this.page.order);
     const told = this.meanwhile.splice(0);
-    this.leftAlready = told.length > 0 && this.did.slice(this.last?.did ?? 0).at(-1) === WENT_BACK;
+    this.quickDid = told.at(-1) ?? null;
     return told;
   }
 
-  /** "Go back." was done by the quick press, the worker read that and went back once more, out of the app (30.12.2026). It is asked
-   *  again first; an order that takes two steps back gets the second one then. */
-  protected backTwice(c: MoonLine, line: string): boolean {
-    if (!this.leftAlready || c.do !== 'back' || this.acted) return false;
-    this.leftAlready = false;
-    this.drop(line, 'the program went back for this order already. This page is where that led: go back again only if the order wants to go further back');
+  /** The quick press went back, the worker read that and went back once more, out of the app; and it pressed "Dark" a second time
+   *  (30.12.2026). Such a first step is asked about again; where the order takes the same step twice, it goes then. */
+  protected doneAlready(c: MoonLine, line: string): boolean {
+    const { quickDid } = this;
+    this.quickDid = null;
+    if (quickDid === null || this.acted || (c.do !== 'back' && c.do !== 'press')) return false;
+    if (quickDid !== didOf(c, this.page.names[c.n ?? -1] ?? '', '')) return false;
+    this.drop(line, 'the program did just this already, and this page is where it led. Do it again only if the JOB wants it twice');
     return true;
   }
 

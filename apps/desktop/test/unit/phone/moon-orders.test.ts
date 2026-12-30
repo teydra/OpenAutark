@@ -100,19 +100,25 @@ test('the next order goes to the quick press first: back and another chat, witho
   assert.match(job.questions.at(-1)!, /NOTHING OF YOUR LAST ANSWER RAN[^]*PRESSED MEANWHILE/);
 });
 
-test('the quick press went back: the worker does not go back once more for the same order, unless it still wants to after a look', async () => {
+test('the quick press went back or pressed: the worker does not do the same once more, unless it still wants to after a look', async () => {
   const quick: Quick = (now) => (now.did.slice(now.last?.did ?? 0).length ? null : now.last?.words === 'Go back.' ? { move: 'back' } : { n: named(now, 'Anna') });
   const start = (): string => { setTimeout(() => job.say('Go back.'), 5); return '...'; };
   let phone = chats();
   let job = await run(phone, 'Open Anna.', [start, 'b\n= "I went back."', '= "The list is there." "Anna"'], quick);
   assert.equal((await job.running).end, 'answer');
   assert.deepEqual(phone.did, ['tap LinearLayout', 'back']);
-  assert.match(job.questions.at(-1)!, /NOT RUN, nor anything after it: b \(the program went back for this order already/);
+  assert.match(job.questions.at(-1)!, /NOT RUN, nor anything after it: b \(the program did just this already/);
 
   phone = chats();
   job = await run(phone, 'Open Anna.', [start, 'b', 'b', '= "The list is there." "Anna"'], quick);
   await job.running;
   assert.deepEqual(phone.did, ['tap LinearLayout', 'back', 'back']);
+
+  phone = new PretendPhone([{ cls: 'FrameLayout' }, { in: 0, cls: 'Button', text: 'Wi-Fi', clickable: true, bounds: [0, 100, 500, 300] }, { in: 0, cls: 'TextView', text: 'Off', bounds: [0, 400, 500, 500] }]);
+  phone.onAct = () => phone.show([{ cls: 'FrameLayout' }, { in: 0, cls: 'Button', text: 'Wi-Fi', clickable: true, bounds: [0, 100, 500, 300] }, { in: 0, cls: 'TextView', text: 'On', bounds: [0, 400, 500, 500] }]);
+  job = await run(phone, 'Wi-Fi on.', [() => String(/\[(\d+) Wi-Fi/.exec(job.late[0]!)![1]), '= "Wi-Fi is on." "On"'], (now) => (now.did.length ? null : { n: named(now, 'Wi-Fi') }));
+  assert.equal((await job.running).end, 'answer');
+  assert.deepEqual(phone.did, ['tap Wi-Fi'], 'a second press would have switched it off again');
 });
 
 test('the worker is asked at the same moment: a sure quick press goes alone, an unsure one costs nothing', async () => {
