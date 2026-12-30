@@ -2,8 +2,8 @@
 // meta.speech { source, live?, cut? } – `live`: said in a live conversation or call, not dictated (such lines are never
 // folded into a running turn); `cut`: the person talked over the reading with it. The source is 'endpoint' (no 0.3.x
 // client sent the old 'windows'; a row from before them may still say it, and nothing reads it – Einfach-Runde 2,
-// 30.11.2026). B-082: the hidden marks beside the plain body
-// (SendMessageInput.marks – unsure and dictated spans) are kept as meta.marks after cleanMarks checked them against the
+// 30.11.2026). B-082: what travels beside the plain body
+// (SendMessageInput.marks – dictated spans with their notes) are kept as meta.marks after cleanMarks checked them against the
 // body; an edit changes the words they were made for, so it drops them (unmarked). Wish 18.12.2026 (voice messages like
 // WhatsApp): `recording` names the line's file that holds what the body says; it is kept as meta.dictation, the same mark
 // a recording transcribed on arrival gets (media/dictation.ts), so both look and read alike.
@@ -42,7 +42,7 @@ function spokenIn(value: unknown, body: string, attachments: readonly Attachment
 function ownRecordings(marks: TextMarks | undefined, attachments: readonly Attachment[]): TextMarks | undefined {
   if (!marks?.dictated?.some((span) => span.file)) return marks;
   const own = (span: DictatedSpan) => attachments.some((file) => file.fileId === span.file && /^audio\//i.test(file.mime));
-  return { ...marks, dictated: marks.dictated.map((span) => (span.file && !own(span) ? { start: span.start, end: span.end } : span)) };
+  return { ...marks, dictated: marks.dictated.map((span) => (span.file && !own(span) ? { start: span.start, end: span.end, ...(span.notes ? { notes: span.notes } : {}) } : span)) };
 }
 
 /** Message meta with the speech applied (via 'voice'), its recording and the body's checked marks; unchanged without any. */

@@ -120,11 +120,10 @@ test('two questions with the same recording at once: both get the words, and the
   assert.equal(soundOn(pc('server'), fileId), false);
 });
 
-test('unsure places and the small model\'s mark come along from the PC that heard it', async (t) => {
+test('an older PC\'s marks read as plain words here; that its small model heard it comes along', async (t) => {
   const { pc, record } = office(t, { notebook: { plan: busy() }, server: { plan: busy(), local: 'Geh zur ⟦?Kasse|60%⟧ dort' } });
   const heard = await pc('notebook').stt.transcribe({ fileId: await record('notebook') });
   assert.deepEqual([heard.text, heard.by, heard.fallback], ['Geh zur Kasse dort', 'linked', true]);
-  assert.deepEqual(heard.marks?.map((mark) => [mark.start, mark.end, mark.pct]), [[8, 13, 60]]);
 });
 
 test('a PC that is off is not asked; this PC\'s small model is the last way', async (t) => {

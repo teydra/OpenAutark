@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { hedged, LEAN_URL, leanCodex, leanDecides, leanLimits, leanModel, leanRead, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
+import { AnswerBlocked, hedged, LEAN_URL, leanCodex, leanDecides, leanLimits, leanModel, leanRead, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
 import { QUESTION_FILES } from '../../../src/runtime/media/question-files.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -158,6 +158,20 @@ test('a rejected login is refreshed once; the caller’s stop is not swallowed',
   const stop = new AbortController();
   stop.abort();
   await assert.rejects(leanCodex(s, { ...call, signal: stop.signal }, scripted().deps));
+});
+
+/** The end of a stopped answer as the plan's endpoint sends it. */
+const stopped = (blocked: boolean, code = 'invalid_response') => [
+  { type: 'response.output_text.delta', delta: 'half an answer' },
+  { type: 'response.metadata', metadata: { openai_chatgpt_moderation_metadata: { prompt: { one: { outputs: [{ is_blocked: false }] } }, generation: { two: { outputs: [{ is_blocked: blocked }] } } } } },
+  { type: 'error', error: { message: 'Request blocked.', code } },
+].map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
+
+test('an answer a filter stopped says which one; the same code without a filter, or another code, is an ordinary failure', () => {
+  assert.throws(() => leanRead(stopped(true)), (error) => error instanceof AnswerBlocked && error.filters.join() === 'generation.two' && !error.message.includes('half'));
+  for (const stream of [stopped(false), stopped(true, 'server_error'), 'data: {"type":"error","error":{"code":"invalid_response"}}\n\n']) {
+    assert.throws(() => leanRead(stream), (error) => !(error instanceof AnswerBlocked) && (error as Error).message === 'error');
+  }
 });
 
 test('the stream must complete; the headers give the plan’s windows; a tier picks its model', () => {

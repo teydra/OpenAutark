@@ -14,7 +14,7 @@ export interface FieldKeep {
   drop(fileId: string): void;
   say(words: string): void;
   /** 2.1.114: a take that was heard: `words` come into the line now, its sound is the line's (tasks/line-takes.ts). */
-  take(sound: TakeFile, words: string): void;
+  take(sound: TakeFile, words: string, notes?: string[]): void;
 }
 
 const keeps = new Map<string, FieldKeep>();

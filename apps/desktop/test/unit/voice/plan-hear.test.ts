@@ -10,7 +10,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { ListenInput } from '../../../src/runtime/decision/listener.ts';
-import { LEAN_URL, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
+import { AnswerBlocked, LEAN_URL, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
 import { planFirst, planVoices } from '../../../src/runtime/voice/plan-hear.ts';
 import { voicesAsk } from '../../../src/shared/voice/voices.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -29,7 +29,7 @@ const model = (name: string, tier: string, audioIn: boolean): ModelInfo =>
   ({ id: `codex:${name}`, provider: 'codex', model: name, name, engine: 'codex', efforts: ['low', 'high'], caps: { audioIn }, tier, strengths: {}, available: true, accounts: [] }) as unknown as ModelInfo;
 const MODELS = [model('gpt-6-luna', 'small', true), model('gpt-6.3-astra', 'frontier', true), model('gpt-7-deaf', 'frontier', false)];
 
-function rig(accounts: Account[], answers: Array<{ status?: number; text?: string }> = [{}]) {
+function rig(accounts: Account[], answers: Array<{ status?: number; text?: string; stop?: 'filter' | 'other' }> = [{}]) {
   const lines: Array<{ msg: string; data?: unknown }> = [];
   const line = (msg: string, data?: unknown) => { lines.push({ msg, data }); };
   const s = {
@@ -41,7 +41,11 @@ function rig(accounts: Account[], answers: Array<{ status?: number; text?: strin
   const fetch = (async (url: string, init: RequestInit) => {
     sent.push({ url, body: JSON.parse(String(init.body)) });
     const next = answers.shift() ?? {};
-    const events = [{ type: 'response.output_text.delta', delta: next.text ?? 'Schreib dem Tomasz.' }, { type: 'response.completed', response: { usage: { input_tokens: 871, output_tokens: 92 } } }];
+    const events = next.stop ? [
+      { type: 'response.output_text.delta', delta: 'Schreib dem Tomasz.' },
+      { type: 'response.metadata', metadata: { openai_chatgpt_moderation_metadata: { generation: { some_filter: { outputs: [{ is_blocked: next.stop === 'filter' }] } } } } },
+      { type: 'error', error: { code: 'invalid_response' } },
+    ] : [{ type: 'response.output_text.delta', delta: next.text ?? 'Schreib dem Tomasz.' }, { type: 'response.completed', response: { usage: { input_tokens: 871, output_tokens: 92 } } }];
     return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), { status: next.status ?? 200 });
   }) as unknown as typeof globalThis.fetch;
   const listened: ListenInput[] = [];
@@ -74,6 +78,21 @@ test('a failing login gives way to the next one, and when none hears, to the lis
   const none = rig([plan('a')], [{ status: 429 }]);
   assert.equal((await none.hear(input())).text, 'from the listener');
   assert.equal(none.sent.length, 1);
+});
+
+test('an answer OpenAI\'s filter stopped goes to no other login and not to the listener; the log names the filter, no word', async () => {
+  const t = rig([plan('a'), plan('b')], [{ stop: 'filter' }]);
+  await assert.rejects(t.hear(input()), AnswerBlocked);
+  assert.deepEqual([t.sent.length, t.listened.length], [1, 0]);
+  assert.deepEqual(t.lines.filter((one) => one.msg === 'lean call blocked').map((one) => one.data), [{ purpose: 'hearing', model: 'codex:gpt-6.3-astra', filter: 'generation.some_filter', ms: 0 }]);
+  assert.doesNotMatch(JSON.stringify(t.lines), /Tomasz/);
+
+  const ordinary = rig([plan('a'), plan('b')], [{ stop: 'other' }, {}]);
+  assert.equal((await ordinary.hear(input())).accountId, 'b', 'the same code without a filter: the next login, as after any failure');
+
+  const turns = rig([plan('a'), plan('b')], [{ stop: 'filter' }]);
+  assert.equal(await turns.voices(), 'failed');
+  assert.equal(turns.sent.length, 1);
 });
 
 test('no plan login, one the caller rules out, a pay-per-use key, or no WAV: straight to the listener', async () => {
