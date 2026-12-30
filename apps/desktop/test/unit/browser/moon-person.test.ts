@@ -159,11 +159,11 @@ test('words in the instant the job ends become its next order, in the same tab',
   assert.ok(r.t.sideCalls.every((c) => c.tab === 'web-9'));
 });
 
-test('it works at the speed the person set, and a job that hangs ends by itself', async (t) => {
+test('a job that hangs ends by itself, and an old choice of a slower pace no longer counts', async (t) => {
   const real = performance.now.bind(performance);
   let skipped = 0;
   t.mock.method(performance, 'now', () => real() + skipped);
-  const after = async (minutes: number, moonwalk?: { slow?: boolean }) => {
+  const after = async (minutes: number, moonwalk?: object) => {
     skipped = 0;
     let turns = 0;
     const r = await rig({ says: () => { if (turns++) return ANSWER; skipped = minutes * 60_000; return 'hm'; } });
@@ -176,7 +176,7 @@ test('it works at the speed the person set, and a job that hangs ends by itself'
   assert.deepEqual([hung.end.kind, hung.slow], ['limit', false]);
   assert.match(hung.end.text, /^This took longer than one job may/);
   const long = await after(9, { slow: true });
-  assert.deepEqual([long.end.kind, long.slow], ['answer', true]);
+  assert.deepEqual([long.end.kind, long.slow], ['answer', false]);
 });
 
 test('what is wrong before it runs is said at once and leaves nothing in the list', async () => {

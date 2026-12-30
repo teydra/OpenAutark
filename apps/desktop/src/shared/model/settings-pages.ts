@@ -11,7 +11,7 @@ import type { MethodName } from '../api/methods.ts';
 export const SETTINGS_PAGES = [
   'general', 'pc', 'security', 'devices', // this device; on a phone 'pc' and 'security' are the PC's
   'calendar', 'meetings', // this user
-  'team', 'models', 'moonwalk', 'skills', 'secrets', 'apps', 'plugins', // this company
+  'team', 'models', 'skills', 'secrets', 'apps', 'plugins', // this company
   'about', // the app itself
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
@@ -52,7 +52,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     keys: [
       'preferences.openAtLogin', 'preferences.keepPcAwake', 'preferences.wakeForWork', 'preferences.closeUnused', 'preferences.relistCodexOnQuickRestart',
       'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth',
-      'notifications.computerUse', 'voice.localStt', 'voice.hey', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer',
+      'notifications.computerUse', 'voice.localStt', 'voice.hey', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer', 'moonwalk',
     ],
     methods: ['calls.audioPort', 'voice.localModels', 'voice.pullLocal', 'voice.removeLocal'],
   },
@@ -100,10 +100,6 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
       'models.uses', 'models.setUse', 'abilities.status', 'spend.list',
       'voice.claudeAccept', 'voice.claudeStart', 'voice.claudeStop', 'voice.claudeCancel', // dictation through Claude Code: the yes to its notice and the try
     ],
-  },
-  moonwalk: {
-    title: 'Moonwalk', scope: 'company', about: 'start Moonwalk and just talk, speed, own instructions and where its panel opens',
-    file: SETTINGS_FILE, keys: ['moonwalk'], methods: ['moonwalk.start'],
   },
   skills: {
     title: 'Skills & memory', scope: 'company', about: 'skills, modes, memory notes, sharing with the public library',

@@ -23,7 +23,6 @@ import { Group, Note, Row } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
-import { MoonwalkSettings } from './Moonwalk.tsx';
 import { PersonPrefs } from './PersonPrefs.tsx';
 import { PcBehavior } from './PcBehavior.tsx';
 import { PLACE } from './place.ts';
@@ -97,7 +96,6 @@ const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   meetings: MeetingsPage,
   team: TeamSettingsPage,
   models: ModelsPage,
-  moonwalk: MoonwalkSettings,
   skills: SkillsPage,
   secrets: SecretsPage,
   apps: AppsPage,

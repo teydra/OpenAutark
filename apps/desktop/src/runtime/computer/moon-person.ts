@@ -1,13 +1,12 @@
 // The person's own Moonwalk job in the programs of their PC: they say what to do, it works the window in front of them or opens
 // the program the job names, and they watch, add a word, stop or take over. Their mouse always goes first (moon-side.ts).
 // What is wrong before it runs (no words, no account, one is running) goes to the caller at once.
-// Owns: that start, what of their Moonwalk settings counts here, and the short look they get before something is sent or deleted.
+// Owns: that start, and the short look they get before something is sent or deleted.
 // Never: works a window itself (moon-work.ts), or decides between browser and PC (moon-place.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { MOONWALK_LIMITS, moonwalkSpeed, withInstructions, type MoonwalkEnd } from '../../shared/model/moonwalk.ts';
-import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
+import { MOONWALK_LIMITS, type MoonwalkEnd } from '../../shared/model/moonwalk.ts';
 import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
@@ -23,8 +22,6 @@ import { PC_RULES } from './moon-rules.ts';
 import { workPcMoon, type PcMoonComputer } from './moon-work.ts';
 
 export const PC_READING = 'looking at the window';
-
-const MOTION: Record<ReturnType<typeof moonwalkSpeed>, MotionStyle> = { deliberate: 'human', balanced: 'glide', fast: 'instant' };
 
 /** Starts the job and comes back at once; the promise ends with it (nobody but a test has to wait for it). */
 export function startPcMoon(services: RuntimeServices, words: string, options: MoonLineOptions & { computer?: PcMoonComputer; begun?: MoonHandle } = {}): Promise<void> {
@@ -60,12 +57,10 @@ function working(services: RuntimeServices): PcMoonComputer {
 }
 
 async function work(services: RuntimeServices, computer: PcMoonComputer, job: string, at: At, live: MoonHandle, line: MoonLineOptions): Promise<MoonwalkEnd> {
-  const own = services.settings.get().moonwalk; // read as each job starts: a change counts from the next one
   const ahead = takeAhead(services);
   const worked = await workPcMoon(services, {
     computer, caller: personCaller(), early: () => takeGlance(services), asked: true, live, window: at.window, ahead, app: ahead?.name ?? beginsIn(job), // not first a look at what happens to be in front of them
-    motion: MOTION[moonwalkSpeed(own)], pointer: own?.pointer,
-    job: withInstructions(job, own), signal: live.signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: MOONWALK_LIMITS,
+    motion: 'instant', job, signal: live.signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: MOONWALK_LIMITS,
     onStep: live.step, onAsk: live.ask, listen: live.listen, parts: true,
   }, { plan: takeWarm(services, PC_RULES), ...line });
   at.window = worked.window;

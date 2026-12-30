@@ -1,26 +1,12 @@
 // Moonwalk as a person sees it: which jobs run right now in a browser tab of this PC or on a phone it works, whose they are,
 // what they do at this moment, and how the person's own job ended.
-// Owns: these shapes, the person's settings, what one job may use up, and the calls the app makes. Never: what an agent ordered (its job text stays with the agent).
+// Owns: these shapes, where its panel opens, what one job may use up, and the calls the app makes. Never: what an agent ordered (its job text stays with the agent).
 
-/** settings.json section `moonwalk`: how it works for a person (Settings › Moonwalk). Every key is optional. */
+/** settings.json section `moonwalk`. No page sets it: the person drags the panel, and it stays there (main/moon-window.ts). */
 export interface MoonwalkSettings {
-  /** How fast it acts. Deliberate: the pointer travels and the keys come at a person's pace, so that they can follow with their eyes. */
-  speed?: MoonwalkSpeed;
-  /** Before `speed` there was only this; true reads as deliberate. */
-  slow?: boolean;
-  /** What it should know or keep to in every job of the person, in their own words. */
-  instructions?: string;
-  /** own: it has its own pointer and leaves the person's where it is, wherever the action allows that. mine: it moves theirs. */
-  pointer?: 'own' | 'mine';
   /** Where its panel opens on the PC. */
   panel?: 'left' | 'center' | 'right';
 }
-
-export const MOONWALK_SPEEDS = ['deliberate', 'balanced', 'fast'] as const;
-export type MoonwalkSpeed = (typeof MOONWALK_SPEEDS)[number];
-export const MOONWALK_INSTRUCTIONS_MAX = 2000;
-
-export const moonwalkSpeed = (settings: MoonwalkSettings | undefined): MoonwalkSpeed => settings?.speed ?? (settings?.slow ? 'deliberate' : 'balanced');
 
 /** What one job of the person may use up, so that a stuck one ends by itself. Far above a real job (30.12.2026: 24 jobs, the longest 43 s), so nobody has to set it. */
 export const MOONWALK_LIMITS = { calls: 75, dollars: 0.6, seconds: 600 } as const;
@@ -81,12 +67,6 @@ export interface MoonwalkJob {
 }
 
 export interface MoonwalkState { at: number; jobs: MoonwalkJob[] }
-
-/** The person's job with what they always want (Settings › Moonwalk). Both are their own words. */
-export function withInstructions(job: string, settings: MoonwalkSettings | undefined): string {
-  const always = settings?.instructions?.trim();
-  return always ? `${job}\n\nWhat I want in every job, as far as it applies here:\n${always}` : job;
-}
 
 /** An agent's job in its own browser: neither in a tab of the side panel nor on a phone. */
 export const inOwnBrowser = (job: MoonwalkJob, agentId: string): boolean => job.agentId === agentId && !job.tab && !job.phone && job.program === undefined;

@@ -29,7 +29,6 @@ export interface PcMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'u
   /** The window to begin in when no program is named. */
   window?: number;
   motion?: MotionStyle;
-  pointer?: 'own' | 'mine';
   /** The person gave this job themselves (moon-side.ts). */
   asked?: boolean;
   /** The window in front, read before the job began (moon-early.ts). */
@@ -63,14 +62,14 @@ function written({ nodes, title, width, height }: MoonScreen & { title?: string 
 
 /** Resolves when the job ended; rejects when it could not begin or the signal stopped it before its first look. */
 export async function workPcMoon(services: RuntimeServices, work: PcMoonWork, options: MoonLineOptions = {}): Promise<PcMoonWorked> {
-  const { computer, caller, ahead, app = ahead?.name, window, motion, pointer, asked, early, live, onStep, ...rest } = work;
+  const { computer, caller, ahead, app = ahead?.name, window, motion, asked, early, live, onStep, ...rest } = work;
   const { signal } = work;
   moonActive(signal);
   moonWords(services, work.job, app ?? '');
   moonSeats(services);
   const marks = live && moonMarksOf(services);
   const side = new MoonPcSide({
-    computer, caller, signal, window, launch: (name, stop) => computer.launch(name, stop), motion, pointer, asked, early, ahead,
+    computer, caller, signal, window, launch: (name, stop) => computer.launch(name, stop), motion, asked, early, ahead,
     // One mark at a time, around what the next step touches. A mark that can't be drawn never holds the step.
     ...(marks ? { mark: (box) => { try { marks.clear({ job: live.id }); marks.draw({ job: live.id, kind: 'circle', box }); } catch { /* only a mark */ } } } : {}),
   });

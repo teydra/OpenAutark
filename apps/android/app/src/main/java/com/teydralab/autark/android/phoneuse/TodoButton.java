@@ -1951,7 +1951,7 @@ final class TodoButton {
     /** Whether the button is on the screen now (the app's header icon shows it quietly then). */
     boolean out() { return root != null && !dodging; }
 
-    /** The link in Settings → Moonwalk. Never interrupt a recording or a locked screen. */
+    /** The link in Settings → General → "Hey Autark". Never interrupt a recording or a locked screen. */
     void openGear() {
         if (busy || hold.active() || locked()) return;
         if (!out()) comeOut(-1, -1);
