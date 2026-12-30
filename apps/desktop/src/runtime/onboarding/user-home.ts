@@ -46,16 +46,16 @@ export function publishHome(db: Db, publish: Publish): void {
   try { publish(home, false); } catch { /* the CLI can still ask for an explicit folder */ }
 }
 
-/** Whether what only a company needs waits in this start: in a home, and where a Start is still to be made up for (`owed`). */
-export function startHome(s: Pick<RuntimeServices, 'host' | 'db' | 'settings' | 'bus'>, owed = false): boolean {
+/** Whether what only a company needs waits in this start: in a home. */
+export function startHome(s: Pick<RuntimeServices, 'host' | 'db' | 'settings' | 'bus'>): boolean {
   if (!userHomes.on || s.host.noScreen) return false;
   const { app } = s.host;
   const desktop: Desktop = { dir: app.dataDir, settings: s.settings };
-  if (!app.companies && !owed && !(app.dataDir && atHome(s.db, desktop, true))) return false; // started without the app (cli.ts): it makes no home
+  if (!app.companies && !(app.dataDir && atHome(s.db, desktop, true))) return false; // started without the app (cli.ts): it makes no home
   desktops.set(s.db, desktop);
   s.settings.keepWhole?.(() => inHome(s.db)); // what the person typed before Start stands only in that file
   if (app.companies) markHome(s, app.companies.dir);
-  const waits = owed || atHome(s.db, desktop, true);
+  const waits = atHome(s.db, desktop, true);
   if (waits) desktop.off = s.bus.on('settings.updated', () => followStep(s.db, desktop));
   return waits;
 }
@@ -115,7 +115,6 @@ function settle(db: Db, desktop: Desktop, left: boolean, publish: Publish | unde
     try {
       if (desktop.settings.get().onboarding?.step === 'done' || new KvRepo(db).has('company.state', 'setUp')) {
         companyBegins(db); // safe to call twice
-        if (companyWaits(db)) return; // its Start could not be made up for: asked again at the next change of the settings
         desktop.off?.();
         delete desktop.off;
       } else if (left) {

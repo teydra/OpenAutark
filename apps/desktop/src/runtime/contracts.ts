@@ -77,6 +77,8 @@ export interface SettingsService {
   update(patch: SettingsPatch, how?: { synced?: boolean; whole?: boolean }): Settings;
   /** While `when` holds, every save is as with `whole` (onboarding/user-home.ts). */
   keepWhole?(when: () => boolean): void;
+  /** Throws when the settings file cannot be saved now; changes nothing. */
+  trySave?(): void;
   /** get() with the changes on disk that were not handed over yet: before a decision that rests on what the person set. */
   latest?(): Settings;
   /** The keys whose value came from another company of this PC since this was last asked (settings/shared-values.ts). */

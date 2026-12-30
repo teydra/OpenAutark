@@ -87,7 +87,7 @@ export const READING_SYSTEM = `A person spoke to their phone after its wake word
 
 want:
 - call: ring a chat from the list now ("call Thomas", "ich will mit Thomas reden", "llama a Thomas"), also when they add what it is about or what to say or ask there ("call Thomas and tell him that …").
-- join: enter a meeting or room from the list now.
+- join: enter a meeting or room from the list now ("join the Monday round", "geh in den Raum Nord"). Entering one later or on another day is a task. When it is only told that somebody said so ("she said, join the Monday round"), it is talk. A meeting whose name is not in the list, or that has a word more than the one in the list, has no place: leave to empty.
 - tell: a message or question for one agent or group from the list, whatever the wording ("tell Builder that …", "frag mal Builder, ob …").
 - add: words that belong to one open task from the list, because the person says so or points at it ("send it to the task about the phone").
 - task: something to be done, with nobody from the list addressed. A reminder or an appointment is a task too.

@@ -129,16 +129,21 @@ test('a name two chats share is no sure pick', () => {
   assert.equal(namedTarget('call Paulaner', callTargets(services().s, chats, new Set())), undefined, 'whole words only');
 });
 
-test('Auto refuses missing and ambiguous rooms instead of posting or letting the phone call the active chat', async () => {
-  const { s, sent, asked } = services((options) => options[0]);
-  const room = (id: string) => chat(id, 'Company room', [], { settings: { room: true } } as Partial<ConversationSummary>);
-  const targets = [...chats, chat('person', 'Company Room', ['konrad'])];
-  for (const words of ['Join Company Room', 'Geh in den Company Room', 'Gehe ins Company Room']) {
-    for (const list of [targets, [...targets, room('a'), room('b')]]) {
-      await assert.rejects(autoCall(s, words, list, new Set(['c-standup'])), /Choose the meeting/);
-    }
-    const pick = await autoCall(s, words, [...targets, room('a')], new Set(['c-standup']));
-    assert.equal(pick?.conversationId, 'a');
+test('a meeting that is not there is asked for: nothing is posted, and the phone does not call its current chat', async () => {
+  const room = (id: string) => chat(id, 'Company Room', [], { settings: { room: true } } as Partial<ConversationSummary>);
+  const alike = [...chats, chat('person', 'Company Room', ['konrad'])];
+  const quick = services((options) => options[0]);
+  assert.equal((await autoCall(quick.s, 'Join Company Room', [...alike, room('a')], new Set()))?.conversationId, 'a');
+  assert.deepEqual(quick.asked, [], 'its plain name needs no model');
+  for (const list of [alike, [...alike, room('a'), room('b')]]) {
+    await assert.rejects(autoCall(quick.s, 'Join Company Room', list, new Set()), /Choose the meeting/);
   }
-  assert.deepEqual([sent, asked], [[], []]);
+  const router = services((options) => options.at(-1)); // the answer for a meeting that is not there stands behind the chats
+  await assert.rejects(autoCall(router.s, 'Geh ins Daily', alike, new Set()), /Choose the meeting/);
+  await assert.rejects(autoCall(services().s, 'Join the daily', alike, new Set()), /Choose the meeting/, 'no model there');
+  await assert.rejects(autoCall(services().s, 'Gehe ins Company Room', [...alike, room('a')], new Set()), /Choose the meeting/, 'no model there, a room named');
+  await assert.rejects(autoCall(services((options) => options[0]).s, 'Please join Konrad', chats, new Set()), /Choose the meeting/, 'a person is no meeting');
+  const twins = services((options) => options.at(-2));
+  await assert.rejects(autoCall(twins.s, 'Geh in den Company Room', [...alike, room('a'), room('b')], new Set()), /Choose the meeting/, 'two of one name');
+  assert.deepEqual([...quick.sent, ...router.sent], []);
 });
