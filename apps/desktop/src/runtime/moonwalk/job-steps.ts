@@ -72,6 +72,9 @@ const own = (name: string): string => (OWN_WORDS.has(name.trim().toLowerCase()) 
 const KINDS: Record<string, string> = { field: 'a field', box: 'a switch', pick: 'a choice' };
 
 export const PHONE_READING = 'reading the screen';
+/** The screen is read, a model is asked: most of a step's time goes here. */
+export const CHOOSING_STEP = 'choosing the next step';
+export const HELP_STEP = 'asking a stronger model';
 
 /** `kind`: what the look calls the thing (types.ts MoonPage.kinds). */
 export function phoneStepOf(c: MoonLine, name: string, kind = ''): string {
@@ -86,6 +89,7 @@ export function phoneStepOf(c: MoonLine, name: string, kind = ''): string {
     case 'scroll': return 'scrolling';
     case 'address': return 'opening an app';
     case 'back': return 'going back';
+    case 'home': return 'going to the home screen';
     case 'key': return `pressing ${typesText(c.keys) ? 'a key' : c.keys}`;
     default: return 'working on the phone';
   }

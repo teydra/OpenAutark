@@ -8,8 +8,8 @@ import { whyCode } from './job-why.ts';
 import type { MoonBill, MoonPage } from './types.ts';
 
 /** Takes the job's notes in order (job-state.ts `log`). A step ends with its answer's note, after the answer's commands ran:
- *  `thinking` the answer (`first`: until its first word), `doing` its commands with the wait for what they bring, `rest`
- *  everything else since the step before, above all reading the screen. An answer read while it is written overlaps `doing`.
+ *  `thinking` the answer (`first`: until its first word), `doing` its commands with the wait for what they bring, `person`
+ *  the wait for the person's words, `rest` everything else since the step before, above all reading the screen. An answer read while it is written overlaps `doing`.
  *  `help`: why the smarter model answered; `refused`: why commands of the answer did not go (codes of job-why.ts).
  *  `steps`: counted on where one job of the person is worked in several (person-late.ts). */
 export function stepTimes(log: Pick<Logger, 'info'>, page: Pick<MoonPage, 'apps' | 'pc'>, steps = { count: 0 }): (note: MoonNote & { t: number }) => void {
@@ -17,6 +17,7 @@ export function stepTimes(log: Pick<Logger, 'info'>, page: Pick<MoonPage, 'apps'
   let since = 0;
   let doing = 0;
   let commands = 0;
+  let person = 0;
   let prepared = 0; // of them written for a page before it stood there (ahead.ts), by the model of the step they came with
   const refused = new Set<string>();
   return (note) => {
@@ -29,6 +30,7 @@ export function stepTimes(log: Pick<Logger, 'info'>, page: Pick<MoonPage, 'apps'
       since = note.t;
       return;
     }
+    if (typeof note.person === 'number') person += note.person;
     if (note.helpless) log.info('moonwalk no help', { on, why: note.code });
     if (typeof note.line === 'string' && note.why) refused.add(whyCode(String(note.why)));
     if (typeof note.line === 'string' && typeof note.ms === 'number') {
@@ -39,12 +41,17 @@ export function stepTimes(log: Pick<Logger, 'info'>, page: Pick<MoonPage, 'apps'
     const call = note.call as MoonBill | undefined;
     if (!call) return;
     for (const why of note.failed as string[] | undefined ?? []) refused.add(whyCode(why));
+    if (note.unheard) { // a quick press went before it was there; it ran out beside the next steps and took no time of its own
+      log.info('moonwalk answer not needed', { on, model: call.model, thinking: Math.round(call.ms) });
+      return;
+    }
     const whole = note.t - since;
     const thinking = Math.round(call.ms);
-    log.info('moonwalk step', { on, step: ++steps.count, model: call.model, ...(call.by ? { by: call.by } : {}), ...(note.help && call.by ? { help: whyCode(String(note.help)) } : {}), whole, thinking, first: Math.round(call.first), doing, commands, ...(prepared ? { prepared } : {}), rest: Math.max(0, whole - thinking - doing), ...(refused.size ? { refused: [...refused] } : {}) });
+    log.info('moonwalk step', { on, step: ++steps.count, model: call.model, ...(call.by ? { by: call.by } : {}), ...(note.help && call.by ? { help: whyCode(String(note.help)) } : {}), whole, thinking, first: Math.round(call.first), doing, commands, ...(prepared ? { prepared } : {}), ...(person ? { person } : {}), rest: Math.max(0, whole - thinking - doing - person), ...(refused.size ? { refused: [...refused] } : {}) });
     since = note.t;
     doing = 0;
     commands = 0;
+    person = 0;
     prepared = 0;
     refused.clear();
   };
