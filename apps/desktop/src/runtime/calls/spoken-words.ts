@@ -38,6 +38,8 @@ const JOIN = new Set(['join', 'beitreten', 'tritt', 'trete', 'enter']);
 export const MEETING: ReadonlySet<string> = new Set(['meeting', 'meetings', 'besprechung', 'konferenz', 'raum', 'room', 'standup', 'daily']);
 /** The verbs that ring somebody or open a meeting. */
 export const RINGS: ReadonlySet<string> = new Set([...CALL, ...JOIN]);
+/** What turns down the name or the word beside it. */
+export const NOT = /^(not|nich?t?|don|dont|never|nie|pas|kein\w{0,2}|niet|nunca|jamais)$/;
 /** Words around a name that say nothing of their own. */
 export const FILLER = new Set([...RINGS, ...MEETING, 'please', 'bitte', 'mal', 'jetzt', 'now', 'an', 'the', 'a', 'den', 'die', 'das', 'dem', 'der', 'ein', 'eine', 'einen', 'einer', 'ich', 'i', 'will',
   'want', 'to', 'mochte', 'mit', 'with', 'can', 'could', 'you', 'kannst', 'du', 'me', 'mich', 'in', 'ins', 'bei', 'dann', 'then', 'so', 'okay', 'ok', 'und', 'and', 'would', 'like', 'zu', 'zum', 'zur', 'im', 'hey', 'autark']);

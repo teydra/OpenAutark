@@ -44,7 +44,7 @@ export function readOnce(model: ReadSpoken): ReadSpoken {
 
 /** The reading, on a strong model; whoever picked the small one for decisions gets it from that one, just as directly. */
 const PURPOSE = 'spoken';
-/** Whether it was the name, whether the words go on, and what is for Moonwalk: measured with the small model, and asked of no other. */
+/** Whether it was the name, whether the words go on, and what is for Moonwalk: measured with the small model. */
 const CHECK = 'spoken check';
 /** All of one request, however often it reads (ReadingAsk.by), a second under what the phone waits. */
 export const TOTAL_MS = 9_000;

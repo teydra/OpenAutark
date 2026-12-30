@@ -2,7 +2,7 @@
 // Owns: matching names by sound. Never: deciding who to ring or write to.
 
 import type { CallTarget } from './auto-target.ts';
-import { COMMAND_WORDS, FILLER, NAME_WORDS, nearSound, plain, soundOf } from './spoken-words.ts';
+import { COMMAND_WORDS, FILLER, NAME_WORDS, NOT, nearSound, plain, soundOf } from './spoken-words.ts';
 
 /** Numbers as recognizers write them out, German and English ("zwo" is what one says on the phone). Not "ein": it is mostly "a". */
 const DIGITS = new Map<string, string>(Object.entries({
@@ -126,14 +126,19 @@ export function nearNames(said: readonly string[], targets: readonly CallTarget[
   return targets.filter((one) => !one.room && words.some((word) => nearSound(word, plain(one.name)[0] ?? '')));
 }
 
+/** What stands before a place that is not meant: "not the first one", "nicht die erste", "no la primera". */
+const TURNED_DOWN = /(^| )((not|nich?t?|never|nie|pas|niet|nunca|jamais|nao)( (the|die|der|das|den|la|le|el|il|de|a|o))?|non? (la|le|el|il|a|o))$/;
+
 /** Beside one of these a word stands alone: "Two clear.", "Un segundo.", "Ja, Prima." */
 const BESIDE = /^(to|two|for|an|fur|zu|de|a|ein|un[ae]?|one|ja|yes|si|oui)$/;
 
-/** With several on offer an answer of one word must show which, however sure the model is: "To Clara." was heard as "Ein klar." and went to one of the two, 0.99 sure (28.12.2026). It shows her by her name, by her place in the question, or by what may be left of her name. A longer answer says whom it means and the model reads that: it counts once it is `settled`, said to the end and read very surely. */
+/** With several on offer an answer of one word must show which, however sure the model is: "To Clara." was heard as "Ein klar." and went to one of the two, 0.99 sure (28.12.2026). It shows her by her name, by her place in the question, or by what may be left of her name. A place that is turned down never does, nor does a yes ("Klar, mach das."). A longer answer, one with a "not" and one with a second place say whom they mean and the model reads that: they count once they are `settled`, said to the end and read very surely. */
 export function shows(said: readonly string[], target: CallTarget, among: readonly CallTarget[], settled: boolean): boolean {
   if (among.length < 2 || !among.includes(target)) return true;
-  if (heardNames(said, among).some((hit) => hit.target === target) || said.some((_, n) => placeAt(said, n, ORDINALS[among.indexOf(target)]))) return true;
-  if (said.length > 3 || said.filter((word) => !FILLER.has(word) && !BESIDE.test(word)).length > 1) return settled;
+  const places = said.flatMap((_, n) => among.flatMap((one, at) => (placeAt(said, n, ORDINALS[at]) ? [{ one, down: TURNED_DOWN.test(said.slice(0, n).join(' ')) }] : [])));
+  if (places.some(({ one, down }) => down && one === target)) return false;
+  if (heardNames(said, among).some((hit) => hit.target === target) || places.some(({ one }) => one === target)) return settled || (!said.some((word) => NOT.test(word)) && places.every(({ one }) => one === target));
+  if (said.length > 3 || said.filter((word) => !FILLER.has(word) && !BESIDE.test(word) && !AGREED.test(word)).length > 1) return settled;
   const near = nearNames(said, among);
   return near.length === 1 && near[0] === target;
 }

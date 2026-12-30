@@ -8,7 +8,7 @@ import { heardNames, nearNames } from './spoken-names.ts';
 export { heardNames } from './spoken-names.ts';
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { AH, asksToRing, calling, FILLER, givenUp, later, MEETING, NAME_WORDS, NO_ABROAD, nothing, notRung, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, timePieces, verb } from './spoken-words.ts';
+import { AH, asksToRing, calling, FILLER, givenUp, later, MEETING, NAME_WORDS, NO_ABROAD, NOT, nothing, notRung, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, timePieces, verb } from './spoken-words.ts';
 
 /** Taking something back, a call out of a longer dictation, and making work out of a sentence said near the phone need more. */
 export const VERY_SURE = 0.8;
@@ -24,8 +24,6 @@ const RATHER = new Set(['rather', 'actually', 'lieber', 'eher', 'besser', 'doch'
 const LIKE_NO = /^(?!not|nie|nur)(n[aeiou]\w{0,2}|\w?ein|know)$/;
 /** A "no" as an answer: what a recognizer makes of it ("Mein.", "Kein."), and short ones of other languages. Anywhere else these are words of their own. */
 export const NO_ANSWER = /^(nein|nee?|no|nope|[dkmsw]ein|n[ao][hijmno]|ne[ijmn]|nie|know|njet|nyet|hay[iı]r)$/;
-/** What turns down the name or the word beside it. */
-const NOT = /^(not|nich?t?|don|dont|never|nie|pas|kein\w{0,2}|niet|nunca|jamais)$/;
 /** "Thomas, not the other one": it is not Thomas who is turned down. */
 const OTHER = /^(other|ander\w*|first|second|third|erste\w?|zweite\w?|dritte\w?)$/;
 /** Asked about one, a yes to "the other one" is none to them: "Ja, den anderen." rang Thomas, sure 0.99 (24.12.2026). */

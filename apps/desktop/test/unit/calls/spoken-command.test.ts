@@ -556,7 +556,7 @@ test('a name nobody said is called only when the model is very sure; else it is 
 test('"Anna Meyer or Anna Maier?" – one word that shows neither sends and rings nobody on the word of the model: the one it picked is asked about', async () => {
   const text = 'Sag Anna, die Fliesen kommen am Montag.', among = ['c-meyer', 'c-maier'];
   const answer = (words: string, name: string, extra: Partial<SpokenInput> = {}, want: Want = 'tell', sure = 0.99) => read({ words, final: true, places: true, asked: { action: 'tell', among, text }, ...extra }, says(want, name, { sure }));
-  for (const [words, name, who, sure] of [['Ein klar.', 'Anna Meyer', MEYER, 0.99], ['Ein Klar.', 'Anna Meyer', MEYER, 0.76], ['De cara.', 'Anna Maier', MAIER, 0.99], ['Die andere.', 'Anna Maier', MAIER, 0.99], ['Two clear.', 'Anna Maier', MAIER, 0.99]] as const) {
+  for (const [words, name, who, sure] of [['Ein klar.', 'Anna Meyer', MEYER, 0.99], ['Ein Klar.', 'Anna Meyer', MEYER, 0.76], ['De cara.', 'Anna Maier', MAIER, 0.99], ['Die andere.', 'Anna Maier', MAIER, 0.99], ['Two clear.', 'Anna Maier', MAIER, 0.99], ['Klar, mach das.', 'Anna Meyer', MEYER, 0.99]] as const) {
     assert.deepEqual(await answer(words, name, {}, 'tell', sure), { kind: 'ask', action: 'tell', among: [who], text, byModel: true }, words);
     assert.deepEqual(await answer(words, name, { final: false }, 'tell', sure), { kind: 'more' }, `${words}: not while the answer may go on`);
     assert.deepEqual(await answer(words, name, { asked: { action: 'call', among } }, 'call', sure), { kind: 'ask', action: 'call', among: [who], byModel: true }, `${words}: nor is anybody rung`);
@@ -572,6 +572,24 @@ test('"Anna Meyer or Anna Maier?" – an answer of more than one word says who i
   assert.deepEqual(await answer('It was not the first one, it was the second', 'Anna Maier'), sent(MAIER));
   assert.deepEqual(await answer('the one with the taxes', 'Anna Meyer'), sent(MEYER));
   assert.deepEqual(await answer('Nicht Thomas.', 'Hanna', ['c-thomas', 'c-hanna']), sent({ conversationId: 'c-hanna', name: 'Hanna' }));
+});
+
+// Found by the reader of the smaller rule (30.12.2026): the place that was turned down counted as the one that was meant.
+test('"Anna Meyer or Anna Maier?" – a place that is turned down sends to nobody, and beside a second one the answer is heard to its end', async () => {
+  const text = 'Sag Anna, die Fliesen kommen am Montag.', among = ['c-meyer', 'c-maier'];
+  const answer = (words: string, name: string, final: boolean, sure = 0.99) => read({ words, final, places: true, asked: { action: 'tell', among, text } }, says('tell', name, { sure }));
+  for (const words of ['Not the first one.', 'It was not the first one, it was the second.', 'Nicht die erste.', 'Pas la première.', 'No la primera.', 'Why not the first one?']) {
+    for (const sure of [0.6, 0.99]) {
+      assert.deepEqual(await answer(words, 'Anna Meyer', false, sure), { kind: 'more' }, words);
+      assert.deepEqual(await answer(words, 'Anna Meyer', true, sure), { kind: 'ask', action: 'tell', among: [MEYER], text, byModel: true }, words);
+    }
+  }
+  const sent = { kind: 'send', text, to: { kind: 'chat', id: 'c-maier', name: 'Anna Maier' }, byModel: true };
+  for (const words of ['It was not the first one, it was the second.', 'The first one, sorry, the second one, I think.']) {
+    assert.deepEqual(await answer(words, 'Anna Maier', false), { kind: 'more' }, words);
+    assert.deepEqual(await answer(words, 'Anna Maier', true), sent, words);
+  }
+  assert.deepEqual(await answer('I think it was the second one', 'Anna Maier', false), sent, 'one place and no "not": at once');
 });
 
 // Found by a second reader of the repair (28.12.2026): with each of these the word of the model alone still chose.
