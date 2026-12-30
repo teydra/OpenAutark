@@ -149,7 +149,14 @@ export function parse(line: string): MoonLine | null {
   return null;
 }
 
-/** Whether an order is German: two different everyday words no English order has. The rules are in English, and a small model answered
- *  every second German order in English (30.12.2026). */
-export const inGerman = (order: string): boolean =>
-  new Set(order.toLowerCase().match(/(?<!\p{L})(?:und|der|das|den|dem|ein|eine|einen|auf|mit|bei|ist|nicht|bitte|für|zu|von|im|mir|mich|ich|wie|öffne|schick|schreib)(?!\p{L})/gu)).size >= 2;
+const ONLY_GERMAN = new Set('und eine einen einem einer auf nicht bitte für zu zum zur ins ist ich mir mich dass öffne schließ schließe schick schicke schreib schreibe geh gehe zeig zeige mach mache stell stelle wähle klick klicke lösch lösche'.split(' '));
+/** Names and the neighbours' languages have these too: Ursula von der Leyen, "send den til dem" (Danish). */
+const ALSO_GERMAN = new Set('der das den dem ein mit bei von im wie'.split(' '));
+
+/** Whether an order is German: two different everyday words, one of them in German alone. The rules are in English, and a small model
+ *  answered every second German order in English (30.12.2026). */
+export const inGerman = (order: string): boolean => {
+  const words = [...new Set(order.toLowerCase().match(/\p{L}+/gu))];
+  const only = words.filter((word) => ONLY_GERMAN.has(word)).length;
+  return only > 0 && only + words.filter((word) => ALSO_GERMAN.has(word)).length >= 2;
+};
