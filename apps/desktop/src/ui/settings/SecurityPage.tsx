@@ -42,6 +42,7 @@ import { rpc } from '../lib/rpc.ts';
 import { can, canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { AgentsHere } from './agents-here.tsx';
+import { ClipboardHere } from './clipboard-here.tsx';
 import { act, Group, Note, Row, Select, useAsync } from './controls.tsx';
 import { FullAutarkRow } from './full-autark-row.tsx';
 import { ChangesGroup } from './security-changes.tsx';
@@ -221,6 +222,7 @@ function SecurityBody(props: { settings: Settings }) {
       {other ? <MemberPcBody key={other.id} device={other} company={company} /> : <>
         {(PLACE === 'pc' || security.mode === 'secure') && <Group title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}>
           {PLACE === 'pc' && <AgentsHere />}
+          {PLACE === 'pc' && <ClipboardHere />}
           {security.mode === 'secure' && <SwitchRow mode="secure" name="pcUse" settings={security} editable={editable} />}
         </Group>}
         <Group title={`${company} on ${thePc}`} hint={memberPc ? MEMBER_PC_HINT : 'Each company keeps its own security mode and switches on each PC'}>
