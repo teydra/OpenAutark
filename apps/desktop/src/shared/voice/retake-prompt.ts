@@ -51,11 +51,11 @@ export const WORDS_SYSTEM = [
 ].join(' ');
 export const WORDS_FORM = 'My answer is the words spoken and nothing else.';
 
-/** The form of the answer, as heard.ts reads it. */
+/** The form of the answer, as heard.ts reads it. Its example is two everyday words: a real place or name in it would pull the model toward hearing it. */
 const ANSWER_FORM = [
   'My answer has two parts and nothing outside them: <words>the words spoken</words><notes>notes on the recording, one per line</notes>. Without a note the second part stays empty: <notes></notes>.',
   'When more than one person takes part, each one\'s words get a part of their own, in order: <words by="Name">…</words> – the name the context or the recording gives, else Speaker 1, Speaker 2; with one voice no name.',
-  'A note on unclear words begins with them, exactly as they stand in the first part, in double quotes, then how likely they are, then what else they could be: "Verona" 60 %, maybe "Freilassing". When the same word stands in the text more than once, I quote its neighbour with it.',
+  'A note on unclear words begins with them, exactly as they stand in the first part, in double quotes, then how likely they are, then what else they could be: "cup" 60 %, maybe "cap". When the same word stands in the text more than once, I quote its neighbour with it.',
 ].join(' ');
 
 /**
