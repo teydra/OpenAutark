@@ -16,7 +16,7 @@ import { confirm } from '../lib/dialog.tsx';
 import { agentName, agents, isMobile, loaded, settings } from '../lib/store.ts';
 import { people, peopleMap, upsertPerson } from '../lib/people.ts';
 import { back } from '../lib/router.ts';
-import { can, isOwner } from '../lib/session.ts';
+import { blockedNote, can, HTTPS_NOTE, isOwner } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { withSelf } from '../lib/self-identity.ts';
@@ -42,6 +42,7 @@ export function PersonView({ personId }: { personId: string }) {
           {waiting ? <Spinner />
             : <Profile key={personId} member={{ kind: 'person', id: personId }}>
               {manage && <PersonSettings person={person} />}
+              {person && !person.fromEmployer && !person.owner && blockedNote('people.save') === HTTPS_NOTE && <p class="profile-why">{HTTPS_NOTE}.</p>}
               {person?.owner && can('remote.state') && <AddDevice />}
             </Profile>}
         </div>

@@ -26,7 +26,7 @@ import type { Invites } from './invites.ts';
 import { clashOf, peopleCalled } from './request-people.ts';
 import type { Accepted, Naming, TargetDeps } from './request-types.ts';
 
-export interface TypedDeps extends Pick<TargetDeps, 'now' | 'timers' | 'log' | 'self' | 'person' | 'people' | 'listedUser' | 'mayAccept' | 'link' | 'notLinked' | 'shown' | 'changed'> {
+export interface TypedDeps extends Pick<TargetDeps, 'now' | 'timers' | 'log' | 'self' | 'person' | 'people' | 'listedUser' | 'mayAccept' | 'mayDecline' | 'link' | 'notLinked' | 'shown' | 'changed'> {
   pairing: Pick<Pairing, 'listen'>;
   sign: DoorsDeps['me']['sign'];
   at(): At | undefined;
@@ -132,7 +132,7 @@ export class TypedRequests {
     }
     const name = known.name ?? (naming.name && !this.#userOf(known) ? plainLabel(naming.name, 80) : undefined);
     const user = this.#userOf({ ...known, name });
-    const no = this.#deps.mayAccept(decider, user ?? 'new', false, accept && naming.byAgent === true);
+    const no = accept ? this.#deps.mayAccept(decider, user ?? 'new', false, naming.byAgent === true) : this.#deps.mayDecline(decider, user ?? 'new');
     if (no) throw new WorkforceError('forbidden', no);
     if (!accept) { row.answered = true; known.say('declined'); this.#leave(row); return undefined; }
     if (user === undefined && !name) throw new WorkforceError('conflict', `${labelOf(known.info)} did not say who joins. Name the person here, then accept.`);

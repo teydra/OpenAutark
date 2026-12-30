@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateEd25519, rawPublic, b64url, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
-import { mayAccept, mayLead, mayRemove, mayShow, relationOf } from '../../../src/runtime/company/index.ts';
+import { mayAccept, mayDecline, mayLead, mayRemove, mayShow, relationOf } from '../../../src/runtime/company/index.ts';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { ManualClock, fakeHost, memoryDb } from '../devices/fakes.ts';
 import { FakeNumbers } from './fake-numbers.ts';
@@ -52,6 +52,17 @@ test('a CEO who has a device adds the next ones themselves; the first one anothe
   assert.equal(mayAccept(numbers, ceo, ana.n), undefined, 'a browser is no device that could add one');
 });
 
+test('a Company ID join any CEO\'s device declines, whoever it names; a member\'s and an unlisted one only what they may accept', async () => {
+  const { numbers, ana, ben, ceo, anaPc, benPc } = await lists();
+  ana.role = 'ceo';
+  assert.equal(mayDecline(numbers, ceo, ana.n), undefined);
+  assert.equal(mayDecline(numbers, anaPc, 1), undefined, 'the same the other way round');
+  assert.match(mayDecline(numbers, benPc, ana.n)!, /Only a device of that person or of a CEO/);
+  assert.equal(mayDecline(numbers, benPc, ben.n), undefined);
+  assert.match(mayDecline(numbers, b64url(rawPublic(generateEd25519().publicKey)), 'new')!, /not in the company/);
+  assert.match(mayDecline(numbers, ceo, ana.n, true)!, /Only a device of the person whose My ID was typed/, 'a My ID join stays theirs');
+});
+
 test('a join in the name of a CEO who has a device is not accepted on another CEO\'s PC', async () => {
   const world = new World();
   const a = await world.add('Alpha', 'http://10.0.0.1:47812');
@@ -64,6 +75,10 @@ test('a join in the name of a CEO who has a device is not accepted on another CE
   await world.ask(c, a.company.ids().companyId!, 'Bea');
   const { id } = a.remote.state().incoming[0];
   await assert.rejects(async () => acceptOn(a, id), /Bea is a CEO and adds their own devices/);
+  assert.equal(a.numbers.devices().length, 2);
+  assert.equal(a.remote.state().incoming.length, 1, 'still open');
+  await a.remote.decide(id, false);
+  assert.deepEqual(a.remote.state().incoming, [], 'but declined it can be there');
   assert.equal(a.numbers.devices().length, 2);
 });
 

@@ -40,7 +40,7 @@ export type { CompanyDeps } from './deps.ts';
 export { STATE_METHOD } from './state.ts';
 export { LEAVE_METHOD, names, trusted } from './leave.ts';
 export { companyIdOfKey, type KeyGrant } from './keys.ts';
-export { mayAccept, mayRemove, mayLead, mayShow, relationOf, isCeo, isCeoDevice, liveDevice, userOfKey, type Relation } from './rules.ts';
+export { mayAccept, mayDecline, mayRemove, mayLead, mayShow, relationOf, isCeo, isCeoDevice, liveDevice, userOfKey, type Relation } from './rules.ts';
 
 /** At most this many Personal IDs a CEO user's device answers for at the meeting server (§3.3). */
 export const MAX_ANSWERED = 256;

@@ -107,7 +107,7 @@ export class TargetRequests {
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
     const user = userOf(this.deps, request);
-    const refusal = this.deps.mayAccept(decider, user ?? 'new', personal, accept && naming.byAgent === true); // a decline is never an agent's Accept
+    const refusal = accept ? this.deps.mayAccept(decider, user ?? 'new', personal, naming.byAgent === true) : this.deps.mayDecline(decider, user ?? 'new', personal);
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
     const digits = typedFor(request, naming.code, plainLabel(request.mine.name) || 'that PC', decider !== undefined);
