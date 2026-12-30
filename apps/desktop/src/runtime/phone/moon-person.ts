@@ -19,7 +19,7 @@ import { moonWords } from '../moonwalk/work.ts';
 import type { AppPhones } from './app-driver.ts';
 import { MOONWALK } from './bubble-input.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
-import { takeApp } from './moon-ahead.ts';
+import { appsOn, takeApp } from './moon-ahead.ts';
 import { OWN_APP } from './old-app.ts';
 import { PHONE_RULES } from './moon-rules.ts';
 import { screenOf as readScreen } from './moon-run.ts';
@@ -99,7 +99,7 @@ async function onPhone(services: RuntimeServices, screen: Screen, { job, id, app
   const worked = await workPhoneMoon(services, {
     job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, app, without: async () => aside(await look()), step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
-    onAsk: live.ask, listen: live.listen, parts: true,
+    onAsk: live.ask, listen: live.listen, parts: true, apps: () => appsOn(services, id),
   }, { plan: takeWarm(services, PHONE_RULES), ...options });
   return endOf(services, worked, yours());
 }

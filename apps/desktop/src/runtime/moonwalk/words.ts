@@ -144,6 +144,7 @@ export function parse(line: string): MoonLine | null {
   if ((r = m('v(?: (\\d{3,4}))?( up)?'))) return { do: 'scroll', ...(r[1] ? { n: +r[1] } : {}), ...(r[2] ? { up: true } : {}) };
   if ((r = m(`l ${Q}`))) return { do: 'lines', text: un(r[1]) };
   if (s === 'b') return { do: 'back' };
+  if (s === 'h') return { do: 'home' };
   if (s === '...' || s === '…') return { do: 'more' };
   if ((r = m(`u ${Q}`) ?? m('u (\\S+)'))) return { do: 'address', text: un(r[1]) };
   if ((r = m(`([=x]) ${Q}(?: ${Q})?`) ?? /^([=x]) "(.*?)"(?: "(.*)")?$/.exec(s))) return { do: r[1] === '=' ? 'done' : 'stop', text: un(r[2]), shown: un(r[3]) };
