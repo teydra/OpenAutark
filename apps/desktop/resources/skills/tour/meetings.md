@@ -3,7 +3,7 @@ description: "I open this when I show meetings – our own meeting rooms, guests
 ---
 
 <!--
-minApp: 0.3.77-beta.6
+minApp: 0.3.78-beta.1
 -->
 
 # Meetings
