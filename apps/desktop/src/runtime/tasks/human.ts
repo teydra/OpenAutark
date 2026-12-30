@@ -77,13 +77,26 @@ function askBody(task: Task): string | undefined {
   return [[notes, fence].filter(Boolean).join('\n\n'), fence].find((body) => uiBlocksOf(body).some((item) => item.block.id === id));
 }
 
-/** 22.12.2026 (2.1.103): the chat is the one place a person reads a to-do, so new words of an agent for it go into the line postAsk wrote (marked "edited"); a person's rename leaves the agent's words as they are. */
-export function renewAsk(s: Pick<RuntimeServices, 'chats'>, before: Task, task: Task, by: string): void {
-  if ((before.title === task.title && before.notes === task.notes) || isHumanActor(by) || !task.messageId || isFinished(task.status)) return;
-  const line = s.chats.message(task.messageId);
+/** Whether `task`'s question is another one than before (a timer is a time, no question). */
+export const askChanged = (before: Task, task: Task): boolean =>
+  before.widget?.type !== 'timer' && task.widget?.type !== 'timer' && JSON.stringify(before.widget) !== JSON.stringify(task.widget);
+
+/**
+ * 22.12.2026 (2.1.103): the chat is the one place a person reads a to-do, so new words of an agent for it go into the line
+ * postAsk wrote (marked "edited"); a person's rename leaves the agent's words as they are. 30.12.2026 (3.1.84): a changed
+ * question too. Another agent than the line's asks in a line of its own, because the answer goes to the one who asked; the
+ * old line keeps its words without the question.
+ */
+export function renewAsk(s: AskLineDeps, before: Task, task: Task, by: string): void {
+  const asked = askChanged(before, task);
+  if ((!asked && before.title === task.title && before.notes === task.notes) || isHumanActor(by) || isFinished(task.status)) return;
+  const line = task.messageId ? s.chats.message(task.messageId) : undefined;
   // a line the agent wrote itself keeps its words, also one that asks again in the to-do's room: a line it wrote names its level (agents/chat-line.ts markedLine), postAsk's does not
-  const body = line?.taskId === task.id && line.meta.level === undefined ? askBody(task) : undefined;
+  const own = line?.taskId === task.id && line.meta.level === undefined;
+  const moves = asked && task.widget !== undefined && by !== SYSTEM_ID && (!own || line?.authorId !== by);
+  const body = own ? askBody(moves ? { ...before, widget: undefined } : task) : undefined;
   if (line && body) s.chats.edit(line.id, body, line.authorId);
+  if (moves) postAsk(s, task.id, by, undefined, { again: true });
 }
 
 /**
@@ -96,17 +109,17 @@ export function renewAsk(s: Pick<RuntimeServices, 'chats'>, before: Task, task: 
  * cards. Its message is not ingested (ingestBlocks finds the same to-do by its block id when it is). Undefined when no line
  * could be posted (logged): the to-do stays as it is and its answer still reaches the asker (answer() tries its room again).
  */
-export function postAsk(s: AskLineDeps, taskId: string, by: string, runId?: string, options: { quiet?: boolean } = {}): Message | undefined {
+export function postAsk(s: AskLineDeps, taskId: string, by: string, runId?: string, options: { quiet?: boolean; again?: boolean } = {}): Message | undefined {
   const t = s.tasks as unknown as TaskServiceImpl;
   if (typeof t.mutate !== 'function') return undefined; // a task service without rows of its own: nothing to anchor
   try {
     const task = t.repo.get(taskId);
-    if (!task || task.messageId || task.assigneeKind !== 'human') return undefined;
+    if (!task || (task.messageId && !options.again) || task.assigneeKind !== 'human') return undefined;
     const body = askBody(task);
     if (!body) return undefined;
     const room = threadOf(s, task.id, by).id;
     const message = s.chats.send({ // a plain to-do's line is silent: tellGiven rings for it
-      clientId: `ask:${task.id}:${by}`, // cut off before the to-do names it, the repair finds this line instead of writing a second (3.1.32)
+      clientId: `ask:${task.id}:${by}${options.again ? `:${task.rev}` : ''}`, // cut off before the to-do names it, the repair finds this line instead of writing a second (3.1.32)
       conversationId: room, body, authorId: by, authorKind: 'agent', taskId: task.id, priority: 'normal', silent: !task.widget || options.quiet === true, ...(runId ? { runId } : {}),
       ...(options.quiet ? { deliver: false } : {}), // 22.12.2026: the repair writes every old to-do's line at once – an @name in old notes rings nobody and wakes no agent
     });

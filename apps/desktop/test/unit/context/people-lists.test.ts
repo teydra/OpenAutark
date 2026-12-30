@@ -46,18 +46,22 @@ test('it holds at that moment: an answered to-do is gone from the next turn\'s s
   assert.equal(peopleListsSection(h.s, 'ag_ida', 'UTC'), `${HEAD}\nNothing.`, 'an empty list is said: nobody has anything in front of them');
 });
 
-test('several people: each their own list, everyone else has nothing, and an invited one is not there yet', async () => {
+test('several people: the lists of those the agent works with; for anyone else the call that shows it', async () => {
   const r = peopleRig();
   const s = r.services as RuntimeServices;
   const meral = (await r.join('Meral')).person.id;
-  await r.join('Ben');
+  const ben = (await r.join('Ben')).person.id;
   await r.owner.call('people.save', { name: 'Zoe' });
   const own = s.tasks.create({ title: 'Sign the lease', assigneeKind: 'human', createdBy: 'ag_manager' });
   const hers = s.tasks.create({ title: 'Check the menu', assigneeKind: 'human', assigneeId: meral, createdBy: 'ag_research' });
+  s.tasks.create({ title: 'Order the chairs', assigneeKind: 'human', assigneeId: ben, createdBy: ben });
   const waits = s.tasks.create({ title: 'Print the menu', assigneeKind: 'agent', assigneeId: 'ag_research', createdBy: meral });
   s.tasks.update(waits.id, { status: 'waiting', waitingOn: { on: 'who', who: meral, why: 'the prices' } }, 'ag_research');
   assert.equal(peopleListsSection(s, 'ag_research', 'UTC').replace(/^.*, to do:$/m, 'owner, to do:'), [HEAD, 'owner, to do:', `- ${own.id} · Sign the lease · from Manager`,
-    'Meral, to do:', `- ${waits.id} · Print the menu · waits for their answer: me`, `- ${hers.id} · Check the menu · from me`, 'Everyone else: nothing.'].join('\n'));
+    'Meral, to do:', `- ${waits.id} · Print the menu · waits for their answer: me`, `- ${hers.id} · Check the menu · from me`, 'Nobody else I work with has any; tasks.list {who} shows the list of anyone else.'].join('\n'));
+  const chat = s.chats.create({ agentIds: ['ag_research'], people: [ben], createdBy: ben });
+  s.chats.send({ clientId: 'c-ben', conversationId: chat.id, body: 'How far is the menu?', authorId: ben, authorKind: 'human' });
+  assert.match(peopleListsSection(s, 'ag_research', 'UTC'), /Order the chairs/, 'whoever wrote to it lately is near');
 });
 
 test('a colleague whose tasks live on another PC is not said to have nothing', () => {
