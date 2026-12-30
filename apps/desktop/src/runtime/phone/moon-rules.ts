@@ -18,6 +18,7 @@ r 923   press 923 long, its menu comes next
 d 923 941   drag 923 and drop it on 941; d 923 before 941 or d 923 after 941 drops it just above or just below
 v   scroll the screen on; v 923 scrolls the list 923 stands in; v up and v 923 up go back
 b   one step back, like Android's back button
+h   the phone's home screen
 u "App name"   open this app, by the name under its icon
 > "Reply"   a step for a later screen: press what is called Reply there; > t "Message" "text" writes, > s "Search" "text" searches
 ? "question"   ask the person and wait for the answer: one short question that names the thing and, where money goes, how much. Nothing comes after it in this answer

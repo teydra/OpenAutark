@@ -47,7 +47,7 @@ export interface AfterPress {
   dirty: boolean;
   /** The last command was Enter in a field. */
   entered: boolean;
-  /** The last command only closed something or went back. */
+  /** The last command only closed something or went back, and the order it is at took more than that. */
   closed: boolean;
   shown: string | undefined;
   /** Whether those words stand on a page. */
@@ -67,6 +67,6 @@ export function notYet({ page, before, now, fresh, changed, dirty, entered, clos
   const same = before.head === now.head && (dirty ? changes(quiet(before), quiet(now)) : changes(before, now)) === null;
   if (!changed || same) return 'nothing changed on the page, it does not show yet that this is done';
   if (shown && !stands) return 'the words you give do not stand on the page';
-  if (closed) return 'that only closed something, read first what lies behind it'; // its words may stand there since before
+  if (closed) return 'that went and only closed something: read first what lies behind it, then = again if this was all'; // its words may stand there since before
   return entered && !shown ? 'read first what Enter brought' : null;
 }
