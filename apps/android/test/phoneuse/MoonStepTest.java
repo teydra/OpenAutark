@@ -321,6 +321,15 @@ public final class MoonStepTest {
         page.page.get(0).lines = true;
         equal(true, page.after(() -> { }, "act", "text", "row", 1, "mode", "set", "text", "hi\nyou").get("done"));
 
+        Phone slow = new Phone(MoonFake.field("User name", null, 0, 0, 1000, 100)); // Chrome can show the text long after it took it
+        slow.deaf = true;
+        equal(true, slow.after(() -> slow.at.put(1_500L, () -> slow.page.get(0).text = "mara"), "act", "text", "row", 1, "mode", "set", "text", "mara").get("done"));
+        check(slow.clock < 2_500);
+        slow.page.get(0).text = null;
+        equal("text", slow.after(() -> { }, "act", "text", "row", 1, "mode", "set", "text", "mara").get("why")); // it never came
+        equal(1L, slow.did.stream().filter("write mara"::equals).count());
+        check(slow.clock < MoonStep.LATE);
+
         Phone moved = new Phone(MoonFake.field("Message", null, 0, 1800, 1000, 1900));
         equal(true, moved.after(() -> { moved.page.get(0).bounds = new int[] {0, 1000, 1000, 1100}; moved.keyboard = 1200; },
                 "act", "text", "row", 1, "mode", "set", "text", "hi").get("done"));

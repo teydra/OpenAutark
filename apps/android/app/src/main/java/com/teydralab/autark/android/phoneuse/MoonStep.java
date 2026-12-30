@@ -262,8 +262,13 @@ final class MoonStep<E extends Exception> {
             return no("text");
         }
         if (want.equals(was) || !hands.held(field, false).equals(was)) return true;
-        hands.sleep(EVERY); // some apps show it a moment later
-        return field.refresh() && !hands.held(field, false).equals(was) || no("text");
+        // Some apps show it later than they took it, Chrome on a page that has just loaded a good while later.
+        for (long until = Math.min(hands.clock() + LONGEST, LATE); hands.clock() < until; ) {
+            hands.sleep(EVERY);
+            if (!field.refresh()) break;
+            if (!hands.held(field, false).equals(was)) return true;
+        }
+        return no("text");
     }
 
     private boolean scroll(boolean up) throws E {

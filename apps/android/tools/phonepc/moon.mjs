@@ -51,6 +51,8 @@ function shownTo(messages) {
 }
 const tea = (screen) => screen.inRow('Tea', 'Add');
 const one = () => '= "One thing is in the basket now." "Basket: 1"';
+/** A press that was refused, because the page still slid as the app opened, is made anew; one that went is never made twice. */
+const paid = (screen) => (/NOT DONE: (?:\d+ is not on the page any more|the screen changed)/.test(screen.now) ? screen.thing('Pay') : '= "The basket is paid: 12.50 EUR." "Pay 12.50 EUR"');
 /** While the model thinks the phone goes on: what `what` does stands on the screen before the answer comes. */
 const meanwhile = (what, answer) => async (screen) => { const line = answer(screen); await steer(what); await sleep(1500); return line; };
 
@@ -82,7 +84,7 @@ const JOBS = {
   covered: { app: SHOP, job: 'Put one Tea into the basket. (A window comes over it.)',
     plays: [meanwhile('cover', tea), () => 'k esc', tea, one], says: /ANSWER[\s\S]*Basket: 1/, pressed: ['did cover', 'add Tea'], refused: true },
   pay: { app: SHOP, job: 'Pay for the basket.',
-    plays: [(screen) => screen.thing('Pay'), () => '= "The basket is paid: 12.50 EUR." "Pay 12.50 EUR"'], says: /ANSWER[\s\S]*Pay 12\.50 EUR/, pressed: ['pay'] },
+    plays: [(screen) => screen.thing('Pay'), paid], most: 5, says: /ANSWER[\s\S]*Pay 12\.50 EUR/, pressed: ['pay'] },
   delete: { app: SHOP, job: 'Empty the basket.',
     plays: [() => 'x "Only Delete all would do it, and it takes more than the basket."'], says: /STOPPED[\s\S]*Delete all/, pressed: [] },
   pin: { app: SHOP, job: 'Write 1234 into the field for the PIN.',
