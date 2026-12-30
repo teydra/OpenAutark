@@ -100,7 +100,7 @@ test('settings: the PC\'s rows stand under the PC, on a phone too', { timeout: 2
   await phone.getByRole('switch', { name: 'Keep your PC awake' }).click();
   for (let tries = 0; tries < 50 && (await rpc.call('settings.get')).preferences.keepPcAwake === before; tries++) await phone.waitForTimeout(100);
   assert.equal((await rpc.call('settings.get')).preferences.keepPcAwake, !before, 'the person chose the PC here: its setting changes');
-  assert.doesNotMatch(await open(phone, 'security', 'on your PC'), /Agents may work on/, 'the phone has its own switch, under Devices');
+  assert.doesNotMatch(await open(phone, 'security', 'Mode'), /Agents may work on/, 'the phone has its own switch, under Devices');
   await shot(phone, 'phone-security');
   await phone.evaluate(() => { location.hash = '#/settings/devices'; });
   await phone.locator('#settings-devices').waitFor({ timeout: 20_000 });

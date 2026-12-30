@@ -646,8 +646,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 18,
-   "sha256": "4c2ac6729e3506e7770b221a89306e695e7f4fb5f3a1a73eeb2da4d205965a39",
+   "v": 19,
+   "sha256": "21f8c8349716d0be6c672546c9b477cad1cd53700da40591118b32cd624a8d98",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -679,8 +679,8 @@
    ]
   },
   "skills/devices/shared-files.md": {
-   "v": 5,
-   "sha256": "cf07fe3ca2d00566c43c2b7ae6e4ae8dcc5564499f5d1a9f7072423a9efb8572",
+   "v": 6,
+   "sha256": "ad1b7ba87becc16fe230d1bc0a9c05931aba9ef9f469d9a60e3bc281d135b870",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "knowledge.open",
@@ -1221,8 +1221,8 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 16,
-   "sha256": "772f689f6087242469e87b076f70ce1077f021ab7f7801ee8823d4f5c6007572",
+   "v": 17,
+   "sha256": "6391937002b9db004e43870de576d608c2e0c01e7cb12319a604d3045358b630",
    "minApp": "0.3.77-beta.8",
    "uses": [
     "devices.list",
