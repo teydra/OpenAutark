@@ -33,6 +33,9 @@ export const MOONWALK_MINUTES = { min: 1, max: 30, default: 4 } as const;
 /** Dollars for the default length of a job. A dearer model needs more for the same steps, or its price would end the job before its time. */
 const DOLLARS: Record<MoonwalkModel, number> = { auto: 0.25, sonnet: 0.25, sol: 0.75, astra: 1 };
 
+/** How many times its list price OpenAI charges for a model at Ultrafast speed: three until the end of February 2027, then six. */
+export const ultrafastTimes = (now: number): 3 | 6 => (now < Date.UTC(2027, 2, 1) ? 3 : 6);
+
 /** What a job may use up. The steps and the money grow with the time, so that the time is what ends a long job. */
 export function moonwalkLimits(settings: MoonwalkSettings | undefined): { calls: number; dollars: number; seconds: number } {
   const minutes = settings?.minutes ?? MOONWALK_MINUTES.default;

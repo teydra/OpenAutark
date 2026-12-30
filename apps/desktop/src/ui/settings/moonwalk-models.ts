@@ -1,17 +1,15 @@
 // Which models Moonwalk may work with and what each costs an hour, and what makes its presses faster on this company's accounts.
 // Owns: the wording and the choice between the hints. Never: reads a key, or decides which account a job uses (runtime/moonwalk).
-import type { MoonwalkModel } from '../../shared/model/moonwalk.ts';
+import { ultrafastTimes, type MoonwalkModel } from '../../shared/model/moonwalk.ts';
 import { serviceAt } from '../../shared/model/providers-connect.ts';
 import type { Account } from '../../shared/model/providers.ts';
 
-/** OpenAI's Ultrafast costs three times the list price until then, six times from that day on. */
-const ULTRAFAST_DEARER = Date.UTC(2027, 2, 1);
 
 /** Dollars for an hour in which Moonwalk works without a break. Sonnet is measured; the other two follow from the list prices. */
 export function moonwalkHour(model: Exclude<MoonwalkModel, 'auto'>, now: number): string {
   if (model === 'sonnet') return '$1.40';
   if (model === 'astra') return '$5.50';
-  return now < ULTRAFAST_DEARER ? '$4' : '$8';
+  return ultrafastTimes(now) === 3 ? '$4' : '$8';
 }
 
 const NAMES: ReadonlyArray<{ value: MoonwalkModel; label: string }> = [

@@ -11,6 +11,7 @@ import type { AccountService, RuntimeServices } from '../contracts.ts';
 import type { Account, RouteDecision } from '../../shared/model/providers.ts';
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import { ultrafastTimes } from '../../shared/model/moonwalk.ts';
 import { accountFailure, recordAccountFailure, type AccountFailure } from '../accounts/failure.ts';
 import { isPaidLock } from '../accounts/paid-lock.ts';
 import { priceAttempt } from '../agents/turn-cost.ts';
@@ -87,12 +88,12 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
     const cut = !end || end.error !== undefined;
     let counted: TokenUsage | undefined;
     if (usage || reader.size()) {
-      counted = cut || !usage ? guessed(usage, question, reader.size()) : usage; // some engines name no tokens
+      counted = charged(s, seat, cut || !usage ? guessed(usage, question, reader.size()) : usage); // some engines name no tokens
       bill.push({ ...billLine(s, seat, counted, { first: Math.round(first), ms: Math.round(performance.now() - started), ...(cut || end?.cut ? { cut: true } : {}) }), ...(question.role === 'help' ? { by: 'help' as const } : {}) });
     }
     // A plan's program names its tokens only when it has ended, which after a stop is a moment later; a key's are known now.
     if (!end && !usage) void run.then((after) => {
-      const actual = after.usage ?? counted;
+      const actual = after.usage ? charged(s, seat, after.usage) : counted;
       if (actual) report(seat, actual);
     });
     else if (counted) report(seat, counted);
@@ -207,6 +208,13 @@ function twins(accounts: AccountService, account: Account): Account[] {
 function guessed(usage: TokenUsage | undefined, question: MoonQuestion, answered: number): TokenUsage {
   const asked = question.system.length + question.messages.reduce((sum, { content }) => sum + content.length, 0);
   return { ...(usage ?? { inputTokens: Math.ceil(asked / 3) }), outputTokens: Math.max(usage?.outputTokens ?? 0, Math.ceil(answered / 3)) };
+}
+
+/** An answer at Ultrafast speed costs a multiple of the list price, and the provider names no dollars: the usage carries them from here on. */
+function charged(s: RuntimeServices, seat: MoonSeat, usage: TokenUsage): TokenUsage {
+  if (!seat.fast) return usage;
+  const { basis, usd } = priceAttempt(s, { account: seat.account, route: routeOf(seat) }, usage, 'moonwalk');
+  return usd === undefined || basis === 'unpriced' ? usage : { ...usage, costUsd: usd * ultrafastTimes(s.clock.now()) };
 }
 
 function billLine(s: RuntimeServices, seat: MoonSeat, usage: TokenUsage, times: Pick<MoonBill, 'first' | 'ms' | 'cut'>): MoonBill {
