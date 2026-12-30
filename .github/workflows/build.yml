@@ -228,6 +228,8 @@ jobs:
         run: |
           node node_modules/electron/install.js
           node --test --test-concurrency=1 test/native/files/recycle-bin.test.mjs test/native/files/own-archives.test.mjs test/unit/files/delete-tree-asar.test.ts
+      - name: The app window starts maximized behind another program's window and is painted when it comes to the front (real Electron)
+        run: node --test test/native/window/start-behind.test.mjs
       - name: Real TCP port and company binds
         run: npm run test:native-tcp
       - name: Restore opens a backup as a second company (the real app and its window, on Windows)
