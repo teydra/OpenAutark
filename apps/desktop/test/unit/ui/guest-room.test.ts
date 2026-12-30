@@ -73,7 +73,7 @@ async function hosted(net: Awaited<ReturnType<typeof rig>>, relays?: HostEvents[
     ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: () => undefined, ended: () => undefined, relay: () => { seen.logins++; },
     signal: (from, _to, signal) => { seen.signals.push({ from, signal }); },
     ...(relays ? { relays } : {}),
-  }, net.pc().rpc);
+  }, net.pc().rpc, { door: 'meeting', make: true });
   net.closers.push(() => host.close());
   const fragment = new URL(await link.promise).hash.slice(1);
   host.people([HOST]);
@@ -490,7 +490,7 @@ test('leaving, and the host ending it, release microphone, camera and connection
   void net.room.join(fragment, 'Jo again');
   await letIn('Jo again');
   await until('connected again', () => net.seen.peers.length === 2);
-  host.close('ended');
+  host.callEnded();
   await until('over', () => net.room.state.phase === 'over');
   assert.deepEqual([net.room.state.gone, net.seen.peers[1].closed, net.room.state.people.length], ['ended', true, 0]);
 });

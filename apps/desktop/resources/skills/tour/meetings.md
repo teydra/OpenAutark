@@ -44,7 +44,7 @@ a written record afterwards. They live on the Meetings page.
 ## Worth a mention
 
 - **Guests without Autark** join from a browser through a link, with camera, screen and chat, and pick their microphone, speaker and camera there. "Invite guests" makes the
-  link; they send it themselves. The door is "Ask to join" (Let in or Decline), "Join directly" or "Off"; an
+  link; they send it themselves. It stays the meeting's link until they end it there. The door is "Ask to join" (Let in or Decline), "Join directly" or "Off"; an
   invite-only meeting lets nobody in without asking. Without a live voice, the guest’s browser can read my
   spoken replies in its own voice. Try it with an admitted guest: a quiet note stays silent.
 - **A separate guest chat** beside the team chat, gone when the call ends.

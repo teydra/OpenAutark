@@ -12,7 +12,7 @@ import { channel, guestBrowser, openGuest, openHost, until } from './lib/guest-r
 import { localRelays } from './lib/local-relays.mjs';
 import { localStun } from './lib/local-stun.mjs';
 
-const MISSING = ['The host isn’t here yet.', 'This page keeps looking.'];
+const MISSING = ['Nobody is reachable right now.', 'Leave this page open: it connects by itself as soon as someone is there.'];
 const BLOCKED = ['This Wi-Fi blocks the call.', 'Switch to mobile data or another Wi-Fi.'];
 const FAKE_MEDIA = { firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true, 'media.peerconnection.ice.loopback': true, 'media.peerconnection.ice.obfuscate_host_addresses': false } };
 const BROWSERS = {
@@ -49,7 +49,7 @@ for (const [name, { there, open }] of Object.entries(BROWSERS)) {
       const { hostGuests } = await import('./ui/meeting/guest-link.js');
       const link = Promise.withResolvers();
       window.lines = [];
-      window.host = await hostGuests({ ready: link.resolve, guests(list) { window.guests = list; }, line(...said) { window.lines.push(JSON.stringify(said)); }, signal() {}, relay() {}, ended: link.reject }, window.guestRpc);
+      window.host = await hostGuests({ ready: link.resolve, guests(list) { window.guests = list; }, line(...said) { window.lines.push(JSON.stringify(said)); }, signal() {}, relay() {}, ended: link.reject }, window.guestRpc, { door: 'meeting', make: true });
       return link.promise;
     });
     const sides = [relays.side(), relays.side(), relays.side()];

@@ -19,6 +19,7 @@ import { nudgesMeeting } from './connect-signals.ts';
 import { startJoinNotices } from './join-notices.ts';
 import { AppFinder, type Finding } from './finding.ts';
 import { GuestDoors } from './guest-doors.ts';
+import { GuestLinks } from './guest-links.ts';
 import { openFinder, testRelays } from './lines.ts';
 import { Pairing } from './typed.ts';
 import { localGone, watchNetwork } from './net-change.ts';
@@ -137,8 +138,8 @@ export interface DevicesInput {
 export interface Devices {
   /** 29.12.2026: this PC's one Finder over the public relays (devices/finding.ts), also for pairing (remote/, person/). */
   finding: Finding;
-  /** The doors of this PC's guest links, on the same Finder (devices/guest-doors.ts). */
-  guests: GuestDoors;
+  /** The meetings' guest links and their doors, on the same Finder (devices/guest-links.ts). */
+  guests: GuestLinks;
   /** 29.12.2026: numbers, QR codes and join codes over it and in the home network (devices/typed.ts), for remote/ and person/. */
   pairing: Pairing;
   pwa: PwaService;
@@ -229,7 +230,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   const finding = new AppFinder({ log: s.log, on: () => !!testRelays() || (Boolean(ways?.holding() ? relaySetting() : relayUrl()) && (!!find || !testing)), open: () => (find ? new Finder(find.world, find.relays, own) : openFinder(s.log, own)) });
   const pairing = new Pairing({ finding, timers: realTimers, now: () => s.clock.now() });
   const offFinding = [s.bus.on('settings.updated', () => finding.look()), company.onChange(() => finding.look())];
-  const guests = new GuestDoors({ finding, offer: (to, offer) => s.bus.emit('guests.offer', { ...offer, to }), through: () => passThrough(s, true) });
+  const guests = new GuestLinks(s, new GuestDoors({ finding, offer: (to, offer) => s.bus.emit('guests.offer', { ...offer, to }), through: () => passThrough(s, true) }));
   const remote = new RemoteService({
     db: s.db, finding, pairing, seal: s.host, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify: joinNotices.tell,
     forLoad: () => ({ connected: peerMode() !== 'off', setup: isSetUp(s), gone: !!removedHere(s.db) }),
@@ -435,6 +436,6 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   return {
     finding, pairing, pwa, push, company, ownRemovals, leaving, marks: entries.marks, remote, offers, elsewhere, meeting: meet, peer: listener, door, guests, http,
     announceCaps,
-    stop: () => { for (const off of offFinding) off(); pairing.stop(); guests.stop(); void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); plans?.own.close(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); offRelayWakes(); for (const off of offTextLinks) off(); textChats.stop(); ways?.stop(); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); finding.stop(); },
+    stop: () => { for (const off of offFinding) off(); pairing.stop(); guests.doors.stop(); void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); plans?.own.close(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); offRelayWakes(); for (const off of offTextLinks) off(); textChats.stop(); ways?.stop(); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); finding.stop(); },
   };
 }

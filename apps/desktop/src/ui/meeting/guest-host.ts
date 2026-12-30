@@ -1,6 +1,6 @@
-// Guests in a meeting, on the app's side: the window whose person made the guest link (the host) and the other members'
+// Guests in a meeting, on the app's side: the window that answers the meeting's guest link (the host) and the other members'
 // windows in the same call. Runs from the shell (watchGuests, once per app start), so a guest stays in while the person
-// looks at another page.
+// looks at another page, and a link made once is answered whenever Autark is open, in the meeting's call or not.
 //
 // How sound and pictures go (decided 18.12.2026): everybody connects to everybody directly, like the members among
 // themselves (chat/call/people-audio.ts) – the host's window only passes the signals on: to guests over the sealed guest
@@ -9,13 +9,12 @@
 // with a camera on (640×360, 0.6 Mbit/s, sound 0.04): 1.9 Mbit/s with 4 people in the call, 4.5 with 8, and with 2 up to
 // 1.74, because one other PC gets 1280×720 at 1.7 (people-media.ts CAMERA_LARGE; a phone 0.64 as before); for a
 // shared screen (1280 wide, 1.5 Mbit/s) 1.5, 4.5 and 10.5. Hence MAX_GUESTS 8. Two people whose networks let nothing
-// through can use a linked PC's media relay, still encrypted between them. Each guest gets a separate login
-// after admission (guest-link.ts). A member whose app is older than this
-// has no such text channel: guests see the name, and neither hears the other.
+// through can use a linked PC's media relay, still encrypted between them. Each guest gets a separate login after admission
+// (guest-link.ts). A member whose app is older than this has no such text channel: guests see the name, and neither hears the other.
 //
 // What a guest says reaches people only: an agent's live ear is its own person's microphone (chat/call/media-leg.ts), and
 // the chat with guests is no room history and reaches no agent.
-// Owns: the link's life, who may come in, the guests' connections of this window, the live chat with them. Never: what may
+// Owns: when this window answers a link, who may come in, the guests' connections of this window, the live chat with them. Never: what may
 // cross the link (guest-link.ts), negotiation (people-audio.ts), markup.
 
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
@@ -36,7 +35,7 @@ import { cleanGuestName, guestId, guestPeople, hostGuests, MAX_GUEST_TEXT, type 
 
 export interface GuestChatLine extends GuestLine { key: string; own: boolean }
 export interface GuestRoom {
-  /** This window has the link. */
+  /** This window answers the link, or is making it. */
   hosting: boolean;
   link: string;
   busy: boolean;
@@ -101,13 +100,18 @@ interface Own {
   conversationId: string;
   me: string;
   host?: GuestHost;
-  cancelOpening?: () => void;
+  /** Resolves once the link is there or this window no longer answers. */
+  found: Promise<void>;
+  /** This window no longer answers. */
+  ended(status: string): void;
   guests: readonly HostedGuest[];
   /** Let in before this device was in the call: they come in as soon as it is. */
   wanted: Set<string>;
   /** The opaque ids guests know the call's people and agents by. */
   ids: Map<string, string>;
   mode: string;
+  /** As the host was last told: whoever has the link comes in at once. */
+  direct: boolean;
   callId?: string;
   circle?: GuestCircle;
 }
@@ -122,6 +126,10 @@ interface Wire {
   theirs?: { you: string; guests: GuestPerson[]; circle: GuestCircle };
 }
 const owns = new Map<string, Own>();
+/** The meetings whose link this window answers, also while the setting keeps guests out. */
+const linked = new Set<string>();
+/** The links just being let go: the next start waits for it. */
+const closing = new Map<string, Promise<boolean>>();
 const wires = new Map<string, Wire>();
 const changed = signal(0);
 const bump = () => { changed.value = changed.peek() + 1; };
@@ -150,31 +158,55 @@ function addLine(conversationId: string, line: GuestLine, own: boolean): void {
 
 // ------------------------------------------------------------------ the host
 
-/** Makes the meeting's guest link; resolves when it works. */
-export async function startGuests(conversationId: string): Promise<void> {
-  if (typeof RTCPeerConnection === 'undefined' || owns.has(conversationId) || access(conversationId) === 'off') return;
-  const own: Own = { conversationId, me: guestId(), guests: [], wanted: new Set(), ids: new Map(), mode: '' };
-  owns.set(conversationId, own);
-  patch(conversationId, { hosting: true, busy: true, link: '', status: '' });
-  let refused: (() => void) | undefined;
-  const ended = (status: string) => {
-    if (owns.get(conversationId) !== own) return;
-    owns.delete(conversationId);
-    own.circle?.stop();
-    for (const wire of wires.values()) if (wire.line.conversationId === conversationId && wire.told) { wire.told = undefined; wire.send('{"end":true}'); }
-    patch(conversationId, { hosting: false, busy: false, link: '', status, asks: false });
-    show(conversationId);
-    refused?.();
+const UNREACHED = "Guests can't reach this PC right now. Autark keeps trying.";
+
+/** Answers the meeting's guest link; resolves when it is there. Without `make` nothing shows until then, and nothing is made. */
+export async function startGuests(conversationId: string, make = true): Promise<void> {
+  if (typeof RTCPeerConnection === 'undefined' || access(conversationId) === 'off') return;
+  const before = owns.get(conversationId);
+  if (before) {
+    const { hosting, link } = guestRoom(conversationId);
+    if (!make || link) return;
+    if (hosting) return before.found; // it is being made
+    void shut(before);
+  }
+  let found = (): void => undefined;
+  let link = '';
+  const own: Own = {
+    conversationId, me: guestId(), guests: [], wanted: new Set(), ids: new Map(), mode: '', direct: false,
+    found: new Promise((done) => { found = done; }),
+    ended(status) {
+      if (owns.get(conversationId) !== own) return;
+      owns.delete(conversationId);
+      own.circle?.stop();
+      for (const wire of wires.values()) if (wire.line.conversationId === conversationId && wire.told) { wire.told = undefined; wire.send('{"end":true}'); }
+      patch(conversationId, { hosting: false, busy: false, link: '', status, asks: false });
+      show(conversationId);
+      found();
+    },
   };
-  const ready = new Promise<void>((done) => { refused = done; });
+  owns.set(conversationId, own);
+  if (make) patch(conversationId, { hosting: true, busy: true, link: '', status: '' });
+  const failed = (): void => {
+    if (owns.get(conversationId) !== own) return;
+    if (link || !make) linked.delete(conversationId); // there is no link for this meeting any more
+    own.ended(link ? 'The guest link has ended' : make ? 'Guest link unavailable, try again' : '');
+    bump();
+  };
   try {
-    own.cancelOpening = () => ended('');
-    bump(); // watch the meeting even while the link is being made
+    if (make) bump(); // watch the meeting even while the link is being made
+    await closing.get(conversationId);
     const host = await hostGuests({
-      ready(link) {
+      ready(text) {
         if (owns.get(conversationId) !== own) return;
-        patch(conversationId, { link, busy: false });
-        refused?.();
+        link = text;
+        linked.add(conversationId);
+        patch(conversationId, { hosting: true, link, busy: false });
+        found();
+      },
+      reach(on) {
+        if (owns.get(conversationId) !== own) return;
+        if (!on || guestRoom(conversationId).status === UNREACHED) patch(conversationId, { status: on ? '' : UNREACHED });
       },
       guests(guests) {
         own.guests = guests;
@@ -192,20 +224,33 @@ export async function startGuests(conversationId: string): Promise<void> {
         addLine(conversationId, line, line.from === own.me);
         for (const wire of wiresOf(conversationId, own.callId)) if (wire.told) wire.send(JSON.stringify({ line }));
       },
-      ended: () => ended(rooms.peek().get(conversationId)?.link ? 'The guest link has ended' : 'Guest link unavailable, try again'),
-    }, rpc);
-    if (owns.get(conversationId) !== own) return host.close();
-    own.cancelOpening = undefined;
+      ended: failed,
+    }, rpc, { door: conversationId, make });
+    if (owns.get(conversationId) !== own) return void host.close();
     own.host = host;
     bump();
-  } catch { ended('Guest link unavailable, try again'); }
-  await ready;
+  } catch { failed(); }
+  await own.found;
 }
 
-export function endGuests(conversationId: string): void {
+/** This window stops answering the link; `end`: nobody comes in with it any more. False: the runtime did not hear it. */
+function shut(own: Own, end = false): Promise<boolean> {
+  own.ended('');
+  const gone = own.host?.close(end) ?? Promise.resolve(true);
+  closing.set(own.conversationId, gone);
+  void gone.then(() => { if (closing.get(own.conversationId) === gone) closing.delete(own.conversationId); });
+  return gone;
+}
+
+/** Ends the meeting's link for good: the next one is new. */
+export async function endGuests(conversationId: string): Promise<void> {
   const own = owns.get(conversationId);
-  if (own?.host) own.host.close('off');
-  else own?.cancelOpening?.();
+  if (!own) return;
+  linked.delete(conversationId);
+  if (await shut(own, true)) return;
+  linked.add(conversationId); // answered again as before
+  patch(conversationId, { status: 'The link still works: Autark on this PC did not answer. Try again.' });
+  bump();
 }
 
 /** Lets a guest in; before this device is in the call, they come in together with it (the caller joins). */
@@ -220,8 +265,9 @@ export function declineGuest(conversationId: string, id: string): void { owns.ge
 export function removeGuest(conversationId: string, key: string): void {
   const own = owns.get(conversationId);
   if (!own?.host) return;
-  own.host.remove(key.slice(GUEST_KEY.length));
   if (access(conversationId) === 'direct') patch(conversationId, { status: 'New guests now ask to join', asks: true });
+  own.host.remove(key.slice(GUEST_KEY.length));
+  bump();
 }
 /** The setting holds again on this link: the person chose who may come in. */
 function trust(conversationId: string): void { if (rooms.peek().get(conversationId)?.asks) patch(conversationId, { status: '', asks: false }); }
@@ -257,7 +303,7 @@ const access = (conversationId: string): GuestAccess => {
   }
   return guests ?? 'ask';
 };
-/** How guests come in now: the setting, or asking once somebody was removed from this window's link. */
+/** How guests come in now: the setting, or asking once somebody was removed, until the person chooses again or the call ends. */
 export function guestAccess(conversationId: string): GuestAccess {
   const set = access(conversationId);
   return set === 'direct' && guestRoom(conversationId).asks ? 'ask' : set;
@@ -297,16 +343,26 @@ function roster(own: Own, call: LiveCall, seats: Map<string, Wire>, showing: Rea
 function follow(own: Own, call: LiveCall | undefined): void {
   const host = own.host;
   const guests = access(own.conversationId);
-  if (guests === 'off') return endGuests(own.conversationId);
+  if (guests === 'off') return void shut(own); // the link stays the meeting's: once guests are allowed again it works again
   if (!host) return;
-  if (own.callId && own.callId !== call?.callId) return host.close('ended');
+  if (own.callId && own.callId !== call?.callId) { // the call is over for this window; the link goes on
+    own.callId = undefined;
+    own.circle?.stop();
+    own.circle = undefined;
+    own.ids.clear();
+    own.me = guestId();
+    own.direct = false;
+    untracked(() => host.callEnded());
+  }
   const mode = `${guests} ${call?.callId ?? ''}`;
   if (own.mode !== mode) { // only on a change: removing a guest makes the next ones ask, and that holds
     own.mode = mode;
     if (call) { own.callId = call.callId; own.circle ??= new GuestCircle(call, (to, data) => host.signal(own.me, to, data)); }
-    host.direct(guests === 'direct' && !!call);
+    host.inCall(!!call);
     untracked(() => { trust(own.conversationId); show(own.conversationId); });
   }
+  const direct = guests === 'direct' && !!call && !untracked(() => guestRoom(own.conversationId).asks);
+  if (own.direct !== direct) { own.direct = direct; host.direct(direct); }
   if (!call) return;
   const open = wiresOf(own.conversationId, call.callId);
   const seats = new Map<string, Wire>(); // a person's devices are one person: the first one talks with the guests
@@ -377,9 +433,14 @@ export function watchGuests(calls: ReadonlySignal<readonly LiveCall[]>, talking:
     message(line, text) { const wire = wires.get(wireKey(line)); if (wire) fromMember(wire, text); },
   });
   let inCalls = new Set<string>();
+  // The links this PC answers, from before this window opened. One made here is there already.
+  void rpc.call('guests.links', {}).then(({ doors }) => { for (const id of doors) linked.add(id); bump(); }).catch(() => undefined);
   return effect(() => {
     void changed.value;
     const now = peopleCalls(calls.value, talking);
+    // Entering a call, this window looks for its link: it may have been made in another one, and this one is nearer now.
+    for (const { conversationId } of now) if (!inCalls.has(conversationId)) linked.add(conversationId);
+    for (const id of linked) if (!owns.has(id) && access(id) !== 'off') untracked(() => void startGuests(id, false));
     for (const own of [...owns.values()]) follow(own, calls.value.find((call) => call.conversationId === own.conversationId && now.some((one) => one.callId === call.callId)));
     const next = new Set(now.map((call) => call.conversationId));
     untracked(() => { for (const id of inCalls) if (!next.has(id)) patch(id, { lines: [], seen: 0, inside: [] }); });

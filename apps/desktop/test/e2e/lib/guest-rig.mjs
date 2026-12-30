@@ -9,8 +9,8 @@ import { chromium } from 'playwright-core';
 import WebSocket from 'ws';
 import { detectChannel } from '../../../src/runtime/browser/channel.ts';
 import { GuestDoors } from '../../../src/runtime/devices/guest-doors.ts';
-import { fromB64url } from '../../../src/shared/bytes.ts';
 import { guestAssets, guestModule } from '../../../../website/src/guest-assets.mjs';
+import { guestLinks } from '../../helpers/guest-links.ts';
 import { isRelay } from './local-relays.mjs';
 
 function installedChannel() {
@@ -41,29 +41,26 @@ export async function onlyRelays(page, side, asked = []) {
 function guestCalls(side, offer, through) {
   const finder = side.finder();
   const doors = new GuestDoors({ finding: { way: (spec) => finder.way(spec), onChange: () => () => undefined }, offer: (_to, one) => offer(one), through });
-  const answer = {
-    'guests.listen': ({ door, root, place }) => ({ on: doors.listen('pc', { door, root: fromB64url(root), place: fromB64url(place) }) }),
-    'guests.answer': ({ door, id, sdp }) => { doors.answer('pc', door, id, sdp ?? undefined); return { ok: true }; },
-    'guests.met': ({ door, id }) => { doors.met('pc', door, id); return { ok: true }; },
-    'guests.left': ({ door, id }) => { doors.left('pc', door, id); return { ok: true }; },
-    'guests.close': ({ door }) => { doors.close('pc', door); return { ok: true }; },
-  };
-  return (method, params) => answer[method]?.(params);
+  const { methods } = guestLinks(doors);
+  return (method, params) => methods[method]?.(params);
 }
 
 /** A page's socket to its runtime, with what only a desktop window may ask answered here: a guest link, and what `also` takes
  * (true: it answers this frame itself). */
-export const asWindow = (side, also = () => false) => (page) => {
-  const server = page.connectToServer();
-  const send = (frame) => page.send(JSON.stringify(frame));
-  const guests = guestCalls(side, (data) => send({ event: 'guests.offer', data }));
-  page.onMessage((raw) => {
-    let frame;
-    try { frame = JSON.parse(String(raw)); } catch { /* not a call */ }
-    const result = guests(frame?.method, frame?.params);
-    if (result) return send({ id: frame.id, result });
-    if (!also(frame, send)) server.send(raw);
-  });
+export const asWindow = (side, also = () => false) => {
+  let hears; // the socket that asked last: the page connects again, the link stays
+  const guests = guestCalls(side, (data) => hears?.({ event: 'guests.offer', data }));
+  return (page) => {
+    const server = page.connectToServer();
+    const send = (frame) => page.send(JSON.stringify(frame));
+    page.onMessage((raw) => {
+      let frame;
+      try { frame = JSON.parse(String(raw)); } catch { /* not a call */ }
+      const result = guests(frame?.method, frame?.params);
+      if (result) { hears = send; void Promise.resolve(result).then((result) => send({ id: frame.id, result })); return; }
+      if (!also(frame, send)) server.send(raw);
+    });
+  };
 };
 
 /** The guest page of this checkout as the place where a host's window runs: `window.guestRpc` is what hostGuests asks for.

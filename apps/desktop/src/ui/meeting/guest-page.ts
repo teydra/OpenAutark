@@ -26,16 +26,24 @@ const GONE: Record<GuestGone | 'left' | 'link', { title: string; text?: string; 
   declined: { title: 'The host did not let you in' },
   removed: { title: 'The host removed you from the meeting' },
   ended: { title: 'The meeting is over' },
-  off: { title: 'The host turned guests off' },
+  off: { title: 'This link lets nobody in right now', text: 'The host ended it or turned guests off.' },
   lost: { title: 'The connection was lost', again: 'Join again' },
   refused: { title: 'You cannot join right now', text: 'The meeting may be full, or the link no longer valid.', again: 'Try again' },
   left: { title: 'You left the meeting', again: 'Join again' },
   link: { title: 'This link is not complete', text: 'Ask the host for a new one.' },
 };
 const TROUBLE: Record<NonNullable<GuestTrouble>, { title: string; text: string }> = {
-  nobody: { title: 'The host isn’t here yet.', text: 'This page keeps looking.' },
+  nobody: { title: 'Nobody is reachable right now.', text: 'Leave this page open: it connects by itself as soon as someone is there.' },
   blocked: { title: 'This Wi-Fi blocks the call.', text: 'Switch to mobile data or another Wi-Fi.' },
 };
+
+/** For who was in a meeting a button, before that and for who was turned away a quiet line; during the call nothing. */
+function GetAutark(props: { button?: boolean }): ComponentChild {
+  const link = (words: string, name?: string) => h('a', { class: name, href: 'https://openautark.com/download/', target: '_blank', rel: 'noopener' }, words);
+  return props.button
+    ? h('div', { class: 'guest-autark' }, h('p', null, 'This meeting ran on Autark.'), link('Get Autark', 'button secondary'))
+    : h('p', { class: 'guest-autark' }, link('Get Autark'));
+}
 
 const look: Look<Icon> = {
   icon: ({ name, size }) => h('span', { class: 'icon', 'aria-hidden': 'true', style: { width: `${size}px`, height: `${size}px`, '--icon': `url("${new URL(`./icons/${name}.svg`, document.baseURI).href}")` } }),
@@ -97,7 +105,7 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!matchMedia(PHONE).matches) field.current?.focus(); }, []);
   const asking = phase !== 'join';
-  const line = phase === 'waiting' ? { title: 'Waiting to be let in', text: 'The host sees that you are here.' }
+  const line = phase === 'waiting' ? { title: 'Waiting to be let in', text: 'The host has been asked.' }
     : mic ? { title: 'Allow your microphone', text: 'Your browser is asking. If you block it, you join muted.' }
       : way ? TROUBLE[way] : { title: 'Connecting…', text: 'This can take a few seconds.' };
   const trouble = problem && h('p', { class: 'guest-problem', role: 'alert' }, problem);
@@ -118,7 +126,8 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
         h('h1', null, 'Join the meeting'),
         h('label', null, h('span', null, 'Your name'), h('input', { ref: field, class: 'input', value: name, maxLength: 60, autoComplete: 'name', required: true, onInput: (event: Event) => props.setName((event.currentTarget as HTMLInputElement).value) })),
         trouble,
-        h('button', { type: 'submit', class: 'meeting-join', disabled: !name.trim() }, 'Join')));
+        h('button', { type: 'submit', class: 'meeting-join', disabled: !name.trim() }, 'Join'),
+        h(GetAutark, null)));
 }
 
 function OwnScreen(props: { tile: StageTile }): ComponentChild {
@@ -201,7 +210,8 @@ function Page(props: { fragment: string }): ComponentChild {
         h('div', { class: 'meeting-top' }, h('p', { class: 'guest-brand' }, 'Autark'), h(About, null)),
         over
           ? h('div', { class: 'meeting-empty', role: 'status' }, h('h1', null, over.title), over.text && h('p', null, over.text),
-            over.again && h('button', { type: 'button', class: 'meeting-join', onClick: join }, over.again))
+            over.again && h('button', { type: 'button', class: 'meeting-join', onClick: join }, over.again),
+            h(GetAutark, { button: over === GONE.left || over === GONE.ended }))
           : h(Entry, { room, name, setName, join })));
 }
 

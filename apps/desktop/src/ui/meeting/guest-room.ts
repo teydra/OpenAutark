@@ -140,7 +140,12 @@ export class GuestRoom {
         signal: (from, signal) => { if (mine()) this.audio?.receive(from, signal); },
         relay: (servers) => { if (mine()) this.relayed(servers); },
         line: (line) => { if (mine()) this.set({ lines: [...this.state.lines.slice(-199), { ...line, key: `${++this.said}`, own: !!this.you && line.from === this.you }] }); },
-        ended: (why) => { if (mine()) this.over(why); },
+        ended: (why) => {
+          if (!mine()) return;
+          if (why !== 'lost' || this.state.phase !== 'waiting') return this.over(why);
+          this.state = { ...this.state, phase: 'join' }; // still waiting: asks again by itself, for another device of the host may answer now
+          void this.join(fragment, name);
+        },
       }, { fragment, name }, this.finder());
       if (mine()) this.session = session; else session.close();
     } catch { if (mine()) this.over('refused'); }
@@ -399,15 +404,12 @@ export class GuestRoom {
     if (this.state.phase === 'over') return;
     this.run++;
     this.session = undefined;
-    this.sides.clear();
-    this.reading.close();
-    this.audio?.close();
-    this.audio = undefined;
+    this.sides.clear(); this.reading.close();
+    this.audio?.close(); this.audio = undefined;
     for (const id of [...this.far.keys()]) this.received(id, null);
     for (const person of this.state.people) this.hear(person.id, null);
     this.release();
-    this.shares = [];
-    this.relays = [];
+    this.shares = []; this.relays = [];
     this.set({ phase: 'over', gone, people: [], recording: undefined, speaking: new Set(), problem: undefined });
   }
 }
