@@ -116,7 +116,7 @@ const company = (row: Fields): MyCompany | undefined => {
   const also = names(row.also);
   return key && name ? kept<MyCompany>({
     key, name, icon: picture(row.icon, ICON_CHARS), on: text(row.on) ?? 'Another device', also: also.length ? also : undefined,
-    off: row.off === true || undefined, adding: count(row.adding), load: undefined, // a phone gets a company at once, nothing fills up here
+    shifted: row.shifted === true || undefined, off: row.off === true || undefined, adding: count(row.adding), load: undefined, // a phone gets a company at once, nothing fills up here
   }) : undefined;
 };
 

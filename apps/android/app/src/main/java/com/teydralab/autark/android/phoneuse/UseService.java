@@ -1270,7 +1270,7 @@ public final class UseService extends AccessibilityService {
 
     static boolean setText(AccessibilityNodeInfo field, CharSequence value) {
         Bundle args = new Bundle();
-        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, TypedText.written(value));
         boolean ok = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
         field.refresh();
         return ok;
