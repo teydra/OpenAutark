@@ -49,9 +49,11 @@ import { moonTool } from './moon-tool.ts';
 import { secretTools } from './secret-tools.ts';
 import { otherPcTabs } from './other-pc-tabs.ts';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
+import { DRAW_WORDS, drawing } from '../tools/draw.ts';
+import type { Shape } from '../moonwalk/shapes.ts';
 
 const ACTIONS: BrowserAction[] = [
-  'click', 'double_click', 'right_click', 'fill', 'type', 'press', 'select', 'check', 'uncheck', 'hover', 'scroll_into_view', 'upload', 'scroll', 'back', 'forward', 'reload', 'drag',
+  'click', 'double_click', 'right_click', 'fill', 'type', 'press', 'select', 'check', 'uncheck', 'hover', 'scroll_into_view', 'upload', 'scroll', 'back', 'forward', 'reload', 'drag', 'draw',
 ];
 
 const STEP_PROPS = {
@@ -65,7 +67,7 @@ const STEP_PROPS = {
   css: { type: 'string', maxLength: 500, description: 'My own browser only.' },
   exact: { type: 'boolean' },
   nth: { type: 'integer', minimum: 0, maximum: 500, description: 'Which match, from 0.' },
-  value: { type: 'string', maxLength: 20_000, description: 'The text to fill or type.' },
+  value: { type: 'string', maxLength: 20_000, description: `The text to fill or type. ${DRAW_WORDS} Points in visible page px, from the element with ref; one mouse, so & runs in turn.` },
   values: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 50, description: 'Options to select.' },
   key: { type: 'string', maxLength: 40, description: 'For press, e.g. Enter, Control+A.' },
   files: { type: 'array', items: { type: 'string', maxLength: 1000 }, minItems: 1, maxItems: 20, description: 'For upload: workspace paths.' },
@@ -93,15 +95,22 @@ type Act = WithWait<ActArgs>;
 /** The steps of a call, each read like a single action. */
 const stepsOf = (steps: readonly unknown[]): Act[] => readSteps<ActArgs>(steps, { tool: 'browser.act', properties: STEP_PROPS, required: ['action'], on: 'page' });
 
+/** The words of a draw are read before anything runs. */
+function drawable(act: Act): Act {
+  const wrong = act.action === 'draw' ? drawing(act.value ?? '') : undefined;
+  if (typeof wrong === 'string') throw new WorkforceError('bad_request', `${wrong} Nothing was touched.`);
+  return act;
+}
+
 /** What a call does: its one action, or its steps. */
 function actsOf(args: ActCall): Act[] {
   const one = Object.keys(STEP_PROPS).filter((key) => args[key as keyof ActCall] !== undefined);
   if (!args.steps) {
     if (!args.action) throw new WorkforceError('bad_request', 'browser.act: "action" is missing – or steps, each with its action.');
-    return [args as Act];
+    return [drawable(args as Act)];
   }
   if (one.length) throw new WorkforceError('bad_request', `browser.act takes one action or steps: with steps, ${one.join(', ')} goes into a step.`);
-  return stepsOf(args.steps);
+  return stepsOf(args.steps).map(drawable);
 }
 
 /** What the steps need from the gate beyond the web, as for one action: the files they upload and what their waits read.
@@ -122,10 +131,12 @@ const targetOf = (args: BrowserTarget): BrowserTarget | undefined => (hasTarget(
 function stepSummary(args: ActArgs): string {
   const secret = args.value && SECRET.test(args.value) ? ' (stored secret)' : '';
   const at = args.x !== undefined && args.y !== undefined ? ` at ${Math.round(args.x)},${Math.round(args.y)}` : '';
+  if (args.action === 'draw') return `draw on ${describeTarget(targetOf(args))}: ${(args.value ?? '').replace(/\s*\n\s*/g, '; ').slice(0, 80)}`;
   return `${args.action.replace(/_/g, ' ')} ${describeTarget(targetOf(args))}${at}${args.action === 'press' ? ` ${args.key ?? ''}` : ''}${secret}`.trim();
 }
 
 function ownStep(args: ActArgs): BatchStep {
+  if (args.action === 'draw') return { action: 'draw', target: targetOf(args), strokes: drawing(args.value ?? '') as Shape[] }; // read in actsOf
   const secretId = args.value !== undefined ? SECRET.exec(args.value)?.[1] : undefined;
   const offset = args.x !== undefined && args.y !== undefined ? { offset: { x: args.x, y: args.y } } : {};
   return { action: args.action, target: targetOf(args), ...(secretId ? { secretId } : { value: args.value }), values: args.values, key: args.key, files: args.files, amount: args.amount, ...offset };
@@ -265,7 +276,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
   const act = defineTool<ActCall>({
     name: 'browser.act',
     replaces: { 'browser.batch': true, 'browser.click': (args) => ({ action: 'click', ...args }) },
-    description: 'Acts on the page (click, fill, select, press, upload, drag) and returns what changed. I name the element by its ref from the last snapshot, the surest way, or by role and name, label, placeholder or text. fill sets a field\'s value at once; type presses real keys, which autocomplete fields need. A secret or a 2FA code goes in as its handle (secret://<id>), so the value never reaches me. For several clicks use browser.moonwalk. For a fixed sequence use steps: it stops at the first that fails and says how many ran. submit: true marks the action that sends, posts, pays, books or signs in; it is journaled as an outside effect.',
+    description: 'Acts on the page (click, fill, select, press, upload, drag, draw) and returns what changed. I name the element by its ref from the last snapshot, the surest way, or by role and name, label, placeholder or text. fill sets a field\'s value at once; type presses real keys, which autocomplete fields need. A secret or a 2FA code goes in as its handle (secret://<id>), so the value never reaches me. For several clicks use browser.moonwalk. For a fixed sequence use steps: it stops at the first that fails and says how many ran. submit: true marks the action that sends, posts, pays, books or signs in; it is journaled as an outside effect.',
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP, motion: MOTION_PROP, full: FULL_PROP, tab: TAB_PROP, where: WHERE_PROP }, additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'page',
     needs: { gate: 'web', web: 'tab', files: ['files'], more: stepNeeds },
@@ -278,6 +289,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     wire: (args) => ({
       name: args.steps ? 'browser.batch' : 'browser.act', args: { ...args },
       ...(args.steps && actsOf(args).some((step) => step.waitFor) ? { since: '0.3.70' } : {}),
+      ...(actsOf(args).some((step) => step.action === 'draw') ? { since: '0.3.78-beta.1' } : {}),
     }),
     run(args, ctx) {
       const { tab, where, full, motion } = args;

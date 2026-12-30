@@ -19,7 +19,7 @@ import { classifyBrowserCommit, commitSwitchOf, type BrowserTargetDescription, t
 import { WorkforceError } from '../../shared/errors.ts';
 import type { StepOptions } from './batch.ts';
 import type { BrowserAction } from './page.ts';
-import { readTarget } from './target.ts';
+import { readPoint, readTarget } from './target.ts';
 
 /** The step as the gate sees it. */
 export interface CommitStep { action: BrowserAction | string; key?: string; value?: string; submit?: boolean }
@@ -44,10 +44,11 @@ export function commitAsks(ctx: Who): boolean {
 
 /** The hook for an agent's own browser (batch.ts StepOptions.before): `steps` are the call's steps, in order (they carry the agent's `submit`). */
 export function ownBefore(ctx: ToolContext, steps: ReadonlyArray<{ submit?: boolean }>): NonNullable<StepOptions['before']> {
-  return async (index, step, page, timeoutMs) => {
-    const asked: CommitStep = { action: step.action, ...(step.key ? { key: step.key } : {}), ...(step.value !== undefined ? { value: step.value } : {}), submit: steps[index]?.submit === true };
+  return async (index, step, page, timeoutMs, at) => {
+    // a draw's stroke presses like a click
+    const asked: CommitStep = { action: at ? 'click' : step.action, ...(step.key ? { key: step.key } : {}), ...(step.value !== undefined ? { value: step.value } : {}), submit: steps[index]?.submit === true };
     if (!mayCommit(asked)) return undefined;
-    const verdict = await commitVerdict(ctx, asked, () => readTarget(page, step.target, timeoutMs));
+    const verdict = await commitVerdict(ctx, asked, () => (at ? readPoint(page, at) : readTarget(page, step.target, timeoutMs)));
     if (verdict.blocked) throw new WorkforceError('forbidden', verdict.blocked);
     return verdict.expect;
   };

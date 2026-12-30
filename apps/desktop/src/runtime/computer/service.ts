@@ -26,6 +26,7 @@ import type { Host } from '../host.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { finite, toScreen, validPoint, type Point, type Rect, type ShotGeometry } from './geometry.ts';
+import type { Shape } from '../moonwalk/shapes.ts';
 import type { HelperClient } from './helper.ts';
 import { HelperRoute } from './helper-route.ts';
 import { requiresDefaultWindowsDesktop, WINDOWS_DESKTOP_REFUSAL } from '../security/policy.ts';
@@ -283,6 +284,13 @@ export class ComputerService {
     const durationMs = input.durationMs === undefined ? undefined : clampInt(input.durationMs, 50, 10_000);
     const result = await this.input.drag(from, to, { ...input, durationMs });
     return { from, to, ...(result.window ? { window: result.window } : {}), ...(result.shared ? { shared: result.shared } : {}) };
+  }
+
+  async draw(input: { strokes: readonly Shape[]; button?: 'left' | 'right' | 'middle'; coords?: Coords; agentId?: string } & Step): Promise<{ window?: number; shared?: string }> {
+    // every point placed before the first press
+    const strokes = input.strokes.map((stroke) => ({ ...stroke, points: stroke.points.map(({ x, y }) => this.point(x, y, input.coords, input.agentId)) }));
+    const result = await this.input.draw(strokes, input);
+    return { ...(result.window ? { window: result.window } : {}), ...(result.shared ? { shared: result.shared } : {}) };
   }
 
   async scroll(input: { x?: number; y?: number; dx?: number; dy?: number; coords?: Coords; agentId?: string } & Step): Promise<PointerResult | undefined> {

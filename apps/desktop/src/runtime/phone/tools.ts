@@ -32,9 +32,10 @@ import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
 import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
-import { lockLine, PROMPT_LINE, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
+import { lockLine, PROMPT_LINE, phoneChanged, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
 import { actTool } from './act-tool.ts';
+import { drawing } from '../tools/draw.ts';
 import { moonTool } from './moon-tool.ts';
 import { OWN_APP, SHORTCUTS_SINCE, SHOW_SINCE } from './old-app.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
@@ -45,7 +46,8 @@ import type { ScriptPhone } from './script.ts';
 import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen, phoneNames } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
 import { phoneShortcuts } from './shortcuts.ts';
-import { DUMP_FORMAT } from './uiautomator.ts';
+import { fullList } from './fuller.ts';
+import { DUMP_FORMAT, renderDump } from './uiautomator.ts';
 import { AWAY, AWAY_PAGE, AWAY_UNSURE } from './iphone-entries.ts';
 import { askUseTool } from './ask-use.ts';
 import { BEHIND, BLACK, howItIs, pressedLine, WOKE } from './lock-words.ts';
@@ -116,8 +118,10 @@ export function phoneTools(adb: Phone): ToolDef[] {
       // A wait result is not a screen read, and is not proof of authentication.
       return { ...text([waitLine(waited), !waited.met && state && lockLine(state)].filter(Boolean).join('\n')), structured: waited };
     },
-    // `waitFor` text, gone and window (the app in front) after any phone step.
-    watches: { surface: 'phone', probe: ({ kind, value }, { args }, ctx) => phoneProbe(adb, args.serial as string | undefined, { for: kind === 'window' ? 'app' : kind as 'text' | 'gone', value }, step(ctx)) },
+    // `waitFor` text, gone, window (the app in front) and changed after any phone step.
+    watches: { surface: 'phone', probe: ({ kind, value }, { args }, ctx) => (kind === 'changed'
+      ? phoneChanged(adb, args.serial as string | undefined, step(ctx))
+      : phoneProbe(adb, args.serial as string | undefined, { for: kind === 'window' ? 'app' : kind as 'text' | 'gone', value }, step(ctx))) },
   });
 
   const screenshot = defineTool<{ serial?: string; bubble?: boolean }>({
@@ -137,12 +141,13 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  const uiTree = defineTool<{ serial?: string; bubble?: boolean }>({
+  const uiTree = defineTool<{ serial?: string; bubble?: boolean; full?: boolean }>({
     name: 'phone.ui_tree',
     description: "Reads the phone's screen: every element with its text and its point @x,y for phone.act.",
-    inputSchema: { type: 'object', properties: { bubble: BUBBLE }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { bubble: BUBBLE, full: { type: 'boolean', description: 'true: also pictures and areas without words, every line with its size and rough colour.' } }, additionalProperties: false },
     category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone', job: 'look' },
+    wire: (call) => ({ name: 'phone.ui_tree', args: { ...call }, ...(call.full ? { since: '0.3.78-beta.1' } : {}) }),
     describe: (_args, ctx) => phone('Read the phone screen', ctx, true),
     async run(args, ctx) {
       ctx.status('reading the phone screen');
@@ -151,8 +156,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const prompt = sample?.biometric && !sample.locked ? PROMPT_LINE : undefined;
       const tree = await adb.uiTree(sample?.serial ?? args.serial, withBubble(ctx, args.bubble)).catch((error) => { if (prompt) return undefined; throw error; });
       if (!tree) return text(`${prompt} Its elements cannot be read.`);
-      const head = `Phone ${tree.serial}${tree.where ? ` (${tree.where})` : howItIs(sample)}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. ${DUMP_FORMAT}`;
-      return text(`${prompt ? `${prompt}\n` : ''}${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
+      const shown = args.full ? renderDump(tree.nodes, 500, await fullList(adb, ctx, tree.serial, withBubble(ctx, args.bubble), sample?.interactive === true)) : tree;
+      const head = `Phone ${tree.serial}${tree.where ? ` (${tree.where})` : howItIs(sample)}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${shown.count} elements${tree.truncated || shown.truncated ? ' (truncated)' : ''}. ${DUMP_FORMAT}${args.full ? ' width×height ~colour' : ''}`;
+      return text(`${prompt ? `${prompt}\n` : ''}${head}\n${shown.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
     },
   });
 
@@ -196,6 +202,26 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
+  const draw = defineTool<{ shapes: string; serial?: string }>({
+    name: 'phone.draw',
+    description: 'Free touches on the phone in the words of tools/draw.ts: one line after another, fingers joined by & at once.',
+    inputSchema: { type: 'object', properties: { shapes: { type: 'string', minLength: 1, maxLength: 2000 } }, required: ['shapes'], additionalProperties: false },
+    category: 'device', remote: true, onPhone: true, hidden: 'phone.act',
+    needs: { gate: 'phone', job: 'use', scope: inFront }, waitsOn: 'phone', // as a swipe
+    describe: (args, ctx) => phone(`Draw on the phone: ${args.shapes.replace(/\s+/g, ' ').slice(0, 120)}`, ctx, false),
+    async run(args, ctx) {
+      const strokes = drawing(args.shapes);
+      if (typeof strokes === 'string') return failure(`${strokes} Nothing was touched.`);
+      if (!adb.gesture) return failure('draw works through the Autark app with phone use on. Nothing was touched.');
+      ctx.status('drawing on the phone');
+      // The phone checks the size before it touches: the points were read off that screen.
+      const { serial, screen } = await adb.uiTree(args.serial, { ...step(ctx), passive: true });
+      if (!screen) return failure('The phone did not tell the size of its screen. Nothing was touched.');
+      const touched = await adb.gesture(serial, strokes, screen, step(ctx));
+      return text(`Drawn: ${strokes.length} ${strokes.length === 1 ? 'stroke' : 'strokes'}. ${touched?.dark ? `${BLACK} ` : ''}${VERIFY}`);
+    },
+  });
+
   const type = defineTool<{ text: string; box?: Area; serial?: string }>({
     name: 'phone.type',
     description: 'Types text into the focused field on the phone. Over ADB only ASCII, through the Autark app any text.',
@@ -231,7 +257,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  const act = actTool({ tap, swipe, type, key });
+  const act = actTool({ tap, swipe, draw, type, key });
 
   const dark = defineTool<{ on: boolean; serial?: string }>({
     name: 'phone.screen_dark',
@@ -390,6 +416,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
     scriptTool(adb),
     ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
-    ...[...connectTools(adb), screenshot, uiTree, act, moonTool(adb), tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, shortcuts.tool, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[...connectTools(adb), screenshot, uiTree, act, moonTool(adb), tap, swipe, draw, type, key, open, say, wait, files, pushMediaTool, dark, shortcuts.tool, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }

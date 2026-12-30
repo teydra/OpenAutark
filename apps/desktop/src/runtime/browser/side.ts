@@ -17,13 +17,14 @@ import { webDomainsOf } from '../../shared/model/security-settings.ts';
 import type { SideActStep, SideBrowserCall, SideBrowserResult, SideStepAction, SideWeb } from '../../shared/model/side-browser.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { describeTarget } from './page.ts';
+import { drawing } from '../tools/draw.ts';
 
 export const SIDE_MISSING = "The person's browser is not open here (it lives in the app window on this PC).";
 export const SECRET = /^secret:\/\/([A-Za-z0-9_-]{1,64})$/;
 export const SIDE_CSS = "A css selector works in my own browser; in the person's browser I name the element by ref or by its words.";
 
 const STEP_ACTIONS: ReadonlySet<string> = new Set<SideStepAction>([
-  'click', 'double_click', 'right_click', 'hover', 'fill', 'type', 'press', 'select', 'check', 'uncheck', 'scroll', 'scroll_into_view', 'back', 'forward', 'reload', 'drag',
+  'click', 'double_click', 'right_click', 'hover', 'fill', 'type', 'press', 'select', 'check', 'uncheck', 'scroll', 'scroll_into_view', 'back', 'forward', 'reload', 'drag', 'draw',
 ]);
 const PAGE_ACTIONS: ReadonlySet<string> = new Set(['press', 'scroll', 'back', 'forward', 'reload']);
 /** Steps that may go to a point (x, y): in an element, or in the visible page without one (side-driver/validate.ts POINT). */
@@ -52,6 +53,12 @@ export async function sideStep(ctx: ToolContext, on: SideOn, args: StepArgs): Pr
   if (!STEP_ACTIONS.has(args.action)) throw new WorkforceError('bad_request', `${args.action} works in my own browser, not in the person's.`);
   const words = Boolean(args.role || args.label || args.placeholder || args.text);
   if (!args.ref && args.css && !words) throw new WorkforceError('bad_request', SIDE_CSS);
+  if (args.action === 'draw') { // the words become strokes here: the driver only moves the mouse
+    const strokes = drawing(args.value ?? '');
+    if (typeof strokes === 'string') throw new WorkforceError('bad_request', `${strokes} Nothing was touched.`);
+    const from = args.ref ?? (words ? await refByWords(ctx, on, args) : undefined);
+    return { action: 'draw', ...(from ? { ref: from } : {}), x: strokes[0]!.points[0]!.x, y: strokes[0]!.points[0]!.y, strokes };
+  }
   const point = args.x !== undefined && args.y !== undefined;
   if (!args.ref && !words && !PAGE_ACTIONS.has(args.action) && !(point && POINT_ACTIONS.has(args.action))) {
     throw new WorkforceError('bad_request', "This step needs an element: in the person's browser I name it by ref (browser.snapshot there) or by its words.");

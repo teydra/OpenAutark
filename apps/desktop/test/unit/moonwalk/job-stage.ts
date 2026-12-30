@@ -163,7 +163,7 @@ export class StagePage implements MoonPage {
       i = this.index[c.n];
     }
     switch (c.do) {
-      case 'press': case 'right': case 'path': this.press(i!); return null;
+      case 'press': case 'right': case 'touch': this.press(i!); return null;
       case 'double': this.press(i!); this.press(i!); return null;
       case 'hover': case 'scroll': case 'home': return null;
       case 'type': case 'add': case 'change': case 'secret': return this.write(c, i!);

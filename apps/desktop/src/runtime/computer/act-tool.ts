@@ -1,6 +1,6 @@
 // computer.act: the one tool that acts on a PC – on an element by its ref, with the mouse or with the keyboard, one action or
 // several as `steps` (each with its own `waitFor`). Each action is done by the code that always did it: the element steps
-// (element-tool.ts) and the tools computer.click, type, key, scroll and drag (tools.ts), which agents no longer see but may
+// (element-tool.ts) and the tools computer.click, type, key, scroll, drag and draw (tools.ts), which agents no longer see but may
 // still call. So an action asks the gate, judges a typed secret and reads back exactly like the old call of the same kind.
 // Owns: the fields of an action, which of them belong to which action, which tool does it (`planOf`), finding an element by
 // its name for the actions that need its place, and the form an older linked PC understands (`wire`). Never: moves the
@@ -23,11 +23,14 @@ import { callerOf } from './lease.ts';
 import { ASKED_ARG } from './tool-notes.ts';
 import { BATCH_MAX, said } from './flow-tools.ts';
 import { BOX_SCHEMA } from '../secrets/input-replay.ts';
+import { DRAW_WORDS } from '../tools/draw.ts';
 import type { Area } from '../secrets/input-place.ts';
 
 const NAME = 'computer.act';
 /** The version a linked PC needs for what its computer.* tools of before cannot say. */
 const SINCE = '0.3.70';
+/** …and for draw. */
+const DRAW_SINCE = '0.3.78-beta.1';
 
 /** The clicks as computer.click takes them. */
 const CLICKS = {
@@ -35,7 +38,7 @@ const CLICKS = {
 } as const;
 const ACTIONS = [
   'invoke', 'set_value', 'toggle', 'expand', 'collapse', 'select', 'focus', 'scroll', 'scroll_into_view',
-  'click', 'double_click', 'triple_click', 'right_click', 'middle_click', 'hover', 'wheel', 'drag', 'type', 'press',
+  'click', 'double_click', 'triple_click', 'right_click', 'middle_click', 'hover', 'wheel', 'drag', 'draw', 'type', 'press',
   'focus_window', 'window_close', 'window_minimize', 'window_maximize', 'window_restore',
 ] as const;
 type Action = typeof ACTIONS[number];
@@ -51,7 +54,7 @@ const STEP_PROPS = {
   x: { type: 'number', description: 'With y: a point instead of an element, for the clicks, hover and wheel.' },
   y: { type: 'number' },
   coords: { type: 'string', enum: ['screen', 'screenshot'], description: 'What x and y count in: screen pixels (the default) or the pixels of my last computer.screenshot.' },
-  value: { type: 'string', maxLength: 10_000, description: 'set_value and type: the text (in type a newline presses Enter; the handle of an input recording alone enters its clicks); toggle: on or off; scroll: the direction.' },
+  value: { type: 'string', maxLength: 10_000, description: 'set_value and type: the text (in type a newline presses Enter; the handle of an input recording alone enters its clicks); toggle: on or off; scroll: the direction. ' + DRAW_WORDS + ' Points in coords; one mouse, so & runs in turn.' },
   box: { ...BOX_SCHEMA, description: "For type with an input recording: the place it goes to, in pixels from the window's top-left corner; default where its field shows, else where it was recorded." },
   key: { type: 'string', maxLength: 40, description: 'For press: a key or shortcut, e.g. "ctrl+s".' },
   repeat: { type: 'integer', minimum: 1, maximum: 50, description: 'For press: how often.' },
@@ -83,7 +86,7 @@ const FIND = ['ref', 'name', 'automationId', 'role', 'window'] as const;
 const POINT = ['x', 'y', 'coords'] as const;
 /** The fields an action takes beside `motion`; every other action acts on an element or a window. */
 const TAKES: Partial<Record<Action, readonly string[]>> = {
-  press: ['key', 'repeat'], type: ['value', 'box', ...FIND], wheel: ['dx', 'dy', ...FIND, ...POINT], drag: ['from', 'to', 'by', 'durationMs', 'coords'],
+  press: ['key', 'repeat'], type: ['value', 'box', ...FIND], wheel: ['dx', 'dy', ...FIND, ...POINT], drag: ['from', 'to', 'by', 'durationMs', 'coords'], draw: ['value', 'coords'],
 };
 const ELEMENT_FIELDS = [...FIND, 'value', 'expect'];
 /** A value that is one secret handle and nothing else. */
@@ -92,7 +95,7 @@ const bad = (message: string) => new WorkforceError('bad_request', message);
 const label = (action: string) => action.replace(/_/g, ' ');
 
 /** Which tool does an action and with what; `find`: the element its name stands for goes in first, as that argument. */
-interface Plan { by: 'act' | 'click' | 'type' | 'key' | 'scroll' | 'drag'; args: Record<string, unknown>; find?: 'ref' | 'at' }
+interface Plan { by: 'act' | 'click' | 'type' | 'key' | 'scroll' | 'drag' | 'draw'; args: Record<string, unknown>; find?: 'ref' | 'at' }
 
 /** `args` without the fields nobody gave. */
 const given = (args: Record<string, unknown>) => Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined));
@@ -116,6 +119,10 @@ function planOf(step: Act): Plan {
   if (element) {
     const { coords: _coords, ...rest } = args;
     return { by: 'act', args: given({ ...rest, action }) };
+  }
+  if (action === 'draw') {
+    if (!args.value) throw bad('draw needs value, the shapes.');
+    return { by: 'draw', args: given({ shapes: args.value, coords: args.coords, motion: args.motion }) };
   }
   if (action === 'press') {
     if (!args.key) throw bad('press needs key, e.g. "ctrl+s".');
@@ -239,7 +246,7 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
 
   return defineTool<ActCall>({
     name: NAME,
-    description: "Acts in a window: on a UI element by its ref, or by mouse or keyboard. Refs come from computer.ui_tree; linked PCs work too. invoke, set_value, toggle, select, expand and collapse need no mouse, so they work beside someone using the PC: first choice, and only while the element still is what I saw. click, hover, wheel and drag move the real pointer, type and press go to the window in front: shared with the person. I close windows I opened once done ([yours] in computer.windows), others only if the person asked (asked: true). A secret goes in as its handle (secret://<id>) through set_value or type. An input recording's handle (computer.record_input: a PIN pad, a drawing) enters its clicks once through type, in its window, named or in front; the answer says what differed and happened. Steps run several actions in one call, in order, until one fails.",
+    description: "Acts in a window: on a UI element by its ref, or by mouse or keyboard. Refs come from computer.ui_tree; linked PCs work too. invoke, set_value, toggle, select, expand and collapse need no mouse, so they work beside someone using the PC: first choice, and only while the element still is what I saw. click, hover, wheel, drag and draw (free strokes and shapes) move the real pointer, type and press go to the window in front: shared with the person. I close windows I opened once done ([yours] in computer.windows), others only if the person asked (asked: true). A secret goes in as its handle (secret://<id>) through set_value or type. An input recording's handle (computer.record_input: a PIN pad, a drawing) enters its clicks once through type, in its window, named or in front; the answer says what differed and happened. Steps run several actions in one call, in order, until one fails.",
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP }, additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'screen',
     needs: { gate: 'computer', app: true, more: stepNeeds },
@@ -255,6 +262,7 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
     },
     wire(call) {
       const acts = actsOf(call);
+      if (acts.some(({ plan }) => plan?.by === 'draw')) return { name: NAME, args: { ...call }, since: DRAW_SINCE };
       const old = acts.map(({ step, plan }) => (plan && !(call.steps && step.waitFor) ? oldForm(plan) : undefined));
       if (old.some((step) => !step)) return { name: NAME, args: { ...call }, since: SINCE };
       const wait = call.waitFor ? { waitFor: call.waitFor } : {};

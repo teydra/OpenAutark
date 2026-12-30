@@ -35,10 +35,13 @@ function tab(id = 'first') {
   const state = {
     spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1,
     focused: true, moveOnKey: false, tag: 'INPUT', focusTarget: null as TargetRead | null, onDown: () => {},
+    link: null as string | null,
+    under: (_x: number, _y: number): TargetRead => ({ role: '', name: '', url }),
     timer: false, // the safety timer of a click ends before the browser answers
   };
   function evaluate(script: string): unknown {
     if (script === '__moon.read()') return structuredClone(page);
+    if (script.startsWith('({w: innerWidth')) return { w: 1000, h: 800, x: 0, y: 0, dpr: 1 };
     if (script === 'document.readyState') return 'complete';
     if (script === 'location.hostname') return 'shop.example';
     if (script.startsWith('__moon.rev(')) return state.rev;
@@ -50,6 +53,8 @@ function tab(id = 'first') {
     if (script.startsWith('__moon.landed(')) return null;
     if (script === 'globalThis.__moon?.end?.()') return undefined;
     if (script.includes('__moon.hand()')) return state.focusTarget;
+    if (script.endsWith('?.href ?? null')) return state.link;
+    if (script.includes('__moon.under(')) return state.under(...script.match(/__moon\.under\(([\d.]+), ([\d.]+)\)/)!.slice(1).map(Number) as [number, number]);
     if (script.includes('__moon.el(')) return { role: 'button', name: state.target, url, inForm: true, formHasPayment: true, formHasText: false };
     throw new Error('unexpected script: ' + script.slice(0, 60));
   }
@@ -137,7 +142,7 @@ test('a closed address opens neither as the start, nor typed, nor by a link or a
   assert.equal(await page.go(closed), 'stays closed');
   for (const command of [
     { do: 'address', text: closed }, { do: 'address', text: 'x', whole: closed },
-    { do: 'press', n }, { do: 'right', n }, { do: 'path', n, points: [[50, 50]] },
+    { do: 'press', n }, { do: 'right', n },
     { do: 'key', keys: 'Return' }, { do: 'key', keys: 'ctrl+enter' }, { do: 'write', text: 'x\n' },
   ] as MoonCommand[]) assert.equal(await page.do(command), 'stays closed', JSON.stringify(command));
   assert.deepEqual(trips, []);
@@ -303,6 +308,30 @@ test('the real browser gate holds a payment before any input goes out', async ()
   await page.close();
 });
 
+test('a free touch is held like a press: each finger where it goes down, and what was agreed to must still be there', async () => {
+  const asked: string[] = [];
+  const pay = { role: 'button', name: 'Pay', url, inForm: true, formHasPayment: true };
+  const { one, page } = await setup(false, decliningGate(asked));
+  one.state.under = (x) => (x === 100 ? pay : { role: '', name: '', url });
+  assert.equal(await page.do({ do: 'touch', text: '10,10 60,60' }), null);
+  assert.deepEqual(asked, []);
+  one.sent.length = 0;
+  await assert.rejects(page.do({ do: 'touch', text: '10,10 & 100,50' }), (error) => error instanceof MoonRefused);
+  assert.deepEqual(asked, ['money']);
+  assert.deepEqual(one.mouse(), []);
+  await page.close();
+
+  const agreed = await setup(false, async (_, read) => {
+    const target = await read();
+    agreed.one.state.under = () => ({ ...pay, name: 'Subscribe' });
+    return { expect: { role: target!.role!, name: target!.name! } };
+  });
+  agreed.one.state.under = () => pay;
+  assert.match(String(await agreed.page.do({ do: 'touch', text: '100,50' })), /not what was agreed to/);
+  assert.equal(agreed.one.mouse().some((m) => m.type === 'mousePressed'), false);
+  await agreed.page.close();
+});
+
 test('Enter and Space on a focused Send button ask before any key reaches the page', async () => {
   const asked: string[] = [];
   const { one, page } = await setup(false, decliningGate(asked));
@@ -408,7 +437,7 @@ test('a new tab opens and closes; an upload goes only to the file field it opens
   await page.close();
 });
 
-test('normal goes at once, human travels, and a path keeps the button down until its end', async () => {
+test('normal goes at once, human travels, and a drawn line keeps the button down until its end', async () => {
   for (const human of [false, true]) {
     const { one, page, now } = await setup(human);
     assert.equal(await page.do({ do: 'press', n: 100 }), null);
@@ -416,7 +445,7 @@ test('normal goes at once, human travels, and a path keeps the button down until
     assert.equal(one.mouse().length > 3, human);
     assert.equal(one.mouse().at(-1)?.type, 'mouseReleased');
     one.sent.length = 0;
-    assert.equal(await page.do({ do: 'path', n: 100, points: [[0, 0], [50, 50], [100, 100]] }), null);
+    assert.equal(await page.do({ do: 'touch', text: '0,0 100,50 200,100' }), null);
     const moves = one.mouse();
     const held = moves.slice(moves.findIndex((m) => m.type === 'mousePressed') + 1, -1);
     assert.ok(held.length >= 2 && held.every((m) => m.buttons === 1));
