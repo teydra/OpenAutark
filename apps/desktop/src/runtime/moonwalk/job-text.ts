@@ -26,9 +26,15 @@ type Fields = Pick<MoonPage, 'kinds' | 'state'>;
 /** A field that shows nothing of what stands in it. */
 export const isHidden = (page: Fields, n: number): boolean => page.kinds[n] === 'field' && /^(?:empty, |filled, hidden)/.test(page.state[n] ?? '');
 
+/** Behind the state of a secret field that is the browser's own, not the page's. */
+export const APART = ', of the browser itself';
+
+/** A secret field of the page itself. After a sign-in a browser may ask whether to save the password, in a field of its own. */
+export const isPageSecret = (page: Fields, n: number): boolean => isHidden(page, n) && !(page.state[n] ?? '').includes(APART);
+
 /** A place that asks for a password now. */
 export const asksLogin = (page: Fields & Pick<MoonPage, 'order'>): boolean =>
-  page.order.some((n) => page.kinds[n] === 'field' && /^empty, secret/.test(page.state[n] ?? ''));
+  page.order.some((n) => isPageSecret(page, n) && /^empty, secret/.test(page.state[n] ?? ''));
 
 // ---- the page as text ----
 

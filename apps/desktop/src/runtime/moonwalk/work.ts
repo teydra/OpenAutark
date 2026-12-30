@@ -20,7 +20,7 @@ import type { MoonJob } from './job-state.ts';
 import type { MoonStory } from './job-story.ts';
 import { stepTimes } from './job-times.ts';
 import { RULES } from './rules.ts';
-import type { MoonPage } from './types.ts';
+import type { MoonLogins, MoonPage } from './types.ts';
 
 export interface MoonWork {
   /** What to do, what to bring back, where to stop. */
@@ -38,6 +38,8 @@ export interface MoonWork {
   /** Phone only: open an app while the plan's worker starts, before the page asks for its first screen. */
   startApp?: () => Promise<void>;
   limits?: MoonJob['limits'];
+  /** The saved logins it may sign in with (saved-logins.ts). Without them a login page is left alone. */
+  logins?: MoonLogins;
   /** Each step in a few words, as it begins. */
   onStep?(step: string): void;
   /** Only a person's own job: where the worker's question stands, and the words they add (job-state.ts). */
@@ -77,7 +79,7 @@ export function moonActive(signal: AbortSignal): void {
 }
 
 export async function workJob(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
-  const { job, url, page, signal, rules, limits, onStep, onAsk, listen, parts, story } = work;
+  const { job, url, page, signal, rules, limits, onStep, onAsk, listen, parts, story, logins } = work;
   moonActive(signal);
   moonWords(services, job);
   const log = story?.log ?? services.log;
@@ -103,7 +105,7 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     const times = stepTimes(log, page, story?.steps);
     const result = await moonwalk({
       job, url, page, signal, log: (note) => { times(note); story?.note(note); },
-      ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(listen ? { listen, parts } : {}),
+      ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(logins ? { logins } : {}), ...(listen ? { listen, parts } : {}),
       quick, onTrouble: () => void line.warm('help', rules ?? RULES),
       ...(onAsk ? { onAsk: (text: string | null) => onAsk(text === null ? null : moonSafe(services, text)) } : {}),
       ...(onStep ? { onStep: (step: string) => onStep(moonSafe(services, step)) } : {}),

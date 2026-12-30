@@ -10,6 +10,9 @@ export interface PcAhead { name: string; windows: readonly WindowInfo[]; opened:
 /** The window in front, read before a job began: `at` is when it stood still. */
 export interface PcGlance { window?: WindowInfo; known: Set<number>; reading: PcReading; at: number }
 
+/** Programs that show web pages, by their plain name. */
+export const BROWSERS: ReadonlySet<string> = new Set(['chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi', 'arc', 'iexplore', 'chromium', 'librewolf', 'waterfox', 'zen', 'thorium']);
+
 /** Windows that are always there and are no program anybody works in. */
 const SCENERY = new Set(['textinputhost', 'shellexperiencehost', 'startmenuexperiencehost', 'searchhost']);
 

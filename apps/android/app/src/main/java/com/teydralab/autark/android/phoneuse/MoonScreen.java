@@ -32,6 +32,8 @@ final class MoonScreen {
         boolean goesBack();
         /** Asks the app itself again instead of Android's stored answer; false: the thing is gone. */
         boolean refresh();
+        /** A number of the thing itself: what comes in its place has another one. */
+        int itself();
     }
 
     /** The PC knows the keyboard among the covers by this name (moon-run.ts KEYBOARD). */
@@ -361,6 +363,7 @@ final class MoonScreen {
         if (node.heading()) row.put("heading", true);
         if (node.goesOn()) row.put("down", true);
         if (node.goesBack()) row.put("up", true);
+        if ("WebView".equals(row.get("cls"))) row.put("doc", node.itself());
     }
 
     // ---- comparing ----

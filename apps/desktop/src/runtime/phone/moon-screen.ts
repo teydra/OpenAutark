@@ -2,6 +2,7 @@
 // as a web page does (runtime/browser/moon-eyes.ts), so one loop and one language work both.
 // Owns: which rows are things, their names, kinds and states, and what stands in one line.
 // Never: asks a phone (moon-run.ts), finds the point of a touch (moon-touch.ts), gives out numbers (shared/model/moon-look.ts).
+import { APART } from '../moonwalk/job-text.ts';
 import type { EyesItem, EyesRead } from '../../shared/model/moon-look.ts';
 import { held, isSecret, isSecretId, said } from './moon-words.ts';
 import { area, listOf, type Box, type MoonNode, type MoonScreen } from './moon-touch.ts';
@@ -165,7 +166,7 @@ class Reader {
     if (kind === 'field') {
       const name = both(node.hint, node.desc) || this.within(i)[0] || this.before(i) || this.id(i);
       const value = held(clip(node.text ?? '', node.long ? LONG_MAX : VALUE_MAX));
-      const state = this.secrets.has(i) ? ((node.password ? node.filled : value) ? 'filled, hidden' : 'empty, secret') : value ? `"${value}"` : 'empty';
+      const state = this.secrets.has(i) ? ((node.password ? node.filled : value) ? 'filled, hidden' : 'empty, secret') + (node.apart ? APART : '') : value ? `"${value}"` : 'empty';
       return { kind: 'field', name: clip(name, NAME_MAX), about: '', state: state + off };
     }
     const words = this.words(i);

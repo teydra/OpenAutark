@@ -117,13 +117,13 @@ test('writing puts the cursor into the field, and Enter goes to it', async () =>
   assert.deepEqual(phone.did, ['text Search=set invoice', 'text invoice=add  March', 'enter invoice March']);
 });
 
-test('a secret field is never written in: the words say who fills it', async () => {
+test('what the worker writes never goes into a secret field: the words say what does', async () => {
   const phone = new PretendPhone([
     { cls: 'FrameLayout' },
     { in: 0, cls: 'EditText', edit: true, password: true, hint: 'Password', bounds: [0, 0, 1000, 100] },
   ]);
   const { page, n } = await open(phone);
-  assert.match(await page.do({ do: 'type', n: n('Password'), text: 'hunter2' }) ?? '', /secret field, only the person fills it/);
+  assert.match(await page.do({ do: 'type', n: n('Password'), text: 'hunter2' }) ?? '', /secret field: only a saved login goes in there/);
   assert.deepEqual(phone.did, []);
 });
 test('scrolling takes the list, also upwards, and says when it ends', async () => {

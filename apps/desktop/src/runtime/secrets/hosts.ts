@@ -9,6 +9,7 @@ const SHARED_SUFFIXES: readonly string[] = [
   'vercel.app', 'pages.dev', 'workers.dev', 'web.app', 'firebaseapp.com', 'appspot.com', 'azurewebsites.net',
   'azurestaticapps.net', 'cloudfront.net', 's3.amazonaws.com', 'onrender.com', 'fly.dev', 'glitch.me', 'myshopify.com',
   'wixsite.com', 'webflow.io', 'surge.sh', 'readthedocs.io', 'ngrok.io', 'ngrok-free.app', 'replit.app', 'repl.co', 'duckdns.org',
+  'substack.com', 'pythonanywhere.com',
 ];
 
 /** The host of a URL or host name: lower-case, without port, trailing dot or leading www (undefined when none). */
