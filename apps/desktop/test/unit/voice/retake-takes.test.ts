@@ -71,6 +71,7 @@ test('a take in a draft: heard once with the typed words beside it; the sent lin
   assert.equal(h.heard.length, 1, 'never twice');
   assert.deepEqual(h.woken(), ['ag_tom'], 'delivered at once');
   assert.equal(h.row(sent.id).body, body);
+  assert.deepEqual((h.row(sent.id).meta!.marks as TextMarks).dictated?.[0].notes, ['"Tomasz" 70 %, maybe "Thomas"'], 'the notes come to the line, its own letters stay');
   assert.deepEqual(h.untaken(), [], 'its words are the hearing model\'s: nothing to explain');
 });
 

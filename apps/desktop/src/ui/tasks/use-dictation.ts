@@ -16,7 +16,6 @@ import { fieldTake, keepOf, takeFieldWords } from '../chat/composer/field-words.
 import { heldKey } from '../lib/take-store.ts';
 import { dropHearAsk } from '../settings/hear-choice.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
-import { notesOf } from '../../shared/voice/heard.ts';
 import type { TakeCancel } from '../chat/composer/voice.ts';
 
 export interface FieldDictation {

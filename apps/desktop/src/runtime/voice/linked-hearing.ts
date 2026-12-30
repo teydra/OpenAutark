@@ -17,6 +17,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { DeviceCaps } from '../../shared/model/devices.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
+import { readStored } from '../../shared/voice/heard.ts';
 import { plainOfOld } from '../../shared/voice/marks.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { links, ownPc } from '../devices/sync/home.ts';
@@ -124,7 +125,8 @@ export async function serveHearing(s: RuntimeServices, params: unknown): Promise
       ...(live === true ? { live } : {}),
     });
     return {
-      text: heard.text, ...(heard.partial ? { partial: heard.partial } : {}), ...(heard.words?.length ? { words: heard.words } : {}),
+      text: readStored(heard.text).text, // heard here before, it is stored with its notes: the PC that asks gets the words
+      ...(heard.partial ? { partial: heard.partial } : {}), ...(heard.words?.length ? { words: heard.words } : {}),
       ...(heard.segments?.length ? { segments: heard.segments } : {}), ...(heard.fallback ? { fallback: heard.fallback } : {}),
     };
   } finally {

@@ -122,8 +122,8 @@ const QUOTA_UNREAD = 'a plan that hears is kept out until its quota is read (no 
 
 /** What one recording's hearing again gave: its words with their notes, or why there is none (for the log, no words). */
 interface Heard { better?: MarkedText; reason?: string; data?: Record<string, unknown> }
-/** A recording's one hearing again: running, or done with the plain `words` it gave (none: it gave no text). */
-interface Job { heard: Promise<Heard>; done?: true; failed?: true; words?: string }
+/** A recording's one hearing again: running, or done with what it gave (no `better`: it gave no text). */
+interface Job { heard: Promise<Heard>; done?: true; failed?: true; better?: MarkedText }
 /** What its hearing is told beside the sound. */
 interface Ask { fast: string; signal?: AbortSignal; conversationId?: string; beforeSeq?: number; what?: string; typed?: string; from?: SpokenFrom }
 
@@ -172,11 +172,18 @@ export class VoiceRetake {
     return !this.tried.has(message.id) && this.open(message) !== undefined && this.unheard(message) === undefined;
   }
 
-  /** The line's takes that still hold the plain service's words: not those whose better words stood in the draft already. */
+  /** The line's takes that still hold the plain service's words, or miss the notes on them: not those whose better words stood in the draft already. */
   private open(message: Message): Spoken | undefined {
     const spoken = spokenOf(message);
-    const takes = spoken?.takes.filter((take) => { const words = this.jobs.get(take.fileId)?.words; return words === undefined || !sameWords(words, take.words); });
+    const noted = notesOf({ text: message.body, marks: message.meta?.marks });
+    const takes = spoken?.takes.filter((take) => !this.had(take) || notesOf(this.had(take)!).some((note) => !noted.includes(note)));
     return takes?.length ? { ...spoken!, takes } : undefined;
+  }
+
+  /** The take's better words when they stand in its line already, in the line's own letters: at most their notes are missing there. */
+  private had({ fileId, words }: Take): MarkedText | undefined {
+    const better = this.jobs.get(fileId)?.better;
+    return better && sameWords(better.text, words) ? { ...better, text: words } : undefined;
   }
 
   /**
@@ -329,7 +336,7 @@ export class VoiceRetake {
     const why = this.skip(s, fileId);
     if (why) return Promise.resolve({ reason: why });
     const job: Job = { heard: this.listenTo(s, fileId, ask).catch((): Heard => ({ reason: FAILED })).then((heard) => {
-      if (!ask.signal?.aborted && heard.better) { storeHearing(s, fileId, asStored(heard.better)); job.words = heard.better.text; }
+      if (!ask.signal?.aborted && heard.better) { storeHearing(s, fileId, asStored(heard.better)); job.better = heard.better; }
       if (heard.reason === FAILED) job.failed = true;
       job.done = true;
       return heard;
@@ -352,7 +359,7 @@ export class VoiceRetake {
     const s = this.services();
     const spoken = this.open(message)!;
     const ask = { conversationId: message.conversationId, beforeSeq: message.seq, typed: spoken.whole ? '' : typedOf(message), from: message.meta?.speech?.from ?? (message.meta?.via === 'phone' ? { way: 'bubble' as const } : undefined) };
-    const heard = await Promise.all(spoken.takes.map(async (take) => ({ take, ...await this.once(s, take.fileId, { ...ask, fast: take.words }) })));
+    const heard = await Promise.all(spoken.takes.map(async (take) => ({ take, ...(this.had(take) ? { better: this.had(take) } : await this.once(s, take.fileId, { ...ask, fast: take.words })) })));
     const missed = heard.find((one) => !one.better);
     if (missed) this.untaken(s, message.id, missed.reason ?? FAILED, missed.data);
     if (heard.every((one) => !one.better)) return undefined;
@@ -426,10 +433,8 @@ export class VoiceRetake {
     if (!message || message.body !== spoken.body) return undefined;
     const { marks: fast, dictation, ...meta } = message.meta ?? {};
     let next: MarkedText = { text: message.body, marks: fast };
-    for (const { take, better } of [...heard].sort((a, b) => b.take.start - a.take.start)) { // from the last on: the offsets before it hold
-      if (!better) continue;
-      next = spoken.whole ? better : putSpan(next.text, next.marks, { start: take.start, end: take.end, file: take.fileId }, better);
-    }
+    for (const { take, better } of [...heard].sort((a, b) => b.take.start - a.take.start)) // from the last on: the offsets before it hold
+      if (better) next = spoken.whole ? better : putSpan(next.text, next.marks, { start: take.start, end: take.end, file: take.fileId }, better);
     const body = next.text.length > LINE_TEXT_MAX ? `${next.text.slice(0, LINE_TEXT_MAX)}…` : next.text;
     const kept = next.marks ? cleanMarks(body, next.marks) : undefined;
     // whom the new words name, else the agent it replies to (as send and edit decide); a name only the plain text had goes

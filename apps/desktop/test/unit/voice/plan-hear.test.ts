@@ -12,6 +12,10 @@ import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts'
 import type { ListenInput } from '../../../src/runtime/decision/listener.ts';
 import { AnswerBlocked, LEAN_URL, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
 import { planFirst, planVoices } from '../../../src/runtime/voice/plan-hear.ts';
+import { BLOCKED, listenNoted } from '../../../src/runtime/voice/listen-noted.ts';
+import { notesOf } from '../../../src/shared/voice/heard.ts';
+import { notesMissing } from '../../../src/shared/voice/notes.ts';
+import { RETAKE_SYSTEM, WORDS_FORM, WORDS_SYSTEM } from '../../../src/shared/voice/retake-prompt.ts';
 import { voicesAsk } from '../../../src/shared/voice/voices.ts';
 import { tempDir } from '../store/helpers.ts';
 
@@ -49,11 +53,12 @@ function rig(accounts: Account[], answers: Array<{ status?: number; text?: strin
     return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), { status: next.status ?? 200 });
   }) as unknown as typeof globalThis.fetch;
   const listened: ListenInput[] = [];
-  const deps = { fetch, readToken: () => ({ token: 'token-secret-1234', accountId: 'acct-9' }), refresh: async () => false };
+  const logins: string[] = [];
+  const deps = { fetch, readToken: (account: Pick<Account, 'home'>) => { logins.push(account.home ?? ''); return { token: 'token-secret-1234', accountId: 'acct-9' }; }, refresh: async () => false };
   const hear = planFirst(s, async (input) => { listened.push(input); return { text: 'from the listener', modelId: 'other', paid: false }; },
     deps);
   const voices = (signal = new AbortController().signal) => planVoices(s, voicesAsk([{ label: 'Tomasz', pcm: new Uint8Array(64) }], [{ turn: 7, pcm: new Uint8Array(32) }], [{ label: 'Tomasz', words: 'Guten Morgen' }], 'Stefan'), signal, deps);
-  return { hear, voices, sent, listened, lines };
+  return { hear, voices, sent, listened, lines, logins };
 }
 const input = (patch: Partial<ListenInput> = {}): ListenInput =>
   ({ audio: { path: take, name: 'take.wav', mime: 'audio/wav' }, system: 'The rules.', prompt: 'Names: hunter2', allowPaid: false, use: 'stt', effort: 'low', best: true, ...patch });
@@ -93,6 +98,22 @@ test('an answer OpenAI\'s filter stopped goes to no other login and not to the l
   const turns = rig([plan('a'), plan('b')], [{ stop: 'filter' }]);
   assert.equal(await turns.voices(), 'failed');
   assert.equal(turns.sent.length, 1);
+});
+
+test('after a stopped answer exactly one more request goes out, for the words alone and on the same login; stopped again, none', async () => {
+  const { system: _system, prompt: _prompt, ...rest } = input();
+  const ask = { input: rest, prompt: (form = 'words and notes') => form, fast: 'schreib dem thomas' };
+  const both = [plan('a', { home: 'home-a' }), plan('b', { home: 'home-b' })];
+  const once = rig(both, [{ stop: 'filter' }, { text: 'Schreib dem Tomasz' }]);
+  const heard = await listenNoted(once.hear, ask);
+  assert.deepEqual([heard.text, notesOf(heard)], ['Schreib dem Tomasz', [notesMissing()]]);
+  assert.deepEqual(once.sent.map(({ body }) => [body.instructions, body.input[0].content[0].text]), [[RETAKE_SYSTEM, 'words and notes'], [WORDS_SYSTEM, WORDS_FORM]]);
+  assert.deepEqual([[...new Set(once.logins)], once.listened.length], [['home-a'], 0]);
+
+  const twice = rig(both, [{ stop: 'filter' }, { stop: 'filter' }]);
+  await assert.rejects(listenNoted(twice.hear, ask), (error) => (error as Error).message === BLOCKED);
+  assert.deepEqual([twice.sent.length, [...new Set(twice.logins)], twice.listened.length], [2, ['home-a'], 0]);
+  assert.equal(twice.lines.filter((one) => one.msg === 'lean call blocked').length, 2);
 });
 
 test('no plan login, one the caller rules out, a pay-per-use key, or no WAV: straight to the listener', async () => {

@@ -25,7 +25,7 @@ test('cleanFrom keeps the known way and short single-line names; quotes, bracket
 
 test('the hearing model reads the app, the way, the device and the microphone; the app alone when nothing is known', () => {
   assert.equal(fromLine(FROM), 'Recorded in Autark, an app in which people and AI agents work together as a company; dictated into the text field of a message; on this device: Android app 0.3.80 · Pixel 9; with this microphone: Headset (Jabra Evolve).');
-  assert.match(retakePrompt({ fast: 'x', lines: [], people: [] }), /Recorded in Autark, [^;]*company\.\n\nTranscribe this voice message\.$/);
+  assert.match(retakePrompt({ fast: 'x', lines: [], people: [] }), /Recorded in Autark, [^;]*company\.\n\n[\s\S]*Transcribe this voice message\.$/);
   assert.match(retakePrompt({ fast: 'x', lines: [], people: [], from: FROM }), /microphone: Headset \(Jabra Evolve\)\./);
 });
 

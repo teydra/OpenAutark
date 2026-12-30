@@ -42,10 +42,10 @@ test('retakeAvoid: pay-per-use keys always out, every plan in (a $20 plan too), 
 });
 
 test('2.1.84 retakePrompt: the task\'s title and the chat as context, never the plain text as a hint', () => {
-  const prompt = retakePrompt({ fast: 'dass wir es nach Verona senden können', lines: ['Tim: Das Paket geht nach Freilassing.'], people: ['Stanislaus Hees', 'Tim'], topic: 'AR-Brille für den Betrieb' });
+  const prompt = retakePrompt({ fast: 'dass wir es nach Modena senden können', lines: ['Tim: Das Paket geht nach Freilassing.'], people: ['Stanislaus Hees', 'Tim'], topic: 'AR-Brille für den Betrieb' });
   assert.match(prompt, /The chat's topic: "AR-Brille für den Betrieb"/);
   assert.match(prompt, /Freilassing/);
-  assert.doesNotMatch(prompt, /Verona/);
+  assert.doesNotMatch(prompt, /Modena/);
   assert.match(prompt, /Transcribe this voice message\.$/);
 });
 
@@ -385,6 +385,7 @@ test('a hearing that takes too long: delivered after the wait with the fast text
 
 test('an answer a filter stopped: the words alone are asked for once, and the agent reads that the notes are missing', async () => {
   const h = setup({ answer: (input) => (input.system === RETAKE_SYSTEM ? new AnswerBlocked(['generation.some_filter']) : 'Bitte buche den Flug für Montag.') });
+  new FileRepo(h.db).insert({ id: FILE, name: 'voice.wav', mime: 'audio/wav', size: 64_000, createdAt: 1 });
   const message = h.voice();
   await h.settle();
   assert.deepEqual(h.heard.map((one) => one.system), [RETAKE_SYSTEM, WORDS_SYSTEM]);
@@ -408,6 +409,6 @@ test('stopped twice, or the words alone not heard: the plain words stay with tha
     await h.settle();
     assert.equal(h.heard.length, 2, 'one ask with notes, one for the words; the sent line starts none');
     assert.equal(h.row(message.id).body, FAST);
-    assert.deepEqual(h.row(message.id).meta?.marks?.dictated?.flatMap((span) => span.notes ?? []), [notesMissing()]);
+    assert.deepEqual(h.row(message.id).meta?.marks?.dictated?.flatMap((span) => span.notes ?? []), [notesMissing()], 'same words as sent, and the line still gets the note');
   }
 });

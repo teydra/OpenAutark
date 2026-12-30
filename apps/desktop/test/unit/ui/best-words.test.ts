@@ -40,9 +40,9 @@ function pc(answer: (() => unknown) | 'away') {
 beforeEach(() => { (rpc as { call: unknown }).call = real.call; rpc.status.value = real.status; settings.value = null; });
 
 test('the PC is there: its hearing model\'s words, and the phone asks nobody', async () => {
-  const calls = pc(() => ({ text: 'Schreib dem Tomasz', marks: { dictated: [] } }));
+  const calls = pc(() => ({ text: 'Schreib dem Tomasz', marks: { dictated: [{ start: 0, end: 18, notes: [TOMASZ] }] } }));
   const best = await bestWords(uploadedTake(), said, async () => { throw new Error('never asked'); });
-  assert.deepEqual(best, { text: 'Schreib dem Tomasz', marks: { dictated: [] } });
+  assert.deepEqual(best, { text: 'Schreib dem Tomasz', marks: { dictated: [{ start: 0, end: 18, notes: [TOMASZ] }] } });
   assert.deepEqual(calls, [{ method: 'voice.best', params: { fileId: 'file_1', text: 'schreib dem thomas', typed: 'Freilassing' } }]);
 });
 
