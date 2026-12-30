@@ -162,7 +162,9 @@ export class PeopleService {
       const changed = Object.keys(input).filter((key) => key !== 'id');
       if (!current || options.audit !== false) this.repo.audit(id, now, by, current ? 'updated' : 'created', { fields: changed });
     });
-    return this.emit(id);
+    const saved = this.emit(id);
+    if (id !== HUMAN_ID && (next.role === 'ceo') !== (current?.role === 'ceo')) this.deps.bus.emit('person.role', { id, role: next.role ?? 'member' });
+    return saved;
   }
 
   /**

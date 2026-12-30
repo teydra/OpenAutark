@@ -34,6 +34,7 @@ import { give, giveBack, givenWith, type GiveDeps } from './give.ts';
 import { admitByRow } from './trust.ts';
 import { LEAVE_METHOD, Leaves } from './leave.ts';
 import { GONE_METHOD, Gones, MAX_GONE } from './gone.ts';
+import { RoleWords, roleWords } from './role-words.ts';
 
 export type { CompanyDeps } from './deps.ts';
 export { STATE_METHOD } from './state.ts';
@@ -65,6 +66,7 @@ export class Company {
   readonly leaves: Leaves;
   /** The goodbyes of single devices this device keeps and passes on (gone.ts). */
   readonly gones: Gones;
+  private readonly roles: RoleWords;
   private readonly questions: Questions;
   private readonly deps: CompanyDeps;
   readonly selfKey: string;
@@ -93,13 +95,14 @@ export class Company {
     });
     this.leaves = new Leaves(own);
     this.gones = new Gones({ ...own, removeHere: (key, at, soon) => { if (soon) setTimeout(() => this.endHere(key, at), ANSWERED_MS); else this.endHere(key, at); } });
+    this.roles = new RoleWords({ ...own, bus: deps.bus, log: deps.log, numbers: () => deps.numbers(), write: (ref, role) => deps.writeRole?.(ref, role), tell: (taken) => { if (taken) this.changed(); this.broadcast(); } });
   }
 
   /** Loads the key, makes it where this is a CEO user's company without one, and hands it on at every link-up. */
   async start(): Promise<void> {
     this.state.start();
     this.last = this.listNow();
-    this.offs.push(this.deps.bus.on('numbers.changed', ({ list }) => { if (list === 'devices') this.listChanged(); }));
+    this.offs.push(this.deps.bus.on('numbers.changed', ({ list }) => { if (list === 'devices') this.listChanged(); }), this.roles.listen());
     await this.keys.load();
     this.deps.mesh.register(STATE_METHOD, async (params, from) => { await this.hear(params, this.keyOf(from) ?? ''); return { ok: true }; }, EVERY_LINK);
     // 21.12.2026: a leave from a PC that goes now; the answer says whether this one has it (an older PC does not know this method)
@@ -223,8 +226,8 @@ export class Company {
     // a key that won here goes on to my other links; so does a removal: the PC it came from may have no link to them, and an older app waits for a CEO's signature
     if (changed.key || changed.removed) this.broadcast();
     this.questions.show();
-    const { left, told, gone } = (params ?? {}) as { left?: unknown; told?: unknown; gone?: unknown }; // after the rows: a leave's signer may have come with them
-    await this.takeGone(gone, from);
+    const { left, told, gone, roles } = (params ?? {}) as { left?: unknown; told?: unknown; gone?: unknown; roles?: unknown }; // after the rows: a leave's signer may have come with them
+    await this.roles.takeAll(roles, from); await this.takeGone(gone, from);
     for (const [index, value] of (Array.isArray(left) ? left : []).slice(0, 64).entries()) await this.takeLeave(value, from, Array.isArray(told) ? told[index] : undefined);
   }
 
@@ -402,13 +405,13 @@ export class Company {
     this.broadcast(); // the rows signed about my devices name their person
   }
 
-  /** A link came up: the other device hears the key, a row about it signed here, my removals and my leaves. */
+  /** A link came up: the other device hears the key, a row about it signed here, my removals, my leaves and who is a CEO. */
   async linkUp(deviceId: string): Promise<void> {
     const key = this.keyOf(deviceId);
     if (!key || !this.deps.mesh.online(deviceId)) return;
     const left = this.leaves.open();
     const gone = this.gones.list();
-    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key), (removal) => this.passedOn(removal)), ...(left.length ? { left, told: left.map((leave) => this.leaves.told(leave)) } : {}), ...(gone.length ? { gone } : {}) }); } catch (error) {
+    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key), (removal) => this.passedOn(removal)), ...(left.length ? { left, told: left.map((leave) => this.leaves.told(leave)) } : {}), ...(gone.length ? { gone } : {}), roles: roleWords(this.deps.db) }); } catch (error) {
       this.deps.log.debug('company state not sent', { deviceId, error: errorText(error) });
     }
   }
