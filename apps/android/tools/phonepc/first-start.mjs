@@ -159,6 +159,43 @@ async function main() {
       await asked('Hear when something happens', 'Allow notifications', 'Allow', 'POST_NOTIFICATIONS', 'notifications');
       await asked('Talk instead of typing', 'Allow the microphone', 'While using the app', 'RECORD_AUDIO', 'microphone');
       fact('2: after the terms the app asks for notifications and the microphone, one after another, and both are allowed');
+      // The bubble, on an app Android locks as one from a browser: refused, unlocked in the app info, then switched on.
+      const front = () => look('dumpsys activity activities | grep -E "ResumedActivity.*FirstRights" || true').then((line) => /FirstRights/.test(line));
+      const says = (title) => until(async () => phone.words(await phone.onScreen()), (words) => typeof words === 'string' && words.includes(title), `the screen "${title}"`, 40_000, 1000);
+      const over = () => look(`appops get ${APP} SYSTEM_ALERT_WINDOW`);
+      const backToApp = async () => { for (let n = 0; n < 5 && !await front(); n++) { await shell('input keyevent BACK'); await sleep(2000); } };
+      const flip = async (name) => {
+        await phone.pressText('Open the list');
+        await phone.pressText('Autark');
+        await phone.pressText('Allow display over other apps');
+        await sleep(2000);
+        await phone.picture(`right-${name}`);
+        fact(`2: ${name}: ${phone.words(await phone.onScreen()).slice(0, 200)} | ${(await over()).trim()} | ${(await look(`appops get ${APP} ACCESS_RESTRICTED_SETTINGS`)).trim()}`);
+        await backToApp();
+      };
+      await shell(`appops set ${APP} ACCESS_RESTRICTED_SETTINGS deny`);
+      await says('Autark in every app');
+      await phone.picture('right-bubble');
+      await flip('bubble-refused');
+      await says('Did Android block the switch?');
+      await phone.picture('right-bubble-locked');
+      await phone.pressText('Open app info');
+      await phone.press(await until(async () => phone.middles(await phone.onScreen(), 'content-desc="More options"')[0], (at) => at?.x > 0, 'the three dots of the app info', 40_000, 1000));
+      await sleep(1500);
+      await phone.picture('right-app-info');
+      await phone.pressText('Allow restricted settings');
+      await sleep(2000);
+      await phone.picture('right-app-info-unlocked');
+      await backToApp();
+      await says('Autark in every app');
+      fact('2: back from the app info the app offers the list again');
+      await flip('bubble-on');
+      await until(over, (line) => /allow/.test(line), 'the bubble to be allowed', 15_000);
+      await until(front, (on) => on === false, 'the screens for the rights to end', 15_000);
+      await sleep(3000);
+      await phone.picture('right-all-done');
+      fact('2: with the switch on, the screens for the rights end by themselves');
+      await shell(`appops set ${APP} SYSTEM_ALERT_WINDOW default`); // the bubble would lie over the next steps' buttons
     });
     await looks('who', 'who');
     await leaves('who');
