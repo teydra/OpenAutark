@@ -10,7 +10,7 @@ minApp: 0.3.77-beta.8
 
 **Moonwalk on Android:** they open the bubble over any app, tap the moon and just talk. It starts while they speak, takes
 words they add mid-job, asks and answers in the same bubble, and listens for the next order; another tap stops it. The
-moon in Autark's top row starts it too. Needs: phone use on and a Claude or ChatGPT plan connected. With "Run agents on this phone" on and
+moon in Autark's top row starts it too. Needs: phone use on and a Claude or ChatGPT plan connected. With "Use this phone as a PC" on and
 a plan signed in there, its AI runs on the phone itself; otherwise the linked PC does the thinking.
 
 The phone is where the company is in their pocket, and on Android I can act on it for them. `phone.status` and

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { heardAs, inPieces, TOO_LONG, type SoundPiece } from '../../../src/runtime/voice/hear-pieces.ts';
+import type { MarkedText } from '../../../src/shared/voice/marks.ts';
 import { joinPieces, piecePrompt, wavPieces } from '../../../src/shared/voice/pieces.ts';
 import { encodeWav, parseWav } from '../../../src/shared/voice/wav.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -67,13 +68,19 @@ test('a long dictation: cut where nobody speaks, heard in turn, each piece told 
   const { services, temp, left } = stored(tone(25, [9.2, 18.4]));
   try {
     const pieces: Array<{ index: number; before: string; seconds: number; mime: string }> = [];
-    const answers = ['⟦@Stan⟧Ruf bitte bei Teydra an', '', 'und sag ⟦?Freilassing|80%|Verlassing 20%|⟧.'];
-    const text = await inPieces(services, 'f1', async (piece) => {
+    const answers: MarkedText[] = [
+      { text: 'Ruf bitte bei Teydra an', marks: { speakers: [{ at: 0, name: 'Stan' }], dictated: [{ start: 0, end: 23, notes: ['sounds in a hurry'] }] } },
+      { text: '' },
+      { text: 'und sag Freilassing.', marks: { dictated: [{ start: 0, end: 20, notes: ['"Freilassing" 80 %, maybe "Verlassing"'] }] } },
+    ];
+    const heard = await inPieces(services, 'f1', async (piece) => {
       pieces.push({ index: piece.index, before: piece.before, seconds: seconds(piece), mime: piece.audio.mime });
       return answers[piece.index];
     }, { pieceMs: 10_000 });
-    assert.equal(text, '⟦@Stan⟧Ruf bitte bei Teydra an und sag ⟦?Freilassing|80%|Verlassing 20%|⟧.', 'one text with its marks; a silent piece adds nothing');
-    assert.deepEqual(pieces.map((piece) => piece.before), ['', '⟦@Stan⟧Ruf bitte bei Teydra an', '⟦@Stan⟧Ruf bitte bei Teydra an']);
+    assert.equal(heard.text, 'Ruf bitte bei Teydra an und sag Freilassing.', 'one plain text; a silent piece adds nothing');
+    assert.deepEqual(heard.marks?.dictated?.[0].notes, ['sounds in a hurry', '"Freilassing" 80 %, maybe "Verlassing"'], 'the notes of all pieces together');
+    assert.deepEqual(heard.marks?.speakers, [{ at: 0, name: 'Stan' }]);
+    assert.deepEqual(pieces.map((piece) => piece.before), ['', 'Stan: Ruf bitte bei Teydra an', 'Stan: Ruf bitte bei Teydra an']);
     assert.ok(pieces[0].seconds > 9.2 && pieces[0].seconds < 9.7, `the first ends in the pause: ${pieces[0].seconds}`);
     assert.ok(pieces[0].seconds + pieces[1].seconds > 18.4 && pieces[0].seconds + pieces[1].seconds < 18.9, 'the second too');
     assert.ok(Math.abs(pieces.reduce((sum, piece) => sum + piece.seconds, 0) - 25) < 0.001, 'nothing of the sound is lost or doubled');
@@ -85,7 +92,7 @@ test('a recording longer than one decode goes on where its last whole piece stop
   const { services, asked, temp } = stored(tone(50, [9.5, 19, 28.5, 38]), 'audio/webm', 'talk.webm');
   try {
     let total = 0;
-    const text = await inPieces(services, 'f1', async (piece) => { total += seconds(piece); return `p${piece.index}`; }, { pieceMs: 10_000, spanMs: 25_000 });
+    const { text } = await inPieces(services, 'f1', async (piece) => { total += seconds(piece); return { text: `p${piece.index}` }; }, { pieceMs: 10_000, spanMs: 25_000 });
     assert.equal(asked.length > 1, true);
     assert.equal(asked[0].startMs, 0);
     assert.ok(asked[1].startMs > 19_000 && asked[1].startMs < 19_500, `the second decode starts in the pause: ${asked[1].startMs}`);
@@ -98,9 +105,9 @@ test('all or nothing: a piece that was not heard ends it, a recording over the l
   const { services, temp, left } = stored(tone(25));
   try {
     let asked = 0;
-    await assert.rejects(inPieces(services, 'f1', async () => { asked++; if (asked === 2) throw new Error('no network'); return 'words'; }, { pieceMs: 10_000 }), /no network/);
+    await assert.rejects(inPieces(services, 'f1', async () => { asked++; if (asked === 2) throw new Error('no network'); return { text: 'words' }; }, { pieceMs: 10_000 }), /no network/);
     assert.equal(asked, 2);
-    await assert.rejects(inPieces(services, 'f1', async () => { asked++; return 'words'; }, { longestMs: 20_000 }), (error: Error) => error.message === TOO_LONG);
+    await assert.rejects(inPieces(services, 'f1', async () => { asked++; return { text: 'words' }; }, { longestMs: 20_000 }), (error: Error) => error.message === TOO_LONG);
     assert.equal(asked, 2, 'not one piece was sent');
     assert.deepEqual(left(), []);
   } finally { temp.cleanup(); }

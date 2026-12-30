@@ -27,10 +27,11 @@ const wordsOf = (text: string): string[] => text.toLowerCase().normalize('NFKD')
 /** The apps of a list that somebody could ask for, each once. */
 export const askable = (names: readonly string[]): string[] => [...new Set(names.map((name) => name.trim()))].filter((name) => name.length <= 80 && wordsOf(name).length > 0 && !BESIDE.test(name));
 
-/** The apps named in the words, the one named last first: by their whole name, or by one word that is theirs. None while the words point at the screen. */
-export function namedApps(apps: readonly string[], words: string): string[] {
+/** The apps named in the words, the one named last first: by their whole name, or by one word that is theirs. None while the words point at the screen.
+ *  `least`: so many words it takes; a finished order can be one. */
+export function namedApps(apps: readonly string[], words: string, least = LEAST_WORDS): string[] {
   const said = wordsOf(words);
-  if (said.length < LEAST_WORDS || said.some((word) => HERE.test(word))) return [];
+  if (said.length < least || said.some((word) => HERE.test(word))) return [];
   const last = (app: string): number => {
     const name = wordsOf(app);
     const own = new Set(name.filter((word) => word.length > 2 && !PLAIN.has(word)));

@@ -20,10 +20,9 @@
 .composer-input {
   display: block; width: 100%; min-height: 24px; padding: 0 2px; overflow-y: auto; resize: none;
   border: 0; outline: none; background: transparent; color: var(--text); font: inherit; line-height: max(24px, calc(24px * var(--ui-text, 1)));
-  white-space: pre-wrap; overflow-wrap: break-word; /* the textarea defaults, stated: the mirror wraps the same */
+  white-space: pre-wrap; overflow-wrap: break-word;
 }
 
-.composer-field { position: relative; }
 /* D13: the level waveform – a canvas of fixed size at the spacer's right edge (the reserved slot
    next to the mic): absolutely placed and clipped by the spacer, so nothing in the row moves */
 .dictation-wave {
@@ -126,32 +125,6 @@ dialog textarea.input { resize: vertical; min-height: 72px; line-height: 1.5; }
 .secret-band.chat .secret-band-line { height: 18px; -webkit-line-clamp: 1; line-clamp: 1; }
 /* a phone: one stacked row whole (name, value) and the next one's name in sight */
 @media (max-width: 719px) { .secret-band.chat .secret-band-body { height: 156px; } }
-
-/* B-082 marks: unsure places of dictated text, painted by a mirror behind the transparent field (MarkLayer.tsx – the
-   same box, font, padding, line height, wrapping and scrolling as .composer-input, its letters invisible), and the
-   menu of one place (MarkMenu.tsx): an overlay above the span inside the field's box – nothing moves */
-.mark-layer {
-  position: absolute; inset: 0; padding: 0 2px; overflow-y: auto; pointer-events: none;
-  color: transparent; font: inherit; line-height: max(24px, calc(24px * var(--ui-text, 1))); white-space: pre-wrap; overflow-wrap: break-word;
-}
-.composer-field .composer-input { position: relative; } /* painted above the mirror */
-.mobile-shell .mark-layer { font-size: calc(16px * var(--ui-text, 1)); } /* the field's phone size (mobile.css) */
-.mark-span { color: transparent; background: color-mix(in srgb, var(--warn) 18%, transparent); border-radius: 3px; }
-.mark-menu {
-  position: absolute; z-index: 25; width: max-content; min-width: 180px; max-width: min(320px, 100%); padding: 6px;
-  border: 1px solid var(--elevated-line); border-radius: var(--r-lg); background: var(--elevated); color: var(--text);
-  box-shadow: var(--shadow-popover); font-size: calc(13px * var(--ui-text, 1));
-  --hover: var(--elevated-hover);
-}
-.mark-alt { justify-content: space-between; }
-.mark-alt-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mark-alt-pct { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
-.mark-own { display: flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 2px 2px 8px; border: 1px solid var(--line); border-radius: 8px; }
-.mark-own-input { flex: 1 1 auto; min-width: 0; height: 28px; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; }
-.mark-own-apply { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 6px; color: var(--secondary); }
-.mark-own-apply:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.mark-own-apply:disabled { opacity: var(--disabled-opacity); }
-/* ---- end B-082 marks */
 
 /* F23: the composer's recorder (composer/RecordBar.tsx) above the text – one row of fixed
    cells: [preview: video only] [status] [Retake | Photo] [primary, one width] [×]; audio one row high, video as high as

@@ -63,6 +63,11 @@ export interface AppCallRule {
   unheard?: true;
 }
 
+/** What keeps an agent from talking on the calls of the person's phone, the first that applies: no phone reachable from here; its
+ *  screen and apps, or agents, off there; no adb on this PC; Full access off, or on but not running; an app from before it; a phone
+ *  that cannot have it; Android before 13. */
+export type AppCallMissing = 'away' | 'screen' | 'agents' | 'adb' | 'off' | 'waiting' | 'old' | 'none' | 'android';
+
 /** `wantsCaller`: nothing was made yet; the phone sends the same report again with `caller`. */
 export interface AppCallResult { shown: boolean; meetingId?: string; wantsCaller?: true }
 

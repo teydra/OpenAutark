@@ -81,13 +81,13 @@ test('RPC messages.send takes `speech` from the composer or a phone; a wrong sha
 });
 
 // B-082: the body stays plain; marks travel beside it as meta.marks (checked against the body), an edit drops them and
-// only the agent's view writes them in (context/render.ts) – with the legend once; an older inline body still reads so.
+// only the agent's view shows them (context/render.ts) – with the legend once; an older inline body still reads so.
 const SAID = 'Send the offer to Teydra by three';
-const MARKS: TextMarks = { uncertain: [{ start: 18, end: 24, pct: 55, alts: [{ t: 'Tedra', pct: 30 }] }], dictated: [{ start: 0, end: 33 }] };
+const MARKS: TextMarks = { dictated: [{ start: 0, end: 33, notes: ['"Teydra" 55 %, maybe "Tedra" 30 %'] }] };
 
 test('withSpeech keeps checked marks beside the plain body; spans outside the body are dropped', () => {
   assert.deepEqual(withSpeech({}, { source: 'endpoint' }, SAID, MARKS), { via: 'voice', speech: { source: 'endpoint' }, marks: MARKS });
-  assert.deepEqual(withSpeech({}, undefined, SAID, { uncertain: [{ start: 30, end: 90, pct: 50, alts: [] }] }), {}, 'nothing valid: no marks');
+  assert.deepEqual(withSpeech({}, undefined, SAID, { dictated: [{ start: 30, end: 90 }] }), {}, 'nothing valid: no marks');
   assert.deepEqual(withSpeech({}, undefined, SAID, 'junk'), {});
   assert.deepEqual(withSpeech({}, undefined, SAID, { dictated: [{ start: 0, end: 4 }] }), { marks: { dictated: [{ start: 0, end: 4 }] } }, 'typed and dictated, no speech meta');
 });
@@ -107,25 +107,25 @@ test('ChatService: a person\'s marks are stored as meta.marks, an agent\'s are n
   assert.deepEqual(h.chats.message(sent.id)?.meta.speech, { source: 'endpoint' }, 'the rest of the meta stays');
 });
 
-test('context: the agent reads the marks written in, with the legend once; an older inline body reads the same', () => {
+test('context: the agent reads the notes under the words, with the legend once; an older inline body stays as it is', () => {
   const f = fixture();
   const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: HUMAN_ID });
   f.chats.send({ conversationId: chat.id, body: SAID, authorId: HUMAN_ID, speech: { source: 'endpoint' }, marks: MARKS });
   f.chats.send({ conversationId: chat.id, body: 'Call ⟦?Ben|40%⟧ later', authorId: HUMAN_ID });
   const text = f.context.delta({ agent: f.vid, conversationId: chat.id, sinceSeq: 0 }).text;
-  assert.ok(text.includes('⟦Diktat⟧Send the offer to ⟦?Teydra|55%|Tedra 30%⟧ by three⟦/Diktat⟧'), text);
+  assert.ok(/⟦Diktat⟧Send the offer to Teydra by three⟦\/Diktat⟧\n\s*⟦Heard: "Teydra" 55 %, maybe "Tedra" 30 %⟧/.test(text), text);
   assert.ok(text.includes('Call ⟦?Ben|40%⟧ later'));
   assert.equal(text.split(MARKS_LEGEND).length - 1, 1, 'the legend once');
 });
 
-test('review: span offsets are UTF-16 – an emoji and umlauts before the unsure word keep the mark on that word', () => {
+test('an older phone still sends its unsure places as spans: the agent reads the words plain and the doubt as a note', () => {
   const f = fixture();
   const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: HUMAN_ID });
   const said = 'Grüße 👋 an Jürgen';
   const start = said.indexOf('Jürgen');
-  f.chats.send({ conversationId: chat.id, body: said, authorId: HUMAN_ID, marks: { uncertain: [{ start, end: start + 6, pct: 50, alts: [{ t: 'Jörg', pct: 20 }] }] } });
+  f.chats.send({ conversationId: chat.id, body: said, authorId: HUMAN_ID, marks: { uncertain: [{ start, end: start + 6, pct: 50, alts: [{ t: 'Jörg', pct: 20 }] }] } as never });
   const text = f.context.delta({ agent: f.vid, conversationId: chat.id, sinceSeq: 0 }).text;
-  assert.ok(text.includes('Grüße 👋 an ⟦?Jürgen|50%|Jörg 20%⟧'), text);
+  assert.ok(/Grüße 👋 an Jürgen⟦\/Diktat⟧\n\s*⟦Heard: "Jürgen" 50 %, maybe "Jörg" 20 %⟧/.test(text), text);
 });
 
 test('RPC messages.send takes `marks`; messages.edit drops them', async (t) => {

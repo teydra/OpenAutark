@@ -221,7 +221,7 @@ test('calls: one entry or the whole list leaves the Meetings page, the chats sta
   await shot('phone-5-clear-question');
   await answer('Clear list');
   await waitListed([running], 'the running call stays');
-  assert.equal(await page.locator('.calls-edit').count(), 0, 'nothing left to delete: no Edit');
+  assert.equal(await edit('Edit').count(), 0, 'nothing left to delete: no Edit');
   await shot('phone-6-cleared');
   const chats = (await rpc.call('chats.list')).map((chat) => chat.id);
   for (const chat of [clara, ben, mia, team]) assert.ok(chats.includes(chat.id), 'every chat is still there');

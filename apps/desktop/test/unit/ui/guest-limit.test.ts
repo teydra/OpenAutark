@@ -50,7 +50,7 @@ test('a guest that asks the host for chats, files or settings gets nothing back'
 
   const link = Promise.withResolvers<string>();
   const hostLines: GuestLine[] = [];
-  const host = await hostGuests({ ready: link.resolve, guests() {}, signal() {}, relay() {}, line(line) { hostLines.push(line); }, ended() {} }, net.pc().rpc);
+  const host = await hostGuests({ ready: link.resolve, guests() {}, signal() {}, relay() {}, line(line) { hostLines.push(line); }, ended() {} }, net.pc().rpc, { door: 'meeting', make: true });
   net.closers.push(() => host.close());
   host.direct(true);
   const inside = Promise.withResolvers<void>();

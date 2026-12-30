@@ -122,8 +122,12 @@ function keep(walk: JobState, c: MoonLine, label: string): void {
 /** The user name of a login: everybody may read it. Every other value belongs into a password field. */
 const isUser = (ref: string): boolean => /\.user$/.test(ref);
 
+export const WENT_BACK = 'went back';
+export const WENT_HOME = 'went to the home screen';
+export const SCROLLED = 'scrolled ';
+
 /** What was done, in words for the agent. */
-function didOf(c: MoonLine, label: string, onto: string): string {
+export function didOf(c: MoonLine, label: string, onto: string): string {
   const text = quote((c.text ?? '').slice(0, 60));
   const thing = label ? quote(label) : String(c.n ?? '');
   switch (c.do) {
@@ -136,7 +140,9 @@ function didOf(c: MoonLine, label: string, onto: string): string {
     case 'path': return `drew in ${thing}`;
     case 'upload': return `put ${text} into ${thing}`;
     case 'address': return `went to ${quote(c.text)}`;
-    case 'back': return 'went back';
+    case 'back': return WENT_BACK;
+    case 'home': return WENT_HOME;
+    case 'scroll': return `${SCROLLED}${c.up ? 'up' : 'down'}${thing ? ` in ${thing}` : ''}`;
     case 'key': return `pressed the key ${quote(c.keys)}`;
     default: return `${c.do} ${thing}`;
   }

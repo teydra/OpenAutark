@@ -127,14 +127,14 @@ function startTranscript(ctx: ToolContext, info: MediaInfo): Transcript {
 
 /**
  * Rule 3 (owner 20.12.2026: the same voice system everywhere): for a caller whose model cannot hear audio, the recording
- * heard again with the uncertainty tags (voice/retake.ts, waited for up to FILE_RETAKE_WAIT_MS). The stored text with
- * its marks inline when it has any (MARKS_LEGEND explains them), else undefined: the plain transcript stands.
+ * heard again (voice/retake.ts, waited for up to FILE_RETAKE_WAIT_MS). The stored words with the notes under them and who
+ * speaks when it has any (MARKS_LEGEND explains them), else undefined: the plain transcript stands.
  */
 export async function taggedTranscript(ctx: ToolContext, info: Pick<MediaInfo, 'fileId' | 'conversationId'>): Promise<string | undefined> {
   const model = ownModel(ctx);
   const retake = model ? retakeFor(ctx.services, model) : undefined;
   if (retake?.wantsFile(info.fileId) && !ctx.signal.aborted) {
-    ctx.status('hearing the recording again for its unsure places');
+    ctx.status('hearing the recording again');
     await untilStopped(within(retake.file(info.fileId, info.conversationId), FILE_RETAKE_WAIT_MS), ctx.signal);
   }
   const marked = storedMarked(ctx.services.db, info.fileId);

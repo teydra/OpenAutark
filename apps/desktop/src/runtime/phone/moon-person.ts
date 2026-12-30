@@ -19,7 +19,7 @@ import { moonWords } from '../moonwalk/work.ts';
 import type { AppPhones } from './app-driver.ts';
 import { MOONWALK } from './bubble-input.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
-import { takeApp } from './moon-ahead.ts';
+import { appsOn, takeApp } from './moon-ahead.ts';
 import { OWN_APP } from './old-app.ts';
 import { PHONE_RULES } from './moon-rules.ts';
 import { screenOf as readScreen } from './moon-run.ts';
@@ -88,18 +88,26 @@ async function onPhone(services: RuntimeServices, screen: Screen, { job, id, app
   const { signal } = live;
   const phone = watched(screen, hand);
   // Too old, paused or switched off: said while Autark is still in front.
-  const look = () => phone.moon!(id, {}, step) as Promise<{ screen?: unknown }>;
+  const look = () => phone.moon!(id, { still: true }, step) as Promise<{ screen?: unknown }>;
   // A start from the floating bubble or by voice keeps the person's app, unlike the sheet in Autark.
-  const aside = async (now: { screen?: unknown }): Promise<void> => {
-    if (OWN_APP.test(readScreen(now?.screen)?.pkg ?? '')) await phone.key(id, 'home', step);
+  const aside = async (now: { screen?: unknown }): Promise<boolean> => {
+    const own = OWN_APP.test(readScreen(now?.screen)?.pkg ?? '');
+    if (own) await phone.key(id, 'home', step);
+    return own;
   };
   const first = await look();
-  if (!app) await aside(first);
+  // Where the job stays on that screen, this look is its first one too: no second way to the phone.
+  let kept = app || await aside(first) ? undefined : first;
+  const hands: typeof phone = { ...phone, moon: async (serial, args, at) => {
+    const had = args.act ? undefined : kept;
+    kept = undefined;
+    return had ?? phone.moon!(serial, args, at);
+  } };
   const yours = (): string | undefined => (hand.paused && !signal.aborted ? YOURS : undefined);
   const worked = await workPhoneMoon(services, {
-    job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, app, without: async () => aside(await look()), step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
+    job: withInstructions(job, services.settings.get().moonwalk), phone: hands, serial: id, app, without: async () => { await aside(await look()); }, step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
-    onAsk: live.ask, listen: live.listen, parts: true,
+    onAsk: live.ask, listen: live.listen, parts: true, apps: () => appsOn(services, id),
   }, { plan: takeWarm(services, PHONE_RULES), ...options });
   return endOf(services, worked, yours());
 }

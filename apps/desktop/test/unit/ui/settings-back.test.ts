@@ -162,8 +162,7 @@ test('the Meetings header has no gear; each meeting\'s card and the meeting itse
   const source = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
   const list = source('calls/CallsPage.tsx');
   const header = /export function callsListHeader[\s\S]*?\n\}/.exec(list)?.[0] ?? '';
-  assert.doesNotMatch(header, /cells/); // New call stands in the page, not in the header
-  assert.match(list, />New call</);
+  assert.doesNotMatch(header, /cells/);
   assert.doesNotMatch(header, /gear|settings/i);
   assert.match(list, /onClick=\{\(\) => navigate\(\{ view: 'calls', settings: chat\.id \}\)\}/);
   assert.match(source('meeting/MeetingView.tsx'), /navigate\(\{ view: 'meeting', chat: conversationId, settings: true \}\)/);

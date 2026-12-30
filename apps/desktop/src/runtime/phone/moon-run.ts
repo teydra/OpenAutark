@@ -48,6 +48,8 @@ export interface MoonPhoneSide {
   step(step: MoonPhoneStep): Promise<unknown>;
   /** Why nothing is touched in this app; undefined: it may be worked. */
   closed?(pkg: string): string | undefined;
+  /** Android's home button. Without it nothing here goes to the home screen. */
+  home?(): Promise<unknown>;
   /** The program of a PC, read as a screen (computer/moon-side.ts): it takes every key and a double press. */
   pc?: true;
 }
@@ -209,6 +211,13 @@ export class MoonPhone {
     if (screen.locked) return this.locked;
     const closed = this.side.closed?.(screen.pkg);
     if (closed) return closed;
+    if (step.do === 'home') {
+      if (!this.side.home) return NOT_HERE;
+      await this.side.home();
+      this.last = null; // the key brings no screen along
+      this.typed = undefined;
+      return null;
+    }
     const n = step.n;
     // Keys and written words go where the cursor is; everything with a number needs the reading the number is from.
     const free = step.do === 'write' || step.do === 'key';
@@ -233,7 +242,12 @@ export class MoonPhone {
       await this.start(app);
       return null;
     } catch (error) {
-      return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, WHY_LENGTH);
+      const why = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ');
+      // The phone's sentence is written for an agent with other tools: a job gets the way it can go itself.
+      if (/has no readable window/.test(why)) return 'nothing readable is in front: look again';
+      if (!/did not come to the front/.test(why)) return why.slice(0, WHY_LENGTH);
+      const empty = /no readable app is in front/.test(why) ? ', nothing readable is in front' : '';
+      return `"${app}" did not come to the front${empty}: ${this.side.home ? 'h, then press its icon' : 'look again'}`;
     }
   }
 

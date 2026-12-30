@@ -36,8 +36,8 @@ async function rig(t: TestContext) {
       const host = await hostGuests({
         ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: (line) => { seen.lines.push(line); },
         signal: (from, to, signal) => { seen.signals.push({ from, to, signal }); }, ended: () => { seen.ended++; }, relay: ({ servers }) => { seen.relays.push(servers); }, ...(relays ? { relays } : {}),
-      }, pc.rpc);
-      closers.push(() => host.close());
+      }, pc.rpc, { door: 'meeting', make: true });
+      closers.push(() => void host.close());
       const url = new URL(await link.promise);
       const named = (name: string) => seen.guests.find((guest) => guest.name === name);
       return { host, seen, url, fragment: url.hash.slice(1), named, pc };
@@ -65,7 +65,7 @@ function tapFrames(t: TestContext): Array<{ wire: GuestWire; data: string }> {
   return sent;
 }
 
-test('a guest link reaches just its meeting, never another one, and dies with the host', { timeout: 20_000 }, async (t) => {
+test('a guest link reaches just its meeting, never another one, and nobody is there once the host is gone', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const a = await net.host();
   const b = await net.host();
@@ -86,11 +86,43 @@ test('a guest link reaches just its meeting, never another one, and dies with th
   assert.ok(guest.session.say('Hello'));
   await until('heard', () => a.seen.lines.length === 1);
   assert.deepEqual(b.seen.lines, []);
-  a.host.close();
+  void a.host.close();
   await until('told', () => guest.seen.gone !== undefined);
-  assert.equal(guest.seen.gone, 'ended');
+  assert.equal(guest.seen.gone, 'off');
   assert.equal(a.seen.ended, 1);
   await unheard(a.fragment);
+});
+
+test('one link per meeting: the next call has it, a restart keeps it, and ended it lets nobody in', { timeout: 30_000 }, async (t) => {
+  const net = await rig(t);
+  const { host, fragment, pc, seen } = await net.host();
+  host.direct(true);
+  const jo = await net.guest(fragment, 'Jo');
+  await until('in', () => !!jo.seen.inside);
+  host.callEnded();
+  await until('told', () => jo.seen.gone === 'ended');
+  const kim = await net.guest(fragment, 'Kim');
+  await until('asks for the next call', () => kim.seen.waiting === 1 && pc.rings.length === 1);
+  assert.equal(pc.rings[0]!.title, 'Kim wants to join');
+  kim.session.close();
+  await until('the notice went with Kim', () => pc.cleared.length === 1);
+  assert.equal(seen.ended, 0);
+
+  await host.close();
+  pc.doors.stop();
+  const again = await net.host(undefined, net.pc(undefined, undefined, pc.disk));
+  assert.deepEqual([again.fragment, again.pc.links.list()], [fragment, ['meeting']]);
+  const lea = await net.guest(fragment, 'Lea');
+  await until('asks after the restart', () => lea.seen.waiting === 1);
+
+  assert.equal(await again.host.close(true), true);
+  await until('Lea is told', () => lea.seen.gone === 'off');
+  assert.deepEqual([again.pc.links.list(), again.pc.disk.vault.size], [[], 0]);
+  const next = await net.host(undefined, again.pc);
+  assert.notEqual(next.fragment, fragment);
+  const late = await net.guest(fragment, 'Late');
+  await until('the old link finds nobody', () => late.seen.trouble.length > 0);
+  assert.deepEqual([late.seen.trouble[0]!.what, late.seen.waiting, next.seen.guests], ['nobody', 0, []]);
 });
 
 test('the host loses every relay: who is in stays in, and the same link lets the next one in once it is back', { timeout: 20_000 }, async (t) => {
@@ -177,15 +209,13 @@ test('no direct way opens: the guest comes in through a PC of the company, which
 
 test('who merely knows the link cannot stand in for the host: the page proves nothing to them', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
-  const real = { listens: {} as Record<string, string> };
-  const pc = net.pc();
-  const listen = pc.methods['guests.listen']!;
-  pc.methods['guests.listen'] = (o) => { real.listens = o; return listen(o); };
+  const [pc, other] = [net.pc(), net.pc()];
+  const [listen, stands] = [pc, other].map(({ doors }) => doors.listen.bind(doors));
+  let real: Parameters<typeof pc.doors.listen>[1];
+  pc.doors.listen = (key, door) => { real = door; return listen!(key, door); };
+  other.doors.listen = (key) => stands!(key, real); // where the link's own host is heard
   const { host, fragment } = await net.host(undefined, pc);
-  host.close();
-  const other = net.pc();
-  const heard = other.methods['guests.listen']!;
-  other.methods['guests.listen'] = ({ door }) => heard({ ...real.listens, door });
+  await host.close();
   const { host: standIn, seen } = await net.host(undefined, other);
   standIn.direct(true);
   const guest = await net.guest(fragment, 'Jo');
@@ -240,7 +270,6 @@ test('words and signals a guest forces onto the line while it asks are dropped',
   await until('Kim asks', () => kim.seen.waiting === 1);
   assert.deepEqual([seen.lines, seen.signals], [[], []]);
   assert.equal(named('Jo')?.state ?? 'gone', guest.seen.gone ? 'gone' : 'asking');
-  host.close();
 });
 
 test('Decline and Remove put a guest out; the same session cannot come back', { timeout: 20_000 }, async (t) => {
@@ -273,7 +302,7 @@ test('Decline and Remove put a guest out; the same session cannot come back', { 
   assert.equal(again.seen.inside, undefined, 'after a removal the link asks again, also where it let everybody in');
 });
 
-test('Join directly lets in who comes and who waits; Off ends the link', { timeout: 20_000 }, async (t) => {
+test('Join directly lets in who comes and who waits; closed, both are told', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const { host, seen, fragment } = await net.host();
   const early = await net.guest(fragment, 'Jo');
@@ -282,7 +311,7 @@ test('Join directly lets in who comes and who waits; Off ends the link', { timeo
   const late = await net.guest(fragment, 'Kim');
   await until('both in', () => !!early.seen.inside && !!late.seen.inside);
   assert.equal(late.seen.waiting, 0);
-  host.close('off');
+  void host.close();
   await until('both told', () => !!early.seen.gone && !!late.seen.gone);
   assert.deepEqual([early.seen.gone, late.seen.gone], ['off', 'off']);
   const after = await net.guest(fragment, 'Lea');
@@ -434,7 +463,7 @@ test('a PC of the company relays: every guest let in has a login of their own, a
   assert.deepEqual(asked.at(-1), [id], 'Ada is named no more, so her login ends');
   assert.deepEqual([ben.seen.relays.at(-1), seen.relays.at(-1)], [at(id), at('host')]);
   assert.equal(ada.seen.relays.length, 1);
-  host.close();
+  void host.close();
   await until('all out', () => asked.at(-1)?.length === 0);
 });
 

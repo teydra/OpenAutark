@@ -77,6 +77,9 @@ export function justStarted(key: string, now = Date.now()): boolean {
 
 function startHold(event: PointerEvent, key: string, start: () => unknown, end: () => void): void {
   if (event.button !== 0 || !event.isPrimary) return;
+  // The take turns this button into a disabled spinner before the mousedown comes, so the cell's own handler for that no longer
+  // hears it, and the empty field lost its caret: whoever typed on after speaking typed into nothing.
+  if (event.pointerType === 'mouse') event.preventDefault();
   // How long the finger rested is asked of the events themselves: the start of a take keeps a slow phone's page busy, the "up" is
   // heard late, and by the page's clock a short tap would be a hold that sends (23.12.2026).
   const down = { at: event.timeStamp, x: event.clientX, y: event.clientY };

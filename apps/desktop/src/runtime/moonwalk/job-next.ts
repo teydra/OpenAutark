@@ -3,11 +3,12 @@
 // Owns: whether such a press goes, and when the worker counts as stuck. Never: what a line means (words.ts), or the order of a job (job.ts).
 
 import { heldBack, thingFor } from './ahead.ts';
-import { act } from './job-action.ts';
+import { act, didOf, SCROLLED, WENT_BACK, WENT_HOME } from './job-action.ts';
 import { handsOn, numberTexts } from './display.ts';
 import { JobEnds } from './job-ends.ts';
 import type { Read } from './job-page.ts';
 import type { MoonEnd } from './job-result.ts';
+import type { MoonFound, MoonMove } from './types.ts';
 import { changes } from './words.ts';
 import type { MoonLine } from './words.ts';
 
@@ -16,6 +17,7 @@ const LATE_MS = 1_500;
 const AGAIN_MS = 150;
 /** So many quick presses in a row before the worker looks at where they led. */
 const QUICK_MOST = 6;
+const SCROLL_MOST = 3;
 /** So many answers in a row without any progress mean the worker is stuck, and so many the stronger model gets for one spot. */
 const STILL_MOST = 2;
 const HELP_MOST = 3;
@@ -26,6 +28,15 @@ const same = (old: Read, now: Read): boolean => old.head === now.head && changes
 export class JobNext extends JobEnds {
   /** What quick presses did since the worker was asked last. */
   protected meanwhile: string[] = [];
+  /** An answer nobody hears any more still runs. The worker can be asked again once it is out. */
+  protected running = false;
+  /** How many answers a quick press overtook: they don't count as steps. `unheard`: the worker does not know it yet. */
+  protected overtaken = 0;
+  protected unheard = false;
+  /** Quick presses since the worker was heard last. */
+  protected inRow = 0;
+  /** The screen and the order a quick press was looked for already. */
+  private askedOn: { look: Read; job: string } | null = null;
 
   // ---- stuck (`judge`) ----
   /** The stronger model works this spot: why, and how often it was asked. */
@@ -64,6 +75,45 @@ export class JobNext extends JobEnds {
     return true;
   }
 
+  /** The things of the page the worker was shown for this answer. */
+  private shown: ReadonlySet<number> = new Set();
+
+  /**
+   * A number that follows words written in the same answer, while the page brought a button the worker never saw: in a chat Send
+   * comes only once something is written, and Haiku pressed Attach in its place (2 of 10 messages, 30.12.2026). It looks again.
+   * Where nothing new came, as on a login page, the answer goes on.
+   */
+  protected newButton(c: MoonLine, line: string): boolean {
+    const { page, shown } = this;
+    if (!page.apps || !this.wrote || c.do !== 'press' || c.n === undefined || c.ahead !== undefined || page.kinds[c.n] === 'field') return false;
+    if (!/^(?:type|add|change|secret)$/.test(this.lastOne?.do ?? '')) return false;
+    const come = page.order.find((n) => !shown.has(n) && page.kinds[n] !== 'field');
+    if (come !== undefined) this.drop(line, `a new button came with the words: "${(page.names[come] ?? '').slice(0, 40)}"`);
+    return come !== undefined;
+  }
+
+  /** The last step of the quick press, as the worker was just told it. */
+  private quickDid: string | null = null;
+
+  /** What quick presses did, for the worker's next question; and what it knows once it has read that and the page. */
+  protected tellWorker(): string[] {
+    this.shown = new Set(this.page.order);
+    const told = this.meanwhile.splice(0);
+    this.quickDid = told.at(-1) ?? null;
+    return told;
+  }
+
+  /** The quick press went back, the worker read that and went back once more, out of the app; and it pressed "Dark" a second time
+   *  (30.12.2026). Such a first step is asked about again; where the order takes the same step twice, it goes then. */
+  protected doneAlready(c: MoonLine, line: string): boolean {
+    const { quickDid } = this;
+    this.quickDid = null;
+    if (quickDid === null || this.acted || (c.do !== 'back' && c.do !== 'press')) return false;
+    if (quickDid !== didOf(c, this.page.names[c.n ?? -1] ?? '', '')) return false;
+    this.drop(line, 'the program did just this already, and this page is where it led. Do it again only if the JOB wants it twice');
+    return true;
+  }
+
   /** What a display was asked about already: it can't be read, and one look has to be enough. */
   private readonly looked = new Set<string>();
 
@@ -91,41 +141,87 @@ export class JobNext extends JobEnds {
   }
 
   /**
-   * The one place for a press that is found faster than the worker finds it: after the steps the worker prepared, before it is
-   * asked. It is asked again on every new screen until it is not sure. What it did, the worker reads as PRESSED MEANWHILE.
-   * Nothing of it goes while something failed, the person said something, the page asks, or a sign-in stands open; and what could
-   * pay, send, delete or agree goes to the worker (ahead.ts `heldBack`).
+   * A press that is found faster than the worker finds it, after the steps the worker prepared. Both are asked at the same moment
+   * (job.ts `answer`), and only one of them presses on a screen: the quick one when it is sure before the worker's first line is
+   * there, else the worker. What it did, the worker reads as PRESSED MEANWHILE. Words the person adds are its next order: what it
+   * found for the older ones does not go. Nothing of it goes while something failed, the page asks, or a sign-in stands open; and
+   * what could pay, send, delete or agree goes to the worker (ahead.ts `heldBack`), as does the answer to the worker's own question.
+   *
+   * Here it works alone, as long as an overtaken answer of the worker still runs. True: this screen is still to be asked about.
    */
-  protected async quickly(): Promise<void> {
-    const { page, at, quick } = this;
-    if (!quick) return;
-    const busy = (): boolean => !!this.failed.length || !!this.extra.length || this.waiting || !!this.help || page.ask || page.pending || at.last.login || this.late();
-    for (let k = 0; k < QUICK_MOST && !busy(); k++) {
-      const found = await this.wait(quick({ job: this.job, look: at.last, page, did: this.did, signal: this.over.signal })).catch((error: unknown) => {
-        this.alive();
-        this.note({ quickly: String(error) });
-        return null;
-      });
-      if (!found || busy() || !page.order.includes(found.n)) return;
-      const press: MoonLine = { do: 'press', n: found.n };
-      const why = heldBack(page, press, found.n, this.written, true);
-      if (why !== null) {
-        this.note({ quickly: why, ...found });
-        return;
-      }
-      if (this.offDisplay(found.n) !== null) return; // the worker looks at it
-      const before = at.last;
-      const from = this.did.length;
-      this.acted = 0;
-      this.by = { model: found.model, quick: true, asked: found.asked, sure: found.sure };
-      await act(this, press, String(found.n));
-      if (this.failed.length) return;
-      this.meanwhile.push(...this.did.slice(from));
-      await this.settle();
-      await this.look();
-      await this.signIn();
-      if (same(before, at.last)) return;
+  protected async quickly(): Promise<boolean> {
+    if (!this.quick) return false;
+    while (!this.quickRests()) {
+      if (!this.running) return true;
+      const found = await this.wait(this.findQuick());
+      if (this.waiting) continue;
+      const step = this.quickStep(found);
+      if (!found || !step) return false;
+      await this.goQuick(found, step);
     }
+    return false;
+  }
+
+  /** Whether the next step is the worker's alone. */
+  private quickRests(): boolean {
+    const { page, at } = this;
+    if (this.failed.length || this.extra.length || this.help || page.ask || page.pending || at.last.login || this.late()) return true;
+    if (this.waiting) {
+      this.takeHeard();
+      this.inRow = 0;
+    }
+    return this.forWorker || this.inRow >= QUICK_MOST || (this.askedOn?.look === at.last && this.askedOn.job === this.job);
+  }
+
+  /** `beside`: the worker is asked too, so nobody waits for this answer. */
+  protected findQuick(beside = false): Promise<MoonFound | null> {
+    const { page, at, last } = this;
+    this.askedOn = { look: at.last, job: this.job };
+    return this.quick!({ job: this.job, look: at.last, page, did: this.did, last, signal: this.over.signal, ...(beside ? { beside } : {}) }).catch((error: unknown) => {
+      if (!this.over.signal.aborted) this.note({ quickly: String(error) });
+      return null;
+    });
+  }
+
+  /** What was found as a step, null when it is the worker's. */
+  protected quickStep(found: MoonFound | null): MoonLine | null {
+    const step = found && (found.app ? { do: 'address', text: found.app } as MoonLine : found.move ? this.moveOf(found.move) : this.pressOf(found.n));
+    if (typeof step !== 'string') return step;
+    this.note({ quickly: step, ...found });
+    return null;
+  }
+
+  protected async goQuick(found: MoonFound, step: MoonLine): Promise<void> {
+    const { at } = this;
+    const before = at.last;
+    const from = this.did.length;
+    this.acted = 0;
+    this.inRow += 1;
+    this.by = { model: found.model, quick: true, asked: found.asked, sure: found.sure };
+    await act(this, step, String(found.n ?? found.move ?? found.app));
+    if (this.failed.length) return;
+    this.meanwhile.push(...this.did.slice(from));
+    await this.settle();
+    await this.look();
+    await this.signIn();
+    if (same(before, at.last)) this.askedOn = { look: at.last, job: this.job };
+  }
+
+  /** The press on a thing, null when it is not here or the worker looks at it, or why it is the worker's. */
+  private pressOf(n: number | undefined): MoonLine | string | null {
+    if (n === undefined || !this.page.order.includes(n)) return null;
+    const press: MoonLine = { do: 'press', n };
+    return heldBack(this.page, press, n, this.written, true) ?? (this.offDisplay(n) === null ? press : null);
+  }
+
+  /** Back, home or scrolling. Back and home go once for an order, a second one is the worker's to judge; what was written for this order may be lost by them. */
+  private moveOf(move: MoonMove): MoonLine | string {
+    const done = this.did.slice(this.last?.did ?? 0);
+    if (move === 'down' || move === 'up') {
+      return done.filter((one) => one.startsWith(SCROLLED)).length < SCROLL_MOST ? { do: 'scroll', ...(move === 'up' ? { up: true } : {}) } : 'scrolled enough';
+    }
+    if (done.includes(WENT_BACK) || done.includes(WENT_HOME)) return 'left already';
+    return done.some((one) => one.startsWith('wrote ') || one.startsWith('added ')) ? 'something is written here' : { do: move };
   }
 
   /**
@@ -135,7 +231,8 @@ export class JobNext extends JobEnds {
    */
   protected judge(before: Read, excused: boolean): void {
     const moved = !same(before, this.at.last);
-    const falls = this.failed.map((why) => /(?<!\d)\d{3,4}(?!\d)/.exec(why)?.[0] ?? why.slice(0, 40));
+    // "Read first what lies behind it" is no failure: the step before it went.
+    const falls = this.failed.filter((why) => !/^= : .*read first what/.test(why)).map((why) => /(?<!\d)\d{3,4}(?!\d)/.exec(why)?.[0] ?? why.slice(0, 40));
     const again = falls.some((one) => this.fell.has(one));
     for (const one of falls) this.fell.add(one);
     if (this.help) {

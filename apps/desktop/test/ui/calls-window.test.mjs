@@ -4,7 +4,7 @@
 //   * the accept address (#/chat/<id>?answer=<callId>&autoAudio=1) answers only when the Android app confirms it;
 //   * the call address (#/chat/<id>?call=1) opens the chat and starts no call in a browser or PC window;
 //   * the call sheet: a 1:1 says "Call Ava" and starts this chat's call without a scope; a group says "Call everyone
-//     here" with Luna's line, a tapped row "Call Ben" (scope pick); Whole system "Call everyone" (scope system) with search;
+//     here" with Luna's line, a tapped row "Call Ben" (scope pick);
 //   * the in-call screen (PC: docked beside the chat; phone: full screen): who is in, the Digest line under each face,
 //     "Listening: Cleo, Dan +8", one knocking agent, the engine badge and its details; Stop shows the banner, Continue ends
 //     it; the stopped and quiet-voice states; ▾ makes it the pill, which stays on other screens and opens it again;
@@ -74,16 +74,11 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   const group = await rpc.call('chats.create', { title: 'Leadership', agentIds: [ava.id, ben.id] });
   const allChats = await rpc.call('chats.list', { includeHidden: true });
   assert.equal(allChats.some((chat) => chat.settings.room), false, 'no meeting comes by itself: only a company\'s setup makes one (company-room-window.test.mjs)');
-  // nothing in the Meetings list yet: New call stands below the two empty groups and opens the call sheet
+  // nothing in the Meetings list yet: both groups stand there with their New
   await page.evaluate(() => { location.hash = '#/calls'; });
-  const emptyActions = page.locator('.calls-page .meeting-actions');
-  await emptyActions.waitFor({ timeout: 15_000 });
+  await page.locator('.calls-page .meeting-group').first().waitFor({ timeout: 15_000 });
   assert.equal(await page.locator('.calls-page .meeting-card, .calls-page .calls-entry[data-state]').count(), 0, 'an empty list');
-  await emptyActions.getByRole('button', { name: 'New call' }).click();
-  await page.locator('.call-sheet .call-main').waitFor({ timeout: 10_000 });
-  assert.equal((await page.locator('.call-sheet .call-main').textContent()).trim(), 'Call everyone');
-  await page.keyboard.press('Escape');
-  await page.locator('.call-sheet').waitFor({ state: 'detached', timeout: 10_000 });
+  assert.equal(await page.locator('.calls-page .meeting-add').count(), 2, 'New beside both empty groups');
   const lounge = await rpc.call('chats.create', { title: 'Lounge', agentIds: [], room: true });
   assert.ok(!(await rpc.call('chats.list')).some((chat) => chat.id === lounge.id), 'an empty meeting is not in the chat list');
 
@@ -232,12 +227,9 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.equal(await entry(other).getAttribute('class').then((name) => name.includes('bar')), true);
   assert.equal(await callsTab.locator('.tab-badge').count(), 0, 'showing the page clears the count');
   await shot('phone-calls-page');
-  // no plus in the header: New call stands in the page, below both groups of meetings
-  const newCallButton = page.locator('.meeting-actions').getByRole('button', { name: 'New call' });
-  const newCallBelowMeetings = async (where) => {
+  // New stands at the heading of both groups, not in the page's header
+  const meetingsLaidOut = async (where) => {
     assert.equal(await page.locator('[data-cell="new-call"]').count(), 0, `${where}: no plus in the header`);
-    const groups = await page.locator('.meeting-group').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().bottom));
-    const call = await newCallButton.evaluate((one) => one.getBoundingClientRect().top);
     // also in the PC's narrow column: a card's buttons share one row, and nothing is wider than the list
     const loose = await page.locator('.calls-scroll').evaluate((list) => {
       const rows = [...list.querySelectorAll('.meeting-card-actions')].filter((row) => { const middles = [...row.children].map((one) => one.getBoundingClientRect()).map((box) => box.top + box.height / 2); return Math.max(...middles) - Math.min(...middles) > 4; });
@@ -246,15 +238,9 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
       return [...rows, ...wide].map((one) => one.textContent).concat(list.scrollWidth > list.clientWidth ? ['sideways scroll'] : []);
     });
     assert.deepEqual(loose, [], `${where}: nothing stacks or sticks out`);
-    assert.equal(groups.length, 2, `${where}: Company and Yours`);
-    assert.ok(groups.every((bottom) => bottom <= call), `${where}: below both groups`);
+    assert.equal(await page.locator('.meeting-group .calls-head .meeting-add').count(), 2, `${where}: New beside Company and Yours`);
   };
-  await newCallBelowMeetings('phone');
-  await newCallButton.click();
-  await main.waitFor({ timeout: 10_000 });
-  assert.equal(await mainText(), 'Call everyone', 'New call opens the sheet on the phone');
-  await page.keyboard.press('Escape');
-  await sheet.waitFor({ state: 'detached', timeout: 10_000 });
+  await meetingsLaidOut('phone');
   // call again: that chat's call starts; the page stays
   await entry(direct).locator('.calls-again').click();
   assert.deepEqual(await started(), { conversationId: direct.id }, 'call again starts a call in that chat');
@@ -288,13 +274,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.match(await entry(group).getAttribute('class'), /\bselected\b/);
   await page.locator(`[data-message-id="${callItem.id}"]`).waitFor({ timeout: 10_000 });
   await shot('pc-calls-open-chat');
-  // New call: the call sheet for the whole company
-  await newCallBelowMeetings('PC');
-  await newCallButton.click();
-  await main.waitFor({ timeout: 10_000 });
-  assert.equal(await mainText(), 'Call everyone', 'New call opens the sheet on Whole system');
-  await page.keyboard.press('Escape');
-  await sheet.waitFor({ state: 'detached', timeout: 10_000 });
+  await meetingsLaidOut('PC');
 
   // ---------------------------------------------------------------- a running call (PC: docked beside the chat)
   await demo({ state: 'normal', chat: group.id, recent: true });
@@ -448,21 +428,14 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
     }
   }
 
-  // ---------------------------------------------------------------- a long Meetings list: New call is still reached by scrolling
+  // ---------------------------------------------------------------- a long Meetings list
   await demo({ recent: true });
   for (let n = 1; n <= 12; n += 1) await rpc.call('chats.create', { title: `Room ${n}`, agentIds: [], room: true });
   await size(...PHONE);
   await go('#/calls', '.calls-page .meeting-card');
   for (const end = Date.now() + 10_000; Date.now() < end && (await page.locator('.calls-page .meeting-card').count()) < 13; ) await page.waitForTimeout(200);
-  await newCallBelowMeetings('phone, long list');
-  await newCallButton.scrollIntoViewIfNeeded();
+  await meetingsLaidOut('phone, long list');
   await shot('phone-calls-long-list');
-  await newCallButton.click();
-  await main.waitFor({ timeout: 10_000 });
-  assert.equal(await mainText(), 'Call everyone', 'New call opens the sheet under a long list');
-  await shot('phone-calls-long-list-sheet');
-  await page.keyboard.press('Escape');
-  await sheet.waitFor({ state: 'detached', timeout: 10_000 });
 
   // ---------------------------------------------------------------- Settings → Models
   await demo(null);

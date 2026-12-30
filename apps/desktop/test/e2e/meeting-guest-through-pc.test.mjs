@@ -54,7 +54,7 @@ async function meeting(t, way, passes) {
   const url = await host.evaluate(async () => {
     const { hostGuests } = await import('/meet/3/ui/meeting/guest-link.js');
     const link = Promise.withResolvers();
-    window.host = await hostGuests({ ready: link.resolve, guests(list) { window.guests = list; }, line() {}, relay() {}, ended: link.reject, signal() {} }, window.guestRpc);
+    window.host = await hostGuests({ ready: link.resolve, guests(list) { window.guests = list; }, line() {}, relay() {}, ended: link.reject, signal() {} }, window.guestRpc, { door: 'meeting', make: true });
     return link.promise;
   });
   const guest = await openGuest(browser, relays.side(), url, { permissions: [LOCAL] }, seen, [strict, way]);

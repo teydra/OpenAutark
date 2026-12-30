@@ -119,7 +119,7 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
     // ---- touching ----
 
     @Override public void ready() throws UseService.UseError { service.ready(); }
-    @Override public boolean open(String app) throws UseService.UseError { return !Boolean.TRUE.equals(service.open(null, null, app, null).get("already")); }
+    @Override public boolean open(String app) throws UseService.UseError { return !Boolean.TRUE.equals(service.open(null, null, app, null, UseService.MOON_SIGN_MS).get("already")); }
     @Override public boolean guarded() { return service.authenticationPrompt(); }
 
     @Override public int window() {

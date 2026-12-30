@@ -59,7 +59,12 @@ export function AskBlock(props: AskBlockProps) {
   const submit = async (answer: unknown) => {
     setBusy(true);
     try {
-      const stands = await submitAnswer(target, answer);
+      const stands = await submitAnswer(target, answer, block.id);
+      if (stands === null) {
+        pushToast({ title: 'The question has changed', body: 'Your answer to the old one was sent. The new one is still open.' });
+        clearDrafts(key);
+        return true;
+      }
       // A plugin is sent nothing (it reads the answer on its task), so the toast does not say it was.
       if (stands !== undefined) pushToast({ title: `This was already over: ${stands}`, ...(bringsWork(block, answer) && !isPluginAuthor(props.authorId) ? { body: 'Your answer was sent all the same.' } : {}) });
       const summary = stands ?? receiptFor(block, answer);

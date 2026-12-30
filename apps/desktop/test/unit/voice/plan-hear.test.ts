@@ -10,8 +10,12 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { ListenInput } from '../../../src/runtime/decision/listener.ts';
-import { LEAN_URL, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
+import { AnswerBlocked, LEAN_URL, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
 import { planFirst, planVoices } from '../../../src/runtime/voice/plan-hear.ts';
+import { BLOCKED, listenNoted } from '../../../src/runtime/voice/listen-noted.ts';
+import { notesOf } from '../../../src/shared/voice/heard.ts';
+import { notesMissing } from '../../../src/shared/voice/notes.ts';
+import { RETAKE_SYSTEM, WORDS_FORM, WORDS_SYSTEM } from '../../../src/shared/voice/retake-prompt.ts';
 import { voicesAsk } from '../../../src/shared/voice/voices.ts';
 import { tempDir } from '../store/helpers.ts';
 
@@ -29,7 +33,7 @@ const model = (name: string, tier: string, audioIn: boolean): ModelInfo =>
   ({ id: `codex:${name}`, provider: 'codex', model: name, name, engine: 'codex', efforts: ['low', 'high'], caps: { audioIn }, tier, strengths: {}, available: true, accounts: [] }) as unknown as ModelInfo;
 const MODELS = [model('gpt-6-luna', 'small', true), model('gpt-6.3-astra', 'frontier', true), model('gpt-7-deaf', 'frontier', false)];
 
-function rig(accounts: Account[], answers: Array<{ status?: number; text?: string }> = [{}]) {
+function rig(accounts: Account[], answers: Array<{ status?: number; text?: string; stop?: 'filter' | 'other' }> = [{}]) {
   const lines: Array<{ msg: string; data?: unknown }> = [];
   const line = (msg: string, data?: unknown) => { lines.push({ msg, data }); };
   const s = {
@@ -41,15 +45,20 @@ function rig(accounts: Account[], answers: Array<{ status?: number; text?: strin
   const fetch = (async (url: string, init: RequestInit) => {
     sent.push({ url, body: JSON.parse(String(init.body)) });
     const next = answers.shift() ?? {};
-    const events = [{ type: 'response.output_text.delta', delta: next.text ?? 'Schreib dem Tomasz.' }, { type: 'response.completed', response: { usage: { input_tokens: 871, output_tokens: 92 } } }];
+    const events = next.stop ? [
+      { type: 'response.output_text.delta', delta: 'Schreib dem Tomasz.' },
+      { type: 'response.metadata', metadata: { openai_chatgpt_moderation_metadata: { generation: { some_filter: { outputs: [{ is_blocked: next.stop === 'filter' }] } } } } },
+      { type: 'error', error: { code: 'invalid_response' } },
+    ] : [{ type: 'response.output_text.delta', delta: next.text ?? 'Schreib dem Tomasz.' }, { type: 'response.completed', response: { usage: { input_tokens: 871, output_tokens: 92 } } }];
     return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), { status: next.status ?? 200 });
   }) as unknown as typeof globalThis.fetch;
   const listened: ListenInput[] = [];
-  const deps = { fetch, readToken: () => ({ token: 'token-secret-1234', accountId: 'acct-9' }), refresh: async () => false };
+  const logins: string[] = [];
+  const deps = { fetch, readToken: (account: Pick<Account, 'home'>) => { logins.push(account.home ?? ''); return { token: 'token-secret-1234', accountId: 'acct-9' }; }, refresh: async () => false };
   const hear = planFirst(s, async (input) => { listened.push(input); return { text: 'from the listener', modelId: 'other', paid: false }; },
     deps);
   const voices = (signal = new AbortController().signal) => planVoices(s, voicesAsk([{ label: 'Tomasz', pcm: new Uint8Array(64) }], [{ turn: 7, pcm: new Uint8Array(32) }], [{ label: 'Tomasz', words: 'Guten Morgen' }], 'Stefan'), signal, deps);
-  return { hear, voices, sent, listened, lines };
+  return { hear, voices, sent, listened, lines, logins };
 }
 const input = (patch: Partial<ListenInput> = {}): ListenInput =>
   ({ audio: { path: take, name: 'take.wav', mime: 'audio/wav' }, system: 'The rules.', prompt: 'Names: hunter2', allowPaid: false, use: 'stt', effort: 'low', best: true, ...patch });
@@ -74,6 +83,37 @@ test('a failing login gives way to the next one, and when none hears, to the lis
   const none = rig([plan('a')], [{ status: 429 }]);
   assert.equal((await none.hear(input())).text, 'from the listener');
   assert.equal(none.sent.length, 1);
+});
+
+test('an answer OpenAI\'s filter stopped goes to no other login and not to the listener; the log names the filter, no word', async () => {
+  const t = rig([plan('a'), plan('b')], [{ stop: 'filter' }]);
+  await assert.rejects(t.hear(input()), AnswerBlocked);
+  assert.deepEqual([t.sent.length, t.listened.length], [1, 0]);
+  assert.deepEqual(t.lines.filter((one) => one.msg === 'lean call blocked').map((one) => one.data), [{ purpose: 'hearing', model: 'codex:gpt-6.3-astra', filter: 'generation.some_filter', ms: 0 }]);
+  assert.doesNotMatch(JSON.stringify(t.lines), /Tomasz/);
+
+  const ordinary = rig([plan('a'), plan('b')], [{ stop: 'other' }, {}]);
+  assert.equal((await ordinary.hear(input())).accountId, 'b', 'the same code without a filter: the next login, as after any failure');
+
+  const turns = rig([plan('a'), plan('b')], [{ stop: 'filter' }]);
+  assert.equal(await turns.voices(), 'failed');
+  assert.equal(turns.sent.length, 1);
+});
+
+test('after a stopped answer exactly one more request goes out, for the words alone and on the same login; stopped again, none', async () => {
+  const { system: _system, prompt: _prompt, ...rest } = input();
+  const ask = { input: rest, prompt: (form = 'words and notes') => form, fast: 'schreib dem thomas' };
+  const both = [plan('a', { home: 'home-a' }), plan('b', { home: 'home-b' })];
+  const once = rig(both, [{ stop: 'filter' }, { text: 'Schreib dem Tomasz' }]);
+  const heard = await listenNoted(once.hear, ask);
+  assert.deepEqual([heard.text, notesOf(heard)], ['Schreib dem Tomasz', [notesMissing()]]);
+  assert.deepEqual(once.sent.map(({ body }) => [body.instructions, body.input[0].content[0].text]), [[RETAKE_SYSTEM, 'words and notes'], [WORDS_SYSTEM, WORDS_FORM]]);
+  assert.deepEqual([[...new Set(once.logins)], once.listened.length], [['home-a'], 0]);
+
+  const twice = rig(both, [{ stop: 'filter' }, { stop: 'filter' }]);
+  await assert.rejects(listenNoted(twice.hear, ask), (error) => (error as Error).message === BLOCKED);
+  assert.deepEqual([twice.sent.length, [...new Set(twice.logins)], twice.listened.length], [2, ['home-a'], 0]);
+  assert.equal(twice.lines.filter((one) => one.msg === 'lean call blocked').length, 2);
 });
 
 test('no plan login, one the caller rules out, a pay-per-use key, or no WAV: straight to the listener', async () => {

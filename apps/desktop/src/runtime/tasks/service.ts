@@ -25,6 +25,7 @@ import { ActivityTracker } from '../chat/activity.ts';
 import { sharedTitleFor } from '../chat/titles.ts';
 import { TaskRepo } from './repo.ts';
 import { HumanTodos } from './human.ts';
+import { keepEarlier } from './earlier-ask.ts';
 import { handOver, onPersonLine, pauseTask, resumeTask } from './owners.ts';
 import { TaskLifecycle } from './lifecycle.ts';
 import { prepareWidget, settleRing } from './timers.ts';
@@ -57,7 +58,7 @@ export type WaitInput = Omit<TaskWait, 'since'>;
  */
 export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'sort' | 'widget' | 'dependsOn' | 'status' | 'private' | 'kind'>>
   & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; fact?: string; facts?: string[] }
-  & { repeat?: string | null; repeatFrom?: number; watch?: TaskWatch | null }; // runtime callers: how it repeats and what it watches (null ends it)
+  & { repeat?: string | null; repeatFrom?: number; watch?: TaskWatch | null; hidden?: boolean }; // runtime callers: how it repeats, what it watches (null ends it), whether a person's list leaves it out
 
 /** What finish() takes. */
 export interface FinishInput {
@@ -192,6 +193,8 @@ export class TaskServiceImpl implements TaskService {
         if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, repeat: patch.repeat ?? undefined }; // the card shows the same word
       }
       if (patch.watch !== undefined) draft.ledger = { ...draft.ledger, watch: patch.watch ?? undefined };
+      if (patch.hidden !== undefined) draft.ledger = { ...draft.ledger, hidden: patch.hidden || undefined };
+      if (draft.assigneeKind === 'human') keepEarlier(current, draft);
       if (draft.at !== current.at || draft.ledger.repeat !== current.ledger.repeat) {
         // a new time or word starts a new series ("Later" hands the old one on) and is the note of whoever set it (tasks/due.ts)
         const { timeSet: _old, ...ledger } = draft.ledger;

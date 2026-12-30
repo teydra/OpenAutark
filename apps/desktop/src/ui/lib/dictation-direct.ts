@@ -26,7 +26,10 @@ export interface DirectHearing {
   hear(blob: Blob, language: string | undefined, allowed?: () => boolean): Promise<string | undefined>;
 }
 
-/** The plan's hearing model, asked by the app itself: a take's words with their marks inline; undefined: none came. */
+/** OpenAI's filter stopped the hearing model's answer: the same ask is not made again (best-direct.ts). */
+export class HearingBlocked extends Error {}
+
+/** The plan's hearing model, asked by the app itself: its answer as it came (shared/voice/heard.ts reads it); undefined: none came. Rejects with HearingBlocked. */
 export type AskBest = (blob: Blob, prompt: string, allowed?: () => boolean) => Promise<string | undefined>;
 
 /** The port the request goes over (tests: a fake). */
@@ -48,18 +51,18 @@ async function ask(port: DirectPort, blob: Blob, say: { language?: string; promp
   const data = await base64Of(blob);
   if (allowed && !allowed()) return undefined;
   const id = `h${Date.now().toString(36)}${(++ids).toString(36)}`;
-  return new Promise<string | undefined>((resolve) => {
+  return new Promise<string | undefined>((resolve, reject) => {
     let done = false;
-    const finish = (text: string | undefined) => {
+    const finish = (text: string | undefined, blocked = false) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       off();
-      resolve(text);
+      if (blocked) reject(new HearingBlocked()); else resolve(text);
     };
     const off = port.on('heard', (msg) => {
       if (msg.id !== id) return;
-      finish(typeof msg.text === 'string' && msg.error === undefined ? msg.text.trim() : undefined);
+      finish(typeof msg.text === 'string' && msg.error === undefined ? msg.text.trim() : undefined, msg.error === 'blocked');
     });
     const timer = setTimeout(() => finish(undefined), waitMs);
     if (!port.send({ t: 'hear', id, data, mime, ...say })) finish(undefined);

@@ -1,5 +1,5 @@
 // Owns: when a connection asks for the company's list of PCs once more, because a runtime runs on this phone that the list does not
-// name (28.12.2026). "Run agents on this phone" makes the phone one more PC of its company while the link to the others stands,
+// name (28.12.2026). "Use this phone as a PC" makes the phone one more PC of its company while the link to the others stands,
 // and the list came with that link: without asking again the runtime in here was not dialed until the next link.
 // The runtime may also belong to another company of this phone, whose PCs this connection never lists: so it asks a few times
 // for each start of the runtime (each has its own port) and then rests.

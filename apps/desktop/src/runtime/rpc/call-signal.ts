@@ -29,8 +29,8 @@ export function targeted(services: Pick<RuntimeServices, 'db'>, scope: ClientSco
 /** A guest's offer goes to the endpoint that opened the link's door (devices/guest-doors.ts). */
 function guestOfferFor(scope: ClientScope, data: unknown): EventMap['guests.offer'] | undefined {
   const key = callSignalKey(scope);
-  const offer = data as BusEventMap['guests.offer'] | undefined;
-  return key && offer?.to === key ? { door: offer.door, id: offer.id, f: offer.f, sdp: offer.sdp } : undefined;
+  const { to, ...offer } = data as BusEventMap['guests.offer'];
+  return key && to === key ? offer : undefined;
 }
 
 /** Signal producers validate the running call; RPC checks the exact local recipient and omits the private routing target. */

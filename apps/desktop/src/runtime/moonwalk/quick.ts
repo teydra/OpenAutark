@@ -5,7 +5,7 @@
 // with the same first name: it takes one of them and is sure, so the program looks for namesakes itself.
 // Owns: the questions, the limits, and what the answers mean. Never: sends, waits or presses (ask-quick.ts, job.ts).
 
-import type { MoonNow, MoonPage } from './types.ts';
+import type { MoonMove, MoonNow, MoonPage } from './types.ts';
 
 export const QUICK_MODEL = 'gpt-6-luna';
 
@@ -15,6 +15,8 @@ const SURE = { confidence: 0.6, share: 0.85, ready: 0.9, several: 0.1 };
  *  as 0.81 to 1.00 on one and the same page, and one press takes it back. "Without vanilla" names it too; there the model itself is not
  *  sure (0.2 to 0.3, 30.12.2026). */
 const NAMED = { share: 0.7, ready: 0.75 };
+/** For a move (MOVES): it presses nothing, and "ready" asks about presses. */
+const MOVE = { confidence: 0.5, share: 0.6 };
 /** Every box and pick that is off is asked for by itself as well, yes or no. Which of 27 things comes next swung from 0.26 to 0.79 on one page with the
  *  name of a browser tab, while yes or no stayed at 1.00 for the two the job wanted and 0.00 for the rest (30.12.2026). From `alone` on it is enough;
  *  below `beside` no box goes, however sure the choice is. From `asks` or `back` on the job holds every box (HOLDS). */
@@ -35,8 +37,18 @@ const OTHER = [
   { value: 'nothing', description: 'This is the wrong app or page for the JOB, or it has to be scrolled.' },
 ];
 
+/** What a phone can do on every screen. Its orders are often just that: "out of here", "further down". */
+const MOVES: { value: MoonMove; description: string }[] = [
+  { value: 'back', description: 'One step back, out of this page or chat: the JOB asks to leave it, go back or close it.' },
+  { value: 'home', description: 'To the home screen: the JOB asks for that, or to leave the app altogether.' },
+  { value: 'down', description: 'Scroll down: the JOB asks for that, or what it names is not on this screen but further down in this list.' },
+  { value: 'up', description: 'Scroll up: the JOB asks for that, or what it names stands further up in this list.' },
+];
+const moves = (page: Pick<MoonPage, 'apps' | 'pc'>): boolean => !!page.apps && !page.pc;
+const WRONG_PLACE = { value: 'nothing', description: 'This is the wrong app or page for the JOB.' };
+
 /** Questions of one request are answered independently of each other, so each one stands for itself. */
-const PRESS = 'What comes next to get the JOB done? One press on this screen, or one of the last four. A notice over the page is closed without agreeing to it.';
+const PRESS = 'What comes next to get the JOB done? One press on this screen, or one of the last ones. A notice over the page is closed without agreeing to it.';
 const BESIDE = [
   { type: 'predicate', name: 'final', instructions: 'The next press that gets the JOB done sends, posts, calls, pays, orders, books, deletes or agrees to something, so that it cannot simply be taken back.' },
   { type: 'predicate', name: 'several', instructions: 'The JOB names a person or thing, and two or more different entries on this screen fit that name equally well, so one would have to guess which is meant.' },
@@ -62,7 +74,7 @@ const offOf = ({ order, kinds, names, state }: Pick<MoonPage, 'order' | 'kinds' 
   .filter((n) => /^(?:box|pick)$/.test(kinds[n] ?? '') && state[n] === 'off' && names[n]).slice(0, MOST_WANTED);
 
 /** The request for this screen, or null where nothing on it can be chosen. `safe` takes secrets out of what goes to the model. */
-export function quickBody({ job, look, page, did }: Pick<MoonNow, 'job' | 'look' | 'page' | 'did'>, safe: (text: string) => string = String): Record<string, unknown> | null {
+export function quickBody({ job, look, page, did, last }: Pick<MoonNow, 'job' | 'look' | 'page' | 'did' | 'last'>, safe: (text: string) => string = String): Record<string, unknown> | null {
   const seen = new Set<string>();
   const things = page.order.filter((n) => {
     if (page.kinds[n] === 'field') return false;
@@ -78,31 +90,39 @@ export function quickBody({ job, look, page, did }: Pick<MoonNow, 'job' | 'look'
   };
   const off = offOf(page);
   const form = off.length > 0;
+  const steps = did.slice(last?.did ?? 0);
+  const other = moves(page) ? [...MOVES, ...OTHER.slice(0, -1), WRONG_PLACE] : OTHER;
   return {
     model: QUICK_MODEL,
     input: safe(`An assistant works ${page.apps ? (page.pc ? 'a window on a Windows PC' : 'an Android phone') : 'a web page in a browser'} for a person, one press at a time.
-JOB: ${job}
-DONE SO FAR: ${did.length ? did.slice(-DID_MOST).join(', ') : 'nothing yet'}
+${last ? `BEFORE THIS JOB the person said: ${last.before.replaceAll('\n', ' / ')}
+What was done then: ${did.slice(0, last.did).slice(-DID_MOST).join(', ') || 'nothing'}
+
+Now they say something new, and only that is the JOB.
+` : ''}JOB: ${last?.words ?? job}
+DONE SO FAR for the JOB: ${steps.length ? steps.slice(-DID_MOST).join(', ') : 'nothing yet'}
 
 THE SCREEN NOW, line by line. [923 Edit] is a button or row with its number, "field" takes text, "box" is on or off, "pick" is one of several:
 ${look.head}
 ${look.lines.join('\n')}`),
     questions: [
-      { type: 'choice', name: 'press', instructions: form ? FORM.press : PRESS, choices: [...things.map((n) => ({ value: String(n), description: describe(n) })), ...OTHER] },
+      { type: 'choice', name: 'press', instructions: form ? FORM.press : PRESS, choices: [...things.map((n) => ({ value: String(n), description: describe(n) })), ...other] },
       ...(form ? BESIDE.map((one) => (one.name === 'ready' ? { ...one, instructions: FORM.ready } : one)) : BESIDE),
       ...(form ? [...HOLDS, ...off.map((n) => ({ type: 'predicate', name: `on_${n}`, instructions: safe(wanted(page.names[n]!)) }))] : []),
     ],
   };
 }
 
-/** What the answers say. `n` only where the press may go; `why` in a word where it may not, for the log. `sure`: 0 to 1. */
-export interface QuickSaid { n?: number; sure?: number; why?: string }
+/** What the answers say. `n`, `move` or `app` (quick-app.ts) only where the step may go; `why` in a word where it may not, for the log. `sure`: 0 to 1. */
+export interface QuickSaid { n?: number; move?: MoonMove; app?: string; sure?: number; why?: string }
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {});
 const rate = (value: unknown): number => (typeof value === 'number' && value >= 0 && value <= 1 ? value : NaN);
 
 /** Reads the answers to `quickBody`. A shape it does not know, a refusal and every doubt are the worker's step. */
-export function quickSaid(answer: unknown, now: Pick<MoonNow, 'job' | 'look' | 'page'>): QuickSaid {
+export function quickSaid(answer: unknown, whole: Pick<MoonNow, 'job' | 'look' | 'page' | 'last'>): QuickSaid {
+  const now = { ...whole, job: whole.last?.words ?? whole.job };
+  const twin = (n: number): boolean => namesake(now, n) || (!!whole.last && namesake(whole, n));
   const { answers } = record(answer);
   const off = offOf(now.page);
   if (!Array.isArray(answers) || answers.length !== 1 + BESIDE.length + (off.length && HOLDS.length + off.length)) return { why: 'unreadable' };
@@ -118,17 +138,19 @@ export function quickSaid(answer: unknown, now: Pick<MoonNow, 'job' | 'look' | '
   const n = Number(press.choice);
   if (!held && rate(several.probability) < SURE.several) {
     const sureOf = off.filter((one) => want(one) >= WANTED.alone && !rival(now, one, off.filter((other) => want(other) >= WANTED.beside))
-      && (now.page.kinds[one] === 'pick' || rate(final.probability) < LAST_STEP) && !namesake(now, one));
+      && (now.page.kinds[one] === 'pick' || rate(final.probability) < LAST_STEP) && !twin(one));
     const next = sureOf.includes(n) ? n : sureOf[0];
     if (next !== undefined) return { n: next, sure: want(next) };
   }
   if (OTHER.some((one) => one.value === press.choice)) return { sure, why: press.choice };
+  const move = moves(now.page) && MOVES.find((one) => one.value === press.choice)?.value;
+  if (move) return sure >= MOVE.confidence && share >= MOVE.share && rate(final.probability) < LAST_STEP ? { move, sure } : { sure, why: 'unsure' };
   if (!now.page.order.includes(n) || now.page.kinds[n] === 'field') return { sure, why: 'unreadable' };
   if (rate(final.probability) >= LAST_STEP) return { sure, why: 'last step' };
   const least = /^(?:box|pick)$/.test(now.page.kinds[n] ?? '') && now.page.state[n] === 'off' && named(now, n) ? NAMED : SURE;
   if (sure < SURE.confidence || share < least.share || rate(ready.probability) < least.ready || rate(several.probability) >= SURE.several) return { sure, why: 'unsure' };
   if (off.includes(n) && (held || want(n) < WANTED.beside || rival(now, n, []))) return { sure, why: held ? 'held' : 'unsure' };
-  if (namesake(now, n)) return { sure, why: 'namesake' };
+  if (twin(n)) return { sure, why: 'namesake' };
   return { n, sure };
 }
 

@@ -26,6 +26,8 @@ import { findHost, guestDoor, MAX_GUESTS, type GuestRpc, type GuestTrouble, type
 export const GUEST_PROTOCOL = 2;
 export { MAX_GUESTS };
 export const MAX_GUEST_TEXT = 1000;
+/** The guests' keys remembered against a second use. Each also stands under its channel's own fingerprints (wire.context). */
+const MAX_USED = 1024;
 const KEY = /^[\w-]{43}$/;
 const ID = /^[\w-]{6,40}$/;
 const MAX_PEOPLE = 60;
@@ -81,7 +83,10 @@ function budget(max: number): () => boolean {
 // ------------------------------------------------------------------ the host
 
 export interface HostEvents {
+  /** The meeting's link is there, or another one than before. */
   ready(link: string): void;
+  /** Whether guests can find this PC with it, on every change. */
+  reach?(on: boolean): void;
   /** Who waits and who is in, on every change. */
   guests(guests: readonly HostedGuest[]): void;
   /** A signal of a guest who is in for somebody who is no guest. */
@@ -91,28 +96,37 @@ export interface HostEvents {
   relay(login: MediaRelayLogin): void;
   /** Asks for a relay at a PC of the company (`guests`: everybody let in); undefined: there is none now. */
   relays?(guests: readonly string[]): Promise<GuestRelays | undefined>;
+  /** The host is closed: by `close`, or because the link was ended or could not be made. */
   ended(): void;
 }
 
 interface Peer extends HostedGuest { wire: GuestWire; gone?: true; coming?: true; ice?: MediaRelay[]; mayWrite(): boolean; maySignal(): boolean }
 
-/** Opens a meeting to guests. Nobody is let in before `direct(true)` or `admit`. */
-export async function hostGuests(events: HostEvents, rpc: GuestRpc) {
+/** Opens a meeting (`door`: its chat) to those who have its link, from call to call. `make`: makes the link if there is none.
+ *  Nobody is let in before `direct(true)` or `admit`. */
+export async function hostGuests(events: HostEvents, rpc: GuestRpc, at: { door: string; make: boolean }) {
   let link = ''; // its 33 characters, which a guest proves
   const peers = new Map<string, Peer>(); // by the number of their page, which stays here
   const used = new Set<string>();
   const out = new Set<string>(); // declined or removed: this page stays out
   let people: readonly GuestPerson[] = [];
   let direct = false;
+  let within = false; // this window is in the call
+  let asked = ''; // the names the runtime was last told
+  let reached = true;
   let over = false;
   let recorder = ''; // who records the meeting
 
   const tell = (peer: Peer, frame: object) => { if (!peer.gone) peer.wire.send(JSON.stringify(frame)); };
   const inside = () => [...peers.values()].filter((peer) => peer.state === 'in' && !peer.gone);
   const find = (id: string) => [...peers.values()].find((peer) => peer.id === id && !peer.gone);
+  /** Who waits for an answer: the runtime tells the person of each. */
+  const asking = () => [...new Set([...peers.values()].filter((peer) => peer.state === 'asking' && !peer.gone && !peer.coming).map(({ name }) => name))];
   const changed = () => {
     if (over) return;
     events.guests([...peers.values()].filter((peer) => !peer.gone).map(({ id, name, state }) => ({ id, name, state })));
+    const names = asking().join('\n');
+    if (names !== asked) { asked = names; door.look(); }
   };
   function roster(): void {
     const guests = inside();
@@ -124,7 +138,7 @@ export async function hostGuests(events: HostEvents, rpc: GuestRpc) {
     if (!peer || over || peer.state === 'in' || peer.coming) return;
     if (!events.relays) return letIn(peer);
     peer.coming = true; // their login first, so that their first connections have it
-    void Promise.race([askCompany(), new Promise((resolve) => { setTimeout(resolve, RELAY_ANSWER_MS); })]).then(() => letIn(peer));
+    void Promise.race([askCompany(), new Promise((resolve) => { setTimeout(resolve, RELAY_ANSWER_MS); })]).then(() => { if (peer.coming) letIn(peer); });
   }
   function letIn(peer: Peer): void {
     peer.coming = undefined;
@@ -201,10 +215,14 @@ export async function hostGuests(events: HostEvents, rpc: GuestRpc) {
     roster();
   }
 
-  const free = (page: string) => !over && !out.has(page) && !peers.has(page) && used.size < 1024;
-  const door = await guestDoor(rpc, {
-    ready(text) { link = text; events.ready(LINK_START + text); },
-    down() { over = true; events.ended(); },
+  const free = (page: string) => !over && !out.has(page) && !peers.has(page);
+  const door = await guestDoor(rpc, at, {
+    state(text, on) {
+      if (text !== link) { link = text; events.ready(LINK_START + text); }
+      if (on !== reached) { reached = on; events.reach?.(on); }
+    },
+    now: () => ({ inCall: within, asking: asking() }),
+    down() { void close(); },
     left: forget,
     allow: free,
     async proof(page, wire, { e, c }, box) {
@@ -217,6 +235,7 @@ export async function hostGuests(events: HostEvents, rpc: GuestRpc) {
           request?.fp !== page || typeof request.v !== 'number' || request.v < GUEST_PROTOCOL ||
           typeof request.token !== 'string' || !same(utf8(request.token), utf8(link))) return false;
       used.add(e);
+      if (used.size > MAX_USED) used.delete(used.values().next().value!);
       const peer: Peer = { id: guestId(), name, state: 'asking', wire, mayWrite: budget(20), maySignal: budget(150) };
       peers.set(page, peer);
       wire.onMessage(cipher, (frame) => got(peer, frame));
@@ -256,16 +275,31 @@ export async function hostGuests(events: HostEvents, rpc: GuestRpc) {
       say({ from, name, text: clean });
       return true;
     },
-    close(why: 'ended' | 'off' = 'ended'): void {
-      if (over) return;
-      for (const peer of peers.values()) putOut(peer, why);
-      over = true;
-      if (peers.size) void events.relays?.([]).catch(() => undefined); // their logins end now, not with the call
-      clearTimeout(companyTimer);
-      events.ended();
-      setTimeout(() => door.close(), peers.size ? LAST_WORD_MS + 50 : 0);
+    /** This window came into the call or left it: the one in the call hears the guests. */
+    inCall(on: boolean): void { if (on !== within) { within = on; door.look(); } },
+    /** The call is over: whoever was in it is out, whoever waits goes on waiting for the next one. */
+    callEnded(): void {
+      for (const peer of peers.values()) { peer.coming = undefined; if (peer.state === 'in') putOut(peer, 'ended'); }
+      people = [];
+      recorder = own = '';
+      direct = false;
+      void askCompany();
+      changed();
     },
+    close,
   };
+
+  /** Puts everybody out. `end`: the link itself ends too; false: the runtime did not hear that. */
+  async function close(end = false): Promise<boolean> {
+    if (over) return true;
+    for (const peer of peers.values()) putOut(peer, 'off');
+    over = true;
+    if (peers.size) void events.relays?.([]).catch(() => undefined); // their logins end now, not with the call
+    clearTimeout(companyTimer);
+    events.ended();
+    if (peers.size) await new Promise((resolve) => { setTimeout(resolve, LAST_WORD_MS + 50); });
+    return door.close(end);
+  }
 }
 export type GuestHost = Awaited<ReturnType<typeof hostGuests>>;
 

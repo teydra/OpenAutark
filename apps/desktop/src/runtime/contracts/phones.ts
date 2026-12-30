@@ -5,10 +5,11 @@
 // then reads as not connected right now.
 // Owns: the member declaration. Never: behaviour.
 
+import type { AppCallMissing } from '../../shared/model/app-calls.ts';
 import type { BubbleInputs } from '../phone/bubble-input.ts';
+import type { CommandPipe } from '../phone/adb-pipe.ts';
 import type { PhoneDriver } from '../phone/driver.ts';
 import type { PhoneNotices } from '../phone/notifications.ts';
-import type { Lease } from '../system/supervisor.ts';
 
 declare module '../contracts.ts' {
   interface RuntimeServices {
@@ -19,9 +20,9 @@ declare module '../contracts.ts' {
      *  `files` – one step on an app phone's shared storage (phone/app-driver.ts fileStep; the synced folders use it, devices/folders);
      *  `notices` – an app phone's buffered notifications after `since` (3.1.216, what a notification watch pulls, watch/notification.ts);
      *  `fullAccessPipe` – one open command with the shell's rights on a phone with Full access (an app call's sound, calls/app/line.ts);
-     *  `relayed` – that shell would go through the relay, which has a daily cap (phone/app-shell.ts);
+     *  `callMissing` – what an app call's sound still needs on this phone (phone/app-shell.ts);
      *  `moon` – an app phone's screen for the person's own Moonwalk job there (phone/moon-person.ts). */
-    phones?: { useOf(deviceId: string): 'on' | 'off' | undefined; here?(): { app: string[]; adb: string[] }; adbInstalled?(): boolean; inputs?: BubbleInputs; files?(deviceId: string, args: Record<string, unknown>, limitMs: number): Promise<unknown>; notices?(deviceId: string, since: number, signal: AbortSignal): Promise<PhoneNotices>; fullAccessPipe?(deviceId: string, command: string): Promise<{ lease?: Lease; why?: string }>; relayed?(deviceId: string): boolean; moon?: Pick<PhoneDriver, 'moon' | 'say' | 'key'> };
+    phones?: { useOf(deviceId: string): 'on' | 'off' | undefined; here?(): { app: string[]; adb: string[] }; adbInstalled?(): boolean; inputs?: BubbleInputs; files?(deviceId: string, args: Record<string, unknown>, limitMs: number): Promise<unknown>; notices?(deviceId: string, since: number, signal: AbortSignal): Promise<PhoneNotices>; fullAccessPipe?(deviceId: string, command: string): Promise<{ lease?: CommandPipe; why?: string }>; callMissing?(deviceId: string): Promise<AppCallMissing | undefined>; moon?: Pick<PhoneDriver, 'moon' | 'say' | 'key'> };
   }
 }
 
