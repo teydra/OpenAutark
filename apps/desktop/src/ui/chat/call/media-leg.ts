@@ -98,6 +98,7 @@ export class MediaLeg {
     this.sight = deps.sight?.(callId);
     this.playback = new PlaybackWatch({
       now: deps.now,
+      plays: (pc, audio) => this.connected && !this.closed && !this.hung && !this.cut && !this.renewing && this.pc === pc && this.audio === audio && !!audio.srcObject,
       changed: (still, ms, why, by) => {
         this.tell({ type: PLAYBACK, still, ms: Math.round(ms), ...(why ? { why } : {}), ...(by ? { by } : {}) } satisfies PlaybackEvent);
         if (still) deps.phone?.mend('still');
@@ -234,19 +235,18 @@ export class MediaLeg {
 
   /** The voice's sound stood still: it plays anew, on the same element or a fresh one. The voice itself goes on. */
   private async replay(step: Repair): Promise<void> {
-    const old = this.audio;
+    const { audio: old, pc } = this;
     const voice = old?.srcObject;
     if (!old || !voice || this.closed || this.hung) return;
     silence(old);
     if (step === 'element') {
-      this.audio = this.deps.audio();
-      this.audio.autoplay = true;
+      (this.audio = this.deps.audio()).autoplay = true;
       const { output } = choiceNow();
       if (output) await this.sink(output);
       if (this.closed || this.hung) return;
       void this.mouths.sink(this.speaker); // picked in another window just now: they go with the voice
     }
-    if (this.audio && !this.audio.srcObject) this.play(this.audio, voice);
+    if (this.audio && !this.audio.srcObject && this.pc === pc) this.play(this.audio, voice); // a new connection brings its own
   }
 
   /**
@@ -381,7 +381,7 @@ export class MediaLeg {
     const now = this.deps.now();
     if (this.goneAt) this.watch();
     if (this.cut && now - this.cutAt >= CUT_MAX_MS + CUT_LOST_MS) this.mute(false);
-    if (this.connected && !this.cut && !this.renewing && this.pc && this.audio?.srcObject) this.playback.tick(this.pc, this.audio);
+    this.playback.tick(this.pc, this.audio);
     this.mouths.look();
     this.mics.follow();
     if ((choiceNow().output ?? '') !== this.speaker) void this.setOutput(choiceNow().output); // picked in another window
