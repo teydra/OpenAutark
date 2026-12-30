@@ -40,7 +40,8 @@
 // Never: acts while paused or ended, or reads a password's text.
 package com.teydralab.autark.android.phoneuse;
 
-import android.accessibilityservice.AccessibilityService;
+import static android.accessibilityservice.AccessibilityService.*;
+
 import android.accessibilityservice.GestureDescription;
 import android.content.Context;
 import android.content.Intent;
@@ -78,7 +79,9 @@ import com.teydralab.autark.android.OutsideLink;
 import com.teydralab.autark.android.R;
 import com.teydralab.autark.android.relay.Json;
 
-public final class UseService extends AccessibilityService {
+public final class UseService extends Hands {
+    UseService(Context app) { super(app); }
+
     /** A refused or failed step: `code` as phoneUse.reply's error code. */
     public static final class UseError extends Exception {
         public final String code;
@@ -315,7 +318,28 @@ public final class UseService extends AccessibilityService {
         if (service != null) service.disableSelf();
     }
 
-    @Override protected void onServiceConnected() {
+    /** The words on `app`'s windows, window by window. */
+    public List<List<String>> texts(String app) {
+        List<List<String>> all = new ArrayList<>();
+        for (UiWindow window : getWindows()) {
+            UiNode root = window.getRoot();
+            if (root == null || !app.contentEquals(String.valueOf(root.getPackageName()))) continue;
+            List<String> words = new ArrayList<>();
+            texts(root, words, 40);
+            all.add(words);
+        }
+        return all;
+    }
+
+    private static void texts(UiNode node, List<String> into, int deep) {
+        if (node.getText() != null) into.add(node.getText().toString().trim());
+        for (int at = 0; deep > 0 && at < node.getChildCount(); at++) {
+            UiNode child = node.getChild(at);
+            if (child != null) texts(child, into, deep - 1);
+        }
+    }
+
+    @Override void onServiceConnected() {
         android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
         plainEvents = info == null ? 0 : info.eventTypes;
         BubbleTyping.connect(this);
@@ -353,11 +377,12 @@ public final class UseService extends AccessibilityService {
     /** Main thread, both when already agreed and when the disclosure returns while connected. */
     private void startButton() {
         if (todo != null || !UseConsent.agreed(this)) return;
+        FloatBubble.close(); // one bubble: from here on it also knows what stands below
         todo = new TodoButton(BubbleHost.of(this));
         todo.start();
     }
 
-    @Override public boolean onUnbind(Intent intent) {
+    @Override void onGone() {
         current = null;
         Runnable recording = endRecording;
         if (recording != null) recording.run(); // review of PR 894, M2: phone use goes off, so an open recording ends and keeps nothing
@@ -372,12 +397,12 @@ public final class UseService extends AccessibilityService {
             if (bubble != null) bubble.close();
         }
         if (todo != null) { todo.close(); todo = null; }
+        com.teydralab.autark.android.KeepAlive.carry(); // the bubble goes on by its permission
         Hotword.follow(this); // nothing listens without the bubble: the microphone and its notice go
         com.teydralab.autark.android.shell.FullAccess.stopped(); // here, not in a company's link: it holds for every company, linked now or not
         Runnable listener = changed;
         if (listener != null) listener.run();
         AgentsHere.tell();
-        return super.onUnbind(intent);
     }
 
     /** While phone.open waits for its app (and only then): the package of the last window that came up, not mine. */
@@ -389,7 +414,7 @@ public final class UseService extends AccessibilityService {
     /** While an input recording is open (and only then): ends it, keeping nothing, when phone use goes off (onUnbind). */
     private volatile Runnable endRecording;
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+    @Override void onAccessibilityEvent(AccessibilityEvent event) {
         // Messages (3.1.216): while phone use is on and agreed, a notification is kept in memory (Notices) – the only event read in
         // the background; the PC asks for it with phone.notifications and fires its actions with phone.notification_action.
         if (event != null && event.getEventType() == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
@@ -430,13 +455,10 @@ public final class UseService extends AccessibilityService {
         } catch (RuntimeException refused) { Log.w("autark", "panel events not switched: " + refused.getClass().getSimpleName()); }
     }
 
-    @Override public void onConfigurationChanged(android.content.res.Configuration changed) {
-        super.onConfigurationChanged(changed);
+    @Override void onConfigurationChanged(android.content.res.Configuration changed) {
         TodoButton button = todo;
         if (button != null) button.screenTurned(); // the bubble's own layout listener does not fire on a turn
     }
-
-    @Override public void onInterrupt() { /* Android's feedback interruption: no step of ours speaks */ }
 
     /** The person's line from the use bubble: it goes to `holder`, the exact run the bubble showed (one phoneUse.line, never a
      *  chat line). A holder that no longer has the bubble (done, ✕, another agent's run) gets nothing: the words go back into
@@ -703,7 +725,7 @@ public final class UseService extends AccessibilityService {
         if (recording != null) throw new UseError("conflict", recording);
         if (asSeen) SystemClock.sleep(ShotHide.COMMIT_LIMIT_MS); // the bar this very step brought up is a window by now
         // The panel can still expose its marked actions when the app beneath it has no readable root.
-        AccessibilityNodeInfo root = asSeen ? front() : root();
+        UiNode root = asSeen ? front() : root();
         TypeTarget.Field field = focused(root);
         String pkg = root == null ? null : str(root.getPackageName());
         synchronized (state) {
@@ -716,18 +738,19 @@ public final class UseService extends AccessibilityService {
     }
 
     /** Only the explicit bubble route includes controls from the floating activity. */
-    private List<Map<String, Object>> bubbleTree(AccessibilityNodeInfo app) {
+    private List<Map<String, Object>> bubbleTree(UiNode app) {
         ScreenTree.Node panel = null;
         List<ScreenTree.Node> out = new ArrayList<>();
-        for (AccessibilityWindowInfo window : getWindows()) {
+        for (UiWindow window : getWindows()) {
             int type = window.getType();
-            if (type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && type != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-            AccessibilityNodeInfo root = window.getRoot();
+            boolean overlay = type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY || type == AccessibilityWindowInfo.TYPE_SYSTEM;
+            if (!overlay && type != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            UiNode root = window.getRoot();
+            if (overlay && root != null && Overlay.framed(this, root)) root = root.getChildCount() == 0 ? null : root.getChild(0); // the black cover is empty
             if (root == null || !getPackageName().equals(str(root.getPackageName()))) continue;
-            String id = root.getViewIdResourceName(); // a light for a moment and the black cover are no control
-            if (getResources().getResourceName(R.id.autark_flash).equals(id) || getResources().getResourceName(R.id.autark_cover).equals(id)) continue;
+            if (getResources().getResourceName(R.id.autark_flash).equals(root.getViewIdResourceName())) continue; // a light for a moment is no control
             Wrapped node = new Wrapped(root);
-            if (type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) out.add(node);
+            if (overlay) out.add(node);
             else if (panel == null && ScreenTree.isPanel(node, getPackageName(), BubbleTyping.class.getName())) panel = node;
         }
         return ScreenTree.withOverlays(out, app == null ? null : new Wrapped(app), panel);
@@ -737,12 +760,12 @@ public final class UseService extends AccessibilityService {
         String recording = RecordRule.whileRecording(RecordSession.busy(),"reading the screen");
         if (recording != null) throw new UseError("timeout", recording); // a wait goes on reading after the recording
         if (!interactive() || locked() || authenticationPrompt()) throw new UseError("timeout", "The screen is not available for a passive read.");
-        AccessibilityNodeInfo root = front();
+        UiNode root = front();
         if (root == null) throw new UseError("timeout", "The phone has no active window to read.");
         return describeTree(root);
     }
 
-    private Map<String, Object> describeTree(AccessibilityNodeInfo root) { return screenRows(ScreenTree.flatten(new Wrapped(root))); }
+    private Map<String, Object> describeTree(UiNode root) { return screenRows(ScreenTree.flatten(new Wrapped(root))); }
 
     private Map<String, Object> screenRows(List<Map<String, Object>> rows) {
         int[] screen = screen();
@@ -876,8 +899,8 @@ public final class UseService extends AccessibilityService {
                 if (apps != null && !apps.matches(apps(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "before");
                 if (SystemClock.elapsedRealtime() >= deadline || Thread.currentThread().isInterrupted()) throw ShotFail.of(ShotFail.Why.TIMEOUT);
                 if (session != BubbleTyping.session() || current != this || !request.ready()) throw ShotFail.of(ShotFail.Why.CHANGED);
-                TakeScreenshotCallback callback = new TakeScreenshotCallback() {
-                    @Override public void onSuccess(ScreenshotResult result) {
+                Hands.ShotCallback callback = new Hands.ShotCallback() {
+                    @Override public void onSuccess(Hands.Shot result) {
                         try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
                             if (!request.ready() || session != BubbleTyping.session() || shown != bubble || button != todo) return;
                             if (page != null && !page.fits(buffer.getWidth(), buffer.getHeight())) {
@@ -934,23 +957,23 @@ public final class UseService extends AccessibilityService {
 
     /** Only for an isolated window capture. The type alone cannot distinguish
      *  system bars from the notification shade or our overlays from another service. */
-    private boolean knownCover(AccessibilityWindowInfo window, Rect display) {
+    private boolean knownCover(UiWindow window, Rect display) {
         if (Build.VERSION.SDK_INT < 34) return false;
         int type = window.getType();
         if (type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && type != AccessibilityWindowInfo.TYPE_INPUT_METHOD
                 && type != AccessibilityWindowInfo.TYPE_SYSTEM) return false;
-        AccessibilityNodeInfo root = window.getRoot();
+        UiNode root = window.getRoot();
         if (root == null || root.getWindowId() != window.getId()) return false;
         String pkg = str(root.getPackageName());
-        if (type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
+        if (Overlay.framed(this, root)) return true;
+        if (getPackageName().equals(pkg) || type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
             String id = root.getViewIdResourceName();
             return getPackageName().equals(pkg) && (getResources().getResourceName(R.id.autark_todo).equals(id)
                     || getResources().getResourceName(R.id.autark_ai_bar).equals(id)
                     || getResources().getResourceName(R.id.autark_flash).equals(id)
                     // our camera preview and the drop target (20.12.2026): own overlays, a window picture leaves them out
                     || getResources().getResourceName(R.id.autark_camera).equals(id)
-                    || getResources().getResourceName(R.id.autark_drop_bin).equals(id)
-                    || getResources().getResourceName(R.id.autark_cover).equals(id));
+                    || getResources().getResourceName(R.id.autark_drop_bin).equals(id));
         }
         if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
             android.view.inputmethod.InputMethodInfo ime = getSystemService(android.view.inputmethod.InputMethodManager.class)
@@ -1019,8 +1042,8 @@ public final class UseService extends AccessibilityService {
     @android.annotation.TargetApi(34)
     private void ask(BubbleCapture.App app, ShotWait.Answer<Bitmap> answer) {
         answer.asked();
-        takeScreenshotOfWindow(app.id, getMainExecutor(), new TakeScreenshotCallback() {
-            @Override public void onSuccess(ScreenshotResult result) {
+        takeScreenshotOfWindow(app.id, getMainExecutor(), new Hands.ShotCallback() {
+            @Override public void onSuccess(Hands.Shot result) {
                 Bitmap one = null;
                 ShotFail none = ShotFail.of(ShotFail.Why.EMPTY, "no bitmap");
                 try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
@@ -1054,9 +1077,9 @@ public final class UseService extends AccessibilityService {
             int[] size = screen();
             Rect display = new Rect(0, 0, size[0], size[1]);
             BubbleCapture.Windows windows = new BubbleCapture.Windows();
-            for (AccessibilityWindowInfo window : getWindows()) {
+            for (UiWindow window : getWindows()) {
                 if (window.getDisplayId() != Display.DEFAULT_DISPLAY) throw ShotFail.of(ShotFail.Why.CHANGED, "another display");
-                AccessibilityNodeInfo root = window.getRoot();
+                UiNode root = window.getRoot();
                 Rect bounds = new Rect();
                 window.getBoundsInScreen(bounds);
                 String pkg = root == null ? "" : str(root.getPackageName());
@@ -1085,7 +1108,7 @@ public final class UseService extends AccessibilityService {
     /** Where the keyboard starts, in screen px from the top, or -1 without one. */
     int keyboardTop() {
         android.graphics.Rect at = new android.graphics.Rect();
-        for (AccessibilityWindowInfo window : getWindows()) {
+        for (UiWindow window : getWindows()) {
             if (window.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
             window.getBoundsInScreen(at);
             return Math.max(0, at.top);
@@ -1097,7 +1120,7 @@ public final class UseService extends AccessibilityService {
     /** A finger's short press at (x, y) – what the person's own tap does, in every app. `onTodo` (bubble_tap): the to-do
      *  button takes it; the app's field under that point is then no target for typing. */
     private void tap(UseState.Run step, float x, float y, boolean onTodo) throws UseError {
-        AccessibilityNodeInfo root = front(); // none on some lock screens: the finger works there too
+        UiNode root = front(); // none on some lock screens: the finger works there too
         if (root != null) {
             List<ScreenTree.Node> visited = new ArrayList<>();
             if (!onTodo) ScreenTree.flatten(new Wrapped(root), visited);
@@ -1223,9 +1246,9 @@ public final class UseService extends AccessibilityService {
     /** Types `text`; what the field reads afterwards (TypedText.readback: null for a password field). */
     private String type(UseState.Run step, String text) throws UseError {
         if (text == null) throw new UseError("bad_request", "No text.");
-        AccessibilityNodeInfo root = root();
+        UiNode root = root();
         String app = str(root.getPackageName());
-        AccessibilityNodeInfo field = editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
+        UiNode field = editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
         String refused = target.refuse(step, app, field == null ? null : TypeTarget.Field.of(identity(field), new Wrapped(field)));
         if (refused != null) throw new UseError("conflict", refused);
         String[] lines = text.split("\n", -1);
@@ -1255,7 +1278,7 @@ public final class UseService extends AccessibilityService {
     // the new words, as before). No cursor guess: on the Samsung (0.3.11, 10.11.2026) WhatsApp's search – a zero-width
     // space, then "Ask Meta AI or Search", no hint – still got the words behind its placeholder; the cursor check, which
     // kept any field whose cursor was not at 0, is the one path that leaves such a field untouched.
-    CharSequence existing(AccessibilityNodeInfo field) {
+    CharSequence existing(UiNode field) {
         CharSequence text = field.getText();
         if (field.isShowingHintText() || text == null || TypedText.placeholder(text, field.getHintText())) return "";
         if (!setText(field, "")) return text;
@@ -1264,7 +1287,7 @@ public final class UseService extends AccessibilityService {
         return "";
     }
 
-    static boolean setText(AccessibilityNodeInfo field, CharSequence value) {
+    static boolean setText(UiNode field, CharSequence value) {
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, TypedText.written(value));
         boolean ok = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
@@ -1305,8 +1328,8 @@ public final class UseService extends AccessibilityService {
             case "notifications": action = GLOBAL_ACTION_NOTIFICATIONS; break;
             case "quick_settings": action = GLOBAL_ACTION_QUICK_SETTINGS; break;
             case "enter": {
-                AccessibilityNodeInfo root = root();
-                AccessibilityNodeInfo field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                UiNode root = root();
+                UiNode field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
                 if (field == null) throw new UseError("conflict", "No text field has the focus for Enter.");
                 notLate(); // p22: a step the deadline gave up on presses nothing afterwards
                 if (!state.acting()) throw interrupted();
@@ -1331,11 +1354,11 @@ public final class UseService extends AccessibilityService {
 
     /** A UI hint, not an assertion that authentication succeeded when the prompt goes away. Reads IDs, not text. */
     boolean authenticationPrompt() {
-        for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
+        for (UiWindow window : getWindows()) {
             int type = window.getType();
             if (type != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM
                     && type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-            AccessibilityNodeInfo root = window.getRoot();
+            UiNode root = window.getRoot();
             if (root == null) continue;
             String pkg = str(root.getPackageName());
             if ("com.samsung.android.biometrics.app.setting".equals(pkg)) return true;
@@ -1344,7 +1367,7 @@ public final class UseService extends AccessibilityService {
         return false;
     }
 
-    private static boolean authNode(AccessibilityNodeInfo node, int depth, int[] remaining) {
+    private static boolean authNode(UiNode node, int depth, int[] remaining) {
         if (node == null || depth > 12 || remaining[0]-- <= 0) return false;
         String id = node.getViewIdResourceName();
         if (id != null && (id.contains("biometric") || id.endsWith(":id/auth_container")) && node.isVisibleToUser()) return true;
@@ -1360,7 +1383,7 @@ public final class UseService extends AccessibilityService {
         boolean aside = Boolean.TRUE.equals(args.get("aside")), place = Boolean.TRUE.equals(args.get("place"));
         boolean on = interactive(), keyguard = locked();
         boolean auth = on && !keyguard && authenticationPrompt();
-        AccessibilityNodeInfo root = on && !keyguard && !auth ? front() : null;
+        UiNode root = on && !keyguard && !auth ? front() : null;
         String pkg = root == null ? "" : str(root.getPackageName());
         String label = appLabel(pkg);
         notLate();
@@ -1440,7 +1463,7 @@ public final class UseService extends AccessibilityService {
         if (!lockScreen && authenticationPrompt()) throw new UseError("conflict", "Nothing was opened. Android is showing an authentication prompt; the person confirms or dismisses it on the phone.");
         String before = "";
         if (pkg != null && !pkg.isEmpty()) {
-            AccessibilityNodeInfo root = front();
+            UiNode root = front();
             if (root != null) before = str(root.getPackageName());
             if (pkg.equals(before) && (entry == null || entry.sole)) return Json.map("opened", pkg, "already", true);
         }
@@ -1464,7 +1487,7 @@ public final class UseService extends AccessibilityService {
     private Map<String, Object> openLocked(Intent intent, String opened, String pkg) throws UseError {
         try { startActivity(intent); } catch (RuntimeException error) { throw new UseError("conflict", "Android did not open it: " + error.getMessage()); }
         for (int i = 0; i < 20 && pkg != null; i++) {
-            AccessibilityNodeInfo root = front();
+            UiNode root = front();
             if (root != null && pkg.equals(str(root.getPackageName()))) return Json.map("opened", opened);
             SystemClock.sleep(100);
         }
@@ -1491,7 +1514,7 @@ public final class UseService extends AccessibilityService {
         for (int tick = 1; SystemClock.elapsedRealtime() < until; tick++) {
             if (tick % 5 == 0 && authenticationPrompt()) return;
             if (tick % 5 == 0 && Build.VERSION.SDK_INT >= 33) clearCache(); // Android's kept copy may still name the window before
-            AccessibilityNodeInfo front = front(); // an app already in front brings no new window
+            UiNode front = front(); // an app already in front brings no new window
             String now = front == null ? "" : str(front.getPackageName());
             if (pkg.equals(now)) return;
             if (!came && pkg.equals(cameUp)) {
@@ -1503,7 +1526,7 @@ public final class UseService extends AccessibilityService {
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new UseError("timeout", "The step ran out of time on the phone."); }
         }
         if (came) return;
-        AccessibilityNodeInfo front = front(); // an app already in front brings no new window: its own window counts
+        UiNode front = front(); // an app already in front brings no new window: its own window counts
         String now = front == null ? null : str(front.getPackageName());
         if (pkg.equals(now) || pkg.equals(cameUp)) return;
         throw new UseError("conflict", AppNames.notInFront(shown, pkg, now != null && !now.isEmpty() ? now : cameUp, SystemClock.elapsedRealtime() - began, Build.VERSION.SDK_INT >= 30));
@@ -1517,7 +1540,7 @@ public final class UseService extends AccessibilityService {
             try { Thread.sleep(300); }
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new UseError("timeout", "The step ran out of time on the phone."); }
             if (authenticationPrompt()) return Json.map("opened", entry.pkg, "biometric", true);
-            AccessibilityNodeInfo root = front();
+            UiNode root = front();
             String seen = root == null ? "" : str(root.getPackageName());
             looks = seen.equals(now) ? looks + 1 : 1;
             now = seen;
@@ -1541,7 +1564,7 @@ public final class UseService extends AccessibilityService {
      *  while phone use is paused or an agent works here; then the job that follows opens it, or says why not. */
     void openAhead(String[] icon) {
         if (!state.acting() || state.shownRun() != null || locked() || authenticationPrompt()) return;
-        AccessibilityNodeInfo root = front();
+        UiNode root = front();
         if (root != null && icon[1].equals(str(root.getPackageName()))) return;
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(icon[1], icon[2]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try { startActivity(intent); } catch (RuntimeException gone) { /* the job says what is wrong with it */ }
@@ -1565,25 +1588,25 @@ public final class UseService extends AccessibilityService {
     /** Right before each change to the field (also before clearing a placeholder, and again after each Enter): still the
      *  same app in front and still the same field with the input focus? null if so, else what changed. No typing into a
      *  field that went to the background. */
-    private String moved(String app, AccessibilityNodeInfo field) {
-        AccessibilityNodeInfo front = front();
+    private String moved(String app, UiNode field) {
+        UiNode front = front();
         if (front == null || !app.equals(str(front.getPackageName()))) return "Another app came to the front.";
-        AccessibilityNodeInfo focused = front.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        UiNode focused = front.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (focused == null || !focused.equals(field)) return "The input focus left the field.";
         return null;
     }
 
-    private static TypeTarget.Field focused(AccessibilityNodeInfo root) {
-        AccessibilityNodeInfo field = root == null ? null : editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
+    private static TypeTarget.Field focused(UiNode root) {
+        UiNode field = root == null ? null : editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
         return field == null ? null : TypeTarget.Field.of(identity(field), new Wrapped(field));
     }
 
     /** A display image may still be useful without a readable window, but cannot authorize typing there. */
     private TypeTarget.Field screenshotField(BubbleCapture.Page page) {
         if (locked() || !interactive()) return null;
-        AccessibilityNodeInfo root = front();
+        UiNode root = front();
         if (root == null || root.getWindowId() < 0 || (page != null && page.id != root.getWindowId())) return null;
-        AccessibilityNodeInfo field = editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
+        UiNode field = editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
         String pkg = str(root.getPackageName());
         if (field == null || !field.isVisibleToUser() || field.getWindowId() != root.getWindowId()
                 || pkg.isEmpty() || !pkg.equals(str(field.getPackageName())) || (page != null && !pkg.equals(page.pkg))) return null;
@@ -1595,7 +1618,7 @@ public final class UseService extends AccessibilityService {
         TypeTarget.Field best = null;
         long bestArea = Long.MAX_VALUE;
         for (ScreenTree.Node node : nodes) {
-            AccessibilityNodeInfo info = ((Wrapped) node).info;
+            UiNode info = ((Wrapped) node).info;
             if (!info.isEditable() || !info.isVisibleToUser()) continue;
             int[] b = node.bounds();
             if (x < b[0] || x >= b[2] || y < b[1] || y >= b[3]) continue;
@@ -1607,15 +1630,15 @@ public final class UseService extends AccessibilityService {
 
     /** Android's identity of the view behind a node: the node snapshot itself, compared by AccessibilityNodeInfo.equals
      *  (full source node id + window id; stays while the keyboard moves the view, differs for a look-alike view). Never
-     *  its hashCode alone: that folds the ids into 32 bits (AOSP AccessibilityNodeInfo, Konrad 12.11.2026 21:35). */
-    private static Object identity(AccessibilityNodeInfo info) { return info; }
+     *  its hashCode alone: that folds the ids into 32 bits (AOSP UiNode, Konrad 12.11.2026 21:35). */
+    private static Object identity(UiNode info) { return info; }
 
-    private static AccessibilityNodeInfo editable(AccessibilityNodeInfo node) { return node != null && node.isEditable() ? node : null; }
+    private static UiNode editable(UiNode node) { return node != null && node.isEditable() ? node : null; }
 
     static String str(CharSequence value) { return value == null ? "" : value.toString(); }
 
-    private AccessibilityNodeInfo root() throws UseError {
-        AccessibilityNodeInfo root = front();
+    private UiNode root() throws UseError {
+        UiNode root = front();
         if (root == null) throw new UseError("unavailable", "The screen has no readable window right now (locked, or a game drawing itself): phone.screenshot shows it.");
         return root;
     }
@@ -1623,14 +1646,14 @@ public final class UseService extends AccessibilityService {
     /** The window in front as the person sees it: the active one – unless that is my own typing window (BubbleTyping,
      *  the floating panel); then the topmost app window under it, so the
      *  AI never reads, types into or measures the person's draft. */
-    AccessibilityNodeInfo front() {
-        AccessibilityNodeInfo active = getRootInActiveWindow();
+    UiNode front() {
+        UiNode active = getRootInActiveWindow();
         if (active == null || !typingWindow(active)) return active;
-        AccessibilityNodeInfo best = null;
+        UiNode best = null;
         int layer = Integer.MIN_VALUE;
-        for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
+        for (UiWindow window : getWindows()) {
             if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION || window.getLayer() <= layer) continue;
-            AccessibilityNodeInfo root = window.getRoot();
+            UiNode root = window.getRoot();
             if (root == null || typingWindow(root)) continue;
             best = root;
             layer = window.getLayer();
@@ -1639,7 +1662,7 @@ public final class UseService extends AccessibilityService {
     }
 
     /** My own typing window: the activity decor, or a one-pixel picker/permission window. */
-    boolean typingWindow(AccessibilityNodeInfo root) {
+    boolean typingWindow(UiNode root) {
         if (!getPackageName().equals(str(root.getPackageName()))) return false;
         if (BubbleTyping.class.getName().equals(str(root.getClassName()))) return true;
         Rect bounds = new Rect();
@@ -1647,7 +1670,7 @@ public final class UseService extends AccessibilityService {
         return bounds.width() <= BubblePick.SIZE && bounds.height() <= BubblePick.SIZE;
     }
 
-    void enter(AccessibilityNodeInfo field) throws UseError {
+    void enter(UiNode field) throws UseError {
         if (Build.VERSION.SDK_INT < 30 || !field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) {
             throw new UseError("conflict", "This field did not take Enter.");
         }
@@ -1694,7 +1717,7 @@ public final class UseService extends AccessibilityService {
         for (int go = 1; ; go++) {
             CountDownLatch done = new CountDownLatch(1);
             AtomicBoolean ok = new AtomicBoolean(false);
-            boolean sent = dispatchGesture(description, new GestureResultCallback() {
+            boolean sent = dispatchGesture(description, new GestureCallback() {
                 @Override public void onCompleted(GestureDescription gesture) { ok.set(true); done.countDown(); }
                 // Android cancels an injected gesture when a real finger comes down at the same moment.
                 @Override public void onCancelled(GestureDescription gesture) { done.countDown(); }
@@ -1795,7 +1818,7 @@ public final class UseService extends AccessibilityService {
                     screen.size = screen();
                     screen.rotation = rotation();
                     screen.locked = locked();
-                    AccessibilityNodeInfo startRoot = front();
+                    UiNode startRoot = front();
                     String front = startRoot == null ? "" : str(startRoot.getPackageName());
                     if (front.equals(getPackageName())) front = ""; // our own window in front: no app to read
                     screen.app = screen.locked ? KEYGUARD : front;
@@ -1898,7 +1921,7 @@ public final class UseService extends AccessibilityService {
             if (shown != null) { shown.passThrough(false); shown.showAfterShot(); }
             if (button != null) { button.passThrough(false); button.showAfterShot(); }
         }
-        AccessibilityNodeInfo afterRoot = front();
+        UiNode afterRoot = front();
         String appAfter = lockedAfter ? KEYGUARD : afterRoot == null ? "" : str(afterRoot.getPackageName());
         boolean changed = RecordRule.changed(start.app, start.locked, start.clickables, appAfter, lockedAfter, RecordRule.clickables(rows()));
         int density = getResources().getDisplayMetrics().densityDpi;
@@ -1931,7 +1954,7 @@ public final class UseService extends AccessibilityService {
         }
         String pkg = Json.str(expect, "pkg");
         if (pkg != null && !pkg.isEmpty()) {
-            AccessibilityNodeInfo root = front();
+            UiNode root = front();
             String now = root == null ? "" : str(root.getPackageName());
             if (!pkg.equals(now)) throw new UseError("conflict", "Another app is in front now. Nothing was touched.");
         }
@@ -2033,7 +2056,7 @@ public final class UseService extends AccessibilityService {
 
     /** The window in front as ScreenTree rows (empty when none is readable). */
     private List<Map<String, Object>> rows() {
-        AccessibilityNodeInfo root = front();
+        UiNode root = front();
         return root == null ? new ArrayList<>() : ScreenTree.flatten(new Wrapped(root));
     }
 
@@ -2065,10 +2088,10 @@ public final class UseService extends AccessibilityService {
         return ((Number) value).floatValue();
     }
 
-    /** An AccessibilityNodeInfo as ScreenTree reads it (RecordWatch reads a tapped element and the pattern view with it). */
+    /** An UiNode as ScreenTree reads it (RecordWatch reads a tapped element and the pattern view with it). */
     static final class Wrapped implements MoonScreen.Node {
-        final AccessibilityNodeInfo info;
-        Wrapped(AccessibilityNodeInfo info) { this.info = info; }
+        final UiNode info;
+        Wrapped(UiNode info) { this.info = info; }
         @Override public CharSequence text() { return info.getText(); }
         @Override public CharSequence desc() { return info.getContentDescription(); }
         @Override public String id() { return info.getViewIdResourceName(); }
@@ -2085,7 +2108,7 @@ public final class UseService extends AccessibilityService {
         @Override public boolean selected() { return info.isSelected(); }
         @Override public boolean password() { return info.isPassword(); }
         @Override public int childCount() { return info.getChildCount(); }
-        @Override public ScreenTree.Node child(int index) { AccessibilityNodeInfo child = info.getChild(index); return child == null ? null : new Wrapped(child); }
+        @Override public ScreenTree.Node child(int index) { UiNode child = info.getChild(index); return child == null ? null : new Wrapped(child); }
         @Override public boolean editable() { return info.isEditable(); }
         @Override public CharSequence hint() { return info.getHintText(); }
         @Override public boolean showsHint() { return info.isShowingHintText(); }

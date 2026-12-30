@@ -65,7 +65,7 @@ final class DropBin {
             frame.setContentDescription("Drop here to hide the bubble");
             int[] at = middle(screenWidth, screenHeight);
             WindowManager.LayoutParams params = new WindowManager.LayoutParams(box, box,
-                    context.windowType(),
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                             | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                     PixelFormat.TRANSLUCENT);

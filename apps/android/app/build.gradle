@@ -42,7 +42,7 @@ android {
         versionCode = 103
         versionName = '0.3.77-beta.12'
     }
-    sourceSets { main { assets.srcDir('build/generated/ui'); assets.srcDir('build/generated/usage'); assets.srcDir('build/generated/find') } } // the interface (build.ps1); the usage counter's address; the public relays
+    sourceSets { main { java.srcDir('../hand/src/shared/java'); assets.srcDir('build/generated/ui'); assets.srcDir('build/generated/usage'); assets.srcDir('build/generated/find') } } // the interface (build.ps1); the usage counter's address; the public relays
     flavorDimensions = ['store']
     productFlavors {
         site { dimension = 'store' }

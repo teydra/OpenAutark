@@ -67,7 +67,6 @@ import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import com.teydralab.autark.android.person.Start;
 import com.teydralab.autark.android.phoneuse.FloatBubble;
-import java.util.Locale;
 import java.util.Objects;
 
 public final class KeepAlive extends Service {
@@ -249,6 +248,12 @@ public final class KeepAlive extends Service {
     static void nativeCall(Context context, boolean on) {
         nativeCall = on;
         follow(context);
+    }
+
+    /** Phone use no longer carries the bubble: it floats from here again, where this runs. Main thread. */
+    public static void carry() {
+        KeepAlive created = service;
+        if (created != null) FloatBubble.look(created);
     }
 
     private static void follow(Context context) {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Owns: the words Android's Settings show beside the switch. -->
+<resources>
+    <string name="label" translatable="false">Autark Control</string>
+    <string name="summary" translatable="false">Lets your Autark AI use this phone when you ask it to</string>
+    <string name="description" translatable="false">Lets the AI in your Autark app read the screen and tap, swipe and type on this phone when you ask it to do something here. Only the Autark app can use this. Turn it off here at any time.</string>
+</resources>

@@ -96,7 +96,6 @@
 // shows in the AI's screenshot.
 package com.teydralab.autark.android.phoneuse;
 
-import android.accessibilityservice.AccessibilityService;
 import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -142,9 +141,7 @@ import com.teydralab.autark.android.R;
 import com.teydralab.autark.android.relay.Json;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -593,7 +590,7 @@ final class TodoButton {
 
     TodoButton(BubbleHost service) {
         this.service = service;
-        this.windows = (WindowManager) service.getSystemService(AccessibilityService.WINDOW_SERVICE);
+        this.windows = new Overlay(service);
         this.place = service.getSharedPreferences("todo_button", Context.MODE_PRIVATE);
         this.flash = new ShotFlash(service, windows, main);
         this.bin = new DropBin(service, windows);
@@ -957,7 +954,7 @@ final class TodoButton {
         root.addView(dot, new FrameLayout.LayoutParams(dotPx, dotPx));
         root.addView(tab, new FrameLayout.LayoutParams(dp(TAB_W_DP), dp(TAB_H_DP)));
         params = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                service.windowType(),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
@@ -1056,8 +1053,8 @@ final class TodoButton {
                 : TodoPlace.clamp(resting()[0], w, screen[0]);
         int y = TodoPlace.clamp(resting()[1], h, screen[1]);
         android.graphics.Rect at = new android.graphics.Rect();
-        for (android.view.accessibility.AccessibilityWindowInfo window : service.getWindows()) {
-            if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION || window.getParent() == null) continue;
+        for (UiWindow window : service.getWindows()) {
+            if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION || !window.belongs()) continue;
             window.getBoundsInScreen(at);
             // a popup, not a second full page: that would keep the button away for good
             if (at.height() < screen[1] / 2 && at.intersects(x, y, x + w, y + h)) return true;
@@ -1438,7 +1435,7 @@ final class TodoButton {
 
     /** A web page reports a click on plain text too: what was clicked, or something around it, must be made for it. */
     private static boolean takesClicks(android.view.accessibility.AccessibilityEvent event) {
-        android.view.accessibility.AccessibilityNodeInfo node = event.getSource();
+        UiNode node = Hands.source(event);
         if (node == null) return true; // gone with the click, as a menu's row is
         for (int up = 0; node != null && up < 6; up++, node = node.getParent()) {
             if (node.isClickable() || node.isLongClickable() || node.isEditable() || node.isCheckable()) return true;
@@ -2393,7 +2390,7 @@ final class TodoButton {
     private int soonRound;
 
     private String frontPackage() {
-        android.view.accessibility.AccessibilityNodeInfo front = service.getRootInActiveWindow();
+        UiNode front = service.getRootInActiveWindow();
         return front == null || front.getPackageName() == null ? "" : front.getPackageName().toString();
     }
 

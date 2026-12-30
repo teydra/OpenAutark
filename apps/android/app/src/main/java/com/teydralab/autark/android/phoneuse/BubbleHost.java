@@ -1,8 +1,8 @@
 // Owns: what carries the to-do bubble (TodoButton), and what the bubble may do there. One bubble, one code path, two carriers:
 // - the background service (KeepAlive) with Android's "Display over other apps" (FloatBubble): the app's own way. Nothing about the apps
 //   below is known: no picture of the page, no keyboard, no agent's bubble to dodge;
-// - phone use's accessibility service, as long as a build still holds it. Everything goes through to it, its own WindowManager included.
-// Never: asks for anything, or opens an accessibility window for a build without the service.
+// - phone use (UseService), while the control add-on's switch is on and the person agreed: what stands below is known then.
+// Never: asks for anything.
 package com.teydralab.autark.android.phoneuse;
 
 import android.app.Service;
@@ -13,8 +13,6 @@ import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.view.Display;
 import android.view.WindowManager;
-import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.Collections;
 import java.util.List;
 
@@ -31,12 +29,17 @@ final class BubbleHost extends ContextWrapper {
 
     /** By permission. From Android 11 a window's measures come from a context made for its type; a service's own knows no screen. */
     static BubbleHost floating(Service carrier) {
+        return new BubbleHost(screen(carrier), null);
+    }
+
+    /** What a window over other apps is made and measured with. */
+    static Context screen(Service carrier) {
         Context base = carrier;
         if (Build.VERSION.SDK_INT >= 30) {
             Display screen = carrier.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
             if (screen != null) base = carrier.createDisplayContext(screen).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
         }
-        return new BubbleHost(base, null);
+        return base;
     }
 
     /** The bubble that lives now, whoever carries it; null without one. */
@@ -45,17 +48,10 @@ final class BubbleHost extends ContextWrapper {
         return service != null ? service.todo() : FloatBubble.button();
     }
 
-    private static Boolean floats;
-
-    /** The bubble floats by permission: this build holds no accessibility service that would carry it. */
-    static synchronized boolean floats(Context context) {
-        if (floats == null) floats = !UseConsent.available(context);
-        return floats;
-    }
-
-    /** The type of every window the bubble opens. */
-    int windowType() {
-        return whole != null ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY : WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+    /** The bubble floats by permission: phone use does not carry it now. */
+    static boolean floats(Context context) {
+        UseService service = UseService.current();
+        return service == null || service.todo() == null;
     }
 
     /** Whether a picture of the page is possible at all; without it Send goes out with the words alone. */
@@ -75,8 +71,8 @@ final class BubbleHost extends ContextWrapper {
     UseBubble agentBubble() { return whole == null ? null : whole.agentBubble(); }
 
     /** What stands below the bubble: only the accessibility service sees it. */
-    List<AccessibilityWindowInfo> getWindows() { return whole == null ? Collections.emptyList() : whole.getWindows(); }
-    AccessibilityNodeInfo getRootInActiveWindow() { return whole == null ? null : whole.getRootInActiveWindow(); }
+    List<UiWindow> getWindows() { return whole == null ? Collections.emptyList() : whole.getWindows(); }
+    UiNode getRootInActiveWindow() { return whole == null ? null : whole.getRootInActiveWindow(); }
     boolean keyboardVisible() { return whole != null && whole.keyboardVisible(); }
     int keyboardTop() { return whole == null ? -1 : whole.keyboardTop(); }
     void hearAnswers(boolean on) { if (whole != null) whole.hearAnswers(on); }

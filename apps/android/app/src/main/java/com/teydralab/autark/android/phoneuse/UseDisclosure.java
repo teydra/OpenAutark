@@ -9,7 +9,6 @@
 package com.teydralab.autark.android.phoneuse;
 
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -27,7 +26,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.teydralab.autark.android.AgentsHere;
-import java.util.Locale;
 
 public final class UseDisclosure extends Activity {
     /** A tapped moon opened it, and starts once everything is on (BubblePull.askMoon). */
@@ -157,7 +155,7 @@ public final class UseDisclosure extends Activity {
     /** Accessibility settings, asked to scroll to and mark Autark's row (the keys Android's Settings app reads for a
      *  search hit; one that does not know them just opens the list). */
     private void openSettings() {
-        String row = new ComponentName(this, UseService.class).flattenToString();
+        String row = HandKit.hands(this).flattenToString();
         Bundle args = new Bundle();
         args.putString(":settings:fragment_args_key", row);
         Intent settings = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
