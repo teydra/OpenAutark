@@ -9,6 +9,7 @@
 // Owns: the in-page part of a Moonwalk job. Never: reads cookies or storage, or presses anything itself – moon-hands.ts does.
 
 import { PAYMENT_FRAME, SECRET_FIELD } from '../secrets/hidden-fields.ts';
+import { PICTURE_WIDTH } from './moon-call.ts';
 
 /** The name of the isolated world. */
 export const MOON_WORLD = 'workforce-moon';
@@ -114,7 +115,7 @@ export const MOON_EYES = String.raw`(() => {
     if (el.isContentEditable && !el.parentElement?.isContentEditable) return ['field', ('"' + clip(el.innerText, 600) + '"')];
     if (/^(checkbox|switch)$/.test(role)) return ['box', (el.getAttribute('aria-checked') === 'true' ? 'on' : 'off') + off]; if (role === 'radio') return ['pick', (el.getAttribute('aria-checked') === 'true' ? 'on' : 'off') + off];
     if (tag === 'BUTTON' || tag === 'SUMMARY' || (tag === 'A' && el.hasAttribute('href')) || PRESS.has(role)) return ['', [/true|page/.test(el.getAttribute('aria-pressed') ?? el.getAttribute('aria-selected') ?? el.getAttribute('aria-current') ?? '') ? 'on' : '', off.trim()].filter(Boolean).join(' ')];
-    if (tag === 'CANVAS') return ['drawing field', ink(el)]; if (el.draggable && tag !== 'IMG' && tag !== 'A') return ['item', ''];
+    if (tag === 'CANVAS') return ['drawing field', ink(el) + ', ' + where(el)]; if (el.draggable && tag !== 'IMG' && tag !== 'A') return ['item', ''];
     if (/^(grab|move)$/.test(style.cursor)) return ['item', ''];
     if (el.hasAttribute('onclick') || (style.cursor === 'pointer' && tag !== 'LABEL' && el.parentElement && getComputedStyle(el.parentElement).cursor !== 'pointer')) return ['', ''];
     return null;
@@ -171,7 +172,7 @@ export const MOON_EYES = String.raw`(() => {
     for (const group of same.values()) { if (group.length < 2) continue; for (const i of group) { let up = i.el; while (up.parentElement && !group.some((g) => g !== i && up.parentElement.contains(g.el))) up = up.parentElement; i.up = up; i.about = beside(i); } }
     const on = hand();
     lookedAt = on;
-    return { title: flat(document.title), url: location.href, front: fronts.length > 0, lines: out.map((l) => l.parts), items: items.map(({ el, kind, state, name, about }) => ({ kind, state, name, about: about ?? '', to: kind ? '' : toOf(el) })), focus: items.findIndex((i) => i.el === on || i.box === on), rev,
+    return { title: flat(document.title), url: location.href, screen: { w: Math.round(innerWidth * scale()), h: Math.round(innerHeight * scale()) }, front: fronts.length > 0, lines: out.map((l) => l.parts), items: items.map(({ el, kind, state, name, about }) => ({ kind, state, name, about: about ?? '', to: kind ? '' : toOf(el) })), focus: items.findIndex((i) => i.el === on || i.box === on), rev,
       codes: { values: codes.values, loose: codes.loose.map(({ run, boxes, sure }) => ({ items: run.map((f) => items.findIndex((i) => i.el === f)).filter((i) => i >= 0), boxes, sure })) } };
   }
 
@@ -274,5 +275,33 @@ export const MOON_EYES = String.raw`(() => {
   function find(text) { const want = flat(text).toLowerCase(); let best = null; const go = (n) => { for (const c of n.children) { if (flat(c.innerText ?? '').toLowerCase().includes(want) && shown(c)) { best = c; go(c); return; } } }; go(document.body); if (!best) return null; const r0 = best.getBoundingClientRect(); if (r0.top < 0 || r0.bottom > innerHeight) best.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = best.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; }
   /** Resolves when the page has not changed for "quiet" ms, at the latest after "max". */
   const still = (quiet, max) => new Promise((done) => { const t0 = performance.now(); const look = () => { const t = performance.now(); if ((document.readyState !== 'loading' && t - last >= quiet) || t - t0 >= max) done({ rev, ready: document.readyState, never: t - last < quiet }); else setTimeout(look, 8); }; look(); });
-  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, spot, cursor, holds, end, mark, set, kind, scroll, find, still, rev: () => rev };
+  /** A box on what is seen, in the pixels of the picture the model gets (moon-draw.ts). */
+  const scale = () => Math.min(1, ${PICTURE_WIDTH} / innerWidth);
+  function where(el) {
+    const r = el.getBoundingClientRect(); let dx = 0; let dy = 0; const k = scale(); const n = (v, size) => Math.round(Math.min(Math.max(v, 0), size) * k); // only what is seen can be touched
+    for (let w = el.ownerDocument.defaultView; w && w !== window && w.frameElement; w = w.parent) { const b = w.frameElement.getBoundingClientRect(); dx += b.left + w.frameElement.clientLeft; dy += b.top + w.frameElement.clientTop; }
+    return n(r.left + dx, innerWidth) + ',' + n(r.top + dy, innerHeight) + ' to ' + n(r.right + dx, innerWidth) + ',' + n(r.bottom + dy, innerHeight);
+  }
+  const colour = (css) => {
+    const [r, g, b, a = 1] = (css.match(/[\d.]+/g) ?? []).map(Number); if (b === undefined || a < 0.1) return '';
+    const high = Math.max(r, g, b); const range = high - Math.min(r, g, b); if (range < 25) return high > 225 ? 'white' : high < 60 ? 'black' : 'grey';
+    const hue = high === r ? ((g - b) / range + 6) % 6 : high === g ? (b - r) / range + 2 : (r - g) / range + 4;
+    return ['red', 'orange', 'yellow', 'green', 'green', 'cyan', 'cyan', 'blue', 'blue', 'purple', 'pink', 'red'][Math.floor(hue * 2)];
+  };
+  /** Everything seen with its place: the things of the last read, and the pictures and coloured areas that carry no words. */
+  function full() {
+    const big = (el) => { const r = el.getBoundingClientRect(); return r.width >= 24 && r.height >= 24 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth && shown(el); };
+    const out = []; items.forEach((it, i) => { if (it.box.isConnected && big(it.box)) out.push({ i, what: '', box: where(it.box) }); });
+    let areas = 0;
+    for (const el of document.body?.querySelectorAll('*') ?? []) {
+      if (areas >= 40) break;
+      if (!big(el) || items.some((it) => it.box.contains(el))) continue;
+      const style = getComputedStyle(el); let what = '';
+      if (/^(IMG|VIDEO|CANVAS|IFRAME)$/.test(el.tagName) || el.tagName.toUpperCase() === 'SVG' || style.backgroundImage !== 'none') what = ('picture ' + clip(flat(el.getAttribute('alt') ?? el.getAttribute('aria-label') ?? ''), 40)).trim();
+      else { const own = colour(style.backgroundColor); if (own && el.parentElement && style.backgroundColor !== getComputedStyle(el.parentElement).backgroundColor) what = own + ' area'; }
+      if (what) { out.push({ i: -1, what, box: where(el) }); areas += 1; }
+    }
+    return out;
+  }
+  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, spot, cursor, holds, end, mark, set, kind, scroll, find, still, full, rev: () => rev };
 })();`;

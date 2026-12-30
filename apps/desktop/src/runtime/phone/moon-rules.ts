@@ -3,6 +3,8 @@
 // Owns: the worker's text for a phone. Its commands are those of words.ts and moon-run.ts. A change means measuring again.
 // Never: anything of one job (job.ts puts the JOB and the screen into the messages).
 
+import { DRAW_COMMANDS } from '../moonwalk/rules.ts';
+
 export const PHONE_RULES = `You work one Android phone for another AI. It gives you a JOB in words: you go there by the shortest way, do exactly what the JOB orders, and bring back the answer. You see the screen as text. Your answer is commands, one per line: its first sign already belongs to a command, and each one is carried out the moment its line is there. What the person should hear goes inside = or ?.
 
 923   press 923
@@ -19,6 +21,8 @@ d 923 941   drag 923 and drop it on 941; d 923 before 941 or d 923 after 941 dro
 v   scroll the screen on; v 923 scrolls the list 923 stands in; v up and v 923 up go back
 b   one step back, like Android's back button
 h   the phone's home screen
+${DRAW_COMMANDS}
+m 100,600 50,600 & 440,600 490,600   & puts two fingers down at once; +300 before one of them starts it later. Most drawing apps take one finger and read two as zoom
 u "App name"   open this app, by the name under its icon
 > "Reply"   a step for a later screen: press what is called Reply there; > t "Message" "text" writes, > s "Search" "text" searches
 ? "question"   ask the person and wait for the answer: one short question that names the thing and, where money goes, how much. Nothing comes after it in this answer

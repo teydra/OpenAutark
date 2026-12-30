@@ -34,7 +34,7 @@ function keySteps(command: MoonCommand): CommitStep[] {
 export function commitSteps(command: MoonCommand): CommitStep[] {
   const steps: CommitStep[] = [];
   switch (command.do) {
-    case 'upload': case 'drag': case 'path': case 'press': steps.push({ action: 'click' }); break;
+    case 'upload': case 'drag': case 'press': steps.push({ action: 'click' }); break;
     case 'double': steps.push({ action: 'double_click' }); break;
     case 'key': return keySteps(command);
     case 'type': case 'add': case 'change': case 'secret': case 'write':

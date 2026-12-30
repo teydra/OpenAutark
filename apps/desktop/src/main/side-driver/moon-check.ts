@@ -2,22 +2,28 @@
 // of the side browser (validate.ts).
 // Owns: what each call and each step may hold, and the limits. Never: talks to a page (pure).
 
-import { MOON_OPS, MOON_STEPS, type MoonCall, type MoonStep } from '../../shared/model/moon-call.ts';
+import { MOON_OPS, MOON_STEPS, type MoonCall, type MoonStep, type MoonStroke } from '../../shared/model/moon-call.ts';
 import { bool, expected, fail, given, isObject, num, text, type Fields } from './check-fields.ts';
 
 const NUMBER_MAX = 1_000_000_000;
 const TEXT_MAX = 100_000;
+const STROKES_MAX = 64;
 const POINTS_MAX = 500;
+const STROKE_MS = 15_000;
 
 const whole = (value: unknown, name: string): number | undefined => num(value, name, 0, NUMBER_MAX, true);
 
-function points(value: unknown): [number, number][] | undefined {
+function strokes(value: unknown): MoonStroke[] | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length > POINTS_MAX) return fail(`moon step points must be a list of up to ${POINTS_MAX} places.`);
-  return value.map((point: unknown, i): [number, number] => {
-    const at = `moon step points[${i}]`;
-    if (!Array.isArray(point) || point.length !== 2) return fail(`${at} must be [x, y].`);
-    return [num(point[0], at, 0, 100) ?? fail(`${at} must be [x, y].`), num(point[1], at, 0, 100) ?? fail(`${at} must be [x, y].`)];
+  const wrong = (): never => fail(`moon step strokes must be up to ${STROKES_MAX} of {t, d, points: {x, y}[]} with at most ${POINTS_MAX} points.`);
+  if (!Array.isArray(value) || value.length > STROKES_MAX) return wrong();
+  const at = (given: unknown, least: number, most: number): number => num(given, 'moon step strokes', least, most) ?? wrong();
+  return value.map((stroke: unknown): MoonStroke => {
+    if (!isObject(stroke) || !Array.isArray(stroke.points) || stroke.points.length > POINTS_MAX) return wrong();
+    return {
+      t: at(stroke.t, 0, STROKE_MS), d: at(stroke.d, 0, STROKE_MS),
+      points: stroke.points.map((point: unknown) => (isObject(point) ? { x: at(point.x, -NUMBER_MAX, NUMBER_MAX), y: at(point.y, -NUMBER_MAX, NUMBER_MAX) } : wrong())),
+    };
   });
 }
 
@@ -37,7 +43,7 @@ function stepOf(value: unknown): MoonStep {
     to: whole(value.to, 'moon step to'),
     side,
     up: bool(value.up, 'moon step up'),
-    points: points(value.points),
+    strokes: strokes(value.strokes),
     host: text(value.host, 'moon step host', 253),
     open: bool(value.open, 'moon step open'),
     whole: text(value.whole, 'moon step whole', 8192),
@@ -54,8 +60,8 @@ function callOf(value: Fields): MoonCall {
     case 'aim': return given({ op, n: whole(value.n, 'moon call n'), seen: seen() });
     case 'go': return given({ op, url: text(value.url, 'moon call url', 8192, { min: 1 }) ?? fail('go needs a url.'), passed: bool(value.passed, 'moon call passed') });
     case 'find': return { op, text: text(value.text, 'moon call text', 500, { min: 1 }) ?? fail('find needs a text.') };
-    case 'size': return { op, n: whole(value.n, 'moon call n') ?? fail('size needs the number of a thing.') };
-    case 'look': case 'settle': case 'end': return { op };
+    case 'place': return { op, n: whole(value.n, 'moon call n') ?? fail('place needs the number of a thing.') };
+    case 'look': case 'settle': case 'end': case 'picture': case 'full': return { op };
     default: return fail(`Unknown Moonwalk call (use ${MOON_OPS.join(', ')}).`);
   }
 }

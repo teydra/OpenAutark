@@ -39,6 +39,7 @@ function tab(id = 'first') {
   };
   function evaluate(script: string): unknown {
     if (script === '__moon.read()') return structuredClone(page);
+    if (script.startsWith('({w: innerWidth')) return { w: 1000, h: 800, x: 0, y: 0, dpr: 1 };
     if (script === 'document.readyState') return 'complete';
     if (script === 'location.hostname') return 'shop.example';
     if (script.startsWith('__moon.rev(')) return state.rev;
@@ -137,7 +138,7 @@ test('a closed address opens neither as the start, nor typed, nor by a link or a
   assert.equal(await page.go(closed), 'stays closed');
   for (const command of [
     { do: 'address', text: closed }, { do: 'address', text: 'x', whole: closed },
-    { do: 'press', n }, { do: 'right', n }, { do: 'path', n, points: [[50, 50]] },
+    { do: 'press', n }, { do: 'right', n },
     { do: 'key', keys: 'Return' }, { do: 'key', keys: 'ctrl+enter' }, { do: 'write', text: 'x\n' },
   ] as MoonCommand[]) assert.equal(await page.do(command), 'stays closed', JSON.stringify(command));
   assert.deepEqual(trips, []);
@@ -408,7 +409,7 @@ test('a new tab opens and closes; an upload goes only to the file field it opens
   await page.close();
 });
 
-test('normal goes at once, human travels, and a path keeps the button down until its end', async () => {
+test('normal goes at once, human travels, and a drawn line keeps the button down until its end', async () => {
   for (const human of [false, true]) {
     const { one, page, now } = await setup(human);
     assert.equal(await page.do({ do: 'press', n: 100 }), null);
@@ -416,7 +417,7 @@ test('normal goes at once, human travels, and a path keeps the button down until
     assert.equal(one.mouse().length > 3, human);
     assert.equal(one.mouse().at(-1)?.type, 'mouseReleased');
     one.sent.length = 0;
-    assert.equal(await page.do({ do: 'path', n: 100, points: [[0, 0], [50, 50], [100, 100]] }), null);
+    assert.equal(await page.do({ do: 'touch', text: '0,0 100,50 200,100' }), null);
     const moves = one.mouse();
     const held = moves.slice(moves.findIndex((m) => m.type === 'mousePressed') + 1, -1);
     assert.ok(held.length >= 2 && held.every((m) => m.buttons === 1));

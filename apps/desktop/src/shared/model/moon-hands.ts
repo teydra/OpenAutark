@@ -5,6 +5,7 @@
 
 import { DESCRIBE_TARGET, sameTarget, type ExpectedTarget, type TargetRead } from './commit-target.ts';
 import { MoonBusy, type MoonStep, type MoonThing } from './moon-call.ts';
+import { frame, touch } from './moon-draw.ts';
 import { deep, quote, whyNot, type PageDialog, type Refusal } from './moon-look.ts';
 import { Refused, type MoonPointer, type Place } from './moon-pointer.ts';
 import { Halted, type MoonTab } from './moon-tab.ts';
@@ -73,10 +74,13 @@ export class MoonHands {
     return thing ? this.read(`__moon.el(${thing.i})`) : null;
   }
 
-  async size(n: number): Promise<{ w: number; h: number }> {
+  /** Where thing n is, in the picture's pixels; nothing when it can't be seen. */
+  async place(n: number): Promise<{ x: number; y: number } | undefined> {
     const thing = this.tab.looks.thing(n);
     const spot = thing ? await this.tab.call<Partial<Spot>>('spot', thing.i) : {};
-    return spot.w && spot.h ? { w: spot.w, h: spot.h } : { w: 100, h: 100 };
+    if (spot.x === undefined || spot.y === undefined) return undefined;
+    const { k } = await frame(this.tab);
+    return { x: Math.round(spot.x * k), y: Math.round(spot.y * k) };
   }
 
   // ---- before a command ----
@@ -167,7 +171,7 @@ export class MoonHands {
   private async work(step: MoonStep, expect?: ExpectedTarget): Promise<string | null> {
     const { tab, pointer } = this;
     const { n, text = '' } = step;
-    await tab.mark(/^(path|hover|scroll|write)$/.test(step.do) ? 60 : 260);
+    await tab.mark(/^(touch|hover|scroll|write)$/.test(step.do) ? 60 : 260);
     if (!tab.current) return SWITCHED;
     if (tab.seat.person?.()) return USED; // they came while the page was asked
     switch (step.do) {
@@ -196,7 +200,7 @@ export class MoonHands {
         return (await tab.call<{ moved: boolean }>('scroll', i, step.up ? -1 : 1)).moved ? null : 'there is nothing more to scroll';
       }
       case 'drag': return this.drag(step, expect);
-      case 'path': return this.path(step, expect);
+      case 'touch': return touch(tab, pointer, step.strokes ?? []);
       case 'upload': return this.upload(step, expect);
       case 'back':
         pointer.sent = true;
@@ -271,21 +275,6 @@ export class MoonHands {
     await pointer.travel(to.x, y, true);
     await tab.clock.sleep(pointer.human ? 120 : 30);
     await this.at(step.to, { x: to.x, y });
-    await pointer.drop();
-    return null;
-  }
-
-  /** A way with the button held, in per cent of the thing's box: a line, a circle, a signature. */
-  private async path(step: MoonStep, expect?: ExpectedTarget): Promise<string | null> {
-    const { pointer } = this;
-    const box = await this.at(step.n);
-    const [first, ...rest] = (step.points ?? []).map(([px, py]) => ({ x: box.left + (box.w * px) / 100, y: box.top + (box.h * py) / 100 }));
-    if (!first) return 'a way needs its points';
-    await pointer.travel(first.x, first.y);
-    await this.agree(`__moon.el(${this.thing(step.n).i})`, expect);
-    await this.at(step.n, first);
-    await pointer.hold();
-    await pointer.trace(rest);
     await pointer.drop();
     return null;
   }

@@ -148,7 +148,7 @@ const PRIVATE = /Anna|Berger|Lunch|noon|test\.example|Holiday|Dating/i;
 
 test('no step names what is tapped or typed: on a phone that is mostly a person, a message or a file', () => {
   const line = (more: Partial<MoonLine>): MoonLine => ({ n: 101, to: 102, text: 'Lunch at noon', old: 'Anna', whole: 'app:Dating', ...more }) as MoonLine;
-  const all = ['press', 'double', 'right', 'hover', 'type', 'add', 'change', 'write', 'secret', 'upload', 'drag', 'path', 'scroll', 'address', 'back', 'key'] as const;
+  const all = ['press', 'double', 'right', 'hover', 'type', 'add', 'change', 'write', 'secret', 'upload', 'drag', 'touch', 'scroll', 'address', 'back', 'key'] as const;
   for (const name of ['Anna Berger', 'Holiday.pdf', 'Send to Anna', 'Call Anna Berger']) {
     for (const act of all) {
       for (const kind of ['', 'field', 'box', 'pick']) {

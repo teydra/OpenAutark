@@ -11,7 +11,7 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['off', /can't be used now/],
   // an app that was asked for
   ['no_window', /nothing readable is in front/],
-  ['not_in_front', /did not come to the front/],
+  ['not_in_front', /did not come to the front|is not in front: look again/],
   ['no_text', /did not take the text/],
   ['no_field', /no field is chosen|this needs the number of a thing|is no field to write in/],
   ['one_line', /takes one line/],
@@ -20,6 +20,8 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['no_key', /a phone has no key/],
   ['no_enter', /has no Enter for a field/],
   ['end_of_list', /nothing more to scroll/],
+  ['no_picture', /gives no picture|gave no picture|there is no picture/],
+  ['outside', /is outside the screen|has no place on this screen/],
   // the screen
   ['changed', /the screen changed: look again/],
   ['silent', /answered only now|still working on it/],

@@ -6,12 +6,13 @@
 // whether a command is wise (the working model does, moonwalk/rules.ts).
 
 import type { ExpectedTarget } from '../../shared/model/commit-target.ts';
-import type { MoonAnswer, MoonCall, MoonRun, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
+import type { MoonAnswer, MoonCall, MoonPicture, MoonRun, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { MoonRefused } from '../moonwalk/job-refused.ts';
 import type { MoonCommand, MoonDialog, MoonLook, MoonPage } from '../moonwalk/types.ts';
 import { address } from '../moonwalk/words.ts';
+import { drawing } from '../tools/draw.ts';
 import type { MoonGate } from './moon-gate.ts';
 
 /** How the name of an app travels in the place of an address (runtime/phone/moon-run.ts). */
@@ -127,11 +128,15 @@ export class MoonTabPage implements MoonPage {
   }
 
   async find(text: string): Promise<unknown> { return (await this.call({ op: 'find', text })).found; }
-  async size(n: number): Promise<{ w: number; h: number }> { return (await this.call({ op: 'size', n })).size ?? { w: 100, h: 100 }; }
+  async picture(): Promise<MoonPicture | string> {
+    const { picture, why } = await this.call({ op: 'picture' });
+    return picture ?? why ?? 'there is no picture of this screen';
+  }
+  async full(): Promise<string[]> { return (await this.call({ op: 'full' })).lines ?? []; }
   safe(text: string): string { return this.veil.safe(text); }
 
   async do(command: MoonCommand): Promise<string | null> {
-    const step = this.step(command);
+    const step = command.do === 'touch' ? await this.touch(command.text ?? '') : this.step(command);
     if (typeof step === 'string') return step;
     const leads = this.leads(step);
     const closed = leads && this.options.refuse?.(leads);
@@ -156,6 +161,23 @@ export class MoonTabPage implements MoonPage {
   }
 
   // ---- before a command ----
+
+  /** The shape words as fingers. A thing's number in place of a point is where that thing is now. */
+  private async touch(text: string): Promise<MoonStep | string> {
+    const asked = new Set<number>();
+    const places = new Map<number, { x: number; y: number }>();
+    const at = (n: number): { x: number; y: number } => { asked.add(n); return places.get(n) ?? { x: 0, y: 0 }; };
+    let strokes = drawing(text, { at });
+    if (asked.size) {
+      for (const n of asked) {
+        const { place } = await this.call({ op: 'place', n });
+        if (!place) return `${n} has no place on this screen`;
+        places.set(n, place);
+      }
+      strokes = drawing(text, { at });
+    }
+    return typeof strokes === 'string' ? strokes : { do: 'touch', strokes };
+  }
 
   /** The command as the tab's side takes it, or why it can't be one. */
   private step(command: MoonCommand): MoonStep | string {

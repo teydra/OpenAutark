@@ -5,6 +5,7 @@
 
 import type { MoonAnswer, MoonCall, MoonClock, MoonSeat } from './moon-call.ts';
 import { MoonBusy } from './moon-call.ts';
+import { full, picture } from './moon-draw.ts';
 import { MoonHands } from './moon-hands.ts';
 import { deep } from './moon-look.ts';
 import { MoonPointer } from './moon-pointer.ts';
@@ -75,7 +76,12 @@ export class MoonEngine {
         return why ? this.why(why) : { view: await tab.look() }; // what the browser shows instead of a page that failed is no page
       }
       case 'find': return { found: deep(await tab.call('find', call.text), (text) => this.clean(text)) };
-      case 'size': return { size: await hands.size(call.n) };
+      case 'place': return { place: await hands.place(call.n) };
+      case 'picture': {
+        const got = await picture(tab);
+        return typeof got === 'string' ? this.why(got) : { picture: got };
+      }
+      case 'full': return { lines: (await full(tab)).map((line) => this.clean(line)) };
       case 'end': await this.end(); return {};
       default: throw new Error('unknown Moonwalk call');
     }
