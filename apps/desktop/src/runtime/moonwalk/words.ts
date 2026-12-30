@@ -149,9 +149,9 @@ export function parse(line: string): MoonLine | null {
   return null;
 }
 
-const ONLY_GERMAN = new Set('und eine einen einem einer auf nicht bitte für zu zum zur ins ist ich mir mich dass öffne schließ schließe schick schicke schreib schreibe geh gehe zeig zeige mach mache stell stelle wähle klick klicke lösch lösche'.split(' '));
-/** Names and the neighbours' languages have these too: Ursula von der Leyen, "send den til dem" (Danish). */
-const ALSO_GERMAN = new Set('der das den dem ein mit bei von im wie'.split(' '));
+const ONLY_GERMAN = new Set('und das eine einen einem einer auf nicht bitte für zu zum zur ins ist ich mir mich dass öffne schließ schließe schick schicke schreib schreibe geh gehe zeig zeige mach mache stell stelle wähle klick klicke lösch lösche such suche kauf kaufe spiel spiele lies buch buche bestell bestelle sag ruf antworte trag herunter runter hoch'.split(' '));
+/** Names and the neighbours' languages have these too: Ursula von der Leyen, "send den til dem" and "lad den" (Danish). */
+const ALSO_GERMAN = new Set('der den dem ein mit bei von im wie lad lade'.split(' '));
 
 /** Whether an order is German: two different everyday words, one of them in German alone. The rules are in English, and a small model
  *  answered every second German order in English (30.12.2026). */

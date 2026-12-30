@@ -70,6 +70,7 @@ test('an address has one meaning for the check and for the browser', () => {
 });
 
 test('an order is taken for German only by a word no other language has', () => {
-  for (const order of ['Wähle die große Größe und klicke auf Speichern', 'Schreib Tom, dass ich mit dem Zug komme', 'Öffne bitte den Kalender', 'Geh zu den Einstellungen', 'Lies mir den Text vor']) assert.equal(inGerman(order), true, order);
-  for (const order of ['Choose the large size and click Save', 'Write to Tom that the die is cast', 'Open the mail from Müller im Büro', 'Speichern', 'Find the last speech of Ursula von der Leyen', 'Send den til dem i morgen', 'Skicka den till dem', 'Stuur de foto naar Jan van den Berg']) assert.equal(inGerman(order), false, order);
+  for (const order of ['Wähle die große Größe und klicke auf Speichern', 'Schreib Tom, dass ich mit dem Zug komme', 'Öffne bitte den Kalender', 'Geh zu den Einstellungen', 'Lies mir den Text vor',
+    'Such den Film mit Tom Hanks', 'Kauf das Buch mit dem roten Einband', 'Spiel das Lied von Adele', 'Lad den Film herunter']) assert.equal(inGerman(order), true, order);
+  for (const order of ['Choose the large size and click Save', 'Write to Tom that the die is cast', 'Open the mail from Müller im Büro', 'Speichern', 'Find the last speech of Ursula von der Leyen', 'Send den til dem i morgen', 'Skicka den till dem', 'Lad den ligge hos dem', 'Stuur de foto naar Jan van den Berg']) assert.equal(inGerman(order), false, order);
 });
