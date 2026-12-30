@@ -170,14 +170,14 @@ test('the person sees which agent works on the phone with Moonwalk, at what step
   await row.waitFor({ timeout: 45_000 });
   await until('the phone by its name', async () => (await row.locator('.sr-only').textContent()) === `Moonwalk on ${PHONE}: `);
   assert.equal(await row.count(), 1, 'one line for the one job');
-  await until('the step while the model looks at the screen', async () => (await step()) === 'Reading the screen');
+  await until('the step while the model is asked', async () => (await step()) === 'Choosing the next step');
   await until('seconds that count', async () => /^[1-9]\d* s$/.test(await row.locator('.work-time').textContent()));
   const line = win.locator('.work-view .work-tap').first();
-  await until('the step in the title of her line above the composer', async () => (await line.getAttribute('title').catch(() => ''))?.toLowerCase().includes('reading the screen'));
+  await until('the step in the title of her line above the composer', async () => (await line.getAttribute('title').catch(() => ''))?.toLowerCase().includes('choosing the next step'));
   const [job, ...more] = (await rpc.call('moonwalk.state')).jobs;
   assert.equal(more.length, 0, 'one job in the list');
   assert.deepEqual([job.agent, job.phone, job.tab], ['Lena', PHONE, undefined], 'a job on a phone, in no tab');
-  assert.ok(phone.said.includes('Lena: reading the screen'), `the bubble on the phone says it too: ${JSON.stringify(phone.said)}`);
+  assert.ok(phone.said.includes('Lena: choosing the next step'), `the bubble on the phone says it too: ${JSON.stringify(phone.said)}`);
   await shot('40-phone-running');
 
   // as wide as a phone: the line and its Stop stay on the screen

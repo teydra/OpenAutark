@@ -366,8 +366,9 @@ export class Transcriber implements VoiceApi, SpeechToText {
     const account: Account | undefined = s.accounts.get(choice.accountId);
     if (!account || !account.enabled) throw new WorkforceError('unavailable', 'The speech-to-text account is not available. Turn it on or connect another one (Settings › Models).');
     if (NO_TRANSCRIPTION.has(account.provider)) throw new WorkforceError('bad_request', 'This account offers no transcription endpoint. Connect an OpenAI or OpenAI-compatible account (Settings › Models).');
+    const deepgram = account.provider === 'deepgram'; // its own request (transcribe-endpoint.ts)
     let url: string;
-    try { url = `${endpointFor(account)}/audio/transcriptions`; } catch (error) {
+    try { url = deepgram ? `${endpointFor(account)}/listen?${new URLSearchParams({ model: choice.model, language: language ?? 'multi', smart_format: 'true', mip_opt_out: 'true' })}` : `${endpointFor(account)}/audio/transcriptions`; } catch (error) {
       throw new WorkforceError('bad_request', error instanceof Error ? error.message : 'The transcription account has no valid server URL.');
     }
     const way = uploadWay(s, ref); // as it is, or decoded (over 25 MB, a format the endpoint does not take)
@@ -383,7 +384,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
     try { prompt = vocabularyPrompt(s.settings.get().voice?.vocabulary, undefined, this.accountTerms(s)); } catch { prompt = undefined; }
     try {
       const upload = await uploadOf(s, ref, way, this.deps.pieceMs);
-      return await endpointHeard({ url, key, model: choice.model, language, prompt, dictation, fetch: this.deps.fetch ?? fetch, timeoutMs: this.deps.timeoutMs ?? 120_000, before: check }, upload);
+      return await endpointHeard({ url, key, model: choice.model, language, prompt, dictation, fetch: this.deps.fetch ?? fetch, timeoutMs: this.deps.timeoutMs ?? 120_000, before: check, ...(deepgram ? { deepgram: true as const } : {}) }, upload);
     } catch (error) {
       if (error instanceof WorkforceError) throw error;
       throw new WorkforceError('unavailable', 'The transcription failed.');

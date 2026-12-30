@@ -17,7 +17,7 @@ import { accountCharge, LOCAL_PROVIDER_IDS } from '../../shared/model/charge.ts'
 import { callsOnThisPc, HEAR_CLAUDE, HEAR_CLAUDE_NAME, isProviderChoice, loginChoice, MODEL_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, planHears, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseNow, LOGIN_CHOICES, loginName, modelsFor, OFFABLE_USES, voiceDefault, WORK_PLAN_PROVIDERS, type UseChoice } from '../../shared/model/models-uses.ts';
 import { planAccount } from '../voice/plan-transcribe.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import type { RouteDecision, Account, ModelInfo } from '../../shared/model/providers.ts';
+import { HEARING_ONLY_PROVIDERS, type RouteDecision, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { modelOwner } from '../../shared/model/provider-entries.ts';
 import { abilityFacts } from '../abilities/facts.ts';
 import { decisionConnection } from '../decision/systemone.ts';
@@ -105,7 +105,9 @@ function sttUse(s: RuntimeServices, stored: string, facts: ReturnType<typeof abi
 
 function sttHeard(s: RuntimeServices, stored: string, facts: ReturnType<typeof abilityFacts>): Resolved {
   const thisPc = facts.engine;
-  // the order transcribe.ts hears in: the plan's dictation first while nothing or the plan is picked, then this PC's model
+  const own = stored === USE_AUTO ? quiet(() => functionStatus(s, 'stt').choice, undefined) : undefined;
+  if (own && HEARING_ONLY_PROVIDERS.includes(own.provider)) return { kind: 'model', accountId: own.accountId, ...shown(s, own.modelId), thisPc };
+  // the order transcribe.ts hears in: a Deepgram key, then the plan's dictation while nothing or the plan is picked, then this PC's model
   const plan = planHears({ stt: stored }) ? quiet(() => planAccount(s), undefined) : undefined;
   if (plan) return { kind: 'plan', accountId: plan.id, modelId: PLAN_DICTATION, name: PLAN_DICTATION_NAME, thisPc };
   const found = stored === USE_AUTO && quiet(() => s.accounts.lastDetection?.()?.found?.some((entry) => entry.provider === 'codex' && entry.where === 'this-pc' && !entry.declined), false);

@@ -8,7 +8,7 @@ import type { ExpectedTarget, TargetRead } from './commit-target.ts';
 
 /** One command for the hands (runtime/moonwalk/types.ts MoonCommand), with the path of a file that was handed over. */
 export interface MoonStep {
-  do: 'press' | 'double' | 'right' | 'hover' | 'type' | 'add' | 'change' | 'secret' | 'write' | 'key' | 'scroll' | 'drag' | 'path' | 'upload' | 'back' | 'address';
+  do: 'press' | 'double' | 'right' | 'hover' | 'type' | 'add' | 'change' | 'secret' | 'write' | 'key' | 'scroll' | 'drag' | 'path' | 'upload' | 'back' | 'home' | 'address';
   n?: number;
   text?: string;
   old?: string;
@@ -26,7 +26,7 @@ export interface MoonStep {
 }
 
 export const MOON_STEPS: readonly MoonStep['do'][] = [
-  'press', 'double', 'right', 'hover', 'type', 'add', 'change', 'secret', 'write', 'key', 'scroll', 'drag', 'path', 'upload', 'back', 'address',
+  'press', 'double', 'right', 'hover', 'type', 'add', 'change', 'secret', 'write', 'key', 'scroll', 'drag', 'path', 'upload', 'back', 'home', 'address',
 ];
 
 export type MoonCall =

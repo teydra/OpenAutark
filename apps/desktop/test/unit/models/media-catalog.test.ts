@@ -37,6 +37,7 @@ test('curated media models: their table decides the function (fal ids end in "v2
       assert.deepEqual(info.functions, [entry.fn], entry.model);
       assert.equal(info.relCost, entry.relCost, entry.model);
       for (const category of ['chat', 'cheap-chat', 'coding']) assert.equal(info.strengths[category], -1, `${entry.model} ${category}`);
+      if (entry.fn === 'stt') continue; // it only hears: voice/transcribe.ts and live-deepgram.ts ask it, no media adapter makes anything of it
       const kind = kindOfFunction(entry.fn);
       assert.ok(kind && adapterFor(provider as 'fal')?.kinds(entry.model).includes(kind), `${entry.model}: its adapter makes ${kind}`);
     }

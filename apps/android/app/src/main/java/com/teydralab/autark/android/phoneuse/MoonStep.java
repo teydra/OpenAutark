@@ -58,7 +58,10 @@ final class MoonStep<E extends Exception> {
     /** The second look at a screen that has changed, or that nothing was touched on yet: two alike this far apart stand still. */
     static final long CONFIRM = 120;
     /** Between two looks while a touch has shown nothing yet: most apps answer within a tenth of a second. */
-    static final long SOON = 80;
+    static final long SOON = 50;
+    /** All of these count from the start of one look to the start of the next, so a screen that takes long to read is not waited for on top.
+     *  So much is left to the app in between: it draws and answers a look on the same thread. */
+    static final long BREATH = 20;
     /** So long a touch may take to show something. */
     static final long REACTS = 1_200;
     /** After this a clock that runs or a picture that turns no longer counts as moving. */
@@ -122,11 +125,14 @@ final class MoonStep<E extends Exception> {
     private MoonScreen.Shot settled(MoonScreen.Shot before, boolean loads) throws E {
         long start = hands.clock();
         if (start > LATE) return null;
+        long from = start;
         MoonScreen.Shot was = hands.read(false);
         while (true) {
             boolean busy = loads && before != null && was != null && was.busier(before);
             boolean waits = before != null && was != null && was.same(before);
-            hands.sleep(was == null || busy || hands.clock() - start >= ENOUGH ? EVERY : waits ? SOON : CONFIRM);
+            long pause = was == null || busy || hands.clock() - start >= ENOUGH ? EVERY : waits ? SOON : CONFIRM;
+            hands.sleep(Math.max(BREATH, pause - (hands.clock() - from)));
+            from = hands.clock();
             MoonScreen.Shot is = hands.read(false);
             long waited = hands.clock() - start;
             if (waited >= (is == null ? OPENS : LONGEST) || start + waited > LATE) return is;

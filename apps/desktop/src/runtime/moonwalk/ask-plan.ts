@@ -86,6 +86,7 @@ export function planLine(s: RuntimeServices): PlanLine {
         },
         ...(kept ? { keep: true as const } : {}),
         ...(one ? { session: one.session } : {}),
+        ...(seat.fast ? { serviceTier: 'ultrafast' as const } : {}),
       });
     };
 

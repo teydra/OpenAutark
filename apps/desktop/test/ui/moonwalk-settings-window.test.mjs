@@ -18,15 +18,16 @@ test('Settings open Moonwalk\'s live panel, and open the phone gear without chan
     import { isMobile } from './src/ui/lib/platform.ts';
     import { session } from './src/ui/lib/session.ts';
     import { route, startRouter } from './src/ui/lib/router.ts';
-    import { settings } from './src/ui/lib/store.ts';
+    import { accounts, settings } from './src/ui/lib/store.ts';
     import { startNativePort } from './src/ui/pwa/native-port.ts';
     import { desktopBubble } from './src/ui/shell/DesktopBubbleHandle.tsx';
     import { SettingsNav, settingsSearch } from './src/ui/settings/SettingsNav.tsx';
     import { Settings } from './src/ui/settings/Settings.tsx';
     window.show = (data, phone) => {
       isMobile.value = phone;
-      session.value = {allowedMethods:['tabs.get','moonwalk.start','moonwalk.state','settings.get','settings.update']};
+      session.value = {allowedMethods:['tabs.get','moonwalk.start','moonwalk.state','settings.get','settings.update','accounts.add']};
       settings.value = data;
+      window.connect = list => {accounts.value = list;};
       if (phone) {
         startNativePort();
         const channel = new MessageChannel();
@@ -84,6 +85,20 @@ test('Settings open Moonwalk\'s live panel, and open the phone gear without chan
       await page.getByText('On this computer', { exact: true }).waitFor();
       await page.getByText(/Press Ctrl\+Alt\+M, tap the moon .*Then just talk/).waitFor();
     }
+    await page.getByText(/It comes with a GitHub Copilot plan or an OpenAI key/).waitFor();
+    const account = { label: 'Test', auth: 'cli', enabled: true, priority: 0, createdAt: 1, state: 'ok' };
+    const plan = { ...account, id: 'plan', provider: 'codex', plan: 'prolite', email: 'person@example.com' };
+    await page.evaluate(list => window.connect(list), [plan]);
+    await page.getByText('Make Moonwalk much faster', { exact: true }).waitFor();
+    await page.getByRole('button',{name:'Let the AI set it up',exact:true}).waitFor();
+    if (shots) await page.screenshot({path:path.join(shots,'credit-'+width+'.png')});
+    await page.getByRole('button',{name:'Enter a key myself',exact:true}).click();
+    await page.getByText(/Key for person@example.com/).waitFor();
+    if (shots) await page.screenshot({path:path.join(shots,'key-'+width+'.png')});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out sideways');
+    await page.evaluate(list => window.connect(list), [plan, { ...account, id: 'key', provider: 'openai', auth: 'key' }]);
+    await page.getByText(/OpenAI’s decision model picks each press/).waitFor();
+    await page.getByText('Model', { exact: true }).waitFor();
     if (shots) for (const theme of ['light','dark']) {
       await page.evaluate(theme => {document.documentElement.dataset.theme = theme;},theme);
       await page.waitForTimeout(300);

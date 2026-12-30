@@ -55,6 +55,7 @@ import type { CliId, Executable, ExecutableFinder } from '../../accounts/executa
 import { runCli } from '../../accounts/cli.ts';
 import { childEnv } from '../codex/server.ts';
 import { AcpProcess, type AcpLaunch } from './process.ts';
+import { planDecisions, type PlanDecisions } from './copilot-decisions.ts';
 import { quotaReader, type QuotaMemory } from './quota.ts';
 import { isAuthError, type AuthMethod } from './protocol.ts';
 import { HUB_SERVER, isRecord, str } from '../shared.ts';
@@ -230,6 +231,8 @@ export class AcpLaunches {
   private readonly prompts = new Map<string, Promise<Record<string, string>>>(); // B-049 F3: provider → its prompt variable
   private readonly quotas = new Map<string, QuotaMemory>(); // 2.1.118: provider and home → when its plan was asked last
 
+  private readonly decisions = new Map<string, PlanDecisions>(); // 18.1.22: the same login → its one decision connection
+
   constructor(deps: AcpLaunchDeps) { this.deps = deps; }
 
   /** The AcpResolver: the agent an ACP plan account starts (in its own home, if it has one); undefined when its CLI is not installed. */
@@ -248,8 +251,13 @@ export class AcpLaunches {
     const login = `${spec.provider}\n${Object.values(home).join('\n')}`;
     const memory = this.quotas.get(login) ?? {};
     this.quotas.set(login, memory);
-    const quota = quotaReader(spec.provider, exe, { supervisor: this.deps.supervisor, cwd: this.deps.cwd, env: childEnv(this.deps.env ?? process.env, launch.env ?? {}), now: this.deps.now }, memory);
+    const deps = { supervisor: this.deps.supervisor, cwd: this.deps.cwd, env: childEnv(this.deps.env ?? process.env, launch.env ?? {}), now: this.deps.now };
+    const quota = quotaReader(spec.provider, exe, deps, memory);
     if (quota) launch.quota = quota;
+    if (spec.provider === 'copilot') {
+      launch.decisions = this.decisions.get(login) ?? planDecisions(exe, deps);
+      this.decisions.set(login, launch.decisions);
+    }
     return launch;
   }
 
