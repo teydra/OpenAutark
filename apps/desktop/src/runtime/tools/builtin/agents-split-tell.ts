@@ -7,7 +7,8 @@
 //     (agents/note-part.ts; a turn that ends without it hands it to the part's retry), a part not started yet at
 //     its start (SplitService.noteFor); model, effort and temperature go on the part's row for its next start
 //     (SplitService.tune – checked like agents.split's) and a working part switches model or effort inside its turn where
-//     its engine and account allow (dispatcher.continueNow with its run and the model its turn runs on now);
+//     its engine and account allow (dispatcher.switchPart with its run and the model its turn runs on now) – called switched
+//     only once the engine confirmed it (1.1.110), else the answer names the model the running turn stays on;
 //     the part is told what changed and from when; stop ends a part (SplitService.stop) – the origin's to "all" with stop
 //     and no groupId ends every active group of this thread;
 //   end (22.12.2026, Stanislaus: "ein Part soll sich selbst beenden können … auch der Hauptzweig") – a part's last step:
@@ -163,12 +164,13 @@ async function toPart(ctx: ToolContext, part: SplitView, args: Args, from: strin
     // A working part switches inside its turn to a named model, or – effort alone – on what its turn runs on now (its
     // activity row: a run's model is written only when it ends); a word (same, cheap, strong) and a temperature are
     // routed at its next start.
-    const live = lane ? dispatcher.activity().find((item) => item.runId === lane.runId)?.model : undefined;
-    const modelId = next.model?.includes(':') ? next.model : tune.model === undefined ? live : undefined;
+    const live = lane ? dispatcher.activity().find((item) => item.runId === lane.runId) : undefined;
+    const modelId = next.model?.includes(':') ? next.model : tune.model === undefined ? live?.model : undefined;
     const switched = lane !== undefined && modelId !== undefined && (tune.model !== undefined || tune.effort !== undefined)
-      && (dispatcher.continueNow?.(ctx.agent.id, lane.runId, '', { modelId, ...(next.effort ? { effort: next.effort } : {}) }) ?? false);
+      && (await dispatcher.switchPart?.(ctx.agent.id, lane.runId, { modelId, ...(next.effort ? { effort: next.effort } : {}) }) ?? false);
+    const stays = live?.model ? tuneText({ model: live.model, ...(live.effort ? { effort: live.effort } : {}) }) : 'what it runs';
     const later = switched && tune.temperature !== undefined;
-    out.changed = !lane ? 'from its start' : switched ? `switched inside its turn${later ? ' (its temperature from its next start)' : ''}` : 'from its next start (its running turn stays on what it runs)';
+    out.changed = !lane ? 'from its start' : switched ? `switched inside its turn${later ? ' (its temperature from its next start)' : ''}` : `from its next start (its running turn stays on ${stays} to its end)`;
     if (lane) changed += switched ? (later ? ' – the temperature from my next start' : '') : ' from my next start';
   }
   const text = args.text?.trim();
@@ -195,7 +197,7 @@ export const tellTool = defineTool<Args>({
       end: { type: 'string', enum: ['wake', 'quiet'], description: 'From a part: I am done, and this is how I come back. To a part: it ends now with what it has and comes back so.' },
       stay: { type: 'string', maxLength: 80, description: 'A task or chat id: there I stay (to: "origin"), or the part I name does, also before it starts. Its own worktree is merged only once it ended. "" lets go of the place, and the part lives on.' },
       stop: { type: 'boolean', description: 'true ends it without its last words; to: "all" without group ends every group of this thread.' },
-      model: { type: 'string', minLength: 1, maxLength: 200, description: 'From its next start; a part at work switches inside its turn where its engine allows.' },
+      model: { type: 'string', minLength: 1, maxLength: 200, description: 'From its next start; a part at work switches inside its turn where its engine allows; the answer says whether it did.' },
       effort: { type: 'string', enum: [...EFFORT_ORDER] },
       temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
     },
@@ -259,7 +261,7 @@ export const tellTool = defineTool<Args>({
     if (set?.error) return failure(set.error);
     const told: Array<Record<string, unknown>> = [];
     const sibling = self ? `My other part #${self.idx} “${clip(self.title, 80)}”` : from; // 08.12.2026: to another part, clearly another part of me
-    for (const part of parts) told.push(await toPart(ctx, part, args, sibling, set?.place));
+    told.push(...await Promise.all(parts.map((part) => toPart(ctx, part, args, sibling, set?.place)))); // side by side: an engine may take 10 s to answer a switch
     return json({ ok: true, groupId: group.id, told });
   },
 });
