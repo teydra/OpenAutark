@@ -18,7 +18,7 @@ import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, METER_MS, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import type { LegAudio, LegChannel, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { PhoneSound } from '../../../src/ui/chat/call/phone-sound.ts';
-import { LOOK_MS } from '../../../src/ui/chat/call/playback.ts';
+import { LOOK_MS, SOON_MS } from '../../../src/ui/chat/call/playback.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { keepSharing } from '../../../src/ui/chat/call/room-speech.ts';
 import { LiveFailed, legConnecting, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
@@ -907,7 +907,7 @@ test('playback: the output stops taking the voice – the runtime is told, the v
   await s.look(false);
   assert.deepEqual(s.told(), [], 'one look without a new sample is no silence yet');
   await s.look(false);
-  assert.deepEqual(s.told(), [{ type: PLAYBACK, still: true, ms: 2 * LOOK_MS }]);
+  assert.deepEqual(s.told(), [{ type: PLAYBACK, still: true, ms: 2 * LOOK_MS, why: 'still' }]);
   assert.equal(s.audios.length, 1);
   assert.equal(s.audios[0].played, 2, 'the same element first');
   assert.equal(s.audios[0].srcObject, s.voice);
@@ -954,15 +954,148 @@ test('playback: repairs that do not help come more and more rarely', async () =>
   s.leg.stop();
 });
 
-test('playback: an element that failed or was paused is silence at once', async () => {
-  for (const broken of [{ error: { code: 3 } }, { paused: true }]) {
+type Sounding = Awaited<ReturnType<typeof withSound>>;
+/** Meter ticks, the voice's connection going on as ever. */
+async function meter(s: Sounding, ticks = 1) {
+  for (let i = 0; i < ticks; i++) { s.h.clock.now += METER_MS; s.peers[0].samples! += 2_400; s.h.tick(); await settle(); }
+}
+const restarts = (s: Sounding) => s.audios.length - 1 + s.audios.reduce((sum, one) => sum + one.played - 1, 0);
+
+test('playback: a player that failed or was paused plays the voice anew at the next meter tick, and the log hears why (10.1.56)', async () => {
+  for (const [why, breaks] of [['error 3 audio render error', { error: { code: 3, message: 'audio render error' } }], ['paused', { paused: true }]] as const) {
     const s = await withSound();
-    Object.assign(s.audios[0], broken);
-    await s.look(true);
-    assert.equal(s.told()[0]?.still, true);
-    assert.equal(s.audios[0].played, 2);
+    await meter(s, 3);
+    Object.assign(s.audios[0], breaks);
+    await meter(s);
+    assert.deepEqual(s.told(), [{ type: PLAYBACK, still: true, ms: METER_MS, why }]);
+    assert.deepEqual([s.audios.length, s.audios[0].played, s.audios[0].paused], [1, 2, false]);
+    assert.equal(s.audios[0].srcObject, s.voice);
+    s.audios[0].error = null; // a player that takes the voice anew forgets its error
+    await meter(s, SOON_MS / METER_MS);
+    assert.deepEqual(s.told().at(-1), { type: PLAYBACK, still: false, ms: SOON_MS + METER_MS, by: 'play' });
+    await meter(s, 100);
+    assert.equal(s.told().length, 2);
+    assert.equal(restarts(s), 1, 'once');
     s.leg.stop();
   }
+});
+
+test('playback: a player that never plays is restarted ever more rarely', async () => {
+  const s = await withSound();
+  const refuses = (one: Sounding['audios'][number]) => { Object.defineProperty(one, 'paused', { get: () => true, set: () => undefined }); return one; };
+  const open = s.h.deps.audio;
+  s.h.deps.audio = () => { const one = open(); refuses(s.audios.at(-1)!); return one; };
+  refuses(s.audios[0]);
+  await meter(s, 1_000 / METER_MS);
+  assert.ok(restarts(s) >= 2 && restarts(s) <= 4, `the first second: ${restarts(s)}`);
+  await meter(s, 299_000 / METER_MS); // five minutes
+  assert.ok(restarts(s) <= 20, String(restarts(s)));
+  assert.equal(s.told().length, 1);
+  s.leg.stop();
+});
+
+test('playback: a player that plays for a moment and breaks again gets longer pauses, one that held starts afresh', async () => {
+  const s = await withSound();
+  const breaks = () => { const one = s.audios.at(-1)!; one.error = { code: 3 }; const play = one.play.bind(one); one.play = async () => { one.error = null; await play(); }; };
+  for (let at = 0; at < 60_000; at += 300) { breaks(); await meter(s, 300 / METER_MS); }
+  assert.ok(restarts(s) <= 10, String(restarts(s)));
+  await meter(s, 40_000 / METER_MS); // the last one holds
+  const before = restarts(s);
+  breaks();
+  await meter(s);
+  assert.equal(restarts(s), before + 1, 'at once again');
+  s.leg.stop();
+});
+
+test('playback: a stop of our own never starts the voice again – hang-up, stop, a cut, another device', async () => {
+  const stops: Array<[string, (s: Sounding) => void]> = [
+    ['hang-up', (s) => s.leg.hangUp()],
+    ['stop', (s) => s.leg.stop()],
+    ['a cut', (s) => s.control({ type: OUTPUT_CUT, on: true })],
+    ['another device', (s) => { s.h.live.calls = [{ callId: CALL, rowId: 'm1', conversationId: CHAT, state: 'running', holder: 'device:dev_ava' }]; s.h.watch(); }],
+  ];
+  for (const [how, stop] of stops) {
+    const s = await withSound();
+    await meter(s, 3);
+    stop(s);
+    await meter(s, 200);
+    assert.equal(restarts(s), 0, how);
+    assert.deepEqual(s.told().filter((one) => one.type === PLAYBACK), [], how);
+    if (how === 'another device') assert.deepEqual(s.e.ends, [TAKEN_OVER]);
+    s.leg.stop();
+  }
+});
+
+test('playback: Mute is the microphone\'s alone – the agent\'s voice plays on, and one that broke starts again', async () => {
+  const s = await withSound();
+  setCallMuted(true);
+  try {
+    await meter(s, 200);
+    assert.equal(restarts(s), 0);
+    s.audios[0].paused = true;
+    await meter(s);
+    assert.equal(restarts(s), 1);
+  } finally { setCallMuted(false); s.leg.stop(); }
+});
+
+/** The next count of the output takes its time: it gives what stood when it was asked, once `come` is called. */
+function slowCount(s: Sounding) {
+  const peer = s.peers[0];
+  const real = peer.getStats.bind(peer);
+  let come = () => {};
+  peer.getStats = async () => { peer.getStats = real; const then = await real(); await new Promise<void>((done) => { come = done; }); return then; };
+  return async () => { come(); await settle(); };
+}
+
+test('playback: a count that comes late does not call a player heard that broke again meanwhile', async () => {
+  const s = await withSound();
+  s.audios[0].paused = true;
+  await meter(s); // restarted at once
+  const heard = () => s.told().filter((one) => one.type === PLAYBACK && one.still === false).length;
+  await meter(s, SOON_MS / METER_MS - 1);
+  s.audios[0].paused = true;
+  await meter(s, SOON_MS / METER_MS); // and once more: from here its next restart waits longer than its next look
+  assert.equal(restarts(s), 2);
+  const late = slowCount(s);
+  while (s.peers[0].getStats.name !== 'bound getStats') await meter(s);
+  s.audios.at(-1)!.paused = true;
+  await meter(s);
+  await late();
+  assert.equal(heard(), 0, 'it is silent');
+  await meter(s, 2 * LOOK_MS / METER_MS);
+  assert.equal(heard(), 1, 'restarted, and heard');
+  s.leg.stop();
+});
+
+test('playback: a count that comes after a hang-up, a stop or a cut says and repairs nothing', async () => {
+  const stops: Array<[string, (s: Sounding) => void]> = [
+    ['hang-up', (s) => s.leg.hangUp()],
+    ['stop', (s) => s.leg.stop()],
+    ['a cut', (s) => s.control({ type: OUTPUT_CUT, on: true })],
+  ];
+  for (const [how, stop] of stops) {
+    const s = await withSound();
+    await s.look(false); // the first look without a new sample; the second would count as still
+    const late = slowCount(s);
+    await s.look(false);
+    stop(s);
+    await late();
+    assert.equal(restarts(s), 0, how);
+    assert.deepEqual(s.told().filter((one) => one.type === PLAYBACK), [], how);
+    s.leg.stop();
+  }
+});
+
+test('playback: a player that broke during a cut plays again once the cut ends, not before', async () => {
+  const s = await withSound();
+  s.control({ type: OUTPUT_CUT, on: true });
+  s.audios[0].error = { code: 3 };
+  await meter(s, 20);
+  assert.equal(restarts(s), 0);
+  s.control({ type: OUTPUT_CUT, on: false });
+  await meter(s);
+  assert.equal(restarts(s), 1);
+  s.leg.stop();
 });
 
 test('playback: a quiet voice, a page that slept, a stop and a browser without the count are no silence', async () => {
@@ -1160,6 +1293,76 @@ test('arrival: a leg that counts what arrives offers to say so once, and says ho
   assert.equal(s.told().at(-1)?.type, PLAYBACK);
   assert.deepEqual(await asked(), [], 'it stands still here: that is said already');
   assert.deepEqual(s.h.peer.channels[0].channel.sent, [], 'the question never reaches the provider');
+  s.leg.stop();
+});
+
+test('playback: counts that each take longer than the time between two looks still say that the voice is heard again', async () => {
+  const s = await withSound();
+  const peer = s.peers[0];
+  const real = peer.getStats.bind(peer);
+  const waiting: Array<{ at: number; come: () => void }> = [];
+  peer.getStats = async () => { const then = await real(); await new Promise<void>((come) => { waiting.push({ at: s.h.clock.now + 2_100, come }); }); return then; };
+  s.audios[0].paused = true;
+  for (let i = 0; i < 6_000 / METER_MS; i++) {
+    while (waiting.length && waiting[0].at <= s.h.clock.now) waiting.shift()!.come();
+    await settle();
+    await meter(s);
+  }
+  assert.deepEqual(s.told().map((one) => one.still), [true, false]);
+  assert.equal(restarts(s), 1);
+  s.leg.stop();
+});
+
+test('playback: a count asked for before a restart says nothing of the restarted player', async () => {
+  const s = await withSound();
+  const late = slowCount(s);
+  while (s.peers[0].getStats.name !== 'bound getStats') await meter(s);
+  s.audios[0].paused = true;
+  s.h.clock.now += METER_MS;
+  s.peers[0].samples! += 2_400;
+  s.h.tick(); // restarted at once, and its first count stands
+  await late();
+  assert.deepEqual(s.told().map((one) => one.still), [true]);
+  await meter(s, SOON_MS / METER_MS);
+  assert.deepEqual(s.told().map((one) => one.still), [true, false]);
+  s.leg.stop();
+});
+
+test('playback: a fresh element that comes after the voice got a new connection does not play the old one', async (t) => {
+  storage(t);
+  rememberAudio({ output: 'speaker-2' });
+  const s = await withSound();
+  let there = () => {};
+  const open = s.h.deps.audio;
+  s.h.deps.audio = () => { const one = open(); one.setSinkId = () => new Promise<void>((done) => { there = done; }); return one; };
+  while (s.audios.length < 2) await s.look(false);
+  s.control({ type: VOICE_RENEW });
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(s.peers.length, 2);
+  there();
+  await settle();
+  assert.equal(s.audios[1].srcObject, null, 'the old voice is gone');
+  const voice = s.voiceOn(1);
+  assert.equal(s.audios[1].srcObject, voice);
+  s.leg.stop();
+});
+
+test('playback: a mouth whose player pauses for a moment stays, one that stays paused goes', async () => {
+  const s = await withSound();
+  await s.mouth(AVA);
+  s.voiceOn(1);
+  s.peers[1].samples = 0;
+  s.peers[1].state('connected');
+  const ticks = async (ms: number) => { for (let i = 0; i < ms / METER_MS; i++) { s.peers[1].samples! += 2_400; await meter(s); } };
+  await ticks(2 * LOOK_MS);
+  s.audios[1].paused = true;
+  await ticks(LOOK_MS / 2);
+  s.audios[1].paused = false;
+  await ticks(2 * LOOK_MS);
+  assert.equal(s.peers[1].closed, false);
+  s.audios[1].paused = true;
+  await ticks(LOOK_MS + 2 * METER_MS);
+  assert.equal(s.peers[1].closed, true);
   s.leg.stop();
 });
 

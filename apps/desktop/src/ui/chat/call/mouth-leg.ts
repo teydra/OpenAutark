@@ -11,7 +11,7 @@
 import { choiceNow } from './audio-devices.ts';
 import type { LevelReader, MediaLegDeps } from './media-leg.ts';
 import type { LegAudio, LegChannel, LegPeer } from './leg-peer.ts';
-import { PlaybackWatch } from './playback.ts';
+import { LOOK_MS, PlaybackWatch } from './playback.ts';
 import type { VoiceTap } from './voice-out.ts';
 import { followCallVolume } from './call-volume.ts';
 
@@ -125,7 +125,7 @@ class MouthLeg {
     this.agentId = agentId;
     this.deps = deps;
     this.lost = lost;
-    this.playback = new PlaybackWatch({ now: deps.now, changed: (still) => { if (still) this.lost(); }, repair: () => undefined });
+    this.playback = new PlaybackWatch({ now: deps.now, plays: (pc, audio) => !this.closed && pc.connectionState === 'connected' && !!audio.srcObject, changed: (still) => { if (still) this.lost(); }, repair: () => undefined, patience: LOOK_MS });
   }
 
   /** Opens beside the shared voice: `mic` the leg's microphone, `output` its speaker. Throws when it cannot. */
@@ -157,7 +157,7 @@ class MouthLeg {
   }
 
   look(): void {
-    if (!this.closed && this.pc?.connectionState === 'connected' && this.audio?.srcObject) this.playback.tick(this.pc, this.audio);
+    this.playback.tick(this.pc, this.audio);
   }
 
   /** What it plays now, for the call card's meter. */

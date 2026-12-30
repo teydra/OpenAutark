@@ -24,8 +24,11 @@ export const CUT_MAX_MS = 15_000;
  * it plays again (`still: false`). The voice's transcripts go on either way, so only the device can say so.
  */
 export const PLAYBACK = 'autark.playback';
-/** The shape of the PLAYBACK event, inside calls.voiceEvents: `ms` it stood still, `by` what brought it back (for the log). */
-export interface PlaybackEvent { type: typeof PLAYBACK; still: boolean; ms?: number; by?: string }
+/**
+ * The shape of the PLAYBACK event, inside calls.voiceEvents: `ms` it stood still; for the log also `why` (the player's error,
+ * 'paused', or 'still': it took no more sound) and `by`, what brought it back.
+ */
+export interface PlaybackEvent { type: typeof PLAYBACK; still: boolean; ms?: number; why?: string; by?: string }
 /**
  * Did an answer have any sound on the device? calls.voiceEvents from the media leg without `ms`: it counts the sound and can be
  * asked. calls.voiceControl to it: an answer ended, say it. calls.voiceEvents with `ms`: the last sound was that long ago.
