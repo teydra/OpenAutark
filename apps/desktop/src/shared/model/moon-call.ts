@@ -26,12 +26,12 @@ export interface MoonStep {
   strokes?: MoonStroke[];
 }
 
-/** One finger: down `t` ms from the start, along its points for `d` ms. */
 /** A browser's picture is at most this wide; the places the model names are its pixels. */
 export const PICTURE_WIDTH = 1280;
 
 /** One finger: when it goes down, how long it stays, and the way it takes. */
-export interface MoonStroke { t: number; d: number; points: { x: number; y: number }[] }
+/** `expect`: what a person agreed to where it goes down. */
+export interface MoonStroke { t: number; d: number; points: { x: number; y: number }[]; expect?: ExpectedTarget }
 
 export const MOON_STEPS: readonly MoonStep['do'][] = [
   'press', 'double', 'right', 'hover', 'type', 'add', 'change', 'secret', 'write', 'key', 'scroll', 'drag', 'touch', 'upload', 'back', 'home', 'address',
@@ -48,8 +48,8 @@ export type MoonCall =
   | { op: 'settle' }
   /** `seen`: the look the numbers come from. `expect`: what a person agreed to press; anything else there stops the step. */
   | { op: 'do'; step: MoonStep; seen: number; expect?: ExpectedTarget }
-  /** What the step would press: thing n, or whatever has the focus. For the app's own check (runtime/browser/commit-gate.ts). */
-  | { op: 'aim'; n?: number; seen: number }
+  /** What the step would press: thing n, what is `at` a place of the picture, or whatever has the focus. For the app's own check (runtime/browser/commit-gate.ts). */
+  | { op: 'aim'; n?: number; at?: { x: number; y: number }; seen: number }
   /** `passed`: the app's gate has checked this address, so its site is let through for this one opening. */
   | { op: 'go'; url: string; passed?: boolean }
   | { op: 'find'; text: string }
@@ -94,6 +94,8 @@ export interface MoonAnswer {
   view?: MoonView;
   /** aim; null: that thing is not there any more. */
   target?: TargetRead | null;
+  /** aim at a place: where the link there leads. */
+  to?: string;
   found?: unknown;
   place?: { x: number; y: number };
   /** picture; without one, `why` says why. */

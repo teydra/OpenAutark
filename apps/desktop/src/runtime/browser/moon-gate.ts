@@ -34,7 +34,7 @@ function keySteps(command: MoonCommand): CommitStep[] {
 export function commitSteps(command: MoonCommand): CommitStep[] {
   const steps: CommitStep[] = [];
   switch (command.do) {
-    case 'upload': case 'drag': case 'press': steps.push({ action: 'click' }); break;
+    case 'upload': case 'drag': case 'press': case 'touch': steps.push({ action: 'click' }); break;
     case 'double': steps.push({ action: 'double_click' }); break;
     case 'key': return keySteps(command);
     case 'type': case 'add': case 'change': case 'secret': case 'write':
@@ -74,6 +74,7 @@ function gateOf(asks: () => boolean, judge: (step: CommitStep, target: TargetRea
       return { retry: unread(error instanceof Error ? error.message : String(error)) };
     }
     if (!target) {
+      if (command.do === 'touch') return { retry: unread('nothing could be read at that place') };
       return { retry: command.n === undefined ? unread('what has the focus could not be read') : `${command.n} is not on the page any more` };
     }
     // On a button the key activates that button, not the default submit of its form. Fields keep the normal key rules.

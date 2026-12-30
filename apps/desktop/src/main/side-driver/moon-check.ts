@@ -13,6 +13,12 @@ const STROKE_MS = 15_000;
 
 const whole = (value: unknown, name: string): number | undefined => num(value, name, 0, NUMBER_MAX, true);
 
+function place(value: unknown, name: string): { x: number; y: number } | undefined {
+  if (value === undefined) return undefined;
+  const at = (given: unknown): number => num(given, name, -NUMBER_MAX, NUMBER_MAX) ?? fail(`${name} must be {x, y}.`);
+  return isObject(value) ? { x: at(value.x), y: at(value.y) } : fail(`${name} must be {x, y}.`);
+}
+
 function strokes(value: unknown): MoonStroke[] | undefined {
   if (value === undefined) return undefined;
   const wrong = (): never => fail(`moon step strokes must be up to ${STROKES_MAX} of {t, d, points: {x, y}[]} with at most ${POINTS_MAX} points.`);
@@ -20,10 +26,11 @@ function strokes(value: unknown): MoonStroke[] | undefined {
   const at = (given: unknown, least: number, most: number): number => num(given, 'moon step strokes', least, most) ?? wrong();
   return value.map((stroke: unknown): MoonStroke => {
     if (!isObject(stroke) || !Array.isArray(stroke.points) || stroke.points.length > POINTS_MAX) return wrong();
-    return {
+    return given({
       t: at(stroke.t, 0, STROKE_MS), d: at(stroke.d, 0, STROKE_MS),
       points: stroke.points.map((point: unknown) => (isObject(point) ? { x: at(point.x, -NUMBER_MAX, NUMBER_MAX), y: at(point.y, -NUMBER_MAX, NUMBER_MAX) } : wrong())),
-    };
+      expect: expected(stroke.expect, 'moon step strokes'),
+    });
   });
 }
 
@@ -57,7 +64,7 @@ function callOf(value: Fields): MoonCall {
   switch (op) {
     case 'begin': return { op, human: bool(value.human, 'moon call human') ?? false };
     case 'do': return given({ op, step: stepOf(value.step), seen: seen(), expect: expected(value.expect, 'moon call') });
-    case 'aim': return given({ op, n: whole(value.n, 'moon call n'), seen: seen() });
+    case 'aim': return given({ op, n: whole(value.n, 'moon call n'), at: place(value.at, 'moon call at'), seen: seen() });
     case 'go': return given({ op, url: text(value.url, 'moon call url', 8192, { min: 1 }) ?? fail('go needs a url.'), passed: bool(value.passed, 'moon call passed') });
     case 'find': return { op, text: text(value.text, 'moon call text', 500, { min: 1 }) ?? fail('find needs a text.') };
     case 'place': return { op, n: whole(value.n, 'moon call n') ?? fail('place needs the number of a thing.') };

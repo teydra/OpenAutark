@@ -5,7 +5,7 @@
 
 import type { MoonAnswer, MoonCall, MoonClock, MoonSeat } from './moon-call.ts';
 import { MoonBusy } from './moon-call.ts';
-import { full, picture } from './moon-draw.ts';
+import { full, linkAt, picture } from './moon-draw.ts';
 import { MoonHands } from './moon-hands.ts';
 import { deep } from './moon-look.ts';
 import { MoonPointer } from './moon-pointer.ts';
@@ -69,7 +69,10 @@ export class MoonEngine {
         return { changed, view: await tab.look() };
       }
       case 'do': return this.why(await hands.do(call.step, call.seen, call.expect));
-      case 'aim': return { target: await hands.aim(call.n, call.seen) };
+      case 'aim': {
+        const target = await hands.aim(call.n, call.seen, call.at);
+        return { target, ...(target && call.at ? { to: await linkAt(tab, call.at) } : {}) };
+      }
       case 'go': {
         if (!tab.closed && tab.seat.person?.()) throw new MoonBusy(); // nobody's page is taken away under their hands
         const why = await tab.open(call.url, call.passed);

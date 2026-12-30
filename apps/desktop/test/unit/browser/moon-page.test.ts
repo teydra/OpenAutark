@@ -35,6 +35,8 @@ function tab(id = 'first') {
   const state = {
     spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1,
     focused: true, moveOnKey: false, tag: 'INPUT', focusTarget: null as TargetRead | null, onDown: () => {},
+    link: null as string | null,
+    under: (_x: number, _y: number): TargetRead => ({ role: '', name: '', url }),
     timer: false, // the safety timer of a click ends before the browser answers
   };
   function evaluate(script: string): unknown {
@@ -51,6 +53,8 @@ function tab(id = 'first') {
     if (script.startsWith('__moon.landed(')) return null;
     if (script === 'globalThis.__moon?.end?.()') return undefined;
     if (script.includes('__moon.hand()')) return state.focusTarget;
+    if (script.endsWith('?.href ?? null')) return state.link;
+    if (script.includes('__moon.under(')) return state.under(...script.match(/__moon\.under\(([\d.]+), ([\d.]+)\)/)!.slice(1).map(Number) as [number, number]);
     if (script.includes('__moon.el(')) return { role: 'button', name: state.target, url, inForm: true, formHasPayment: true, formHasText: false };
     throw new Error('unexpected script: ' + script.slice(0, 60));
   }
@@ -302,6 +306,30 @@ test('the real browser gate holds a payment before any input goes out', async ()
   assert.deepEqual(trips, ['begin', 'look', 'aim']);
   assert.deepEqual(one.mouse(), []);
   await page.close();
+});
+
+test('a free touch is held like a press: each finger where it goes down, and what was agreed to must still be there', async () => {
+  const asked: string[] = [];
+  const pay = { role: 'button', name: 'Pay', url, inForm: true, formHasPayment: true };
+  const { one, page } = await setup(false, decliningGate(asked));
+  one.state.under = (x) => (x === 100 ? pay : { role: '', name: '', url });
+  assert.equal(await page.do({ do: 'touch', text: '10,10 60,60' }), null);
+  assert.deepEqual(asked, []);
+  one.sent.length = 0;
+  await assert.rejects(page.do({ do: 'touch', text: '10,10 & 100,50' }), (error) => error instanceof MoonRefused);
+  assert.deepEqual(asked, ['money']);
+  assert.deepEqual(one.mouse(), []);
+  await page.close();
+
+  const agreed = await setup(false, async (_, read) => {
+    const target = await read();
+    agreed.one.state.under = () => ({ ...pay, name: 'Subscribe' });
+    return { expect: { role: target!.role!, name: target!.name! } };
+  });
+  agreed.one.state.under = () => pay;
+  assert.match(String(await agreed.page.do({ do: 'touch', text: '100,50' })), /not what was agreed to/);
+  assert.equal(agreed.one.mouse().some((m) => m.type === 'mousePressed'), false);
+  await agreed.page.close();
 });
 
 test('Enter and Space on a focused Send button ask before any key reaches the page', async () => {

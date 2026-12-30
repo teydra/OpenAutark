@@ -188,7 +188,7 @@ export const MOON_EYES = String.raw`(() => {
         if (child === hit) break;
         hit = child;
       }
-      if (here === doc) return hit;
+      if (here === doc || (!doc && !(hit?.tagName === 'IFRAME' && inside(hit)))) return hit;
       if (hit?.tagName !== 'IFRAME') return null;
       const r = hit.getBoundingClientRect();
       x -= r.left + hit.clientLeft; y -= r.top + hit.clientTop;
@@ -303,5 +303,5 @@ export const MOON_EYES = String.raw`(() => {
     }
     return out;
   }
-  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, spot, cursor, holds, end, mark, set, kind, scroll, find, still, full, rev: () => rev };
+  globalThis.__moon = { el: (i) => items[i]?.el, hand, under: (x, y) => hitAt(x, y), read, spot, cursor, holds, end, mark, set, kind, scroll, find, still, full, rev: () => rev };
 })();`;

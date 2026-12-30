@@ -5,7 +5,7 @@
 
 import { DESCRIBE_TARGET, sameTarget, type ExpectedTarget, type TargetRead } from './commit-target.ts';
 import { MoonBusy, type MoonStep, type MoonThing } from './moon-call.ts';
-import { frame, touch } from './moon-draw.ts';
+import { frame, touch, under } from './moon-draw.ts';
 import { deep, quote, whyNot, type PageDialog, type Refusal } from './moon-look.ts';
 import { Refused, type MoonPointer, type Place } from './moon-pointer.ts';
 import { Halted, type MoonTab } from './moon-tab.ts';
@@ -65,10 +65,11 @@ export class MoonHands {
     }
   }
 
-  /** What a step would press or type into: thing n, or whatever has the focus. */
-  async aim(n: number | undefined, seen: number): Promise<TargetRead | null> {
+  /** What a step would press or type into: thing n, what is at a place of the picture, or whatever has the focus. */
+  async aim(n: number | undefined, seen: number, at?: Place): Promise<TargetRead | null> {
     const { tab } = this;
     if (!tab.current || tab.dialog || tab.looks.ask || seen !== tab.looks.id) return null;
+    if (at) return this.read(await under(tab, at));
     if (n === undefined) return await tab.call<boolean>('holds', null) ? this.read('__moon.hand()') : null;
     const thing = tab.looks.thing(n);
     return thing ? this.read(`__moon.el(${thing.i})`) : null;
@@ -200,7 +201,7 @@ export class MoonHands {
         return (await tab.call<{ moved: boolean }>('scroll', i, step.up ? -1 : 1)).moved ? null : 'there is nothing more to scroll';
       }
       case 'drag': return this.drag(step, expect);
-      case 'touch': return touch(tab, pointer, step.strokes ?? []);
+      case 'touch': return touch(tab, pointer, step.strokes ?? [], (element, agreed) => this.agree(element, agreed));
       case 'upload': return this.upload(step, expect);
       case 'back':
         pointer.sent = true;
