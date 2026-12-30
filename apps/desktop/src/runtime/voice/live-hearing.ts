@@ -15,21 +15,27 @@ import { planAccount, planLoginOf, refreshPlanLogin } from './plan-transcribe.ts
 
 export const LIVE_HEARING_URL = 'wss://api.openai.com/v1/realtime?intent=transcription';
 const MODEL = 'gpt-live-transcribe';
-const OPEN_MS = 8000;
+const OPEN_MS = 8000; // from dialling to "ready", as on the phone (MoonLine.java READY_MS)
 const IDLE_MS = 15_000;
 const LINES = 4;
 
 export interface LiveStep { line: string; sound?: string; end?: boolean; close?: boolean; language?: string }
 export interface LiveTold { state: 'opening' | 'up' | 'gone'; items: Array<{ n: number; words: string }> }
 
-interface Line { state: LiveTold['state']; socket?: WebSocket; ids: string[]; words: string[]; fresh: Set<number>; committed: number; idle?: NodeJS.Timeout }
+interface Line { state: LiveTold['state']; socket?: WebSocket; ids: string[]; words: string[]; fresh: Set<number>; committed: number; idle?: NodeJS.Timeout; late?: NodeJS.Timeout }
 const lines = new Map<string, Line>();
 
-function drop(id: string, line: Line): void {
+/** The line ends; it stays known until the page was told once, or its next question would dial again at once and it would never wait. */
+function drop(line: Line): void {
   line.state = 'gone';
+  clearTimeout(line.late);
+  try { line.socket?.terminate(); } catch { /* closed already */ }
+}
+
+function forget(id: string, line: Line): void {
+  drop(line);
   clearTimeout(line.idle);
   if (lines.get(id) === line) lines.delete(id);
-  try { line.socket?.terminate(); } catch { /* closed already */ }
 }
 
 /** One message of OpenAI; false when the line cannot be trusted any more. */
@@ -47,15 +53,19 @@ export function liveMessage(line: Pick<Line, 'state' | 'ids' | 'words' | 'fresh'
   return true;
 }
 
-function open(s: RuntimeServices, id: string, language: string | undefined): Line {
+function open(s: RuntimeServices, language: string | undefined, url: string, openMs: number): Line {
   const line: Line = { state: 'opening', ids: [], words: [], fresh: new Set(), committed: 0 };
   const dial = (again: boolean): void => {
     const account = planAccount(s), login = account && planLoginOf(account);
     if (!account || !login) throw new WorkforceError('unavailable', 'No ChatGPT plan login is signed in here.');
     assertChargeAllowed(s.settings, account, 'dictation', { now: Date.now() });
-    const socket = line.socket = new WebSocket(LIVE_HEARING_URL, { handshakeTimeout: OPEN_MS, followRedirects: false, maxPayload: 1024 * 1024,
+    // OpenAI can take the connection and never say it is ready; the page's asking would keep such a line open for good
+    clearTimeout(line.late);
+    line.late = setTimeout(() => { if (line.state === 'opening') { s.log.info('live hearing not ready in time', {}); drop(line); } }, openMs);
+    line.late.unref();
+    const socket = line.socket = new WebSocket(url, { handshakeTimeout: openMs, followRedirects: false, maxPayload: 1024 * 1024,
       headers: { Authorization: `Bearer ${login.token}`, ...(login.accountId ? { 'chatgpt-account-id': login.accountId } : {}) } });
-    const lost = () => { if (line.socket === socket && line.state !== 'gone') drop(id, line); };
+    const lost = () => { if (line.socket === socket && line.state !== 'gone') drop(line); };
     socket.on('open', () => socket.send(JSON.stringify({ type: 'session.update', session: { type: 'transcription', audio: { input: {
       format: { type: 'audio/pcm', rate: 24_000 }, transcription: { model: MODEL, delay: 'minimal', ...(language ? { language } : {}) }, turn_detection: null } } } })));
     socket.on('message', (data) => {
@@ -67,7 +77,7 @@ function open(s: RuntimeServices, id: string, language: string | undefined): Lin
       if (line.socket !== socket || line.state !== 'opening') { lost(); return; }
       if (again || !/\b401\b/.test(error.message)) { s.log.info('live hearing not available', { refused: /\b40[13]\b/.test(error.message) }); lost(); return; }
       line.socket = undefined; // a login that ran out: its own Codex server renews it, once
-      void refreshPlanLogin(s, account).then((fresh) => { if (!fresh) drop(id, line); else if (line.state === 'opening') dial(true); }).catch(() => drop(id, line));
+      void refreshPlanLogin(s, account).then((fresh) => { if (!fresh) drop(line); else if (line.state === 'opening') dial(true); }).catch(() => drop(line));
     });
     socket.on('close', lost);
   };
@@ -76,18 +86,19 @@ function open(s: RuntimeServices, id: string, language: string | undefined): Lin
 }
 
 /** Sound for the line `step.line` (opened by its first call), and every piece whose words grew since the last call. */
-export function liveHearing(s: RuntimeServices, step: LiveStep): LiveTold {
+export function liveHearing(s: RuntimeServices, step: LiveStep, url = LIVE_HEARING_URL, openMs = OPEN_MS): LiveTold {
   let line = lines.get(step.line);
-  if (step.close) { if (line) drop(step.line, line); return { state: 'gone', items: [] }; }
+  if (step.close) { if (line) forget(step.line, line); return { state: 'gone', items: [] }; }
+  if (line?.state === 'gone') { forget(step.line, line); return { state: 'gone', items: [] }; }
   if (!line) {
-    if (step.sound || step.end || lines.size >= LINES) return { state: 'gone', items: [] }; // it was closed meanwhile
+    if (step.sound || step.end || [...lines.values()].filter((one) => one.state !== 'gone').length >= LINES) return { state: 'gone', items: [] }; // it was closed meanwhile
     if (!planHears(s.settings.get().routing)) return { state: 'gone', items: [] }; // the person chose another ear
-    line = open(s, step.line, step.language);
+    line = open(s, step.language, url, openMs);
     lines.set(step.line, line);
   }
   clearTimeout(line.idle);
   const mine = line;
-  line.idle = setTimeout(() => drop(step.line, mine), IDLE_MS);
+  line.idle = setTimeout(() => forget(step.line, mine), IDLE_MS);
   line.idle.unref();
   if (line.state === 'up') {
     if (step.sound) line.socket!.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: step.sound }));
