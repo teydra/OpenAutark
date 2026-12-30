@@ -19,11 +19,11 @@ test('each step is told just before it happens, by the name on the page and with
   const { r, steps } = await watched(site, ['t 100 "Private Person"\n101', SEEN], { job: 'Find the number of Private Person.' });
   assert.equal(r.end, 'answer');
   assert.equal(steps[0], 'opening shop.example');
-  assert.equal(steps[1], 'reading shop.example');
+  assert.equal(steps[1], 'choosing the next step');
   const write = steps.indexOf('writing into "Name"');
   const press = steps.indexOf('pressing "Search"');
   assert.ok(write > 1 && press > write, steps.join(' | '));
-  assert.equal(steps.at(-1), 'reading shop.example');
+  assert.equal(steps.at(-1), 'choosing the next step');
   assert.doesNotMatch(steps.join(' | '), /Private Person/);
   assert.ok(steps.every((step, i) => step !== steps[i - 1]), 'the same step is told once');
 });

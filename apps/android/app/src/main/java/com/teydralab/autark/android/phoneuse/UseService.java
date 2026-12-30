@@ -1410,7 +1410,10 @@ public final class UseService extends AccessibilityService {
         return "android".equals(pkg) ? null : pkg;
     }
 
-    Map<String, Object> open(String url, String pkg, String app, Object shortcut) throws UseError {
+    Map<String, Object> open(String url, String pkg, String app, Object shortcut) throws UseError { return open(url, pkg, app, shortcut, OPEN_WAIT_MS); }
+
+    /** `signMs`: how long it waits for any sign of the app. Once its window came up, it gets the time until it can be read. */
+    Map<String, Object> open(String url, String pkg, String app, Object shortcut, long signMs) throws UseError {
         Intent intent;
         Shortcuts.Entry entry = shortcut == null ? null : Shortcuts.find(this, shortcut);
         if (entry != null) {
@@ -1452,7 +1455,7 @@ public final class UseService extends AccessibilityService {
         try {
             try { startActivity(intent); } catch (RuntimeException error) { throw new UseError("conflict", "Android did not open it: " + error.getMessage()); }
             if (entry != null) return awaitEntry(entry, before);
-            if (watchingFront) awaitFront(pkg, app, before);
+            if (watchingFront) awaitFront(pkg, app, before, signMs);
         } finally {
             watchingFront = false;
         }
@@ -1472,6 +1475,8 @@ public final class UseService extends AccessibilityService {
 
     /** How long phone.open waits for its app to come to the front (StepDeadline's 15 s hold this and one tree read). */
     static final long OPEN_WAIT_MS = 6_000;
+    /** A Moonwalk job, with a person waiting beside it: on 30.12.2026 two openings without any sign of the app cost one job 14 s. */
+    static final long MOON_SIGN_MS = 2_500;
     /** Of that, how long a window that came up may take until it can be read. A game's may never be. */
     static final long READABLE_MS = 4_000;
 
@@ -1481,17 +1486,19 @@ public final class UseService extends AccessibilityService {
      * Android tells of a new window one to three seconds before anything in it can be read (emulator, 28.12.2026): it waits for
      * that too, or the agent's next look finds no window, or still the app `before`.
      */
-    private void awaitFront(String pkg, String shown, String before) throws UseError {
-        long until = SystemClock.elapsedRealtime() + OPEN_WAIT_MS;
+    private void awaitFront(String pkg, String shown, String before, long signMs) throws UseError {
+        long began = SystemClock.elapsedRealtime();
+        long until = began + signMs;
         boolean came = false;
         for (int tick = 1; SystemClock.elapsedRealtime() < until; tick++) {
             if (tick % 5 == 0 && authenticationPrompt()) return;
+            if (tick % 5 == 0 && Build.VERSION.SDK_INT >= 33) clearCache(); // Android's kept copy may still name the window before
             AccessibilityNodeInfo front = front(); // an app already in front brings no new window
             String now = front == null ? "" : str(front.getPackageName());
             if (pkg.equals(now)) return;
             if (!came && pkg.equals(cameUp)) {
                 came = true;
-                until = Math.min(until, SystemClock.elapsedRealtime() + READABLE_MS);
+                until = Math.min(began + OPEN_WAIT_MS, SystemClock.elapsedRealtime() + READABLE_MS);
             }
             if (came && !now.isEmpty() && !now.equals(before)) return; // it led on to another app at once: a permission, a sign-in
             try { Thread.sleep(100); }
@@ -1501,7 +1508,7 @@ public final class UseService extends AccessibilityService {
         AccessibilityNodeInfo front = front(); // an app already in front brings no new window: its own window counts
         String now = front == null ? null : str(front.getPackageName());
         if (pkg.equals(now) || pkg.equals(cameUp)) return;
-        throw new UseError("conflict", AppNames.notInFront(shown, pkg, now != null && !now.isEmpty() ? now : cameUp, OPEN_WAIT_MS, Build.VERSION.SDK_INT >= 30));
+        throw new UseError("conflict", AppNames.notInFront(shown, pkg, now != null && !now.isEmpty() ? now : cameUp, SystemClock.elapsedRealtime() - began, Build.VERSION.SDK_INT >= 30));
     }
 
     /** An entry of the `shortcuts` list came up (ShortcutRule.arrived): its own app, or the one it led on to (`front`); else as awaitFront. */

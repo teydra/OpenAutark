@@ -70,10 +70,11 @@ export function heldBack(page: MoonPage, step: MoonLine, n: number, written: Rea
   if (digitOn(page, n) !== null) return 'the keys of a pad go together, with n';
   const kindOf = page.kinds[n] ?? '';
   const sets = seen && /^(?:box|pick)$/.test(kindOf) && page.state[n] === 'off';
+  if (seen && /^(?:box|pick)$/.test(kindOf) && page.state[n] === 'on') return 'this stands on already';
   if (!sets && /^(?:box|pick|choice|upload|item|drawing field)$/.test(kindOf)) return 'you have to see how it is set now';
   if (!/\p{L}/u.test(own) || UNREAD.test(own)) return 'you have to see what it does';
   if (!sets && [...written].some((one) => page.order.includes(one) && !isSearch(page, one))) return 'it may send off what was written here';
-  return isFinal(page, n, page.what[n]) ? 'you have to see what it does' : null;
+  return isFinal(page, n, page.what[n]) ? 'nothing takes this press back: look first' : null;
 }
 
 /**
