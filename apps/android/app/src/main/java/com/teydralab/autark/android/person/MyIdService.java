@@ -583,7 +583,12 @@ public final class MyIdService {
     public Map<String, Object> companies() { return theirs.companies(); }
 
     /** "Add to this device", pressed here: {ok, id}, {reason, on, ...}, or {going} while it runs (`loading` says the end). */
-    public void load(String company, Answer answer) { guarded(answer, () -> theirs.load(company, answer)); }
+    public void load(String company, Answer answer) {
+        guarded(answer, () -> {
+            if (now != null) { now.links.probe(); now.links.wake(); } // a line that died without a word must not take the tap
+            theirs.load(company, answer);
+        });
+    }
 
     public void loading(String company, Answer answer) { guarded(answer, () -> theirs.loading(company, answer)); }
 
