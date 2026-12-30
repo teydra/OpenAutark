@@ -123,7 +123,7 @@ public final class FullAccess {
     private static String why(ShellWhy why) {
         String ended = "Full access has ended on the phone, as at every restart. ";
         switch (why) {
-            case WIFI: return ended + "Android starts it again only on Wi-Fi, and the phone is on none: by itself on one where the person allowed it, on another after Connect in Autark on the phone (Settings, Devices, Full access).";
+            case WIFI: return ended + "Android starts it again only on Wi-Fi, and the phone is on none: by itself on one where the person allowed it, on another after Connect in Autark on the phone (Settings, Meetings, Full access).";
             case ELSEWHERE: return ended + "The phone is on a Wi-Fi where the person has not allowed it yet. They tap Autark's notification on the phone and, if Android asks, Allow. On a Wi-Fi where they allowed it, it starts again by itself.";
             case TAP: return ended + "Android 12 asks the person once after each restart: on Wi-Fi they tap Autark's notification on the phone, then Allow.";
             case PAIR: return "Android no longer knows Autark's key. The person taps Autark's notification on the phone and pairs again.";

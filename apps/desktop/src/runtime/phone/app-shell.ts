@@ -50,7 +50,7 @@ export const RELAY_SPENT = 'ADB through the Autark app has used up what it may m
 // "Switch it on" would send the person looking for a switch that is not there.
 const OWN_ADB = 'ADB works with it over USB or wireless debugging only (knowledge.open devices/adb).';
 export const CANNOT = `This phone cannot have Full access through its Autark app: that takes Android 12 or later, the phone's first user and the full Autark app (not the one from Google Play, not Lite). ${OWN_ADB}`;
-export const APP_TOO_OLD = `The Autark app on this phone is older than Full access. After its next update the person can switch it on there, once (Settings, Devices, Full access). Until then ${OWN_ADB}`;
+export const APP_TOO_OLD = `The Autark app on this phone is older than Full access. After its next update the person can switch it on there, once (Settings, Meetings, Full access). Until then ${OWN_ADB}`;
 
 export interface AppShellDeps {
   bus: Pick<Bus, 'on' | 'emit'>;

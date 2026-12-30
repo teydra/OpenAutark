@@ -43,7 +43,7 @@ const UNHEARD_MS = 20_000;
 const CANNOT = 'Your AI cannot talk on this call';
 const NO_VOICE = `${CANNOT}: it needs ChatGPT Live or GPT-Live, and neither is free now.`;
 const DEAF = `${CANNOT}: this phone kept the sound of an ordinary call to itself. To let it try again, choose the agent for them again in the settings, under Calls from your phone.`;
-const NO_ACCESS = `${CANNOT}: switch on Full access for this phone (Settings, Devices).`;
+const NO_ACCESS = `${CANNOT}: turn on Full access in Autark on the phone (Settings, Meetings).`;
 
 /** The client end of a link that lives in this process. */
 class Loop implements PortSocket {

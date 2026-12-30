@@ -1,8 +1,9 @@
 // Settings › Meetings › Calls from your phone: per calling app on the person's linked Android phone one choice – off, ask them,
 // or an agent answers – and whether its calls are theirs or the company's; one row for all other apps; in the Android app, its
-// notification access. What differs per caller is said to the person's agent and only listed here.
+// notification access and Full access, which an agent needs to talk on a call. What differs per caller is said to the person's agent and only listed here.
 // Owns: these rows. Never: notices a call or decides what becomes of it (runtime/calls/app/).
 
+import { useEffect } from 'preact/hooks';
 import type { AppCallMissing, AppCallRule } from '../../shared/model/app-calls.ts';
 import { openCallAccess, useCallWatch } from '../lib/call-watch.ts';
 import { can } from '../lib/session.ts';
@@ -17,8 +18,8 @@ const MISSING: Record<AppCallMissing, string> = {
   agents: 'Calls ring for you: agents are not allowed on your phone. Allow them in Autark on the phone, under Settings, Devices.',
   screen: 'Calls ring for you: turn on “Use its screen and apps” in Autark on the phone, under Settings, Devices.',
   adb: 'Calls ring for you: this PC does not have adb, Google’s program for Android phones. Your agent can install it.',
-  off: 'Calls ring for you: turn on Full access in Autark on the phone, under Settings, Devices.',
-  waiting: 'Calls ring for you: Full access is on, but has stopped on the phone, for example after a restart. Connect the phone to Wi-Fi and tap Autark’s notification if there is one.',
+  off: 'Calls ring for you: turn on Full access in Autark on the phone, under Settings, Meetings.',
+  waiting: 'Calls ring for you: Full access has stopped on the phone, for example after a restart. Connect the phone to Wi-Fi, then open Full access in Autark there, under Settings, Meetings.',
   old: 'Calls ring for you: update Autark on the phone.',
   none: 'Calls ring for you: this phone cannot have Full access. It takes Android 13 or newer, the phone’s main user and Autark from our website, not from Google Play.',
   android: 'Calls ring for you: an agent can talk only on Android 13 or newer.',
@@ -36,6 +37,11 @@ function PhoneCallRows() {
   const { apps = [], others = 'off', exceptions = [], helpers = [], helperUnavailable } = list.data ?? {};
   const answers = apps.some((rule) => rule.mode === 'agent' && rule.agentId);
   const phone = useAsync(async () => (answers && can('appCalls.missing') ? rpc.call('appCalls.missing') : undefined), [answers]);
+  useEffect(() => { // back from the app's own page of Full access
+    const again = () => { if (document.visibilityState === 'visible') void phone.reload(); };
+    document.addEventListener('visibilitychange', again);
+    return () => document.removeEventListener('visibilitychange', again);
+  }, [answers]);
   const ready = phone.data && (phone.data.missing ? MISSING[phone.data.missing] : ANSWERS);
   const save = async (change: () => Promise<unknown>) => {
     await act(change, 'Could not save');
@@ -60,6 +66,11 @@ function PhoneCallRows() {
       {access !== null && (
         <Row label="Notification access on this phone" hint={access ? 'On' : 'Off: calls on this phone are not noticed.'}>
           <button type="button" class="button secondary small" onClick={openCallAccess}>Open Android settings</button>
+        </Row>
+      )}
+      {/\bAutarkFullAccess\/1\b/.test(navigator.userAgent) && (
+        <Row label="Full access on this phone" hint="Lets an agent answer and talk on calls.">
+          <button type="button" class="button secondary small" onClick={() => { location.href = 'autark-app:full-access'; }}>Open</button>
         </Row>
       )}
       {list.error && <Note tone="error">{list.error}</Note>}
