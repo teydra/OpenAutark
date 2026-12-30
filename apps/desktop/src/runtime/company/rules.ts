@@ -116,6 +116,11 @@ export function mayAccept(numbers: Numbers, decider: string, forUser: number | '
   return own ? 'Only a device of the person whose My ID was typed confirms it.' : 'Only a device of that person or of a CEO adds a device for an existing person.';
 }
 
+/** The same for a decline: as mayAccept, but a Company ID join any CEO's device declines, also one that names another CEO. */
+export function mayDecline(numbers: Numbers, decider: string, forUser: number | 'new', own = false): string | undefined {
+  return !own && isCeoDevice(numbers, decider) ? undefined : mayAccept(numbers, decider, forUser, own);
+}
+
 /**
  * A refusal, or undefined: the device with key `decider` may let go of `device`, which is held here (heard.ts). As mayAccept for an
  * existing person, except that what is held does not count as a device its person has: a CEO whose only PC waits here could never

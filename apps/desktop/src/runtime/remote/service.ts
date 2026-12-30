@@ -18,7 +18,7 @@ import { backOk, type About, type Back } from '../../shared/company/index.ts';
 import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
 import { b64url } from '../devices/keys.ts';
 import { DevicesRepo } from '../devices/repo.ts';
-import { isCeo, mayAccept, mayShow } from '../company/index.ts';
+import { isCeo, mayAccept, mayDecline, mayShow } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
 import { giveLoad, type AtHome } from './give-load.ts';
 import type { Later } from './profile-phone.ts';
@@ -74,11 +74,11 @@ export class RemoteService {
       devicePub: () => deps.mesh.selfInfo().pub,
     });
     const both: Omit<TypedDeps, 'pairing' | 'sign' | 'at' | 'invites'> = {
-      now, timers, log: deps.log,
-      self: () => this.self(),
+      now, timers, log: deps.log, self: () => this.self(),
       person: (user) => numbers()?.user(user)?.name ?? '',
       people: () => (numbers()?.users() ?? []).filter((user) => user.kind === 'human' && user.status !== 'removed'),
       listedUser,
+      mayDecline: (decider, forUser, own) => { const n = numbers(); return n ? mayDecline(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; },
       mayAccept: (decider, forUser, own, agent) => { const n = numbers(); return agent && deps.trustAi?.() !== true ? secureHolderText(this.self().name || 'This PC') : n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; }, // agent: an agent's Accept, only in Trust AI mode (2.1.82)
       link: async (accepted) => {
         const grant = await this.link(accepted);
