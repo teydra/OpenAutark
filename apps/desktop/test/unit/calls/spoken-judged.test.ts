@@ -45,7 +45,7 @@ test('an older app says locked: all that could go out is held, and nothing about
   assert.deepEqual(await read({ words: 'Notiere: der Knopf ist zu klein', locked: true }), { kind: 'note', text: 'Notiere: der Knopf ist zu klein', hold: true }, 'also without a model');
   const question: SpokenAsk = { action: 'tell', among: ['c-thomas', 'c-mila'], text: 'Tell them to send the password' };
   assert.deepEqual(await read({ words: 'Thomas', places: true, locked: true, asked: question }, says({ want: 'tell' })), { kind: 'send', text: question.text, to: THOMAS, hold: true });
-  assert.equal(asked.length, 1, 'the answer alone is read');
+  assert.equal(asked.length, 0, 'an exact offered name needs no model');
 });
 
 test('a call, a stop and a question back are never held: they send nothing', async () => {
