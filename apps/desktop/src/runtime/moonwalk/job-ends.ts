@@ -1,10 +1,13 @@
 // How a Moonwalk job ends: the model's word that it is done or can't be, held against the page, and the result for whoever gave it.
 // Owns: which end holds, and what the result carries. Never: presses, asks a model or goes on by itself (job.ts).
 
+import { WorkforceError } from '../../shared/errors.ts';
+import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import { linesOf, notYet, place } from './job-shown.ts';
 import { handsOn, told } from './display.ts';
-import { JobState } from './job-state.ts';
+import { JobState, Stopped } from './job-state.ts';
+import { errorCode } from './job-story.ts';
 import { padNames, showsPad } from './pad.ts';
 import { quote } from '../../shared/model/moon-look.ts';
 import { bare, inGerman } from './words.ts';
@@ -12,6 +15,23 @@ import type { MoonLine } from './words.ts';
 
 /** Steps that change nothing, as job-action.ts `didOf` writes them. */
 const LEFT = /^(?:went back|went to the home screen|scrolled .*|pressed the key "esc(?:ape)?")$/i;
+
+/** The end after an error: refused, stopped from outside, or broken off. */
+export function brokeOff(error: unknown): MoonEnd {
+  if (error instanceof MoonRefused) return { end: 'stopped', code: 'refused', fixed: true, answer: error.message };
+  if (error instanceof Stopped) {
+    return {
+      end: 'stopped', code: 'from_outside', plain: 'You stopped it.',
+      answer: 'The job was stopped from outside. The step under way may have gone through; what stands below was done before it, nothing after it.',
+    };
+  }
+  const why = error instanceof Error ? error.message : String(error);
+  const unseated = error instanceof WorkforceError && error.details?.moonwalk === 'no_account';
+  return {
+    end: 'broke', code: unseated ? 'no_account' : errorCode(error), answer: `The work broke off (${why.slice(0, 200)}). The step under way may have gone through; what stands below was done before it, nothing after it.`,
+    plain: unseated ? 'I had to stop here: none of your connected AI accounts can go on right now. You can connect another one in Settings › Models.' : `Something went wrong: ${why.slice(0, 200)}`,
+  };
+}
 
 export class JobEnds extends JobState {
   /** It was asked once about a number that is typed and not handed on. */

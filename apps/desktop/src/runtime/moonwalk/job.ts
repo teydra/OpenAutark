@@ -9,7 +9,6 @@
 // or touches a browser, a model or a stored value itself; it works on the seams of types.ts. Nothing of it runs on after the
 // result: open calls are cancelled.
 
-import { WorkforceError } from '../../shared/errors.ts';
 import { isFinal } from './ahead.ts';
 import { isTrouble, nameOf } from './job-page.ts';
 import type { Read } from './job-page.ts';
@@ -23,10 +22,10 @@ import { changes, inGerman, meant, parse, quotedOnly, repeatsName } from './word
 import type { MoonFound, MoonRole } from './types.ts';
 import type { MoonLine } from './words.ts';
 import { act } from './job-action.ts';
+import { brokeOff } from './job-ends.ts';
 import { handsOn, numberTexts, takesBack } from './display.ts';
 import { digitOn, keyFor, signsIn } from './pad.ts';
 import { JobNext } from './job-next.ts';
-import { Stopped } from './job-state.ts';
 import type { MoonJob } from './job-state.ts';
 
 export type { MoonJob } from './job-state.ts';
@@ -68,21 +67,7 @@ class Walk extends JobNext {
     try {
       await this.walk();
     } catch (error) {
-      if (error instanceof MoonRefused) {
-        this.end = { end: 'stopped', code: 'refused', fixed: true, answer: error.message };
-      } else if (error instanceof Stopped) {
-        this.end = {
-          end: 'stopped', code: 'from_outside', plain: 'You stopped it.',
-          answer: 'The job was stopped from outside. The step under way may have gone through; what stands below was done before it, nothing after it.',
-        };
-      } else {
-        const why = error instanceof Error ? error.message : String(error);
-        const unseated = error instanceof WorkforceError && error.details?.moonwalk === 'no_account';
-        this.end = {
-          end: 'broke', code: unseated ? 'no_account' : errorCode(error), answer: `The work broke off (${why.slice(0, 200)}). The step under way may have gone through; what stands below was done before it, nothing after it.`,
-          plain: unseated ? 'I had to stop here: none of your connected AI accounts can go on right now. You can connect another one in Settings › Models.' : `Something went wrong: ${why.slice(0, 200)}`,
-        };
-      }
+      this.end = brokeOff(error);
     }
     this.handBack();
     return this.result(this.end ?? { end: 'broke', code: 'no_answer', answer: 'The work ended without an answer.' });
@@ -460,6 +445,4 @@ class Walk extends JobNext {
       return '';
     }
   }
-
-
 }
