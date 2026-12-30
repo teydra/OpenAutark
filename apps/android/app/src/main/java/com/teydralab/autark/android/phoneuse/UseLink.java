@@ -285,13 +285,19 @@ public final class UseLink {
             @Override public void result(Object result) {}
             @Override public void error(String message) {} // an older one starts it with the job
         };
-        Runnable toPc = () -> call(MoonWay.WARM, Json.map(), nobody);
-        steps.post(() -> routed(MoonWay.WARM, Json.map(), new Answer() {
+        moonWarm(Json.map(), nobody);
+    }
+
+    /** One moonwalk.warm to the runtime that will do the job. */
+    void moonWarm(Map<String, Object> params, Answer answer) {
+        Runnable toPc = () -> call(MoonWay.WARM, params, answer);
+        if (!steps.post(() -> routed(MoonWay.WARM, params, new Answer() {
             @Override public void result(Object result) {
                 if (result instanceof Map && Boolean.FALSE.equals(((Map<?, ?>) result).get("ready"))) steps.post(toPc); // no account here: the PC will do it
+                else answer.result(result);
             }
             @Override public void error(String message) { steps.post(toPc); }
-        }, toPc));
+        }, toPc))) answer.error(UNLINKED);
     }
 
     /** Whether a Moonwalk on this phone can start now: on the PC or on the phone itself. */

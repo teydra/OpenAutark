@@ -58,6 +58,7 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
         if (!listen()) return false;
         UseLink.onMoon(data -> main.post(() -> state(data)));
         bubble.session(this);
+        calls.apps();
         stateAt = now();
         main.postDelayed(looking, LOOK_MS);
         if (!first.trim().isEmpty()) talk.words(first);

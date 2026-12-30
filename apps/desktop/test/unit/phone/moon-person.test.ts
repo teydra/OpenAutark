@@ -6,12 +6,14 @@ import { after, test } from 'node:test';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { PhoneStepOptions } from '../../../src/runtime/phone/driver.ts';
+import { appAhead, keepApps } from '../../../src/runtime/phone/moon-ahead.ts';
 import { startPhoneMoon } from '../../../src/runtime/phone/moon-person.ts';
 import type { EventMap } from '../../../src/shared/api/events.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 import { cleanupB055 } from '../browser/b055-fakes.ts';
+import { entered } from '../models/harness.ts';
 import { noPause } from '../moonwalk/ask-company.ts';
 import { driverOf, HOME, INBOX, models, numberOf, services } from './moon-rig.ts';
 import { PretendPhone, type Row } from './pretend-phone.ts';
@@ -76,7 +78,7 @@ async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnl
   const mock = models(worker);
   const live = moonLiveOf(all as RuntimeServices);
   return {
-    phone, order, lines, steps, paid, live, mock, driver,
+    phone, order, lines, steps, paid, live, mock, driver, services: all as RuntimeServices,
     start: (job = JOB) => startPhoneMoon(all as RuntimeServices, job, MINE, { fetch: mock.fetch, pause: noPause }),
     end: () => live.state().jobs[0]?.end, notices: () => of('notify'), states: () => of('moonwalk.state') as MoonwalkState[],
   };
@@ -100,6 +102,19 @@ test('Autark steps aside, Moonwalk works the phone, and the answer stands in the
   assert.ok(r.paid.length > 0 && r.paid.every((row) => row.agentId === HUMAN_ID && row.ref === `moonwalk:${running!.id}`), 'the person pays for their own job');
   assert.ok(r.steps.every((step) => step.by === 'Moonwalk' && /^moonwalk:[0-9a-f-]{36}$/.test(step.job!) && step.job === r.steps[0]!.job && step.agent === undefined));
   assert.doesNotMatch(JSON.stringify([r.states(), r.lines, r.notices()]), /test-marker/);
+});
+
+test('a job whose app opened while they still spoke begins there, without the way over the home screen', async () => {
+  const r = await rig({ worker: [ANSWER] });
+  const accounts = r.services.accounts as unknown as { upsert(one: unknown, loud: boolean): void; remove(id: string): void };
+  accounts.upsert(entered('acc_openai', 'openai'), false);
+  keepApps(r.services, MINE.id, ['Mail']);
+  assert.equal(await appAhead(r.services, MINE.id, 'open Mail and', async () => Response.json({ answers: [{ type: 'choice', choice: '0', confidence: 0.97 }], usage: { input_tokens: 200 } })), 'Mail');
+  accounts.remove('acc_openai'); // the job itself runs on the key it has
+  await r.start('Open Mail and see if Anna wrote');
+  assert.ok(!r.order.includes('key home'), r.order.join());
+  assert.deepEqual(r.driver.opened, ['Mail']);
+  assert.equal(r.end()!.kind, 'answer');
 });
 
 test('words in the instant the job ends become its next order on the same screen, and one notice tells both', async () => {

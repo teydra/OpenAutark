@@ -4,6 +4,7 @@ package com.teydralab.autark.android.phoneuse;
 
 import android.os.Handler;
 import com.teydralab.autark.android.relay.Json;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -15,6 +16,8 @@ final class BubbleMoon implements MoonTalk.Calls {
 
     private final UseLink link;
     private final Handler main;
+    /** This phone's apps, as they stood when the session began. */
+    private volatile List<String[]> icons = List.of();
 
     BubbleMoon(UseLink link, Handler main) {
         this.link = link;
@@ -38,15 +41,42 @@ final class BubbleMoon implements MoonTalk.Calls {
         call("moonwalk.heard", told, NOBODY);
     }
 
+    /** Tells the names under this phone's icons, so that an app is known while its name is being said. */
+    void apps() {
+        UseService service = UseService.current();
+        if (service == null) return;
+        new Thread(() -> {
+            icons = service.clearApps();
+            List<String> names = new ArrayList<>();
+            for (String[] icon : icons) names.add(icon[0].trim());
+            if (!names.isEmpty()) link.moonWarm(Json.map("apps", names), answer(MoonWay.WARM, NOBODY)); // an older PC refuses them and opens the app with the job
+        }, "autark-apps").start();
+    }
+
+    @Override public void ahead(String words, MoonTalk.Reply reply) {
+        if (icons.isEmpty()) reply.done(null, null, null);
+        else link.moonWarm(Json.map("words", words), answer(MoonWay.WARM, reply));
+    }
+
+    @Override public void open(String app) {
+        UseService service = UseService.current();
+        String[] icon = AppNames.match(icons, app);
+        if (service != null && icon != null) new Thread(() -> service.openAhead(icon), "autark-open").start(); // reading what is in front may take a moment
+    }
+
     /** What all jobs do now, for a session that heard nothing for a while (the link was away). */
     void look(MoonTalk.Reply reply) { call("moonwalk.state", Json.map(), reply); }
 
     private void call(String method, Map<String, Object> params, MoonTalk.Reply reply) {
-        link.callCurrentAsync(method, params, new UseLink.Answer() {
+        link.callCurrentAsync(method, params, answer(method, reply));
+    }
+
+    private UseLink.Answer answer(String method, MoonTalk.Reply reply) {
+        return new UseLink.Answer() {
             @Override public void result(Object state) { main.post(() -> reply.done(state, null, null)); }
             @Override public void error(String message) { error(message, null); }
             @Override public void error(String message, String code) { main.post(() -> reply.done(null, plain(method, message, code), code)); }
-        });
+        };
     }
 
     /** An older PC knows no session: it has no `moonwalk.say`, and refuses a start with `earlier`. */

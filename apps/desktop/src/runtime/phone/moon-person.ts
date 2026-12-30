@@ -19,6 +19,7 @@ import { moonWords } from '../moonwalk/work.ts';
 import type { AppPhones } from './app-driver.ts';
 import { MOONWALK } from './bubble-input.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
+import { takeApp } from './moon-ahead.ts';
 import { OWN_APP } from './old-app.ts';
 import { PHONE_RULES } from './moon-rules.ts';
 import { screenOf as readScreen } from './moon-run.ts';
@@ -48,11 +49,13 @@ export function startPhoneMoon(services: RuntimeServices, words: string, device:
     return there;
   });
   const job = words.trim();
+  let app = takeApp(services, device.id); // they named it, and the phone has it open or opening
   const live = list.begin({ job, phone: device.name, device: device.id, step: PHONE_READING });
   live.listen(); // the phone still opens: what they say meanwhile is kept for the job
   const hand: Hand = { paused: false, ended: false };
+  const begins = (): string | undefined => { const first = app; app = undefined; return first; }; // what they add later goes on where the job stands
   const late = (): string => (hand.ended ? '' : live.late()); // ✕ on the phone is a stop too
-  return withLateWords({ late, order: live.order, signal: live.signal }, order, (next) => work(services, screen, { job: next, id: device.id }, live, hand, options).catch((error: unknown) => {
+  return withLateWords({ late, order: live.order, signal: live.signal }, order, (next) => work(services, screen, { job: next, id: device.id, app: begins() }, live, hand, options).catch((error: unknown) => {
     services.log.warn('moonwalk: the person\'s job on the phone ended early', { job: shortId(live.id), ...errorSpot(error) });
     live.story.broke(error);
     return failedEnd(services, error, { stopped: live.signal.aborted || hand.ended, yours: hand.paused ? YOURS : undefined });
@@ -72,25 +75,25 @@ function screenOf(services: RuntimeServices, id: string): Screen {
   return phones.moon;
 }
 
-async function work(services: RuntimeServices, screen: Screen, { job, id }: { job: string; id: string }, live: MoonHandle, hand: Hand, options: MoonLineOptions): Promise<MoonwalkEnd> {
+async function work(services: RuntimeServices, screen: Screen, { job, id, app }: { job: string; id: string; app?: string }, live: MoonHandle, hand: Hand, options: MoonLineOptions): Promise<MoonwalkEnd> {
   const { signal } = live;
   const run = `moonwalk:${live.id}`;
   const release = screen.holdMoon?.(id, run);
   try {
-    return await onPhone(services, screen, job, id, live, hand, options, { job: run, by: MOONWALK, signal });
+    return await onPhone(services, screen, { job, id, app }, live, hand, options, { job: run, by: MOONWALK, signal });
   } finally { release?.(); }
 }
 
-async function onPhone(services: RuntimeServices, screen: Screen, job: string, id: string, live: MoonHandle, hand: Hand, options: MoonLineOptions, step: PhoneStepOptions): Promise<MoonwalkEnd> {
+async function onPhone(services: RuntimeServices, screen: Screen, { job, id, app }: { job: string; id: string; app?: string }, live: MoonHandle, hand: Hand, options: MoonLineOptions, step: PhoneStepOptions): Promise<MoonwalkEnd> {
   const { signal } = live;
   const phone = watched(screen, hand);
   // Too old, paused or switched off: said while Autark is still in front.
   const first = await phone.moon!(id, {}, step) as { screen?: unknown };
   // A start from the floating bubble or by voice keeps the person's app, unlike the sheet in Autark.
-  if (OWN_APP.test(readScreen(first?.screen)?.pkg ?? '')) await phone.key(id, 'home', step);
+  if (!app && OWN_APP.test(readScreen(first?.screen)?.pkg ?? '')) await phone.key(id, 'home', step);
   const yours = (): string | undefined => (hand.paused && !signal.aborted ? YOURS : undefined);
   const worked = await workPhoneMoon(services, {
-    job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
+    job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, app, step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
     onAsk: live.ask, listen: live.listen, parts: true,
   }, { plan: takeWarm(services, PHONE_RULES), ...options });
