@@ -166,6 +166,9 @@ over 127.0.0.1. No PC and no server in between, and no sign-in is moved for it (
   life they are not.
 - **Warm.** Under proot a program's start costs more than a question. So `moonwalk.warm` starts the plan's program when the session opens, and again after each job
   (`runtime/moonwalk/warm.ts`); the job takes it over, and nobody's is closed after two minutes. A key needs no program; with an OpenAI key the connection to Luna Decisions is opened then too.
+- **Ahead.** With an OpenAI key an app opens while its name is still being said. The app tells the names under its icons once (`moonwalk.warm`, `apps`) and
+  the words as they come (`words`); Luna sees only the names that stand in those words, and `app` in the answer is one it is sure of. The app opens it itself
+  (`UseService.openAhead`), never behind the lock, and the job begins in it (`runtime/phone/moon-ahead.ts`). Nothing but opening goes ahead of the whole sentence.
 - **Where the seconds go.** The runtime that does the job writes the times into its own `logs/runtime.log`, here under `~/.autark` in the
   phone's Linux: `moonwalk warm` once (`start` the program's start, `saved` the part of it that was over before the job) and
   `moonwalk step` for each step (`thinking`, `first`, `doing`, `rest`, in ms). Numbers only, nothing of the job or the screen.

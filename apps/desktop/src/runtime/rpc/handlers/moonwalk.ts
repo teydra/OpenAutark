@@ -15,6 +15,7 @@ import { placeNow } from '../../computer/moon-place.ts';
 import { maybePart, startInParts } from '../../computer/moon-start.ts';
 import { moonMarksOf } from '../../moonwalk/marks.ts';
 import { warmMoon } from '../../moonwalk/warm.ts';
+import { appAhead, keepApps } from '../../phone/moon-ahead.ts';
 import { startPhoneMoon } from '../../phone/moon-person.ts';
 import { PHONE_RULES } from '../../phone/moon-rules.ts';
 import { callerDeviceName } from '../device-name.ts';
@@ -75,19 +76,24 @@ export function register(table: HandlerTable): void {
   });
 
   table.add('moonwalk.warm', { agent: 'person', secure: true, params: {
-    type: 'object', description: 'The person opened the moon: the model of the job they are about to say gets ready, for a phone or with `pc` for this PC\'s programs. `look`, with `pc`: they pause, so the window in front is read ahead for it. `words`, with `pc`: what they said so far of a sentence that may go on; a program it surely asks for is opened already; empty: they put the moon away, so nothing opens any more. ready false: no account here can work.',
-    properties: { pc: { type: ['boolean', 'null'] }, look: { type: ['boolean', 'null'] }, words: { type: ['string', 'null'], maxLength: 4000 } }, additionalProperties: false,
-  } }, (params, ctx) => {
+    type: 'object', description: 'The person opened the moon: the model of the job they are about to say gets ready, for a phone or with `pc` for this PC\'s programs. `look`, with `pc`: they pause, so the window in front is read ahead for it. `words`, with `pc`: what they said so far of a sentence that may go on; a program it surely asks for is opened already; empty: they put the moon away, so nothing opens any more. Without `pc`, from a phone: `apps` = the names under its icons, and `words` brings back `app`, the one of them they surely ask for, for the phone to open. ready false: no account here can work.',
+    properties: { pc: { type: ['boolean', 'null'] }, look: { type: ['boolean', 'null'] }, words: { type: ['string', 'null'], maxLength: 4000 }, apps: { type: ['array', 'null'], maxItems: 400, items: { type: 'string', maxLength: 80 } } }, additionalProperties: false,
+  } }, async (params, ctx) => {
     personsTabs(ctx);
     const o = input(params ?? {});
-    onlyKeys(o, ['pc', 'look', 'words']);
+    onlyKeys(o, ['pc', 'look', 'words', 'apps']);
     const pc = optBool(o, 'pc');
     const words = optText(o, 'words', { max: 4000, multiline: true, allowEmpty: true });
+    const apps = optStrings(o, 'apps', { maxItems: 400, max: 80 });
+    if (pc && apps) throw new WorkforceError('bad_request', '`apps` are a phone\'s: leave out `pc`.');
+    if (apps) keepApps(ctx.services, callersPhone(ctx).id, apps);
     if (pc && optBool(o, 'look')) glanceAhead(ctx.services);
     if (pc && words === '') { dropAhead(ctx.services); return { ready: false }; }
     if (pc && words) hearAhead(ctx.services, words);
     else if (pc) listPrograms(ctx.services);
-    return { ready: warmMoon(ctx.services, pc ? PC_RULES : PHONE_RULES) };
+    const ready = warmMoon(ctx.services, pc ? PC_RULES : PHONE_RULES);
+    const app = !pc && words ? await appAhead(ctx.services, callersPhone(ctx).id, words) : undefined;
+    return { ready, ...(app ? { app } : {}) };
   });
 
   table.add('moonwalk.stop', { agent: 'person', secure: true, params: {

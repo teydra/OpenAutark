@@ -3,15 +3,12 @@
 // Owns: per runtime the names of this PC's programs, the one question on its way, and what was opened last. Never: opens anything
 // while a job of theirs runs, says what counts as sure (moonwalk/app-said.ts), or finds the window that comes up (moon-side.ts).
 
-import { HUMAN_ID } from '../../shared/ids.ts';
-import { bookTurnCost, priceAttempt } from '../agents/turn-cost.ts';
 import { moonLiveOf } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { FetchFn } from '../engines/http/common.ts';
-import { combineCosts } from '../models/pricing.ts';
-import { appBody, appSaid, askable, namedApps } from '../moonwalk/app-said.ts';
-import { decide, quickAccount } from '../moonwalk/ask-quick.ts';
-import { moonSafe } from '../moonwalk/work.ts';
+import { askApp } from '../moonwalk/app-ask.ts';
+import { askable } from '../moonwalk/app-said.ts';
+import { quickAccount } from '../moonwalk/ask-quick.ts';
 import { personCaller } from './moon-early.ts';
 import { computerFor } from './moon-place.ts';
 import { windowNamed, type PcAhead } from './moon-windows.ts';
@@ -19,7 +16,6 @@ import type { ComputerService } from './service.ts';
 
 export type AheadComputer = Pick<ComputerService, 'canControl' | 'windows' | 'focusWindow' | 'launch' | 'programNames'>;
 
-const REF = 'moonwalk:ahead';
 /** What was installed since then is opened when the sentence is over, as before. */
 const NAMES_MS = 10 * 60_000;
 /** So long after they last asked for it a program is where their job begins. */
@@ -55,19 +51,11 @@ export function hearAhead(s: RuntimeServices, words: string, given: { computer?:
   if (!computer?.canControl() || words === ahead.heard || moonLiveOf(s).mine()) return;
   ahead.heard = words;
   if (ahead.asking) { ahead.next = words; return; }
-  const named = namedApps(ahead.names, words);
-  const account = named.length ? quickAccount(s) : undefined;
-  if (!account || moonSafe(s, words) !== words) return;
   ahead.asking = true;
   const { round } = ahead;
-  const from = performance.now();
-  void decide(s, account, appBody(words, named, 'pc'), AbortSignal.timeout(OPEN_MS), {
-    fetch: given.fetch,
-    onUsage: (used) => bookTurnCost(s, HUMAN_ID, REF, combineCosts([priceAttempt(s, used, used.usage, REF)])),
-  }).then(async (answer) => {
-    const said = appSaid(answer, named);
+  void askApp(s, words, ahead.names, 'pc', given.fetch).then(async (said) => {
     if (!said || round !== ahead.round || moonLiveOf(s).mine()) return; // the job began without it, or the moon is closed
-    await openAhead(s, ahead, computer, said.app, { asked: Math.round(performance.now() - from), sure: said.sure });
+    await openAhead(s, ahead, computer, said.app, { asked: said.asked, sure: said.sure });
   }).catch(() => {}).finally(() => { // the job opens it itself then
     ahead.asking = false;
     const { next } = ahead;

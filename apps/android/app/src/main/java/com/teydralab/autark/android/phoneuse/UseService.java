@@ -1529,6 +1529,19 @@ public final class UseService extends AccessibilityService {
         if (Thread.currentThread().isInterrupted()) throw new UseError("timeout", "The step ran out of time on the phone; nothing more was done.");
     }
 
+    /** The icons whose name means one app here, without Autark's own. Reading every name takes a moment: not on the main thread. */
+    List<String[]> clearApps() { return AppNames.clear(launcherApps(), getPackageName()); }
+
+    /** Brings an icon's app to the front while the person still says their job. Not behind the lock, over a password or fingerprint question,
+     *  while phone use is paused or an agent works here; then the job that follows opens it, or says why not. */
+    void openAhead(String[] icon) {
+        if (!state.acting() || state.shownRun() != null || locked() || authenticationPrompt()) return;
+        AccessibilityNodeInfo root = front();
+        if (root != null && icon[1].equals(str(root.getPackageName()))) return;
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(icon[1], icon[2]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(intent); } catch (RuntimeException gone) { /* the job says what is wrong with it */ }
+    }
+
     /** The launcher's icons: {the name under the icon, package, activity} each (the manifest's launcher query makes them
      *  visible on Android 11+). */
     private List<String[]> launcherApps() {

@@ -9,13 +9,18 @@ package com.teydralab.autark.android.phoneuse;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TreeSet;
 
 final class AppNames {
     /** How many names the AI reads when none fits. */
     static final int LISTED = 80;
+
+    /** What the PC takes of them (rpc/handlers/moonwalk.ts). */
+    private static final int CLEAR_MOST = 400, CLEAR_LENGTH = 80;
 
     private AppNames() {}
 
@@ -23,6 +28,18 @@ final class AppNames {
     static String[] match(List<String[]> apps, String name) {
         List<String[]> fit = close(apps, key(name));
         return fit.size() == 1 ? fit.get(0) : null;
+    }
+
+    /** The icons a name means one app with, for what the person asks for while they still speak: no two of the same name, and not `own`. */
+    static List<String[]> clear(List<String[]> apps, String own) {
+        Map<String, Integer> times = new HashMap<>();
+        for (String[] app : apps) times.merge(key(app[0]), 1, Integer::sum);
+        List<String[]> out = new ArrayList<>();
+        for (String[] app : apps) {
+            String label = app[0] == null ? "" : app[0].trim();
+            if (out.size() < CLEAR_MOST && !key(label).isEmpty() && label.length() <= CLEAR_LENGTH && !label.matches("(?s).*\\p{Cntrl}.*") && times.get(key(label)) == 1 && !own.equals(app[1])) out.add(app);
+        }
+        return out;
     }
 
     /** What I read when no app clearly is `name`: the apps that fit it (with their packages), else the phone's apps. */

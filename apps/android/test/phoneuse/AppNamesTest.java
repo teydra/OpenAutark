@@ -36,6 +36,18 @@ public final class AppNamesTest {
         check(AppNames.match(apps, "s") == null, "several names start with it: none is guessed");
         check(AppNames.match(apps, "Banking") == null, "two icons with the very same name: none is guessed");
         check(AppNames.match(apps, "  ") == null && AppNames.match(apps, null) == null, "no name, no app");
+        // What the PC gets to hear while the person speaks: names that mean one app, never this one
+        List<String[]> more = new java.util.ArrayList<>(apps);
+        more.add(new String[] { " Autark ", "com.teydralab.autark", "Main" });
+        more.add(new String[] { "...", "x.dots", "Main" });
+        more.add(new String[] { null, "x.none", "Main" });
+        more.add(new String[] { "Two\nlines", "x.lines", "Main" });
+        more.add(new String[] { "x".repeat(81), "x.long", "Main" });
+        StringBuilder clear = new StringBuilder();
+        for (String[] app : AppNames.clear(more, "com.teydralab.autark")) clear.append(app[0]).append('|');
+        check("SimplySign|Secure Folder|Google Wallet|Wispr Flow|Échéancier|".equals(clear.toString()), "no twins, not itself, no odd names: " + clear);
+        for (int i = 0; i < 500; i++) more.add(new String[] { "App " + i, "x.app" + i, "Main" });
+        check(AppNames.clear(more, "").size() == 400, "as many as the PC takes");
         String several = AppNames.missing(apps, "s");
         check(several.contains("SimplySign (com.assecods.certum.simplysign)") && several.contains("Secure Folder") && several.contains("I open one"), "the close names: " + several);
         String twins = AppNames.missing(apps, "banking");
