@@ -2,10 +2,11 @@
 // late – and what pays, sends or deletes waits for the worker, whatever was prepared.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { heldBack } from '../../../src/runtime/moonwalk/ahead.ts';
+import { heldBack, isFinal } from '../../../src/runtime/moonwalk/ahead.ts';
 import { quickSaid } from '../../../src/runtime/moonwalk/quick.ts';
-import { parse } from '../../../src/runtime/moonwalk/words.ts';
-import { StagePage, A, B, F } from '../moonwalk/job-stage.ts';
+import type { MoonPage } from '../../../src/runtime/moonwalk/types.ts';
+import { parse, type MoonLine } from '../../../src/runtime/moonwalk/words.ts';
+import { StagePage, A, B, F, play, count } from '../moonwalk/job-stage.ts';
 import { button, field, ROOT, work, words, type Aim } from './moon-job.ts';
 import type { PretendPhone, Row } from './pretend-phone.ts';
 
@@ -42,6 +43,24 @@ test('a press that cannot be taken back goes once in an answer, however often it
   assert.match(twice.seen[1]!, /stands twice in this answer and went once/);
   const plus = await work([ROOT, button('Mehr')], [(n: Aim) => `${n('Mehr')}\n${n('Mehr')}`, 'x "enough"']);
   assert.deepEqual(taps(plus.phone), ['tap Mehr', 'tap Mehr']);
+});
+
+test('only its own name makes a press final for that: a plus beside a price or beside "Order" goes as often as it is written', () => {
+  const row = (name: string, about: string, state = ''): MoonPage => ({
+    url: 'https://shop.example/', order: [100, 101], kinds: { 100: 'field', 101: '' }, state: { 100: state, 101: '' },
+    names: { 100: 'Name', 101: name }, what: { 100: 'Name', 101: about ? `${name} in "${about}"` : name },
+  }) as unknown as MoonPage;
+  for (const name of ['Mehr', '+', '−', 'Add one']) for (const about of ['Burger 5,90 €', 'Your order', 'Start']) {
+    assert.equal(isFinal(row(name, about, '"Müller"'), 101), false, `${name} in ${about}`);
+    assert.ok(heldBack(row(name, about), { do: 'press' } as MoonLine, 101, new Set()), `${name} in ${about}: not by itself`);
+  }
+  for (const name of ['Speichern', 'Order', 'Pay 5,90 €', '']) assert.equal(isFinal(row(name, 'Burger', '"Müller"'), 101), true, name || 'no name');
+});
+
+test('three burgers: the plus beside the price goes three times in one answer, the order beside it once', async () => {
+  const shop = A([F('Name', 'Müller'), B('Mehr', 'Burger 5,90 €'), B('+', 'Cola 2,50 €'), B('Speichern', 'Burger 5,90 €')]);
+  const r = await play(shop, ['101\n101\n101\n102\n102\n103\n103', 'x "enough"']);
+  assert.deepEqual([/Mehr/, /\+/, /Speichern/].map((name) => count(r, name)), [3, 2, 1], r.done.join(' ; '));
 });
 
 test('two things have the name: none is pressed', async () => {

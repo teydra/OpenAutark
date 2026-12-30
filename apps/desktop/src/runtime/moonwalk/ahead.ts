@@ -64,7 +64,6 @@ export function heldBack(page: MoonPage, step: MoonLine, n: number, written: Rea
     if (filled(page, n)) return 'something stands in this field already';
     return step.enter && !isSearch(page, n) ? 'Enter here may send it off' : null;
   }
-  const name = plain(page.what[n] ?? page.names[n] ?? '');
   const own = plain(page.names[n] ?? '');
   if (isField(page, n)) return null; // only puts the cursor there
   const kindOf = page.kinds[n] ?? '';
@@ -72,12 +71,16 @@ export function heldBack(page: MoonPage, step: MoonLine, n: number, written: Rea
   if (!sets && /^(?:box|pick|choice|upload|item|drawing field)$/.test(kindOf)) return 'you have to see how it is set now';
   if (!/\p{L}/u.test(own) || UNREAD.test(own)) return 'you have to see what it does';
   if (!sets && [...written].some((one) => page.order.includes(one) && !isSearch(page, one))) return 'it may send off what was written here';
-  return isFinal(page, n) ? 'you have to see what it does' : null;
+  return isFinal(page, n, page.what[n]) ? 'you have to see what it does' : null;
 }
 
-/** By its name a press here sends, saves, pays, deletes or agrees: nothing takes it back. */
-export function isFinal(page: MoonPage, n: number): boolean {
-  const name = plain(page.what[n] ?? page.names[n] ?? '');
+/**
+ * By its name a press here sends, saves, pays, deletes or agrees: nothing takes it back. `said`: the words that are read, its own
+ * name alone unless the caller also gives its row – beside a price a "+" is still a "+", and three burgers need it three times.
+ */
+export function isFinal(page: MoonPage, n: number, said = page.names[n] ?? ''): boolean {
+  if (/^\s*[+＋−–-]\s*$/.test(said)) return false; // it counts; without letters the form around it would make it "unclear"
+  const name = plain(said);
   const own = plain(page.names[n] ?? '');
   const kind = classifyBrowserCommit({
     action: 'click', role: 'button', name: own, url: page.url, nearbyText: name,
