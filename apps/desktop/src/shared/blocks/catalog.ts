@@ -114,7 +114,7 @@ export const CATALOG: readonly BlockSpec[] = [
       deadline: { type: 'string', doc: 'ISO time or "PT2H": unanswered by then, the recommended option counts (it can be changed after); needs one, never on an irreversible question' },
       irreversible: { type: 'boolean', doc: 'the answer cannot be undone: never answered by a deadline' } },
     answer: 'their line with the picked option\'s text in full (several joined with ", "; an "Other" text as typed)' },
-  { type: 'form', kind: 'ask', tier: 'full', doc: 'Short form (a secret field is stored safely and reaches me as its handle; domain: the site a secret is for).',
+  { type: 'form', kind: 'ask', tier: 'full', doc: 'Short form (a secret field is stored safely and reaches me as its handle; domain: the site a secret is for; a lone field may stay empty only with required: false).',
     signature: 'form{fields:[{name,label,kind?:text|longtext|number|date|time|select|toggle|email|url|secret,domain?,options?,required?}],submit?}',
     props: { fields: { type: 'object[]', required: true }, submit: { type: 'string' } },
     answer: 'their line with one "Label: value" line per filled field (a secret as its secret:// handle)' },

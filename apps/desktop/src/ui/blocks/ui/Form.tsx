@@ -32,14 +32,16 @@ interface Field {
 const KINDS = new Set<FieldKind>(['text', 'longtext', 'number', 'date', 'time', 'select', 'toggle', 'email', 'url', 'secret']);
 
 function fieldsOf(value: unknown): Field[] {
-  return items(value).map((raw, i) => {
+  const raws = items(value);
+  const alone = raws.length === 1; // a lone field is the whole answer: it may stay empty only where the agent wrote required: false
+  return raws.map((raw, i) => {
     const kind = (KINDS.has(s(raw.kind) as FieldKind) ? s(raw.kind) : 'text') as FieldKind;
     return {
       name: s(raw.name) || `field_${i + 1}`,
       label: s(raw.label) || s(raw.name),
       kind,
       options: strings(raw.options),
-      required: raw.required === true,
+      required: alone ? raw.required !== false : raw.required === true,
       value: kind === 'secret' ? undefined : raw.value,
       placeholder: s(raw.placeholder) || undefined,
     };
@@ -136,7 +138,7 @@ function Fields(props: AskWidgetProps) {
         }
         return (
           <div key={field.name} class={`w-form-field${problem ? ' has-problem' : ''}`}>
-            <label class="field-label" for={id}><Inline text={field.label} />{field.required && <span class="w-required" aria-hidden="true"> *</span>}</label>
+            <label class="field-label" for={id}><Inline text={field.label} />{field.required && fields.length > 1 && <span class="w-required" aria-hidden="true"> *</span>}</label>
             <FieldInput id={id} field={field} value={String(value)} disabled={props.busy || (field.kind === 'secret' && secretNote !== undefined)} onInput={(next) => set(field, next)} />
             {field.kind === 'secret' && secretNote && <span class="w-form-note">{secretNote}</span>}
             {problem && <span class="w-form-problem" role="alert">{problem}</span>}

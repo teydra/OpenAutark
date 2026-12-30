@@ -87,7 +87,7 @@
 .todo-row.waiting { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: start; } /* not sent yet (WaitingRows.tsx) */
 .todo-row.ask .todo-title { display: block; } /* a question is never cut */
 /* the answer, under the row's text: the question's own buttons or field without a box of their own, or Done / Open */
-.todo-row > .button { align-self: flex-start; min-height: 32px; }
+.todo-row > .button { align-self: flex-start; min-height: 36px; color: var(--text); font-weight: 400; } /* as the answers of a question look (.w-option) */
 .todo-row > .ask-block, .todo-row > .ask-receipt { margin: 0; padding: 0; background: none; }
 .todo-row .w-options { flex-flow: row wrap; }
 .todo-row .w-option { width: auto; }
