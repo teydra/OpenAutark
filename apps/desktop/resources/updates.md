@@ -21,6 +21,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 - Meetings: Company and Yours each have one small “New” beside their name. “New call” is gone. To call several people or agents, make a meeting with “New” and ring them with “Add to the call” in it; “Call everyone” is in the search. Nothing to repair.
 - On the phone, Settings > Devices has one group for agents: the switch “Agents may work on this phone”, beneath it Full access, Shared files and Code from agents, and “Use this phone as a PC” (before: “Run agents on this phone”). The one switch now covers the screen and apps too; whoever had turned only those off keeps them off. Shared files and Synced folders no longer ask for a fingerprint; Full access and Code from agents still do. This needs the new Android app and is checked by automatic tests only.
 - In a company with several CEOs, any CEO's device can now decline a request to join with the Company ID, also one that names another CEO; before, such a request stayed until it ran out. Accepting it stays with that CEO's own devices. In a browser at the plain address, a person's page now says that their settings open at the HTTPS address. Nothing to repair.
+- On a PC, the empty message field keeps the cursor when a dictation is started with the mouse. Before, the spoken words appeared, but whoever typed on right after them typed into nothing until they clicked into the field again. Nothing to repair.
 
 ## 0.3.77-beta.12
 
