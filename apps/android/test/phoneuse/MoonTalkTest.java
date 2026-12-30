@@ -28,6 +28,10 @@ public final class MoonTalkTest {
         @Override public void say(String id, String words, MoonTalk.Reply reply) { did.add("say " + id + " " + words); this.reply = reply; }
         @Override public void stop(String id) { did.add("stop " + id); }
         @Override public void heard(String id, MoonEar.How how, long ago) { told.add(id + " " + how.way + " " + ago); }
+        final List<String> asked = new ArrayList<>(), opened = new ArrayList<>();
+        MoonTalk.Reply app;
+        @Override public void ahead(String words, MoonTalk.Reply reply) { asked.add(words); app = reply; }
+        @Override public void open(String app) { opened.add(app); }
         @Override public void changed() {}
         @Override public void over() { over = true; }
         @Override public void later(Runnable then, long ms) { later.add(then); }
@@ -267,8 +271,61 @@ public final class MoonTalkTest {
         ear.close();
     }
 
+    /** An app asked for opens while the sentence goes on, once, and never into a job that runs. */
+    private static void ahead() {
+        Object mail = Collections.singletonMap("app", "Gmail"), calendar = Collections.singletonMap("app", "Calendar"), none = Collections.singletonMap("ready", true);
+        Desk desk = new Desk();
+        MoonTalk talk = new MoonTalk(desk, desk, "phone");
+        talk.live("open");
+        talk.live("open Gmail");
+        talk.live("open Gmail and");
+        check(desk.asked.equals(Arrays.asList("open")), "one question at a time");
+        desk.app.done(none, null, null);
+        check(desk.asked.equals(Arrays.asList("open", "open Gmail and")) && desk.opened.isEmpty(), "then the newest words, not those between: " + desk.asked);
+        desk.app.done(mail, null, null);
+        check(desk.opened.equals(Arrays.asList("Gmail")) && desk.did.isEmpty(), "it opens before the job begins");
+        talk.live("open Gmail and answer");
+        desk.app.done(mail, null, null);
+        check(desk.opened.size() == 1, "not a second time");
+        talk.live("open Gmail and answer no the calendar");
+        desk.app.done(calendar, null, null);
+        check(desk.opened.equals(Arrays.asList("Gmail", "Calendar")), "a change of mind opens the other one");
+        talk.live("open Gmail and answer no the calendar please");
+        MoonTalk.Reply late = desk.app;
+        talk.words("Open Gmail and answer, no, the calendar please.");
+        late.done(mail, null, null);
+        check(desk.opened.size() == 2 && desk.did.size() == 1, "an answer that comes after the job began opens nothing");
+        int asked = desk.asked.size();
+        talk.live("and then");
+        desk.reply.done(jobs(job("1", "Working")), null, null);
+        talk.live("and then open Gmail");
+        check(desk.asked.size() == asked, "a job that runs opens what it needs itself");
+        talk.state(jobs(with(job("1", ""), "end", "Done.")));
+        talk.live("open the calendar");
+        check(desk.asked.size() == asked + 1, "after the job it asks again");
+        desk.app.done(calendar, null, null);
+        check(desk.opened.size() == 3, "and the same app may open again");
+
+        Desk older = new Desk();
+        MoonTalk old = new MoonTalk(older, older, "phone");
+        old.live("open Gmail");
+        older.app.done(null, "unknown key", "bad_request");
+        old.live("open Gmail and");
+        check(older.asked.size() == 1 && older.opened.isEmpty(), "an older PC is asked once");
+        Desk away = new Desk();
+        MoonTalk cut = new MoonTalk(away, away, "phone");
+        cut.live("open Gmail");
+        away.app.done(null, "not linked", null);
+        cut.live("open Gmail and");
+        check(away.asked.size() == 2, "a call that got lost is tried again with the next words");
+        cut.close();
+        away.app.done(mail, null, null);
+        check(away.opened.isEmpty(), "a closed bubble opens nothing");
+    }
+
     public static void main(String[] args) throws Exception {
         session();
+        ahead();
         refused();
         told();
         ear();

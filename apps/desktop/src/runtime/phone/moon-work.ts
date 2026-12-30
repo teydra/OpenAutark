@@ -26,6 +26,8 @@ export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' |
   serial?: string;
   /** The app to begin in, by the name under its icon. Without it: the one in front. */
   app?: string;
+  /** The person gave this job: when `app` doesn't come up, this runs and the job goes on from what is in front. Without it the job ends there. */
+  without?: () => Promise<void>;
   /** The one app the job may work in, by its package and name. Without it: every app but the ones no job works in. */
   only?: { id: string; name: string };
   /** Who the phone shows at work and what stops it (step.ts). `signal` above ends each step too. */
@@ -81,7 +83,7 @@ function written({ nodes, width, height }: MoonScreen): string {
 
 /** Resolves when the job ended; rejects when it could not begin, the phone is away or the signal stopped it before its first look. */
 export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWork, options: MoonLineOptions = {}): Promise<PhoneMoonWorked> {
-  const { phone, serial, app, only, step, onStep, last, ...rest } = work;
+  const { phone, serial, app, without, only, step, onStep, last, ...rest } = work;
   moonActive(work.signal);
   moonWords(services, work.job, app ?? '');
   moonSeats(services);
@@ -97,7 +99,11 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
     const page = new MoonTabPage(hand.run, { apps: true, signal });
     const worked = await workJob(services, {
       logins: savedLogins(services, work.payer), ...rest, url: undefined, signal, page, rules: PHONE_RULES, cut: CUT,
-      ...(app ? { startApp: () => hand.start(app) } : {}),
+      // An agent hears that its app is missing. A person's job goes on, like one that names none; ✕ and Stop still end it.
+      ...(app ? { startApp: () => hand.start(app).catch((error: unknown) => {
+        if (!without || signal.aborted) throw error;
+        return without();
+      }) } : {}),
       onStep: (said) => { bubble.tell(said); onStep?.(said); },
     }, options);
     // After a stop the person has the phone in hand: what stood there before says nothing any more.

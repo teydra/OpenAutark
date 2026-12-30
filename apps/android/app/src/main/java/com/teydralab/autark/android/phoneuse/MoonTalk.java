@@ -20,6 +20,10 @@ final class MoonTalk {
         void stop(String id);
         /** For the job's log: how the words it took were heard, their speech over `ago` ms ago. */
         default void heard(String id, MoonEar.How how, long ago) {}
+        /** Words of a sentence that still goes on: the answer's `app` is the one they surely ask for. */
+        default void ahead(String words, Reply reply) {}
+        /** Brings that app to the front, before the sentence is over. */
+        default void open(String app) {}
     }
 
     /** What the session needs of its bubble. */
@@ -56,6 +60,10 @@ final class MoonTalk {
     /** asking: a call is out, or a moment's wait before the next try. starting: a job is asked for and has no id yet. */
     private boolean asking, starting, stopping, open = true;
     private int tries;
+    /** Asked about while the person speaks: the newest words that wait, the app opened for them, and whether a question is out. */
+    private String aheadNext, opened;
+    private boolean aheadOut, aheadOff;
+    private int turns;
     private long spokeAt;
 
     /** `device`: this phone's id, by which its job is told from others. */
@@ -88,7 +96,26 @@ final class MoonTalk {
         spokeAt = bubble.now();
         if (idle()) turn = ""; // the first word of the next job: the last one's words make room
         live = line(words);
+        if (idle()) ahead(live);
         bubble.changed();
+    }
+
+    /** One question at a time; of the words that come meanwhile only the newest are asked about. Once a job begins, the job opens what it needs. */
+    private void ahead(String words) {
+        if (aheadOff) return;
+        if (aheadOut) { aheadNext = words; return; }
+        aheadOut = true;
+        aheadNext = null;
+        int of = turns;
+        calls.ahead(words.length() > WORDS_MAX ? words.substring(0, WORDS_MAX) : words, (said, wrong, code) -> {
+            aheadOut = false;
+            if ("bad_request".equals(code)) aheadOff = true; // an older PC: it opens the app with the job
+            String app = said instanceof Map ? text(((Map<?, ?>) said).get("app")) : "";
+            if (open && of == turns && idle() && !app.isEmpty() && !app.equals(opened)) { opened = app; calls.open(app); }
+            String next = aheadNext;
+            aheadNext = null;
+            if (open && next != null && idle()) ahead(next);
+        });
     }
 
     void words(String text) { words(text, null); }
@@ -159,6 +186,8 @@ final class MoonTalk {
         asking = true;
         if (job != null) { calls.say(job, words, (state, wrong, code) -> said(sent, state, wrong, code)); return; }
         starting = true;
+        turns++;
+        aheadNext = opened = null;
         step = "";
         ask = answer = null;
         calls.start(words, new ArrayList<>(earlier), (state, wrong, code) -> started(sent, state, wrong, code));

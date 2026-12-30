@@ -99,6 +99,16 @@ test('words that are still being said are taken, and refused only when they are 
   await assert.rejects(run('moonwalk.warm', { pc: true, words: 7 }), { code: 'bad_request' });
 });
 
+test('a phone tells its apps and its words; the names of apps are a phone\'s alone', async () => {
+  const devices = { list: () => [{ id: 'dev_phone', name: 'Pixel', kind: 'phone' }] };
+  const { run } = rig({ devices });
+  const plain = await run('moonwalk.warm', undefined, PHONE);
+  assert.deepEqual(await run('moonwalk.warm', { apps: ['Gmail', 'Maps'] }, PHONE), plain);
+  assert.deepEqual(await run('moonwalk.warm', { words: 'Open Gmail and' }, PHONE), plain, 'without the quick model it names none');
+  await assert.rejects(run('moonwalk.warm', { pc: true, apps: ['Gmail'] }), { code: 'bad_request' });
+  await assert.rejects(run('moonwalk.warm', { apps: Array.from({ length: 401 }, (_, i) => `App ${i}`) }, PHONE), { code: 'bad_request' });
+});
+
 test('a job for the phone works the phone the call comes from, never one that is named or guessed', async () => {
   const asked: string[] = [];
   const devices = { list: () => ['dev_phone', 'dev_own'].map((id) => ({ id, name: `Name of ${id}`, kind: 'phone' })) };
