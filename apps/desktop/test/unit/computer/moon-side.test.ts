@@ -86,14 +86,14 @@ test('a job begins with the glance from before it, unless that is old or another
 });
 
 /** A window with two fields that take a value by themselves; what is done there is noted. */
-function fields() {
+function fields(tags = 'food') {
   let now = 1000;
   let looks = 0;
   const did: string[] = [];
   const nodes = [
     { d: 0, p: -1, rid: '1', role: 'window', name: 'Save as', rect: [0, 0, 800, 600] },
     { d: 1, p: 0, rid: '2', role: 'edit', name: 'File name', value: 'Milk', focused: true, patterns: ['value'], rect: [10, 10, 80, 20] },
-    { d: 1, p: 0, rid: '3', role: 'edit', name: 'Tags', value: 'food', patterns: ['value'], rect: [10, 40, 80, 20] },
+    { d: 1, p: 0, rid: '3', role: 'edit', name: 'Tags', value: tags, patterns: ['value'], rect: [10, 40, 80, 20] },
   ] as { d: number; p: number; rid: string; role: string; name: string; rect: number[]; patterns?: string[]; value?: string; focused?: boolean }[];
   const computer = {
     windows: async () => [{ hwnd: 7, title: 'Save as', process: 'Notes', pid: 7, rect: [0, 0, 800, 600], minimized: false, foreground: true, app: false }],
@@ -107,6 +107,7 @@ function fields() {
       return { now: { ...node } };
     },
     key: async ({ combo }: { combo: string }) => { did.push(combo); },
+    type: async ({ text }: { text: string }) => { did.push(`type ${text}`); },
   } as unknown as PcHands;
   const side = new MoonPcSide({ computer, caller: {} as never, signal: new AbortController().signal, launch: async () => false, wait: async (ms) => { now += ms; }, now: () => now });
   const row = (screen: { nodes: object[] } | null, name: string) => screen!.nodes.findIndex((node) => JSON.stringify(node).includes(name));
@@ -136,6 +137,22 @@ test('what is written after everything in a field was marked takes its place, in
   ({ screen } = await side.step({ act: 'key', keys: 'ctrl+a', seen: seen() }));
   await side.step({ act: 'text', mode: 'add', text: ' and drink', row: row(screen, 'Tags'), seen: seen() });
   assert.deepEqual(did, ['ctrl+a', 'set_value File name: list.txt', 'ctrl+a', 'set_value Tags: food and drink']);
+});
+
+test('an empty field of Chrome reads as empty and its invisible character is never written back', async () => {
+  const { side, did, row, seen } = fields('\uFFFC');
+  const { screen } = await side.step({});
+  const at = row(screen, 'Tags');
+  assert.equal(screen!.nodes[at]!.text ?? '', '');
+  await side.step({ act: 'text', mode: 'add', text: 'drink', row: at, seen: seen() });
+  assert.deepEqual(did, ['set_value Tags: drink']);
+});
+
+test('words behind a picture in a field are typed, so the picture stays', async () => {
+  const { side, did, row, seen } = fields('food \uFFFC');
+  const { screen } = await side.step({});
+  await side.step({ act: 'text', mode: 'add', text: ' drink', row: row(screen, 'Tags'), seen: seen() });
+  assert.deepEqual(did, ['focus Tags', 'ctrl+end', 'type  drink']);
 });
 
 test('a field says by itself what it holds and that it has the cursor: no window is read for that', async () => {

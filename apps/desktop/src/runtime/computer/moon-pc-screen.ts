@@ -37,10 +37,20 @@ const typed = (node: UiNode): boolean => !node.readonly && (node.role === 'edit'
 const pressed = (node: UiNode): boolean => PRESSED.has(node.role) || has(node, 'invoke') || has(node, 'toggle') || has(node, 'select') || has(node, 'expand');
 const many = (node: UiNode): boolean => node.role === 'document' || /\n/.test(String(node.value ?? '')) || (node.rect?.[3] ?? 0) > 70;
 
+/** Stands in a value for something that is no text: a picture in a mail, and in Chrome the inside of an empty field. */
+export const OBJECT = '\uFFFC';
+/** The words in a value. One with nothing but that character and spaces is empty. */
+export function wordsOf(value: string | number | undefined): string {
+  const all = value === undefined ? '' : String(value);
+  if (!all.includes(OBJECT)) return all;
+  const words = all.replaceAll(OBJECT, '');
+  return words.trim() ? words : '';
+}
+
 /** What a list item or a box shows beside its name: the choice of a combobox, a slider's place. */
 function shown(node: UiNode): string {
   const name = node.name ?? '';
-  const value = node.value === undefined || node.role === 'hyperlink' ? '' : String(node.value);
+  const value = node.value === undefined || node.role === 'hyperlink' ? '' : wordsOf(node.value);
   const words = value && value !== name ? (name ? `${name}: ${value}` : value) : name;
   const open = node.expand === 'expanded' ? ' (open)' : node.expand === 'collapsed' && node.role !== 'combobox' ? ' (closed)' : '';
   return `${words.slice(0, TEXT_MAX - 10)}${words ? open : ''}`;
@@ -88,7 +98,7 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
 
     if (typed(node) || node.password) {
       const secret = !!node.password || isSecretLabel(node.name) || isSecretLabel(node.aid);
-      const value = node.value === undefined ? '' : String(node.value).replace(/\r\n?/g, '\n');
+      const value = wordsOf(node.value).replace(/\r\n?/g, '\n');
       place[i] = add({
         ...state, cls: 'EditText', edit: true, clickable: true, ...(id ? { id } : {}), ...(node.name ? { hint: node.name.slice(0, TEXT_MAX) } : {}),
         ...(secret ? { password: true, ...(value ? { filled: true } : {}) } : value ? { text: value } : {}),
