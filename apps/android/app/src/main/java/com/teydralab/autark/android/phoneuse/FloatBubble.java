@@ -1,7 +1,7 @@
 // Owns: the bubble by permission: it lives as long as the background service (KeepAlive)
 // and Android's "Display over other apps" both do, and the one question for that permission. The question comes only when the
 // person taps the bubble's icon in the app (BubblePull), never by itself at a start. An app installed from a browser may find the
-// switch greyed out (Android 15 and newer): back without the permission, the way around that is shown once.
+// switch locked (Android 15 and newer): back without the permission, the way around that is shown once.
 // Where phone use's service carries the bubble, look() does nothing: BubbleHost.floats is false there.
 // Main thread, like the bubble.
 // Never: asks for phone use, or keeps a bubble once the permission is gone.
@@ -82,7 +82,7 @@ public final class FloatBubble {
         if (Build.VERSION.SDK_INT < 35 || activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         Intent info = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, mine(activity));
         new AlertDialog.Builder(activity)
-                .setTitle("Switch greyed out?")
+                .setTitle("Did Android block the switch?")
                 .setMessage("Open Autark's app info, tap ⋮ at the top, then \"Allow restricted settings\". Then tap the bubble's icon again.")
                 .setNegativeButton("Not now", null)
                 .setPositiveButton("Open app info", (dialog, which) -> open(activity, info))

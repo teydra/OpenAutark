@@ -67,7 +67,7 @@ public final class FirstRights extends Activity {
     /** Back from Android's settings. */
     @Override protected void onRestart() {
         super.onRestart();
-        if (step == BUBBLE && sent) go(BUBBLE);
+        if (step == BUBBLE) go(BUBBLE); // from the list: done, or how to free the switch; from app info: the list again
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] rights, int[] results) {
@@ -89,8 +89,8 @@ public final class FirstRights extends Activity {
             "Allow notifications", () -> requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, NOTICES));
         else if (step == MICROPHONE) show("Talk instead of typing", "Autark needs the microphone to hear you when you dictate, call or talk to it.",
             "Allow the microphone", () -> requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, MICROPHONE));
-        else if (sent && Build.VERSION.SDK_INT >= 35) show("Was the switch greyed out?",
-            "Open Autark's app info, tap \u22ee at the top, then \"Allow restricted settings\". Come back here and try again.",
+        else if (sent && Build.VERSION.SDK_INT >= 35) show("Did Android block the switch?",
+            "\"App was denied access\" is Android's protection for apps from the web. Open Autark's app info, tap \u22ee at the top, then \"Allow restricted settings\", and come back here.",
             "Open app info", () -> { sent = false; open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS); });
         else show("Autark in every app", "A small bubble stays on top of your other apps, so you can write or talk to Autark at once.\n\nAndroid opens a list: choose Autark and switch it on.",
             "Open the list", () -> { sent = true; open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION); });
