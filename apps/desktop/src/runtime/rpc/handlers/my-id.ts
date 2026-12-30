@@ -202,6 +202,19 @@ export function register(table: HandlerTable): void {
     properties: {},
   } }, async (_params, ctx) => { await service(ctx).decline(requireOwnScreen(ctx.scope)); return { ok: true }; });
 
+  table.add('myId.clipboard', { agent: 'person', params: {
+    type: 'object',
+    description: 'This PC\'s shared clipboard: a copied text or picture reaches this person\'s other connected devices. With on it is switched.',
+    properties: { on: { type: 'boolean' } },
+  } }, (params, ctx) => {
+    service(ctx);
+    const { clipboard } = ctx.services;
+    if (!clipboard) throw new WorkforceError('unavailable', 'The shared clipboard is not available here.');
+    const on = optBool(input(params), 'on');
+    if (on !== undefined) clipboard.turn(on);
+    return { on: clipboard.on() };
+  });
+
   table.add('myId.linked', { agent: 'phone', params: {
     type: 'object',
     description: 'The Android app on its own link: how this PC stands with My ID (what: look), or this phone\'s word to come in (what: join).',

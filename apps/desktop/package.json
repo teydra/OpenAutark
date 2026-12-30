@@ -91,6 +91,7 @@
     "asarUnpack": [
       "resources/**/*.ps1",
       "resources/**/*.py",
+      "resources/clipboard/*.js",
       "resources/broker/*.exe",
       "resources/broker/schedule/AutarkWakeHelper.exe",
       "resources/phone-display/*.jar",

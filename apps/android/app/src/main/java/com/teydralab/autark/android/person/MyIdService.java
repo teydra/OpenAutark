@@ -67,6 +67,8 @@ public final class MyIdService {
         default void friends(Map<String, Object> event) {}
         /** For whoever does not see the page (FriendDesk.Host.notice). */
         default void friendNotice(String kind, String friend, String name, String text) {}
+        /** What another of this person's devices says of its clipboard. */
+        default void clip(Object body) {}
     }
 
     public interface Pc {
@@ -579,6 +581,20 @@ public final class MyIdService {
         @Override public boolean person(Profile said, String picture) { return host.person(said, picture); }
     }
 
+    /** The shared clipboard's word to every other device of this person that has a line now; answers how many it reached. */
+    public int clip(Object body) {
+        Open open = now;
+        if (open == null) return 0;
+        Look look = look();
+        if (look.is != Look.Is.IN) return 0;
+        int reached = 0;
+        for (String peer : look.list.standing().in) {
+            Line line = peer.equals(look.me) ? null : open.links.line(peer);
+            if (line != null && line.further(Json.map("t", "clip", "v", 1, "b", body))) reached++;
+        }
+        return reached;
+    }
+
     /** What is on this person's other devices: {rows, older, loads}. */
     public Map<String, Object> companies() { return theirs.companies(); }
 
@@ -761,7 +777,11 @@ public final class MyIdService {
             try { found.follow(); } catch (RuntimeException notNow) { soon(this, SEALED_MS, this::follow); }
         }
 
-        @Override public void further(Line line, Map<?, ?> said) { if (now == this) theirs.hears(line.peer, line, said); }
+        @Override public void further(Line line, Map<?, ?> said) {
+            if (now != this) return;
+            if ("clip".equals(said.get("t"))) host.clip(said.get("b"));
+            else theirs.hears(line.peer, line, said);
+        }
 
         @Override public Notes.Card card() { return host.card(); }
         @Override public void noted() {

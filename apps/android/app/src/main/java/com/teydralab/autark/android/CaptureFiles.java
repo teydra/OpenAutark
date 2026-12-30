@@ -1,6 +1,7 @@
 // Owns: the files the phone's camera app writes for a capture the page asked for (16.11.2026, F23: <input capture>,
 // PhoneChrome) or the bubble's plus menu asked for (phoneuse/BubblePick, its photo) – one new file per capture in cache/capture/, handed to the camera app as content://<package>.capture/<name>
-// with a one-time write grant (the app has no AndroidX FileProvider), read back by the WebView for the upload. Files
+// with a one-time write grant (the app has no AndroidX FileProvider), read back by the WebView for the upload; a picture that
+// arrived over the shared clipboard lies here too, read by whoever pastes it (clipboard/SharedClipboard). Files
 // older than KEEP_MS go soon after the app's start (MainActivity.tidy) or before its first capture, never one of the running
 // process (OldFiles). Never: exported, a name with a path in it, or any file outside cache/capture/.
 package com.teydralab.autark.android;
@@ -24,7 +25,7 @@ public final class CaptureFiles extends ContentProvider {
     private static final long KEEP_MS = 24 * 60 * 60_000L;
     private static final OldFiles OLD = new OldFiles(KEEP_MS, "", 1);
 
-    /** A new empty file for one capture ("jpg" or "mp4") and its address for the camera app. */
+    /** A new empty file for one capture ("jpg", "mp4", "png") and its address for the camera app. */
     public static Uri create(Context context, String extension) throws IOException {
         File dir = dir(context);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no capture folder");
@@ -59,7 +60,7 @@ public final class CaptureFiles extends ContentProvider {
         if (Binder.getCallingUid() == Process.myUid() && Binder.getCallingPid() != Process.myPid()) return null;
         if (context == null || uri == null || !(context.getPackageName() + ".capture").equals(uri.getAuthority())) return null;
         String name = uri.getLastPathSegment();
-        if (name == null || uri.getPathSegments().size() != 1 || !name.matches("capture-\\d+\\.(jpg|mp4)")) return null;
+        if (name == null || uri.getPathSegments().size() != 1 || !name.matches("capture-\\d+\\.(jpg|mp4|png)")) return null;
         return new File(dir(context), name);
     }
 
@@ -73,7 +74,8 @@ public final class CaptureFiles extends ContentProvider {
 
     @Override public String getType(Uri uri) {
         File file = file(getContext(), uri);
-        return file == null ? null : file.getName().endsWith(".mp4") ? "video/mp4" : "image/jpeg";
+        if (file == null) return null;
+        return file.getName().endsWith(".mp4") ? "video/mp4" : file.getName().endsWith(".png") ? "image/png" : "image/jpeg";
     }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) {
