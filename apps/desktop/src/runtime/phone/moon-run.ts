@@ -242,7 +242,12 @@ export class MoonPhone {
       await this.start(app);
       return null;
     } catch (error) {
-      return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, WHY_LENGTH);
+      const why = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ');
+      // The phone's sentence is written for an agent with other tools: a job gets the way it can go itself.
+      if (/has no readable window/.test(why)) return 'nothing readable is in front: look again';
+      if (!/did not come to the front/.test(why)) return why.slice(0, WHY_LENGTH);
+      const empty = /no readable app is in front/.test(why) ? ', nothing readable is in front' : '';
+      return `"${app}" did not come to the front${empty}: ${this.side.home ? 'h, then press its icon' : 'look again'}`;
     }
   }
 
