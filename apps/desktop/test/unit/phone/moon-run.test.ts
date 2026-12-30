@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MoonTabPage } from '../../../src/runtime/browser/moon-page.ts';
 import { MoonPhone, screenOf, type MoonPhoneSide } from '../../../src/runtime/phone/moon-run.ts';
+import { whyCode } from '../../../src/runtime/moonwalk/job-why.ts';
 import { PretendPhone, type Row } from './pretend-phone.ts';
 
 const INBOX: Row[] = [
@@ -167,6 +168,24 @@ test('an app opens by its name, also one that is called like a site', async () =
   assert.deepEqual(phone.asked, ['still', 'open'], 'the screen it opened with came along');
   assert.equal(await page.do({ do: 'address', text: 'Nope' }), 'No app is called "Nope".');
   assert.deepEqual(opened, ['Booking.com']);
+});
+
+test('an app that stays away: the job hears its own way on, and the log which of the two it was', async () => {
+  const phone = new PretendPhone(INBOX);
+  let front = 'com.launcher is in front';
+  const step: MoonPhoneSide['step'] = async (one) => {
+    if (one.act === 'open') throw new Error(`Android was asked to start Settings (com.settings), but it did not come to the front within 2 s – ${front}. phone.screenshot shows the screen; phone.act press home, then phone.open again starts it fresh.`);
+    return phone.step(one);
+  };
+  const { page } = await open(phone, { step, home: async () => {} });
+  const why = await page.do({ do: 'address', text: 'Settings' });
+  assert.equal(why, '"Settings" did not come to the front: h, then press its icon');
+  assert.equal(whyCode(why!), 'not_in_front');
+  front = 'no readable app is in front';
+  const { page: other } = await open(phone, { step });
+  const empty = await other.do({ do: 'address', text: 'Settings' });
+  assert.equal(empty, '"Settings" did not come to the front, nothing readable is in front: look again');
+  assert.equal(whyCode(empty!), 'no_window');
 });
 
 test('a job that begins in an app needs one request until its first look is over', async () => {

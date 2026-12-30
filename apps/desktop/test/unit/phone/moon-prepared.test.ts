@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { heldBack, isFinal } from '../../../src/runtime/moonwalk/ahead.ts';
+import { whyCode } from '../../../src/runtime/moonwalk/job-why.ts';
 import { quickSaid } from '../../../src/runtime/moonwalk/quick.ts';
 import type { MoonPage } from '../../../src/runtime/moonwalk/types.ts';
 import { parse, type MoonLine } from '../../../src/runtime/moonwalk/words.ts';
@@ -115,6 +116,8 @@ test('a box or a pick that is off may be set by a press chosen with the page in 
   const goes = (seen: boolean) => rest.filter((n) => heldBack(page, parse(String(n))!, n, new Set([name]), seen) === null).map((n) => page.names[n]);
   assert.deepEqual(goes(true), ['Groß', 'Hafermilch']);
   assert.deepEqual(goes(false), []);
+  const codes = Object.fromEntries(rest.map((n) => [page.names[n], whyCode(heldBack(page, parse(String(n))!, n, new Set(), true) ?? '')]));
+  assert.deepEqual([codes.Klein, codes.Vanille, codes['Agree to the terms'], codes.Size], ['already_on', 'already_on', 'final', 'look_first'], 'the log tells them apart');
 });
 
 test('a box that is off and wanted goes with its neighbour close behind; a button does not, nor a box he only asks about or takes back', async () => {

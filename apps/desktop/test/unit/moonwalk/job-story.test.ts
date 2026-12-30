@@ -53,7 +53,9 @@ async function rig({ worker, luna, self = { id: 'dev_pc', name: 'teydra-server',
   });
   let at = 0;
   const claude = provider(async (sent) => {
-    await new Promise((done) => setTimeout(done, 5));
+    const did = phone.did.length;
+    await new Promise((done) => setTimeout(done, luna ? 30 : 5));
+    if (phone.did.length > did) return answered('x "too late"'); // Luna pressed on this screen
     const line = worker[Math.min(at++, worker.length - 1)]!;
     return answered(typeof line === 'string' ? line : line(sent));
   });
