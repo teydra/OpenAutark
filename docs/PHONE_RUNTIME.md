@@ -173,7 +173,7 @@ over 127.0.0.1. No PC and no server in between, and no sign-in is moved for it (
   phone's Linux: `moonwalk warm` once (`start` the program's start, `saved` the part of it that was over before the job) and
   `moonwalk step` for each step (`thinking`, `first`, `doing`, `rest`, in ms). Numbers only, nothing of the job or the screen.
 
-**A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) and the company in
+**A screen of their own.** With Full access on in the app (Settings › Meetings, website version, Android 14 or newer) and the company in
 Trust AI, an agent on the phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
 How that screen and Full access work, and where they end, is in [PHONE_SECOND_SCREEN.md](PHONE_SECOND_SCREEN.md). The runtime inside the
 phone goes the same way as one on a PC, over the app's link to it, with three differences (`runtime/phone/adb-here.ts`):
