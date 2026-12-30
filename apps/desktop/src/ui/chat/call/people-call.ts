@@ -2,7 +2,8 @@
 // every running call this window talks in (calls.live + the window's voice/realtime sessions), whatever view is open, it asks the runtime whom it hears (calls.peers, again whenever the call's devices change), hands the
 // event calls.signal in and sends with calls.signal. The peer connection is Chromium's own, with media-relay.ts's servers; the
 // microphone is the one chosen for calls (chosen-microphone.ts: echo cancellation, noise suppression, auto gain), and
-// each peer plays in its own audio element. Mute follows mute.ts.
+// each peer plays in its own audio element. Mute follows mute.ts. While the person's sound is on another device of theirs
+// (quiet-here.ts) the same connections go on with no microphone and nothing heard here.
 // The first read of the peers is right at the start; refresh() follows changes of devices and restricted meeting invitations.
 // The same connections carry this window's camera and screen (call-view.ts, only in a
 // room or group chat) and the agents' live voice it plays (voice-out.ts); what comes back is for the meeting screen:
@@ -12,7 +13,7 @@
 // Owns: that glue and its lifetime, and those signals. Never: negotiation (people-audio.ts) or who is in the call (the
 // runtime).
 
-import { effect, signal, type ReadonlySignal } from '@preact/signals';
+import { effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { LEG_PERSON, type CallMember, type CallPeer, type LiveCall } from '../../../shared/model/call.ts';
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
@@ -35,6 +36,7 @@ import { PeopleAudio, type LinkState, type PeerLike, type PeopleAudioDeps } from
 import { handheld, vp8Codecs, type Outgoing, type PeerMedia } from './people-media.ts';
 import { Players } from './players.ts';
 import { pictureCircle } from './agent-pictures.ts';
+import { quietHere } from './quiet-state.ts';
 import { analyserMeter, METER_MS, Speaking } from './speaking.ts';
 import { peerVoiced, voiceOut } from './voice-out.ts';
 
@@ -223,7 +225,20 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
   const players = new Players();
   const tabs = new Map<string, MediaStream>();
   const phone = handheld();
-  const microphone = new ChosenMicrophone((stream) => audio.setMic(stream));
+  let microphone: ChosenMicrophone | undefined;
+  let wanted = false; // a connection asked for it: with nobody else there none opens
+  const openMicrophone = (): Promise<MediaStream> => {
+    microphone = new ChosenMicrophone((stream) => audio.setMic(stream));
+    return microphone.open();
+  };
+  /** The microphone comes and goes with the person's sound. */
+  const hearHere = (quiet: boolean) => {
+    if (quiet) { microphone?.close(); microphone = undefined; return; }
+    if (!wanted || microphone) return;
+    const opening = openMicrophone();
+    const mine = microphone;
+    void opening.then((stream) => { if (microphone === mine) return audio.setMic(stream); }, () => undefined);
+  };
   const key = (peerId: string) => `${callId} ${peerId}`;
   const from = (peerId: string) => (input.guests ? person(peerId) : peerId); // as call-share.ts CallVideo names an end
   const audio: PeopleAudio = new PeopleAudio({
@@ -233,7 +248,7 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
       seen.link(key(peerId), person(peerId), state);
       if (state === 'connecting' && !input.guests) void askMediaRelay(); // a login that ran out is there again for the next try
     },
-    mic: () => microphone.open(),
+    mic: () => { wanted = true; return quietHere(conversationId) ? Promise.reject(new Error('This person talks on another device.')) : openMicrophone(); },
     play: (peerId, stream) => {
       players.play(peerId, stream);
       soundArrived(key(peerId), stream && { callId, person: person(peerId), stream });
@@ -262,7 +277,12 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
     ...(input.side ? { side: input.side } : {}),
   });
   const offs = [
-    effect(() => audio.setMuted(callMuted.value)),
+    effect(() => {
+      const quiet = quietHere(conversationId);
+      players.silence(quiet);
+      untracked(() => hearHere(quiet)); // before the mute: a muted microphone closes muted
+      audio.setMuted(!quiet && callMuted.value); // a quiet device says nothing of the person: their other one does
+    }),
     effect(() => {
       const primary = videoFor(conversationId, callId);
       const extra = callShares.value[1];
@@ -277,7 +297,7 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
     stop() {
       for (const off of offs) off();
       audio.close();
-      microphone.close();
+      microphone?.close();
       players.stop();
     },
   };
