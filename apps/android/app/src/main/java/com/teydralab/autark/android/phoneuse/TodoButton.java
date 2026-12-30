@@ -419,19 +419,25 @@ final class TodoButton {
     /** Whether Autark's page records, and when another recording ended. */
     private final MicWatch micWatch = new MicWatch();
     private final AudioManager.AudioRecordingCallback recordings = new AudioManager.AudioRecordingCallback() {
-        @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> all) {
-            Set<Integer> others = new HashSet<>();
-            wakeHushed = false;
-            for (AudioRecordingConfiguration one : all) {
-                if (!Mic.own(one.getClientAudioSessionId())) others.add(one.getClientAudioSessionId());
-                else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && one.isClientSilenced()) wakeHushed = true;
-            }
-            boolean ended = micWatch.records(SystemClock.elapsedRealtime(), others);
-            if (ended) wakePace.free();
-            renderTake(); // a take another app silences shows grey
-            followWake();
-        }
+        @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> all) { recorded(all); }
     };
+    /** Looks again: one of them turned out to be ours. */
+    void recordings() {
+        AudioManager audio = service.getSystemService(AudioManager.class);
+        if (audio != null) recorded(audio.getActiveRecordingConfigurations());
+    }
+    private void recorded(List<AudioRecordingConfiguration> all) {
+        Set<Integer> others = new HashSet<>();
+        wakeHushed = false;
+        for (AudioRecordingConfiguration one : all) {
+            if (!Mic.own(one.getClientAudioSessionId())) others.add(one.getClientAudioSessionId());
+            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && one.isClientSilenced()) wakeHushed = true;
+        }
+        boolean ended = micWatch.records(SystemClock.elapsedRealtime(), others);
+        if (ended) wakePace.free();
+        renderTake(); // a take another app silences shows grey
+        followWake();
+    }
     private boolean wakeHushed; // Android gives the app's own recording silence now
     private final Runnable wakeLate = this::stopWake;
     /** When followWake looks again; and the look that comes then. */
