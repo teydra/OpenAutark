@@ -304,6 +304,9 @@ export function noteSent(db: Db, peer: string, items: readonly Unit[], now: numb
   }
 }
 
+/** On the CEO's PC: whether this one sent that task to a person's PC. */
+export const wasSent = (db: Db, peer: string, task: string): boolean => new KvRepo(db).get<string>(SENT, `${peer}/${task}`) !== undefined;
+
 /**
  * On the CEO's PC: a person's task row from `peer` keeps the status here. Only a status the person set – one that
  * differs from the last status that reached their PC (without a record: from the one here) – goes to `moves`; a row

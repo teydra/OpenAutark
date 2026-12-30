@@ -31,14 +31,14 @@ import { pairedLater, samePairing } from '../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../numbers/types.ts';
 import { addTheirOwn, heldAs, liveDevice, mayMove, mayPlace, saysRemoved } from '../../company/rules.ts';
 import { takenOut } from '../../company/state.ts';
-import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, theirPlugins, type StatusMove } from './employee.ts';
+import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, theirPlugins, wasSent, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
 import { ASSIGNED, deviceOf, isRights, missesDevice } from './kinds/assigned.ts';
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
-import { stillOn, stillWaits } from './hangs.ts';
+import { isWaiting, stillOn, stillWaits } from './hangs.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { directIn, directOut } from './member-direct.ts';
 import { TABLE } from './tables.ts';
@@ -93,8 +93,9 @@ function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Pe
 }
 
 /**
- * Before access and dependencies: withdraw a formerly shared plan or a to-do its person took back, or wrap private work for
- * relay. A deleted to-do that rested with the company as private work before it was shared goes there twice, once as each.
+ * Before access and dependencies: withdraw a formerly shared plan, a to-do its person took back or one that is a member's no
+ * longer, or wrap private work for relay. A deleted to-do that rested with the company as private work before it was shared goes
+ * there twice, once as each.
  */
 export function outgoing(s: RuntimeServices, wire: Wire, self: Self, to: Peer): Wire[] {
   if (wire.k === 'accounts' && wire.s?.this_pc_only && same(self, to) && (rowKeptTo(wire.s) ? rowKeptTo(wire.s) !== self.user.ref : changingHands(s.db, self.user))) return []; // a PC given away, before plan-person.ts
@@ -107,7 +108,18 @@ export function outgoing(s: RuntimeServices, wire: Wire, self: Self, to: Peer): 
     const rested = wire.s ? wire : areaOut(s, wire, self, to);
     return [{ ...wire, s: null }, ...(rested.k === 'area' ? [rested] : [])];
   }
+  if (noLongerTheirs(s, wire, self, to)) return [{ ...wire, s: null }];
   return [areaOut(s, wire, self, to)];
+}
+
+/**
+ * On a CEO's device: a to-do this one sent to a member's device and its person may not have any more, such as a step taken out of
+ * their quest: only its removal goes there. The record stays, since an answer can get lost on the way. Not a quest: what hangs
+ * on it there would go too, also what is the person's own. Nor one that waits for their private quest: there it still hangs.
+ */
+function noLongerTheirs(s: RuntimeServices, wire: Wire, self: Self, to: Peer): boolean {
+  return wire.k === 'tasks' && Boolean(wire.s) && wire.s?.kind !== 'quest' && ceo(self.user) && !ceo(to.user)
+    && wasSent(s.db, to.id, wire.id) && !isWaiting(s, wire) && !mayHave(s, wire, self, to);
 }
 
 /** On a member's device: a to-do that is deleted or private now. */
