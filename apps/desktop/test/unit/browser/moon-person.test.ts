@@ -183,6 +183,7 @@ test('steps and money grow with the time, and a short job keeps the usual ones',
   assert.deepEqual(moonwalkLimits(undefined), { calls: 30, dollars: 0.25, seconds: 240 });
   assert.deepEqual(moonwalkLimits({ minutes: 2 }), { calls: 30, dollars: 0.25, seconds: 120 });
   assert.deepEqual(moonwalkLimits({ minutes: 20 }), { calls: 150, dollars: 1.25, seconds: 1200 });
+  assert.deepEqual(moonwalkLimits({ model: 'astra' }), { calls: 30, dollars: 1, seconds: 240 }, 'a dearer model may cost more, so its job does not stop early');
 });
 test('what is wrong before it runs is said at once and leaves nothing in the list', async () => {
   const none = await rig({ accounts: [] });
