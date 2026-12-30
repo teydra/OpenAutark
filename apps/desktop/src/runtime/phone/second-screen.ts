@@ -16,6 +16,7 @@
 // Owns: which step goes to which screen, one screen per agent and chat, its end. Never: the wire to the helper, or how a phone is found.
 
 import { createHash } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -338,7 +339,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     return { opened: told.opened, ...(told.front ? { front: told.front } : {}), ...(told.stateUnknown ? { stateUnknown: true } : {}), screen: 'second' };
   }
 
-  const layer: Pick<PhoneDriver, 'open' | 'screenshot' | 'uiTree' | 'state' | 'tap' | 'swipe' | 'type' | 'key'> & Required<Pick<PhoneDriver, 'appFor'>> & Required<PhoneSecondScreen> = {
+  const layer: Pick<PhoneDriver, 'open' | 'screenshot' | 'uiTree' | 'state' | 'tap' | 'swipe' | 'gesture' | 'type' | 'key'> & Required<Pick<PhoneDriver, 'appFor'>> & Required<PhoneSecondScreen> = {
     open, requireSecond: only.request,
     async onSecond(serial, step) {
       const seat = await find(serial, step);
@@ -391,6 +392,28 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       if (!seat) return phones.swipe(to, from, target, durationMs, step, via);
       const ms = Math.min(10_000, Math.max(50, Math.round(durationMs ?? 300)));
       await use(seat, 'act', (display) => display.call('swipe', { points: [from, ...(via ?? []), target].map((at) => point(display, at.x, at.y)), ms }, { signal: step?.signal, extraMs: ms }));
+    },
+    // One finger there: a drawing's lines in turn on the second screen, and never on the person's screen instead.
+    async gesture(serial, strokes, expect, step) {
+      const { seat, serial: to } = await turn(serial, step, 'act');
+      if (!seat) {
+        if (!phones.gesture) throw new WorkforceError('unavailable', 'draw works through the Autark app with phone use on. Nothing was touched.');
+        return phones.gesture(to, strokes, expect, step);
+      }
+      const inTurn = [...strokes].sort((a, b) => a.t - b.t);
+      if (inTurn.some((stroke, i) => i && stroke.t < inTurn[i - 1]!.t + inTurn[i - 1]!.d)) throw new WorkforceError('bad_request', 'The second screen takes one finger: draw its lines without &. Nothing was touched.');
+      await use(seat, 'act', async (display) => {
+        const placed = inTurn.map((stroke) => ({ ...stroke, points: stroke.points.map((at) => point(display, at.x, at.y)) })); // all checked before the first touch
+        let done = 0;
+        for (const { t, d, points } of placed) {
+          await sleep(Math.max(0, t - done), undefined, { signal: step?.signal });
+          const ms = Math.max(50, Math.round(d));
+          if (points.length === 1 && d <= 100) await display.call('tap', { x: points[0]![0], y: points[0]![1] }, { signal: step?.signal });
+          else await display.call('swipe', { points: points.length === 1 ? [points[0], points[0]] : points, ms }, { signal: step?.signal, extraMs: ms });
+          done = t + d;
+        }
+      });
+      return {};
     },
     async type(serial, value, step) {
       const { seat, serial: to } = await turn(serial, step, 'act');

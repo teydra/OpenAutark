@@ -33,7 +33,7 @@ test('every device tool exists with the right category, remote flag and visibili
     'computer.screenshot', 'computer.windows', 'computer.ui_tree', 'computer.act', 'computer.click', 'computer.type', 'computer.key',
     'computer.scroll', 'computer.drag', 'computer.wait', 'computer.batch', 'computer.memory', 'computer.limit_memory', 'computer.record_input', 'computer.enter_input', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot',
     'browser.tabs', 'browser.console', 'browser.network', 'browser.eval', 'browser.wait', // B-055 Q7 (track E)
-    'phone.act', 'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.type', 'phone.key', // phone.devices is now phone.status (replaces)
+    'phone.act', 'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.draw', 'phone.type', 'phone.key', // phone.devices is now phone.status (replaces)
     'phone.open', 'phone.say', 'phone.wait', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'files.send',
     'phone.status', 'phone.install', 'phone.setting', 'phone.apps', 'phone.logcat', 'phone.notifications', 'phone.notification_action', 'phone.code', 'phone.emulator',
     'phone.shortcuts', // what the phone can open in one step (14.1.7)
@@ -62,7 +62,7 @@ test('every device tool exists with the right category, remote flag and visibili
   assert.equal(byName.get('browser.save_secret')!.remote, undefined, 'it reads the browser of this PC only');
   assert.equal(byName.get('devices.list')!.category, 'read');
   // Step 5b: the single phone actions stay callable for old calls and linked PCs, offered as phone.act.
-  for (const name of ['phone.tap', 'phone.swipe', 'phone.type', 'phone.key']) assert.equal(byName.get(name)!.hidden, 'phone.act', name);
+  for (const name of ['phone.tap', 'phone.swipe', 'phone.draw', 'phone.type', 'phone.key']) assert.equal(byName.get(name)!.hidden, 'phone.act', name);
   assert.equal(byName.get('phone.disconnect')!.hidden, 'phone.connect');
   assert.equal(byName.get('phone.act')!.hidden, undefined);
 });

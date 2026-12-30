@@ -46,6 +46,7 @@ function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: s
     appFor: async (_serial: string | undefined, target?: { app?: string; package?: string }) => target?.package ? { pkg: target.package, name: 'Maps' }
       : { pkg: target?.app ? options.pkg ?? `name:${target.app}` : 'com.front' },
     tap: async () => note('tap'), swipe: async () => note('swipe'), type: async () => note('type'),
+    gesture: async () => note('gesture'),
     key: async (_serial: string | undefined, name: string) => { note(`key ${name}`); return name; },
   } as unknown as PhoneDriver & { adbLink(serial?: string): Promise<PhoneAdbLink> };
   const { spawn } = fakeSpawn(({ child }) => {
@@ -100,6 +101,7 @@ async function staysOffMain(h: ReturnType<typeof rig>, step = CLARA) {
     () => h.phone.screenshot(PIXEL, step), () => h.phone.state(undefined, step),
     () => h.phone.tap('phone_1', 1, 1, step), () => h.phone.tap(undefined, 1, 1, { ...step, bubble: true }),
     () => h.phone.swipe(undefined, { x: 2, y: 1 }, { x: 1, y: 2 }, undefined, step),
+    () => h.phone.gesture!(undefined, [{ t: 0, d: 50, points: [{ x: 1, y: 1 }] }], { width: 1080, height: 2400 }, step),
     () => h.phone.type(undefined, 'hello', step), () => h.phone.key(undefined, 'back', step), () => h.phone.key(undefined, 'wake', step),
   ]) await assert.rejects(attempt(), /second screen/i);
   assert.deepEqual(h.person, []);
@@ -200,6 +202,17 @@ test('an app opens on the agent\'s own screen, and every later step goes there: 
   assert.equal(start.sign, '0123456789abcdef', 'the screen carries whose agent it is');
   assert.match((start.notice as { title: string }).title, /^Clara works on a second screen$/);
   assert.deepEqual([tap.x, tap.y, type.text, key.code], [540, 200, 'Grüße 😀', 4]);
+});
+
+test('a drawing goes there line by line, one finger, and never to the person\'s screen', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  const size = { width: 1080, height: 2400 };
+  const line = (t: number, ...points: Array<[number, number]>) => ({ t, d: 60, points: points.map(([x, y]) => ({ x, y })) });
+  await h.phone.gesture!(undefined, [line(0, [540, 200]), line(100, [500, 1500], [500, 500])], size, CLARA);
+  assert.deepEqual(h.asked(), ['start', 'open', 'tap', 'swipe']);
+  await assert.rejects(h.phone.gesture!(undefined, [line(0, [1, 1]), line(0, [9, 9])], size, CLARA), refused('bad_request', /one finger/));
+  assert.deepEqual(h.person, []);
 });
 
 test('only that agent in that chat is there: another agent, and a step for the person, stay on the person\'s screen', async () => {

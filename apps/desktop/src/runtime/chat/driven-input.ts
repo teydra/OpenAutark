@@ -10,7 +10,7 @@
 /** The tools that put input on a screen, by where: this PC's (computer.*) or a phone's (phone.*). */
 const PC_INPUT = new Set(['computer.click', 'computer.type', 'computer.key', 'computer.act', 'computer.batch', 'computer.enter_input', 'computer.drag']);
 const PC_TYPING = new Set(['computer.type', 'computer.act', 'computer.batch', 'computer.enter_input']);
-const PHONE_INPUT = new Set(['phone.tap', 'phone.type', 'phone.key', 'phone.swipe']);
+const PHONE_INPUT = new Set(['phone.tap', 'phone.type', 'phone.key', 'phone.swipe', 'phone.draw']);
 const PHONE_TYPING = new Set(['phone.type']);
 
 /** Its typing on that screen at most this long ago. */
