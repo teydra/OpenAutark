@@ -67,7 +67,7 @@ test('it works in the tab the person looks at and the answer stays until they cl
   assert.equal(end.quote, '3 orders are open');
   assert.equal(end.url, url);
   assert.doesNotMatch(JSON.stringify([r.states, r.mock.sent.map((x) => x.body)]), /test-marker/);
-  assert.ok(r.states.some((s) => s.jobs[0]?.step === 'reading shop.test'));
+  assert.ok(r.states.some((s) => s.jobs[0]?.step === 'choosing the next step'));
   assert.ok(r.spend.length > 0 && r.spend.every((x) => x.agentId === HUMAN_ID));
   r.live.clear();
   assert.deepEqual(r.live.state().jobs, []);

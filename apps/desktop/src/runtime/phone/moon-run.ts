@@ -48,6 +48,8 @@ export interface MoonPhoneSide {
   step(step: MoonPhoneStep): Promise<unknown>;
   /** Why nothing is touched in this app; undefined: it may be worked. */
   closed?(pkg: string): string | undefined;
+  /** Android's home button. Without it nothing here goes to the home screen. */
+  home?(): Promise<unknown>;
   /** The program of a PC, read as a screen (computer/moon-side.ts): it takes every key and a double press. */
   pc?: true;
 }
@@ -209,6 +211,13 @@ export class MoonPhone {
     if (screen.locked) return this.locked;
     const closed = this.side.closed?.(screen.pkg);
     if (closed) return closed;
+    if (step.do === 'home') {
+      if (!this.side.home) return NOT_HERE;
+      await this.side.home();
+      this.last = null; // the key brings no screen along
+      this.typed = undefined;
+      return null;
+    }
     const n = step.n;
     // Keys and written words go where the cursor is; everything with a number needs the reading the number is from.
     const free = step.do === 'write' || step.do === 'key';

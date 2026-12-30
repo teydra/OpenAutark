@@ -12,7 +12,7 @@ import { asksLogin, isPageSecret, siteOf, sitesIn, wordsOf } from './job-text.ts
 import { LoginTries } from './login-tries.ts';
 import { loginsFor, passwordField, signInForm } from './logins.ts';
 import type { LoginsOf } from './logins.ts';
-import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonPage, MoonQuick } from './types.ts';
+import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonNow, MoonPage, MoonQuick } from './types.ts';
 import { bare, web } from './words.ts';
 import type { MoonLine } from './words.ts';
 
@@ -59,6 +59,14 @@ export class JobState {
   private readonly onAsk: MoonJob['onAsk'];
   /** What the person added since the model was asked last. */
   private readonly heard: string[] = [];
+  /** What the person added and the worker has not read yet: a quick press may have been found for it already. */
+  protected readonly unread: string[] = [];
+  /** The order the job is at: the newest words, what was said before them and how many steps were done by then. Undefined: the job is one order. */
+  protected last: MoonNow['last'];
+  /** The next words belong to the order the job is at: the answer to a question, or the rest of a sentence. */
+  protected goesOn = false;
+  /** Words only the worker can place: the answer to its own question. */
+  protected forWorker = false;
   private readonly listen: MoonJob['listen'];
   private wake: (() => void) | null = null;
   protected parts: boolean;
@@ -172,14 +180,24 @@ export class JobState {
   /** Waits for the person's next words, `ms` at most and no longer than `most`. Whether some came; a stop ends the wait like every other. */
   protected async more(ms: number, most = this.rest()): Promise<boolean> {
     if (this.waiting) return true;
+    const from = performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await this.wait(new Promise<void>((done) => { this.wake = done; timer = setTimeout(done, Math.min(ms, most)); }));
     } finally {
       clearTimeout(timer);
       this.wake = null;
+      this.note({ person: Math.round(performance.now() - from) });
     }
     return this.waiting;
+  }
+
+  /** Resolves when the person says something. Only one waits at a time: this, or `more`. */
+  protected spoken(): Promise<void> {
+    return new Promise((done) => {
+      if (this.waiting) done();
+      else this.wake = done;
+    });
   }
 
   /** Asks the person and waits for their words, which come like all they say mid-job. False: nobody is there, or no answer came. */
@@ -199,6 +217,10 @@ export class JobState {
   protected takeHeard(): string {
     const words = this.heard.splice(0).join('\n');
     if (!words) return '';
+    if (!this.goesOn) this.last = { words, before: this.job, did: this.did.length };
+    else if (this.last) this.last = { ...this.last, words: `${this.last.words}\n${words}` };
+    this.goesOn = false;
+    this.unread.push(words);
     this.job = `${this.job}\n${words}`;
     this.loginsOf.job = this.job;
     for (const site of sitesIn(words)) this.at.mine.add(site);

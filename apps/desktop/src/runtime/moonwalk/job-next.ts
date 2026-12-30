@@ -3,11 +3,12 @@
 // Owns: whether such a press goes, and when the worker counts as stuck. Never: what a line means (words.ts), or the order of a job (job.ts).
 
 import { heldBack, thingFor } from './ahead.ts';
-import { act } from './job-action.ts';
+import { act, SCROLLED, WENT_BACK, WENT_HOME } from './job-action.ts';
 import { handsOn, numberTexts } from './display.ts';
 import { JobEnds } from './job-ends.ts';
 import type { Read } from './job-page.ts';
 import type { MoonEnd } from './job-result.ts';
+import type { MoonMove } from './types.ts';
 import { changes } from './words.ts';
 import type { MoonLine } from './words.ts';
 
@@ -16,6 +17,7 @@ const LATE_MS = 1_500;
 const AGAIN_MS = 150;
 /** So many quick presses in a row before the worker looks at where they led. */
 const QUICK_MOST = 6;
+const SCROLL_MOST = 3;
 /** So many answers in a row without any progress mean the worker is stuck, and so many the stronger model gets for one spot. */
 const STILL_MOST = 2;
 const HELP_MOST = 3;
@@ -93,32 +95,38 @@ export class JobNext extends JobEnds {
   /**
    * The one place for a press that is found faster than the worker finds it: after the steps the worker prepared, before it is
    * asked. It is asked again on every new screen until it is not sure. What it did, the worker reads as PRESSED MEANWHILE.
-   * Nothing of it goes while something failed, the person said something, the page asks, or a sign-in stands open; and what could
-   * pay, send, delete or agree goes to the worker (ahead.ts `heldBack`).
+   * Words the person adds are its next order: it is asked with them at once, and what it found for the older ones does not go.
+   * Nothing of it goes while something failed, the page asks, or a sign-in stands open; and what could pay, send, delete or agree
+   * goes to the worker (ahead.ts `heldBack`), as does the answer to the worker's own question.
    */
   protected async quickly(): Promise<void> {
     const { page, at, quick } = this;
     if (!quick) return;
-    const busy = (): boolean => !!this.failed.length || !!this.extra.length || this.waiting || !!this.help || page.ask || page.pending || at.last.login || this.late();
+    const busy = (): boolean => !!this.failed.length || !!this.extra.length || !!this.help || page.ask || page.pending || at.last.login || this.late();
     for (let k = 0; k < QUICK_MOST && !busy(); k++) {
-      const found = await this.wait(quick({ job: this.job, look: at.last, page, did: this.did, signal: this.over.signal })).catch((error: unknown) => {
+      if (this.waiting) {
+        this.takeHeard();
+        k = 0;
+      }
+      if (this.forWorker) return;
+      const found = await this.wait(quick({ job: this.job, look: at.last, page, did: this.did, last: this.last, signal: this.over.signal })).catch((error: unknown) => {
         this.alive();
         this.note({ quickly: String(error) });
         return null;
       });
-      if (!found || busy() || !page.order.includes(found.n)) return;
-      const press: MoonLine = { do: 'press', n: found.n };
-      const why = heldBack(page, press, found.n, this.written, true);
-      if (why !== null) {
-        this.note({ quickly: why, ...found });
+      if (busy()) return;
+      if (this.waiting) continue;
+      const step = found && (found.move ? this.moveOf(found.move) : this.pressOf(found.n));
+      if (!found || !step) return;
+      if (typeof step === 'string') {
+        this.note({ quickly: step, ...found });
         return;
       }
-      if (this.offDisplay(found.n) !== null) return; // the worker looks at it
       const before = at.last;
       const from = this.did.length;
       this.acted = 0;
       this.by = { model: found.model, quick: true, asked: found.asked, sure: found.sure };
-      await act(this, press, String(found.n));
+      await act(this, step, String(found.n ?? found.move));
       if (this.failed.length) return;
       this.meanwhile.push(...this.did.slice(from));
       await this.settle();
@@ -128,6 +136,23 @@ export class JobNext extends JobEnds {
     }
   }
 
+  /** The press on a thing, null when it is not here or the worker looks at it, or why it is the worker's. */
+  private pressOf(n: number | undefined): MoonLine | string | null {
+    if (n === undefined || !this.page.order.includes(n)) return null;
+    const press: MoonLine = { do: 'press', n };
+    return heldBack(this.page, press, n, this.written, true) ?? (this.offDisplay(n) === null ? press : null);
+  }
+
+  /** Back, home or scrolling. Back and home go once for an order, a second one is the worker's to judge; what was written for this order may be lost by them. */
+  private moveOf(move: MoonMove): MoonLine | string {
+    const done = this.did.slice(this.last?.did ?? 0);
+    if (move === 'down' || move === 'up') {
+      return done.filter((one) => one.startsWith(SCROLLED)).length < SCROLL_MOST ? { do: 'scroll', ...(move === 'up' ? { up: true } : {}) } : 'scrolled enough';
+    }
+    if (done.includes(WENT_BACK) || done.includes(WENT_HOME)) return 'left already';
+    return done.some((one) => one.startsWith('wrote ') || one.startsWith('added ')) ? 'something is written here' : { do: move };
+  }
+
   /**
    * After an answer: is the worker stuck, or is it out again? Stuck is what the code can see: two answers in a row that changed
    * nothing, or the same thing not done a second time; or the worker says itself that it can't (`line`, stop). Then the
@@ -135,7 +160,8 @@ export class JobNext extends JobEnds {
    */
   protected judge(before: Read, excused: boolean): void {
     const moved = !same(before, this.at.last);
-    const falls = this.failed.map((why) => /(?<!\d)\d{3,4}(?!\d)/.exec(why)?.[0] ?? why.slice(0, 40));
+    // "Read first what lies behind it" is no failure: the step before it went.
+    const falls = this.failed.filter((why) => !/^= : .*read first what/.test(why)).map((why) => /(?<!\d)\d{3,4}(?!\d)/.exec(why)?.[0] ?? why.slice(0, 40));
     const again = falls.some((one) => this.fell.has(one));
     for (const one of falls) this.fell.add(one);
     if (this.help) {

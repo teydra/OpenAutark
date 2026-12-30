@@ -115,11 +115,14 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
   const pressed = new Set<string>();
   let first = true;
   let late = 0;
+  let words: string | undefined;
 
-  return async ({ job, look, page, did, signal }) => {
+  return async ({ job, look, page, did, last, signal }) => {
+    if (words !== last?.words) late = 0; // a new order gets its own tries
+    words = last?.words;
     if (late >= LATE_MOST || signal.aborted) return null;
     const account = quickAccount(s);
-    const body = account && quickBody({ job, look, page, did }, options.safe);
+    const body = account && quickBody({ job, look, page, did, last }, options.safe);
     if (!account || !body) return null;
     if (warming.has(s)) {
       log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: 0, why: 'opening' });
@@ -131,21 +134,21 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
     let timer: NodeJS.Timeout | undefined;
     const tooLate = new Promise<QuickSaid>((done) => { timer = setTimeout(() => done({ why: 'late' }), most); });
     const said = await Promise.race([
-      decide(s, account, body, signal, options).then((answer) => quickSaid(answer, { job, look, page }), (): QuickSaid => ({ why: 'failed' })),
+      decide(s, account, body, signal, options).then((answer) => quickSaid(answer, { job, look, page, last }), (): QuickSaid => ({ why: 'failed' })),
       tooLate,
     ]);
     clearTimeout(timer);
     const ms = Math.round(performance.now() - from);
-    const screen = `${said.n}\n${look.head}\n${look.lines.join('\n')}`;
+    const screen = `${said.n ?? said.move}\n${last?.did ?? 0}\n${look.head}\n${look.lines.join('\n')}`;
     // The same press on the same screen a second time led nowhere the first time.
     const why = said.why ?? (pressed.has(screen) ? 'again' : undefined);
     if (why === 'late' || why === 'failed') late += 1;
-    if (said.n === undefined || why) {
+    if ((said.n === undefined && !said.move) || why) {
       log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: ms, ...(said.sure === undefined ? {} : { sure: said.sure }), why });
       return null;
     }
     pressed.add(screen);
-    return { n: said.n, model: QUICK_MODEL, asked: ms, sure: said.sure };
+    return { ...(said.move ? { move: said.move } : { n: said.n }), model: QUICK_MODEL, asked: ms, sure: said.sure };
   };
 }
 

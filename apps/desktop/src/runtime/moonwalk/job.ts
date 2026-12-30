@@ -16,7 +16,7 @@ import type { Read } from './job-page.ts';
 import { MoonRefused } from './job-refused.ts';
 import { errorCode } from './job-story.ts';
 import type { MoonResult } from './job-result.ts';
-import { LISTENING_STEP, openingStep, PHONE_READING, readingStep } from './job-steps.ts';
+import { CHOOSING_STEP, HELP_STEP, LISTENING_STEP, openingStep } from './job-steps.ts';
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
 import { changes, inGerman, meant, parse, quotedOnly, repeatsName } from './words.ts';
@@ -37,7 +37,7 @@ export const REST_MS = 12_000;
 const SAME_TWICE = /^(?:address|type|change|secret)$/;
 const MAY_REPEAT = /^(?:scroll|lines|hover|ask|more|done|stop)$/;
 /** What may follow a prepared step: more of them, and what presses and writes nothing. */
-const AFTER_AHEAD = /^(?:scroll|back|lines|ask|more|done|stop)$/;
+const AFTER_AHEAD = /^(?:scroll|back|home|lines|ask|more|done|stop)$/;
 const PARTS = 'THE JOB MAY BE SPOKEN and come in parts. Only when it breaks off in the middle, so that what to do or with what is still missing, do what is certain already and then send ... as your last line: the rest comes next. Never guess it. A JOB that can be done as it stands is complete.\n';
 
 /** Works one job until it is done, handed back, stopped or out of its limits. It always answers, also after an error. */
@@ -60,6 +60,8 @@ class Walk extends JobNext {
   private readonly went = new Set<string>();
   /** The person's words came with this question: when the worker then stops, that is their stop. */
   private fresh = false;
+  /** An answer the person's words overtook: it runs out behind the next quick press. */
+  private trailing: Promise<void> = Promise.resolve();
 
   async run(): Promise<MoonResult> {
     // An error must not lose the bill and what was done so far.
@@ -94,7 +96,7 @@ class Walk extends JobNext {
     if (this.end || this.failed.length || this.open || this.asked !== null || this.waiting || this.dropped) return;
     if (this.gaveUp && !this.help?.asked) return; // the worker stopped above: what it wrote after that never goes
     const c = parse(line);
-    if (!c) {
+    if (!c || (c.do === 'home' && (!page.apps || page.pc))) {
       if (meant(line)) this.failed.push(`"${line.slice(0, 80)}" is no command`);
       else this.note({ talk: line });
       return;
@@ -248,6 +250,7 @@ class Walk extends JobNext {
     let head = `JOB: ${this.job}\nTODAY: ${today}${inGerman(this.job) ? '\nTHE PERSON SPEAKS German: write what they hear, inside = and ?, in German' : ''}${files.length ? `\nFILES: ${files.join(', ')}` : ''}\n${this.parts ? PARTS : ''}`;
     while (!this.end) {
       await this.quickly();
+      await this.wait(this.trailing);
       const content = await this.content(head);
       head = '';
       this.failed = [];
@@ -290,7 +293,10 @@ class Walk extends JobNext {
   private async restOfJob(): Promise<void> {
     this.open = false;
     this.step(LISTENING_STEP);
-    if (await this.more(REST_MS)) return;
+    if (await this.more(REST_MS)) {
+      this.goesOn = this.did.length === (this.last?.did ?? 0); // once something was done for these words, what follows is the next order
+      return;
+    }
     this.parts = false; // one wait in vain is enough
     this.failed.push('... : the person said no more, do the JOB as it stands or stop with x and say what is missing');
   }
@@ -298,7 +304,8 @@ class Walk extends JobNext {
   /** The person's words come with the next content, right after the worker's own question. Without them the job ends here. */
   private async askPerson(question: string): Promise<void> {
     this.asked = null;
-    if (await this.question(question)) return;
+    this.goesOn = this.forWorker = await this.question(question);
+    if (this.goesOn) return;
     this.end = {
       end: 'stopped', code: 'no_reply', answer: 'The worker needs an answer before it goes on; nothing after this was done.', claim: question,
       plain: `I still needed to know: ${question}`, question,
@@ -321,7 +328,9 @@ class Walk extends JobNext {
     const offer = secretField ? `\nLOGINS: ${offers || 'none for this site'}` : '';
     const given = extra.length && this.lastFull === at.last ? '' : pageText(at.last, this.lastFull, this.words);
     this.lastFull = at.last;
-    const added = this.takeHeard();
+    this.takeHeard();
+    this.forWorker = false;
+    const added = this.unread.splice(0).join('\n');
     this.fresh = !!added;
     const meanwhile = this.meanwhile.splice(0);
     return page.safe([
@@ -354,11 +363,27 @@ class Walk extends JobNext {
         if (error instanceof MoonRefused) this.over.abort(); // stop a worker still streaming commands
       });
     };
-    this.step(this.page.apps ? PHONE_READING : readingStep(this.host()));
+    this.step(this.help ? HELP_STEP : CHOOSING_STEP);
     const asked = this.help?.why;
+    const told = (text: string, failed: string[]): void => {
+      this.note({ call: this.bill.at(-1), user: content, answer: text, failed, ...(asked ? { help: asked } : {}) });
+      this.messages.push({ role: 'assistant', content: text || '(nothing)' });
+    };
+    const heed = { on: true };
+    const thinking = this.think((line) => { if (heed.on) onLine(line); }, heed);
     let text: string;
     try {
-      text = await this.think(onLine);
+      if (!asked && await Promise.race([thinking.then(() => false), this.spoken().then(() => true)])) {
+        // The person said more: nothing further of this answer goes. It runs out by itself, since cutting it would cost the kept program,
+        // and the quick press is looked for meanwhile. What ran already is finished first.
+        heed.on = false;
+        this.trailing = thinking.then((late) => told(late, []));
+        this.trailing.catch(() => {}); // the loop meets it before its next question
+        await chain;
+        if (broke.length) throw broke[0];
+        return '';
+      }
+      text = await thinking;
     } catch (error) {
       await chain;
       // Cancelling the worker must not hide the gate's reason for stopping it.
@@ -367,8 +392,7 @@ class Walk extends JobNext {
     await chain;
     if (broke.length) throw broke[0];
     if (this.end && this.end === this.gaveUp) return ''; // nobody stronger is there: the worker's stop holds
-    this.note({ call: this.bill.at(-1), user: content, answer: text, failed: this.idle() ? ['no command came'] : [...this.failed], ...(asked ? { help: asked } : {}) });
-    this.messages.push({ role: 'assistant', content: text || '(nothing)' });
+    told(text, this.idle() ? ['no command came'] : [...this.failed]);
     return text;
   }
 
@@ -378,8 +402,8 @@ class Walk extends JobNext {
   }
 
   /** Asks the stronger model while the worker is stuck, else the worker. Without an answer of the stronger one the job goes on as before. */
-  private async think(onLine: (line: string) => void): Promise<string> {
-    const onModel = (model: string, repeats: boolean): void => { this.by = { model }; this.repeats = repeats; };
+  private async think(onLine: (line: string) => void, heed: { on: boolean }): Promise<string> {
+    const onModel = (model: string, repeats: boolean): void => { if (!heed.on) return; this.by = { model }; this.repeats = repeats; };
     const put = (role: MoonRole): Promise<string> => this.wait(this.ask({ role, system: this.rules ?? RULES, messages: this.messages, onLine, onModel }, this.bill));
     if (!this.help) return put('work');
     this.help.asked += 1;

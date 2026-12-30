@@ -10,6 +10,9 @@ import { quote } from '../../shared/model/moon-look.ts';
 import { bare, inGerman } from './words.ts';
 import type { MoonLine } from './words.ts';
 
+/** Steps that change nothing, as job-action.ts `didOf` writes them. */
+const LEFT = /^(?:went back|went to the home screen|scrolled .*|pressed the key "esc(?:ape)?")$/i;
+
 export class JobEnds extends JobState {
   /** It was asked once about a number that is typed and not handed on. */
   private unsent = false;
@@ -34,6 +37,13 @@ export class JobEnds extends JobState {
     return `${button} was not pressed, so nothing went out. If the JOB wants it, look at the number and press it now; if not, answer again and say that it is not pressed`;
   }
 
+  /** The last step only closed or left something. Where words said while the job ran took nothing but that ("go back"), it is what was asked for. */
+  private onlyLeft(): boolean {
+    const { lastOne, did, last } = this;
+    if (lastOne?.do !== 'back' && lastOne?.do !== 'home' && !/^esc(ape)?$/i.test(lastOne?.keys ?? '')) return false;
+    return !last || did.slice(last.did).some((one) => !LEFT.test(one));
+  }
+
   /** The model says the job is done, or that it can't be. */
   protected async finish(c: MoonLine, how: 'done' | 'stop'): Promise<void> {
     const { page, at } = this;
@@ -49,7 +59,7 @@ export class JobEnds extends JobState {
       const fresh = now.lines.filter((l) => !before.lines.includes(l));
       const on = place(this.seen, c.shown);
       const no = how === 'done'
-        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, closed: this.lastOne?.do === 'back' || /^esc(ape)?$/i.test(this.lastOne?.keys ?? ''), shown: c.shown, stands: on !== null, woes: this.woes }) : null;
+        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, closed: this.onlyLeft(), shown: c.shown, stands: on !== null, woes: this.woes }) : null;
       this.dirty = false;
       const open = how === 'done' ? this.notHandedOn() : null;
       if (open) {
