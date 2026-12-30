@@ -194,6 +194,7 @@ test('leanDecides: only the allowed jobs, with a plan; on "auto" or the very mod
   assert.deepEqual([leanDecides(s, 'route'), leanDecides(s, 'call gate'), leanDecides(s, 'classify'), leanDecides(s, undefined), leanDecides(s, 'toString')], [true, true, false, false, false]);
   pick('codex:gpt-6-luna');
   assert.deepEqual([leanDecides(s, 'call gate'), leanDecides(s, 'route')], [true, false], 'Luna by name: the gate runs Luna, the router a strong model');
+  assert.deepEqual([leanDecides(s, 'spoken check'), leanDecides(s, 'spoken')], [true, false], 'the words after "Hey Autark" are read by a strong model, the small questions around them by Luna');
   pick('codex:gpt-6.1-terra');
   assert.deepEqual([leanDecides(s, 'call gate'), leanDecides(s, 'route')], [false, true]);
   pick('claude:claude-haiku-5-5');
