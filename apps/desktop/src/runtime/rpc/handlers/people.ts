@@ -85,7 +85,7 @@ export function register(table: HandlerTable): void {
     const ceo = person.role === 'ceo'; // F13: everyone whole, as the owner's list; a member the directory without the revoked
     return all.filter((entry) => !entry.nameOnly && (ceo || entry.status !== 'revoked')).map((entry) => viewPerson(person.id, entry, ceo));
   });
-  table.add('people.save', { agent: 'setup', secure: true, person: 'ceo', params: {
+  table.add('people.save', { agent: 'setup', secure: true, person: 'ceo', personSecure: true, params: {
     type: 'object',
     description: 'Owner: a new person (status invited) or changes to one (name, title, avatar, manager, scopes, role – F13 \'ceo\' puts them at the top unless a manager is named). F13: a CEO adds and edits members, never the owner, another CEO or a role.',
     properties: {
@@ -107,7 +107,7 @@ export function register(table: HandlerTable): void {
     }
     return seenBy(who, peopleOf(ctx.services).save(save, who.id));
   });
-  table.add('people.revoke', { agent: 'setup', secure: true, person: 'ceo', params: {
+  table.add('people.revoke', { agent: 'setup', secure: true, person: 'ceo', personSecure: true, params: {
     type: 'object',
     description: 'revoke, remove, removeDevice, audit and chats – a CEO too, for members. Owner: ends a person\'s access at once – devices cut, chats left, their open work back to the team.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
@@ -120,7 +120,7 @@ export function register(table: HandlerTable): void {
     }
     return seenBy(who, peopleOf(ctx.services).get(ref) ?? person);
   });
-  table.add('people.remove', { agent: 'setup', secure: true, person: 'ceo', params: {
+  table.add('people.remove', { agent: 'setup', secure: true, person: 'ceo', personSecure: true, params: {
     type: 'object',
     description: 'Owner: a person who never joined, or whose access ended (people.revoke), leaves for good – reports move up, chats and open work go back, their devices leave the devices list; lines they wrote stay.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
@@ -129,7 +129,7 @@ export function register(table: HandlerTable): void {
     peopleOf(ctx.services).remove(ref, () => { devicesGo(ctx, ref); });
     return { ok: true };
   });
-  table.add('people.removeDevice', { agent: 'setup', secure: true, person: 'ceo', params: {
+  table.add('people.removeDevice', { agent: 'setup', secure: true, person: 'ceo', personSecure: true, params: {
     type: 'object',
     description: 'Owner: removes one device of a person – its token stops working at once; a PC that joined for them leaves the company\'s devices list (a CEO\'s device).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 }, deviceId: { type: ['string', 'null'], maxLength: 128 } },
