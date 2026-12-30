@@ -250,7 +250,7 @@ export class TaskTimes implements ClockSource {
     if (auto && deadline <= this.s.clock.now()) { this.t.answer({ taskId: task.id, answer: auto, by: SYSTEM_ID }); return; }
     const late = this.late(at, this.s.clock.now());
     this.t.emit(this.t.mutate(task.id, (draft) => {
-      draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, at) };
+      draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, at), hidden: undefined }; // its time shows it in the list again
       addFacts(draft, late);
       if (auto) draft.at = deadline; // "Later" reminded before the deadline: that is its time again
     }));

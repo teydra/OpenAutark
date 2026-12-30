@@ -1,4 +1,4 @@
-// The proof of "Run agents on this phone" (docs/PHONE_RUNTIME.md, stage 1): a throwaway company on this machine – its own meeting
+// The proof of "Use this phone as a PC" (docs/PHONE_RUNTIME.md, stage 1): a throwaway company on this machine – its own meeting
 // server, the real headless runtime as the company's only PC, a stand-in for the model – and a phone that becomes one of its PCs.
 //   --apk <apk>   the app in a running emulator (emulator-phone.mjs): paired with the company, the switch tapped on its page
 //   --process     the "phone" is a second runtime started the way the app starts it (--attended, the code over stdin): the

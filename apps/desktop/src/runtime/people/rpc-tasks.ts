@@ -140,7 +140,7 @@ export function registerPersonTasks(table: HandlerTable): void {
     const clientId = optText(o, 'clientId', { max: 100 });
     if ((task.widget || askerOf(ctx.services, task)) && status === 'done') {
       // Secrets go into the owner's vault and to agents: only the owner enters them (asks for them go to the owner).
-      if (formsOf(ctx.services, { taskId: task.id }).length) {
+      if (formsOf(ctx.services, { taskId: task.id }, o.answer).length) {
         throw new WorkforceError('forbidden', 'This form asks for a password or key. Only the owner of the organisation enters those.', { details: { taskId: task.id, reason: 'owner_secret' } });
       }
       const typed = o.answer !== undefined ? o.answer : { done: true, ...(note ? { note } : {}) };

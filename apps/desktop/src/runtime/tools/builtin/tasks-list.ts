@@ -43,7 +43,7 @@ const MY_TASK = '\u0000my task';
 /** A lone to-do (or one found on its own) as a line: id · owner · state · title · its quest. */
 function todoLine(task: Task, me: string, names: NoteNames, now: number, includeAge = true): string {
   const owner = ownerOf(task);
-  return `- ${task.id} · ${owner === me ? 'me' : names.nameOf(owner)} · ${todoState(task, names, now)} · ${said(task.createdBy, task.title, 120)}${task.parentId ? ` · in ${task.parentId}` : ''}${includeAge ? ` · ${taskAge(task, names.zone, now)}` : ''}`;
+  return `- ${task.id} · ${owner === me ? 'me' : names.nameOf(owner)} · ${todoState(task, names, now)} · ${said(task.createdBy, task.title, 120)}${task.ledger?.hidden ? ' · not in their list now' : ''}${task.parentId ? ` · in ${task.parentId}` : ''}${includeAge ? ` · ${taskAge(task, names.zone, now)}` : ''}`;
 }
 
 /** One quest or to-do whole (see the header). */
@@ -57,6 +57,7 @@ function whole(ctx: ToolContext, id: string): string {
   const limit = s.settings ? aiOf(s.settings.get()).taskSpendUsd : undefined; // a host without settings states none
   const lines = [renderTask(s, task, zone, quest ? '## Quest' : '## To-do'), ...(task.spent ? [] : ['Used so far: nothing priced yet']), // renderTask names a price
     ...(limit === undefined ? [] : [limit ? `Limit per task: $${limit}, then Autark pauses it and asks.` : 'No limit per task.']),
+    ...(task.ledger?.hidden ? ['Not in their list now (shown: false).'] : []),
     quest ? 'Now:' : task.parentId ? 'Its quest now:' : 'Now:', ...questSnapshot(s, task, ctx.agent.id, zone, true)];
   const holder = quest ? task : task.parentId ? s.tasks.get(task.parentId) ?? task : task; // the quest its snapshot shows
   const note = nextNoteWords(nextNoteOn(s, noteIdsOf(holder)), ctx.agent.id, names, now);

@@ -33,6 +33,7 @@ import { answerFiles, fileNames } from './answer-files.ts';
 import { releaseAppFiles } from './app-files.ts';
 import { askerOf, evidenceFor, postAnswer } from './answer-receipt.ts';
 import { blockTodo } from './block-todo.ts';
+import { askChanged, earlierTodo, otherAsk, takeAsked, type OtherAsk } from './earlier-ask.ts';
 import { threadOf } from './thread.ts';
 import { declineFrom, declineTodo } from './decline.ts';
 import { prepareWidget } from './timers.ts';
@@ -77,13 +78,22 @@ function askBody(task: Task): string | undefined {
   return [[notes, fence].filter(Boolean).join('\n\n'), fence].find((body) => uiBlocksOf(body).some((item) => item.block.id === id));
 }
 
-/** 22.12.2026 (2.1.103): the chat is the one place a person reads a to-do, so new words of an agent for it go into the line postAsk wrote (marked "edited"); a person's rename leaves the agent's words as they are. */
-export function renewAsk(s: Pick<RuntimeServices, 'chats'>, before: Task, task: Task, by: string): void {
-  if ((before.title === task.title && before.notes === task.notes) || isHumanActor(by) || !task.messageId || isFinished(task.status)) return;
-  const line = s.chats.message(task.messageId);
+/**
+ * 22.12.2026 (2.1.103): the chat is the one place a person reads a to-do, so new words of an agent for it go into the line
+ * postAsk wrote (marked "edited"); a person's rename leaves the agent's words as they are. 30.12.2026 (3.1.84): a changed
+ * question too. Another agent than the line's asks in a line of its own, because the answer goes to the one who asked; the
+ * old line keeps its words without the question.
+ */
+export function renewAsk(s: AskLineDeps, before: Task, task: Task, by: string): void {
+  const asked = askChanged(before, task);
+  if ((!asked && before.title === task.title && before.notes === task.notes) || isHumanActor(by) || isFinished(task.status)) return;
+  const line = task.messageId ? s.chats.message(task.messageId) : undefined;
   // a line the agent wrote itself keeps its words, also one that asks again in the to-do's room: a line it wrote names its level (agents/chat-line.ts markedLine), postAsk's does not
-  const body = line?.taskId === task.id && line.meta.level === undefined ? askBody(task) : undefined;
+  const own = line?.taskId === task.id && line.meta.level === undefined;
+  const moves = asked && task.widget !== undefined && by !== SYSTEM_ID && (!own || line?.authorId !== by);
+  const body = own ? askBody(moves ? { ...before, widget: undefined } : task) : undefined;
   if (line && body) s.chats.edit(line.id, body, line.authorId);
+  if (moves) postAsk(s, task.id, by, undefined, { again: true });
 }
 
 /**
@@ -96,17 +106,17 @@ export function renewAsk(s: Pick<RuntimeServices, 'chats'>, before: Task, task: 
  * cards. Its message is not ingested (ingestBlocks finds the same to-do by its block id when it is). Undefined when no line
  * could be posted (logged): the to-do stays as it is and its answer still reaches the asker (answer() tries its room again).
  */
-export function postAsk(s: AskLineDeps, taskId: string, by: string, runId?: string, options: { quiet?: boolean } = {}): Message | undefined {
+export function postAsk(s: AskLineDeps, taskId: string, by: string, runId?: string, options: { quiet?: boolean; again?: boolean } = {}): Message | undefined {
   const t = s.tasks as unknown as TaskServiceImpl;
   if (typeof t.mutate !== 'function') return undefined; // a task service without rows of its own: nothing to anchor
   try {
     const task = t.repo.get(taskId);
-    if (!task || task.messageId || task.assigneeKind !== 'human') return undefined;
+    if (!task || (task.messageId && !options.again) || task.assigneeKind !== 'human') return undefined;
     const body = askBody(task);
     if (!body) return undefined;
     const room = threadOf(s, task.id, by).id;
     const message = s.chats.send({ // a plain to-do's line is silent: tellGiven rings for it
-      clientId: `ask:${task.id}:${by}`, // cut off before the to-do names it, the repair finds this line instead of writing a second (3.1.32)
+      clientId: `ask:${task.id}:${by}${options.again ? `:${task.rev}` : ''}`, // cut off before the to-do names it, the repair finds this line instead of writing a second (3.1.32)
       conversationId: room, body, authorId: by, authorKind: 'agent', taskId: task.id, priority: 'normal', silent: !task.widget || options.quiet === true, ...(runId ? { runId } : {}),
       ...(options.quiet ? { deliver: false } : {}), // 22.12.2026: the repair writes every old to-do's line at once – an @name in old notes rings nobody and wakes no agent
     });
@@ -254,13 +264,17 @@ export class HumanTodos {
     return { message, blockKey, room };
   }
 
-  answer(input: AnswerInput): TaskView | undefined {
+  answer(given: AnswerInput): TaskView | undefined {
     const s = this.t.s;
+    const { answer: said, asked } = takeAsked(given.answer);
+    const input: AnswerInput = { ...given, answer: said };
     let task: Task | undefined = input.taskId ? this.t.repo.get(input.taskId) : undefined;
-    if (!task && input.messageId && input.blockIndex !== undefined) task = blockTodo(s, input.messageId, input.blockIndex);
+    if (!task && input.messageId && input.blockIndex !== undefined) task = blockTodo(s, input.messageId, input.blockIndex) ?? earlierTodo({ chats: s.chats, tasks: this.t.repo }, input.messageId);
     if (input.taskId && !task) throw new WorkforceError('not_found', 'To-do not found.', { details: { taskId: input.taskId } });
     if (!task && !input.messageId) throw new WorkforceError('bad_request', 'An answer needs a taskId or a messageId.');
-    if (task && isFinished(task.status) && task.result?.answer !== undefined) return this.t.views([task])[0]; // a second tap, or another device's: the first answer stands
+    const other = task ? otherAsk(task, said, asked, input.by) : undefined; // 30.12.2026: given to a question that changed since (earlier-ask.ts)
+    const late = other?.known === true && bringsWork(other.block, said);
+    if (task && isFinished(task.status) && task.result?.answer !== undefined && !late) return this.t.views([task])[0]; // a second tap, or another device's: the first answer stands
     if (task && this.doubleTap(task, input.by)) return this.t.views([task])[0]; // a repeating one stays open: the same tap again, not the next round
     const approval = task ? approvalIdOf(s.db, task.id) : undefined; // a security request: its answer goes to the service, no chat line
     if (task && approval) return this.answerApproval(task, approval, approvalAnswer(input.answer, declineFrom(input, task) !== undefined));
@@ -269,7 +283,7 @@ export class HumanTodos {
     // again) answers into its own room (A3 rule 1); B-054: none for the person's own chat-free to-do.
     const conversationId = room();
     if (!task && !message) throw new WorkforceError('not_found', 'Message not found.');
-    const block = task?.widget;
+    const block = other ? other.block : task?.widget;
     // "Can't do this…" (F06): the to-do is cancelled and its author hears why (tasks/decline.ts);
     // the entry point decides – a mini-app's own data never declines (declineFrom).
     const declined = declineFrom(input, task);
@@ -285,10 +299,20 @@ export class HumanTodos {
       releaseAppFiles(s, block, []);
       return ended;
     }
+    if (task && other) { this.postOther(input, task, other, conversationId); return this.t.views([task])[0]; }
     const answer = this.prepareAnswer(input, task, message, blockKey);
     const view = task && !ended ? this.t.finish(task.id, answer.finishInput(), input.by) : ended;
     answer.post(conversationId);
     return view;
+  }
+
+  /** An answer to another question than the open one: the person's line to the agent that asked it; the to-do stays as it is. */
+  private postOther(input: AnswerInput, task: Task, other: OtherAsk, room?: string): void {
+    const s = this.t.s;
+    const message = other.messageId ? s.chats.message(other.messageId) : undefined;
+    const files = answerFiles(s, input.answer, other.block);
+    const text = answerText(other.block, input.answer, fileNames(files));
+    postAnswer({ ...s, tasks: this.t }, { conversationId: message?.conversationId ?? room, text, summary: oneLine(text), question: other.question, by: input.by, message, task, blockKey: other.key, receiptKey: other.key, clientId: input.clientId, readOn: input.readOn, files, wake: true });
   }
 
   private prepareAnswer(input: AnswerInput, task: Task | undefined, message: Message | undefined, blockKey: string) {

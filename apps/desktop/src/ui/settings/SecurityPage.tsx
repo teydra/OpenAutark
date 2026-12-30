@@ -12,8 +12,8 @@
 // and an optional note under each (security-switches.tsx), money fixed closed; then the two remaining agreements. The
 // texts security-model.ts needsDoubleConfirm names are read-only until Edit and "Yes, change it", every time.
 // 18.12.2026, device and company apart (shared/model/settings-scope.ts): the first group names this PC and holds what counts
-// for every company on it – the device switch "Agents may work on this device" (agents-here.tsx) and, in Secure, who uses
-// this PC (pcUse). The second is this company's own on this PC – its mode and the report switch. In Trust AI two
+// for every company on it – at the PC itself the device switch "Agents may work on this device" (agents-here.tsx; a phone has its
+// own under Devices, and the PC's there as "Agents off", 30.12.2026) and, in Secure, who uses this PC (pcUse). The second is this company's own on this PC – its mode and the report switch. In Trust AI two
 // free texts follow, each in its own group (24.12.2026): "For you" – who uses which devices, it goes with the person's
 // profile, not with this PC or company – and "For the whole company", which every PC of the company has, a member's too; on
 // a member's PC that is only their seat it is read-only (Device.seat). None for a single device: either text can name one.
@@ -46,7 +46,7 @@ import { act, Group, Note, Row, Select, useAsync } from './controls.tsx';
 import { FullAutarkRow } from './full-autark-row.tsx';
 import { ChangesGroup } from './security-changes.tsx';
 import { CompanyNoteGroup, DeviceUseGroup, ModeRow, TopicField } from './security-fields.tsx';
-import { pcTitle, thePc } from './place.ts';
+import { PLACE, pcTitle, thePc } from './place.ts';
 import { MEMBER_PC_HINT, MEMBER_PC_NOTE, memberPcs, NOT_SAID, plainNote, rowChange, rowSection, switchMode } from './security-model.ts';
 import { RequestsGroup } from './security-requests.tsx';
 import { SaveSecurity, ScopeList, SwitchRow, type SecuritySaver } from './security-switches.tsx';
@@ -219,10 +219,10 @@ function SecurityBody(props: { settings: Settings }) {
     <>
       {others.length > 0 && <PcChoice pc={pc} others={others} value={other?.id ?? THIS_PC} />}
       {other ? <MemberPcBody key={other.id} device={other} company={company} /> : <>
-        <Group title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}>
-          <AgentsHere />
+        {(PLACE === 'pc' || security.mode === 'secure') && <Group title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}>
+          {PLACE === 'pc' && <AgentsHere />}
           {security.mode === 'secure' && <SwitchRow mode="secure" name="pcUse" settings={security} editable={editable} />}
-        </Group>
+        </Group>}
         <Group title={`${company} on ${thePc}`} hint={memberPc ? MEMBER_PC_HINT : 'Each company keeps its own security mode and switches on each PC'}>
           <ModeRow mode={security.mode} editable={switches} lockNote={note} />
           {security.mode === 'trust' && <FullAutarkRow editable={switches} />}

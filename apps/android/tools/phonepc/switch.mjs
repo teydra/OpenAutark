@@ -6,7 +6,7 @@
 //   --apk <apk>              the app (build type phonepc)
 //   --before <apk>           the same app from before it had the switch: the updates start from it
 //   --runtime-before <folder> a runtime that does not know the switch: the older PC
-//   --without <apk,apk>      builds that have no such switch (Play, Lite): their page shows none of it; "Run agents on this phone" alone
+//   --without <apk,apk>      builds that have no such switch (Play, Lite): their page shows none of it; "Use this phone as a PC" alone
 //                            stays in the one that can do that (Lite)
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, model or phone.
 // Run: node switch.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk> [the others]
@@ -14,7 +14,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
-import { EmulatorPhone } from './emulator-phone.mjs';
+import { EmulatorPhone, TITLE } from './emulator-phone.mjs';
 import { clip, standIn, useStandIn } from './stand-in.mjs';
 
 const [appRoot, relayDir, out, apk, before, oldRuntime] = ['runtime', 'relay', 'out', 'apk', 'before', 'runtime-before'].map((name) => arg(name) && path.resolve(arg(name)));
@@ -24,9 +24,8 @@ const need = (ok, what) => { if (!ok) throw new Error(what); };
 
 const SEEN = /\d+ elements/; // what phone.ui_tree gives
 const ON_THE_PHONE = /does not let agents work on this phone/; // AgentsRule.OFF, the phone's own words
-const SCREEN_ONLY = /does not let agents use this phone's screen and apps/;
 const BY_THE_PC = /switches that on the phone itself/; // comm-only.ts
-const ITS_ROWS = ['Agents on this phone', 'Agents may work on this phone', 'Use its screen and apps'], RUNS = 'Run agents on this phone';
+const ITS_ROWS = ['Agents on this phone', 'Agents may work on this phone'], RUNS = TITLE;
 const ASKS = /notification "Let the AI use this phone"/; // app-driver.ts PHONE_USE_OFF, ask-use.ts ASKED_USE
 
 async function main() {
@@ -172,11 +171,6 @@ async function main() {
     await pcSays(false); await look('on again', SEEN);
     await phone.killed(); await phone.openSettings(); await usable();
     await stands(true, 'on', 'opened again'); await look('on after the app’s end', SEEN);
-  });
-  await step('its screen and apps alone', async () => {
-    await phone.letScreen(false); await stands(true, 'off', 'only its screen and apps off'); await phone.picture('screen-off');
-    await look('its screen and apps off, the switch above on', SCREEN_ONLY);
-    await phone.letScreen(true); await look('its screen and apps on again', SEEN);
   });
   // 25.12.2026: at home the phone and the PC lie in one Wi-Fi, and the app still waited for the meeting server before it tried the PC.
   await step('in the PC’s Wi-Fi, without the meeting server', async () => {

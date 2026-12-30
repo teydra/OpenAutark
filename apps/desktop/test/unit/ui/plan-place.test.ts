@@ -27,7 +27,7 @@ test('a PC that is away: whose list it is, since when, and that nothing was sign
   assert.deepEqual([away.plans, away.away, away.none], ['My plans on Studio', true, undefined]);
   assert.equal(away.note, 'Studio is away. This is its list as of 14:02. Nothing was signed out: these plans work again once it is back.');
   assert.match(at({ away: true, pc: '' }).note!, /^Your PC is away\. Nothing was signed out/);
-  assert.match(at({ away: true, phone: { ...PHONE, on: false } }).note!, /turn on “Run agents on this phone” under Devices\.$/, 'the phone could work without it');
+  assert.match(at({ away: true, phone: { ...PHONE, on: false } }).note!, /turn on “Use this phone as a PC” under Devices\.$/, 'the phone could work without it');
   assert.doesNotMatch(at({ away: true, phone: { ...PHONE, on: false, ready: false } }).note!, /Run agents/);
 });
 

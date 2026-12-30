@@ -94,20 +94,31 @@ function agentOf(s: Services, id: string | undefined): string | undefined {
 /**
  * The forms an answer goes to. A message's ask block is looked up at that parse index and at
  * that position of the valid blocks (the numbering its to-do was created with): a field that is
- * secret in either is treated as secret.
+ * secret in either is treated as secret. With `answer` also the to-do's earlier questions, for the fields it fills: a
+ * password typed into a form that changed meanwhile is a password still.
  */
-export function formsOf(s: Services, ref: AnswerRef): FormSource[] {
+export function formsOf(s: Services, ref: AnswerRef, answer?: unknown): FormSource[] {
   if ('taskId' in ref) {
     const task = s.tasks.get(ref.taskId);
     const fields = secretFields(task?.widget);
-    return fields.length ? [{ title: task?.widget?.title ?? task?.title, authorId: agentOf(s, task?.createdBy), fields, why: whyOf(task?.widget) }] : [];
+    return [...(fields.length ? [{ title: task?.widget?.title ?? task?.title, authorId: agentOf(s, task?.createdBy), fields, why: whyOf(task?.widget) }] : []), ...earlierForms(s, task, answer)];
   }
   const message = s.chats.message(ref.messageId);
   if (!message) return [];
   const blocks = uiBlocksOf(message.body);
   const authorId = message.authorKind === 'agent' ? agentOf(s, message.authorId) : undefined;
-  return [blocks.find((item) => item.index === ref.blockIndex)?.block, blocks[ref.blockIndex]?.block]
+  return [...[blocks.find((item) => item.index === ref.blockIndex)?.block, blocks[ref.blockIndex]?.block]
     .map((block) => ({ title: block?.title, authorId, fields: secretFields(block), why: whyOf(block) }))
+    .filter((form) => form.fields.length > 0), ...earlierForms(s, message.taskId ? s.tasks.get(message.taskId) : undefined, answer)];
+}
+
+/** The secret fields of a to-do's earlier questions (tasks/earlier-ask.ts) that this answer fills. */
+function earlierForms(s: Services, task: Task | undefined, answer: unknown): FormSource[] {
+  const values = (answer as { values?: unknown } | null | undefined)?.values;
+  if (!task?.ledger?.earlier || !values || typeof values !== 'object') return [];
+  const filled = new Set(Object.keys(values).map((name) => name.toLowerCase()));
+  return task.ledger.earlier
+    .map(({ block }) => ({ title: block?.title ?? task.title, authorId: agentOf(s, task.createdBy), fields: secretFields(block).filter((field) => filled.has(field.name.toLowerCase())), why: whyOf(block) }))
     .filter((form) => form.fields.length > 0);
 }
 
@@ -150,7 +161,7 @@ function fieldName(name: string, taken: Set<string>): string {
 export async function captureSecrets(s: Services, ref: AnswerRef, answer: unknown, origin: { secure: boolean }, created: string[] = [], createdGroups: string[] = []): Promise<unknown> {
   const values = (answer as { values?: unknown } | null | undefined)?.values;
   if (!values || typeof values !== 'object' || Array.isArray(values)) return answer;
-  const forms = formsOf(s, ref);
+  const forms = formsOf(s, ref, answer);
   if (!forms.length) return answer;
   const fieldFor = new Map<string, { field: SecretField; form: FormSource }>();
   for (const form of forms) for (const field of form.fields) if (!fieldFor.has(field.name.toLowerCase())) fieldFor.set(field.name.toLowerCase(), { field, form });

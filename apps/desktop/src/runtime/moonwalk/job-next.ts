@@ -3,7 +3,7 @@
 // Owns: whether such a press goes, and when the worker counts as stuck. Never: what a line means (words.ts), or the order of a job (job.ts).
 
 import { heldBack, thingFor } from './ahead.ts';
-import { act, SCROLLED, WENT_BACK, WENT_HOME } from './job-action.ts';
+import { act, didOf, SCROLLED, WENT_BACK, WENT_HOME } from './job-action.ts';
 import { handsOn, numberTexts } from './display.ts';
 import { JobEnds } from './job-ends.ts';
 import type { Read } from './job-page.ts';
@@ -72,6 +72,45 @@ export class JobNext extends JobEnds {
     }
     c.n = found.n;
     this.blind = true;
+    return true;
+  }
+
+  /** The things of the page the worker was shown for this answer. */
+  private shown: ReadonlySet<number> = new Set();
+
+  /**
+   * A number that follows words written in the same answer, while the page brought a button the worker never saw: in a chat Send
+   * comes only once something is written, and Haiku pressed Attach in its place (2 of 10 messages, 30.12.2026). It looks again.
+   * Where nothing new came, as on a login page, the answer goes on.
+   */
+  protected newButton(c: MoonLine, line: string): boolean {
+    const { page, shown } = this;
+    if (!page.apps || !this.wrote || c.do !== 'press' || c.n === undefined || c.ahead !== undefined || page.kinds[c.n] === 'field') return false;
+    if (!/^(?:type|add|change|secret)$/.test(this.lastOne?.do ?? '')) return false;
+    const come = page.order.find((n) => !shown.has(n) && page.kinds[n] !== 'field');
+    if (come !== undefined) this.drop(line, `a new button came with the words: "${(page.names[come] ?? '').slice(0, 40)}"`);
+    return come !== undefined;
+  }
+
+  /** The last step of the quick press, as the worker was just told it. */
+  private quickDid: string | null = null;
+
+  /** What quick presses did, for the worker's next question; and what it knows once it has read that and the page. */
+  protected tellWorker(): string[] {
+    this.shown = new Set(this.page.order);
+    const told = this.meanwhile.splice(0);
+    this.quickDid = told.at(-1) ?? null;
+    return told;
+  }
+
+  /** The quick press went back, the worker read that and went back once more, out of the app; and it pressed "Dark" a second time
+   *  (30.12.2026). Such a first step is asked about again; where the order takes the same step twice, it goes then. */
+  protected doneAlready(c: MoonLine, line: string): boolean {
+    const { quickDid } = this;
+    this.quickDid = null;
+    if (quickDid === null || this.acted || (c.do !== 'back' && c.do !== 'press')) return false;
+    if (quickDid !== didOf(c, this.page.names[c.n ?? -1] ?? '', '')) return false;
+    this.drop(line, 'the program did just this already, and this page is where it led. Do it again only if the JOB wants it twice');
     return true;
   }
 
