@@ -159,6 +159,40 @@ async function main() {
       await asked('Hear when something happens', 'Allow notifications', 'Allow', 'POST_NOTIFICATIONS', 'notifications');
       await asked('Talk instead of typing', 'Allow the microphone', 'While using the app', 'RECORD_AUDIO', 'microphone');
       fact('2: after the terms the app asks for notifications and the microphone, one after another, and both are allowed');
+      // The bubble, on an app Android locks as one from a browser: refused, unlocked in the app info, then switched on.
+      const inFront = () => look('dumpsys activity activities | grep -E "ResumedActivity" || true');
+      const says = (title) => until(async () => phone.words(await phone.onScreen()), (words) => typeof words === 'string' && words.includes(title), `the screen "${title}"`, 40_000, 1000);
+      const over = () => look(`appops get ${APP} SYSTEM_ALERT_WINDOW`);
+      // One Back too many would leave the app, whose screens for the rights end by themselves.
+      const backToApp = async () => { for (let n = 0; n < 5 && !(await inFront()).includes(APP); n++) { await shell('input keyevent BACK'); await sleep(2000); } };
+      const flip = async (name) => {
+        await phone.pressText('Open the list');
+        await phone.pressText('Autark');
+        await phone.pressText('Allow display over other apps');
+        await sleep(2000);
+        await phone.picture(`right-${name}`);
+        await backToApp();
+      };
+      await shell(`appops set ${APP} ACCESS_RESTRICTED_SETTINGS deny`);
+      await says('Autark in every app');
+      await phone.picture('right-bubble');
+      await flip('bubble-refused');
+      await says('Did Android block the switch?');
+      await phone.picture('right-bubble-locked');
+      await phone.pressText('Open app info');
+      await phone.press(await until(async () => phone.middles(await phone.onScreen(), 'content-desc="More options"')[0], (at) => at?.x > 0, 'the three dots of the app info', 40_000, 1000));
+      await sleep(1500);
+      await phone.picture('right-app-info');
+      await phone.pressText('Allow restricted settings');
+      await sleep(2000);
+      await backToApp();
+      await flip('bubble-on');
+      await until(over, (line) => /allow/.test(line), 'the bubble to be allowed', 15_000);
+      await until(inFront, (line) => line.includes(`${APP}/`) && line.includes('MainActivity'), 'the app itself after the last right', 15_000);
+      await sleep(3000);
+      await phone.picture('right-all-done');
+      fact('2: Android refuses the bubble, the app shows the way to unlock it, and with the switch on it stands at its own page');
+      await shell(`appops set ${APP} SYSTEM_ALERT_WINDOW default`); // the bubble would lie over the next steps' buttons
     });
     await looks('who', 'who');
     await leaves('who');
@@ -295,8 +329,7 @@ async function main() {
     await phone.home();
     // printed nowhere: the link holds the company's number
     await shell(`am start -W -a android.intent.action.VIEW -d ${quoted(url)} -n ${ACTIVITY} >/dev/null 2>&1`).catch(() => { throw new Error('Android did not open the link'); });
-    await phone.attach();
-    await stands('create');
+    await yes(async () => { await phone.attach(); return (await screen()) === 'create'; }, 'the place for the name', ASKS); // the link opens the page anew
     if (!(await text(HOME)).includes('First your name, then the company.')) throw new Error('the screen does not say that the company comes after the name');
     await sleep(1000);
     await phone.picture('a-link-waits-for-the-name');
