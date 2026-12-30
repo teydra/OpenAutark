@@ -36,6 +36,14 @@ test('another screen comes: nothing prepared goes, and the worker decides on the
   assert.match(seen[1]!, /Update your app/);
 });
 
+test('a press that cannot be taken back goes once in an answer, however often it is written; a plus goes as often', async () => {
+  const twice = await work([ROOT, button('Speichern')], [(n: Aim) => `${n('Speichern')}\nWait, commands only.\n${n('Speichern')}`, 'x "enough"']);
+  assert.deepEqual(taps(twice.phone), ['tap Speichern']);
+  assert.match(twice.seen[1]!, /stands twice in this answer and went once/);
+  const plus = await work([ROOT, button('Mehr')], [(n: Aim) => `${n('Mehr')}\n${n('Mehr')}`, 'x "enough"']);
+  assert.deepEqual(taps(plus.phone), ['tap Mehr', 'tap Mehr']);
+});
+
 test('two things have the name: none is pressed', async () => {
   const { phone } = await work(LIST, [(n: Aim) => `${n('Anna Berger')}\n> "Reply"`, 'x "enough"'],
     {}, app([ROOT, button('Reply'), button('Reply', { bounds: [0, 1200, 1000, 1350] })]));
@@ -90,15 +98,15 @@ test('a box or a pick that is off may be set by a press chosen with the page in 
   assert.deepEqual(goes(false), []);
 });
 
-test('a box that is off and named in the job goes with its neighbour close behind, a button or a box named otherwise does not', async () => {
+test('a box that is off and wanted goes with its neighbour close behind; a button does not, nor a box he only asks about or takes back', async () => {
   const box = (name: string, state: string) => B(name, '', 'box', { state });
   const page = new StagePage(A([box('Hafermilch', 'off'), box('Vanille', 'off'), box('Zucker', 'on'), B('Weiter')]));
   await page.look();
-  const said = (job: string, name: string, sure: number, next: number, ready = 0.95) => {
+  const said = (job: string, name: string, sure: number, next: number, ready = 0.95, want = 0.8, asks = 0, back = 0) => {
     const n = page.order.find((one) => page.names[one] === name)!;
     const rate = (probability: number) => ({ type: 'predicate', probability });
     const press = { type: 'choice', choice: String(n), confidence: sure, probabilities: [{ value: String(n), probability: sure }, { value: 'x', probability: next }] };
-    const { n: goes, why } = quickSaid({ answers: [press, rate(0), rate(0), rate(ready)] }, { job, look: { lines: [] } as never, page });
+    const { n: goes, why } = quickSaid({ answers: [press, rate(0), rate(0), rate(ready), rate(asks), rate(back), ...['Hafermilch', 'Vanille'].map((one) => rate(one === name ? want : 0))] }, { job, look: { lines: [] } as never, page });
     return goes === n ? 'goes' : why;
   };
   assert.equal(said('Setz den Haken bei Hafermilch', 'Hafermilch', 0.63, 0.16), 'goes');
@@ -111,7 +119,26 @@ test('a box that is off and named in the job goes with its neighbour close behin
   assert.equal(said('Tick oat milk', 'Hafermilch', 0.63, 0.16), 'unsure');
   assert.equal(said('Nimm Zucker', 'Zucker', 0.63, 0.16), 'unsure', 'it is on already');
   assert.equal(said('Klick auf Weiter', 'Weiter', 0.63, 0.16), 'unsure', 'a button leads away from the page');
+  assert.equal(said('Tick oat milk', 'Hafermilch', 0.27, 0.16, 0.95, 0.98), 'goes', 'asked for by itself it is wanted, whatever the choice says');
+  assert.equal(said('Hafermilch', 'Hafermilch', 0.97, 0.01, 0.95, 0.2), 'unsure', 'the choice is sure, the box is not wanted');
+  assert.equal(said('Ist Hafermilch an?', 'Hafermilch', 0.97, 0.01, 0.95, 0.98, 0.9), 'held', 'a question sets nothing');
+  assert.equal(said('Hafermilch, nein, Vanille', 'Hafermilch', 0.97, 0.01, 0.95, 0.98, 0, 0.9), 'held', 'he took it back');
 });
+
+test('two picks of one group in the job: neither goes by itself; a pick of another group does', async () => {
+  const pick = (name: string) => B(name, '', 'pick', { state: 'off' });
+  const page = new StagePage(A([pick('Cash'), pick('Card'), pick('Delivery')]));
+  await page.look();
+  const [cash, card, delivery] = page.order as [number, number, number];
+  const rate = (probability: number) => ({ type: 'predicate', probability });
+  const press = { type: 'choice', choice: 'nothing', confidence: 0.4, probabilities: [{ value: 'nothing', probability: 0.4 }, { value: 'write', probability: 0.3 }] };
+  const look = { lines: [`[pick ${cash} Cash off]`, `[pick ${card} Card off]`, 'How', `[pick ${delivery} Delivery off]`] } as never;
+  const goes = (job: string, last: number) => quickSaid({ answers: [press, rate(0), rate(0), rate(0), rate(0), rate(0), rate(0), rate(0.98), rate(last)] }, { job, look, page }).n;
+  assert.equal(goes('Card, cash is fine. Delivery.', 0.95), delivery);
+  assert.equal(goes('Card, cash is fine.', 0), undefined);
+  assert.equal(goes('By card.', 0), card);
+});
+
 test('beside a field this job wrote into, no button goes by itself, and nothing that stands in a field is replaced', async () => {
   const page = new StagePage(A([F('Message', 'Noon works.'), B('Weiter')]));
   await page.look();
