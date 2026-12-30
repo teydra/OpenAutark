@@ -137,8 +137,12 @@ open('--es do mike'); await sleep(5000); work('heard'); await sleep(2000);
 phone(`am start -n ${OTHER}/com.autark.trial.Other`); await sleep(5000); work('heard'); await sleep(2000); // the second "heard" is beside another app
 phone('am start -a android.settings.SETTINGS'); await sleep(4000); work('speed'); await sleep(15_000);
 phone('input keyevent HOME'); await sleep(1500); work('bubble'); await sleep(5000); picture('bubble-home'); phone('input tap 320 1020'); await sleep(1500); picture('bubble-home-tapped');
-phone('locksettings set-pin 1234; svc power stayon false; input keyevent SLEEP'); await sleep(3000); phone('input keyevent WAKEUP'); await sleep(4000); picture('locked-old-bubble');
-work('bubble'); await sleep(5000); picture('bubble-locked'); phone('input tap 320 1020'); await sleep(2000); picture('bubble-locked-tapped');
+// A lock screen goes dark after some ten seconds, and a tap on a dark screen proves nothing: so the tap comes right after waking.
+const lit = () => phone('dumpsys power | grep -m1 mWakefulness=; dumpsys window | grep -m1 -iE "isKeyguardShowing|mShowingLockscreen|showing="').replace(/\s+/g, ' ');
+const lock = async () => { phone('input keyevent SLEEP'); await sleep(3000); phone('input keyevent WAKEUP'); await sleep(1200); };
+phone('locksettings set-pin 1234');
+await lock(); picture('locked-old-bubble'); phone('input tap 320 1020'); say(`tap on the bubble from before: ${lit()}`); await sleep(1000); picture('locked-old-bubble-tapped');
+await lock(); work('bubble'); await sleep(2000); picture('bubble-locked'); phone('input tap 320 1020'); say(`tap on the new bubble: ${lit()}`); await sleep(1000); picture('bubble-locked-tapped');
 say(adb('logcat', '-d', '-s', 'TRIAL').toString().split('\n').map((line) => line.replace(/^.*TRIAL\s*:\s*/, '')).join('\n'));
 say(`crashes: ${adb('logcat', '-d', '-b', 'crash').toString().slice(0, 3000)}`);
 server.close();
