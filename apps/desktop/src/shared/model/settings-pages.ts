@@ -102,7 +102,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     ],
   },
   moonwalk: {
-    title: 'Moonwalk', scope: 'company', about: 'start Moonwalk and just talk, time limit per job, speed, own instructions and where its panel opens',
+    title: 'Moonwalk', scope: 'company', about: 'start Moonwalk and just talk, speed, own instructions and where its panel opens',
     file: SETTINGS_FILE, keys: ['moonwalk'], methods: ['moonwalk.start'],
   },
   skills: {

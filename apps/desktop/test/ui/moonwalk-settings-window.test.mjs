@@ -73,7 +73,7 @@ test('Settings open Moonwalk\'s live panel, and open the phone gear without chan
     await page.getByRole('button',{name:'Moonwalk',exact:true}).click();
     await page.evaluate(() => window.content());
     await page.getByText(/Hey Autark is off.*Hey Autark, Moonwalk, find my open orders/).waitFor();
-    await page.getByText('Time limit per job', { exact: true }).waitFor();
+    await page.getByText('Speed', { exact: true }).waitFor();
     if (phone) {
       await page.getByRole('button',{name:'Set up',exact:true}).click();
       await page.waitForFunction(() => window.messages.some(m => m.t === 'bubble.gear'));

@@ -1,4 +1,4 @@
-// Settings › Moonwalk: open it here, find the other ways to it, set the length and pace.
+// Settings › Moonwalk: open it here, find the other ways to it, set its pace.
 // Owns: the person's settings and links. Never: changes the switches that grant access to a device.
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import { MOON_KEYS } from '../../shared/api/desktop.ts';
@@ -10,9 +10,9 @@ import { onNative, sendNative } from '../pwa/native-port.ts';
 import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { canOpenMoonwalk, openMoonwalk } from '../workspace/moonwalk.ts';
 import { settingsSearch } from './SettingsNav.tsx';
-import { MOONWALK_INSTRUCTIONS_MAX, MOONWALK_MINUTES, moonwalkSpeed, type MoonwalkSettings as Own, type MoonwalkSpeed } from '../../shared/model/moonwalk.ts';
+import { MOONWALK_INSTRUCTIONS_MAX, moonwalkSpeed, type MoonwalkSettings as Own, type MoonwalkSpeed } from '../../shared/model/moonwalk.ts';
 import { settings, updateSettings } from '../lib/store.ts';
-import { Group, Row, Segmented, Select, act } from './controls.tsx';
+import { Group, Row, Segmented, act } from './controls.tsx';
 
 const SPEEDS: Array<{ value: MoonwalkSpeed; label: string }> = [{ value: 'deliberate', label: 'Deliberate' }, { value: 'balanced', label: 'Balanced' }, { value: 'fast', label: 'Fast' }];
 const PLACES: Array<{ value: NonNullable<Own['panel']>; label: string }> = [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }];
@@ -30,8 +30,6 @@ function Instructions(props: { value: string }) {
       onBlur={(event) => { const typed = event.currentTarget.value.trim(); if (typed !== props.value) save({ instructions: typed }); }} />
   );
 }
-
-const OFFERED: number[] = [2, MOONWALK_MINUTES.default, 10, 20];
 
 /** How a person starts Moonwalk here: every way opens the same live panel, which listens at once. */
 function WaysIn() {
@@ -76,17 +74,10 @@ function WaysIn() {
 
 export function MoonwalkSettings() {
   const own = settings.value?.moonwalk;
-  const minutes = own?.minutes ?? MOONWALK_MINUTES.default;
-  const offered = OFFERED.includes(minutes) ? OFFERED : [...OFFERED, minutes].sort((a, b) => a - b); // set by hand in the file
-  const options = offered.map((n) => ({ value: String(n), label: n === 1 ? '1 minute' : `${n} minutes` }));
   return (
     <>
     <WaysIn />
     <Group title="Your jobs" id="settings-moonwalk">
-      <Row label="Time limit per job" hint="When time runs out, Moonwalk stops and says how far it got">
-        <Select label="Time limit per job" value={String(minutes)} options={options}
-          onChange={(value) => void act(() => updateSettings({ moonwalk: { minutes: Number(value) } }), 'Could not save')} />
-      </Row>
       <Row label="Speed" hint="Deliberate moves the pointer and types at a person's pace, so you can follow">
         <Segmented label="Moonwalk speed" value={moonwalkSpeed(own)} options={SPEEDS} onChange={(speed) => save({ speed })} />
       </Row>

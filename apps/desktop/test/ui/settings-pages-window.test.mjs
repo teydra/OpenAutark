@@ -77,7 +77,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     await page.locator('.settings-top h2', { hasText: title }).waitFor({ timeout: 10_000 });
     assert.ok(await page.locator('.settings-top button[aria-label^="Open "]').count() === 1, `${title} opens its file`);
     if (title === 'Moonwalk') {
-      assert.deepEqual(await page.locator('#settings-moonwalk .set-row-label').allTextContents(), ['Time limit per job', 'Speed', 'Mouse pointer', 'Panel opens']);
+      assert.deepEqual(await page.locator('#settings-moonwalk .set-row-label').allTextContents(), ['Speed', 'Mouse pointer', 'Panel opens']);
     }
     if (title === 'General') {
       // CEO 14.12.2026: English only – no team-language row.

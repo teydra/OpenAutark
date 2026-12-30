@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import type { SideBrowserCall, SideBrowserResult } from '../../../src/shared/model/side-browser.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { MoonView } from '../../../src/shared/model/moon-call.ts';
-import { goOnOrder, moonwalkLimits, orderOf, type MoonwalkJob, type MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
+import { goOnOrder, orderOf, type MoonwalkJob, type MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import { MOON_HOME, startPersonMoon } from '../../../src/runtime/browser/moon-person.ts';
@@ -159,31 +159,26 @@ test('words in the instant the job ends become its next order, in the same tab',
   assert.ok(r.t.sideCalls.every((c) => c.tab === 'web-9'));
 });
 
-test('it works at its own speed and for four minutes, until the person sets it otherwise', async (t) => {
+test('it works at the speed the person set, and a job that hangs ends by itself', async (t) => {
   const real = performance.now.bind(performance);
   let skipped = 0;
   t.mock.method(performance, 'now', () => real() + skipped);
-  const after5 = async (moonwalk?: { minutes?: number; slow?: boolean }) => {
+  const after = async (minutes: number, moonwalk?: { slow?: boolean }) => {
     skipped = 0;
     let turns = 0;
-    const r = await rig({ says: () => { if (turns++) return ANSWER; skipped = 5 * 60_000; return 'hm'; } });
+    const r = await rig({ says: () => { if (turns++) return ANSWER; skipped = minutes * 60_000; return 'hm'; } });
     if (moonwalk) r.services.settings.update({ moonwalk });
     await r.start({ job, tab: 'web-1' });
     const begin = r.t.sideCalls.map((c) => c.moon!.call).find((c) => c.op === 'begin') as { human?: boolean };
     return { end: r.end()!, slow: begin.human === true };
   };
-  const usual = await after5();
-  assert.deepEqual([usual.end.kind, usual.slow], ['limit', false]);
-  assert.match(usual.end.text, /^This took longer than one job may/);
-  const set = await after5({ minutes: 10, slow: true });
-  assert.deepEqual([set.end.kind, set.slow], ['answer', true]);
+  const hung = await after(11);
+  assert.deepEqual([hung.end.kind, hung.slow], ['limit', false]);
+  assert.match(hung.end.text, /^This took longer than one job may/);
+  const long = await after(9, { slow: true });
+  assert.deepEqual([long.end.kind, long.slow], ['answer', true]);
 });
 
-test('steps and money grow with the time, and a short job keeps the usual ones', () => {
-  assert.deepEqual(moonwalkLimits(undefined), { calls: 30, dollars: 0.25, seconds: 240 });
-  assert.deepEqual(moonwalkLimits({ minutes: 2 }), { calls: 30, dollars: 0.25, seconds: 120 });
-  assert.deepEqual(moonwalkLimits({ minutes: 20 }), { calls: 150, dollars: 1.25, seconds: 1200 });
-});
 test('what is wrong before it runs is said at once and leaves nothing in the list', async () => {
   const none = await rig({ accounts: [] });
   assert.throws(() => none.start({ job, tab: 'web-1' }), (error: { details?: { moonwalk?: string } }) => error.details?.moonwalk === 'no_account');

@@ -50,7 +50,7 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
   meetings: { source: read('settings/MeetingsPage.tsx'), holds: ['meetings.addresses'] },
   models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx') + read('settings/SpendGroup.tsx'), holds: ['ai.taskSpendUsd', 'voice.vocabulary'] },
   // its own save() names only the key inside "moonwalk"
-  moonwalk: { source: read('settings/Moonwalk.tsx').replace(/\bsave\(\{ (\w+)/g, 'save({ moonwalk: { $1'), holds: ['moonwalk.instructions', 'moonwalk.minutes', 'moonwalk.panel', 'moonwalk.pointer', 'moonwalk.speed'] },
+  moonwalk: { source: read('settings/Moonwalk.tsx').replace(/\bsave\(\{ (\w+)/g, 'save({ moonwalk: { $1'), holds: ['moonwalk.instructions', 'moonwalk.panel', 'moonwalk.pointer', 'moonwalk.speed'] },
   skills: { source: read('settings/SkillsPage.tsx'), holds: ['library.publish'] },
 };
 /** settings.json lies on the PC: a key that counts for one device ('device', 'here') is the PC's, so a phone has none of its own there. */

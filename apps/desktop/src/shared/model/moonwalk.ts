@@ -1,11 +1,9 @@
 // Moonwalk as a person sees it: which jobs run right now in a browser tab of this PC or on a phone it works, whose they are,
 // what they do at this moment, and how the person's own job ended.
-// Owns: these shapes, the person's settings with their limits, and the calls the app makes. Never: what an agent ordered (its job text stays with the agent).
+// Owns: these shapes, the person's settings, what one job may use up, and the calls the app makes. Never: what an agent ordered (its job text stays with the agent).
 
 /** settings.json section `moonwalk`: how it works for a person (Settings › Moonwalk). Every key is optional. */
 export interface MoonwalkSettings {
-  /** How long one job of the person may take. */
-  minutes?: number;
   /** How fast it acts. Deliberate: the pointer travels and the keys come at a person's pace, so that they can follow with their eyes. */
   speed?: MoonwalkSpeed;
   /** Before `speed` there was only this; true reads as deliberate. */
@@ -24,14 +22,8 @@ export const MOONWALK_INSTRUCTIONS_MAX = 2000;
 
 export const moonwalkSpeed = (settings: MoonwalkSettings | undefined): MoonwalkSpeed => settings?.speed ?? (settings?.slow ? 'deliberate' : 'balanced');
 
-export const MOONWALK_MINUTES = { min: 1, max: 30, default: 4 } as const;
-
-/** What a job may use up. The steps and the money grow with the time, so that the time is what ends a long job. */
-export function moonwalkLimits(settings: MoonwalkSettings | undefined): { calls: number; dollars: number; seconds: number } {
-  const minutes = settings?.minutes ?? MOONWALK_MINUTES.default;
-  const share = Math.max(1, minutes / MOONWALK_MINUTES.default);
-  return { calls: Math.round(30 * share), dollars: 0.25 * share, seconds: minutes * 60 };
-}
+/** What one job of the person may use up, so that a stuck one ends by itself. Far above a real job (30.12.2026: 24 jobs, the longest 43 s), so nobody has to set it. */
+export const MOONWALK_LIMITS = { calls: 75, dollars: 0.6, seconds: 600 } as const;
 
 export type MoonwalkEndKind =
   /** It brought something back. */
