@@ -5,7 +5,7 @@
 
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 import type { Box, MoonNode, MoonScreen } from '../phone/moon-touch.ts';
-import { pcSite, pcTakesLogin } from './moon-pc-login.ts';
+import { browsersOwn, pcSite, pcTakesLogin } from './moon-pc-login.ts';
 import type { WindowInfo, WindowNodes } from './service.ts';
 import type { UiNode } from './tree.ts';
 
@@ -105,7 +105,7 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
         ...state, cls: 'EditText', edit: true, clickable: true, ...(id ? { id } : {}), ...(node.name ? { hint: node.name.slice(0, TEXT_MAX) } : {}),
         ...(secret ? { password: true, ...(value ? { filled: true } : {}) } : value ? { text: value } : {}),
         ...(!secret && many(node) ? { lines: true, long: true } : {}), ...(node.up ? { up: true } : {}), ...(node.down ? { down: true } : {}),
-        ...(takes(i) ? { login: true } : {}),
+        ...(takes(i) ? { login: true } : {}), ...(node.password && browsersOwn(read, window.process, i) ? { apart: true } : {}),
       }, parent, source);
       return;
     }

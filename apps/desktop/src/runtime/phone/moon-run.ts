@@ -84,7 +84,7 @@ function really(text: string, old: string): string {
 
 function nodeOf(value: unknown, index: number): MoonNode {
   const raw = object(value);
-  const on = (['edit', 'lines', 'long', 'filled', 'heading', 'down', 'up', 'login'] as const).filter((key) => raw[key] === true);
+  const on = (['edit', 'lines', 'long', 'filled', 'heading', 'down', 'up', 'login', 'apart'] as const).filter((key) => raw[key] === true);
   const hint = words(raw.hint, 300);
   const long = raw.long === true && raw.edit === true ? words(raw.text, LONG_TEXT) : '';
   return { ...safeNode(value, index), ...(long ? { text: long } : {}), ...(hint ? { hint } : {}), ...Object.fromEntries(on.map((key) => [key, true])) };

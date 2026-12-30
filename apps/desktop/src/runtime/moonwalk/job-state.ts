@@ -6,7 +6,7 @@ import type { MoonNote, Read, Stand } from './job-page.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import type { Seen } from './job-shown.ts';
 import { signingInStep } from './job-steps.ts';
-import { asksLogin, isHidden, siteOf, sitesIn, wordsOf } from './job-text.ts';
+import { asksLogin, isPageSecret, siteOf, sitesIn, wordsOf } from './job-text.ts';
 import { LoginTries } from './login-tries.ts';
 import { loginsFor, passwordField, signInForm } from './logins.ts';
 import type { LoginsOf } from './logins.ts';
@@ -289,7 +289,7 @@ export class JobState {
   /** Does a password this job put in stand in a field here? Until the next look, one just written still reads as empty. */
   loginStands(): boolean {
     const { page } = this;
-    return this.tries.has(this.place()) && page.order.some((n) => isHidden(page, n) && (this.written.has(n) || (page.state[n] ?? '').startsWith('filled')));
+    return this.tries.has(this.place()) && page.order.some((n) => isPageSecret(page, n) && (this.written.has(n) || (page.state[n] ?? '').startsWith('filled')));
   }
 
   /**
@@ -340,7 +340,7 @@ export class JobState {
     }
     await this.settle();
     const now = await this.look();
-    if (now.login || page.order.some((n) => isHidden(page, n))) {
+    if (now.login || page.order.some((n) => isPageSecret(page, n))) {
       const says = now.lines.filter((l) => !before.lines.includes(l)).slice(0, 3).join(' / ') || 'nothing';
       this.failed.push(`the program tried to sign in with @${name}, the page says: ${says}`);
       return;

@@ -18,6 +18,8 @@ export interface MoonNode extends PhoneNode {
   filled?: boolean;
   /** A PC: a saved login may go in here (computer/moon-pc-login.ts). */
   login?: boolean;
+  /** A PC: a secret field of the browser itself, not of the page it shows. */
+  apart?: boolean;
   heading?: boolean;
   /** This list goes on below, or above. */
   down?: boolean;

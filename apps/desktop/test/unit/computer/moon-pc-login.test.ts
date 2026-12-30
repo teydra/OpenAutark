@@ -55,10 +55,11 @@ test('a login goes into the one page a browser shows, never into a frame in it',
 });
 
 /** One window that takes values as Windows does: a password field tells only that something is in it. */
-function pc(first: Node[], options: { process?: string; refuses?: boolean; ignores?: boolean; untold?: boolean; noFocus?: boolean; busy?: { at: 'key' | 'type'; leaves: boolean }; onSet?: (show: (next: Node[]) => void) => void } = {}) {
+function pc(first: Node[], options: { process?: string; refuses?: boolean; ignores?: boolean; untold?: boolean; noFocus?: boolean; busy?: { at: 'key' | 'type'; leaves: boolean }; after?: (presses: number) => Node[]; onSet?: (show: (next: Node[]) => void) => void } = {}) {
   let nodes = nodesOf(first);
   let now = 1000;
   let busy = options.busy;
+  let presses = 0;
   /** The person is at the mouse for a moment; the keys wait, and meanwhile they may click into another window. */
   const person = (at: string) => { if (busy?.at !== at) return; if (busy.leaves) for (const one of nodes) one.focused = false; busy = undefined; throw humanActive(); };
   const did: string[] = [];
@@ -81,7 +82,8 @@ function pc(first: Node[], options: { process?: string; refuses?: boolean; ignor
         if (node.password) options.onSet?.(show);
       }
       if (action === 'focus' && !options.noFocus) for (const one of nodes) one.focused = one === node;
-      if (action === 'invoke' && node.name === 'Log in') show([top, bar('shop.test/orders'), doc(), { p: 2, role: 'text', name: '3 orders are open' }]);
+      if (action === 'invoke' && options.after) show(options.after(presses++));
+      else if (action === 'invoke' && node.name === 'Log in') show([top, bar('shop.test/orders'), doc(), { p: 2, role: 'text', name: '3 orders are open' }]);
       return { now: { ...node } };
     },
     click: async () => { did.push('click'); },
@@ -165,6 +167,25 @@ test('a whole job signs in and goes on, and no model, report or event holds the 
   assert.match(heard, /Three orders/);
   assert.ok(!heard.includes(PASSWORD), 'the password went somewhere else');
   assert.ok(USER);
+});
+
+test('a browser asks whether to save the password: that is no sign-in that failed, and the job may go on pressing', async () => {
+  const bubble: Node[] = [{ p: 0, role: 'pane', name: 'Save password?' }, secret(4, { value: '********' })];
+  const r = pc(web('shop.test/login'), { after: (at) => [top, bar('shop.test/orders'), doc(), { p: 2, role: 'button', name: 'More', patterns: ['invoke'] }, ...bubble, { p: 2, role: 'text', name: `Page ${at + 1}` }] });
+  const h = await company([entered('acc_key', 'anthropic')]);
+  Object.assign(h.services, { secrets: vault('https://shop.test').secrets, spend: { record() {} } });
+  const mock = provider((sent) => {
+    const { content } = sent.body.messages.at(-1);
+    const page = JSON.stringify(content);
+    return answered(page.includes('Page 5') ? '= "Page five." "Page 5"' : `${/\[(\d{3}) More\]/.exec(page)?.[1] ?? 'x'}`);
+  });
+  await workPcMoon(h.services as RuntimeServices, {
+    job: 'Go to page 5 in the shop.', computer: r.computer, caller: callerOf({ agent: { id: 'ag_ada', name: 'Ada' } }), signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1', window: 7, onStep: () => {},
+  } as unknown as Parameters<typeof workPcMoon>[1], { fetch: mock.fetch, pause: noPause });
+  const sent = JSON.stringify(mock.sent.map(({ body }) => body.messages));
+  assert.match(sent, /signed in with @shop/);
+  assert.doesNotMatch(sent, /tried to sign in|sent from here twice/);
+  assert.equal(r.did.filter((one) => one === 'invoke More').length, 4);
 });
 
 test('the keys waited for the person, who clicked somewhere else meanwhile: nothing is typed there', async () => {

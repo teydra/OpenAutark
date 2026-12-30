@@ -43,6 +43,9 @@ export function pcTakesLogin({ nodes }: Pick<WindowNodes, 'nodes'>, process: str
   };
 }
 
+/** A field of the browser itself, on no page: its question whether to save a password has one too, and that asks for no sign-in. */
+export const browsersOwn = ({ nodes }: Pick<WindowNodes, 'nodes'>, process: string, at: number): boolean => BROWSERS.has(plain(process)) && !pagesOf(nodes, at).length;
+
 /** What filling needs from the hands of a job (moon-side.ts). */
 export interface LoginHands {
   /** Reads a window; a field this job filled counts as filled there, also where the field itself does not say so. */
