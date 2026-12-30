@@ -108,7 +108,7 @@ function keep(walk: JobState, c: MoonLine, label: string): void {
   if (c.do === 'secret' && !isUser(c.ref ?? '')) walk.tries.fill(walk.place(), c.ref ?? '');
   const writes = /^(?:type|add|change|secret)$/.test(c.do);
   const kind = n === undefined || c.submit ? '' : page.kinds[n] ?? '';
-  if (writes) walk.typed.clear();
+  if (writes || walk.going) walk.typed.clear(); // handed on: the PIN or the next amount starts afresh
   else walk.typed.other();
   if (walk.going) walk.out.push(walk.going);
   walk.going = null;

@@ -80,6 +80,13 @@ export class Typed {
   private before = new Set<string>();
   /** Something else was pressed since: a ⌫, a C, or the way to another screen. */
   private loose = false;
+  private pad = '';
+
+  /** The pad in front now. What was typed on another one does not count here: a sum from the calculator let any amount go (30.12.2026). */
+  on(pad: string): void {
+    if (pad !== this.pad) this.clear();
+    this.pad = pad;
+  }
 
   /** Something other than a key of `n` was pressed. */
   other(): void { this.loose = true; }
@@ -87,7 +94,7 @@ export class Typed {
   /** A key of `n` went in. */
   key(sign: string): void { this.text += sign; this.loose = false; }
 
-  /** The number was written into a field as text: nothing typed by keys counts any more. */
+  /** Nothing typed by keys counts any more: it was handed on, or a number was written into a field as text. */
   clear(): void { this.text = ''; this.loose = false; }
 
   /** Another row of keys goes in now. */
@@ -163,12 +170,13 @@ function asOrdered(shown: string, job: string): Verdict | null {
 /** A press that handed a number on, and what the display showed then; null: it could not be read. */
 export interface Out { button: string; shown: string | null }
 
-/** What the person hears when the worker's answer lacks the number that went out. One with another number in it is not repeated. */
+/** What the person hears when the worker's answer lacks a number that went out. One with a number in it that never went out is not repeated. */
 export function told(answer: string, out: readonly Out[], german: boolean): string | null {
   const lacks = out.filter((one) => one.shown !== null && !namesNumber(answer, one.shown));
   if (!lacks.length) return null;
   const lines = lacks.map(({ button, shown }) => (german ? `Als ${button} gedrückt wurde, stand ${shown} auf dem Bildschirm.` : `The screen showed ${shown} when ${button} was pressed.`));
-  return [...(numbersIn(answer).length ? [] : [answer]), ...lines].filter(Boolean).join(' ');
+  const holds = numbersIn(answer).every((one) => out.some(({ shown }) => shown !== null && namesNumber(one, shown)));
+  return [...(holds ? [answer] : []), ...lines].filter(Boolean).join(' ');
 }
 
 /** Does this answer name the number that went out? */

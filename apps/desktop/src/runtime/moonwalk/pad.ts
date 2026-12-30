@@ -28,8 +28,22 @@ function signsOf(name: string): { first?: string; second?: string } {
   return { ...(first ? { first } : {}), ...(second && first === '0' ? { second } : {}) };
 }
 
-const keysOf = (page: MoonPage, sign: string, which: 'first' | 'second' = 'first'): number[] =>
-  page.order.filter((n) => page.kinds[n] === '' && !(page.state[n] ?? '').includes('off') && signsOf(page.names[n] ?? '')[which] === sign);
+const LETTERS = ['', '', 'abc', 'def', 'ghi', 'jkl', 'mno', 'pqrs', 'tuv', 'wxyz'];
+/** How much a name looks like a key: "2", then "2, ABC", then "2 missed calls", which is none where one of the others stands. */
+function rankOf(name: string): number {
+  const text = name.trim().toLowerCase();
+  if (text.length === 1 || SPOKEN[text]) return 0;
+  const rest = text.slice(1).replace(/^[\s,(]+/u, '');
+  return rest.startsWith('+') || (LETTERS[Number(text[0])] && rest.startsWith(LETTERS[Number(text[0])]!)) ? 1 : 2;
+}
+
+/** The keys with this sign; more than one only where they look alike. */
+function keysOf(page: MoonPage, sign: string, which: 'first' | 'second' = 'first'): number[] {
+  const all = page.order.filter((n) => page.kinds[n] === '' && !(page.state[n] ?? '').includes('off') && signsOf(page.names[n] ?? '')[which] === sign);
+  if (all.length < 2) return all;
+  const ranks = all.map((n) => rankOf(page.names[n] ?? ''));
+  return all.filter((_, i) => ranks[i] === Math.min(...ranks));
+}
 
 /** Does the screen show a pad: every digit once, as a button? A calendar has no 0, a list of pages has not all of them. */
 export const showsPad = (page: MoonPage): boolean => DIGITS.every((digit) => keysOf(page, digit).length === 1);
@@ -37,8 +51,11 @@ export const showsPad = (page: MoonPage): boolean => DIGITS.every((digit) => key
 /** The digit on this key of a pad, or null. */
 export function digitOn(page: MoonPage, n: number | undefined): string | null {
   const sign = n === undefined || page.kinds[n] !== '' ? undefined : signsOf(page.names[n] ?? '').first;
-  return sign && DIGITS.includes(sign) && showsPad(page) ? sign : null;
+  return sign && DIGITS.includes(sign) && showsPad(page) && keysOf(page, sign)[0] === n ? sign : null;
 }
+
+/** What tells this pad from another one of the same app: the names of its digits. */
+export const padNames = (page: MoonPage): string => DIGITS.map((digit) => page.names[keysOf(page, digit)[0] ?? -1] ?? '').join('|');
 
 /** The one key for this sign, or null. */
 export function keyFor(page: MoonPage, sign: string): PadKey | null {

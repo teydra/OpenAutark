@@ -73,6 +73,7 @@ export class JobNext extends JobEnds {
     this.going = null;
     if (n === undefined || !handsOn(page, n)) return null;
     const button = page.names[n] ?? '';
+    this.onPad();
     const may = this.typed.verdict(numberTexts(page, at.last.lines), button, this.job);
     if ('no' in may) return `"${button}" was not pressed: ${may.no}`;
     if ('look' in may && !this.looked.has(may.look)) {

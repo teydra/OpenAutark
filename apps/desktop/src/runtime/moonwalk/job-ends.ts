@@ -5,6 +5,7 @@ import type { MoonEnd, MoonResult } from './job-result.ts';
 import { linesOf, notYet, place } from './job-shown.ts';
 import { handsOn, told } from './display.ts';
 import { JobState } from './job-state.ts';
+import { padNames, showsPad } from './pad.ts';
 import { quote } from '../../shared/model/moon-look.ts';
 import { bare, inGerman } from './words.ts';
 import type { MoonLine } from './words.ts';
@@ -13,13 +14,19 @@ export class JobEnds extends JobState {
   /** It was asked once about a number that is typed and not handed on. */
   private unsent = false;
 
+  /** Says which pad is in front, before what was typed is used. */
+  protected onPad(): void {
+    if (showsPad(this.page)) this.typed.on(`${this.place()} ${padNames(this.page)}`);
+  }
+
   /**
    * A number stands on the pad and its Send or Call was never pressed: "Sending 264.90 euros" was the answer after the display had held
    * the first Send back (30.12.2026). Asked once, since a job may only want it typed.
    */
   private notHandedOn(): string | null {
     const { page } = this;
-    if (this.unsent || this.out.length || !this.typed.text) return null;
+    this.onPad();
+    if (this.unsent || !this.typed.text) return null;
     const n = page.order.find((one) => handsOn(page, one));
     if (n === undefined) return null;
     this.unsent = true;

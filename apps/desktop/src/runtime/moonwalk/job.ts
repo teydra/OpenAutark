@@ -135,6 +135,11 @@ class Walk extends JobNext {
       return;
     }
     if (c.do === 'ask') {
+      // "Do you want me to send it now?" stood right behind the Send that went (30.12.2026). A yes to it could pay twice.
+      if ([...this.went].some((one) => one.startsWith('final '))) {
+        this.failed.push(`the question "${(c.text ?? '').slice(0, 80)}" was not asked: the press before it went out. See what the screen shows now, then ask only if it is still open`);
+        return;
+      }
       this.asked = c.text ?? '';
       return;
     }
@@ -202,6 +207,7 @@ class Walk extends JobNext {
       this.failed.push(signs.length ? `n: no key here for ${[...new Set(lost)].join(' ')}, so nothing was typed. Write only signs that stand on a key` : 'n: it names no key');
       return;
     }
+    this.onPad();
     this.typed.start(numberTexts(page, this.at.last.lines));
     for (const [i, sign] of signs.entries()) {
       if (i) {

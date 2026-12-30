@@ -93,6 +93,16 @@ test('after a ⌫ the display says what is left, and a wrong digit stays wrong',
   assert.equal(pad.text, '', 'cleared');
 });
 
+test('another pad: a sum from the calculator does not count there, the same pad keeps what was typed', () => {
+  const pad = new Typed();
+  const put = (on: string, before: string[], signs: string): void => { pad.on(on); pad.start(before); for (const sign of signs) pad.key(sign); pad.on(on); };
+  put('calculator', ['0'], '3*12.50=');
+  pad.other();
+  put('pay', ['€0', '€735.10'], '37.50');
+  assert.equal(pad.text, '37.50');
+  assert.match(JSON.stringify(pad.verdict(['€3.50', '€735.10'], 'Send', 'work out 3 times 12.50 and send the result to Ben')), /"no":"the display shows €3.50, but you typed 37.50/);
+});
+
 test('does the answer name what went out', () => {
   assert.ok(namesNumber('I sent 364,90 € to Anna.', '364.90 EUR'));
   assert.ok(!namesNumber('I sent 264.90 EUR to Anna.', '364.90 EUR'));

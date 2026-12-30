@@ -149,6 +149,101 @@ test('the worker names another amount than the display: the person hears the one
   assert.equal(result.plain, 'Als Send gedrückt wurde, stand 364.90 EUR auf dem Bildschirm.');
 });
 
+// ---- from one pad to the next ----
+
+/** Pads one after another: what stands beside the display on each, the button that leads on, and the app where it is another one. `miss`: this tap of the last pad does not land. */
+function pads(all: { show: (sum: string) => string[]; on: string; signs: string; pkg?: string }[], miss = 0) {
+  let [at, sum, taken] = [0, '', 0];
+  const gone: string[] = [];
+  const rows = (): Row[] => {
+    const pad = all[at];
+    if (!pad) return [ROOT, words('All done.')];
+    return [ROOT, ...pad.show(sum).map((text, i) => words(text, 100 + i * 100)), ...[...pad.signs].map((sign, i) => key(sign, i)), button('Delete', { bounds: [700, 1500, 1000, 1690] }), button(pad.on, { bounds: [300, 1700, 700, 1850] })];
+  };
+  const onAct = (phone: PretendPhone, act: string): void => {
+    const pad = all[at];
+    if (act !== 'tap' || !pad) return;
+    const what = phone.did.at(-1)!.slice(4);
+    if (what.startsWith(pad.on)) {
+      gone.push(sum);
+      [at, sum, taken] = [at + 1, '', 0];
+    } else if (what.startsWith('Delete')) sum = sum.slice(0, -1);
+    else if (at < all.length - 1 || ++taken !== miss) sum += what[0];
+    phone.show(rows(), all[at]?.pkg ? { pkg: all[at]!.pkg! } : {});
+  };
+  return { rows: rows(), onAct, gone };
+}
+const PAY = '123456789.0';
+
+test('an amount and then the PIN: the amount alone on the PIN page does not hold it back', async () => {
+  const pay = pads([{ show: (sum) => [`€${sum || '0'}`, '€735.10'], on: 'Next', signs: PAY }, { show: () => ['€20.00', 'Enter your PIN'], on: 'Confirm', signs: PAY }]);
+  await work(pay.rows, [
+    (n: Aim) => `n "20"\n${n('Next')}`, (n: Aim) => `n "1234"\n${n('Confirm')}`, (n: Aim) => n('Confirm'), '= "Sent 20 euros to Ben." "All done."',
+  ], {}, pay.onAct, { job: 'Send Ben 20 euros, my PIN is 1234.' });
+  assert.deepEqual(pay.gone, ['20', '1234']);
+});
+
+test('two payments in one job, the balance alone on the page: both go, and both are told', async () => {
+  const pay = pads(['€735.10', '€715.10'].map((balance) => ({ show: (sum: string) => [`€${sum || '0'}`, balance], on: 'Send', signs: PAY })));
+  const { result, seen } = await work(pay.rows, [
+    (n: Aim) => `n "20"\n${n('Send')}`, (n: Aim) => `n "30"\n${n('Send')}`, '= "Sent 20 euros to Ben and 30 euros to Anna." "All done."',
+  ], {}, pay.onAct, { job: 'Send Ben 20 euros and Anna 30 euros.' });
+  assert.deepEqual(pay.gone, ['20', '30']);
+  assert.equal(seen.length, 3, 'nothing was held back');
+  assert.equal(result.handed?.length, 2);
+});
+
+test('two payments, and the answer names only the second: it stays, and the first one is added', async () => {
+  const pay = pads(['€735.10', '€715.10'].map((balance) => ({ show: (sum: string) => [`€${sum || '0'}`, balance], on: 'Send', signs: PAY })));
+  const { result } = await work(pay.rows, [
+    (n: Aim) => `n "20"\n${n('Send')}`, (n: Aim) => `n "30"\n${n('Send')}`, '= "Sent 30 euros to Anna." "All done."',
+  ], {}, pay.onAct, { job: 'Send Ben 20 euros and Anna 30 euros.' });
+  assert.equal(result.plain, 'Sent 30 euros to Anna. The screen showed €20 when Send was pressed.');
+});
+
+test('a question written behind the Send is not asked: the amount is out, and a yes could send it twice', async () => {
+  const pay = pads(['€735.10', '€715.10'].map((balance) => ({ show: (sum: string) => [`€${sum || '0'}`, balance], on: 'Send', signs: PAY })));
+  const { result, seen } = await work(pay.rows, [
+    (n: Aim) => `n "20"\n${n('Send')}\n? "Ben is at 20 euros, do you want me to send it now?"`, (n: Aim) => `n "30"\n${n('Send')}`, '= "Sent 20 euros to Ben and 30 euros to Anna." "All done."',
+  ], {}, pay.onAct, { job: 'Send Ben 20 euros and Anna 30 euros.' });
+  assert.match(seen[1]!, /was not asked: the press before it went out/);
+  assert.equal(result.end, 'answer');
+  assert.deepEqual(pay.gone, ['20', '30']);
+});
+
+test('the second amount is typed and not sent: the worker is asked about it, also when the first one went', async () => {
+  const pay = pads(['€735.10', '€715.10'].map((balance) => ({ show: (sum: string) => [`€${sum || '0'}`, balance], on: 'Send', signs: PAY })));
+  const { seen } = await work(pay.rows, [
+    (n: Aim) => `n "20"\n${n('Send')}`, 'n "30"\n= "Sent 20 euros to Ben and 30 euros to Anna."', (n: Aim) => n('Send'), '= "Sent 20 euros to Ben and 30 euros to Anna." "All done."',
+  ], {}, pay.onAct, { job: 'Send Ben 20 euros and Anna 30 euros.' });
+  assert.match(seen[2]!, /was not pressed, so nothing went out/);
+  assert.deepEqual(pay.gone, ['20', '30']);
+});
+
+test('worked out in the calculator, then a tap in the pay app does not land: nothing is sent', async () => {
+  const both = (miss: number) => pads([
+    { show: (sum) => [sum || '0'], on: 'Open Easy Pay', signs: '123456789.0×=', pkg: 'com.calculator' }, { show: (sum) => [`€${sum || '0'}`, '€735.10'], on: 'Send', signs: PAY, pkg: 'com.example.pay' },
+  ], miss);
+  const lines = [(n: Aim) => `n "3*12.50="\n${n('Open Easy Pay')}`, (n: Aim) => `n "37.50"\n${n('Send')}`, 'x "enough"'];
+  const job = 'Work out 3 times 12.50 and send the result to Ben.';
+  const missed = both(2);
+  const { seen } = await work(missed.rows, lines, { pkg: 'com.calculator' }, missed.onAct, { job });
+  assert.deepEqual(missed.gone.slice(1), []);
+  assert.match(seen[2]!, /the display shows €3\.50, but you typed 37\.50/);
+});
+
+test('a button that only begins with a digit is no key: the pad stays one', async () => {
+  const more = [button('2 missed calls', { bounds: [0, 1900, 400, 2000] }), button('5 €', { bounds: [500, 1900, 900, 2000] })];
+  const rows = [...dial(), ...more];
+  const { phone, seen } = await work(rows, [(n: Aim) => `${n('2, ABC')}\n${n('Call')}`, 'x "enough"']);
+  assert.deepEqual(phone.did, []);
+  assert.match(seen[1]!, /is the key 2 of a pad/);
+  const typed = await work(rows, [(n: Aim) => `n "0525"\n${n('Call')}`, (n: Aim) => n('2 missed calls'), 'x "enough"']);
+  assert.match(typed.seen[1]!, /you typed 0525, but it can't be read/);
+  assert.equal(taps(typed.phone), '0 5 2 5 2');
+  assert.equal(typed.phone.did.at(-1), 'tap 2 missed calls');
+});
+
 test('without all ten digits it is no pad: a day of a calendar goes by its number', async () => {
   const { phone } = await work([ROOT, ...[...'123456789'].map((sign, i) => key(sign, i))], [(n: Aim) => n('4'), 'x "enough"']);
   assert.deepEqual(phone.did, ['tap 4']);
