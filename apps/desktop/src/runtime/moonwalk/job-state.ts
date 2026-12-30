@@ -63,8 +63,10 @@ export class JobState {
   protected readonly unread: string[] = [];
   /** The order the job is at: the newest words, what was said before them and how many steps were done by then. Undefined: the job is one order. */
   protected last: MoonNow['last'];
-  /** The next words belong to the order the job is at: the answer to a question, or the rest of a sentence. */
+  /** The next words belong to the order the job is at: they answer a question. */
   protected goesOn = false;
+  /** The worker called the order finished: the next words are a new one, even when it took no step. */
+  protected finished = false;
   /** Words only the worker can place: the answer to its own question. */
   protected forWorker = false;
   private readonly listen: MoonJob['listen'];
@@ -213,13 +215,14 @@ export class JobState {
     }
   }
 
-  /** Makes them part of the job: what the person adds is as much their order as the first words. */
+  /** Makes them part of the job: what the person adds is as much their order as the first words. Until something was done for an order, more words are the rest of it. */
   protected takeHeard(): string {
     const words = this.heard.splice(0).join('\n');
     if (!words) return '';
-    if (!this.goesOn) this.last = { words, before: this.job, did: this.did.length };
+    const same = this.goesOn || (!this.finished && this.did.length === (this.last?.did ?? 0));
+    if (!same) this.last = { words, before: this.job, did: this.did.length };
     else if (this.last) this.last = { ...this.last, words: `${this.last.words}\n${words}` };
-    this.goesOn = false;
+    this.goesOn = this.finished = false;
     this.unread.push(words);
     this.job = `${this.job}\n${words}`;
     this.loginsOf.job = this.job;

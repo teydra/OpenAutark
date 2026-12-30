@@ -36,7 +36,7 @@ export class JobNext extends JobEnds {
   /** Quick presses since the worker was heard last. */
   protected inRow = 0;
   /** The screen and the order a quick press was looked for already. */
-  private askedOn: { look: Read; last: unknown } | null = null;
+  private askedOn: { look: Read; job: string } | null = null;
 
   // ---- stuck (`judge`) ----
   /** The stronger model works this spot: why, and how often it was asked. */
@@ -131,13 +131,13 @@ export class JobNext extends JobEnds {
       this.takeHeard();
       this.inRow = 0;
     }
-    return this.forWorker || this.inRow >= QUICK_MOST || (this.askedOn?.look === at.last && this.askedOn.last === this.last);
+    return this.forWorker || this.inRow >= QUICK_MOST || (this.askedOn?.look === at.last && this.askedOn.job === this.job);
   }
 
   /** `beside`: the worker is asked too, so nobody waits for this answer. */
   protected findQuick(beside = false): Promise<MoonFound | null> {
     const { page, at, last } = this;
-    this.askedOn = { look: at.last, last };
+    this.askedOn = { look: at.last, job: this.job };
     return this.quick!({ job: this.job, look: at.last, page, did: this.did, last, signal: this.over.signal, ...(beside ? { beside } : {}) }).catch((error: unknown) => {
       if (!this.over.signal.aborted) this.note({ quickly: String(error) });
       return null;
@@ -165,7 +165,7 @@ export class JobNext extends JobEnds {
     await this.settle();
     await this.look();
     await this.signIn();
-    if (same(before, at.last)) this.askedOn = { look: at.last, last: this.last };
+    if (same(before, at.last)) this.askedOn = { look: at.last, job: this.job };
   }
 
   /** The press on a thing, null when it is not here or the worker looks at it, or why it is the worker's. */

@@ -138,7 +138,7 @@ test('words that come while the worker answers: its later lines do not go, the q
     () => new Promise<string>((done) => { finish = done; setTimeout(() => job.say('Open Ben.'), 5); }),
     '= "Ben is open." "Chat with Ben"',
   ], (now) => {
-    if (now.last?.words !== 'Open Ben.' || now.did.length) return null;
+    if (!now.job.endsWith('Open Ben.') || now.did.length) return null;
     setTimeout(() => finish(`${named(now, 'Anna')}`), 20);
     return { n: named(now, 'Ben') };
   });
@@ -160,6 +160,21 @@ test('a sentence that broke off before anything was done is one order with its r
   await job.running;
   assert.deepEqual(phone.did, ['tap LinearLayout']);
   assert.deepEqual(seen.slice(2, 4), [undefined, 'Open the chat with\nBen.']);
+});
+
+test('an order given mid-job in two pieces is one order, for the quick press too', async () => {
+  const seen: (string | undefined)[] = [];
+  const job = await run(chats(), 'Open Anna.', [
+    () => { setTimeout(() => job.say('Go back and open'), 5); return '...'; },
+    () => new Promise<string>((done) => { setTimeout(() => job.say('Ben.'), 5); setTimeout(() => done('b'), 40); }),
+    'b\n= "Back in the list." "Ben"',
+  ], (now) => {
+    if (now.last?.words !== seen.at(-1)) seen.push(now.last?.words);
+    return now.last || now.did.length ? null : { n: named(now, 'Anna') };
+  });
+  await job.running;
+  assert.deepEqual(seen, ['Go back and open', 'Go back and open\nBen.']);
+  assert.match(job.questions.at(-1)!, /NOTHING OF YOUR LAST ANSWER RAN/);
 });
 
 test('the answer to the worker\'s own question goes to the worker, not to the quick press', async () => {

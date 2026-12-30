@@ -37,7 +37,8 @@ export class JobEnds extends JobState {
     return `${button} was not pressed, so nothing went out. If the JOB wants it, look at the number and press it now; if not, answer again and say that it is not pressed`;
   }
 
-  /** The last step only closed or left something. Where words said while the job ran took nothing but that ("go back"), it is what was asked for. */
+  /** The last step only closed or left something. Where words said while the job ran took nothing but that ("go back"), it is what was asked for.
+   *  A first order looks once more: "Tea is in the basket." came after nothing but an Esc. */
   private onlyLeft(): boolean {
     const { lastOne, did, last } = this;
     if (lastOne?.do !== 'back' && lastOne?.do !== 'home' && !/^esc(ape)?$/i.test(lastOne?.keys ?? '')) return false;

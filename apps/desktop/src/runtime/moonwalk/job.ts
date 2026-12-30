@@ -275,6 +275,7 @@ class Walk extends JobNext {
       if (this.hasEnded()) {
         if (!this.waiting || !/^(?:answer|stopped)$/.test(this.endKind())) return;
         this.end = null; // the person added something while the last answer came: that is still to be done
+        this.finished = true;
         continue;
       }
       const waited = this.open || this.asked !== null;
@@ -302,10 +303,7 @@ class Walk extends JobNext {
   private async restOfJob(): Promise<void> {
     this.open = false;
     this.step(LISTENING_STEP);
-    if (await this.more(REST_MS)) {
-      this.goesOn = this.did.length === (this.last?.did ?? 0); // once something was done for these words, what follows is the next order
-      return;
-    }
+    if (await this.more(REST_MS)) return;
     this.parts = false; // one wait in vain is enough
     this.failed.push('... : the person said no more, do the JOB as it stands or stop with x and say what is missing');
   }
@@ -350,7 +348,7 @@ class Walk extends JobNext {
       added ? `THE PERSON ADDS TO THE JOB: ${added}\n` : '',
       failed.length ? `NOT DONE: ${failed.join('; ')}\n` : '',
       did.length && !messages.length ? `DONE by the program: ${did.join(', ')}\n` : '',
-      unheard ? 'NOTHING OF YOUR LAST ANSWER RAN: the program was faster.\n' : '',
+      unheard ? 'NOTHING OF YOUR LAST ANSWER RAN.\n' : '',
       meanwhile.length && messages.length ? `PRESSED MEANWHILE by the program for this JOB: ${meanwhile.join(', ')}. Go on from here.\n` : '',
       '\n',
       extra.length ? `${extra.join('\n')}\n` : '',
@@ -420,6 +418,7 @@ class Walk extends JobNext {
         overtake();
         await chain;
         if (broke.length) throw broke[0];
+        this.unheard = !(this.acted || this.end || this.open || this.failed.length) && this.asked === null;
         return '';
       }
       text = await thinking;
