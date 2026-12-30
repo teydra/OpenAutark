@@ -12,7 +12,8 @@
 // confirm …) travels with the page; the watcher answers it (sideNav `dialog`), and input waits for that answer.
 // B-081: the watcher names its picture box (`view`); while the cast runs, a page on the off-screen host has that box as
 // its size (`size`, workspace-host.ts – a DevTools viewport override was measured to leave the screencast at the view's
-// own box), so frames fill the watcher's box; a page the person here shows in their pane keeps the pane's size. A
+// own box), so frames fill the watcher's box; a page the person here shows in their pane has the size of whoever used
+// it last (cast-share.ts, asked with every renewal and after a watcher's press; `lend` moves it to the host and back). A
 // changed box applies at once and the end of the cast clears it. A press of the person here (SideTab.localPress, not
 // the watcher's echo) gives the page back its pane's size GIVE_BACK_MS later; the watcher's next press takes it again;
 // a renewal that names no box gives it back too. A watcher's press that ends asks the page if its focus takes text
@@ -25,6 +26,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { timersOf, type TimerHooks } from '../timers.ts';
 import { sameView, type SideCastUpdate, type SideDialog, type SidePage, type SideViewSize } from '../../shared/model/side-view.ts';
+import { sizeGoesTo, type Here } from './cast-share.ts';
 import { castCommands, castNav, castView, endsPress, finite, frameFits, isPress, pageOf, record, tabOf, bad, type CastContents } from './cast-params.ts';
 
 /** At most one frame per this many ms goes to the runtime (B-081: up to 10 per second; was 500). */
@@ -67,6 +69,10 @@ export interface CasterDeps extends TimerHooks {
   release?(id: string): void;
   /** B-081: the watcher's box as the page's size while it is on the off-screen host (undefined: its own size again). */
   size?(id: string, box: SideViewSize | undefined): boolean;
+  /** The person at this PC (cast-share.ts); without it a page shown here keeps its pane's size. */
+  here?(): Here;
+  /** A page shown here goes to the off-screen host for the watcher's box, or back to its pane (workspace-lent.ts). */
+  lend?(id: string, on: boolean): boolean;
   /** To the runtime (best effort, only while it is up). */
   send(update: SideCastUpdate): void;
   now?(): number;
@@ -89,6 +95,8 @@ interface Cast {
   view?: SideViewSize;
   local?: () => void;
   back?: unknown; editing?: number;
+  /** When the watcher's last press ended, and their last input of any kind. */
+  pressedAt: number; usedAt: number;
 }
 
 export class SideCaster {
@@ -115,7 +123,10 @@ export class SideCaster {
     let cast = this.casts.get(id);
     if (cast && cast.tab !== tab) { this.stop(id, undefined, true); cast = undefined; } // its page was made anew: cast that one
     if (!cast) cast = this.start(id, tab, view);
-    else if (view ? !sameView(view, cast.view) : cast.view) { cast.view = view; if (view) this.fit(cast); else this.unfit(cast); } // a new box, or none any more
+    else {
+      if (view ? !sameView(view, cast.view) : cast.view) { cast.view = view; if (view) this.fit(cast); else { this.deps.lend?.(id, false); this.unfit(cast); } } // a new box, or none any more
+      this.share(cast); // a new cast asks in its start, once its box is on
+    }
     this.renew(cast);
     await cast.starting;
     if (cast.error) throw new WorkforceError('unavailable', cast.error);
@@ -145,8 +156,10 @@ export class SideCaster {
       throw new WorkforceError('unavailable', 'The page did not take that input. Try again.'); // never the input itself
     } finally { void tab.holdPicking?.(false); }
     tab.watcherAt = this.now();
+    if (cast) { cast.usedAt = this.now(); if (commands.some(endsPress)) cast.pressedAt = this.now(); }
     // Given back by a press here: the END of the watcher's next press takes the size again (it lands where it was seen).
     if (cast?.tab === tab && cast.view && !tab.watcherView && commands.some(endsPress)) this.fit(cast);
+    if (cast?.tab === tab && commands.some(endsPress)) this.share(cast);
     if (cast?.tab === tab && commands.some(endsPress)) void tab.cdp.inWorld?.('__wfSide.editing()').then((on) => { if (!cast.ended && (on === true || cast.editing)) { cast.editing = on === true ? Math.max(this.now(), (cast.editing ?? 0) + 1) : undefined; this.tell(id, cast); } }, () => undefined);
     return { ok: true };
   }
@@ -186,7 +199,7 @@ export class SideCaster {
   // ------------------------------------------------------------------ internals
 
   private start(id: string, tab: CastTab, view?: SideViewSize): Cast {
-    const cast: Cast = { id, tab, offs: [], lastAt: Number.NEGATIVE_INFINITY, starting: Promise.resolve(), ended: false, view };
+    const cast: Cast = { id, tab, offs: [], lastAt: Number.NEGATIVE_INFINITY, starting: Promise.resolve(), ended: false, view, pressedAt: Number.NEGATIVE_INFINITY, usedAt: this.now() };
     this.casts.set(id, cast);
     const page = () => this.tell(id, cast);
     cast.offs.push(
@@ -203,6 +216,7 @@ export class SideCaster {
       await tab.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => undefined); // the caret shows
       if (cast.ended) return;
       if (cast.view) this.fit(cast);
+      this.share(cast);
       await tab.cdp.send('Page.startScreencast', SCREENCAST);
       if (cast.ended) await tab.cdp.send('Page.stopScreencast').catch(() => undefined); // stopped while it started
     })().catch((error: unknown) => {
@@ -220,6 +234,14 @@ export class SideCaster {
     this.hold(cast);
     cast.tab.watcherView = view;
     this.deps.size?.(cast.id, view);
+  }
+
+  /** A page this PC shows too: its size goes to whoever used it last. */
+  private share(cast: Cast): void {
+    if (cast.ended || !this.deps.here || !this.deps.lend) return;
+    const to = cast.view ? sizeGoesTo(this.deps.here(), this.now(), cast) : 'here';
+    if (to === 'watcher' && !cast.tab.watcherView) this.fit(cast); // the box first: the page moves straight into it
+    if (to) this.deps.lend(cast.id, to === 'watcher');
   }
 
   /** A press here (SideTab.localPress): the pane's size again GIVE_BACK_MS after the last one – never between its down and up. */
@@ -254,6 +276,8 @@ export class SideCaster {
     const cast = this.casts.get(id);
     if (!cast || (only && cast !== only)) return;
     this.casts.delete(id);
+    // Home first, while the picture still runs: the page goes from the watcher's box straight to its pane's, not over the host's own size.
+    if (!again) { try { this.deps.release?.(id); } catch { /* the page is gone with its window */ } }
     try { this.unfit(cast); } catch { /* the page is gone: nothing to give back */ }
     cast.ended = true;
     for (const off of cast.offs) off();
@@ -265,7 +289,6 @@ export class SideCaster {
     cast.pending = undefined;
     void cast.tab.cdp.send('Page.stopScreencast').catch(() => undefined);
     void cast.tab.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => undefined);
-    if (!again) { try { this.deps.release?.(id); } catch { /* the page is gone with its window */ } }
   }
 
   private frame(cast: Cast, event: ScreencastFrame): void {
