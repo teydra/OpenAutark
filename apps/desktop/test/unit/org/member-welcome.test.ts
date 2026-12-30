@@ -10,6 +10,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { managerAgent } from '../../../src/shared/text/manager-chat.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { canWelcome, welcomeMember } from '../../../src/runtime/org/member-welcome.ts';
+import { PeopleService, type PeopleDeps } from '../../../src/runtime/people/service.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 
@@ -51,3 +52,25 @@ test('welcomeMember: one wake for the personal manager per person, in its own vo
   assert.match(wakes.list(seed.id).find((row) => row.note!.startsWith('Ben '))!.note!, /a yes to the tour sets up no agent\.$/, 'the company calendar is asked about once, with the first person');
 });
 
+test('someone invited earlier is welcomed with their first device, by phone, PC or a gift, never again', () => {
+  const { db, time, org, wakes, s } = setup();
+  const seed = org.ensureSeed()!;
+  const quiet = () => undefined;
+  const people = new PeopleService({
+    db, clock: time, bus: recordingBus().bus, log: { debug: quiet, info: quiet, warn: quiet, error: quiet } as unknown as PeopleDeps['log'],
+    settings: { get: () => ({}) } as unknown as PeopleDeps['settings'], services: () => s as unknown as ReturnType<PeopleDeps['services']>,
+  });
+  people.ensureOwner();
+  const anna = people.save({ name: 'Anna Berg' }), ben = people.save({ name: 'Ben' });
+  assert.equal(wakes.list(seed.id).length, 0, 'an invitation alone is no arrival');
+  people.joinedWith(anna.id, { id: 'dev_annaphone001', name: 'Phone' });
+  people.joinedWith(anna.id, { id: 'dev_annapc000001', name: 'Laptop' });
+  people.setJoined(ben.id, true);
+  people.setJoined(ben.id, false);
+  people.setJoined(ben.id, true);
+  assert.deepEqual(wakes.list(seed.id).map((row) => row.note!.split(' (')[0]).sort(), ['Anna Berg', 'Ben']);
+
+  db.run('DELETE FROM kv WHERE ns = ?', ['member-welcome']);
+  people.joinedWith(anna.id, { id: 'dev_annatablet01', name: 'Tablet' });
+  assert.equal(wakes.list(seed.id).length, 2, 'who was in before this note existed is not new');
+});

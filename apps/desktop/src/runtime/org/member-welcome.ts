@@ -1,5 +1,5 @@
 // B-078 (D15/D20, owner 06.11.2026: "dass Mitarbeiter praktisch persönlichen Assistent bekommen"): when an employee
-// joins the organisation (their first device is accepted, devices/connect.ts), the owner's personal manager gets one wake
+// joins the organisation (their first device is accepted, people/service.ts joinedWith), the owner's personal manager gets one wake
 // that names them, so that it offers them a personal agent of their own (skill head-of-staff). CEO 22.12.2026: only his
 // exists by itself, every other one is made when that person wants it. One wake per person, ever: a marker in kv, and the
 // wake coalesces per person while it waits. CEO 30.12.2026: a company of one has no company calendar; the wake about the

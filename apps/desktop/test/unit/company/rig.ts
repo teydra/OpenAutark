@@ -174,7 +174,7 @@ export class World {
       ...(dev.pairing ? { pairing: dev.pairing, seal: fakeHost() } : {}),
       companyName: () => `${name} Co`,
       joinedCompany: options.joinedCompany ?? (() => undefined),
-      joinedPc: (personId) => { dev.joined.push(personId); },
+      joinedWith: (personId) => { dev.joined.push(personId); },
       rejoined: (key) => { dev.rejoins.push(key); },
       createPerson: (person) => {
         const id = `per_${Math.random().toString(36).slice(2, 12)}`;

@@ -96,7 +96,6 @@ import type { DeviceMarks } from './marks.ts';
 import { takeLists } from './sync/lists.ts';
 import { running } from './sync/pull.ts';
 import { meetingAddress } from './meeting-address.ts';
-import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 import { PersonTerms } from '../people/terms.ts';
 import { modeOf } from '../security/policy.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
@@ -181,13 +180,6 @@ export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
   return explicitCompanyName(s.settings.get().profile?.company);
 }
 
-/** B-078 (D15): an employee's PC accepted here – the personal manager's one wake about that person (idempotent per person). */
-function welcomeEmployee(s: RuntimeServices, personId: string): void {
-  const person = s.people?.get(personId);
-  if (!person || person.owner || person.status === 'revoked' || !canWelcome(s)) return;
-  welcomeMember(s, { id: personId, label: s.people!.label(person) });
-}
-
 export async function createDevices(input: DevicesInput): Promise<Devices> {
   const { s, mesh, identity } = input;
   let vapid: Promise<VapidKeys> | undefined;
@@ -253,15 +245,13 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
     timezone: () => zoneToHand(s.settings.get().profile?.timezone, systemEnvironment().timezone),
     joinedCompany: (name, person, zone) => joinedCompany(s, name, person, zone), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
     rejoined: (key) => courier.withdrawOf(key, newerLeaves(s.db.raw)),
-    joinedPc: (personId, device) => {
+    joinedWith: (personId, device) => {
       try { s.people?.joinedWith(personId, device); }
-      catch (error) { s.log.warn('accepted PC: its person is not marked as joined', { error: String(error) }); }
+      catch (error) { s.log.warn('accepted device: its person is not marked as joined', { error: String(error) }); }
     },
     createPerson: (person) => {
       if (!s.people) throw new WorkforceError('unavailable', 'People cannot be added on this device.');
-      const id = s.people.save(person).id;
-      welcomeEmployee(s, id); // B-078 (D15): the personal manager's one wake about that person
-      return id;
+      return s.people.save(person).id;
     },
     lan: (also) => discover({ self: identity.deviceId, ...(also?.length ? { also } : {}) }),
     meeting: (code, signal, by) => meeting?.find(code, signal, by) ?? Promise.resolve([]),
