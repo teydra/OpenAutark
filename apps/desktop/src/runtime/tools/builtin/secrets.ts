@@ -30,6 +30,7 @@ import type { SecretGroup, SecretInfo } from '../../../shared/model/security.ts'
 import { SECRET_ROUTES } from '../../../shared/model/security.ts';
 import { isKeyValueFormat } from '../../../shared/model/key-values.ts';
 import { registrableDomain, secretHostRank, secretWebHost } from '../../secrets/service.ts';
+import { siteToSave } from '../../secrets/hosts.ts';
 import { APP_KEY } from '../../secrets/app-key.ts';
 import { newEntryId } from '../../secrets/entry-id.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
@@ -382,4 +383,32 @@ const removeEntries = defineTool<{ ids?: string[]; route?: string; all?: boolean
   },
 });
 
-export const secretTools: ToolDef[] = [list, save, generate, importFile, exportFile, removeEntries];
+const setSite = defineTool<{ id: string; site: string }>({
+  name: 'secrets.set_site',
+  description: 'Sets or changes the website of a stored login or password, without its value. Moonwalk fills a login in by itself only on its website, so I set it where it is missing or names a neighbouring address.',
+  inputSchema: {
+    type: 'object', properties: {
+      id: { type: 'string', minLength: 1, maxLength: 128, description: "The login's id, or the handle of one of its fields." },
+      site: { type: 'string', maxLength: 300, description: 'The address of its sign-in page, e.g. "shop.example.com"; "" takes it off.' },
+    }, required: ['id', 'site'], additionalProperties: false,
+  },
+  category: 'write_local',
+  needs: { gate: 'accounts' },
+  describe: (args) => internal(args.site.trim() ? `Set the website of the stored login ${clip(args.id, 60)} to ${clip(args.site.trim(), 80)}` : `Take the website off the stored login ${clip(args.id, 60)}`),
+  async run(args, ctx) {
+    const vault = ctx.services.secrets;
+    const id = args.id.trim().replace(/^secret:\/\//, '');
+    const info = vault.list().find((entry) => entry.id === id);
+    const group = vault.groups().find((entry) => entry.id === (info?.group?.id ?? id));
+    const entry = group ?? info;
+    if (!entry || entry.kind === APP_KEY) return failure('No stored login or password has that id; secrets.list shows them.');
+    let source: string;
+    try { source = siteToSave(args.site); } catch (error) { return failure((error as Error).message); }
+    const before = entry.source;
+    if (group) await vault.saveGroup({ id: group.id, source });
+    else await vault.save({ id: info!.id, label: info!.label, kind: info!.kind, source });
+    return json({ ok: true, id: entry.id, name: entry.label, site: source || null, before: before ?? null });
+  },
+});
+
+export const secretTools: ToolDef[] = [list, save, generate, setSite, importFile, exportFile, removeEntries];
