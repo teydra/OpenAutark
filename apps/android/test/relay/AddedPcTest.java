@@ -47,6 +47,7 @@ public final class AddedPcTest {
         cases.put("onlyOneDroppedWhileAnotherOpens", AddedPcTest::onlyOneDroppedWhileAnotherOpens);
         cases.put("removedOnSharedLink", AddedPcTest::removedOnSharedLink);
         cases.put("sharedLinkEnds", AddedPcTest::sharedLinkEnds);
+        cases.put("twoCompaniesOneKey", AddedPcTest::twoCompaniesOneKey);
         LanFirstTest.run(AddedPcTest.class, args, cases);
         System.out.println(LanFirstTest.assertions + " added-PC assertions passed.");
     }
@@ -352,6 +353,36 @@ public final class AddedPcTest {
                 check(LanFirstTest.until(GONE_MS, () -> !t.heard.isEmpty()) && t.heard.equals(Collections.singletonList(FRAME)),
                         "only the remaining PC can reach the page: " + t.heard + " " + t.said + " " + t.page);
             } finally { lender.stop(); }
+        }
+    }
+
+    /** Two companies of one phone with the same device key at one server, both linked for good: the first registers for both, neither
+     *  pushes the other out, a PC the second one gets later is let through too, and the first goes on when the second leaves. */
+    private static void twoCompaniesOneKey() throws Exception {
+        try (Phone t = new Phone(1)) {
+            List<String> other = Collections.synchronizedList(new ArrayList<>());
+            PhoneConnection second = new PhoneConnection(t.connection.paired().withPcs(t.list(1)), new PhoneConnection.Status() {
+                @Override public void changed(String text, boolean connected) { other.add(connected + " " + text); }
+                @Override public void log(String line) { other.add(line); }
+            });
+            second.through(() -> t.connection);
+            try {
+                t.connection.start();
+                check(LanFirstTest.until(SOON_MS, () -> t.connection.linkedCount() == 1), "the first company is linked: " + t.said);
+                t.connection.guests(t.list(1)); // the second one opens beside it (CompanyLink.beside)
+                second.start();
+                check(LanFirstTest.until(SOON_MS, () -> t.connection.linkedCount() == 1 && second.linkedCount() == 1), "both are linked at once: " + t.said);
+                check(t.connection.usedPc().equals(t.pcs.get(0).fp) && second.usedPc().equals(t.pcs.get(1).fp), "each with its own company's PC");
+                second.updatePcs(t.list(1, 2));
+                t.connection.guests(t.list(1, 2));
+                check(LanFirstTest.until(SOON_MS, () -> t.connection.linkedCount() == 1 && second.linkedCount() == 2), "a PC added to the second company is reached through the first one's registration: " + t.said + " / " + other + " " + second.linkedCount() + " registered " + t.meeting.registered + " with " + t.named().size() + " PCs, channels " + t.pcs.get(1).channels + " " + t.pcs.get(2).channels);
+                int registered = t.meeting.registered.get();
+                Thread.sleep(1_500);
+                check(t.meeting.registered.get() == registered && t.meeting.replaced.get() == 0 && t.connection.linkedCount() == 1 && second.linkedCount() == 2, "it stays so, and no registration ever pushed the other out: " + t.said);
+                second.stop();
+                Thread.sleep(300);
+                check(t.connection.linkedCount() == 1 && t.meeting.registered.get() == registered, "the second company leaves; the first one's link stands");
+            } finally { second.stop(); }
         }
     }
 

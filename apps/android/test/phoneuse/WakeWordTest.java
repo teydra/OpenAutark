@@ -89,10 +89,11 @@ public final class WakeWordTest {
         // the audio mode: a phone call or one of another app
         check(begins.contains("mode = now -> followWake();") && begins.contains("audio.addOnModeChangedListener(main::post, mode);") && ends.contains("if (modeOver != null) modeOver.run();"),
                 "event: a call begins or ends");
-        // the way to the PC: it stands, and it is gone
+        // the way to the PC: it stands, and it is gone (30.12.2026: of the company on screen, the others are linked beside it)
         String link = source(at + "phoneuse/UseLink.java");
-        check(begins.contains("UseLink.onReach(() -> { voiceChanged(); main.post(this::waitsChanged); main.post(this::cameBack); });") && ends.contains("UseLink.onReach(null);") && link.contains("        link.onLinked(UseLink::tellReach);")
-                && link.contains("        link.onUnlinked(UseLink::tellReach);"), "event: the PC can be reached, or no longer");
+        check(begins.contains("UseLink.onReach(() -> { voiceChanged(); main.post(this::waitsChanged); main.post(this::cameBack); });") && ends.contains("UseLink.onReach(null);") && link.contains("        link.onLinked(this::reach);")
+                && link.contains("        link.onUnlinked(this::reach);")
+                && link.contains("private void reach() { if (linked == this) tellReach(); }"), "event: the PC can be reached, or no longer");
         // the app's own voices: a call, the page's microphone, its take, the dot's call
         String keep = source(at + "KeepAlive.java"), service = source(at + "phoneuse/UseService.java");
         check(part(keep, "    private static void follow(Context context) {", "KeepAlive created").contains("tellVoice();") && part(keep, "    private void apply() {", "boolean on").contains("tellVoice();")
@@ -331,8 +332,9 @@ public final class WakeWordTest {
                 "a called-out bubble stays while anything of the person's is in it");
         check(part(button, "    private void sync() {", "boolean locked").contains("if (UseLink.linked() == null && Hotword.on(service)) MainActivity.linkBehind(service);"),
                 "after a restart the link stands without the app's screen");
-        String behind = part(source("app/src/main/java/com/teydralab/autark/android/MainActivity.java"), "    public static void linkBehind(", "CompanyLink.open(");
-        check(behind.contains("if (!LinkRule.opens(rows, journal(app), leaving, deleting, pause > 0)) {"),
+        // 30.12.2026: every company is linked, not only the one on screen, so the rule names the companies that may (LinkRuleTest).
+        String behind = part(source("app/src/main/java/com/teydralab/autark/android/MainActivity.java"), "    private static void linkAll(", "CompanyLink.open(");
+        check(behind.contains("for (String company : LinkRule.opens(rows, journal(app), leaving, deleting, pause > 0)) {"),
                 "but never to a company the person deleted here or left on all their devices");
         check(hotword.contains("public static boolean ready(Context context) { return on(context) && Mic.allowed(context) && there(context); }")
                 && hotword.contains("(!ready(context) ? \"Off\"") && hotword.contains("KeepAlive.hotword(context, ready(context));"),

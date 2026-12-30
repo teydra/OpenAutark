@@ -161,12 +161,12 @@ public final class ShellWiringTest {
         check(!entrance.contains("android.widget.Button") && !entrance.contains("setOnClickListener"), "the entrance screen has no button");
         check(!port.contains("case \"pcs\"") && !main.contains("pickPc") && !source("CompanyLink.java").contains("AlertDialog"), "no PC picker anywhere in the shell");
         check(entrance.contains("form.postDelayed(again[0], RETRY_MS);") && entrance.contains("if (form.getParent() != content || !form.isAttachedToWindow()) return;"), "the screen retries by itself while it shows, and stops once it is gone");
-        check(main.contains("catch (IOException error) { entranceClosed(error.getMessage()); return; }") && main.contains("if (!paused && link == null && paired != null) open(paired);"), "a taken port shows the screen, whose retry opens the company again");
+        check(main.contains("catch (IOException error) { entranceClosed(error.getMessage()); others(); return; }") && main.contains("if (!paused && link == null && paired != null) open(paired);"), "a taken port shows the screen, whose retry opens the company again");
         String navigation = source("PhoneNavigation.java");
         check(!navigation.contains("offline") && !navigation.contains("onReceivedHttpError") && !main.contains("offline("), "a page load never swaps the page for a native screen");
         String reload = "optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) { pageUp = false; web.reload(); } PhoneUi.resumed(this); });";
         check(!main.contains("version()") && main.indexOf("web.reload()") == main.indexOf(reload) + reload.indexOf("web.reload()") && main.indexOf("web.reload()") == main.lastIndexOf("web.reload()")
-                && main.contains("@Override public void linked() { on(shown -> shown.port.resume()); }"), "another PC or its version never reloads the page (it hears resume); only a newer interface does, on return, voice not live");
+                && main.contains("@Override public void linked(String company) { on(shown -> { if (link != null && company.equals(link.company)) shown.port.resume(); }); }"), "another PC or its version never reloads the page (it hears resume); only a newer interface does, on return, voice not live");
         check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"), in.optBoolean(\"starting\"), text(in, \"held\"));") && port.contains("if (current != null) current.held(on ? held : null);") && port.contains("if (voice) voice(false, null, false, false, null);"), "7.1.7: the chat of a live voice reaches the connection, and the voice's end or the page's clears it");
         check(source("PhoneUi.java").contains("assets.open(\"ui/\" + path)") && link.contains("connection.start(port, gate, new UiFiles(PhoneUi.store(app)))"), "the entrance answers the interface from the app's store over the APK's assets/ui");
         check(main.contains("link.connection.front(true)") && main.contains("link.connection.front(false)"), "the link hears whether the app is in front");
@@ -226,7 +226,7 @@ public final class ShellWiringTest {
                 && build.contains("(Join-Path $uiAssets 'ui')") && build.contains("'assets/ui/index.html'"), "build.ps1 bundles the interface as assets/ui and a release checks its index.html");
         // Round 19c: read or done elsewhere closes the notice here (the PC's 'notify' with clear); a chat's notice has a Reply field.
         String notices = source("AppNotices.java"), reply = source("NoticeReply.java");
-        check(notices.contains("Boolean.TRUE.equals(data.get(\"clear\"))") && notices.contains("cancel(context, PhoneRoutes.tag(null, Json.str(data, \"conversationId\"), Json.str(data, \"taskId\")));"), "a clear cancels that chat's or to-do's notice");
+        check(notices.contains("Boolean.TRUE.equals(data.get(\"clear\"))") && notices.contains("cancel(context, NoticeTag.of(company, PhoneRoutes.tag(null, Json.str(data, \"conversationId\"), Json.str(data, \"taskId\"))));"), "a clear cancels that chat's or to-do's notice, of the company that says so (30.12.2026: every company is linked)");
         check(notices.indexOf("data.get(\"clear\")") < notices.indexOf("PhoneRoutes.forNotice("), "a clear never shows a notice");
         check(notices.contains("builder.addAction(NoticeReply.action(app, chat, chatRef, tag, instance, roomPublished));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
         check(reply.contains("addRemoteInput(") && reply.contains("FLAG_MUTABLE") && reply.contains("NoticeLine.send(link.pinned(),")
