@@ -37,7 +37,7 @@ function setup(t: { after(run: () => void): void }, through?: () => Promise<Pass
   const looks: string[] = [];
   const doors = new GuestDoors({
     finding: { way: (spec) => (finding.on ? host.way(spec) : undefined), onChange: (run) => { changes.add(run); return () => changes.delete(run); } } as Pick<Finding, 'way' | 'onChange'>,
-    offer: (to, offer) => { if ('look' in offer) looks.push(to); else offers.push({ to, offer }); },
+    offer: (to, offer) => { if ('look' in offer) looks.push(to); else if (!('answer' in offer)) offers.push({ to, offer }); },
     through,
     timers: net.time.timers,
   });
@@ -200,8 +200,8 @@ test('over RPC only a call window or a paired phone opens a door, and only it he
   }
   assert.deepEqual(await win!.call('guests.links', {}), { doors: ['a'] });
   assert.deepEqual(await win!.call('guests.listen', { ...door, make: true }), state);
-  assert.deepEqual(await mobile!.call('guests.listen', { ...door, inCall: true, asking: ['Jo'] }), state);
-  assert.deepEqual(asked, [['pc', { ...door, inCall: false, asking: [], make: true }], ['dev_phone', { ...door, inCall: true, asking: ['Jo'], make: undefined }]]);
+  assert.deepEqual(await mobile!.call('guests.listen', { ...door, inCall: true, asking: [{ id: 'peer1', name: 'Jo' }] }), state);
+  assert.deepEqual(asked, [['pc', { ...door, inCall: false, asking: [], make: true }], ['dev_phone', { ...door, inCall: true, asking: [{ id: 'peer1', name: 'Jo' }], make: undefined }]]);
   assert.equal((await win!.request('guests.listen', { ...door, box: b64url(bytes(31)) })).error?.code, 'bad_request');
 
   const offer: GuestOffer = { door: 'a', id: 'x', f: 'f'.repeat(16), sdp: 'v=0', pass: { urls: ['turn:93.184.216.34:47814?transport=udp'], user: 'host', word: 'word', until: 2_000_000_000 } };

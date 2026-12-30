@@ -20,6 +20,9 @@ import { BigScreen, LiveChat, RoundButton, More, TileGrid, Video, type Look, typ
 type Icon = 'microphone' | 'microphone-slash' | 'speaker-high' | 'speaker-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'chat-circle' | 'phone-disconnect' | 'info' | 'dots-three' | 'x' | 'caret-down';
 
 const PHONE = '(max-width: 640px)';
+/** A request rings once: after this long the page says what else the guest can do. */
+const NO_ANSWER_MS = 2 * 60_000;
+const NO_ANSWER = 'No answer yet. You can keep waiting, or tell the people of this meeting directly.';
 const ABOUT = 'This call is encrypted. Sound and video go directly between the people in it, so their devices can see each other’s IP address. Where that does not work, they go through a relay server, which cannot see or hear them.';
 const OLD_HOST = 'You can chat here. For sound and video, the host needs to update Autark.';
 const GONE: Record<GuestGone | 'left' | 'link', { title: string; text?: string; again?: string }> = {
@@ -110,7 +113,14 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!matchMedia(PHONE).matches) field.current?.focus(); }, []);
   const asking = phase !== 'join';
-  const line = phase === 'waiting' ? { title: 'Waiting to be let in', text: 'The host has been asked.' }
+  const [unanswered, setUnanswered] = useState(false);
+  useEffect(() => {
+    setUnanswered(false);
+    if (phase !== 'waiting') return;
+    const late = setTimeout(() => setUnanswered(true), NO_ANSWER_MS);
+    return () => clearTimeout(late);
+  }, [phase]);
+  const line = phase === 'waiting' ? { title: 'Waiting to be let in', text: unanswered ? NO_ANSWER : 'The people of this meeting have been asked.' }
     : mic ? { title: 'Allow your microphone', text: 'Your browser is asking. If you block it, you join muted.' }
       : way ? TROUBLE[way] : { title: 'Connecting…', text: 'This can take a few seconds.' };
   const trouble = problem && h('p', { class: 'guest-problem', role: 'alert' }, problem);
