@@ -114,6 +114,8 @@ export interface TargetDeps {
   listedUser(pub: string): number | undefined;
   /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). `agent`: an agent's Accept (Naming.byAgent), which this device takes only in Trust AI mode (2.1.82). A refusal text, else undefined. */
   mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean, agent?: boolean): string | undefined;
+  /** The same for a decline (company/rules.ts mayDecline). */
+  mayDecline(decider: string | undefined, forUser: number | 'new', own?: boolean): string | undefined;
   /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
   link(accepted: Accepted): Promise<unknown>;
   /** The user as whom this phone comes in with no Accept, because it deleted the company itself (service.ts back); else undefined. */

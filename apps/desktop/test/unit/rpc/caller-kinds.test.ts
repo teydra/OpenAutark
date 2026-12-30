@@ -37,10 +37,9 @@ const MEMBER = [
    'tasks.give', 'tasks.list', 'tasks.pause', 'tasks.update', 'terms.accept', 'terms.state', 'theme.get', 'todos.decline', 'todos.list', 'ui.state',
    'voice.transcribe',
 ];
-/** A CEO beyond a member: the hire templates, agents, the organisation's people (F13). */
+/** A CEO beyond a member: the hire templates and agents (F13). */
 const CEO = [
    'agents.archive', 'agents.create', 'agents.instructions', 'agents.newPortrait', 'agents.restore', 'agents.templates', 'agents.update', 'agents.voices',
-   'people.remove', 'people.removeDevice', 'people.revoke', 'people.save',
 ];
 
 /** Everyone of the company, on a secure transport alone: its devices, removing one (devices/remove.ts), the end of their own phone, and
@@ -50,8 +49,8 @@ const CEO = [
  *  appCalls.list, .choose and .set are a person's own switches for calls, and only over a secure connection .act presses a button of their own phone's call. */
 const SECURE = ['appCalls.act', 'appCalls.here', 'appCalls.report', 'chats.roomVisibility', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave', 'phone.pass'];
 
-/** A CEO on a secure transport alone: the company's money (rpc/handlers/security.ts). */
-const CEO_SECURE = ['spend.list'];
+/** A CEO on a secure transport alone: changes to the organisation's people (rpc/handlers/people.ts) and the company's money (rpc/handlers/security.ts). */
+const CEO_SECURE = ['people.remove', 'people.removeDevice', 'people.revoke', 'people.save', 'spend.list'];
 
 const person = (role: 'member' | 'ceo', secure: boolean): ClientScope => ({ kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', role, secure });
 const reach = (scope: ClientScope): string[] => {
@@ -66,7 +65,7 @@ test('a person of the organisation reaches exactly the member methods on any tra
 
 // identity-sync P5 (30.11.2026): people.invite and people.closeInvite are gone – a person's device joins with a code through
 // the one pairing flow (runtime/remote), so a CEO has no invite methods left, on any transport.
-test('a CEO reaches the member methods and the CEO ones on any transport, the company\'s devices and money only on a secure one', () => {
+test('a CEO reaches the member methods and the CEO ones on any transport, the company\'s devices, its people and money only on a secure one', () => {
   assert.deepEqual(reach(person('ceo', false)), [...MEMBER, ...CEO].sort());
   assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...CEO, ...SECURE, ...CEO_SECURE].sort());
 });
