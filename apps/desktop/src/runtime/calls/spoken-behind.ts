@@ -71,14 +71,19 @@ export function otherName(target: CallTarget, text: string): boolean {
   }));
 }
 
+/** Our bent name with the order in it: "Hey, I'd called Claire." and "Hey, I ought to call Claire." were "Hey Autark, call Claire", "Herauttarkuf Klara an." was "Hey Autark, ruf Klara an" (28. and 30.12.2026). */
+const BENT_CALL = /^\s*hey,?\s+i(?:['’]d| had| ought to| to)?\s+call(?:ed)?\s+(\p{L}+(?: \p{L}+)?)[.!,;]\s*(\S.*)$/isu;
+const BENT_RUF = /^\s*(?:\p{L}+\s+){0,2}\p{L}{3,}[rk]uft?\s+(?:die |den |der )?(\p{L}+(?: \p{L}+)?)\s+an[.!,;]\s*(\S.*)$/isu;
+/** What a call is about now, or that it can wait. "eit" and "eignet" are what became of "eilt". */
+const SPEAKS_FOR_ORDER = /^\s*(?:it(?: i|['’])s about(?! to)|(?:there(?: i|['’])s )?no (?:hurry|rush)|es geht um|es (?:eilt|eit|eignet) nicht)(?!\p{L})/iu;
+
 /**
- * Who to ask about where our name took the order with it: "Hey Autark, call Claire" was heard "Hey, I'd called Claire" (28.12.2026). A tale goes
- * on in the past ("It was about the offer.") or with them ("She is waiting."); only what a call is about now, or that it can wait, speaks for an
- * order. Only asked, never rung.
+ * Who to ask about where our name took the order with it. A tale goes on in the past ("It was about the offer.") or with them ("She is
+ * waiting."); only what a call is about now, or that it can wait, speaks for an order. Only asked, never rung.
  */
 export function bentOrder(text: string, all: readonly CallTarget[]): CallTarget[] {
-  const [, name, rest] = /^\s*hey,?\s+i(?:['’]d| had)?\s+called\s+(\p{L}+(?: \p{L}+)?)[.!,;]\s*(\S.*)$/isu.exec(text) ?? [];
-  if (!name || !pieces(rest).every((piece) => /^\s*(?:it(?: i|['’])s about(?! to)|(?:there(?: i|['’])s )?no (?:hurry|rush))(?!\p{L})/iu.test(piece))) return [];
+  const [, name, rest] = BENT_CALL.exec(text) ?? BENT_RUF.exec(text) ?? [];
+  if (!name || !pieces(rest).every((piece) => SPEAKS_FOR_ORDER.test(piece))) return [];
   const said = plain(name), heard = heardNames(said, all).filter((hit) => hit.from === 0 && hit.count === said.length).map((hit) => hit.target);
   return heard.length || said.length > 1 ? heard : nearNames(said, all);
 }

@@ -18,6 +18,8 @@ export interface SpokenInput {
   doubt?: boolean;
   /** The phone knows its name by the sound, but the words, which start where the take does, hold only what was made of it. */
   called?: boolean;
+  /** Never from a caller: the words as heard, where words lost the bent name at their start. */
+  bent?: string;
   /** Anybody may have spoken. */
   locked?: boolean;
   /** Somebody still speaks: the phone did not wait for a pause to have an order read. */

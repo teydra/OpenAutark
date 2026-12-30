@@ -142,7 +142,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   /** The words without the bent name, read as ever, with `reading` for the first answer: it was made of them already. */
   const without = (own: string, reading?: SpokenReading): Promise<SpokenJudged> => {
     let first = reading;
-    return commandOf(s, { ...input, words: own, doubt: false, called: false }, chats, running, all, readOnce(async (ask) => { const given = first; first = undefined; return given ?? model?.(ask); }), closing, by);
+    return commandOf(s, { ...input, words: own, doubt: false, called: false, bent: words }, chats, running, all, readOnce(async (ask) => { const given = first; first = undefined; return given ?? model?.(ask); }), closing, by);
   };
   /** The words without a name that was only heard. A single word left over says that the other one belonged to it ("Auto waschen"): both stay, unless it is a stop. */
   const unnamed = (reading?: SpokenReading): string => {
@@ -369,7 +369,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (input.draft || input.amid || reading.at !== undefined || reading.want !== 'task' || !moonwalk(words)) return rest;
     return sure && (input.final || reading.done) ? { ...placed('note', words, reading), tasks: true } : goesOn(reading);
   }
-  const first = /^(task|note|stop|tell)$/.test(reading.want) && reading.at === undefined && input.places && !input.amid ? [...rungFirst(words, all, reading), ...(input.called && reading.want !== 'stop' && reading.want !== 'tell' ? bentOrder(words, all) : [])] : [];
+  const first = /^(task|note|stop|tell)$/.test(reading.want) && reading.at === undefined && input.places && !input.amid ? [...new Set([...rungFirst(words, all, reading), ...((input.called || input.bent) && reading.want !== 'stop' && reading.want !== 'tell' ? bentOrder(input.bent ?? words, all) : [])])] : [];
   if (first.length) return ask(kindOf(first[0], 'call'), first, words); // a question costs a yes, a silent note costs the call
   switch (reading.want) {
     case 'call':

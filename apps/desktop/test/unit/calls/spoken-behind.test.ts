@@ -14,9 +14,9 @@ const chat = (title: string) => ({
 const s = { chats: { send: () => { throw new Error('nothing is posted'); } }, tasks: { list: () => [], todos: () => [] }, clock: { now: () => Date.parse('2026-12-28T08:00:00Z') }, log: { warn: () => {} } } as never;
 
 /** Read as this wish for `who`. */
-const hear = (words: string, want: Want, who = 'Clara', { sure = 0.9, input = {}, names = ['Thomas', 'Clara', 'Hanna'] }: { sure?: number; input?: Partial<SpokenInput>; names?: string[] } = {}) => spokenCommand(
+const hear = (words: string, want: Want, who = 'Clara', { sure = 0.9, input = {}, names = ['Thomas', 'Clara', 'Hanna'], read = {} }: { sure?: number; input?: Partial<SpokenInput>; names?: string[]; read?: Partial<SpokenReading> } = {}) => spokenCommand(
   s, { words, places: true, tasksDestination: true, final: true, ...input }, [...new Set([...names, who])].map(chat), new Set(),
-  async (ask) => ({ want, sure, done: true, ...(want === 'call' ? { place: ask.places.find((one) => one.id === who.toLowerCase()) } : {}) }) as SpokenReading,
+  async (ask) => ({ want, sure, done: true, ...read, ...(want === 'call' ? { place: ask.places.find((one) => one.id === who.toLowerCase()) } : {}) }) as SpokenReading,
 );
 const seen = (result: Awaited<ReturnType<typeof hear>>) => [result.kind, 'name' in result ? result.name : 'among' in result ? result.among.map((one) => one.name).join() : '', 'text' in result ? result.text ?? '' : ''];
 
@@ -60,4 +60,17 @@ test('an order that our bent name turned into a tale is asked about; what was to
     'Hey, I called Clara. It is about the offer. Buy milk.', 'Hey, I\'d called Claire. It was about the offer, there is no hurry.', 'Hey, I called Clara yesterday. It is about the offer.', 'Hey, I called the bank. There is no hurry.',
   ]) for (const want of ['task', 'note'] as const) assert.equal((await hear(words, want, 'Clara', { sure: 0.95, input: called })).kind, 'note', words);
   assert.equal((await hear('Hey, I called Clara. It is about the offer.', 'note', 'Clara', { sure: 0.95 })).kind, 'note', 'the phone did not hear its name bent there');
+});
+
+test('so is one the model cut the bent name from, or whose name the phone doubted (30.12.2026)', async () => {
+  const tale = (words: string, name: string, input: Partial<SpokenInput>, final = true) => hear(words, 'note', 'Clara', { sure: 0.95, input: { ...input, final }, read: { called: name, ...(input.doubt ? { meant: 'yes' as const } : {}) } });
+  for (const final of [true, false]) for (const [words, name, input] of [
+    ['Herauttarkuf Klara an. Es geht um das Angebot, es eilt nicht.', 'Herauttark', { called: true }], ['Hey, I\'d call Claire. It is about the offer, there is no hurry.', 'Hey,', { doubt: true }],
+    ['Hey, I ought to call Claire. It is about the offer.', 'Hey, I ought', { called: true }], ['Er outerkruf klare an. Es geht um das Angebot, es eilt nicht.', 'Er outerk', { called: true }], ['Hey, I\'d called Claire. It is about the offer.', 'Hey, I\'d', { called: true }],
+  ] as const) assert.deepEqual(seen(await tale(words, name, input, final)).slice(0, 2), ['ask', 'Clara'], words);
+  for (const [words, name, input] of [
+    ['Herauttarkuf Klara an. Milch kaufen.', 'Herauttark', { called: true }], ['Hey, I\'d call Claire. Buy milk.', 'Hey,', { doubt: true }], ['Hey, I\'d call Claire tomorrow. There is no hurry.', 'Hey,', { doubt: true }],
+    ['Hey, I called Claire. It was about the offer.', 'Hey,', { called: true }], ['Hey, I\'d call the bank. There is no hurry.', 'Hey,', { doubt: true }], ['Herauttarkuf die Bank an. Es eilt nicht.', 'Herauttark', { called: true }],
+    ['Heyo, das Paket kam bei Klara an. Es eilt nicht.', 'Heyo,', { called: true }],
+  ] as const) assert.equal((await tale(words, name, input)).kind, 'note', words);
 });
