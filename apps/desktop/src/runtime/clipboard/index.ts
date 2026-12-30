@@ -95,9 +95,10 @@ export function sharedClipboard({ own, file, seal, system, now, lookMs = 1_500 }
   };
 }
 
-/** For a My ID that just began here (person/start.ts). A test profile never gets at the PC's clipboard. */
+/** For a My ID that just began here (person/start.ts). Only the app itself gets at the PC's clipboard: no test, no test profile. */
 export function startClipboard(s: RuntimeServices, own: OwnDevices, notes: string, lookMs: number): SharedClipboard | undefined {
-  const system = s.host.kind === 'electron' && !loopbackOnly() ? systemClipboard(process.platform, s.paths.resources) : undefined;
+  const app = process.versions.electron !== undefined && s.host.kind === 'electron' && !loopbackOnly();
+  const system = app ? systemClipboard(process.platform, s.paths.resources) : undefined;
   if (!system) return undefined;
   return sharedClipboard({ own, file: notes.replace(/\.my-id\.notes$/, '.clipboard'), seal: sealOf(s.host), system, now: () => s.clock.now(), lookMs });
 }

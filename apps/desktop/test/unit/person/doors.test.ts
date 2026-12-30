@@ -187,6 +187,8 @@ test('an agent presses Add only on the local CEO PC in Trust AI, with its own na
 /** Who outside runtime/person/ may reach the person's service or key at all, and why. */
 const KNOWN = [
   'calls/live/utterance.ts', // SAYS: the person's words in a call
+  'clipboard/index.ts', // only the type of the own-devices door (devices, sure, send, on, changed) and sealOf, for the text copied on one of them
+  'clipboard/kept.ts', // only the seal type: encrypts its own file, no person key and no signer
   'computer/outside.ts', // asks only whether it is on, to note whose hands are on the screen
   'main.ts', // starts it, wakes it, stops it
   'remote/give-load.ts', // only the ask, reply and tie types for admission in this company
