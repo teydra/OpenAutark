@@ -69,13 +69,13 @@ test('the time that was said counts over the guess of the reading, and none that
 });
 
 /** The reader with both questions answered by `answers`; `asked` holds what was sent. */
-function reader(answers: { reading: object; time?: string | Error | 'never'; back?: string }) {
+function reader(answers: { reading: object; time?: string | Error | 'never'; back?: string; decision?: string }) {
   const asked: LeanCall[] = [];
   const s = {
     clock: { now: () => NOW }, log: { warn: () => {} }, decisions: { available: () => false },
     accounts: { candidates: () => [{ id: 'a', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', plan: 'pro', home: 'x', limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 1, resetsAt: NOW + 1e8 }], readAt: NOW } }] },
-    catalog: { list: () => [{ id: 'codex:gpt-6-luna', provider: 'codex', model: 'gpt-6-luna', name: 'gpt-6-luna', engine: 'codex', efforts: ['low'], caps: {}, tier: 'small', strengths: {}, available: true, accounts: [] }] },
-    settings: { get: () => ({ routing: { allowPaidFallback: false } }) },
+    catalog: { list: () => [['gpt-6-luna', 'small'], ['gpt-6.2-sol', 'strong']].map(([name, tier]) => ({ id: `codex:${name}`, provider: 'codex', model: name, name, engine: 'codex', efforts: ['low'], caps: {}, tier, strengths: {}, available: true, accounts: [] })) },
+    settings: { get: () => ({ routing: { allowPaidFallback: false, ...(answers.decision ? { decision: answers.decision } : {}) } }) },
   } as never;
   const plan = async (_s: unknown, call: LeanCall) => {
     asked.push(call);
@@ -94,6 +94,20 @@ test('a reminder gets its time from the question of its own, asked at the same m
   const { asked, read } = reader({ reading: { want: 'task' }, time: noon });
   assert.deepEqual(await read(), { want: 'task', sure: 0.9, at: Date.parse('2026-12-24T11:00:00Z') });
   assert.deepEqual(asked.map((call) => call.system).sort(), [DONE_SYSTEM, READING_SYSTEM, TIME_SYSTEM].sort());
+});
+
+test('a strong model reads the words; whoever picked the small one for decisions gets it from that one, just as directly', async () => {
+  for (const [decision, tier] of [[undefined, 'strong'], ['codex:gpt-6.2-sol', 'strong'], ['codex:gpt-6-luna', 'small']] as const) {
+    const { asked, read } = reader({ reading: { want: 'call', to: 'c1' }, time: noon, decision });
+    assert.equal((await read({ words: 'Call Thomas.' }))?.want, 'call', decision);
+    assert.ok(asked.length > 1 && asked.every((call) => call.tier === tier), decision);
+  }
+  const screen = reader({ reading: {} });
+  await screen.read({ words: 'Open the calculator.', moonwalk: true });
+  assert.deepEqual(screen.asked.map((call) => call.tier), ['small'], 'what is for the screen stays with the model it was measured with');
+  const other = reader({ reading: { want: 'call', to: 'c1' }, decision: 'claude:claude-haiku-5-5' });
+  assert.equal(await other.read({ words: 'Call Thomas.' }), undefined);
+  assert.equal(other.asked.length, 0, 'another model the person picked stays theirs');
 });
 
 test('without an answer about the time the reading keeps its own', async () => {

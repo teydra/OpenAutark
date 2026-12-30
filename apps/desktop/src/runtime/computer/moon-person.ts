@@ -6,7 +6,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { MOONWALK_LIMITS, type MoonwalkEnd } from '../../shared/model/moonwalk.ts';
+import { moonwalkLimits, type MoonwalkEnd } from '../../shared/model/moonwalk.ts';
 import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
@@ -60,7 +60,7 @@ async function work(services: RuntimeServices, computer: PcMoonComputer, job: st
   const ahead = takeAhead(services);
   const worked = await workPcMoon(services, {
     computer, caller: personCaller(), early: () => takeGlance(services), asked: true, live, window: at.window, ahead, app: ahead?.name ?? beginsIn(job), // not first a look at what happens to be in front of them
-    motion: 'instant', job, signal: live.signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: MOONWALK_LIMITS,
+    motion: 'instant', job, signal: live.signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: moonwalkLimits(services.settings.get().moonwalk?.model),
     onStep: live.step, onAsk: live.ask, listen: live.listen, parts: true,
   }, { plan: takeWarm(services, PC_RULES), ...line });
   at.window = worked.window;

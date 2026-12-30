@@ -45,6 +45,7 @@ function placedRows(s: S, all = false): Placed[] {
   const unread = new Map(chats.filter((chat) => chat.unread > 0 && listed(chat)).map((chat) => [chat.id, chat]));
   const placed: Placed[] = [];
   for (const task of s.tasks.todos(TODOS)) {
+    if (task.ledger?.hidden) continue; // out of the list for now; its room's news still counts, as a chat
     const planned = isLater(task, now, dayEnd);
     if (planned && !all) continue; // its room's news still counts, as a chat
     const room = unread.get(task.id);

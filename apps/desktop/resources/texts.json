@@ -69,8 +69,8 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 11,
-   "sha256": "0240abede76d60c76bd7062a0c534e2377e4f48a6d4865177bb757d30ccbf28f",
+   "v": 12,
+   "sha256": "b87c0971d17cda8574c6e7983c2146ae9ae7386de6410a205ba25b81281baba1",
    "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
@@ -97,8 +97,8 @@
    ]
   },
   "prompts/work-thinking.md": {
-   "v": 7,
-   "sha256": "b30d11f9126c8049326dd20dccc4a3cfafddd3fe302415ec4f02701c1e4f73a2",
+   "v": 8,
+   "sha256": "18923e94173dda0c8d66f8875950a6380c6fbf57ed1842aa9fcc65bb21dc10ba",
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
@@ -623,8 +623,8 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 7,
-   "sha256": "ce3ad065c21349544da138f9dd6a5161d522470804cd6a6590fc8cec09cf7fcd",
+   "v": 8,
+   "sha256": "6f451a902ee8af534f806ea312afcd11e3ba2a3aa546e631cbd5b4d76d51d5eb",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "call.apps",
@@ -646,8 +646,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 18,
-   "sha256": "4c2ac6729e3506e7770b221a89306e695e7f4fb5f3a1a73eeb2da4d205965a39",
+   "v": 19,
+   "sha256": "21f8c8349716d0be6c672546c9b477cad1cd53700da40591118b32cd624a8d98",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -679,8 +679,8 @@
    ]
   },
   "skills/devices/shared-files.md": {
-   "v": 5,
-   "sha256": "cf07fe3ca2d00566c43c2b7ae6e4ae8dcc5564499f5d1a9f7072423a9efb8572",
+   "v": 6,
+   "sha256": "ad1b7ba87becc16fe230d1bc0a9c05931aba9ef9f469d9a60e3bc281d135b870",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "knowledge.open",
@@ -948,8 +948,8 @@
    ]
   },
   "skills/tasks/asking-the-person.md": {
-   "v": 4,
-   "sha256": "64a6b9045b8ce7b352fedc1b13d929eae8ea86bc28fa9b42bcd2bb9e3000f950",
+   "v": 5,
+   "sha256": "3e716b6d2a97513f7d3e376deac5301f2bcfd9a0181add6401c14176855f5181",
    "minApp": "0.3.76",
    "uses": [
     "chat.send",
@@ -1173,9 +1173,9 @@
    ]
   },
   "skills/tour/meetings.md": {
-   "v": 14,
-   "sha256": "90296eed53d77b793226daeacd5b91a8f2fed25f3a9d5cfa5ab14a5127b854ab",
-   "minApp": "0.3.77-beta.6",
+   "v": 17,
+   "sha256": "289e2a5eee09600f6cdf5bb48ec9580eeeb2039b5b908b14559080875c013e7f",
+   "minApp": "0.3.78-beta.1",
    "uses": [
     "call.invite",
     "call.leave",
@@ -1187,8 +1187,8 @@
    ]
   },
   "skills/tour/pc.md": {
-   "v": 8,
-   "sha256": "f1d7d0b40ab7143a1f4f0cf3c09754a0867b06d85a88a903688918bd6cde1cd5",
+   "v": 9,
+   "sha256": "3ea295b4d780f6001bca748b390d9e0bd8c4ad7f0eaef9227e85584338daedad",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "browser.act",
@@ -1221,8 +1221,8 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 16,
-   "sha256": "772f689f6087242469e87b076f70ce1077f021ab7f7801ee8823d4f5c6007572",
+   "v": 17,
+   "sha256": "6391937002b9db004e43870de576d608c2e0c01e7cb12319a604d3045358b630",
    "minApp": "0.3.77-beta.8",
    "uses": [
     "devices.list",

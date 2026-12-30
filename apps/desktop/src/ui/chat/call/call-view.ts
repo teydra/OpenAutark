@@ -15,7 +15,7 @@ import { batch, computed, signal } from '@preact/signals';
 import { LOOK_FRAME_CHARS, LOOK_FRAMES_MAX, type CallShareKind, type LookFrame } from '../../../shared/model/call-share.ts';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { armMedia, friendlyError, stopStream } from '../../blocks/ui/recorder.ts';
-import { deviceTrack, followLook } from '../../camera/camera-picture.ts';
+import { changeCamera, deviceTrack, followLook } from '../../camera/camera-picture.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { conversationMap } from '../../lib/store.ts';
 import { liveStates } from '../../calls/call-live-store.ts';
@@ -25,6 +25,8 @@ import { uploadFile } from '../../lib/files.ts';
 import { negotiated, session, sessionConnection } from '../../lib/session.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { chatUploadGuard, recordKey } from '../composer/record-take.ts';
+import { choiceNow, rememberAudio } from './audio-devices.ts';
+import { openChosenCamera } from './device-list.ts';
 import { callLinkLost } from './call-link.ts';
 import { liveCalls } from './call-notices.ts';
 import { memberSeat } from './member-camera.ts';
@@ -125,11 +127,51 @@ export async function toggleShare(conversationId: string, kind: CallShareKind): 
   await startShare(conversationId, kind);
 }
 
+/** The camera picked on this device (undefined: the standard one); one that is shown takes it at once. */
+export async function pickCamera(id: string | undefined): Promise<void> {
+  rememberAudio({ camera: id });
+  const share = callShares.peek().find((one) => one.kind === 'camera');
+  if (share) await changeShown(share);
+}
+
+/** Counts the changes of the shown camera: of two quick picks the later one holds. */
+let cameraChanges = 0;
+async function changeShown(share: Share): Promise<void> {
+  const change = ++cameraChanges;
+  const wanted = () => change === cameraChanges && callShares.peek().includes(share);
+  try {
+    let next: MediaStream;
+    try { next = await askCamera(); } catch {
+      if (!wanted()) return;
+      deviceTrack(share.stream)?.stop(); // a phone opens one camera at a time
+      next = await askCamera();
+    }
+    if (!wanted()) { stopStream(next); return; }
+    changeCamera(share.stream, next);
+    heed(share, next.getVideoTracks()[0]);
+  } catch (error) {
+    if (!wanted()) return;
+    stopShare(share.conversationId, 'camera');
+    toastError(new Error(friendlyError(error)), 'Camera not shared');
+  }
+}
+
+/** A share ends with its device; a picked camera that is unplugged gives way to the standard one. */
+function heed(share: Share, track: MediaStreamTrack | undefined): void {
+  const device = track?.getSettings?.().deviceId;
+  track?.addEventListener('ended', () => {
+    if (!callShares.peek().includes(share)) return;
+    if (share.kind === 'camera' && device && device === choiceNow().camera) void changeShown(share);
+    else stopShare(share.conversationId, share.kind);
+  });
+}
+
 /** A phone's other camera (front or back) in place of the one it shows. */
 export async function flipCamera(conversationId: string): Promise<void> {
   const share = callShares.peek().find((one) => one.kind === 'camera');
   if (share?.conversationId !== conversationId || !showingToPeople(share, share.callId)) return;
-  facing = facing === 'user' ? 'environment' : 'user';
+  facing = (deviceTrack(share.stream)?.getSettings?.().facingMode ?? facing) === 'user' ? 'environment' : 'user';
+  rememberAudio({ camera: undefined }); // Flip chooses by side
   stopShare(conversationId, 'camera'); // a phone opens one camera at a time
   await startShare(conversationId, 'camera');
 }
@@ -159,7 +201,7 @@ async function startShare(conversationId: string, kind: CallShareKind): Promise<
       phone?.stop(); stopStream(stream); return;
     }
     const share = { kind, ...binding, stream, ...(phone ? { phone } : {}) };
-    track?.addEventListener('ended', () => { if (callShares.peek().includes(share)) stopShare(conversationId, kind); });
+    heed(share, track);
     publish([...callShares.peek(), share]);
   } catch (error) {
     if (opening.get(kind) !== binding) return;
@@ -181,8 +223,13 @@ async function openShare(kind: CallShareKind): Promise<Pick<Share, 'stream' | 'p
 
 /** The camera a call shows, with the picture as set for it (ui/camera); also for a look at it before it is shown. */
 export async function openCamera(): Promise<MediaStream> {
+  return followLook(await askCamera());
+}
+
+/** The camera picked on this device; else, also while that one is not there, the front or back one. */
+async function askCamera(): Promise<MediaStream> {
   await armMedia(['video']);
-  return followLook(await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing }, audio: false }));
+  return openChosenCamera(choiceNow().camera, { width: { ideal: 1280 }, height: { ideal: 720 } }, { facingMode: facing });
 }
 
 /** Hang-up stops both; a specific Stop also cancels only that source's pending picker. */

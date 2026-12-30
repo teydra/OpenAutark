@@ -8,7 +8,7 @@ import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { MoonRun } from '../../shared/model/moon-call.ts';
-import { MOONWALK_LIMITS, type MoonwalkEnd, type MoonwalkStart } from '../../shared/model/moonwalk.ts';
+import { moonwalkLimits, type MoonwalkEnd, type MoonwalkStart } from '../../shared/model/moonwalk.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { openingStep, readingStep } from '../moonwalk/job-steps.ts';
@@ -89,7 +89,7 @@ async function work(services: RuntimeServices, job: string, at: At, live: MoonHa
   const run = afterHand(sideMoon(caller, { tab: at.tab, space: GLOBAL_SPACE }, { onTab: (id) => { at.tab = id; live.tab(id); } }), hand, signal, wait);
   const worked = await workMoon(services, {
     job, url: start, signal, run, gate: personGate(services), story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
-    limits: MOONWALK_LIMITS, onStep: live.step,
+    limits: moonwalkLimits(services.settings.get().moonwalk?.model), onStep: live.step,
     onAsk: live.ask, listen: live.listen, parts: true,
   }, line);
   return endOf(services, worked, hand.theirs && !signal.aborted ? YOURS : undefined);

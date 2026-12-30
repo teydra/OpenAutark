@@ -162,8 +162,8 @@ test('a take stopped before the graph opened closes it; a graph that cannot open
 test('audio is opened in one place: the shared capture (microphone.ts is its door); getUserMedia and MediaRecorder elsewhere are video or a recorded meeting\'s mix or speaker tracks', () => {
   const files = [...sources(path.join(SRC, 'ui')), ...sources(path.join(SRC, 'main')), ...sources(path.join(SRC, 'shared'))];
   const where = (pattern: RegExp) => files.filter((file) => pattern.test(code(file))).map(rel).sort();
-  assert.deepEqual(where(/getUserMedia\s*\(/), ['shared/voice/capture.ts', 'ui/blocks/ui/recorder.ts', 'ui/chat/call/call-view.ts', 'ui/meeting/guest-room.ts'], 'recorder.ts (video branch), call-view.ts and guest-room.ts (camera) are the others');
-  assert.deepEqual(code(path.join(SRC, 'ui/meeting/guest-room.ts')).match(/getUserMedia\s*\(\{\s*\w+/g), ['getUserMedia({ video'], 'the guest page asks for its camera only; its microphone is the shared capture');
+  assert.deepEqual(where(/getUserMedia\s*\(/), ['shared/voice/capture.ts', 'ui/blocks/ui/recorder.ts', 'ui/chat/call/device-list.ts'], 'recorder.ts (video branch) and device-list.ts (the picked camera, for calls and guests) are the others');
+  assert.deepEqual(code(path.join(SRC, 'ui/chat/call/device-list.ts')).match(/getUserMedia\s*\(\{\s*\w+/g), ['getUserMedia({ video', 'getUserMedia({ video'], 'it opens cameras only; every microphone is the shared capture');
   assert.deepEqual(where(/new MediaRecorder\(/), ['ui/blocks/ui/recorder.ts', 'ui/meeting/recorder.ts', 'ui/meeting/speaker-track.ts']);
   for (const file of ['ui/meeting/recorder.ts', 'ui/meeting/speaker-track.ts']) {
     const source = code(path.join(SRC, file));

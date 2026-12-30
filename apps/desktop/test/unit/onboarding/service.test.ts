@@ -140,10 +140,9 @@ for (const [when, written] of [['before', false], ['after', true]] as const) {
     };
     assert.throws(() => onboarding.start(), /the app is gone/);
     h.settings.update = save;
-    assert.equal(isSetUp(h.services), written);
+    assert.equal(isSetUp(h.services), true, 'the company stands');
     assert.ok(h.chats.get(COMPANY_ROOM_ID));
     const { conversationId } = onboarding.start();
-    assert.equal(isSetUp(h.services), true);
     assert.equal(managerLines(h, conversationId, 'ag_boss').length, 1, 'one greeting');
     assert.equal(h.db.all("SELECT id FROM conversations WHERE json_extract(settings, '$.room') = 1").length, 1);
   });

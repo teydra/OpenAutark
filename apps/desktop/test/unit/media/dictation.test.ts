@@ -3,7 +3,7 @@
 // text and the attachment only says so (no second transcription); a message with words of its own stays as it is;
 // without speech to text nothing changes; a quick task posted with only a recording gets its title from the transcript;
 // a message another PC wrote (its recording's bytes not here) is left to that PC and read by its synced meta.dictation.
-// B-082: the body is plain; the hearing's unsure places travel as meta.marks and the agent's view writes them in.
+// B-082: the body is plain, also when a way still answers with the old marks inside.
 // Owns: these assertions only. Never: a network, real timers beyond setImmediate, or a real engine.
 
 import { test } from 'node:test';
@@ -17,7 +17,6 @@ import { Dictation, dictated } from '../../../src/runtime/media/dictation.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { againIn, PACE } from '../../../src/shared/flow/again.ts';
 import { HEAR_TRIES } from '../../../src/runtime/voice/hear-file.ts';
-import { encodeWav } from '../../../src/shared/voice/wav.ts';
 import { sttSetup, transcriptResponse } from './stt-fixture.ts';
 import { voicedWav } from './fixtures.ts';
 
@@ -66,7 +65,7 @@ test('audit 20.12.2026: a long voice message keeps all its words – no cut at 2
   } finally { t.temp.cleanup(); }
 });
 
-test('B-082: the heard text is a plain body, its unsure places meta.marks; the agent reads them written in', async () => {
+test('B-082: the heard text is a plain body, for the agent too, also when a way still answers with the old marks', async () => {
   const t = sttSetup({ respond: () => transcriptResponse('Book ⟦?Teydra|60%|Tedra 30%⟧ for Friday.') });
   try {
     const file = await t.put(voicedWav(1000), 'voice.wav', 'audio/wav');
@@ -74,29 +73,11 @@ test('B-082: the heard text is a plain body, its unsure places meta.marks; the a
     await until(() => Boolean(t.h.chats.message(message.id)?.body), 'the transcript arrives in the body');
     const stored = t.h.chats.message(message.id)!;
     assert.equal(stored.body, 'Book Teydra for Friday.');
-    assert.deepEqual(stored.meta.marks, { uncertain: [{ start: 5, end: 11, pct: 60, alts: [{ t: 'Tedra', pct: 30 }] }] });
+    assert.equal(stored.meta.marks, undefined);
     assert.deepEqual(stored.meta.dictation, { fileId: file.id });
     await t.context.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
     const delta = t.context.delta({ agent: t.h.org.require('ag_ada'), conversationId: t.chat.id, sinceSeq: 0 });
-    assert.ok(delta.text.includes('Book ⟦?Teydra|60%|Tedra 30%⟧ for Friday.'), delta.text);
-  } finally { t.temp.cleanup(); }
-});
-
-test('C30: a voice message heard on arrival gets its pauses as stamps; the body stays plain, the agent reads them', async () => {
-  const text = 'Ich nehme den ersten Entwurf. Nein, doch lieber den zweiten.';
-  const t = sttSetup({ respond: () => transcriptResponse(text) });
-  try {
-    const rate = 16_000;
-    const spoken = Float32Array.from({ length: 13 * rate }, (_, n) => (n >= 4 * rate && n < 9 * rate ? 0 : 0.2 * Math.sin(n / 12)));
-    const file = await t.put(encodeWav(spoken, rate), 'voice.wav', 'audio/wav');
-    const message = voice(t, file);
-    await until(() => Boolean(t.h.chats.message(message.id)?.body), 'the transcript arrives in the body');
-    const stored = t.h.chats.message(message.id)!;
-    assert.equal(stored.body, text);
-    assert.deepEqual(stored.meta.marks, { stamps: [{ at: text.indexOf('Nein'), say: 'pause 5 s' }] });
-    await t.context.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
-    const delta = t.context.delta({ agent: t.h.org.require('ag_ada'), conversationId: t.chat.id, sinceSeq: 0 });
-    assert.ok(delta.text.includes('Entwurf. ⟦~pause 5 s⟧ Nein'), delta.text);
+    assert.ok(delta.text.includes('Book Teydra for Friday.'), delta.text);
   } finally { t.temp.cleanup(); }
 });
 

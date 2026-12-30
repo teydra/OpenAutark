@@ -104,16 +104,17 @@ test('delta() names the recordings of the voice messages it shows, not of lines 
   assert.equal(none.voice, undefined, 'nothing to hear in the typed line');
 });
 
-test('a recording\'s tagged transcript (voice/retake.ts) reads with its marks and the legend, once', () => {
+test('a recording\'s transcript (voice/retake.ts) reads plain with its notes under it and the legend, once – one stored before 0.3.78 too', () => {
   const f = fixture();
   const chat = f.chats.create({ title: 'Tagged', agentIds: [f.vid.id], createdBy: 'human' });
   addFile(f.db, 'fil_a', 'memo.wav', 'audio/wav', '⟦@Stan⟧Ruf den ⟦?Vermieter|60%|Vermesser 30%|leise⟧ an.');
-  addFile(f.db, 'fil_b', 'memo2.wav', 'audio/wav', 'Und ⟦?morgen|50%⟧ den Notar.');
+  addFile(f.db, 'fil_b', 'memo2.wav', 'audio/wav', '<words>Und morgen den Notar.</words><notes>"morgen" 50 %</notes>');
   f.chats.send({ conversationId: chat.id, body: 'Zwei Aufnahmen', authorId: 'human', attachments: [{ fileId: 'fil_a', name: 'memo.wav', mime: 'audio/wav', size: 1234 }] });
   f.chats.send({ conversationId: chat.id, body: 'Noch eine', authorId: 'human', attachments: [{ fileId: 'fil_b', name: 'memo2.wav', mime: 'audio/wav', size: 1234 }] });
   const delta = f.context.delta({ agent: f.vid, conversationId: chat.id, sinceSeq: 0 });
-  assert.match(delta.text, /Transcript:\n.*⟦\?Vermieter\|60%\|Vermesser 30%\|leise⟧/, 'the unsure place inline');
-  assert.match(delta.text, /⟦\?morgen\|50%/);
+  assert.match(delta.text, /Transcript:\n\s*⟦@Stan⟧ Ruf den Vermieter an\.\n\s*⟦Heard: "Vermieter" 60%, maybe "Vermesser" 30%; leise⟧/, 'an old stored one');
+  assert.match(delta.text, /Und morgen den Notar\.\n\s*⟦Heard: "morgen" 50 %⟧/);
+  assert.doesNotMatch(delta.text, /<words|<notes/);
   assert.equal(delta.text.split(MARKS_LEGEND).length, 2, 'the legend once');
 });
 

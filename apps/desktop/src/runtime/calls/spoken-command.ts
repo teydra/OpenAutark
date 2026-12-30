@@ -38,7 +38,6 @@ import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-mode
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NO, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { behindCall, bentOrder, orderIn, otherName } from './spoken-behind.ts';
-import { roomOrder } from './spoken-room.ts';
 import { byPlaceOrNumber, namesIn, shows } from './spoken-names.ts';
 import { asksToRing, bareMoonwalk, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, moonwalkJob, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
 
@@ -158,18 +157,6 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     return { ...await without(own, reading), meant };
   }
   const among = input.asked && originalChoices(input.asked, all);
-  // A repeated order after “Which meeting?” is still a join, not a vote for
-  // a person in the list. Keep the question's draft and validate its identities first.
-  if ((!input.asked || among) && !tasksAtEnd(words)) {
-    const rooms = roomOrder(sent ?? words, all, running, input.asked?.action === 'join');
-    if (rooms) {
-      if (input.amid) return { kind: 'more' };
-      if (rooms === 'keep') return input.final ? { kind: 'request', text: [unsent, words].filter(Boolean).join(' ') } : { kind: 'more' };
-      if (rooms.length === 1) return act('join', rooms[0], unsent);
-      if (rooms.length || input.final) return ask('join', rooms, unsent);
-      return { kind: 'more' };
-    }
-  }
   const { bare: ordering, only: orderOnly } = orderAlone(sent ?? words, among), over = input.asked && !input.amid && !ordering && tasksAtEnd(words) ? await checkEnd() : undefined; // an order to the tasks is no answer to an open question
   const answer = input.asked && among && !orderOnly && over?.order !== 'task' && await answered(told ? { ...input, words: sent!, final: true } : input, input.asked, among, all, running, read);
   const to = answer && answer.kind === 'send' ? answer.to : undefined;
@@ -187,6 +174,9 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const whole = plain(sent ?? words); // An order alone makes nothing; "send to Tasks" over a draft the phone shows means that draft
   if (!whole.length || orderOnly) return whole.length && !whole.some((word) => word === 'i' || word === 'ich' || word === 'sent') && (input.draft || unsent) && input.tasksDestination && !input.locked && !input.amid ? { kind: 'note', text: unsent, tasks: true, done: true } : rest;
   const short = whole.length <= COMMAND_WORDS;
+  // a meeting to join is a room or a call that runs now
+  const now = all.filter((target) => running.has(target.id));
+  const meetings = all.filter((target) => target.room || running.has(target.id));
   const kindOf = (target: CallTarget, want: SpokenReading['want']) => (want === 'join' || target.room || running.has(target.id) ? 'join' : 'call');
   /** What was dictated around the order and stays. Of a call that was taken back nothing does; what came before that one does, however short it is – only a single word that leads into the order is what was made of our name ("Hey, all, I called Thomas."). */
   const keptOf = (text: string, reading: SpokenReading, target?: CallTarget): string => {
@@ -206,7 +196,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   };
   /** The call the model is sure of – unless nobody can hear which of two was meant. What they are to be told stays on the phone: "Call Thomas and tell him that the offer is ready." */
   const callOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand => {
-    const others = alike(target, all, plain(text)), { want } = reading;
+    const { want } = reading, others = alike(target, want === 'join' ? meetings : all, plain(text));
     const { after } = orderIn(text, target), tells = tellsOn(target, text) && plain(after && !tellsOn(target, text.slice(0, -after.length)) ? after : text).length > KEEP_WORDS; // "… und sag... Die Fliesen kommen." is one order
     const kept = ((others.length || tells) && input.places ? keptBy : keptOf)(text, reading, target);
     if (others.length && kept && !input.places) return rest; // an older phone would not give the dictation back with its answer
@@ -214,6 +204,11 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   };
   /** "Call Thomas. Tell him no." is an order to call: what stands behind it is too short to be a message, and all of it was written to him (24.12.2026). */
   const ordered = (reading: SpokenReading | undefined, text: string): SpokenReading | undefined => {
+    // Whoever wants into a meeting never lands in a call with somebody: what is no meeting is no place, and it is asked which one.
+    if (reading?.want === 'join') {
+      const met = (place: SpokenReading['place']) => (meetings.some((one) => one.id === place?.id) ? place : undefined);
+      return { ...reading, place: met(reading.place), second: met(reading.second) };
+    }
     const target = reading?.want === 'tell' && !input.amid ? all.find((one) => one.id === reading.place?.id) : undefined;
     if (!reading || !target) return reading;
     const { before, after } = orderIn(text, target), order = plain(text.slice(0, text.length - after.length));
@@ -322,11 +317,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const said = short ? whole : last;
   const named = heardNames(said, all);
   const heard = verb(said, named.map((hit) => hit.from));
-  // a meeting to join is a room or a call that runs now; a name that is none of these is still found, among all
-  const now = all.filter((target) => running.has(target.id));
-  const meetings = all.filter((target) => target.room || running.has(target.id));
-  const inMeetings = heard?.kind === 'join' ? heardNames(said, meetings) : [];
-  const hits = inMeetings.length ? inMeetings : named;
+  const hits = heard?.kind === 'join' ? heardNames(said, meetings) : named;
   const called = new Set(hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count)));
   const alone = said.every((word) => FILLER.has(word) || called.has(word) || word === heard?.heard);
   const wants = short && !(heard?.heard && !alone) && !ringsMe(said) && !hits.some((hit) => theyRing(words, hit.from, hit.count)) ? heard : undefined; // "it is cold, Thomas is ill": a bent verb with more around it is a word
@@ -438,10 +429,10 @@ async function answered(input: SpokenInput, asked: SpokenAsk, among: CallTarget[
     const instead = action === 'tell' && rings, kept = news?.text ?? (target && (wait || (instead && moreOnCall(said, target, all))) ? [about, input.words.trim()].filter(Boolean).join(' ') : about); // "no, call Thomas instead": he is called, and the phone keeps the message, with what more was said
     const still = heardNames(said, among).map((hit) => hit.target); // of those it was asked about, the words must not name several still; anyone else as with a first wish
     const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 || (still.length && !said.some((word) => word === 'not' || word === 'nicht')) ? still.filter((one) => one !== target) : [];
-    // one of those it was asked about is asked about alone when the words do not show it is them ("the one with the taxes"); anybody else, a name with a "no" behind it, and what is no yes to them, is asked about once more
+    // one of those it was asked about is asked about alone when a one-word answer does not show it is them ("Ein klar."); anybody else, a name with a "no" behind it, and what is no yes to them, is asked about once more
     const whom = target && (unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] }) ?? refused(target, among, all, input.words, { yes: YES.test(said[0] ?? ''), instead }));
     if (target && whom) return byModel(ask(instead ? kindOf(target) : action, beside(whom, target), kept));
-    if (news?.clean && !others.length) return news.answer; else if (target && !others.length && !news && !wait && shows(said, target, among)) return instead && only([...wordsOf(heardNames(said, [target])), ...said.filter((word) => RINGS.has(word) || /^(instead|stattdessen|lieber|one|first|second|third|erste[nrs]?|zweite[nrs]?|him|ihn)$/.test(word))], true) ? act(kindOf(target), target, about) : byModel(instead ? act(kindOf(target), target, kept) : done(target));
+    if (news?.clean && !others.length) return news.answer; else if (target && !others.length && !news && !wait && shows(said, target, among, { settled: (!!input.final || instead) && reading.sure >= VERY_SURE, yes: YES.test(said[0] ?? '') })) return instead && only([...wordsOf(heardNames(said, [target])), ...said.filter((word) => RINGS.has(word) || /^(instead|stattdessen|lieber|one|first|second|third|erste[nrs]?|zweite[nrs]?|him|ihn)$/.test(word))], true) ? act(kindOf(target), target, about) : byModel(instead ? act(kindOf(target), target, kept) : done(target));
     if (target && (instead || !among.length || input.final)) return byModel(ask(instead ? kindOf(target) : action, [...new Set([target, ...others, ...(news?.among ?? [])])], kept));
     if (reading.want === 'stop') return { kind: 'stop' };
   }

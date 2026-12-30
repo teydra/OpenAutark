@@ -250,7 +250,7 @@ test('a stopped recording comes into the chat once: sound with its length, trans
   assert.deepEqual(message!.meta.recording, { id }, 'marked as a recording, also after the summary came: nobody takes it for the person\'s own words');
   const { signal, ...request } = h.hearings[0]!;
   assert.equal(signal?.aborted, false, 'ending a meeting lets its last turn finish');
-  assert.deepEqual(request, { purpose: 'dictation', chatId: h.chat.id, wordsOnly: true }, 'the transcript asks for the words only');
+  assert.deepEqual(request, { purpose: 'dictation', chatId: h.chat.id }, 'the transcript is asked as a dictation of its chat');
   assert.match(message!.body, /\*\*Recording of this meeting\*\* · .*2026.* · 1 min\n\nSpoke: Anna, Jonas, Ben Jonas\n\nAnna sends the offer by Friday\.$/);
   assert.equal(message!.attachments.length, 2, 'the summary\'s edit kept both files');
   assert.equal(message!.attachments[0]!.durationMs, 70_000);

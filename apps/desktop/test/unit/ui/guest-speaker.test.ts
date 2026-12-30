@@ -1,7 +1,8 @@
 // The speaker affects only playback in this tab, including voices which arrive after the button was pressed.
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { browserMedia, GuestRoom } from '../../../src/ui/meeting/guest-room.ts';
+import { browserMedia } from '../../../src/ui/meeting/guest-browser.ts';
+import { GuestRoom } from '../../../src/ui/meeting/guest-room.ts';
 
 function guest(t: TestContext, volume: 'works' | 'ignored' | 'throws' = 'works') {
   const players: Player[] = [];

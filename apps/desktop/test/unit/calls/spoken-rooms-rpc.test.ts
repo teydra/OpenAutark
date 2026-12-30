@@ -13,7 +13,6 @@ test('both phone voice routes see the empty Company room even though the sidebar
   const words = 'Join Company Room';
   const said = await phone.call('calls.said', { words, final: true });
   assert.deepEqual(said, { kind: 'join', conversationId: room.id, chatRef: room.chatRef, name: room.title });
-  assert.deepEqual(await phone.call('calls.said', { words: 'Geh in den Company Room', final: true }), said);
   const auto = await phone.call<{ conversationId: string; chatRef: string }>('calls.auto', { words });
   assert.deepEqual([auto?.conversationId, auto?.chatRef], [room.id, room.chatRef]);
   assert.deepEqual(chats.messages(room.id), []);

@@ -19,10 +19,12 @@
 // its account switched off, or its connection kept to other uses. A key an agent connected or swapped, settings.json brought
 // or nobody recorded keeps the lock until the person switches it on at the key. workCause is that rule; what a plan would bill on its
 // own (extra usage), a CLI signed in with a key, an account nobody can classify, media and speech keep the lock as it was.
+// 30.12.2026 (18.1.15): the key of a provider that only hears (Deepgram), entered by a person, is let through the same way:
+// hearing them is all it can do. One an agent connected keeps the lock until the person switches it on at the key.
 // Owns: this rule, its error (code 'unavailable', details.reason paid_fallback_off) and its words. Never: I/O, picks an
 // account, reads a key, or changes the setting.
 
-import type { Account, AccountLimits } from '../../shared/model/providers.ts';
+import { HEARING_ONLY_PROVIDERS, type Account, type AccountLimits } from '../../shared/model/providers.ts';
 import { accountCharge, enteredKey, extraUsageOf, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
 import { hasPools, POOLS, quotaResetAt, windowApplies } from '../../shared/model/plan-quota.ts';
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
@@ -69,7 +71,7 @@ function includedGone(account: Pick<Account, 'limits'>, now: number, model?: str
 export function paidCause(account: Account | undefined, now: number, model?: string): PaidCause | undefined {
   if (!account || !KNOWN_AUTH.has(account.auth)) return 'unclassified';
   const charge = accountCharge(account);
-  if (charge === 'paid') return 'pay_per_use';
+  if (charge === 'paid') return HEARING_ONLY_PROVIDERS.includes(account.provider) && enteredKey(account) ? undefined : 'pay_per_use';
   // 3.4.47: credits whose organisation cannot pay more stop at their balance
   // A credits label is not a provider-enforced stop. A key may continue on purchased credits once included credits run out.
   // Likewise a CLI quota snapshot cannot bound the cost of the next native turn, which can do multiple provider requests.

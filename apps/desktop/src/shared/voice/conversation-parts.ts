@@ -71,6 +71,8 @@ export interface VoiceSessionsDeps {
   shown?(conversationId: string, chatRef?: string): Promise<Attachment[]>;
   /** Meetings v2: the chat call's live voice arrives here from another person's PC: its agent lines are not read again. */
   voicedElsewhere?(conversationId: string): boolean;
+  /** Another device of the person took the sound; the call keeps this one as a quiet leg. */
+  takenOver?(conversationId: string, callId: string): void;
 }
 
 /** One talking chat inside the loop (conversation.ts VoiceSessions). */
@@ -150,14 +152,21 @@ export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): s
 
 /** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). 8.1.22: the row may keep it as a `quiet` leg then; that one talks no more. 7.1.7: a phone the call names on another PC now is still in it. 7.1.16: joined, it is out too once another device of its person took the sound (`quiet`). */
 export function outOf(chat: TalkingChat, record: CallRecord): boolean {
-  const me = { participant: chat.holder!.slice(chat.holder!.indexOf('/') + 1) };
-  const mine = callDevices(record).filter((leg) => callHolder(leg) === chat.holder || samePhone(leg, me));
+  const mine = legsOf(chat, record);
   const talks = mine.some((leg) => !leg.quiet);
   if (!chat.joined) return !talks;
   if (record.endedAt !== undefined) return true;
   if (talks) chat.sounds = true;
   return !talks && mine.length > 0 && chat.sounds === true; // a row from before its Join takes nothing away
 }
+
+function legsOf(chat: TalkingChat, record: CallRecord): ReturnType<typeof callDevices> {
+  const me = { participant: chat.holder!.slice(chat.holder!.indexOf('/') + 1) };
+  return callDevices(record).filter((leg) => callHolder(leg) === chat.holder || samePhone(leg, me));
+}
+
+/** 3.1.86: of a device that is out (outOf): the call goes on and still has it, without the sound. */
+export const keptQuiet = (chat: TalkingChat, record: CallRecord): boolean => record.endedAt === undefined && legsOf(chat, record).length > 0;
 
 /** Owner 19.11.2026: another device of the call reads the replies – it heard the person's newest line (or this one joined and heard none yet). */
 export function otherReads(chat: TalkingChat): boolean {

@@ -30,6 +30,8 @@ export const STATIC_MEDIA_MODELS: Readonly<Partial<Record<ProviderId, readonly M
     { model: 'eleven_text_to_sound_v2', name: 'Eleven Sound Effects v2', fn: 'sound', relCost: 0.15 },
     { model: 'music_v2_5', name: 'Eleven Music v2.5', fn: 'music', relCost: 0.3 },
   ],
+  // Deepgram hears only: this one recordings, live hearing has its own model (runtime/voice/live-deepgram.ts)
+  deepgram: [{ model: 'nova-3', name: 'Deepgram Nova-3', fn: 'stt', relCost: 0.05 }],
   // fal.ai/models/<id>/llms.txt (29.10.2026, re-checked 30.10.): H3 Max Turbo $0.025–0.08/s, MiniMax Music 2.6 $0.15, ElevenLabs SFX v2 $0.002/s, Z-Image Turbo $0.005/MP
   fal: [
     { model: 'minimax/h3-max-turbo/text-to-video', name: 'MiniMax H3 Max Turbo', fn: 'video', relCost: 0.3 },

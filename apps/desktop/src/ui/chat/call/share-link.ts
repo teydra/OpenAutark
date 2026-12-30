@@ -18,7 +18,8 @@ import { pushToast, toastError } from '../../lib/toasts.ts';
 import { callLinkLost } from './call-link.ts';
 import { callShare, callShares, lookFrames, shareState, showing, showingToPeople, stopShare } from './call-view.ts';
 import { seatOf } from './member-camera.ts';
-import { realtimeChat, talking } from './realtime-call.ts';
+import { inCall } from './quiet-here.ts';
+import { realtimeChat } from './realtime-call.ts';
 
 /** The newest look at what this device shows now; null: nobody has looked since the share began. */
 export const lastLook = signal<{ by: string; at: number; kinds: CallShareKind[] } | null>(null);
@@ -160,7 +161,7 @@ export function watchShare(): () => void {
     if (!share) return undefined;
     const here = share.conversationId;
     const lost = callLinkLost.value;
-    if (!lost && talking(here)) return undefined;
+    if (!lost && inCall(here)) return undefined;
     const timer = setTimeout(() => stopShare(here), lost ? DROP_GRACE_MS : SHARE_GONE_MS);
     return () => clearTimeout(timer);
   });

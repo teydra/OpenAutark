@@ -1,10 +1,10 @@
 // Tests for src/runtime/voice/retake.ts (owner 20.12.2026): a person's voice message to an agent whose model cannot hear
 // is heard once more, at low effort, by a model that hears on a free account or any plan, $20 plans too (owner 21.12.2026)
 // – never on a pay-per-use key, under 'off' never; its delivery waits for the tagged text (chat/delivery.ts);
-// the text replaces the fast one as a plain body with speakers and unsure places in meta.marks, unless someone changed
+// the text replaces the fast one as a plain body with who speaks and the model's notes in meta.marks, unless someone changed
 // the words meanwhile. A chat whose agents all hear gets the hearing model's text too (2.1.84 review); an answer that only
 // repeats an earlier line of the chat is no hearing of this one. Any other recording
-// (file()): heard again once for a reader that cannot hear, the tagged text stored with the file; a turn waits for it.
+// (file()): heard again once for a reader that cannot hear, words and notes stored with the file; a turn waits for it.
 // Owns: these assertions only. Never: real engines or speech to text.
 
 import { test } from 'node:test';
@@ -12,18 +12,22 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import type { TextMarks } from '../../../src/shared/voice/marks.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { retakeAvoid, retakeOf } from '../../../src/runtime/voice/retake.ts';
-import { RETAKE_SYSTEM, retakePrompt, sureMarksOff } from '../../../src/shared/voice/retake-prompt.ts';
+import { RETAKE_SYSTEM, retakePrompt, WORDS_FORM, WORDS_SYSTEM } from '../../../src/shared/voice/retake-prompt.ts';
 import { agent } from '../chat/harness.ts';
-import { acc, FAST, FILE, KEY, LOCAL, MAX, models, PLUS, setup, tick, VOICE } from './retake-harness.ts';
+import { acc, FAST, FILE, KEY, LOCAL, MAX, models, NOTE, PLUS, said, setup, tick, VOICE } from './retake-harness.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import { storedHearing, storedMarked, storeHearing } from '../../../src/runtime/voice/hear-file.ts';
 import { encodeWav } from '../../../src/shared/voice/wav.ts';
 import { tempDir } from '../store/helpers.ts';
 import { AttachmentTexts } from '../../../src/runtime/context/attachments.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import { AnswerBlocked } from '../../../src/runtime/engines/lean-codex.ts';
+import { markedForAgent } from '../../../src/shared/voice/marks.ts';
+import { notesMissing } from '../../../src/shared/voice/notes.ts';
 
 test('retakeAvoid: pay-per-use keys always out, every plan in (a $20 plan too), nothing under off', () => {
   assert.deepEqual(retakeAvoid(models([PLUS, KEY])), ['acc_key'], 'auto: a $20 Codex plan hears again (owner 21.12.2026), the key stays out');
@@ -38,23 +42,11 @@ test('retakeAvoid: pay-per-use keys always out, every plan in (a $20 plan too), 
 });
 
 test('2.1.84 retakePrompt: the task\'s title and the chat as context, never the plain text as a hint', () => {
-  const prompt = retakePrompt({ fast: 'dass wir es nach Verona senden können', lines: ['Tim: Das Paket geht nach Freilassing.'], people: ['Stanislaus Hees', 'Tim'], topic: 'AR-Brille für den Betrieb' });
+  const prompt = retakePrompt({ fast: 'dass wir es nach Modena senden können', lines: ['Tim: Das Paket geht nach Freilassing.'], people: ['Anna Berg', 'Tim'], topic: 'AR-Brille für den Betrieb' });
   assert.match(prompt, /The chat's topic: "AR-Brille für den Betrieb"/);
   assert.match(prompt, /Freilassing/);
-  assert.doesNotMatch(prompt, /Verona/);
+  assert.doesNotMatch(prompt, /Modena/);
   assert.match(prompt, /Transcribe this voice message\.$/);
-});
-
-test('2.1.84 sureMarksOff: a mark of 95 % or more without another reading becomes plain words; real doubts stay', () => {
-  // Astra's answers on the three real takes (21.12.2026)
-  assert.equal(sureMarksOff('der Lukas ist ein Mitarbeiter von dem ⟦?Thomas|98%||leise gesprochen⟧, soweit ich weiß'), 'der Lukas ist ein Mitarbeiter von dem Thomas, soweit ich weiß');
-  assert.equal(sureMarksOff('von ⟦?Astra|95 %||klingt nach Astra⟧ transkribiert'), 'von Astra transkribiert');
-  const doubt = 'nach ⟦?Freilassing|92%|Verlassing 8%|Anfang undeutlich⟧ senden, ⟦?in|55%|im 35%|abgebrochen⟧';
-  assert.equal(sureMarksOff(doubt), doubt, 'below 95 % or with another reading: kept');
-  assert.equal(sureMarksOff('⟦?Verona|98 %|Verena 2 %|deutlich⟧'), '⟦?Verona|98 %|Verena 2 %|deutlich⟧', 'another reading: kept');
-  // review n1: a mark with its two first fields only
-  assert.equal(sureMarksOff('von dem ⟦?Thomas|98%⟧, soweit'), 'von dem Thomas, soweit');
-  assert.equal(sureMarksOff('von dem ⟦?Thomas|80%⟧, soweit'), 'von dem ⟦?Thomas|80%⟧, soweit', 'unsure: kept');
 });
 
 test('2.1.84: a plan kept out only for a missing quota reading is read first; the delivery waits, then it is heard', async () => {
@@ -113,17 +105,15 @@ test('a voice message to a deaf agent is heard again at low effort, held until t
   assert.equal(ask.system, RETAKE_SYSTEM);
   assert.doesNotMatch(ask.prompt, /Bitte buche den Zug/, '2.1.84: the fast transcript is no hint (it pulled the model toward its mistakes, "Verona")');
   assert.equal(ask.best, true, '2.1.84: the strongest model that hears first, not the cheapest');
-  assert.match(ask.system, /Names of people, places, companies and products/, 'unsure names and places always marked');
+  assert.match(ask.system, /Names of people, places, companies and products/, 'an unsure name or place gets a note');
   assert.match(ask.prompt, /Tom/, 'the people of the chat');
   assert.match(ask.prompt, /Teydra/, 'the learned words');
   await h.settle();
   const stored = h.row(message.id);
   assert.equal(stored.body, 'Bitte buche den Zug für Montag. Und ein Hotel.', 'plain words, no tags in the body');
-  const marks = stored.meta?.marks as { speakers?: Array<{ at: number; name: string }>; uncertain?: Array<{ start: number; end: number; pct: number; note?: string }> };
+  const marks = stored.meta?.marks as TextMarks;
   assert.deepEqual(marks.speakers?.map((one) => one.name), ['Stan', 'Anna']);
-  assert.equal(stored.body.slice(marks.uncertain![0].start, marks.uncertain![0].end), 'Zug');
-  assert.equal(marks.uncertain![0].pct, 70);
-  assert.equal(marks.uncertain![0].note, 'undeutlich');
+  assert.deepEqual(marks.dictated?.flatMap((one) => one.notes ?? []), [NOTE], 'its notes travel beside the words');
   assert.deepEqual(stored.meta?.dictation, { fileId: FILE, retake: true });
   assert.deepEqual(h.woken(), ['ag_tom'], 'delivered once, with the tagged text');
   h.bus.emit('message.updated', stored);
@@ -142,7 +132,7 @@ test('review of PR 917, n5: the heard text addresses whom its words name, else t
     return h.chats.send({ conversationId: group.id, authorId: HUMAN_ID, body, replyTo: asked.id, attachments: [{ ...VOICE[0], fileId: recording }], speech: { source: 'endpoint', recording } } as never);
   };
 
-  h.setAnswer('Bitte buche den Zug für Montag.');
+  h.setAnswer(said('Bitte buche den Zug für Montag.'));
   const dropped = reply('@Lea bitte buche den Zug für Montag');
   assert.deepEqual(dropped.mentions, ['ag_lea'], 'the plain text names Lea');
   await h.settle();
@@ -150,14 +140,14 @@ test('review of PR 917, n5: the heard text addresses whom its words name, else t
   assert.deepEqual(h.row(dropped.id).mentions, ['ag_tom'], 'Lea is no longer named: the reply target again');
   assert.deepEqual(h.woken(), ['ag_tom'], 'delivered by the heard words');
 
-  h.setAnswer('@Lea, schick mir bitte die Rechnung.');
+  h.setAnswer(said('@Lea, schick mir bitte die Rechnung.'));
   const added = reply('schick mir bitte die Rechnung');
   assert.deepEqual(added.mentions, ['ag_tom'], 'the plain text names nobody: the agent it replies to');
   await h.settle();
   assert.deepEqual(h.row(added.id).mentions, ['ag_lea'], 'the heard words name Lea');
   assert.deepEqual(h.woken(), ['ag_lea']);
 
-  h.setAnswer('Und ein Hotel.');
+  h.setAnswer(said('Und ein Hotel.'));
   const kept = reply('und ein Hotel');
   await h.settle();
   assert.equal(h.row(kept.id).body, 'Und ein Hotel.');
@@ -193,7 +183,7 @@ test('2.1.114: a voice message over 10 MB is heard again in pieces, as one text;
   const seconds = 6 * 60; // 11.5 MB
   const temp = tempDir();
   try {
-    const h = setup({ answer: (input) => (/later piece/.test(input.prompt) ? 'Und ein Hotel in ⟦?Freilassing|80%|Verlassing 20%|⟧.' : 'Bitte buche den Zug für Montag.') });
+    const h = setup({ answer: (input) => (/later piece/.test(input.prompt) ? said('Und ein Hotel in Freilassing.', '"Freilassing" 80 %, maybe "Verlassing"') : said('Bitte buche den Zug für Montag.', 'calm')) });
     const file = path.join(temp.dir, 'long.wav');
     writeFileSync(file, encodeWav(new Float32Array(seconds * 16_000).fill(0.1), 16_000));
     const get = h.services.files.get;
@@ -207,10 +197,10 @@ test('2.1.114: a voice message over 10 MB is heard again in pieces, as one text;
     assert.match(h.heard[1].prompt, /ends with[^"]*"""Bitte buche den Zug für Montag\."""/, 'the second is told how the first ended');
     assert.equal(h.heard[1].audio.mime, 'audio/wav');
     assert.equal(h.row(message.id).body, 'Bitte buche den Zug für Montag. Und ein Hotel in Freilassing.');
-    assert.equal(h.row(message.id).meta?.marks?.uncertain?.length, 1, 'the unsure place stays marked');
+    assert.deepEqual(h.row(message.id).meta?.marks?.dictated?.[0].notes, ['calm', '"Freilassing" 80 %, maybe "Verlassing"'], 'the notes of both pieces');
 
     const stop = new AbortController();
-    h.setAnswer(() => { stop.abort(); return 'The first piece.'; });
+    h.setAnswer(() => { stop.abort(); return said('The first piece.'); });
     const again = await h.retake.best('c'.repeat(64), { fast: FAST, signal: stop.signal });
     assert.deepEqual(again, {});
     assert.equal(h.heard.length, 3, 'one more piece but not a second after stop');
@@ -227,7 +217,7 @@ test('2.1.114: a voice message over 10 MB is heard again in pieces, as one text;
   } finally { temp.cleanup(); }
 });
 
-test('2.1.84 review: in a chat where every agent hears, the body becomes the hearing model\'s plain text with its marks', async () => {
+test('2.1.84 review: in a chat where every agent hears, the body becomes the hearing model\'s plain text with its notes', async () => {
   const h = setup({ pin: 'ollama:hears' });
   const message = h.voice();
   assert.deepEqual(h.woken(), [], 'held while it is heard again, as for a deaf agent');
@@ -236,9 +226,9 @@ test('2.1.84 review: in a chat where every agent hears, the body becomes the hea
   await h.settle();
   const stored = h.row(message.id);
   assert.equal(stored.body, 'Bitte buche den Zug für Montag. Und ein Hotel.');
-  const marks = stored.meta?.marks as { speakers?: Array<{ name: string }>; uncertain?: Array<{ start: number; end: number; pct: number }> };
+  const marks = stored.meta?.marks as TextMarks;
   assert.deepEqual(marks.speakers?.map((one) => one.name), ['Stan', 'Anna']);
-  assert.equal(stored.body.slice(marks.uncertain![0].start, marks.uncertain![0].end), 'Zug');
+  assert.deepEqual(marks.dictated?.[0].notes, [NOTE]);
   assert.deepEqual(stored.meta?.dictation, { fileId: FILE, retake: true });
   assert.deepEqual(h.woken(), ['ag_tom']);
   assert.deepEqual(h.untaken(), []);
@@ -261,7 +251,7 @@ test('2.1.84 review: an answer that repeats an earlier voice message of the chat
   assert.deepEqual(h.untaken(), [{ messageId: second.id, reason: 'the hearing model wrote an earlier line of the chat, not this recording (the plain text stays)' }]);
   assert.doesNotMatch(JSON.stringify(h.untaken()), /Rechnung|Hotel/, 'no words of the recording in the log');
   // the same words as the plain service heard: a person may say a thing twice
-  h.setAnswer('Bitte buche den Zug für Montag. Und ein Hotel. Danke dir.');
+  h.setAnswer(said('Bitte buche den Zug für Montag. Und ein Hotel. Danke dir.'));
   const again = h.voice('Bitte buche den Zug für Montag und ein Hotel, danke', 'd'.repeat(64));
   await h.settle();
   assert.equal(h.row(again.id).body, 'Bitte buche den Zug für Montag. Und ein Hotel. Danke dir.');
@@ -308,7 +298,7 @@ test('2.1.84: a hearing again that answers about the file keeps the fast text �
   await file.settle();
   assert.equal(await job, false);
   assert.equal(storedHearing(file.db, MEMO), 'Ruf den Vermieter an', 'the stored text stays');
-  const doubt = setup({ answer: 'Ich kann den Anhang nicht öffnen. Bitte schick ihn mir nochmal.' });
+  const doubt = setup({ answer: said('Ich kann den Anhang nicht öffnen. Bitte schick ihn mir nochmal.') });
   const other = doubt.voice();
   await doubt.settle();
   assert.equal(doubt.row(other.id).body, FAST, 'a sentence a person may say, but not what the fast way heard: the fast text stays');
@@ -325,7 +315,7 @@ function memo(h: ReturnType<typeof setup>, fast = 'Ruf den Vermieter an') {
   new FileRepo(h.db).setText(MEMO, fast);
 }
 
-test('a recording that is no voice message: heard again with the tags once, stored with the file; a voice message or a webm not', async () => {
+test('a recording that is no voice message: heard again once, words and notes stored with the file; a voice message or a webm not', async () => {
   const h = setup();
   memo(h);
   assert.equal(h.retake.wantsFile(MEMO), true);
@@ -342,8 +332,7 @@ test('a recording that is no voice message: heard again with the tags once, stor
   assert.equal(await job, true);
   assert.equal(await twice, true);
   assert.equal(h.heard.length, 1, 'one hearing per recording, whoever asks');
-  assert.match(storedHearing(h.db, MEMO) ?? '', /^⟦@Stan⟧Bitte buche den ⟦\?Zug\|70%\|Flug 20%\|undeutlich⟧/, 'the tagged text is the stored one');
-  assert.match(storedMarked(h.db, MEMO) ?? '', /⟦\?Zug\|70%\|Flug 20%\|undeutlich⟧/);
+  assert.equal(storedMarked(h.db, MEMO), `⟦@Stan⟧ Bitte buche den Zug für Montag. ⟦@Anna⟧ Und ein Hotel.\n⟦Heard: ${NOTE}⟧`, 'the words, who speaks, the notes under them');
   assert.equal(h.retake.wantsFile(MEMO), false, 'never twice');
   assert.equal(await h.retake.file(MEMO), false);
   assert.equal(h.heard.length, 1);
@@ -377,7 +366,7 @@ test('AttachmentTexts.prepare: a turn on a model that cannot hear waits for the 
   await h.settle();
   await prepared;
   const text = texts.text(MEMO_FILE[0]).text ?? '';
-  assert.match(text, /⟦\?Zug\|70%\|Flug 20%\|undeutlich⟧/, 'the agent reads the unsure places');
+  assert.ok(text.includes(`⟦Heard: ${NOTE}⟧`), 'the agent reads the notes');
   assert.match(text, /⟦@Anna⟧/, 'and who spoke');
 });
 
@@ -392,4 +381,34 @@ test('a hearing that takes too long: delivered after the wait with the fast text
   h.db.run('DELETE FROM wakes');
   assert.equal(h.row(message.id).body, 'Bitte buche den Zug für Montag. Und ein Hotel.', 'the tagged text still lands');
   assert.deepEqual(h.woken(), [], 'and wakes nobody a second time');
+});
+
+test('an answer a filter stopped: the words alone are asked for once, and the agent reads that the notes are missing', async () => {
+  const h = setup({ answer: (input) => (input.system === RETAKE_SYSTEM ? new AnswerBlocked(['generation.some_filter']) : 'Bitte buche den Flug für Montag.') });
+  new FileRepo(h.db).insert({ id: FILE, name: 'voice.wav', mime: 'audio/wav', size: 64_000, createdAt: 1 });
+  const message = h.voice();
+  await h.settle();
+  assert.deepEqual(h.heard.map((one) => one.system), [RETAKE_SYSTEM, WORDS_SYSTEM]);
+  assert.ok(h.heard[1]!.prompt.includes(WORDS_FORM) && !h.heard[1]!.prompt.includes('<notes>'));
+  const row = h.row(message.id);
+  assert.equal(row.body, 'Bitte buche den Flug für Montag.');
+  assert.deepEqual(row.meta?.marks?.dictated?.flatMap((span) => span.notes ?? []), [notesMissing()]);
+  assert.match(markedForAgent(row.body, row.meta?.marks), /The notes on this recording are missing/);
+  assert.match(storedMarked(h.db, FILE)!, /The notes on this recording are missing/, 'also whoever reads the file later');
+  assert.deepEqual(h.woken(), ['ag_tom']);
+});
+
+test('stopped twice, or the words alone not heard: the plain words stay with that note, and nothing more is asked', async () => {
+  for (const second of [new AnswerBlocked(['generation.some_filter']), new Error('no network'), '<words>Bitte buche']) {
+    const h = setup({ answer: (input) => (input.system === RETAKE_SYSTEM ? new AnswerBlocked(['generation.some_filter']) : second) });
+    h.settle();
+    const draft = await h.retake.best(FILE, { fast: FAST });
+    assert.equal(draft.better?.text, FAST);
+    assert.equal(draft.missed, undefined, 'the phone does not ask the same again');
+    const message = h.voice();
+    await h.settle();
+    assert.equal(h.heard.length, 2, 'one ask with notes, one for the words; the sent line starts none');
+    assert.equal(h.row(message.id).body, FAST);
+    assert.deepEqual(h.row(message.id).meta?.marks?.dictated?.flatMap((span) => span.notes ?? []), [notesMissing()], 'same words as sent, and the line still gets the note');
+  }
 });

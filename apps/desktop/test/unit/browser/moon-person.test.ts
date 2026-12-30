@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import type { SideBrowserCall, SideBrowserResult } from '../../../src/shared/model/side-browser.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { MoonView } from '../../../src/shared/model/moon-call.ts';
-import { goOnOrder, orderOf, type MoonwalkJob, type MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
+import { goOnOrder, moonwalkLimits, orderOf, type MoonwalkJob, type MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import { MOON_HOME, startPersonMoon } from '../../../src/runtime/browser/moon-person.ts';
@@ -177,6 +177,11 @@ test('a job that hangs ends by itself, and an old choice of a slower pace no lon
   assert.match(hung.end.text, /^This took longer than one job may/);
   const long = await after(9, { slow: true });
   assert.deepEqual([long.end.kind, long.slow], ['answer', false]);
+});
+
+test('a dearer model may cost more, so its price does not end a job early', () => {
+  assert.deepEqual(moonwalkLimits(), { calls: 75, dollars: 0.6, seconds: 600 });
+  assert.deepEqual([moonwalkLimits('sonnet').dollars, moonwalkLimits('sol').dollars, moonwalkLimits('astra').dollars], [0.6, 1.8, 2.4]);
 });
 
 test('what is wrong before it runs is said at once and leaves nothing in the list', async () => {

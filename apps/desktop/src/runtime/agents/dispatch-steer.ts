@@ -113,7 +113,7 @@ export function heldBack(message: Message): boolean {
 /** One line; `max` caps its body (an earlier line), without it a person's comes whole and anyone else's is cut at MAX_BODY. */
 function render(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, Message>, max?: number): string {
   const cut = (cap: number) => {
-    const raw = elideApps(agentBody(message)); // B-082: a person's hidden marks written in, a mini-app elided, as in the delta
+    const raw = elideApps(agentBody(message)); // B-082: what a person spoke with its notes, a mini-app elided, as in the delta
     const words = raw.length > cap ? `${raw.slice(0, cap)}…` : raw;
     return isPluginAuthor(message.authorId) ? pluginQuote(words) : neutralize(words).trim();
   };
@@ -148,7 +148,7 @@ export function steerInput(
   const { byId, latest } = lineIndex(messages);
   let lastSeq = afterSeq;
   let held = false;
-  let marked = false; // B-082: MARKS_LEGEND once when a person's line has unsure places
+  let marked = false; // B-082: MARKS_LEGEND once when a person's line has spoken parts or notes
   let firstShown: number | undefined; // the earlier lines end just before it
   const lines: string[] = [];
   let chars = 0;

@@ -1,74 +1,43 @@
-// B-082 (owner 08.11.2026: the marks are hidden – the text stays plain): src/shared/voice/marks.ts spansFromInline,
-// cleanMarks and markedForAgent – inline marks to plain text with spans and back for the agent, the caps, and that
-// spans from anywhere are checked against the text.
+// src/shared/voice/marks.ts: what travels beside a person's plain text (B-082) – spans from anywhere are checked against the
+// text and capped; marks from before 0.3.78, in a stored text or a client's spans, read as plain words with notes.
 // Owns: these assertions only. Never: a recognizer.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ALT_CHARS, cleanMarks, markedForAgent, MAX_ALTS, MAX_SPANS, spansFromInline } from '../../../src/shared/voice/marks.ts';
-
-test('spansFromInline: marks become their readings with spans, dictation tags become dictated spans, "…" leaves nothing', () => {
-  const inline = 'Hallo ⟦Diktat⟧wir testen ⟦?Codex|65%|Kotex 25%; Kodecs⟧ heute⟦/Diktat⟧ und ⟦?…|0%⟧ ⟦?Gerd|30%|Gert 60%|gert⟧.';
-  const { text, marks } = spansFromInline(inline);
-  assert.equal(text, 'Hallo wir testen Codex heute und  Gerd.');
-  assert.deepEqual(marks, {
-    uncertain: [
-      { start: 17, end: 22, pct: 65, alts: [{ t: 'Kotex', pct: 25 }, { t: 'Kodecs', pct: 0 }] },
-      { start: 34, end: 38, pct: 30, alts: [{ t: 'Gert', pct: 60 }], note: 'gert' }, // the fourth field is the note
-    ],
-    dictated: [{ start: 6, end: 28 }],
-  });
-  assert.equal(text.slice(17, 22), 'Codex');
-  assert.equal(text.slice(34, 38), 'Gerd');
-  assert.deepEqual(spansFromInline('nur Text'), { text: 'nur Text' }, 'no marks: no marks field');
-  assert.deepEqual(spansFromInline('⟦Diktat⟧offen'), { text: 'offen', marks: { dictated: [{ start: 0, end: 5 }] } }, 'an unclosed tag runs to the end');
-});
-
-test('markedForAgent: plain text and spans back to the inline form; round trip with spansFromInline', () => {
-  const inline = 'Hallo ⟦Diktat⟧wir testen ⟦?Codex|65%|Kotex 25%⟧ heute⟦/Diktat⟧ und ⟦?Gerd|30%|Gert 60%⟧.';
-  const { text, marks } = spansFromInline(inline);
-  assert.equal(markedForAgent(text, marks), inline);
-  assert.equal(markedForAgent('plain', undefined), 'plain');
-  // a dictated span that starts and ends at a mark: the tags stay outside it
-  assert.equal(markedForAgent('ab cd', { uncertain: [{ start: 0, end: 2, pct: 40, alts: [] }], dictated: [{ start: 0, end: 2 }] }), '⟦Diktat⟧⟦?ab|40%⟧⟦/Diktat⟧ cd');
-  // a dictated edge inside a mark moves to the mark's edge, never splitting it
-  assert.equal(markedForAgent('abcdef', { uncertain: [{ start: 2, end: 4, pct: 10, alts: [] }], dictated: [{ start: 3, end: 6 }] }), 'ab⟦Diktat⟧⟦?cd|10%⟧ef⟦/Diktat⟧');
-  // what the agent reads parses back to the same marks
-  assert.deepEqual(spansFromInline(markedForAgent(text, marks)), { text, marks });
-});
+import { cleanMarks, markedForAgent, MAX_SPANS, plainOfOld } from '../../../src/shared/voice/marks.ts';
 
 test('cleanMarks: spans inside the text, sorted, no overlaps, capped; junk dropped; nothing left is undefined', () => {
   const text = 'eins zwei drei';
-  assert.equal(cleanMarks(text, undefined), undefined);
-  assert.equal(cleanMarks(text, 'x'), undefined);
-  assert.equal(cleanMarks(text, []), undefined);
-  assert.equal(cleanMarks(text, { uncertain: [{ start: 3, end: 3, pct: 5, alts: [] }] }), undefined, 'an empty span is no span');
-  const cleaned = cleanMarks(text, {
-    uncertain: [
-      { start: 5, end: 9, pct: 140.4, alts: [{ t: '  zwo  ', pct: -3 }, { t: '', pct: 5 }, { t: 7, pct: 1 }, { t: 'x'.repeat(200), pct: 2 }] },
-      { start: 0, end: 4, pct: 20.6 },
-      { start: 2, end: 6, pct: 30, alts: [] }, // overlaps the first kept one
-      { start: 10, end: 99, pct: 30, alts: [] }, // outside the text
-      { start: 1.5, end: 3, pct: 30, alts: [] },
-      { start: 10, end: 14, pct: 'x', alts: [] },
+  for (const junk of [undefined, 'x', [], { dictated: [{ start: 3, end: 3 }] }]) assert.equal(cleanMarks(text, junk), undefined);
+  assert.deepEqual(cleanMarks(text, {
+    dictated: [
+      { start: 5, end: 9, notes: ['"zwei" 60 %', 7, '  '] },
+      { start: 0, end: 4 },
+      { start: 2, end: 6 }, // overlaps the first kept one
+      { start: 10, end: 99 }, // outside the text
+      { start: 1.5, end: 3 },
       null,
     ],
-    dictated: [{ start: 0, end: 14 }, { start: 5, end: 9 }, { start: -1, end: 2 }],
     extra: true,
-  });
-  assert.deepEqual(cleaned, {
-    uncertain: [
-      { start: 0, end: 4, pct: 21, alts: [] },
-      { start: 5, end: 9, pct: 100, alts: [{ t: 'zwo', pct: 0 }, { t: 'x'.repeat(ALT_CHARS), pct: 2 }] },
-    ],
-    dictated: [{ start: 0, end: 14 }],
-  });
+  }), { dictated: [{ start: 0, end: 4 }, { start: 5, end: 9, notes: ['"zwei" 60 %'] }] });
   // UTF-16: offsets count code units; an edge between the two halves of one character is no span edge
   const emoji = 'ok 👍 gut';
-  assert.deepEqual(cleanMarks(emoji, { uncertain: [{ start: 3, end: 5, pct: 40, alts: [] }] }), { uncertain: [{ start: 3, end: 5, pct: 40, alts: [] }] });
-  assert.equal(cleanMarks(emoji, { uncertain: [{ start: 4, end: 8, pct: 40, alts: [] }], dictated: [{ start: 0, end: 4 }] }), undefined);
-  const many = Array.from({ length: MAX_SPANS + 50 }, (_, i) => ({ start: i, end: i + 1, pct: 50, alts: Array.from({ length: 10 }, (_v, k) => ({ t: `w${k}`, pct: k })) }));
-  const capped = cleanMarks('x'.repeat(400), { uncertain: many });
-  assert.equal(capped?.uncertain?.length, MAX_SPANS);
-  assert.equal(capped?.uncertain?.[0].alts.length, MAX_ALTS);
+  assert.deepEqual(cleanMarks(emoji, { dictated: [{ start: 3, end: 5 }] }), { dictated: [{ start: 3, end: 5 }] });
+  assert.equal(cleanMarks(emoji, { dictated: [{ start: 4, end: 8 }] }), undefined);
+  const many = Array.from({ length: MAX_SPANS + 50 }, (_, i) => ({ start: i, end: i + 1 }));
+  assert.equal(cleanMarks('x'.repeat(400), { dictated: many })?.dictated?.length, MAX_SPANS);
+});
+
+test('marks from before 0.3.78: a stored text and an older phone\'s spans read as plain words, the rest as notes', () => {
+  const stored = '⟦@Anna⟧ Wir treffen uns ⟦?am Donnerstag|55%|am Dienstag 30%|leise⟧ bei ⟦?Kasse|60%|Tasse 25%⟧. ⟦@Ben⟧ ⟦~laughs⟧ Passt mir ⟦?…|0%⟧.';
+  const { text, marks } = plainOfOld(stored);
+  assert.equal(text, 'Wir treffen uns am Donnerstag bei Kasse. Passt mir .');
+  assert.deepEqual(marks?.speakers, [{ at: 0, name: 'Anna' }, { at: 41, name: 'Ben' }]);
+  assert.deepEqual(marks?.dictated?.[0].notes, ['laughs', '"am Donnerstag" 55%, maybe "am Dienstag" 30%; leise', '"Kasse" 60%, maybe "Tasse" 25%']);
+  assert.deepEqual(plainOfOld('nur Text'), { text: 'nur Text' });
+  assert.equal(plainOfOld('Ja.⟦@Eva⟧Nein').text, 'Ja. Nein');
+  assert.equal(plainOfOld('zur ⟦?Kasse|60%|Tasse 25%|leise] dort').text, 'zur Kasse dort', 'closed by an ordinary bracket');
+
+  const phone = { uncertain: [{ start: 16, end: 29, pct: 55, alts: [{ t: 'am Dienstag', pct: 30 }] }], stamps: [{ at: 41, say: 'pause 3 s' }] };
+  assert.equal(markedForAgent(text, phone as never, false), `${text}\n⟦Heard: "am Donnerstag" 55 %, maybe "am Dienstag" 30 % · pause 3 s before "Passt mir ."⟧`);
 });

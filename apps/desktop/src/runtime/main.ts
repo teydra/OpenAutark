@@ -42,12 +42,10 @@ import { giveFeedTasks } from './texts/tasks.ts';
 import { endSecondOnes } from './tasks/once.ts';
 import { endCopyTasks, giveCopyTask, startDataTasks } from './db/quarantine-task.ts';
 import { finishPreUpdateCopy } from './db/upgrade.ts';
-import { markNewCompany } from './company/keys.ts';
 import { foundAsked } from './remote/asked-company.ts';
-import { companyBegins, homeSteps } from './onboarding/home-steps.ts';
-import { inHome, publishHome, startHome } from './onboarding/user-home.ts';
+import { homeSteps } from './onboarding/home-steps.ts';
+import { publishHome, startHome } from './onboarding/user-home.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
-import { resumeStart, startOwed } from './onboarding/service.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
 import { startOwnPicture } from './root/own-picture.ts';
@@ -143,9 +141,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const links = laps(); // 23.12.2026: 18 s of one start lay between the core and the reconciliation, in no number
   const s = core.services;
   const foundRest = foundAsked(s); // 3.1.37: a company asked for on a phone needs no Start; named before the look whether this is a home
-  const recoveringStart = startOwed(s);
-  if (recoveringStart) markNewCompany(s.db); // the network may make the first key before resumeStart runs
-  const { prepare, begin } = homeSteps(s, startHome(s, recoveringStart));
+  const { prepare, begin } = homeSteps(s, startHome(s));
   if (userHomes.on && probeShells) prepare('shells', probeShells);
   const offProfile = followProfile(options.host.app, (name, company) => {
     const current = s.settings.get().profile;
@@ -196,19 +192,14 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // F14 / Eine-ID 22.11.2026: a company started to connect with an ID ('join') gets its agents with the link – no Manager
   // of its own, also after a restart before it is connected (askedStart); set up as a company of its own instead, it gets
   // the Manager at Start (onboarding/service.ts).
-  // A home gets him at Start as well, and none when it joins a company. A Start whose rows were taken back is made up for here;
-  // when that fails, the company waits: a Manager made without his greeting would never give it.
+  // A home gets him at Start as well, and none when it joins a company.
   begin('Manager', () => {
-    const resumed = resumeStart(s);
-    if (resumed) return resumed === 'made' ? undefined : false;
     const seed = () => {
       const seeded = askedStart(s) !== 'join' ? s.org.ensureSeed() : undefined;
       if (seeded) firstDirect(s, seeded.id);
     };
     if (userHomes.on) s.db.tx(seed); else seed(); // he never stays without his chat
-    return undefined;
   });
-  if (!inHome(s.db)) companyBegins(s.db); // a Start to make up for held the steps back as a home does
   const offDirects = begin('archived chats', () => keepArchivedDirects(s));
   const offPrivate = begin('private chats', () => keepPrivateChats(s));
   const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer), 'logins'); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins

@@ -308,7 +308,7 @@ public final class UseLink {
         if (PhonePc.wanted(context)) return "Autark on this phone is not ready yet. Settings › Devices shows why.";
         Map<String, Object> own = PhonePc.state(context, null);
         return own != null && Boolean.TRUE.equals(own.get("available"))
-                ? "Autark is not connected. To use Moonwalk with this phone alone, turn on “Run agents on this phone” in Settings › Devices."
+                ? "Autark is not connected. To use Moonwalk with this phone alone, turn that on in Settings › Devices."
                 : "No connection. Try again when Autark is connected.";
     }
 
@@ -402,10 +402,15 @@ public final class UseLink {
     public PlanHearing hearing() {
         return PlanHearing.of(new PlanHearing.Pc() {
             @Override public Map<String, Object> login(String language, boolean fresh) throws PlanHearing.Missed, InterruptedException {
-                Map<String, Object> params = PlanHearing.loginParams(seed, deviceId, nextProofAt(), language, fresh);
+                return ask("voice.planLogin", PlanHearing.loginParams(seed, deviceId, nextProofAt(), language, fresh), fresh ? PlanHearing.FRESH_MS : PlanHearing.LOGIN_MS);
+            }
+            @Override public Map<String, Object> live(String language) throws PlanHearing.Missed, InterruptedException {
+                return ask("voice.liveLogin", PlanHearing.liveParams(seed, deviceId, nextProofAt(), language), FluxPass.ASK_MS);
+            }
+            private Map<String, Object> ask(String method, Map<String, Object> params, long ms) throws PlanHearing.Missed, InterruptedException {
                 Object answer;
-                try { answer = request("voice.planLogin", params, fresh ? PlanHearing.FRESH_MS : PlanHearing.LOGIN_MS); }
-                catch (Refused refused) { throw new PlanHearing.Missed(refused.late ? "Autark did not answer" : "Autark gives no plan login"); }
+                try { answer = request(method, params, ms); }
+                catch (Refused refused) { throw new PlanHearing.Missed(refused.late ? "Autark did not answer" : "Autark gives no login"); }
                 if (!(answer instanceof Map)) throw new PlanHearing.Missed("no login");
                 @SuppressWarnings("unchecked") Map<String, Object> map = (Map<String, Object>) answer;
                 return map;

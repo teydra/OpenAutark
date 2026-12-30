@@ -221,7 +221,7 @@ public final class PlanHearingTest {
     private static void proof() {
         byte[] seed = new byte[32];
         java.util.Arrays.fill(seed, (byte) 7);
-        check("autark-plan-login\ndev_phone\n1800000000000".equals(PlanHearing.proofText("dev_phone", NOW)), "the signed text, as the PC's planProofText");
+        check("autark-plan-login\ndev_phone\n1800000000000".equals(PlanHearing.proofText("plan", "dev_phone", NOW)), "the signed text, as the PC's planProofText");
         Map<String, Object> params = PlanHearing.loginParams(seed, "dev_phone", NOW, "de", true);
         check("NHAmZpVGM9Iux17oMpmZVQhS8b6IzPZsrkIYi8qbOabNoAil2qgYaAbPepQM0xaOvJWGZBdlI9nJEHsyUQcjAg".equals(params.get("proof")), "the device key's signature: the PC test's vector");
         check(Long.valueOf(NOW).equals(params.get("at")) && "de".equals(params.get("language")) && Boolean.TRUE.equals(params.get("fresh")), "at, language and fresh go along");
@@ -369,6 +369,16 @@ public final class PlanHearingTest {
         for (String bad : new String[] { "", "data: {\"type\":\"response.failed\"}\n", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"half\"}\n", "data: {\"type\":\"response.completed\"}\n" }) {
             try { new PlanHearing(pc, new Http().answer(200, bad), () -> NOW, keep).best(WAV, "audio/wav", "p"); check(false, "no whole answer: Missed"); }
             catch (PlanHearing.Missed missed) { check(true, "Missed"); }
+        }
+        // OpenAI's filter stopped it: said as such, with the filter's name and no word; the same code without a filter is an ordinary miss
+        String half = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"half\"}\n";
+        String filter = "data: {\"type\":\"response.metadata\",\"metadata\":{\"openai_chatgpt_moderation_metadata\":{\"generation\":{\"some_filter\":{\"outputs\":[{\"is_blocked\":true}]}}}}}\n";
+        String code = "data: {\"type\":\"error\",\"error\":{\"code\":\"invalid_response\"}}\n";
+        try { new PlanHearing(pc, new Http().answer(200, half + filter + code), () -> NOW, keep).best(WAV, "audio/wav", "p"); check(false, "stopped by a filter"); }
+        catch (PlanHearing.Missed missed) { check(missed instanceof PlanHearing.Blocked && "blocked by generation.some_filter".equals(missed.getMessage()), "Blocked, with the filter's name"); }
+        for (String other : new String[] { half + code, half + filter.replace("true", "false") + code, half + filter + code.replace("invalid_response", "server_error") }) {
+            try { new PlanHearing(pc, new Http().answer(200, other), () -> NOW, keep).best(WAV, "audio/wav", "p"); check(false, "failed"); }
+            catch (PlanHearing.Missed missed) { check(!(missed instanceof PlanHearing.Blocked), "an ordinary miss"); }
         }
         check("Ganz.".equals(HearingModel.read("data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Ganz.\"}]}}\ndata: {\"type\":\"response.completed\"}\n")), "a stream without deltas says it in its item");
         try { new PlanHearing(pc, new Http(), () -> NOW, keep).best(WAV, "audio/ogg", "p"); check(false, "WAV only"); } catch (PlanHearing.Missed missed) { check(true, "Missed"); }

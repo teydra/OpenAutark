@@ -1,4 +1,4 @@
-// 22.12.2026 "Run agents on this phone" (docs/PHONE_RUNTIME.md, stage 1; the website's full Android app only): the app sets up a small Linux
+// 22.12.2026 "Use this phone as a PC" (docs/PHONE_RUNTIME.md, stage 1; the website's full Android app only): the app sets up a small Linux
 // inside itself, runs Autark's runtime there and lets it join this company as one more PC of the person. The app owns the switch
 // and says how it stands in codes and numbers (apps/android phonepc/PhonePc.state); here they become words, and Settings ›
 // Devices shows the row (settings/PhonePcRow.tsx). page → app {t:'phonePc'} (ask), {on:true, code?}, {on:false}, {remove:true},
@@ -164,7 +164,7 @@ export function phonePcHint(state: PhonePcState, gone: boolean): string {
     case 'again': return waiting(state);
     case 'failed': return failure(state);
     case 'removing': return 'Removing it';
-    default: return state.joined ? 'Off. Its files stay on this phone.' : 'Agents get a small Linux inside this app to work in, also while your PC is off';
+    default: return state.joined ? 'Off. Its files stay on this phone.' : 'It joins your company as one more PC. Agents work in it, also while your other PCs are off';
   }
 }
 
@@ -172,7 +172,7 @@ export function phonePcHint(state: PhonePcState, gone: boolean): string {
 export function phonePcQuestion(state: PhonePcState): { title: string; body: string } {
   const cost = state.installed ? 'Its Linux is on this phone already.' : `The app downloads about ${state.fetchMb} MB and keeps ${state.keepMb} MB on this phone.`;
   return {
-    title: 'Run agents on this phone?',
+    title: 'Use this phone as a PC?',
     body: `${cost} It joins this company as one more PC, “${state.name}”, and agents can run commands and keep files in its Linux. Their commands run with the app’s own rights: they can reach what Autark keeps on this phone, also for your other companies. While they work it uses more battery.`,
   };
 }

@@ -2,14 +2,25 @@
 // what they do at this moment, and how the person's own job ended.
 // Owns: these shapes, where its panel opens, what one job may use up, and the calls the app makes. Never: what an agent ordered (its job text stays with the agent).
 
-/** settings.json section `moonwalk`. No page sets it: the person drags the panel, and it stays there (main/moon-window.ts). */
+/** settings.json section `moonwalk`. The person drags the panel, and it stays there (main/moon-window.ts); the model is chosen in Settings › Models. */
 export interface MoonwalkSettings {
   /** Where its panel opens on the PC. */
   panel?: 'left' | 'center' | 'right';
+  /** Which model presses. auto: the quickest that costs least here. Any other goes first while an account can run it, and auto stands behind it. */
+  model?: MoonwalkModel;
 }
 
+export const MOONWALK_MODELS = ['auto', 'sonnet', 'sol', 'astra'] as const;
+export type MoonwalkModel = (typeof MOONWALK_MODELS)[number];
+
+/** How many times its list price OpenAI charges for a model at Ultrafast speed: three until the end of February 2027, then six. */
+export const ultrafastTimes = (now: number): 3 | 6 => (now < Date.UTC(2027, 2, 1) ? 3 : 6);
+
+/** What one job of the person may cost. A dearer model needs more for the same steps, or its price would end the job before its time. */
+const DOLLARS: Record<MoonwalkModel, number> = { auto: 0.6, sonnet: 0.6, sol: 1.8, astra: 2.4 };
+
 /** What one job of the person may use up, so that a stuck one ends by itself. Far above a real job (30.12.2026: 24 jobs, the longest 43 s), so nobody has to set it. */
-export const MOONWALK_LIMITS = { calls: 75, dollars: 0.6, seconds: 600 } as const;
+export const moonwalkLimits = (model: MoonwalkModel = 'auto'): { calls: number; dollars: number; seconds: number } => ({ calls: 75, dollars: DOLLARS[model], seconds: 600 });
 
 export type MoonwalkEndKind =
   /** It brought something back. */

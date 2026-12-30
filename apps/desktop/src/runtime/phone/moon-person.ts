@@ -6,7 +6,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { MOONWALK_LIMITS, sessionOrder, type MoonwalkEnd, type MoonwalkEndKind } from '../../shared/model/moonwalk.ts';
+import { moonwalkLimits, sessionOrder, type MoonwalkEnd, type MoonwalkEndKind } from '../../shared/model/moonwalk.ts';
 import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
@@ -106,7 +106,7 @@ async function onPhone(services: RuntimeServices, screen: Screen, { job, id, app
   const yours = (): string | undefined => (hand.paused && !signal.aborted ? YOURS : undefined);
   const worked = await workPhoneMoon(services, {
     job, phone: hands, serial: id, app, without: async () => { await aside(await look()); }, step, signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
-    limits: MOONWALK_LIMITS, onStep: live.step, last: () => '',
+    limits: moonwalkLimits(services.settings.get().moonwalk?.model), onStep: live.step, last: () => '',
     onAsk: live.ask, listen: live.listen, parts: true, apps: () => appsOn(services, id),
   }, { plan: takeWarm(services, PHONE_RULES), ...options });
   return endOf(services, worked, yours());

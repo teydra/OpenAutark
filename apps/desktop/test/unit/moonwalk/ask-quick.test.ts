@@ -1,9 +1,10 @@
-// Who presses in a Moonwalk job, by what the company has connected: GPT-6 Luna over /v1/decisions first where there is an OpenAI
-// key for it, the next model for everything she leaves. One small mail job, the same end in every case.
+// Who presses in a Moonwalk job, by what the company has connected: a Copilot plan's decision model first, else GPT-6 Luna over
+// /v1/decisions where there is an OpenAI key for it, the next model for everything they leave. One small mail job, the same end in every case.
 // Owns: which press goes to whom, and that no failure of hers costs or doubles one. Never: a real provider, key or model.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { entered } from '../models/harness.ts';
+import type { PlanDecisions } from '../../../src/runtime/engines/acp/copilot-decisions.ts';
 import type { FetchFn } from '../../../src/runtime/engines/http/common.ts';
 import { warmQuick } from '../../../src/runtime/moonwalk/ask-quick.ts';
 import { workJob } from '../../../src/runtime/moonwalk/work.ts';
@@ -48,10 +49,21 @@ function decides({ questions: [press] }: Asked, less = 1): Response {
 
 const CLAUDE = plan('acc_claude', 'claude');
 const KEY = entered('acc_openai', 'openai');
+const COPILOT = plan('acc_copilot', 'copilot');
+
+/** The Copilot plan's model; `answer`: what it says to its request number `at`, from 1. Without one it is never open. */
+function copilot(answer?: (asked: Asked, at: number) => Promise<Record<string, unknown> | undefined>): PlanDecisions & { asked: number } {
+  let open = false;
+  const it = { asked: 0, warm: () => { open = answer !== undefined; }, ready: () => open,
+    ask: async (body: Record<string, unknown>) => answer?.(body as unknown as Asked, ++it.asked) };
+  return it;
+}
+const says = async (asked: Asked) => await decides(asked).json() as Record<string, unknown>;
 
 /** The mail job in a company with these accounts; `answer`: Luna's answer to her request number `at`, from 1. */
-async function played(accounts: Account[], answer: (asked: Asked, at: number) => Response | Promise<Response> = (asked) => decides(asked), models?: ProviderModelEntry[]) {
+async function played(accounts: Account[], answer: (asked: Asked, at: number) => Response | Promise<Response> = (asked) => decides(asked), models?: ProviderModelEntry[], decisions?: PlanDecisions) {
   const h = await company(accounts);
+  if (decisions) Object.assign(h.accounts, { acpLaunch: async () => ({ decisions }) });
   if (models) h.settings.update({ providers: { [KEY.id]: { key: 'secret://sec_acc_openai', models } } });
   const next = accounts.includes(CLAUDE) ? 'claude' : 'openai'; // whose model works on where Luna's press ends
   const turns = program(h.engine(next), async (turn) => {
@@ -127,3 +139,34 @@ for (const [name, broken] of [
     assert.equal(t.h.accounts.get('acc_openai')?.state, 'ok'); // the key may be good for everything else
   });
 }
+
+test('a Copilot plan presses first, without a dollar, and the OpenAI key is not asked', async () => {
+  const model = copilot(says);
+  const t = await played([KEY, CLAUDE, COPILOT], undefined, undefined, model);
+  assert.deepEqual([t.quick, t.asked.length, t.dollars], [['copilot', 'copilot'], 0, 0]);
+  assert.ok(model.asked >= 2);
+});
+
+test('a Copilot plan and Claude, no key at all: the plan presses where it is sure', async () => {
+  const t = await played([CLAUDE, COPILOT], undefined, undefined, copilot(says));
+  assert.deepEqual([t.quick, t.asked.length], [['copilot', 'copilot'], 0]);
+});
+
+test('a Copilot plan that is not open, or whose model takes no such screen: the key presses', async () => {
+  for (const model of [copilot(), copilot(async () => undefined)]) {
+    const t = await played([KEY, CLAUDE, COPILOT], undefined, undefined, model);
+    assert.deepEqual(t.quick, ['gpt-6-luna', 'gpt-6-luna']);
+  }
+});
+
+test('a Copilot plan that fails twice leaves the rest of the job to the key, and costs no press', async () => {
+  const model = copilot(async () => { throw new Error('Copilot decision: unknown'); });
+  const t = await played([KEY, CLAUDE, COPILOT], undefined, undefined, model);
+  assert.equal(model.asked, 2);
+  assert.ok(!t.quick.includes('copilot'));
+});
+
+test('a Copilot plan alone that fails: the next model does the whole job', async () => {
+  const t = await played([CLAUDE, COPILOT], undefined, undefined, copilot(async () => { throw new Error('Copilot decision: unknown'); }));
+  assert.deepEqual([t.quick, t.turns], [[], 4]);
+});

@@ -30,7 +30,7 @@ const STUBS: Record<string, string> = {
     export const session = lab.session = signal({ kind: 'owner' });
     export const negotiated = session, sessionConfirmed = () => true;
     export const can = (method) => !lab.allowed || lab.allowed.includes(method);`,
-  'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { lab.requests.push([method, params]); return {}; } };',
+  'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { if (method === "guests.links") return { doors: [] }; lab.requests.push([method, params]); return {}; } };',
   'lib/toasts.ts': 'export const pushToast = () => {}; export const toastError = () => {};',
   'lib/ui.tsx': 'export const Icon = () => null;',
   'settings/controls.tsx': `import { h } from 'preact';
@@ -52,11 +52,15 @@ const STUBS: Record<string, string> = {
     export const joinMeeting = async () => undefined; export const openMeeting = () => {}; export const runningMeeting = () => undefined;`,
   'meeting/guest-link.ts': `let ids = 0;
     export const MAX_GUEST_TEXT = 1000; export const cleanGuestName = (name) => name ?? ''; export const guestId = () => 'person-' + ++ids; export const guestPeople = () => [];
-    export const hostGuests = async (events) => {
+    let made = 0; // lab.link is the meeting's link as the runtime keeps it, each of lab.links one time this window answered it
+    export const hostGuests = async (events, rpc, { make }) => {
       const link = { events, direct: [], removed: [], recorded: [] };
-      lab.links.push(link);
-      queueMicrotask(() => events.ready('https://openautark.com/meet/#' + lab.links.length));
-      return { direct: (on) => link.direct.push(on), admit() {}, decline() {}, remove: (id) => link.removed.push(id), people() {}, recording: (name) => link.recorded.push(name), signal: () => true, say: () => true, close: () => { link.closed = true; events.ended(); } };
+      if (lab.link || make) {
+        lab.link ||= 'https://openautark.com/meet/#' + ++made;
+        lab.links.push(link);
+        queueMicrotask(() => events.ready(lab.link));
+      } else queueMicrotask(() => events.ended());
+      return { direct: (on) => link.direct.push(on), admit() {}, decline() {}, remove: (id) => link.removed.push(id), people() {}, recording: (name) => link.recorded.push(name), signal: () => true, say: () => true, inCall() {}, callEnded() {}, close: async (end) => { link.closed = true; if (end) lab.link = ''; return true; } };
     };`,
 };
 
@@ -89,7 +93,7 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 interface Link { closed?: boolean; events: { line(line: object): void }; direct: boolean[]; removed: string[]; recorded: string[] }
 /** A window in the call of the meeting "Standup", whose setting lets guests join directly. */
 function app(rtc = true) {
-  const lab = { allowed: undefined as string[] | undefined, requests: [] as unknown[], saved: [] as string[], copied: [] as string[], links: [] as Link[],
+  const lab = { allowed: undefined as string[] | undefined, requests: [] as unknown[], saved: [] as string[], copied: [] as string[], link: '', links: [] as Link[],
     present: undefined as unknown as { value: boolean }, session: undefined as unknown as { value: { kind: string } | null },
     chat: undefined as unknown as { value: { settings: object; createdBy?: string; members?: object[]; archivedAt?: number } } };
   const context = vm.createContext({ lab, document: tinyDocument, RTCPeerConnection: rtc ? class {} : undefined, setTimeout, clearTimeout, queueMicrotask, console, navigator: { clipboard: { writeText: async (text: string) => { lab.copied.push(text); } } } });
@@ -146,10 +150,11 @@ test('after a removal guests ask, and both settings say so; choosing "Join direc
   assert.doesNotMatch(sheet.textContent, /now ask to join/);
 });
 
-test('switched off after a removal the link ends without opening for a moment; a new link starts with the setting', async () => {
+test('switched off after a removal nobody is heard, without opening for a moment; allowed again the same link follows the setting, an ended one does not come back', async () => {
   const { lab, page, draw } = app();
   const sheet = draw('GuestSheet', { conversationId: 'c1', open: true, onClose() {} });
   const shown = () => sheet.all('segmented')[0]!.textContent;
+  const open = () => !lab.links.at(-1)!.closed && lab.links.at(-1)!.direct.at(-1) === true && shown() === 'direct';
   await until('the link is open to everyone', () => lab.links[0]?.direct.at(-1) === true && !!page.guestRoom('c1').link);
   page.removeGuest('c1', 'guest:jo-id-1');
   await until('guests ask now', () => shown() === 'ask');
@@ -158,13 +163,15 @@ test('switched off after a removal the link ends without opening for a moment; a
   await until('off', () => shown() === 'off' && !page.guestRoom('c1').hosting);
   assert.deepEqual([lab.saved, [...lab.links[0]!.direct].slice(before)], [['off'], []]);
   sheet.all('segmented')[0]!.fire('Choose', { value: 'direct' });
-  await until('a new link, open', () => lab.links[1]?.direct.at(-1) === true && shown() === 'direct');
+  await until('answered again, open', open);
+  assert.match(page.guestRoom('c1').link, /#1$/);
 
   page.removeGuest('c1', 'guest:kim-id-1');
   await until('guests ask again', () => shown() === 'ask');
-  page.endGuests('c1');
+  await page.endGuests('c1');
   await page.startGuests('c1');
-  await until('the next link follows the setting', () => lab.links[2]?.direct.at(-1) === true && shown() === 'direct');
+  await until('the next link follows the setting', open);
+  assert.match(page.guestRoom('c1').link, /#2$/);
 });
 
 test('an invite-only meeting asks every guest, also where "Join directly" is stored, and offers no such choice', async () => {
@@ -172,7 +179,7 @@ test('an invite-only meeting asks every guest, also where "Join directly" is sto
   lab.chat.value = { ...lab.chat.value, settings: { meeting: 'restricted', guests: 'direct' } };
   const sheet = draw('GuestSheet', { conversationId: 'c1', open: true, onClose() {} });
   await until('the link is open', () => !!page.guestRoom('c1').link);
-  assert.equal(lab.links[0]!.direct.at(-1), false);
+  assert.ok(!lab.links[0]!.direct.includes(true));
   assert.equal(sheet.all('segmented')[0]!.textContent, 'ask');
   assert.ok(sheet.textContent.includes(page.GUEST_HINT.ask));
 });
@@ -215,17 +222,17 @@ test('a restricted meeting waits for identity, respects a runtime-visible CEO an
   assert.equal(lab.links.length, 2);
 });
 
-test('withdrawal while opening cancels the link even if the chat returns before the relay answers', async () => {
+test('withdrawal while opening stops this window even if the chat returns before the link is there', async () => {
   const { lab, page } = app();
   const opening = page.startGuests('c1');
   lab.present.value = false;
   lab.present.value = true;
   await opening;
   assert.equal(lab.links[0]!.closed, true);
-  assert.equal(page.guestRoom('c1').link, '');
   assert.equal(page.guestRoom('c1').busy, false);
   await page.startGuests('c1');
   assert.ok(page.guestRoom('c1').link);
+  assert.deepEqual(lab.links.filter((link) => !link.closed).length, 1);
 });
 
 test('the guests are told who records the meeting, and when it ended', async () => {
@@ -267,7 +274,7 @@ test('a meeting card’s "Copy link" makes the guest link at the first press, no
   await until('copied', () => lab.copied.length === 1);
   assert.deepEqual([...lab.copied], ['https://openautark.com/meet/#1']);
   const card = draw('MeetingLink', { chat });
-  await until('shown', () => card.textContent.includes('https://openautark.com/meet/#1') && card.textContent.includes('until you leave the meeting'));
+  await until('shown', () => card.textContent.includes('https://openautark.com/meet/#1') && card.textContent.includes('Works while Autark is open on this PC.'));
 
   const own = 'https://meet.google.com/abc-defg-hij';
   const other = draw('MeetingLink', { chat: { id: 'c2', title: 'Sales', settings: { room: true, outsideLink: own } } });
