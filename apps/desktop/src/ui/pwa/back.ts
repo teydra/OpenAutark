@@ -4,7 +4,7 @@
 // header's Back does, tasks/jump.ts closeTask), and only with none behind (a link, a restart) one step up: lib/router.ts
 // upFrom. On the Tasks page with nothing behind it is done (false). The Android app's Back calls
 // window.autarkBack() (evaluateJavascript) and puts itself in the background on false – it never closes. In a browser
-// PWA the sheet, the chat's panel (phone layout) and the chat's area get a history entry of their own while open, so
+// PWA a picture open large, the sheet, the chat's panel (phone layout) and the chat's area get a history entry of their own while open, so
 // the system Back closes them first. Profile search is one nested entry above the panel.
 // Pushed screens are history entries already (lib/router.ts navigate).
 // Owns: that order and the PWA's layer entries. Never: what a screen shows, or closes the app.
@@ -16,6 +16,7 @@ import { backLayerOpen, chatHistoryLayer, closeBackLayer } from '../lib/back-lay
 import { chatPanel, isChatAreaOpen, paletteOpen, setChatArea, setChatPanel, usageOpen } from '../lib/shell-state.ts';
 import { isMobile, route } from '../lib/store.ts';
 import { phonePaneOpen } from '../workspace/phone-pane.ts';
+import { closeViewer, viewer } from '../workspace/viewer.ts';
 import { closeTask } from '../tasks/jump.ts';
 import { isAndroidApp } from './native.ts';
 
@@ -80,7 +81,7 @@ export function startBack(): () => void {
   const offEffect = effect(() => {
     const current = route.value;
     const panel = current.view === 'chat' && isMobile.value && chatPanel.value !== null;
-    parentOpen = phonePaneOpen.value || panel || (current.view === 'chat' && isChatAreaOpen(current.id));
+    parentOpen = viewer.value !== null || phonePaneOpen.value || panel || (current.view === 'chat' && isChatAreaOpen(current.id));
     const requested = chatHistoryLayer.value;
     const nextChild = panel && current.view === 'chat' && requested?.historyChat === current.id ? requested : null;
     if (droppingChild) return; // popstate will consume only the child's entry
@@ -111,7 +112,8 @@ export function startBack(): () => void {
     if (!held) return;
     held = false; // the browser took the layer's entry
     const current = route.peek();
-    if (phonePaneOpen.peek()) phonePaneOpen.value = false;
+    if (viewer.peek()) closeViewer();
+    else if (phonePaneOpen.peek()) phonePaneOpen.value = false;
     else if (current.view === 'chat' && panelOpen(current)) setChatPanel(current.id, null);
     else if (current.view === 'chat' && isChatAreaOpen(current.id)) setChatArea(current.id, false);
   };

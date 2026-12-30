@@ -541,7 +541,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed, String connectionHint) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("texts", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("moon", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("texts", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("moon", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT).put("share", true);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             status.put("dictationMic", true);
@@ -652,10 +652,10 @@ final class NativePort {
 
     PhoneDownloads downloads() { return downloads; }
 
-    /** The page's 'open' {file}: answered 'opened' {file}, or with the plain reason it did not open ('gone': save it again). */
-    private void openSaved(String file) {
+    /** The page's 'open' {file, share?}: answered 'opened' {file}, or with the plain reason it did not open ('gone': save it again). */
+    private void openSaved(String file, boolean share) {
         if (file == null) return;
-        downloads.open(file, (error, gone) -> {
+        downloads.open(file, share, (error, gone) -> {
             JSONObject out = message("opened", "file", file, "error", error);
             try { if (gone) out.put("gone", true); } catch (JSONException ignored) { /* never for a boolean */ }
             send(out);
@@ -726,7 +726,7 @@ final class NativePort {
             case "speak": speech.speak(text(in, "id"), text(in, "text"), text(in, "lang")); break;
             case "stopSpeech": speech.stop(); break;
             case "download": downloads.chunk(text(in, "name"), text(in, "mime"), text(in, "data"), in.optBoolean("last"), in.optInt("seq", -1), text(in, "file")); break;
-            case "open": openSaved(text(in, "file")); break;
+            case "open": openSaved(text(in, "file"), in.optBoolean("share")); break;
             case "haptic": if (view != null) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); break;
             case "card": listener.card(text(in, "name"), text(in, "avatar"), text(in, "person"), text(in, "logo")); break;
             case "switch": { String id = text(in, "id"); if (id != null) listener.switchCompany(id); break; }

@@ -6,21 +6,17 @@
 // app's microphone connects the call to that app with no code. Where a page cannot pick its speaker (phones) only the
 // microphone is offered – and in the Android app, where the call sounds: phone, speaker or Bluetooth (phone-route.ts).
 // In a running call (`share`) its first rows show this device's screen or camera there (chat/call/call-view.ts), or stop it.
-// "Connect another app…" shows the Audio Port's address when it is on (calls.audioPort), else
-// where to turn it on.
-// Owns: the picker and the Audio Port hint. Never: stores the choice, opens or routes audio or video itself.
+// The Audio Port for apps that speak PCM is switched on in the settings (settings/CallVoice.tsx).
+// Owns: the picker. Never: stores the choice, opens or routes audio or video itself.
 
 import { useRef, useState } from 'preact/hooks';
-import { Menu, Popover, type MenuSection } from '../lib/popover.tsx';
-import { rpc } from '../lib/rpc.ts';
-import { go } from '../lib/router.ts';
+import { Menu, type MenuSection } from '../lib/popover.tsx';
 import { toastError } from '../lib/toasts.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { Icon } from '../lib/ui.tsx';
 import { canPickOutput, choiceNow, chosenAudio, devices as listDevices, type AudioChoice } from '../chat/call/audio-devices.ts';
 import { callShares, canShare, shareReady, toggleShare } from '../chat/call/call-view.ts';
 import { setInput, setOutput } from '../chat/call/media-leg.ts';
-import { runtimeNote } from './call-live-store.ts';
 import { askPhoneRoutes, phoneRoutes, routeLabel, setPhoneRoute } from './phone-route.ts';
 
 type Devices = Awaited<ReturnType<typeof listDevices>>;
@@ -31,7 +27,6 @@ const nameOf = (list: readonly MediaDeviceInfo[], id: string | undefined) => (id
 export function AudioPicker(props: { compact?: boolean; share?: string; icon?: IconName }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [port, setPort] = useState(false);
   const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] });
   const choice = chosenAudio.value; // the one this window goes by, not a copy
   const output = canPickOutput();
@@ -65,7 +60,6 @@ export function AudioPicker(props: { compact?: boolean; share?: string; icon?: I
     ...(showItems.length ? [{ title: waiting ? 'Waiting for connection…' : 'Show in the call', items: showItems }] : []),
     ...(routeSection ? [routeSection] : output && !(props.compact && routes?.routes.length) ? [section('Speaker', 'output')] : []),
     section('Microphone', 'input'),
-    { items: [{ label: 'Connect another app…', icon: 'plugs', onSelect: () => { setOpen(false); setPort(true); } }] },
   ];
   const sound = routes?.current ? `Sound: ${routeLabel(routes.current)} · ` : '';
   const label = `${sound}${!sound && output ? `Speaker: ${nameOf(devices.outputs, choice.output)} · ` : ''}Mic: ${nameOf(devices.inputs, choice.input)}`;
@@ -77,24 +71,6 @@ export function AudioPicker(props: { compact?: boolean; share?: string; icon?: I
         <Icon name="caret-down" size={12} />
       </button>
       <Menu anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="top-start" label="Audio devices" width={300} sections={sections} />
-      <AudioPortHint anchor={anchor.current} open={port} onClose={() => setPort(false)} />
     </>
-  );
-}
-
-/** The Audio Port line and a snippet when it is on; where to turn it on otherwise. */
-function AudioPortHint(props: { anchor: HTMLElement | null; open: boolean; onClose(): void }) {
-  const [state, setState] = useState<{ on: boolean; url?: string; note?: string } | null>(null);
-  if (props.open && state === null) void rpc.call('calls.audioPort', {}).then((answer) => setState({ on: answer.on, url: answer.url })).catch((error: unknown) => setState({ on: false, note: runtimeNote(error) }));
-  return (
-    <Popover anchor={props.anchor} open={props.open} onClose={() => { props.onClose(); setState(null); }} placement="top-start" label="Connect another app" width={320} class="call-port-hint">
-      <p><strong>Connect another app</strong></p>
-      {state?.on && state.url
-        ? <><p class="muted">Another app on this PC can talk in this call over the Audio Port:</p><code class="call-port-url">{state.url}</code>
-          <pre class="call-port-snippet">{'ffmpeg -i in.wav -f s16le -ar 24000 -ac 1 - | wf call pipe --chat <chat> | ffplay -f s16le -ar 24000 -ac 1 -'}</pre></>
-        : state?.note ? <p class="muted" role="status">{state.note}</p>
-        : <><p class="muted">Pick a virtual cable (for example VB-Audio's "CABLE Input") as the speaker above, or turn on the Audio Port for apps that speak PCM.</p>
-          <button type="button" class="button secondary small" onClick={() => { props.onClose(); go.settings('general'); }}>Settings → General</button></>}
-    </Popover>
   );
 }
