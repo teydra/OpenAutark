@@ -175,6 +175,42 @@ export function dragPath(pointer: Point | undefined, from: Point, to: Point, sty
   return { args, path: [...lead, ...held.map((step) => ({ ...step, t: step.t + pathMs(lead) + dwell + DRAG_DOWN_MS }))], ms: pathMs(lead) + dwell + DRAG_DOWN_MS + pathMs(held) + DRAG_SETTLE_MS };
 }
 
+/** A wait between arriving and pressing a drawn stroke. */
+const STROKE_DWELL_MS = 30;
+
+/** One drawn stroke (tools/draw.ts): to its first point, button down, along it at an even speed for `d` ms (one point: held that long). */
+export function strokePath(pointer: Point | undefined, stroke: { d: number; points: readonly Point[] }, style: MotionStyle, options: { button?: Button; pace?: number } = {}): PlannedPath {
+  const first = stroke.points[0]!;
+  const lead = approach(pointer, first, style, undefined, options.pace);
+  const d = Math.max(1, Math.round(stroke.d));
+  const held = along(stroke.points, d);
+  const args: PathArgs = {
+    steps: flatSteps(lead), end: 'drag', ...fromArg(pointer), button: options.button ?? 'left', drag: flatSteps(held),
+    dwellMs: STROKE_DWELL_MS, downMs: 0, settleMs: 0,
+  };
+  return { args, path: [...lead, ...held.map((step) => ({ ...step, t: step.t + pathMs(lead) + STROKE_DWELL_MS }))], ms: pathMs(lead) + STROKE_DWELL_MS + d };
+}
+
+/** The line through `points` with a sample about every 16 ms: a mouse reports where it passes, not only the corners. */
+function along(points: readonly Point[], d: number): MotionStep[] {
+  const lengths = points.slice(1).map((point, i) => Math.hypot(point.x - points[i]!.x, point.y - points[i]!.y));
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  const out: MotionStep[] = [{ ...points[0]!, t: 0 }];
+  if (!total) return [{ ...points[0]!, t: d }];
+  let gone = 0;
+  for (const [i, length] of lengths.entries()) {
+    const from = points[i]!;
+    const to = points[i + 1]!;
+    const samples = Math.max(1, Math.ceil((length / total) * d / 16));
+    for (let k = 1; k <= samples; k++) {
+      const f = k / samples;
+      out.push({ x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f, t: ((gone + length * f) / total) * d });
+    }
+    gone += length;
+  }
+  return out;
+}
+
 function pathMs(path: readonly MotionStep[]): number {
   return Math.max(0, Math.round(path.at(-1)?.t ?? 0));
 }
