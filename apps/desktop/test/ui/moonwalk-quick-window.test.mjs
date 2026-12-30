@@ -92,6 +92,7 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   const speaking = speak(4000);
   await page.locator('#order').getByText('Find my').waitFor();
   assert.equal(calls.some(([method]) => method === 'moonwalk.start'), false, 'words stand there while the sentence is still spoken');
+  await until(() => calls.some(([method, args]) => method === 'moonwalk.warm' && args.words === 'Find my'), 'what was said so far goes ahead');
   await picture('hearing');
   words = 'Find my open orders';
   await speaking;
