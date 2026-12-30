@@ -6,6 +6,10 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.11
+
+- A to-do's waiting line may cite a chat line, such as "(3.1.33 #580)", or name the to-do's own quest. Before, the id in it was read as something to wait for: the own quest was refused ("cannot come after … a task it is part of"), and another open quest silently became the wait. Check: tasks.list with the id of a waiting to-do shows a wait on a quest its line only cites. Fix: save its waiting line once more.
+
 ## 0.3.77-beta.10
 
 - Moonwalk is rebuilt: the moon opens one small bubble that listens at once, on the PC and on Android, and your words appear while you speak. The fields for a written job are gone: the sheet on the phone, and the field with its button in the PC's built-in browser. You can still type in the bubble. A job you start works on the whole device; agents still choose between the PC and the browser. A small fast model makes the presses: OpenAI's quick decision model where an OpenAI key gives access to it and it is sure, otherwise Claude Haiku, and a stronger model helps when Haiku is stuck. The quick model never makes a press that sends, pays or deletes. Text you did not send stays in the bubble and no longer goes to the Tasks page; a draft that already stands there is handed over once and may stand twice. The ordinary log has no spoken words of a job; those of the last 20 jobs are in logs/moonwalk-words.json on this device, with passwords and PINs blacked out. Check: a note or skill of mine that names the old field for a written Moonwalk job. Fix: correct it. Tried on a Windows PC with recorded speech, the real models and a real browser window, outside the installed app; on a real phone it is not tried yet.
