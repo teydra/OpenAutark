@@ -43,7 +43,7 @@ type Quick = (now: MoonNow) => Omit<MoonFound, 'model'> | null;
 
 /** One job: `worker` answers in turn, `quick` is the quick press, `say` speaks into the running job. The worker thinks for a moment;
  *  went a quick press meanwhile, its answer (`late` holds those questions) comes too late and would end the job if anybody heard it. */
-async function run(phone: PretendPhone, job: string, worker: readonly Worker[], quick: Quick = () => null, only?: { id: string; name: string }) {
+async function run(phone: PretendPhone, job: string, worker: readonly Worker[], quick: Quick = () => null, only?: { id: string; name: string }, thinks = 20) {
   const keys: string[] = [];
   const driver = { ...driverOf(phone), key: async (_serial: string | undefined, key: string) => { keys.push(key); phone.did.push(key); phone.show([{ cls: 'FrameLayout' }, { in: 0, cls: 'TextView', text: 'Clock', clickable: true, bounds: [0, 0, 300, 300] }], { pkg: 'com.launcher', title: 'Home', window: 9 }); } };
   const page = await new MoonTabPage(new MoonPhone(phoneSide({ phone: asDriver(driver), only, signal: new AbortController().signal })).run, { apps: true, now: () => 0 }).open();
@@ -55,7 +55,7 @@ async function run(phone: PretendPhone, job: string, worker: readonly Worker[], 
   let k = 0;
   const ask: MoonAsk = async ({ role, messages, onLine }) => {
     const did = phone.did.length;
-    await soon(20);
+    await soon(thinks);
     if (phone.did.length > did) {
       late.push(String(messages.at(-1)?.content));
       onLine?.('x "too late"');
@@ -111,6 +111,24 @@ test('the worker is asked at the same moment: a sure quick press goes alone, an 
   const unsure = await run(chats(), 'Who wrote?', ['= "Anna and Ben." "Anna"'], () => null);
   assert.equal((await unsure.running).end, 'answer');
   assert.deepEqual([unsure.late.length, unsure.questions.length, unsure.orders.length], [0, 1, 1]);
+});
+
+test('words that come while an overtaken answer still runs out go to the quick press at once', async () => {
+  const phone = chats();
+  let slow = true;
+  const job = await run(phone, 'Open Anna.', ['= "The list is back." "Anna"'], (now) => {
+    const words = now.last?.words ?? now.job;
+    if (now.did.slice(now.last?.did ?? 0).length) {
+      if (slow) setTimeout(() => job.say('Go back.'), 5);
+      slow = false;
+      return null;
+    }
+    return words === 'Go back.' ? { move: 'back' } : { n: named(now, 'Anna') };
+  }, undefined, 60);
+  assert.equal((await job.running).end, 'answer');
+  assert.deepEqual(phone.did, ['tap LinearLayout', 'back']);
+  assert.equal(job.late.length, 1, 'the worker was not asked again before the second press');
+  assert.match(job.questions[0]!, /THE PERSON ADDS TO THE JOB: Go back\./);
 });
 
 test('words that come while the worker answers: its later lines do not go, the quick press is asked at once, and the talk stays in order', async () => {

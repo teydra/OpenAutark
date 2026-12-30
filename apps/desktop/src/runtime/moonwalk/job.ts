@@ -249,8 +249,15 @@ class Walk extends JobNext {
     const files = Object.keys(page.files);
     let head = `JOB: ${this.job}\nTODAY: ${today}${inGerman(this.job) ? '\nTHE PERSON SPEAKS German: write what they hear, inside = and ?, in German' : ''}${files.length ? `\nFILES: ${files.join(', ')}` : ''}\n${this.parts ? PARTS : ''}`;
     while (!this.end) {
-      const both = await this.quickly();
+      let both = await this.quickly();
+      while (this.running) { // words that come now are the quick press's again, and don't wait for an answer nobody hears
+        await this.wait(Promise.race([this.trailing, this.spoken()]));
+        if (!this.waiting) break;
+        both = await this.quickly();
+        if (this.waiting) break;
+      }
       await this.wait(this.trailing);
+      if (this.waiting) both = await this.quickly();
       const content = await this.content(head);
       head = '';
       this.failed = [];
