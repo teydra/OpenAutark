@@ -3,12 +3,14 @@
 // after it was said; 1.4 % wrong words in German, 0 % in English, 11.4 % where both mix in one sentence; about $0.47 an hour of sound.
 // Flux tells each turn anew as it grows, with the moment every word ended. The page thinks in pieces instead: a piece ends where it said
 // "end". So a word belongs to the piece whose sound it ended in, and a piece is told again whenever its words changed (it may shrink).
-// Owns: the address, the key's way there, which words belong to which piece. Never: stores or logs sound, words or key.
+// The person's own phone opens the same line itself, with a pass this PC fetches (phonePass, RPC voice.liveLogin): the key stays here.
+// Owns: the address, the key's way there, the phone's pass, which words belong to which piece. Never: stores or logs sound, words, key or pass.
 
 import WebSocket from 'ws';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { USE_AUTO, useValue } from '../../shared/model/models-uses.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import { assertChargeAllowed, withinPlan } from '../accounts/paid-lock.ts';
 import { endpointFor } from '../engines/http/common.ts';
 
@@ -21,8 +23,11 @@ const HUSH_MS = 40;
 const KEEP_MS = 60_000; // a turn this long over changes no piece any more
 const REST_MS = 60_000; // after a failure the plan's line gets its turn for this long
 const REFUSED_MS = 10 * 60_000; // the same after a refused key or an empty balance
+const PASS_S = 600; // a pass opens lines for this long; an open line lives on without it
+const PASS_MS = 2500; // the phone waits about this long before it takes the plan's line
 
 let restsUntil = 0;
+let passRestsUntil = 0; // apart from this PC's own line: a key may hear and yet give no passes
 
 /** The Deepgram account the live line runs on; undefined: none that may be used now, another ear was chosen, or it does not speak `language`. */
 export function deepgramEar(s: Pick<RuntimeServices, 'accounts' | 'settings'>, language: string | undefined, now = Date.now()): Account | undefined {
@@ -126,5 +131,32 @@ export function openDeepgram(s: RuntimeServices, account: Account, language: str
   };
 }
 
-/** The line did not get ready in time: the plan's line gets its turn. */
-export function restDeepgram(ms = REST_MS): void { restsUntil = ms ? Date.now() + ms : 0; }
+/** The line did not get ready in time: the plan's line gets its turn. 0: no rest is left. */
+export function restDeepgram(ms = REST_MS): void { restsUntil = ms ? Date.now() + ms : 0; if (!ms) passRestsUntil = 0; }
+
+/** What the person's own phone opens the line with: the address, a pass of ten minutes (Deepgram's temporary token) and when it ends (ms).
+ *  Deepgram gives passes only to a key with the role Member or higher; any other key hears on this PC alone. */
+export async function phonePass(s: RuntimeServices, language: string | undefined, now = Date.now()): Promise<{ url: string; token: string; expiresAt: number }> {
+  const none = (why: string, rest = 0): WorkforceError => {
+    if (rest) passRestsUntil = now + rest;
+    s.log.info('no Deepgram pass for the phone', { why });
+    return new WorkforceError('unavailable', 'Live hearing at Deepgram is not available for the phone now.');
+  };
+  const account = now < passRestsUntil ? undefined : deepgramEar(s, language, now);
+  if (!account) throw none('no key that may be used now');
+  assertChargeAllowed(s.settings, account, 'dictation', { now });
+  let key: string | undefined;
+  try { key = await s.accounts.apiKey(account.id); } catch { key = undefined; }
+  if (!key) throw none('no key', REFUSED_MS);
+  let status = 0, given: { access_token?: unknown; expires_in?: unknown } = {};
+  try {
+    const answer = await fetch(`${endpointFor(account)}/auth/grant`, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(PASS_MS),
+      headers: { Authorization: `Token ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl_seconds: PASS_S }),
+    });
+    status = answer.status;
+    if (answer.ok) given = await answer.json() as typeof given;
+  } catch { throw none('not reached', REST_MS); }
+  if (typeof given.access_token !== 'string' || !given.access_token) throw none(String(status), [400, 401, 402, 403].includes(status) ? REFUSED_MS : REST_MS);
+  return { url: fluxUrl(account, language), token: given.access_token, expiresAt: now + (Number(given.expires_in) || 30) * 1000 };
+}

@@ -4,11 +4,13 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
-import { DeepgramPieces, deepgramEar, fluxUrl, restDeepgram } from '../../../src/runtime/voice/live-deepgram.ts';
+import { DeepgramPieces, deepgramEar, fluxUrl, phonePass, restDeepgram } from '../../../src/runtime/voice/live-deepgram.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { liveHearing, type LiveTold } from '../../../src/runtime/voice/live-hearing.ts';
 import { quietLog } from './local-fixture.ts';
 
@@ -137,4 +139,51 @@ test('a line Deepgram ends is told once, and the next one is left to the plan', 
   await until(() => liveHearing(s, { line: 'dg-2' }), (told) => told.state === 'gone');
   assert.equal(deepgramEar(s, undefined), undefined, 'it rests');
   assert.ok(deepgramEar(s, undefined, Date.now() + 61_000), 'and is asked again a minute later');
+});
+
+/** Deepgram's address for passes, answering with `status` and `told`; what it was asked stands in `asked`. */
+async function grants(t: TestContext, status: number, told: object) {
+  restDeepgram(0);
+  const asked: Array<{ path?: string; auth?: string; body: string }> = [];
+  const http = createServer((request, response) => {
+    let body = '';
+    request.on('data', (part) => { body += String(part); });
+    request.on('end', () => {
+      asked.push({ path: request.url, auth: request.headers.authorization, body });
+      response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(told));
+    });
+  });
+  await new Promise<void>((done) => http.listen(0, '127.0.0.1', done));
+  t.after(() => { restDeepgram(0); http.close(); });
+  const port = (http.address() as AddressInfo).port;
+  return { asked, port, s: having([key({ baseUrl: `http://127.0.0.1:${port}/v1` } as Partial<Account>)]) };
+}
+const unavailable = (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && !/the-key/.test(error.message);
+
+test('the phone\'s pass: ten minutes, fetched with the key, and the key is not in it', async (t) => {
+  const { s, asked, port } = await grants(t, 200, { access_token: 'pass-1', expires_in: 600 });
+  const now = Date.now(), pass = await phonePass(s, 'de', now);
+  assert.equal(pass.token, 'pass-1');
+  assert.equal(pass.expiresAt, now + 600_000);
+  assert.ok(pass.url.startsWith(`ws://127.0.0.1:${port}/v2/listen?`));
+  assert.doesNotMatch(JSON.stringify(pass), /the-key/);
+  assert.deepEqual(asked, [{ path: '/v1/auth/grant', auth: 'Token the-key', body: '{"ttl_seconds":600}' }]);
+});
+
+test('a key that may not give passes: the phone rests ten minutes, this PC goes on hearing with it', async (t) => {
+  const { s, asked } = await grants(t, 403, { err_code: 'FORBIDDEN' });
+  const now = Date.now();
+  await assert.rejects(phonePass(s, 'de', now), unavailable);
+  await assert.rejects(phonePass(s, 'de', now + 9 * 60_000), unavailable);
+  assert.equal(asked.length, 1, 'not asked again while it rests');
+  assert.ok(deepgramEar(s, 'de'), 'the PC\'s own line');
+  await assert.rejects(phonePass(s, 'de', now + 11 * 60_000), unavailable);
+  assert.equal(asked.length, 2);
+});
+
+test('no pass without a key, nor from an answer that holds none', async (t) => {
+  restDeepgram(0);
+  await assert.rejects(phonePass(having([]), 'de'), unavailable);
+  const { s } = await grants(t, 200, {});
+  await assert.rejects(phonePass(s, 'de'), unavailable);
 });
