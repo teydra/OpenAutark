@@ -91,6 +91,8 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
       else if (action.act === 'words' && typeof action.text === 'string') talk.words(action.text, action.how ?? { way: 'typed' });
       else if (action.act === 'show' && job?.tab && action.id === job.id) { deps.show(job.tab); win?.destroy(); }
       else if (action.act === 'hear' && typeof action.wav === 'string') {
+        // They pause and may be done: the job's first look runs beside the reading of their words.
+        if (action.live === true && !talk.running()) void deps.rpc.call('moonwalk.warm', { pc: true, look: true }).catch(() => {});
         return Response.json({ words: await deps.hear(action.wav, { before: String(action.before ?? ''), live: action.live === true }) });
       } else if (action.act === 'line' && action.step) return Response.json(await deps.rpc.call('voice.line', action.step, 10_000));
       else throw Error('This job has changed.');

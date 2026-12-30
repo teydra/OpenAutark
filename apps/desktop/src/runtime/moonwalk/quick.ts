@@ -11,6 +11,10 @@ export const QUICK_MODEL = 'gpt-6-luna';
 
 /** From here on a press goes out: how sure the choice is, its share against the runner-up, and the two questions beside it. */
 const SURE = { confidence: 0.6, share: 0.85, ready: 0.9, several: 0.1 };
+/** The same for a box or pick that is off and stands in the job by its whole name: its neighbours on a form always get a part, "ready" came
+ *  as 0.81 to 1.00 on one and the same page, and one press takes it back. "Without vanilla" names it too; there the model itself is not
+ *  sure (0.2 to 0.3, 30.12.2026). */
+const NAMED = { share: 0.7, ready: 0.75 };
 /** From here on the next press counts as one that cannot be taken back. */
 const LAST_STEP = 0.5;
 /** A screen with more things than this is the worker's. */
@@ -32,6 +36,11 @@ const BESIDE = [
   { type: 'predicate', name: 'several', instructions: 'The JOB names a person or thing, and two or more different entries on this screen fit that name equally well, so one would have to guess which is meant.' },
   { type: 'predicate', name: 'ready', instructions: 'One press on a button or row of this screen, with nothing written first, is the right next step for the JOB, and it is clear which one.' },
 ];
+/** On a form several presses are right at once and text may come after them. Asked as above, the model is sure of none of them. */
+const FORM = {
+  press: PRESS.replace('done? ', 'done? Where several presses are left, the one the JOB names first. '),
+  ready: 'One press on a button, row, box or pick of this screen is a right next step for the JOB, and it is clear which one. That is so while a box or pick the JOB names is not set yet, also when text is written later. It is not so when text has to be written before that press.',
+};
 
 const lineOf = (lines: readonly string[], n: number): string => lines.find((line) => new RegExp(`\\[(?:[a-z ]+ )?${n}\\b`).test(line)) ?? '';
 
@@ -50,18 +59,19 @@ export function quickBody({ job, look, page, did }: Pick<MoonNow, 'job' | 'look'
     const line = lineOf(look.lines, n).replace(/\[(?:[a-z ]+ )?\d{3,4} ?/g, '[').slice(0, 90);
     return safe(line && line !== `[${own}]` ? `${own} – in the line: ${line}` : own);
   };
+  const form = page.order.some((n) => /^(?:box|pick)$/.test(page.kinds[n] ?? '') && page.state[n] === 'off');
   return {
     model: QUICK_MODEL,
     input: safe(`An assistant works ${page.apps ? (page.pc ? 'a window on a Windows PC' : 'an Android phone') : 'a web page in a browser'} for a person, one press at a time.
 JOB: ${job}
 DONE SO FAR: ${did.length ? did.slice(-DID_MOST).join(', ') : 'nothing yet'}
 
-THE SCREEN NOW, line by line. [923 Edit] is a button or row with its number, "field" takes text, "box" is on or off:
+THE SCREEN NOW, line by line. [923 Edit] is a button or row with its number, "field" takes text, "box" is on or off, "pick" is one of several:
 ${look.head}
 ${look.lines.join('\n')}`),
     questions: [
-      { type: 'choice', name: 'press', instructions: PRESS, choices: [...things.map((n) => ({ value: String(n), description: describe(n) })), ...OTHER] },
-      ...BESIDE,
+      { type: 'choice', name: 'press', instructions: form ? FORM.press : PRESS, choices: [...things.map((n) => ({ value: String(n), description: describe(n) })), ...OTHER] },
+      ...(form ? BESIDE.map((one) => (one.name === 'ready' ? { ...one, instructions: FORM.ready } : one)) : BESIDE),
     ],
   };
 }
@@ -86,7 +96,8 @@ export function quickSaid(answer: unknown, now: Pick<MoonNow, 'job' | 'look' | '
   const n = Number(press.choice);
   if (!now.page.order.includes(n) || now.page.kinds[n] === 'field') return { sure, why: 'unreadable' };
   if (rate(final.probability) >= LAST_STEP) return { sure, why: 'last step' };
-  if (sure < SURE.confidence || share < SURE.share || rate(ready.probability) < SURE.ready || rate(several.probability) >= SURE.several) return { sure, why: 'unsure' };
+  const least = /^(?:box|pick)$/.test(now.page.kinds[n] ?? '') && now.page.state[n] === 'off' && named(now, n) ? NAMED : SURE;
+  if (sure < SURE.confidence || share < least.share || rate(ready.probability) < least.ready || rate(several.probability) >= SURE.several) return { sure, why: 'unsure' };
   if (namesake(now, n)) return { sure, why: 'namesake' };
   return { n, sure };
 }
@@ -94,6 +105,13 @@ export function quickSaid(answer: unknown, now: Pick<MoonNow, 'job' | 'look' | '
 /** The words of a text, "Anna's" and "Annas" as "anna". */
 const wordsOf = (text: string): string[] => (text.toLowerCase().match(/[\p{L}\p{N}]+(?:['’]s)?/gu) ?? [])
   .map((word) => word.replace(/['’]s$/, '')).filter((word) => word.length > 2).map((word) => (word.length > 3 ? word.replace(/s$/, '') : word));
+
+/** Whether the whole name of this thing stands in the job, and nothing else here has that name. German bends it: "die große Größe" is Groß. */
+function named({ job, page }: { job: string; page: Pick<MoonPage, 'order' | 'kinds' | 'names'> }, n: number): boolean {
+  const own = wordsOf(page.names[n] ?? '').join(' ');
+  return !!own && new RegExp(` ${own.replaceAll(' ', '(?:e|e?[mnrs])? ')}(?:e|e?[mnrs])? `).test(` ${wordsOf(job).join(' ')} `)
+    && !page.order.some((one) => one !== n && page.kinds[one] !== 'field' && wordsOf(page.names[one] ?? '').join(' ') === own);
+}
 
 /**
  * Whether something else on the screen could be meant just as well: in another line, with the words of the job the chosen thing

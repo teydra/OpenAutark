@@ -7,6 +7,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { moonLiveOf } from '../../browser/moon-live.ts';
 import { startPersonMoon } from '../../browser/moon-person.ts';
+import { glanceAhead } from '../../computer/moon-early.ts';
 import { startPcMoon } from '../../computer/moon-person.ts';
 import { PC_RULES } from '../../computer/moon-rules.ts';
 import { placeNow } from '../../computer/moon-place.ts';
@@ -73,13 +74,15 @@ export function register(table: HandlerTable): void {
   });
 
   table.add('moonwalk.warm', { agent: 'person', secure: true, params: {
-    type: 'object', description: 'The person opened the moon: the model of the job they are about to say gets ready, for a phone or with `pc` for this PC\'s programs. ready false: no account here can work.',
-    properties: { pc: { type: ['boolean', 'null'] } }, additionalProperties: false,
+    type: 'object', description: 'The person opened the moon: the model of the job they are about to say gets ready, for a phone or with `pc` for this PC\'s programs. `look`, with `pc`: they pause, so the window in front is read ahead for it. ready false: no account here can work.',
+    properties: { pc: { type: ['boolean', 'null'] }, look: { type: ['boolean', 'null'] } }, additionalProperties: false,
   } }, (params, ctx) => {
     personsTabs(ctx);
     const o = input(params ?? {});
-    onlyKeys(o, ['pc']);
-    return { ready: warmMoon(ctx.services, optBool(o, 'pc') ? PC_RULES : PHONE_RULES) };
+    onlyKeys(o, ['pc', 'look']);
+    const pc = optBool(o, 'pc');
+    if (pc && optBool(o, 'look')) glanceAhead(ctx.services);
+    return { ready: warmMoon(ctx.services, pc ? PC_RULES : PHONE_RULES) };
   });
 
   table.add('moonwalk.stop', { agent: 'person', secure: true, params: {
