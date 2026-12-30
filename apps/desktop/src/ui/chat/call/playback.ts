@@ -61,10 +61,12 @@ export class PlaybackWatch {
   private readonly deps: PlaybackDeps;
   private lookedAt = 0;
   private movedAt = 0;
-  private samples: number | undefined;
+  /** The newest count to compare with; null: none since the last forget(). */
+  private samples: number | undefined | null = null;
+  private pc: LegPeer | null = null;
   private tickedAt = 0;
   private brokenAt = 0;
-  /** Counts asked for, and the newest one that came: an older one that comes after it says nothing of now. */
+  /** Counts asked for, and the newest one that came or was forgotten: that one and older ones say nothing of now. */
   private asked = 0;
   private used = 0;
   private looks = 0;
@@ -81,7 +83,9 @@ export class PlaybackWatch {
 
   /** At every meter tick: a broken player is seen at once, the samples are looked at once per LOOK_MS. */
   tick(pc: LegPeer | null, audio: LegAudio | null): void {
-    if (!pc || !audio || !this.deps.plays(pc, audio)) return;
+    if (!pc || !audio || !this.deps.plays(pc, audio)) return this.forget();
+    if (pc !== this.pc) this.forget();
+    this.pc = pc;
     const now = this.deps.now();
     const before = this.tickedAt || now;
     this.tickedAt = now;
@@ -89,33 +93,56 @@ export class PlaybackWatch {
     const why = broken(audio);
     if (!why) this.brokenAt = 0;
     else {
+      this.forget();
       this.brokenAt ||= now;
       if (now - this.brokenAt < (this.deps.patience ?? 0)) return;
       if (!this.still) this.movedAt = Math.max(this.movedAt, before); // it played until then
-      if (this.repair(why, now)) this.look(pc, audio, now, true);
+      if (this.repair(why, now)) this.look(pc, audio, now);
       return;
     }
     const soon = this.still && now - this.repairedAt <= LOOK_MS;
-    if (now - this.lookedAt >= (soon ? SOON_MS : LOOK_MS)) this.look(pc, audio, now, false);
+    if (now - this.lookedAt >= (soon ? SOON_MS : LOOK_MS)) this.look(pc, audio, now);
   }
 
-  /** `first`: the count right after a restart, which the next look compares with. */
-  private look(pc: LegPeer, audio: LegAudio, now: number, first: boolean): void {
+  /**
+   * The player broke or was restarted, the sound was cut, or the connection is a new one: no count asked for until now says
+   * whether it plays from here on. The next one is only what the one after it is compared with.
+   */
+  private forget(): void {
+    this.used = this.asked;
+    this.samples = null;
+    this.looks = 0;
+    this.lookedAt = 0;
+  }
+
+  private look(pc: LegPeer, audio: LegAudio, now: number): void {
     this.lookedAt = now;
-    const nth = ++this.asked;
-    void taken(pc).then((counted) => {
-      if (nth < this.used) return;
-      this.used = nth;
-      if (first) this.samples = counted.samples;
-      if (!this.deps.plays(pc, audio) || broken(audio)) return; // the count is from before: the next tick sees what is now
-      this.sound(counted.energy, audio, now);
-      if (!first) this.judge(counted.samples, now);
+    void this.count(pc, audio, now).then((counted) => {
+      if (!counted || this.judge(counted.samples, now)) return;
+      this.forget();
+      this.look(pc, audio, now);
     });
+  }
+
+  /** What the output took since the count before; undefined: this one says nothing of now, or is the first to compare with. */
+  private async count(pc: LegPeer, audio: LegAudio, now: number): Promise<Counted | undefined> {
+    const nth = ++this.asked;
+    const counted = await taken(pc);
+    if (nth <= this.used) return undefined;
+    this.used = nth;
+    if (this.samples === null) {
+      this.samples = counted.samples;
+      this.energy = counted.energy ?? this.energy;
+      return undefined;
+    }
+    if (!this.deps.plays(pc, audio) || broken(audio)) return undefined; // the next tick sees what is now
+    this.sound(counted.energy, audio, now);
+    return counted;
   }
 
   /** How long ago the voice last had sound here; undefined: not known, or it stands still and the runtime was told. */
   async arrived(pc: LegPeer, audio: LegAudio): Promise<number | undefined> {
-    this.sound((await taken(pc)).energy, audio, this.deps.now());
+    await this.count(pc, audio, this.deps.now());
     return this.soundAt === undefined || this.still || broken(audio) || (audio.volume ?? 1) < MIN_VOLUME ? undefined : this.deps.now() - this.soundAt;
   }
 
@@ -129,7 +156,8 @@ export class PlaybackWatch {
     this.energy = energy;
   }
 
-  private judge(samples: number | undefined, now: number): void {
+  /** false: it was restarted just now. */
+  private judge(samples: number | undefined, now: number): boolean {
     const moved = samples === undefined || samples !== this.samples;
     this.samples = samples;
     if (moved) {
@@ -138,9 +166,9 @@ export class PlaybackWatch {
       this.looks = 0;
       this.movedAt = now;
       if (now - this.repairedAt >= LOOK_MS) this.repairs = 0; // it holds; one that breaks again right away is restarted ever more rarely
-      return;
+      return true;
     }
-    if (++this.looks >= STILL_LOOKS || this.still) this.repair('still', now);
+    return !((++this.looks >= STILL_LOOKS || this.still) && this.repair('still', now));
   }
 
   /** Told once, repaired at its pace; false: the last repair still has its time. */
