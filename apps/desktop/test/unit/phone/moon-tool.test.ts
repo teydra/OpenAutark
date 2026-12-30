@@ -51,9 +51,9 @@ test('while it runs, the job stands in the live list with its agent, the phone\'
   await s.run({ job: 'What does Anna ask?' });
   assert.equal(running[0]!.length, 1);
   const [{ id: _id, startedAt: _startedAt, ...seen }] = running[0]!;
-  assert.deepEqual(seen, { agentId: 'ag_ada', agent: 'Ada', phone: 'Test phone', run: 'run_1', step: 'reading the screen' });
-  assert.deepEqual(s.status, ['Moonwalk works on the phone', 'reading the screen']);
-  assert.deepEqual(s.header, ['reading the screen', undefined], 'the chat says the same and lets go at the end');
+  assert.deepEqual(seen, { agentId: 'ag_ada', agent: 'Ada', phone: 'Test phone', run: 'run_1', step: 'choosing the next step' });
+  assert.deepEqual(s.status, ['Moonwalk works on the phone', 'choosing the next step']);
+  assert.deepEqual(s.header, ['reading the screen', 'choosing the next step', undefined], 'the chat says the same and lets go at the end');
   assert.deepEqual(s.live.state().jobs, []);
   const [job] = running[0]!;
   assert.equal(inOwnBrowser(job!, 'ag_ada'), false, 'the agent\'s own browser shows no job that runs on a phone');
@@ -182,7 +182,7 @@ test('a whole job that writes a mail leaves no private word in the chat, the liv
   for (const step of ['tapping on the screen', 'typing into a field']) {
     assert.ok(s.status.includes(step) && s.header.includes(step) && steps.includes(step), step);
   }
-  assert.equal(s.bubble[0], 'Ada: reading the screen');
+  assert.equal(s.bubble[0], 'Ada: choosing the next step');
   assert.equal(s.bubble.at(-1), 'Ada is using this phone');
   assert.doesNotMatch(JSON.stringify([s.status, s.header, steps, s.bubble, s.events]), PRIVATE);
 });

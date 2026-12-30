@@ -48,6 +48,8 @@ export interface MoonWork {
   parts?: MoonJob['parts'];
   /** Finds a press faster than the worker, where it is sure (types.ts). Without it: the company's own (ask-quick.ts). */
   quick?: MoonJob['quick'];
+  /** Phone only: the apps on it, by the names under their icons. One an order names can then be opened by the quick press. */
+  apps?: () => readonly string[];
   /** The page is open; from here on the job may act. */
   opened?(): void;
   /** The job's story in the log, begun with its place in the list (browser/moon-live.ts). */
@@ -91,7 +93,7 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     options.onUsage?.(entry);
   };
   const line = openMoonLine(services, { ...options, onUsage });
-  const quick = work.quick ?? quickAsker(services, { onUsage, fetch: options.fetch, log, safe: (text) => moonSafe(services, text) });
+  const quick = work.quick ?? quickAsker(services, { onUsage, apps: work.apps, fetch: options.fetch, log, safe: (text) => moonSafe(services, text) });
   try {
     if (page.apps && rules) void line.warm('work', rules);
     if (!work.quick) warmQuick(services, options.fetch);
