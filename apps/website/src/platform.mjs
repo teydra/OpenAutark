@@ -45,8 +45,8 @@ const facts = {
   android: {
     title: `${site.name} for Android`,
     h1: `${site.name} for <em>Android.</em>`,
-    lead: 'Your chats, tasks and calls on your phone. Free. You need Autark on a computer.',
-    needs: ['Android 8 or newer.', `${site.name} running on at least one of your computers. Your phone needs a direct connection to the computer. If it cannot connect, update both apps and try the same local network.`],
+    lead: 'Your chats, tasks and calls on your phone. Free. Use it with Autark on your computer; the app from this website also works on the phone alone.',
+    needs: ['Android 8 or newer.', 'A computer is optional: the app from this website can also run a company on the phone alone, with a ChatGPT or Claude plan or an API key (64-bit phone).', 'If you connect a computer, your phone needs a direct connection to it. If it cannot connect, update both apps and try the same local network.'],
     check: `sha256sum ${files.android}`,
     updatePlay: 'Google Play updates the app you installed there. With the direct download: ',
     update: `You do not need this page again. When a new version exists, a line at the top of the app says so: tap <em>Update</em> and confirm. Android installs it over the old one, and your chats stay. The first time, Android asks you to allow installs from ${site.name}. Later updates may install by themselves while the app is idle (Android 12 or newer).`,
@@ -72,12 +72,13 @@ function androidButtons(rel) {
   const buttons = stores.play
     ? `<a class="btn btn--ink btn--lg plat-hero__btn" href="${stores.play}" rel="noopener" data-play>${icon('android')}<span>Get it on Google Play</span></a>${direct('btn--ghost', ANDROID_DIRECT)}`
     : direct('btn--ink plat-hero__btn', ANDROID_BUTTON);
-  return `${chromeLine()}${buttons}<p class="small android-id">${stores.play ? `${ANDROID_DIRECT}: ` : ''}${androidId(rel.android)}</p><div class="prose linux-start" id="steps"><h2>What happens next</h2>${androidSteps()}</div>`;
+  return `${chromeLine()}${buttons}<p class="small android-id">${stores.play ? `${ANDROID_DIRECT}: ` : ''}${androidId(rel.android)}</p>${liteOrWhole()}<div class="prose linux-start" id="steps"><h2>What happens next</h2>${androidSteps()}</div>`;
 }
 const androidSteps = () => installSteps.android(stores.play ? ANDROID_DIRECT : ANDROID_BUTTON, !!stores.play);
+// What Lite lacks, said once and before the download is over; the file of the whole version stands further down (#full).
+const liteOrWhole = () => `<div class="prose linux-start"><h2>Lite or the whole version?</h2><p>${stores.play ? 'The buttons above get' : 'The button above gets'} ${site.name} Lite. <strong>Lite has no floating bubble over other apps and no “Hey ${site.name}”, and your agents cannot see or use your phone’s screen and apps.</strong> The whole version has all three. ${stores.play ? 'If you downloaded Lite from this website, you can change later' : 'You can start with Lite and change later'}: in the app, open <em>Settings › Devices</em> and tap <em>Get</em> next to <em>Whole version</em>, or <a href="#full">download it here</a> and install it over Lite. Your chats stay. Then allow screen access when ${site.name} asks. If Android blocks it, leave it off.</p></div>`;
 // Only website Lite and the whole version are distributed with the same signing key here.
 const androidFull = (rel) => `<h2 id="full">The whole version</h2>
-        <p>The app above is ${site.name} Lite, all that most people need. <strong>With the whole version, agents can also use this phone’s screen for you, if you allow it.</strong> Not sure? Start with Lite. If you downloaded Lite from this website, you can install the whole version over it later and keep your chats.</p>
         <p><a class="btn btn--ghost android-full" href="${site.url}/get/android-full" data-dl="android-full">${ANDROID_FULL}</a></p>
         <p class="small">${androidId(rel.androidFull)}</p>
         ${androidFullSteps(ANDROID_FULL)}

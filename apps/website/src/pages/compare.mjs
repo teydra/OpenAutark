@@ -17,7 +17,7 @@ const cats = [
 // A cell is 'yes' | 'part' | 'no', or [kind, label, note].
 // Order of `v`: same as `cats`.
 const rows = [
-  { k: 'Starts work without a prompt', us: ['yes', '', 'while a computer of yours is on'], v: ['part', 'part', 'yes', 'part', 'yes', 'part'] },
+  { k: 'Starts work without a prompt', us: ['yes', '', 'while your computer or host phone is on'], v: ['part', 'part', 'yes', 'part', 'yes', 'part'] },
   { k: 'A team with roles and delegation', us: 'yes', v: ['no', 'part', 'part', 'yes', 'part', 'part'] },
   { k: 'Humans and agents in the same chats and tasks', us: ['yes', '', 'early'], v: ['part', 'no', 'part', 'yes', 'part', 'part'] },
   { k: 'Runs on your existing ChatGPT or Claude plan', us: 'yes', v: ['yes', 'yes', 'part', 'yes', 'no', 'no'] },
@@ -85,7 +85,7 @@ ${pageHero({
         <h3>Where ${site.name} is different</h3>
         <p>A chat app waits for your next message. ${site.name} uses the same subscriptions, through OpenAI Codex for ChatGPT plans and Claude Code for a paid Claude plan, and turns them into agents that do not wait. A schedule, a timer, a new task, a message or an event wakes them up. They keep goals and open tasks between conversations, hand work to each other, and work in your browser and files on your own PC. Chats, tasks and memory are stored on your disk.</p>
         <h3>When to pick a chat app instead</h3>
-        <p>When you want to talk something through, get a quick answer or write together, a chat app is simpler. It also works from anywhere, while ${site.name} agents only work while your computer is on. You can keep both: the chat app for conversations, ${site.name} for work that should get done while you do something else.</p>
+        <p>When you want to talk something through, get a quick answer or write together, a chat app is simpler. It also works from anywhere, while ${site.name} agents only work while the computer or Android phone they run on is on. You can keep both: the chat app for conversations, ${site.name} for work that should get done while you do something else.</p>
 
         <h2 id="coding-agents">${site.name} vs. coding agents</h2>
         <p>OpenAI Codex and Claude Code are excellent at one focused job: reading a code base, changing it, running commands and checking the result. They come from the model providers themselves and improve quickly.</p>
@@ -139,7 +139,7 @@ ${pageHero({
           <li><strong>Signing.</strong> Version <span data-rel="windows-v">${rel.windows.version}</span> of the Windows installer is code-signed, though SmartScreen may warn once while the new certificate builds reputation. Both Mac downloads contain the same app, notarized by Apple. ${release.renamed ? 'The Mac update that replaces itself has not run on a real Mac yet' : 'Mac updates are a manual download for now'}.</li>
           <li><strong>Guard rails are new and coarse.</strong> In Trust AI mode agents have full access and text steers them; three switches can make the app ask before its own tools spend, message or post, and before the pay, send or post buttons it recognises in its browser. Secure mode asks before every command, but leaves a site open after you allow it always, does not check what an allowed command touches, and has no spending limit: it refuses stored cards and the pay or order buttons it recognises in its browser, but a purchase it cannot see or recognise is not stopped by code. If you need fine-grained policies enforced by the tool, this is not yet the tool.</li>
           <li><strong>A vague request is still a gamble.</strong> How much an agent does on its own varies by model and by run. Sometimes it asks where it could have found out.</li>
-          <li><strong>One of your computers has to be on.</strong> Agents keep working from the tray with the window closed, but only while a computer of your company is on.</li>
+          <li><strong>Something of yours has to be on:</strong> a computer, or an Android phone that runs the company. On a computer, agents keep working from the tray with the window closed.</li>
           <li><strong>Built for one person first.</strong> You can invite colleagues, but this is early; products built for teams are further along.</li>
           <li><strong>Young open-source project.</strong> The source code is public under Apache-2.0 on <a href="${release.repoUrl}" rel="noopener">GitHub</a>, but it has no outside audit and few contributors yet.</li>
         </ul>

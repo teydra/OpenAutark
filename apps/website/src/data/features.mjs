@@ -169,7 +169,7 @@ export const groups = [
       { id: 'local-voice', icon: 'wave', title: 'Local speech', status: 'available',
         text: 'Speech-to-text and reading aloud with models that run on your own computer, downloaded when you pick them.' },
       { id: 'phone', icon: 'phone', title: 'Your phone', status: 'available',
-        text: 'On Android, use My ID to link your user, then add a company. On iPhone, use the company code shown under iPhone or older Autark app. Live chats, tasks and notifications need a working connection.' },
+        text: 'On Android, use My ID to link your user and add a company, or start one on the phone with the app from this website. On iPhone, use the company code shown under iPhone or older Autark app. Live chats, tasks and notifications need a working connection.' },
       { id: 'remote', icon: 'devices', title: 'Several PCs', status: 'available',
         text: 'Connect your own computers with your My ID and they work as one: equal devices, each with every change. Colleagues join with the Company ID. Agents work on the machine that has the files.' },
     ],

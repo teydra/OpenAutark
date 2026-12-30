@@ -19,7 +19,7 @@ export default function downloadPage(rel) {
     windows: `Code-signed. Windows may show a blue box once: choose <em>“More info”</em>, check that the publisher is <strong>Open Source Developer Meral Anna Hees</strong>, and only then choose <em>“Run anyway”</em>. Otherwise choose <em>“Don’t run”</em>. The install needs no admin rights; Windows then asks for one optional permission so agents can operate the screen. You can say <em>No</em>.`,
     mac: `Apple notarized the app in both the DMG and the ZIP.`,
     linux: `A <em>.deb</em> for Ubuntu and Linux Mint, an AppImage for other Linux. Both open without a terminal.`,
-    android: stores.play ? `Get Lite from Google Play or this website. You need Autark on a computer.` : `Start with Lite. One download, with each step shown. Connect to your computer with your My ID.`,
+    android: stores.play ? `Get Lite from Google Play or this website. Lite has no floating bubble, no “Hey ${site.name}”, and agents cannot use your phone’s screen.` : `${site.name} Lite: no floating bubble, no “Hey ${site.name}”, agents cannot use your phone’s screen. The whole version has these. Works with your computer or on the phone alone.`,
     iphone: `Install the app from the <a href="${stores.apple}" rel="noopener">App Store</a>, then connect it to your company using the code for <em>iPhone or older Autark app</em> in the PC’s My ID menu.`,
   };
 
@@ -52,7 +52,7 @@ ${pageHero({
     <div class="prose">
       <h2 id="needs">What you need</h2>
       <ul>
-        <li><strong>A computer with Windows 10 or 11 (x64), macOS (Apple silicon or Intel), or Linux x64.</strong> ${site.name} is built and tested against an ordinary 8 GB RAM laptop; the heavy AI work happens at your AI provider unless you choose a local model. Your phone joins a company that runs on a PC.</li>
+        <li><strong>A computer with Windows 10 or 11 (x64), macOS (Apple silicon or Intel), or Linux x64.</strong> ${site.name} is built and tested against an ordinary 8 GB RAM laptop; the heavy AI work happens at your AI provider unless you choose a local model. An Android phone can join a company on your computer, or run one by itself with the app from this website.</li>
         <li><strong>At least one AI.</strong> A ChatGPT plan (used through OpenAI Codex), a paid Claude plan (used through Claude Code), an API key, or a local model server (Ollama, LM Studio, llama.cpp, vLLM). Claude Free cannot run agents.</li>
         <li><strong>An internet connection</strong> for your AI provider, for updates and for the local search model, which is downloaded the first time it is needed (about 135 MB).</li>
       </ul>

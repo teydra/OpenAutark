@@ -43,7 +43,7 @@ test('in Google Play: its button comes first and is the main one, the direct dow
   const main = mainOf(android);
   assert.equal(mainButtons(main).length, 1);
   assert.ok(mainButtons(main)[0].includes(`href="${PLAY}"`));
-  assert.ok(main.includes('You need Autark on a computer.') && main.includes('If you downloaded Lite from this website'));
+  assert.ok(main.includes('also works on the phone alone') && main.includes('If you downloaded Lite from this website'));
   assert.ok(main.includes('Use the Google Play button above instead.'));
   assert.doesNotMatch(main, /switch it off|from inside the app/i);
   inOrder(main, [`href="${PLAY}"`, '/get/android"', 'class="small android-id"', 'What happens next', 'In Google Play', 'My ID', '<details', androidDialogs.keep[0], 'id="full"', '/get/android-full"']);
