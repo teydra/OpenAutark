@@ -152,6 +152,7 @@ test('better words: they replace the first ones in the chat\'s field and the tas
         }
         await button('Stop dictation').click();
         const now = await holds(PLAIN);
+        if (placesCaret) assert.ok(await field.evaluate((node) => document.activeElement === node), 'the field keeps the cursor while it is spoken into');
         if (placesCaret) await page.waitForFunction(() => window.caretPlaced, undefined, { timeout: 15_000 });
         return now;
       },

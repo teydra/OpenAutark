@@ -8,6 +8,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 
 ## 0.3.77-beta.13
 - In a company with several CEOs, any CEO's device can now decline a request to join with the Company ID, also one that names another CEO; before, such a request stayed until it ran out. Accepting it stays with that CEO's own devices. In a browser at the plain address, a person's page now says that their settings open at the HTTPS address. Nothing to repair.
+- On a PC, the empty message field keeps the cursor when a dictation is started with the mouse. Before, the spoken words appeared, but whoever typed on right after them typed into nothing until they clicked into the field again. Nothing to repair.
 
 ## 0.3.77-beta.12
 
