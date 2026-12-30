@@ -9,12 +9,15 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { loaderMarkup } from '../../shared/brand/loader.ts';
 import { AI_VOICE_NOTICE, recordingNotice } from '../../shared/model/call.ts';
 import { avatarInitials, avatarPaletteIndex } from '../../shared/text/avatar-looks.ts';
+import { deviceChoices, type DeviceKind } from '../chat/call/device-list.ts';
+import { DeviceCaret } from './device-rows.ts';
 import { pageFinder } from './guest-finder.ts';
 import { guestInvitation, MAX_GUEST_TEXT, type GuestGone, type GuestTrouble } from './guest-link.ts';
-import { browserMedia, GuestRoom } from './guest-room.ts';
+import { browserMedia } from './guest-browser.ts';
+import { GuestRoom } from './guest-room.ts';
 import { BigScreen, LiveChat, RoundButton, SharedStage, TileGrid, Video, type Look, type StageTile } from './stage.ts';
 
-type Icon = 'microphone' | 'microphone-slash' | 'speaker-high' | 'speaker-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'chat-circle' | 'phone-disconnect' | 'info' | 'x';
+type Icon = 'microphone' | 'microphone-slash' | 'speaker-high' | 'speaker-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'chat-circle' | 'phone-disconnect' | 'info' | 'x' | 'caret-down';
 
 const PHONE = '(max-width: 640px)';
 const ABOUT = 'This call is encrypted. Sound and video go directly between the people in it, so their devices can see each other’s IP address. Where that does not work, they go through a relay server, which cannot see or hear them.';
@@ -71,13 +74,18 @@ function Switches(props: { room: GuestRoom }): ComponentChild {
   const { room } = props;
   const { muted, volume } = room.state;
   const camera = !!room.state.camera;
+  const { devices } = room.state;
+  const pick = (kind: DeviceKind, id: string) => void room.pick(kind, id);
+  /** A button with the small caret for the devices behind it (none where there is nothing to choose). */
+  const withCaret = (key: string, label: string, kinds: DeviceKind[], button: ComponentChild) => h('span', { key, class: 'meeting-mute' }, button,
+    h(DeviceCaret<Icon>, { label, look, sections: devices ? deviceChoices(devices, devices.picked, kinds, pick) : [] }));
   return [
-    h(RoundButton<Icon>, { key: 'mic', look, icon: muted ? 'microphone-slash' : 'microphone', label: muted ? 'Unmute' : 'Mute', on: muted, tone: muted ? 'off' : undefined, onClick: () => void room.toggleMute() }),
+    withCaret('mic', 'Audio devices', ['output', 'input'], h(RoundButton<Icon>, { look, icon: muted ? 'microphone-slash' : 'microphone', label: muted ? 'Unmute' : 'Mute', on: muted, tone: muted ? 'off' : undefined, onClick: () => void room.toggleMute() })),
     h(RoundButton<Icon>, {
       key: 'speaker', look, icon: volume ? 'speaker-high' : 'speaker-slash', word: 'Speaker',
       label: volume ? 'Turn speaker off' : 'Turn speaker on', tone: volume ? undefined : 'off', onClick: () => room.toggleSpeaker(),
     }),
-    hasCamera() && h(RoundButton<Icon>, { key: 'camera', look, icon: camera ? 'video-camera' : 'video-camera-slash', label: camera ? 'Turn camera off' : 'Turn camera on', word: 'Camera', on: camera, pressed: camera, onClick: () => void room.toggle('camera') }),
+    hasCamera() && withCaret('camera', 'Choose camera', ['camera'], h(RoundButton<Icon>, { look, icon: camera ? 'video-camera' : 'video-camera-slash', label: camera ? 'Turn camera off' : 'Turn camera on', word: 'Camera', on: camera, pressed: camera, onClick: () => void room.toggle('camera') })),
   ];
 }
 
@@ -177,6 +185,12 @@ function Page(props: { fragment: string }): ComponentChild {
     query.addEventListener('change', follow);
     addEventListener('pagehide', leave);
     return () => { query.removeEventListener('change', follow); removeEventListener('pagehide', leave); };
+  }, []);
+  useEffect(() => {
+    const seeDevices = () => void room.lookAtDevices();
+    seeDevices(); // named already where this browser allowed the page before
+    navigator.mediaDevices?.addEventListener?.('devicechange', seeDevices);
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', seeDevices);
   }, []);
   const join = () => void room.join(props.fragment, name.trim());
   const { phase, gone } = room.state;

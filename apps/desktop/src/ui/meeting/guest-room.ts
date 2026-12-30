@@ -8,12 +8,11 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CallMember } from '../../shared/model/call.ts';
 import type { CallShareKind } from '../../shared/model/call-share.ts';
+import type { DeviceKind } from '../chat/call/device-list.ts';
 import type { MediaRelay } from '../../shared/model/media-relay.ts';
-import { DEFAULT_STUN } from '../../shared/model/relay.ts';
-import { microphoneConstraints, openCapture } from '../../shared/voice/capture.ts';
-import { PeopleAudio, type PeerLike } from '../chat/call/people-audio.ts';
-import { handheld, type PeerMedia } from '../chat/call/people-media.ts';
-import { analyserMeter, METER_MS, Speaking } from '../chat/call/speaking.ts';
+import { PeopleAudio } from '../chat/call/people-audio.ts';
+import type { PeerMedia } from '../chat/call/people-media.ts';
+import { METER_MS, Speaking } from '../chat/call/speaking.ts';
 import type { Finder } from '../../shared/link/find/finder.ts';
 import { cleanGuestName, guestInvitation, joinAsGuest, type GuestGone, type GuestPerson, type GuestSession } from './guest-link.ts';
 import { meetingScene, shareKey, trackShares, type MeetingScene, type Picture } from './meeting-model.ts';
@@ -261,6 +260,7 @@ export class GuestRoom {
     const asked: Promise<boolean> = this.media.openMic(() => without(MIC_LOST)).then(() => {
       if (this.mic !== asked) return false;
       this.hear(HUMAN_ID, this.media.voice());
+      void this.lookAtDevices(); // allowed now: the browser names them
       return true;
     }, () => without(MIC_PROBLEM));
     return asked;
@@ -273,6 +273,51 @@ export class GuestRoom {
     if (muted && phase !== 'join' && phase !== 'over' && !await this.openMic()) return;
     this.set({ muted: !muted });
     this.audio?.setMuted(!muted);
+  }
+
+  /** Reads again what can be chosen: after the browser allowed a device, and when one comes or goes. */
+  async lookAtDevices(): Promise<void> {
+    if (this.media.devices) this.set({ devices: await this.media.devices() });
+  }
+
+  /** A microphone, speaker or camera from the list ('': the standard one), before joining or during the meeting. */
+  async pick(kind: DeviceKind, id: string): Promise<void> {
+    const taken = this.media.pick?.(kind, id);
+    await this.lookAtDevices(); // the mark moves at once
+    await taken;
+    if (kind === 'camera' && this.state.camera) await this.swapCamera(this.state.camera);
+  }
+
+  /** The camera picked now takes the shown one's place; the others keep the picture until it is there. */
+  private async swapCamera(old: MediaStream): Promise<void> {
+    const ask = ++this.asks.camera;
+    const wanted = () => ask === this.asks.camera && this.state.camera === old;
+    let next: MediaStream;
+    try {
+      try { next = await this.media.openCamera(); } catch {
+        if (!wanted()) return;
+        for (const track of old.getTracks()) track.stop(); // a phone opens one camera at a time
+        next = await this.media.openCamera();
+      }
+    } catch {
+      if (wanted()) { this.dropPicture('camera', old); this.set({ problem: CAMERA_PROBLEM }); }
+      return;
+    }
+    const track = next.getVideoTracks()[0];
+    if (!wanted() || !track) { for (const item of next.getTracks()) item.stop(); return; }
+    this.set({ camera: next });
+    this.heed('camera', next, track);
+    this.sendPictures();
+    for (const item of old.getTracks()) item.stop();
+  }
+
+  /** A picture ends with its device; a picked camera that is unplugged gives way to the standard one. */
+  private heed(kind: CallShareKind, stream: MediaStream, track: MediaStreamTrack): void {
+    const device = track.getSettings?.().deviceId;
+    track.addEventListener('ended', () => {
+      if (kind === 'camera' && device && device === this.state.devices?.picked.camera && this.state.camera === stream) void this.swapCamera(stream);
+      else this.dropPicture(kind, stream);
+    });
   }
 
   /** Start or stop one source without disturbing the other. */
@@ -293,7 +338,7 @@ export class GuestRoom {
       for (const item of stream.getTracks()) item.stop();
       return;
     }
-    track.addEventListener('ended', () => this.dropPicture(kind, stream));
+    this.heed(kind, stream, track);
     if (kind === 'screen') {
       // The picker can still return a window, or a tab with its own audio box unchecked.
       const tracks = stream.getAudioTracks();
@@ -303,7 +348,10 @@ export class GuestRoom {
       else for (const item of tracks) item.stop();
       const problem = sound && !tabSound ? TAB_SILENT : this.state.problem === TAB_SILENT ? undefined : this.state.problem;
       this.set({ screen: stream, tabSound, problem });
-    } else this.set({ camera: stream, ...(this.state.problem === CAMERA_PROBLEM ? { problem: undefined } : {}) });
+    } else {
+      this.set({ camera: stream, ...(this.state.problem === CAMERA_PROBLEM ? { problem: undefined } : {}) });
+      void this.lookAtDevices();
+    }
     this.sendPictures();
   }
 
@@ -364,84 +412,5 @@ export class GuestRoom {
   }
 }
 
-/** Some phones leave the level to the hardware buttons. Mute works independently of it. */
-function canSetVolume(): boolean {
-  try {
-    const probe = new Audio();
-    probe.volume = 0.5;
-    return probe.volume === 0.5;
-  } catch { return false; }
-}
-
 const TAB_ENDED = 'Tab sound stopped. Stop sharing and choose your tab again to try again.';
 const TAB_SILENT = 'Sharing without sound. Choose a browser tab and allow tab audio to include it.';
-const TAB_PICKER = {
-  video: { displaySurface: 'browser' }, audio: true,
-  selfBrowserSurface: 'exclude', surfaceSwitching: 'exclude', systemAudio: 'exclude',
-  monitorTypeSurfaces: 'exclude', windowAudio: 'exclude',
-} as const;
-
-/** The browser's own devices. The first click that needs sound opens the audio context. */
-export function browserMedia(): GuestMedia {
-  const players = new Map<string, HTMLAudioElement>();
-  const adjustable = canSetVolume();
-  let volume = 100;
-  const apply = (player: HTMLAudioElement) => {
-    if (adjustable && volume) player.volume = volume / 100;
-    player.muted = !volume;
-  };
-  let context: AudioContext | undefined;
-  let out: MediaStreamAudioDestinationNode | undefined;
-  let mic: MediaStream | undefined;
-  // the voice goes through one node of its own: a microphone allowed later is heard without a new connection
-  const output = () => {
-    context ??= new AudioContext();
-    void context.resume().catch(() => undefined);
-    return out ??= context.createMediaStreamDestination();
-  };
-  return {
-    voice: () => output().stream,
-    async openMic(lost) {
-      const node = output();
-      const opened = (await openCapture({ mediaDevices: navigator.mediaDevices, constraints: microphoneConstraints() })).stream as MediaStream;
-      try {
-        if (node !== out) throw new Error('Closed meanwhile');
-        context!.createMediaStreamSource(opened).connect(node);
-      } catch (error) { for (const track of opened.getTracks()) track.stop(); throw error; }
-      mic = opened;
-      opened.getAudioTracks()[0]?.addEventListener('ended', () => { if (mic === opened) { mic = undefined; lost(); } });
-    },
-    openCamera: () => navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }),
-    tabCapture: !handheld() && Number(/Chrom(?:e|ium)\/(\d+)/.exec(globalThis.navigator?.userAgent ?? '')?.[1]) >= 107,
-    openScreen: (withSound) => navigator.mediaDevices.getDisplayMedia(withSound ? TAB_PICKER : { video: true, audio: false }),
-    peer: (relays) => new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }, ...relays], bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
-    videoCodecs: () => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [],
-    large: !handheld(),
-    adjustable,
-    setVolume(percent) {
-      volume = percent;
-      for (const player of players.values()) {
-        apply(player);
-        // A tap can also resume sound the browser blocked when the stream arrived.
-        if (volume && player.paused) void player.play().catch(() => undefined);
-      }
-    },
-    play(key, stream) {
-      const player = players.get(key) ?? (stream ? new Audio() : undefined);
-      if (!player) return;
-      players.set(key, player);
-      if (stream) apply(player);
-      player.autoplay = true;
-      if (player.srcObject !== stream) player.srcObject = stream;
-      if (stream) void player.play().catch(() => undefined); else players.delete(key);
-    },
-    meter: (stream) => analyserMeter(context ?? null, stream),
-    close() {
-      for (const track of mic?.getTracks() ?? []) track.stop();
-      for (const player of players.values()) player.srcObject = null;
-      players.clear();
-      void context?.close().catch(() => undefined);
-      mic = undefined; out = undefined; context = undefined;
-    },
-  };
-}
