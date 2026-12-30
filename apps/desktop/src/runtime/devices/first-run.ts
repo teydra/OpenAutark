@@ -90,9 +90,14 @@ export function isSetUp(s: Pick<RuntimeServices, 'settings' | 'db'>): boolean {
   return true;
 }
 
+/** The mark itself, for a commit that makes the company with it. */
+export function keepSetUp(db: RuntimeServices['db']): void {
+  new KvRepo(db).set(COMPANY.ns, COMPANY.key, true, Date.now());
+}
+
 /** A company that exists before its first-run cards are through (remote/own-company.ts): the mark alone, the step stays. */
 export function markSetUp(s: Pick<RuntimeServices, 'db'>): void {
-  leaveHome(s.db, () => new KvRepo(s.db).set(COMPANY.ns, COMPANY.key, true, Date.now()));
+  leaveHome(s.db, () => keepSetUp(s.db));
 }
 
 /**

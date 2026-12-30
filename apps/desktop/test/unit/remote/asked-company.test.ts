@@ -161,11 +161,10 @@ test('the Manager greets once: after a start that broke off, and when Start is p
       return s.settings.update(patch as never, how);
     } } });
     await assert.rejects(foundAsked(Object.create(looking(s, async () => {}), { settings: { value: settings } }))!(), /went off/);
-    assert.deepEqual([greetings().length, isSetUp(s)], [1, false], 'broken off between the greeting and the end');
-    const rest = foundAsked(looking(s, async () => {}))!;
-    s.settings.update({ profile: { name: 'Kim' } }); // the greeting would read differently now
-    await rest();
-    assert.deepEqual([greetings().length, isSetUp(s)], [1, true]);
+    assert.deepEqual([greetings().length, isSetUp(s)], [1, true], 'broken off right before "done": the company stands, the phone gets its key');
+    assert.equal(foundAsked(looking(s, async () => {})), undefined, 'nothing is left to make');
+    new Onboarding({ services: () => s }).start(); // its cards on the PC
+    assert.equal(greetings().length, 1);
     s.chats.send({ conversationId: greetings()[0]!.chat, body: 'Yes, show me', authorId: HUMAN_ID, authorKind: 'human', deliver: false });
     new Onboarding({ services: () => s }).start();
     assert.equal(greetings().length, 1);
