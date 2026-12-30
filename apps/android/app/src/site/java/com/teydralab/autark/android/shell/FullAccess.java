@@ -111,7 +111,7 @@ public final class FullAccess {
     }
 
     private static void state(Context context, String device, PageLink.Reply reply) {
-        if (ShellReturn.need(context, COMES_MS)) { reply.result(Json.map("state", "on")); return; }
+        if (ShellReturn.need(context, COMES_MS)) { reply.result(Json.map("state", "on", "sdk", Build.VERSION.SDK_INT)); return; }
         ShellWhy why = ShellReturn.why();
         if (why == ShellWhy.PAIR) ask(context, device, FORGOTTEN);
         else if (why == ShellWhy.SETUP) ask(context, device, "An AI agent needs it, and debugging is off. Tap to switch it on again.");

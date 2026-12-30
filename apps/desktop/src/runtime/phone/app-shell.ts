@@ -19,6 +19,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
 import { pendingCalls } from '../../shared/flow/pending.ts';
 import type { PhoneUseReply } from '../../shared/api/methods-phone.ts';
+import type { AppCallMissing } from '../../shared/model/app-calls.ts';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import { takeSerial } from '../files/shell-phone.ts';
@@ -39,6 +40,8 @@ const LOOK_MS = 250;
 /** What one phone's ADB may move through the meeting server in a day: half of that phone's share there. */
 export const SHELL_RELAY_BYTES = 32 * 1024 * 1024;
 const DAY_MS = 86_400_000;
+/** Android 13: the first where the call helper runs (AppCallLine.java). */
+const CALL_SDK = 33;
 /** Serials remembered after their end: adb or an agent may still name one. */
 const KEPT = 50;
 
@@ -71,6 +74,8 @@ export interface ShellOpened { serial?: string; program?: string; why?: string }
 export interface AppShell {
   /** Opens ADB to this phone, or gives the one that is open. */
   open(deviceId: string): Promise<ShellOpened>;
+  /** What a call's sound (calls/app/line.ts) still needs on this phone, asked of the phone itself; undefined: nothing. */
+  missing(deviceId: string): Promise<AppCallMissing | undefined>;
   /** The serial of the one that is open. */
   serialOf(deviceId: string): string | undefined;
   /** The phone behind a serial made here, also after its end. */
@@ -165,10 +170,28 @@ export function appShell(deps: AppShellDeps): AppShell {
     });
   }
 
+  const stateOf = async (deviceId: string) => await call(deviceId, { do: 'state' }, STATE_MS) as { state?: string; why?: string; sdk?: number } | undefined;
+
+  async function missing(deviceId: string): Promise<AppCallMissing | undefined> {
+    const use = deps.useOf(deviceId);
+    if (use === undefined) return 'away';
+    if (deps.agentsOff(deviceId)) return 'agents';
+    if (use === 'off') return 'screen';
+    if (!deps.here && !await adb.available().catch(() => false)) return 'adb';
+    try {
+      const told = await stateOf(deviceId);
+      if (told?.state === 'on') return typeof told.sdk === 'number' && told.sdk < CALL_SDK ? 'android' : undefined;
+      return told?.state === 'none' || told?.state === 'waiting' ? told.state : 'off';
+    } catch (error) {
+      const { code } = error as { code?: string };
+      return code === 'bad_request' ? 'old' : code === 'off' ? 'agents' : 'away'; // a state is refused only where agents are off on the phone
+    }
+  }
+
   async function start(door: Door): Promise<ShellOpened> {
     const { deviceId } = door;
     const ask = (args: Record<string, unknown>, waitMs = ASK_MS) => call(deviceId, args, waitMs);
-    const told = await ask({ do: 'state' }, STATE_MS) as { state?: string; why?: string } | undefined;
+    const told = await stateOf(deviceId);
     if (told?.state === 'none') return { why: CANNOT };
     if (told?.state !== 'on') return told?.state === 'waiting' && told.why ? { why: String(told.why).slice(0, 300) } : {};
     const full = spent(deviceId);
@@ -246,6 +269,7 @@ export function appShell(deps: AppShellDeps): AppShell {
 
   return {
     open,
+    missing,
     serialOf: (deviceId) => { const door = doors.get(deviceId); return door?.ready ? door.serial : undefined; },
     deviceOf: (serial) => (serial === undefined ? undefined : made.get(serial)),
     relayed: (deviceId) => !deps.direct(deviceId),

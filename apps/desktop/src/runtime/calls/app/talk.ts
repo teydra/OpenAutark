@@ -90,8 +90,6 @@ export class AppCallTalk {
     if (!voice || !voice.candidates().some(({ offer }) => offer.available && TRANSPORT[offer.id] === 'webrtc')) return { why: NO_VOICE };
     const pipe = s.phones?.fullAccessPipe;
     if (!pipe) return { why: NO_ACCESS };
-    // ADB through the relay is capped per day (phone/app-shell.ts): a call's sound would soon run into it
-    if (s.phones?.relayed?.(target.deviceId)) return { why: `${CANNOT}: your phone needs to be on the same network as this PC.` };
 
     const { sim } = target;
     const told: Told = {};
