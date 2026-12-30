@@ -121,7 +121,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         again = true;
         continue;
       }
-      if (took.back === 'mine') { // a plan its owner keeps to themselves (plan-owner.ts): it goes out again, above what came
+      if (took.back === 'mine') { // a plan its owner keeps to themselves (plan-owner.ts), or a role that ended (company/role-words.ts): it goes out again, above what came
         if (line && !newer(wire, line, from, self)) continue;
         sync.feed.put(took.wire.k, took.wire.id, { ...line, gone: false, l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id });
         again = true;

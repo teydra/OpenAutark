@@ -11,17 +11,19 @@
 // started with --company=<id>, and leaves the login item to the first company. 12.1.3: "Wake while closed" alone registers the
 // same task, agent or units, never a login item; only both switches off remove them; when the session began (sessionStart).
 // 27.12.2026, Linux: the drop-ins for the scopes the app runs in (what systemd does after a memory kill, and after an end with an error).
-// Owns: these assertions only. Never: runs schtasks, launchctl or systemctl, registers a task or touches the real profile.
+// 30.12.2026, Linux: the watcher of a run; where this user has a systemd session also for real, with services of the test's own, removed after it.
+// Owns: these assertions only. Never: runs schtasks or launchctl, registers a task or touches the real profile.
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { linuxScreen } from '../../../src/host/linux-screen.ts';
 import { sessionStart, windowsSignedInAt } from '../../../src/host/session-start.ts';
-import { applyLauncher, autostartFile, linuxAutostartEntry, linuxUnits, macLaunchAgent, type LauncherDeps } from '../../../src/main/launcher-tasks.ts';
+import { applyLauncher, autostartFile, linuxAutostartEntry, linuxUnits, macLaunchAgent, runCommand, type LauncherDeps } from '../../../src/main/launcher-tasks.ts';
 import { CRASH_DELAY, armDueStart, crashQuery, windowsTaskName, windowsTaskXml } from '../../../src/main/launcher-windows.ts';
 
 const MIN = 60_000;
@@ -288,6 +290,60 @@ test('Linux: systemd leaves the app alone when a program in its scope is killed 
   await applyLauncher('off', { ...off.deps, scope: 'app-autark-' });
   assert.deepEqual(readdirSync(path.join(off.deps.configHome, 'systemd', 'user', 'app-autark-.scope.d')), ['memory.conf'], 'with both switches off too');
   assert.deepEqual(off.calls, [reload]);
+});
+
+test('Linux: each run gets one watcher, named after its process; none with both switches off', async () => {
+  const h = harness('linux', 'linux-watch');
+  const deps = { ...h.deps, pid: 4711, dataDir: '/home/ann/$x data' };
+  const watchers = () => h.calls.filter(([command]) => command === 'systemd-run');
+  await applyLauncher('login', deps);
+  const [call] = watchers();
+  assert.deepEqual(call.slice(0, 8), ['systemd-run', '--user', '--quiet', '--collect', '--unit=autark-launcher-watch-4711', '--', '/bin/sh', '-c']);
+  assert.deepEqual(call.slice(9), ['sh', '4711', path.join('/home/ann/$$x data', 'run-state.json'), 'autark-launcher.service'], 'doubled for systemd');
+  assert.doesNotMatch(call[8].replaceAll('$$', ''), /\$/);
+  await applyLauncher('wake', { ...deps, name: 'Autark company-2', company: 'company-2' });
+  assert.equal(watchers()[1][4], '--unit=autark-company-2-launcher-watch-4711');
+  await applyLauncher('off', deps);
+  assert.equal(watchers().length, 2);
+  assert.deepEqual(h.lines, []);
+
+  const failing = harness('linux', 'linux-watch-fails', { 'systemd-run --user': 1 });
+  await applyLauncher('login', { ...failing.deps, pid: 4711 });
+  assert.match(failing.lines.join('\n'), /^no watcher: .*failed$/);
+  failing.lines.length = 0;
+  await applyLauncher('login', { ...failing.deps, pid: 4711, run: async () => ({ code: 1, stdout: '', stderr: 'Unit autark-launcher-watch-4711.service was already loaded or has a fragment file.' }) });
+  assert.deepEqual(failing.lines, [], 'the one that watches already is enough');
+});
+
+const systemd = process.platform === 'linux' && spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore' }).status === 0;
+test('Linux: a killed app is started again by our service; a quit stays a quit, a newer run is left alone', { skip: !systemd && 'no systemd session of this user here', timeout: 60_000 }, async (t) => {
+  const units = path.join(process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid!()}`, 'systemd', 'user');
+  mkdirSync(units, { recursive: true });
+  const run = (name: string, state: (pid: number) => object) => {
+    const h = harness('linux', name);
+    const app = spawn('sleep', ['300'], { stdio: 'ignore' });
+    const deps: LauncherDeps = { ...h.deps, name: `Autark ${name} ${process.pid}`, pid: app.pid, run: (command, args, ms) => (command === 'systemd-run' ? runCommand : h.deps.run)(command, args, ms) };
+    const { serviceName } = linuxUnits(deps), started = path.join(deps.home, 'started');
+    mkdirSync(deps.home, { recursive: true });
+    mkdirSync(deps.dataDir, { recursive: true });
+    writeFileSync(path.join(deps.dataDir, 'run-state.json'), JSON.stringify(state(app.pid!)));
+    writeFileSync(path.join(units, serviceName), `[Service]\nType=oneshot\nExecStart=/bin/touch "${started}"\n`);
+    t.after(() => { app.kill('SIGKILL'); rmSync(path.join(units, serviceName), { force: true }); spawnSync('systemctl', ['--user', 'daemon-reload']); });
+    return { app, deps, h, came: () => existsSync(started) };
+  };
+  const killed = run('killed', (pid) => ({ state: 'running', at: 1, pid }));
+  const quit = run('quit', () => ({ state: 'quit', by: 'person', at: 1 }));
+  const newer = run('newer', (pid) => ({ state: 'running', at: 1, pid: pid * 10 }));
+  const alive = run('alive', (pid) => ({ state: 'running', at: 1, pid }));
+  const all = [killed, quit, newer, alive];
+  assert.equal(spawnSync('systemctl', ['--user', 'daemon-reload']).status, 0);
+  for (const { deps } of all) { await applyLauncher('login', deps); await applyLauncher('login', deps); }
+  assert.deepEqual(all.flatMap(({ h }) => h.lines), []);
+  for (const { app } of [killed, quit, newer]) app.kill('SIGKILL');
+  for (let i = 0; i < 300 && !killed.came(); i++) await wait(100);
+  assert.equal(killed.came(), true, 'started again');
+  await wait(6000); // the others may look up to 5 s later
+  assert.deepEqual([quit, newer, alive].map((one) => one.came()), [false, false, false]);
 });
 
 test('B-072: another company keeps its own task, LaunchAgent, units and entry, started with --company=<id>; the first stays as it was', async () => {

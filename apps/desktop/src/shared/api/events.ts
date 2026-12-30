@@ -108,6 +108,8 @@ export interface EventMap {
   'link.up': { deviceId: string };
   /** Runtime only (rpc/scopes.ts): a model call of the agent has had more of the chat – the PCs linked to the one that runs it hear of it (devices/sync/notices.ts). */
   'chat.had': { conversationId: string; agentId: string };
+  /** Runtime only (rpc/scopes.ts): a person was made a CEO or is one no longer, decided on this device (people/service.ts) – the company passes it on (company/role-words.ts). */
+  'person.role': { id: string; role: 'ceo' | 'member' };
   /** To a phone itself (devices/phones/link.ts), never on the bus: it has another way to this PC; what went over the way before may be lost. */
   'link.way': Record<string, never>;
   'pwa.updated': PwaState;

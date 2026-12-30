@@ -6,8 +6,8 @@
 
 export { CUT_LINK, codeLink, companyIdMatches, companyIdOf, isCompanyQr, isNewCompanyId, isPairText, newCompanyIdOf, pairText, personalIdOf, readAddress, readCode, readPairCode, roleText, type PairCode } from './codes.ts';
 export {
-  GRANT_MAX, LEAVE_KEYS_MAX, addOk, addText, backOk, backText, certOk, certText, goneOk, goneText, leaveOk, leaveText, openGrant, removalOk, removalText, rowOk, rowText, sealGrant, sealedLength,
-  type Back, type Cert, type Gone, type Leave, type Removal, type RowBody, type RowDevice, type RowUser, type SignedRow,
+  GRANT_MAX, LEAVE_KEYS_MAX, ROLE_COUNT_MAX, addOk, addText, backOk, backText, certOk, certText, goneOk, goneText, leaveOk, leaveText, openGrant, removalOk, removalText, roleWordOk, roleWordText, rowOk, rowText, sealGrant, sealedLength,
+  type Back, type Cert, type Gone, type Leave, type Removal, type RoleWord, type RowBody, type RowDevice, type RowUser, type SignedRow,
 } from './proofs.ts';
 export { HAVE_MAX, isHave, isMark, markOf, openAbout, readAbout, sealAbout, type About } from './about.ts';
 export {
