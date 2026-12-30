@@ -75,6 +75,43 @@ export class JobNext extends JobEnds {
     return true;
   }
 
+  /** The things of the page the worker was shown for this answer. */
+  private shown: ReadonlySet<number> = new Set();
+
+  /**
+   * A number that follows words written in the same answer, while the page brought a button the worker never saw: in a chat Send
+   * comes only once something is written, and Haiku pressed Attach in its place (2 of 10 messages, 30.12.2026). It looks again.
+   * Where nothing new came, as on a login page, the answer goes on.
+   */
+  protected newButton(c: MoonLine, line: string): boolean {
+    const { page, shown } = this;
+    if (!page.apps || !this.wrote || c.do !== 'press' || c.n === undefined || c.ahead !== undefined || page.kinds[c.n] === 'field') return false;
+    if (!/^(?:type|add|change|secret)$/.test(this.lastOne?.do ?? '')) return false;
+    const come = page.order.find((n) => !shown.has(n) && page.kinds[n] !== 'field');
+    if (come !== undefined) this.drop(line, `a new button came with the words: "${(page.names[come] ?? '').slice(0, 40)}"`);
+    return come !== undefined;
+  }
+
+  /** The worker was just told that a quick press went back for the order it is at. */
+  private leftAlready = false;
+
+  /** What quick presses did, for the worker's next question; and what it knows once it has read that and the page. */
+  protected tellWorker(): string[] {
+    this.shown = new Set(this.page.order);
+    const told = this.meanwhile.splice(0);
+    this.leftAlready = told.length > 0 && this.did.slice(this.last?.did ?? 0).at(-1) === WENT_BACK;
+    return told;
+  }
+
+  /** "Go back." was done by the quick press, the worker read that and went back once more, out of the app (30.12.2026). It is asked
+   *  again first; an order that takes two steps back gets the second one then. */
+  protected backTwice(c: MoonLine, line: string): boolean {
+    if (!this.leftAlready || c.do !== 'back' || this.acted) return false;
+    this.leftAlready = false;
+    this.drop(line, 'the program went back for this order already. This page is where that led: go back again only if the order wants to go further back');
+    return true;
+  }
+
   /** What a display was asked about already: it can't be read, and one look has to be enough. */
   private readonly looked = new Set<string>();
 
