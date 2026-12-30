@@ -3396,9 +3396,10 @@ row, menus, panels – read the space from `space.ts`, and every command in `pag
   chat directly above its messages, the first child of the chat column under the chat header; a fixed clamp height, so
   header cells and composer never move; the chat's own surface colour, pill tabs and one 1 px line
   (`styles/chat-area.css`) – visibly part of the chat, not like the global pane. The chat header's "Chat tabs" cell
-  toggles it (pressed state and a dot); open per chat (`lib/shell-state.ts` `wf.chatAreas`). On the phone it takes
-  42 % of the chat column and gives way first when the keyboard is up, the messages stay readable under it; its menu's
-  Full view gives it the chat body above the composer, as on a computer. Chat details (`ChatPanel`) is details only.
+  toggles it (pressed state and a dot); on a computer open per chat (`lib/shell-state.ts` `wf.chatAreas`), and its menu's
+  Full view gives it the chat body above the composer. On the phone it always has that body, in the messages' place:
+  Back, the cell or a swipe to the right brings the messages back, and leaving the chat closes it, so a chat opens on its
+  messages (30.12.2026). Chat details (`ChatPanel`) is details only.
 * **An agent's own area** (space `agent:<id>`, kept by the agent): the lower half of the agent page's Browser view
   (`team/AgentBrowser.tsx`, two fixed halves), under the live view of the agent's own browser.
 
@@ -3411,7 +3412,7 @@ desktop the Pin button (below), the address slot (the address alone at rest – 
 only where a global pane exists – and history on click, Ctrl+L or a new tab, `Omnibox.tsx`; the find field on Ctrl+F;
 the path on a file or folder tab) and
 one menu cell (`PaneMenu.tsx`: find, zoom, mute, Mark a region into the composer, DevTools, copy address, system
-browser, send page to chat, History, Reopen closed tab, Full view, on a path tab with a linked PC "Open on" – per
+browser, send page to chat, History, Reopen closed tab, Full view (not on the phone), on a path tab with a linked PC "Open on" – per
 surface). Back/Forward/Reload are only faint on
 a blank or app tab – nothing shifts. Tab rules are pure in `browser-model.ts`. A native page hides only under what
 lies over its slot (`native-surface.ts`: a dialog, popover, menu or toast; for a chat's or an agent's area also the

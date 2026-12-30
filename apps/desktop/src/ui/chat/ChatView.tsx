@@ -16,7 +16,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
-import { chatsLoading, conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messages, messagesFor, readWhileLoading } from '../lib/store.ts';
+import { chatsLoading, conversationMap, ensureConversation, isMobile, listIsLive, loadMessages, markRead, messages, messagesFor, readWhileLoading } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { readsLocal, storeRead } from '../lib/local-store.ts';
 import { session, sessionConfirmed } from '../lib/session.ts';
@@ -132,7 +132,7 @@ function ChatBody(props: { conversationId: string; embedded?: boolean }) {
     <div class={`chat-view${panel ? ' with-panel' : ''}`}>
       {!embedded && <ChatHeader chat={chat} />}
       <div class="chat-body">
-        <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
+        <section class={`chat-column${area && (isMobile.value || fullView.value === chatSpace(conversationId)) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
           {area && <ChatArea chat={chat} />}
           {!embedded && <MeetingBar conversationId={conversationId} />}
           <AppCallBar chat={chat} />

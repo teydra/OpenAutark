@@ -2,7 +2,7 @@
 // the zoom (kept per site), Mute, Mark a region, DevTools, Copy address, and Open in system browser;
 // on the Screen tab Mark a region; Keep tab on an agent's preview tab; All tabs (the list of the surface's tabs, a popover
 // at this cell – TabsMenu.tsx); in the desktop app History (Ctrl+H, a popover at this cell too) and Reopen closed tab;
-// Full view (on the phone only over a chat's messages: its global tabs fill the screen anyway). 21.11.2026: on every tab "Open on ›" (a PC of any person) and, on a tab with a share key,
+// Full view (not on the phone, where a surface always fills the screen). 21.11.2026: on every tab "Open on ›" (a PC of any person) and, on a tab with a share key,
 // "Share with ›" (other people) – each opens its own menu at this cell in the first one's place (share-tab.ts builds both
 // from pane-targets.ts); on a website "Share in chat". A fixed cell; the menu is text only, and over a page the native
 // view hides while it is open (native-surface.ts).
@@ -98,7 +98,7 @@ export function PaneMenu(props: { id: string | undefined }) {
         { label: 'Reopen closed tab', hint: `${modKey}Shift+T`, onSelect: () => void reopenTab(space) },
       ] : []),
     ] },
-    ...(!isMobile.value || space.startsWith('chat:') ? [{ items: [{ label: full ? 'Exit full view' : 'Full view', onSelect: () => toggleFullView(space) }] }] : []),
+    ...(!isMobile.value ? [{ items: [{ label: full ? 'Exit full view' : 'Full view', onSelect: () => toggleFullView(space) }] }] : []),
   ];
   return (
     <>

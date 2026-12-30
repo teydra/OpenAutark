@@ -347,7 +347,7 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   await areaCell.click();
   await area.waitFor({ state: 'detached' });
 
-  // ---- 640 × 480: the phone layout, the chat's area above the composer, the same strip
+  // ---- 640 × 480: the phone layout, the chat's area in the messages' place, the same strip
   await size(640, 480);
   await page.waitForSelector('.mobile-shell');
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, first.id);

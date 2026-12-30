@@ -147,10 +147,8 @@ test('a chat\'s area opens below the chat header row in one fixed height, attach
   assert.match(rule(sheet, '.chat-column.area-full > .chat-area'), /height:\s*auto/, 'full view: the column above the composer');
   assert.match(rule(sheet, '.chat-area .browser-strip'), /background:\s*var\(--surface\)/, 'the chat\'s colour');
   assert.match(rule(css('workspace-browser.css'), '.browser-strip'), /background:\s*var\(--chrome\)/, 'the global pane\'s strip stays chrome-coloured');
-  // 1.10.5: on the phone an open tab hid every message of its chat
-  const phone = css('mobile.css');
-  assert.match(rule(phone, '.mobile-shell .chat-area'), /flex:\s*0 1 auto;\s*height:\s*clamp\(\d+px,\s*42%,\s*100% - 240px\)/, 'the phone: a share too, and it gives way when the keyboard takes the room');
-  assert.doesNotMatch(phone, /message-scroller[^{}]*\{[^}]*display:\s*none/, 'the phone hides no messages; only full view does');
+  // 30.12.2026 (the owner): on the phone the open area is the whole chat, never a share above the messages
+  assert.doesNotMatch(css('mobile.css'), /\.chat-area/, 'no size of its own on the phone');
 });
 
 test("where the row has room, the global pane's tab strip is the title row above the pane, clear of the caption and the frame's cells", () => {

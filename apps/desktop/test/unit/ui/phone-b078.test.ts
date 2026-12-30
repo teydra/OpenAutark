@@ -446,8 +446,8 @@ test('a swipe counts only away from the edges, clearly sideways and long enough'
   assert.ok(OWNS_SIDEWAYS.includes('[role="application"]') && OWNS_SIDEWAYS.includes('.browser-touch'), 'a drag in the mirrored PC browser stays with the page');
 });
 
-test('F30: a swipe towards the right that starts on a message replies to it, also under an open area; everything else stays', () => {
-  assert.equal(chatSwipe('messages', 'msg_1'), 'reply', 'on a message: reply – the messages show with the area open too (1.10.5)');
+test('F30: a swipe towards the right that starts on a message replies to it; everything else stays', () => {
+  assert.equal(chatSwipe('messages', 'msg_1'), 'reply', 'on a message: reply');
   assert.equal(chatSwipe('area', 'msg_1'), 'area', 'towards the left: the area, as before');
   assert.equal(chatSwipe('messages', undefined), 'messages', 'not on a message (the area, a status line, a task card, empty room): the area closes');
   assert.equal(SWIPED_MESSAGE, 'article.message[data-message-id]', 'only a text message\'s row (status lines and task cards are no article)');

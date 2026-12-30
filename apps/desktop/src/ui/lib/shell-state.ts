@@ -8,7 +8,7 @@ import { computed, signal } from '@preact/signals';
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
 import { navigate } from './router.ts';
-import { conversationMap, shownConversationId } from './store.ts';
+import { conversationMap, isMobile, shownConversationId } from './store.ts';
 
 /** The chat's side panel: its details, or the context its agent's model got (chat/ChatContext.tsx). */
 export type ChatPanel = 'details' | 'context';
@@ -56,22 +56,32 @@ export function toggleChatPanel(conversationId: string, panel: ChatPanel): void 
   setChatPanel(conversationId, panels.kept.peek()[conversationId] === panel ? null : panel);
 }
 
-/** The open chat's area is open (remembered per chat on this device). */
+/** The chat whose area is open on the phone, where it takes the messages' place: never remembered, a chat opens on its messages. */
+const phoneArea = signal<string | null>(null);
+
+/** The open chat's area is open (on a computer remembered per chat on this device). */
 export const chatAreaOpen = computed(() => {
   const id = shownConversationId.value;
-  return id ? areas.kept.value[id] === true : false;
+  return id ? isChatAreaOpen(id) : false;
 });
 
 export function isChatAreaOpen(conversationId: string): boolean {
-  return areas.kept.value[conversationId] === true;
+  return isMobile.value ? phoneArea.value === conversationId : areas.kept.value[conversationId] === true;
 }
 
 export function setChatArea(conversationId: string, open: boolean): void {
-  areas.set(conversationId, open ? true : null);
+  if (!isMobile.peek()) areas.set(conversationId, open ? true : null);
+  else if (open) phoneArea.value = conversationId;
+  else leavePhoneArea(conversationId);
+}
+
+/** The person left the chat or closed its area. */
+export function leavePhoneArea(conversationId: string): void {
+  if (phoneArea.peek() === conversationId) phoneArea.value = null;
 }
 
 export function toggleChatArea(conversationId: string): void {
-  setChatArea(conversationId, !areas.kept.peek()[conversationId]);
+  setChatArea(conversationId, !isChatAreaOpen(conversationId));
 }
 
 export const paletteOpen = signal(false);
