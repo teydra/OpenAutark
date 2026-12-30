@@ -14,7 +14,7 @@ import { againIn, PACE } from '../../shared/flow/again.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { loginChoice, useValue, USE_AUTO, USE_LOCAL, USE_OFF, PLAN_DICTATION, HEAR_CLAUDE } from '../../shared/model/models-uses.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import { NO_TRANSCRIPTION, type Account } from '../../shared/model/providers.ts';
+import { HEARING_ONLY_PROVIDERS, NO_TRANSCRIPTION, type Account } from '../../shared/model/providers.ts';
 import { functionStatus, loginsFor, STT_LOGINS, type SttLogin } from '../models/functions.ts';
 import { listenerBills } from './listen-transcribe.ts';
 import { readStored } from '../../shared/voice/heard.ts';
@@ -91,7 +91,10 @@ export function hearingWays(s: Hears): HearingWay[] {
   try { choice = useValue(s.settings.get().routing, 'stt'); } catch { /* a stub without settings: nothing picked */ }
   const picked = functionStatus(s, 'stt').choice;
   const service = picked ? s.accounts.get(picked.accountId) : undefined;
-  return hearingOrder(choice, service !== undefined && accountCharge(service) === 'paid', listenerBills(s));
+  const order = hearingOrder(choice, service !== undefined && accountCharge(service) === 'paid', listenerBills(s));
+  // 18.1.15: a stored Deepgram key is there to be heard with, so with nothing picked it goes before the plan
+  if (choice === USE_AUTO && service && HEARING_ONLY_PROVIDERS.includes(service.provider)) return ['service', ...order.filter((way) => way !== 'service')];
+  return order;
 }
 
 /** The plan login that hears now, and what it is asked before; undefined: none is ready here, or the choice leaves it out. */

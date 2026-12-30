@@ -257,3 +257,20 @@ test('account check identifies only HTTP 401 as a refused stored or environment 
     key = 'synthetic-key-123456';
   }
 });
+
+test('openai: Ultrafast is asked for at OpenAI itself, never at another server that speaks its API', async () => {
+  const asked: { url: string; tier: unknown }[] = [];
+  const fetch = async (url: string, init: { body?: unknown }) => {
+    asked.push({ url: String(url), tier: JSON.parse(String(init.body)).service_tier });
+    return new Response('{}', { status: 400 });
+  };
+  const engine = new OpenAiEngine({ apiKey: async () => KEY, fetch: fetch as never });
+  const run = async (baseUrl: string | undefined, serviceTier?: 'ultrafast') => {
+    await engine.run(turnInput({ account: account({ provider: 'openai', auth: 'api', baseUrl }), model: 'gpt-6.2-sol', serviceTier }).input); // the refusal ends it
+    return asked.at(-1)!.tier;
+  };
+  assert.equal(await run(undefined, 'ultrafast'), 'ultrafast');
+  assert.equal(await run(undefined), undefined);
+  assert.equal(await run('http://127.0.0.1:9/v1', 'ultrafast'), undefined);
+  assert.equal(asked.length, 3);
+});

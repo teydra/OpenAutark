@@ -1,6 +1,8 @@
 // Whether a live voice's sound really comes out on this device. The provider and the runtime only know that the voice spoke; the
 // page can see more: the output takes samples from the connection all the time, also while the voice is silent or no packet
 // comes, so a count that stands still means nothing plays the voice – as does an audio element that failed or was paused.
+// A player that failed or was paused is first played again at once, untold: Android drops one whose output it takes away (a call's
+// new sound mode), and nobody else brings it back (10.1.56). Once between two looks: one that breaks again is still at the look.
 // It does not see a phone that swallows the sound further down (another speaker, volume 0): the phone says that itself.
 // It also keeps when there was sound last, for the runtime, which alone knows that the voice spoke (ARRIVAL): a player that
 // gives none, or silence from the provider, leaves the samples running and only their energy stands still.
@@ -52,6 +54,8 @@ async function taken(pc: LegPeer): Promise<Counted> {
 export class PlaybackWatch {
   private readonly deps: PlaybackDeps;
   private lookedAt = 0;
+  /** A dead player was played again at once since the last look. */
+  private resumed = false;
   private movedAt = 0;
   private samples: number | undefined;
   private looks = 0;
@@ -66,15 +70,20 @@ export class PlaybackWatch {
     this.deps = deps;
   }
 
-  /** At every meter tick while the voice should be heard; looks once per LOOK_MS. */
+  /** At every meter tick while the voice should be heard: a dead player is seen at once, the samples are looked at once per LOOK_MS. */
   tick(pc: LegPeer, audio: LegAudio): void {
     const now = this.deps.now();
+    if (!this.still && !this.resumed && dead(audio)) {
+      this.resumed = true;
+      this.deps.repair('play');
+    }
     if (now - this.lookedAt < LOOK_MS) return;
     this.lookedAt = now;
     this.movedAt ||= now;
     void taken(pc).then((counted) => {
       this.sound(counted.energy, audio, now);
-      this.judge(counted.samples, !!audio.error || audio.paused === true, now);
+      this.judge(counted.samples, dead(audio), now);
+      this.resumed = false;
     });
   }
 
@@ -115,6 +124,11 @@ export class PlaybackWatch {
     this.repairAt = this.looks + Math.min(MAX_LOOKS, REPAIR_LOOKS * 2 ** Math.floor(this.repairs / 2));
     this.deps.repair(step(this.repairs++));
   }
+}
+
+/** What the player says of itself: it failed or was paused. */
+function dead(audio: LegAudio): boolean {
+  return !!audio.error || audio.paused === true;
 }
 
 /** The gentler repair first, then in turn. */

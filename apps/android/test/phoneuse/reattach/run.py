@@ -174,11 +174,14 @@ stubs = {
             java.util.Map<String,Object> login(String language, boolean fresh) throws Missed, InterruptedException;
             String place();
             String id();
+            default java.util.Map<String,Object> live(String language) throws Missed, InterruptedException { return null; }
         }
         static PlanHearing of(Pc pc, Object kept) { return new PlanHearing(); }
         void upToDate() throws InterruptedException {} // each attach asks for it; PlanHearingTest holds what it does
         static java.util.Map<String,Object> loginParams(Object... args) { throw new AssertionError(); }
+        static java.util.Map<String,Object> liveParams(Object... args) { throw new AssertionError(); }
     """,
+    package + ".phoneuse.FluxPass": "static final long ASK_MS = 1;",
 }
 
 with TemporaryDirectory() as out:
