@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.77-beta.13
+- Meetings: microphone, speaker and camera are chosen the same way in the app and on the website, from the small arrow beside Mute and beside Camera (in the app the camera's arrow also has its picture settings). Guests in a browser could choose none of them before; in the app, calls now list every camera, not only front and back. A device that is unplugged gives way to the standard one. Nothing to repair.
 - Windows: the desktop broker no longer stops when four or more companies on one PC are connected to it at the same time. Before, it ended for all of them and started again a few seconds later: a step on the screen could break off, and after a restart with automatic sign-in the screen could stay unlocked. How I check: `broker.log` in `C:\ProgramData\AutarkDesktopBroker` shows `worker failed: IOException` with an old broker. The new broker comes with this version, but Windows asks once for a Yes; whoever chose Later finds it under Settings > General.
 - In a company with several CEOs, any CEO's device can now decline a request to join with the Company ID, also one that names another CEO; before, such a request stayed until it ran out. Accepting it stays with that CEO's own devices. In a browser at the plain address, a person's page now says that their settings open at the HTTPS address. Nothing to repair.
 

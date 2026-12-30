@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
 import { hostGuests, joinAsGuest, type HostEvents, type HostedGuest } from '../../../src/ui/meeting/guest-link.ts';
-import { browserMedia, GuestRoom, type GuestMedia } from '../../../src/ui/meeting/guest-room.ts';
+import { browserMedia } from '../../../src/ui/meeting/guest-browser.ts';
+import { GuestRoom, type GuestMedia } from '../../../src/ui/meeting/guest-room.ts';
 import { GuestReadingPlayer } from '../../../src/ui/meeting/guest-reading-player.ts';
 import { FakeChannel, FakePeer, SDP } from '../../helpers/fake-rtc.ts';
 import { guestNet } from '../../helpers/guest-net.ts';
@@ -594,18 +595,21 @@ test('lines keep who wrote them: a guest with a member\'s name is a guest', { ti
 
 /** The browser a guest has: every microphone and sound output opened in it, and the prompts it shows. */
 function browser(t: TestContext) {
-  const seen = { mics: [] as FakeTrack[], prompts: [] as Array<PromiseWithResolvers<void>>, outputs: [] as Array<{ closed: boolean }>, broken: false };
+  const seen = { mics: [] as FakeTrack[], prompts: [] as Array<PromiseWithResolvers<void>>, outputs: [] as Array<{ closed: boolean }>, broken: false, unplugged: false, asked: [] as Array<string | undefined> };
   class Output {
     closed = false;
     constructor() { seen.outputs.push(this); }
     async resume() { /* it plays */ }
     async close() { this.closed = true; }
     createMediaStreamDestination() { return { stream: new FakeStream([new FakeTrack('audio')]) }; }
-    createMediaStreamSource() { if (seen.broken) throw new Error('another sample rate'); return { connect() { /* heard */ } }; }
+    createMediaStreamSource() { if (seen.broken) throw new Error('another sample rate'); return { connect() { /* heard */ }, disconnect() { /* gone */ } }; }
     createAnalyser() { return { fftSize: 0, getFloatTimeDomainData() { /* silence */ } }; }
   }
   const mediaDevices = {
-    async getUserMedia() {
+    async getUserMedia(constraints?: { audio?: { deviceId?: { exact: string } } }) {
+      const id = constraints?.audio?.deviceId?.exact;
+      seen.asked.push(id);
+      if (id && seen.unplugged) throw Object.assign(new Error('not there'), { name: 'OverconstrainedError' });
       const prompt = Promise.withResolvers<void>();
       seen.prompts.push(prompt);
       await prompt.promise;
@@ -656,6 +660,24 @@ test('a microphone the sound output does not take is closed again', async (t) =>
   seen.prompts[0].resolve();
   await assert.rejects(asked);
   assert.equal(open().mics, 0);
+  media.close();
+});
+
+test('a picked microphone that is pulled out during the call gives way to the standard one, without a word', async (t) => {
+  const { seen, open } = browser(t);
+  const media = browserMedia();
+  let lost = 0;
+  await media.pick!('input', 'usb');
+  const first = media.openMic(() => { lost++; });
+  await until('the browser asks', () => seen.prompts.length === 1);
+  seen.prompts[0].resolve();
+  await first;
+  seen.unplugged = true;
+  seen.mics[0].dispatchEvent(new Event('ended'));
+  await until('the browser asks for the standard one', () => seen.prompts.length === 2);
+  seen.prompts[1].resolve();
+  await until('it took over', () => seen.mics[0].stopped);
+  assert.deepEqual([seen.asked, open().mics, lost], [['usb', 'usb', undefined], 1, 0]);
   media.close();
 });
 
