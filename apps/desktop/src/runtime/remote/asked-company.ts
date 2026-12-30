@@ -117,7 +117,8 @@ const PLANS_MS = 2 * 60_000;
  * mode, Secure (ui/onboarding/first-run-model.ts aboutDefaults); Settings changes both, on the phone too. What comes back is
  * the rest, for when the company's parts run: the plans come by themselves only until it is set up (accounts/adoption.ts), so
  * the look for them ends first, or its time; then the ordinary Start (onboarding/service.ts) makes the Manager's greeting, the
- * meeting and the mark at which the company makes its key. A start that broke off in between is made up for by the next.
+ * meeting and the mark at which the company makes its key. A start that broke off before
+ * the company stood is made up for by the next; broken off right before "done", its cards show once on the PC.
  */
 export function foundAsked(s: RuntimeServices, plansMs = PLANS_MS): (() => Promise<void>) | undefined {
   const asked = askedAt(s.host.app.dataDir);
