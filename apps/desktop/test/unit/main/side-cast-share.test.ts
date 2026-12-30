@@ -42,7 +42,7 @@ test('nobody at the PC: the watcher gets the page, its box first; an end of the 
   await r.renew();
   assert.deepEqual(r.log, ['box', 'lent'], 'a renewal moves nothing again');
   await r.caster.cast({ tab: TAB, on: false });
-  assert.deepEqual(r.log, ['box', 'lent', 'own', 'home']);
+  assert.deepEqual(r.log, ['box', 'lent', 'home', 'own']);
 });
 
 test('somebody at the PC keeps the page until the watcher presses in it; in the app\'s window again it goes home', async () => {
@@ -78,7 +78,7 @@ test('a watcher that names no box holds nothing', async () => {
   r.clock.now += AWAY_MS;
   await r.renew();
   await r.caster.cast({ tab: TAB, on: true });
-  assert.deepEqual(r.log, ['box', 'lent', 'own', 'home']);
+  assert.deepEqual(r.log, ['box', 'lent', 'home', 'own']);
 });
 
 test('lent pages: only a painted, loaded one; laid out again it stays, newly shown it does not', () => {

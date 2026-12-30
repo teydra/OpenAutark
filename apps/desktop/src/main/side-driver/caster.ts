@@ -124,7 +124,7 @@ export class SideCaster {
     if (cast && cast.tab !== tab) { this.stop(id, undefined, true); cast = undefined; } // its page was made anew: cast that one
     if (!cast) cast = this.start(id, tab, view);
     else {
-      if (view ? !sameView(view, cast.view) : cast.view) { cast.view = view; if (view) this.fit(cast); else this.unfit(cast); } // a new box, or none any more
+      if (view ? !sameView(view, cast.view) : cast.view) { cast.view = view; if (view) this.fit(cast); else { this.deps.lend?.(id, false); this.unfit(cast); } } // a new box, or none any more
       this.share(cast); // a new cast asks in its start, once its box is on
     }
     this.renew(cast);
@@ -276,6 +276,8 @@ export class SideCaster {
     const cast = this.casts.get(id);
     if (!cast || (only && cast !== only)) return;
     this.casts.delete(id);
+    // Home first, while the picture still runs: the page goes from the watcher's box straight to its pane's, not over the host's own size.
+    if (!again) { try { this.deps.release?.(id); } catch { /* the page is gone with its window */ } }
     try { this.unfit(cast); } catch { /* the page is gone: nothing to give back */ }
     cast.ended = true;
     for (const off of cast.offs) off();
@@ -287,7 +289,6 @@ export class SideCaster {
     cast.pending = undefined;
     void cast.tab.cdp.send('Page.stopScreencast').catch(() => undefined);
     void cast.tab.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => undefined);
-    if (!again) { try { this.deps.release?.(id); } catch { /* the page is gone with its window */ } }
   }
 
   private frame(cast: Cast, event: ScreencastFrame): void {

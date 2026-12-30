@@ -65,7 +65,7 @@ async function main() {
     await caster.cast({ tab: ID, on: true, view: VIEW });
     await until(async () => (await width()) === VIEW.width, 'lent again');
     await caster.cast({ tab: ID, on: false });
-    await until(async () => (await width()) === PANE.width, 'the end of the watch');
+    await until(async () => (await width()) === PANE.width, 'the end of the watch').catch(async (error) => { throw Error(`${error.message}: ${await width()} px wide, in its pane: ${inPane()}`); });
     assert.ok(inPane(), 'visible after the watch');
   } finally {
     caster.stopAll();

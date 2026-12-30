@@ -6,10 +6,13 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.78-beta.1
+
+- The browser in the side bar on a phone or tablet: a page that its PC shows in its own narrow pane too now takes the full size of the phone or tablet while it is used there, or while nobody was at the PC for two minutes. Before, it kept the pane's width and looked narrow there. Back at the PC, in Autark's window, the page has the pane's size again. Nothing to repair.
+
 ## 0.3.77-beta.13
 - Windows: the desktop broker no longer stops when four or more companies on one PC are connected to it at the same time. Before, it ended for all of them and started again a few seconds later: a step on the screen could break off, and after a restart with automatic sign-in the screen could stay unlocked. How I check: `broker.log` in `C:\ProgramData\AutarkDesktopBroker` shows `worker failed: IOException` with an old broker. The new broker comes with this version, but Windows asks once for a Yes; whoever chose Later finds it under Settings > General.
 - In a company with several CEOs, any CEO's device can now decline a request to join with the Company ID, also one that names another CEO; before, such a request stayed until it ran out. Accepting it stays with that CEO's own devices. In a browser at the plain address, a person's page now says that their settings open at the HTTPS address. Nothing to repair.
-- The browser in the side bar on a phone or tablet: a page that its PC shows in its own narrow pane too now takes the full size of the phone or tablet while it is used there, or while nobody was at the PC for two minutes. Before, it kept the pane's width and looked narrow there. Back at the PC, in Autark's window, the page has the pane's size again. Nothing to repair.
 
 ## 0.3.77-beta.12
 
