@@ -25,6 +25,8 @@ const MISSING: Record<AppCallMissing, string> = {
   android: 'Calls ring for you: an agent can talk only on Android 13 or newer.',
 };
 const UNHEARD = 'Autark gets no sound from this app on your phone, so its calls ring for you. Choose the agent again to retry.';
+/** The full Android app: Full access can be set up on this device. */
+const FULL_APP = /\bAutarkFullAccess\/1\b/.test(navigator.userAgent);
 const DECIDES = 'decides';
 
 export function PhoneCalls() {
@@ -36,12 +38,15 @@ function PhoneCallRows() {
   const access = useCallWatch();
   const { apps = [], others = 'off', exceptions = [], helpers = [], helperUnavailable } = list.data ?? {};
   const answers = apps.some((rule) => rule.mode === 'agent' && rule.agentId);
-  const phone = useAsync(async () => (answers && can('appCalls.missing') ? rpc.call('appCalls.missing') : undefined), [answers]);
+  const phone = useAsync(async () => ((answers || FULL_APP) && can('appCalls.missing') ? rpc.call('appCalls.missing') : undefined), [answers]);
   useEffect(() => { // back from the app's own page of Full access
     const again = () => { if (document.visibilityState === 'visible') void phone.reload(); };
     document.addEventListener('visibilitychange', again);
     return () => document.removeEventListener('visibilitychange', again);
   }, [answers]);
+  const missing = phone.data?.missing;
+  // Shown where an agent needs it, and while it is on, so that it can be turned off.
+  const fullAccess = FULL_APP && (answers || (phone.data && (!missing || missing === 'waiting' || missing === 'android')));
   const ready = phone.data && (phone.data.missing ? MISSING[phone.data.missing] : ANSWERS);
   const save = async (change: () => Promise<unknown>) => {
     await act(change, 'Could not save');
@@ -68,7 +73,7 @@ function PhoneCallRows() {
           <button type="button" class="button secondary small" onClick={openCallAccess}>Open Android settings</button>
         </Row>
       )}
-      {/\bAutarkFullAccess\/1\b/.test(navigator.userAgent) && (
+      {fullAccess && (
         <Row label="Full access on this phone" hint="Lets an agent answer and talk on calls.">
           <button type="button" class="button secondary small" onClick={() => { location.href = 'autark-app:full-access'; }}>Open</button>
         </Row>
