@@ -82,6 +82,9 @@ export interface TaskChange {
   after: Record<string, unknown>;
 }
 
+/** A question that stood on a person's to-do before the open one (no block: it had none), and the message that asked it. */
+export interface EarlierAsk { block?: UiBlock; messageId?: string }
+
 /** What a task keeps across turns and owners (the ledger column: one JSON container, read as it is by older PCs too). */
 export interface TaskLedger {
   facts?: string[]; // lines learned or decided, kept for whoever works on it next
@@ -97,6 +100,7 @@ export interface TaskLedger {
   repeatFrom?: number; // the time a repeating task's next round counts from, when not its `at`: after "Later", and a monthly one's first day
   timeSet?: { by: string; at: number }; // who set its time (`at` or repeat) and when (tasks/create.ts, service.ts update): a time an agent set on its own task wakes it as its own note (tasks/due.ts)
   hidden?: true; // a person's to-do its agent took out of their list while nothing is needed of them (tasks.save shown); its time or a new question shows it again
+  earlier?: EarlierAsk[]; // the last questions it had before this one: a late answer to one of them is no answer to the open one (runtime/tasks/earlier-ask.ts)
   watch?: TaskWatch; // wakes the owner at each change of what it watches (runtime/watch)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
   theirs?: number; // a task a plugin made: when a person first changed, gave, paused, timed or finished it – from then on it is the person's, for good, and the plugin changes it no more (runtime/tasks/changes.ts takeInHand, rpc/plugin-writes.ts)

@@ -39,7 +39,8 @@ test('a new question stands in the same line and its answer closes the to-do; {}
   const changed = await h.save('ag_ida', { id, notes: 'The printer needs it today, so one is enough.', ask: { type: 'choice', options: ['Round', 'Square'] } });
   assert.equal(changed.error, false, changed.text);
   const task = h.tasks.get(id)!;
-  assert.deepEqual([task.title, task.messageId, task.widget?.id], [before.title, before.messageId, before.widget?.id], 'title, line and block stay the same ones');
+  assert.deepEqual([task.title, task.messageId], [before.title, before.messageId], 'title and line stay the same ones');
+  assert.notEqual(task.widget?.id, before.widget?.id, 'a question of its own');
   assert.match(h.chats.message(task.messageId!)!.body, /printer needs it today[\s\S]*Square/);
 
   await h.save('ag_ida', { id, ask: {} });
@@ -47,9 +48,30 @@ test('a new question stands in the same line and its answer closes the to-do; {}
   assert.doesNotMatch(h.chats.message(task.messageId!)!.body, /```ui/);
 
   await h.save('ag_ida', { id, ask: { type: 'confirm' } });
-  await h.tasks.answer({ taskId: id, answer: { confirmed: true }, by: HUMAN_ID });
+  await h.tasks.answer({ taskId: id, answer: { confirmed: true, asked: h.tasks.get(id)!.widget!.id }, by: HUMAN_ID });
   assert.equal(h.tasks.get(id)!.status, 'done');
   assert.match((await h.save('ag_ida', { id, ask: { type: 'confirm' } })).text, /is closed/);
+});
+
+test('a yes to the old question never answers the new one: the to-do stays open and its agent reads which one was meant', async () => {
+  const h = setup();
+  const made = await h.save('ag_ida', { title: 'Send the draft?', for: 'person', notes: 'The draft for the printer is ready.', ask: { type: 'choice', options: ['Yes', 'No'] } });
+  const id = (JSON.parse(made.text) as { taskId: string }).taskId;
+  const old = h.tasks.get(id)!;
+  assert.equal((await h.save('ag_ida', { id, ask: { type: 'choice', question: 'Delete the draft?', options: ['Yes', 'No'] } })).error, false);
+  const answers = () => h.chats.messages(old.messageId ? h.chats.message(old.messageId)!.conversationId : '', { limit: 50 }).filter((line) => line.kind === 'answer');
+
+  await h.tasks.answer({ taskId: id, answer: { choice: 'Yes', asked: old.widget!.id }, by: HUMAN_ID, clientId: 'one' });
+  assert.equal(h.tasks.get(id)!.status, 'open');
+  assert.deepEqual(answers().map((line) => [line.body, line.meta.answer?.question]), [['Yes', 'Send the draft?']]);
+
+  await h.tasks.answer({ taskId: id, answer: { choice: 'Yes' }, by: HUMAN_ID }); // a phone app from before, or its notice's button
+  assert.equal(h.tasks.get(id)!.status, 'open');
+  assert.equal(answers()[1]!.body, 'Yes');
+  assert.match(answers()[1]!.meta.answer!.question!, /unclear which.*"Send the draft\?" or "Delete the draft\?"/);
+
+  await h.tasks.answer({ taskId: id, answer: { choice: 'No', asked: h.tasks.get(id)!.widget!.id }, by: HUMAN_ID, clientId: 'two' });
+  assert.deepEqual([h.tasks.get(id)!.status, h.tasks.get(id)!.result?.answer], ['done', { choice: 'No' }]);
 });
 
 test('another agent\'s question is that agent\'s own line; the first one keeps its words without its question', async () => {
@@ -70,13 +92,15 @@ test('out of the list and back: by shown, by a new question; what the person not
   const h = setup();
   const id = await h.ask();
   assert.equal(h.listed(id), true);
-  assert.equal((await h.save('ag_ida', { id, shown: false })).error, false);
+  assert.match((await h.save('ag_ida', { id, shown: false })).text, /open question stands in their list/);
+  assert.equal((await h.save('ag_ida', { id, shown: false, ask: {} })).error, false);
   assert.deepEqual([h.listed(id), h.tasks.get(id)!.status], [false, 'open']);
   await h.save('ag_ida', { id, notes: 'The printer waits, nothing to do for you.' });
   assert.equal(h.listed(id), false, 'new words alone leave it out');
   await h.save('ag_ida', { id, ask: { type: 'confirm' } });
   assert.equal(h.listed(id), true);
-  await h.save('ag_ida', { id, shown: false });
+  await h.save('ag_ida', { id, shown: false, ask: {} });
+  assert.equal(h.listed(id), false);
   await h.save('ag_ida', { id, shown: true });
   assert.equal(h.listed(id), true);
 

@@ -35,7 +35,8 @@ import { dayName, dueText } from '../context/time.ts';
 import { roomOf, threadOf } from './thread.ts';
 import { askDropped } from './ask-back.ts';
 import { askerOf } from './answer-receipt.ts';
-import { askChanged, renewAsk } from './human.ts';
+import { askChanged } from './earlier-ask.ts';
+import { renewAsk } from './human.ts';
 
 /** The notice, after the name, when the one a wait named ended it (exported: tests of what memory may draw from it read the same words). */
 export const waitEndedWords = (title: string, createdBy?: string): string =>

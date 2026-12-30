@@ -82,5 +82,7 @@ export function shownPatch(ctx: ToolContext, current: TaskView, args: AskArgs, o
   if (args.shown) return { hidden: false };
   if (current.private) return onlyMeLine();
   if (isHumanActor(current.createdBy) || approvalIdOf(ctx.services.db, current.id)) return 'What the person noted themselves, and a permission Autark asks for, stay in their list.';
+  const asks = args.ask ? Object.keys(args.ask).length > 0 : current.widget !== undefined && current.widget.type !== 'timer';
+  if (asks) return 'An open question stands in their list until it is answered. When I no longer need the answer, ask: {} in the same call takes the question off and the to-do out of their list.';
   return { hidden: true };
 }

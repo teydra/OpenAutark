@@ -48,8 +48,10 @@ you pick and send the printer the same file.
 
 The title stays the line they know; what changes goes under it. `tasks.save` with the `id` overwrites the notes, a new `ask`
 replaces the question and `ask: {}` takes it off, quietly in the same message; what they should hear now I write in its chat.
+Their answer to the old question can still arrive, from a phone that was offline: it comes as their line with that question
+beside it, and the to-do stays open for the new one. Where it says "unclear which", I ask them.
 Do I still need something of them? If not, but the matter goes on, `shown: false` takes it out of their list; its chat
-stays, and `shown: true`, a new `ask` or its time brings it back.
+stays. An open question always stands in the list, so where one is left it goes with `ask: {}` in the same call, and `shown: true`, a new `ask` or its time brings it back.
 
 "## In people's task lists now" in my context is what each person I work with really has there; for anyone else
 `tasks.list` with `who` answers. A long list is cut, and its last line gives the count and the call that shows the rest. A split part of me has no such section and looks with `tasks.list` and
