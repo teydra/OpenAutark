@@ -169,7 +169,7 @@ async function original(ctx: MailContext, id: unknown): Promise<{ ref: MessageRe
 
 async function deliver(ctx: MailContext, raw: Buffer, recipients: MailAddress[], after: () => Promise<void>): Promise<string[]> {
   const notes: string[] = [];
-  let result: { accepted: string[]; rejected: string[] };
+  let result: Awaited<ReturnType<typeof sendMail>>;
   const envelope = recipients.map((a) => a.address);
   let guardFailure: unknown;
   const assertAllowed = () => {
@@ -195,7 +195,7 @@ async function deliver(ctx: MailContext, raw: Buffer, recipients: MailAddress[],
     if (error instanceof SmtpError) throw new MailError(`Not sent: ${error.message}`);
     throw error;
   }
-  if (result.rejected.length) notes.push(`Not delivered to: ${result.rejected.join(', ')}.`);
+  if (result.rejected.length) notes.push(`Not delivered to: ${result.rejected.map((r) => `${r.address} (${r.detail})`).join(', ')}.`);
   try { await after(); } catch { notes.push('The reply mark on the original could not be set.'); }
   if (!storesSent(ctx.target)) {
     try { await ctx.mailbox.append(await ensure(ctx, 'sent', 'Sent'), raw, ['\\Seen']); } catch { notes.push('Sent, but the copy in the Sent folder could not be saved.'); }

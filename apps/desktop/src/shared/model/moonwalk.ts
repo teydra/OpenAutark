@@ -147,8 +147,8 @@ declare module '../api/methods.ts' {
     'moonwalk.state': { params: void; result: MoonwalkState };
     /** The person's own job. Comes back once it runs; how it goes on stands in 'moonwalk.state'. */
     'moonwalk.start': { params: MoonwalkStart; result: MoonwalkState };
-    /** The person opened the moon, on a phone or with `pc` on the PC: the model of their next job gets ready. `look`, with `pc`: they pause, so the window in front is read ahead too. ready false: no account here can work. */
-    'moonwalk.warm': { params: void | { pc?: boolean; look?: boolean }; result: { ready: boolean } };
+    /** The person opened the moon, on a phone or with `pc` on the PC: the model of their next job gets ready. `look`, with `pc`: they pause, so the window in front is read ahead too. `words`: what they said so far of a sentence that may go on; with `pc` a program it surely asks for is opened already (empty: they put the moon away, so nothing opens any more), a phone gets it as `app` and opens it itself. `apps`: the names under this phone's icons, told once before its words. ready false: no account here can work. */
+    'moonwalk.warm': { params: void | { pc?: boolean; look?: boolean; words?: string; apps?: string[] }; result: { ready: boolean; app?: string } };
     /** Ends one job, an agent's too; without an id all of them. */
     'moonwalk.stop': { params: { id?: string }; result: MoonwalkState };
     /** Words the person adds to a running job that `hears`. */

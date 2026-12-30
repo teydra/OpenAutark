@@ -92,6 +92,7 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   const speaking = speak(4000);
   await page.locator('#order').getByText('Find my').waitFor();
   assert.equal(calls.some(([method]) => method === 'moonwalk.start'), false, 'words stand there while the sentence is still spoken');
+  await until(() => calls.some(([method, args]) => method === 'moonwalk.warm' && args.words === 'Find my'), 'what was said so far goes ahead');
   await picture('hearing');
   words = 'Find my open orders';
   await speaking;
@@ -133,6 +134,8 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   await page.getByText('Show tab').click();
   for (let i = 0; !shown && i < 80; i++) await page.waitForTimeout(50);
   assert.equal(shown, 'orders');
+  const away = () => calls.filter(([method, args]) => method === 'moonwalk.warm' && args.words === '').length;
+  assert.equal(away(), 1, 'put away: what they had begun to say opens nothing any more');
   panel = undefined;
   change({ ...job, id: 'in-tab' });
   change({ ...job, id: 'from-phone', tab: undefined });
@@ -146,5 +149,6 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   panel = undefined;
   change({ ...job, id: 'spoken', step: 'Moving on' });
   assert.equal(panel, undefined, 'a step does not reopen a dismissed window');
+  assert.equal(away(), 1, 'a running job keeps what was opened for it');
   assert.deepEqual(errors, []);
 });

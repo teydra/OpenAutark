@@ -42,7 +42,7 @@ import { ScreenPointers } from './screen-pointers.ts';
 import { PointerInput, type PointerResult } from './pointer-input.ts';
 import { elementAct, type ActInput, type ActResult } from './element-act.ts';
 import { recordingWait, type ComputerInputDeps } from './input-record.ts';
-import { startProgram } from './moon-open.ts';
+import { programNames, startProgram, type OpenDeps } from './moon-open.ts';
 import { PcPrograms } from './programs.ts';
 import { parsePreview, parseWindow, parseWindowNodes, windowId, type WindowInfo, type WindowNodes } from './helper-answers.ts';
 import { MonitorCheck } from './linux-monitor.ts';
@@ -320,8 +320,11 @@ export class ComputerService {
       setRecording: (on) => { this.recording = on; }, platform: this.platform, own: this.own };
   }
   /** Starts a program by the name people know it by. False: there is none of that name. */
-  launch(name: string, signal?: AbortSignal): Promise<boolean> {
-    return startProgram({ supervisor: this.deps.supervisor, script: unpackedPath(`${this.deps.resourcesDir}\\computer\\windows-open.ps1`), platform: this.platform }, name, signal);
+  launch(name: string, signal?: AbortSignal): Promise<boolean> { return startProgram(this.openDeps(), name, signal); }
+  /** The names `launch` could be given. */
+  programNames(signal?: AbortSignal): Promise<string[]> { return programNames(this.openDeps(), signal); }
+  private openDeps(): OpenDeps {
+    return { supervisor: this.deps.supervisor, script: unpackedPath(`${this.deps.resourcesDir}\\computer\\windows-open.ps1`), platform: this.platform };
   }
   /** The PC's other programs: which are in use, and the request to one to close (computer.memory, the regular cleaning). */
   programs(): PcPrograms {

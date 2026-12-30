@@ -16,6 +16,7 @@ import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end
 import { withLateWords } from '../moonwalk/person-late.ts';
 import { takeWarm } from '../moonwalk/warm.ts';
 import { moonWords } from '../moonwalk/work.ts';
+import { takeAhead } from './moon-ahead.ts';
 import { personCaller, takeGlance } from './moon-early.ts';
 import { beginsIn, computerFor } from './moon-place.ts';
 import { PC_RULES } from './moon-rules.ts';
@@ -60,8 +61,9 @@ function working(services: RuntimeServices): PcMoonComputer {
 
 async function work(services: RuntimeServices, computer: PcMoonComputer, job: string, at: At, live: MoonHandle, line: MoonLineOptions): Promise<MoonwalkEnd> {
   const own = services.settings.get().moonwalk; // read as each job starts: a change counts from the next one
+  const ahead = takeAhead(services);
   const worked = await workPcMoon(services, {
-    computer, caller: personCaller(), early: () => takeGlance(services), asked: true, live, window: at.window, app: beginsIn(job), // not first a look at what happens to be in front of them
+    computer, caller: personCaller(), early: () => takeGlance(services), asked: true, live, window: at.window, ahead, app: ahead?.name ?? beginsIn(job), // not first a look at what happens to be in front of them
     motion: MOTION[moonwalkSpeed(own)], pointer: own?.pointer,
     job: withInstructions(job, own), signal: live.signal, story: live.story, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: moonwalkLimits(own),
     onStep: live.step, onAsk: live.ask, listen: live.listen, parts: true,
