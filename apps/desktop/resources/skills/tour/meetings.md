@@ -60,7 +60,7 @@ a written record afterwards. They live on the Meetings page.
   leaves the tab audible; "Stop sharing" ends both picture and sound. Each new share starts silent.
 - **Sharing their own screen or camera** with "Share" (under More on phones) and "Camera"; "Stop sharing" ends it. On Android the phone's
   screen too.
-- **Moving their picture.** Ask them to drag You to another corner or use the arrow keys. A phone remembers the corner. On a computer, double-click or press Enter to return to the grid. Once joined, find invites and settings under More.
+- **Moving their picture.** Ask them to drag the picture named "You" to another corner or use the arrow keys. A phone remembers the corner. On a computer, double-click or press Enter to return to the grid. Once joined, find invites and settings under More.
 - **Their camera picture:** turn it, mirror it, zoom in and drag the section, and pick which camera (in calls). It opens from the small arrow on the
   Camera button of a meeting, also before the camera is on, and from "Adjust" in a call or before a video recording.
   The others, I and the recording get it that way; "Reset" brings the plain picture back.
