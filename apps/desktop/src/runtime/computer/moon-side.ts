@@ -10,7 +10,7 @@ import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import type { MoonPhoneSide, MoonPhoneStep } from '../phone/moon-run.ts';
 import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
-import { fillPassword, type LoginHands } from './moon-pc-login.ts';
+import { fillPassword, withFilled, type LoginHands } from './moon-pc-login.ts';
 import { OBJECT, pcMark, pcNothing, pcScreen, wordsOf, type PcReading, type PcRow } from './moon-pc-screen.ts';
 import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf, type Answer } from './moon-pc-steps.ts';
 import { plain, windowNamed, worked, type PcAhead, type PcGlance } from './moon-windows.ts';
@@ -211,13 +211,13 @@ export class MoonPcSide implements MoonPhoneSide {
   // ---- reading ----
 
   private async read(): Promise<PcReading> {
-    const { computer, signal, caller } = this.deps;
+    const { signal } = this.deps;
     for (let tries = 0; ; tries += 1) {
       const window = await this.current();
       const process = !window ? '' : window.app ? OWN : window.process;
       if (!window || this.closed(process)) return this.keep(pcNothing(window, process));
       try {
-        const reading = this.keep(pcScreen(await computer.nodes({ window: window.hwnd, signal, caller }), { process, rect: window.rect }, 0));
+        const reading = this.keep(pcScreen(await this.hands.nodes(window.hwnd), { process, rect: window.rect }, 0));
         if (this.over.has(window.hwnd)) reading.screen.front = true;
         return reading;
       } catch (error) {
@@ -315,7 +315,7 @@ export class MoonPcSide implements MoonPhoneSide {
     }
   }
 
-  private readonly hands: LoginHands = { nodes: (window) => this.deps.computer.nodes({ window, signal: this.deps.signal, caller: this.deps.caller }), element: (...a) => this.element(...a), front: () => this.front(), cursor: (row) => this.cursor(row), keys: (combo) => this.keys(combo), type: (text) => this.type(text) };
+  private readonly hands: LoginHands = { filled: new Set(), nodes: async (window) => withFilled(await this.deps.computer.nodes({ window, signal: this.deps.signal, caller: this.deps.caller }), this.hands.filled), element: (...a) => this.element(...a), front: () => this.front(), cursor: (row) => this.cursor(row), keys: (combo) => this.keys(combo), type: (text) => this.type(text) };
 
   private how(): { caller: ComputerCaller; signal: AbortSignal; motion?: MotionStyle; asked?: boolean } {
     const { caller, signal, motion, asked } = this.deps;

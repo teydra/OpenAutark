@@ -44,7 +44,10 @@ export function pcTakesLogin({ nodes }: Pick<WindowNodes, 'nodes'>, process: str
 
 /** What filling needs from the hands of a job (moon-side.ts). */
 export interface LoginHands {
+  /** Reads a window; a field this job filled counts as filled there, also where the field itself does not say so. */
   nodes: (hwnd: number) => Promise<WindowNodes>;
+  /** The fields this job filled that do not say whether they hold something (keyOf). */
+  filled: Set<string>;
   element: (row: PcRow, action: ElementAction, value?: string) => Promise<UiNode | undefined>;
   front: () => Promise<void>;
   cursor: (row: PcRow) => Promise<void>;
@@ -52,23 +55,34 @@ export interface LoginHands {
   type: (text: string) => Promise<void>;
 }
 
+const keyOf = (hwnd: number, node: UiNode): string => `${hwnd} ${node.rid}`;
+
+/** A reading in which the fields this job filled hold something. */
+export function withFilled(read: WindowNodes, filled: ReadonlySet<string>): WindowNodes {
+  if (!filled.size) return read;
+  return { ...read, nodes: read.nodes.map((node) => (node.password && !node.value && filled.has(keyOf(read.hwnd, node)) ? { ...node, value: '********' } : node)) };
+}
+
 /** Puts a password into its field. By itself where the field takes it: typed keys go wherever the cursor is at that moment. */
 export async function fillPassword(row: PcRow, text: string, was: { site?: string; process: string }, hands: LoginHands): Promise<void> {
   /** The field as it is right now, while it is still a password field of the same site. */
-  const now = async (): Promise<UiNode> => {
+  const now = async (): Promise<UiNode & { mute: boolean }> => {
     const read = await hands.nodes(row.hwnd);
     const at = read.nodes.findIndex((node) => !!node.rid && node.rid === row.node.rid);
     if (at < 0) throw new Refused('gone');
     if (!was.site || pcSite(read, was.process) !== was.site) throw new Refused('changed');
     if (!read.nodes[at]!.password || !pcTakesLogin(read, was.process)(at)) throw new Refused('forbidden');
-    return read.nodes[at]!;
+    // A page's field says whether something is in it. A program's own often says nothing (WinForms, WPF): there no answer is no "empty".
+    return { ...read.nodes[at]!, mute: !read.nodes[at]!.value && !pagesOf(read.nodes, at).length };
   };
   const field = await now();
   if (!text || field.readonly || field.disabled) throw new Refused('text');
   if (has(field, 'value')) {
     try {
       await hands.element(row, 'set_value', text);
-      if ((await now()).value) return;
+      const set = await now();
+      if (set.mute) hands.filled.add(keyOf(row.hwnd, set));
+      if (set.mute || set.value) return;
     } catch (error) {
       if (!(error instanceof WorkforceError) || (error.code !== 'bad_request' && error.code !== 'unavailable')) throw error;
     }
@@ -78,7 +92,7 @@ export async function fillPassword(row: PcRow, text: string, was: { site?: strin
   await hands.keys('ctrl+a');
   if (!(await now()).focused) throw new Refused('text');
   await hands.type(text);
-  // A field that doesn't tell what it holds can't be asked; one that does and is empty took nothing.
   const after = await now().catch((error: unknown) => { if (error instanceof Refused) return undefined; throw error; });
-  if (after && has(after, 'value') && !after.value) throw new Refused('text');
+  if (after?.mute) hands.filled.add(keyOf(row.hwnd, after));
+  else if (after && has(after, 'value') && !after.value) throw new Refused('text');
 }

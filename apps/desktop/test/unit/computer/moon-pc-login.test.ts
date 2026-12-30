@@ -53,13 +53,13 @@ test('a login goes into the one page a browser shows, never into a frame in it',
 });
 
 /** One window that takes values as Windows does: a password field tells only that something is in it. */
-function pc(first: Node[], options: { process?: string; refuses?: boolean; ignores?: boolean; noFocus?: boolean; onSet?: (show: (next: Node[]) => void) => void } = {}) {
+function pc(first: Node[], options: { process?: string; refuses?: boolean; ignores?: boolean; untold?: boolean; noFocus?: boolean; onSet?: (show: (next: Node[]) => void) => void } = {}) {
   let nodes = nodesOf(first);
   let now = 1000;
   const did: string[] = [];
   const filled: string[] = [];
   const show = (next: Node[]) => { nodes = nodesOf(next); };
-  const put = (node: UiNode, value: string) => { if (node.password) filled.push(value); node.value = node.password ? '********' : value; };
+  const put = (node: UiNode, value: string) => { if (node.password) filled.push(value); if (node.password && options.untold) return; node.value = node.password ? '********' : value; };
   const computer = {
     canControl: () => true,
     programNames: async () => [],
@@ -108,6 +108,21 @@ test('the password goes to its field by itself, or is typed once the cursor stan
   const lost = await fill(web('shop.test/login'), { refuses: true, noFocus: true });
   assert.match(lost.why, /did not take the text/);
   assert.deepEqual([lost.filled, lost.did.includes('type')], [[], false]);
+});
+
+test('a program that never says whether its password field holds something is filled once and counts as filled', async () => {
+  const program = (): Node[] => [top, user(0), secret(0), button(0)];
+  for (const how of [{}, { refuses: true }]) {
+    const r = pc(program(), { process: 'Ledger', untold: true, ...how });
+    const side = new MoonPcSide({ computer: r.computer, caller: {} as never, signal: new AbortController().signal, launch: async () => false, wait: r.wait, now: r.now });
+    const page = await new MoonTabPage(new MoonPhone(side).run, { apps: true, pc: true, now: r.now }).open();
+    await page.look();
+    const n = Number(Object.keys(page.names).find((key) => page.names[Number(key)] === 'Password'));
+    assert.equal(page.state[n], 'empty, secret');
+    assert.equal(await page.do({ do: 'secret', n, text: PASSWORD, host: 'pc:ledger' }) ?? '', '');
+    await page.look();
+    assert.deepEqual([r.filled, page.state[n]], [[PASSWORD], 'filled, hidden'], JSON.stringify(how));
+  }
 });
 
 test('another site, another page since the look, a frame: nothing goes in', async () => {
