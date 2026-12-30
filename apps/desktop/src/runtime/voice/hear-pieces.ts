@@ -11,7 +11,9 @@ import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import { AUDIO_DECODE_LIMITS } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { joinPieces, pieceEnds } from '../../shared/voice/pieces.ts';
+import { joinHeard, saidBefore } from '../../shared/voice/heard.ts';
+import type { MarkedText } from '../../shared/voice/marks.ts';
+import { pieceEnds } from '../../shared/voice/pieces.ts';
 import { encodeWav } from '../../shared/voice/wav.ts';
 import { AUDIO_INPUT_BYTES, audioFormat } from '../engines/http/base.ts';
 import { hearFormat, hostDecodes, pcmOf } from '../media/hear-any.ts';
@@ -35,24 +37,24 @@ export function heardAs(s: Pick<RuntimeServices, 'host'>, ref: Recorded): 'whole
   return format === 'wav' || format === 'pcm' || (format === 'host' && hostDecodes(s)) ? 'pieces' : undefined;
 }
 
-/** One piece as the hearing gets it: its WAV file, its place, and the text heard before it (marks inline). */
+/** One piece as the hearing gets it: its WAV file, its place, and the text heard before it. */
 export interface SoundPiece { audio: { path: string; name: string; mime: string }; index: number; before: string }
 
 /**
- * Hears a stored recording piece by piece and gives the pieces' texts as one. `hear` answers '' for a piece nobody speaks
- * in; what it throws ends the hearing. `sizes`: tests (a shorter piece, a shorter decode).
+ * Hears a stored recording piece by piece and gives the pieces' words and notes as one. `hear` answers no text for a piece
+ * nobody speaks in; what it throws ends the hearing. `sizes`: tests (a shorter piece, a shorter decode).
  */
 export async function inPieces(
-  s: Pick<RuntimeServices, 'files' | 'host' | 'paths'>, fileId: string, hear: (piece: SoundPiece) => Promise<string>,
+  s: Pick<RuntimeServices, 'files' | 'host' | 'paths'>, fileId: string, hear: (piece: SoundPiece) => Promise<MarkedText>,
   sizes: { pieceMs?: number; spanMs?: number; longestMs?: number } = {},
-): Promise<string> {
+): Promise<MarkedText> {
   const pieceMs = sizes.pieceMs ?? HEAR_PIECE_MS;
   const ref = s.files.get(fileId);
   const longest = Math.min(sizes.longestMs ?? HEAR_LONGEST_MS, ref && hearFormat(ref.mime, ref.name) === 'host' ? AUDIO_DECODE_LIMITS.wholeMs : Infinity);
   const temp = path.join(s.paths.temp, 'hear-pieces');
   await mkdir(temp, { recursive: true });
   const folder = await mkdtemp(path.join(temp, 'take-'));
-  const texts: string[] = [];
+  const heard: MarkedText[] = [];
   let index = 0;
   try {
     for (let startMs = 0; ;) {
@@ -65,13 +67,13 @@ export async function inPieces(
       for (const [at, end] of ends.entries()) {
         const file = path.join(folder, `${index}.wav`);
         await writeFile(file, encodeWav(sound.samples.subarray(at ? ends[at - 1] : 0, end), sound.sampleRate));
-        texts.push(await hear({ audio: { path: file, name: `piece-${index + 1}.wav`, mime: 'audio/wav' }, index, before: joinPieces(texts) }));
+        heard.push(await hear({ audio: { path: file, name: `piece-${index + 1}.wav`, mime: 'audio/wav' }, index, before: saidBefore(heard) }));
         await rm(file, { force: true });
         index++;
       }
       if (!sound.partial) break;
       startMs += Math.round((ends[ends.length - 1] / sound.sampleRate) * 1000);
     }
-    return joinPieces(texts);
+    return joinHeard(heard);
   } finally { await rm(folder, { recursive: true, force: true }).catch(() => undefined); }
 }

@@ -203,13 +203,13 @@ export interface SpeechMeta {
 export interface SendMessageInput {
   /** The message was dictated or spoken. */
   speech?: SpeechMeta;
-  /** B-082: hidden marks beside the plain body (unsure and dictated spans); stored as meta.marks after a check. */
+  /** B-082: what travels beside the plain body (dictated spans with their notes, who speaks); stored as meta.marks after a check. */
   marks?: TextMarks;
 }
 
 export interface MessageMeta {
   speech?: SpeechMeta;
-  /** B-082: the body's hidden marks (spans in the plain body); only the agent's view shows them, an edit drops them. */
+  /** B-082: beside the plain body: its spoken parts with their notes, and who speaks; only the agent's view shows them, an edit drops them. */
   marks?: TextMarks;
 }
 

@@ -16,7 +16,6 @@
 // checks its own hearing's answer the same way (2.1.114, ui/lib/dictation-direct.ts). Never: changes a text.
 
 import { WorkforceError } from '../errors.ts';
-import { spansFromInline } from './marks.ts';
 
 /** What a hearing model answers when nobody speaks. */
 export const NO_SPEECH = '[no speech]';
@@ -80,11 +79,9 @@ const WHEN_SENT = /\b(once|as soon as|sobald|dès que|une fois que|en cuanto|non
 // What an assistant says around such a sentence – an apology, an offer, a request to send it – and a dictation rarely does.
 const FILLER = /^(sorry|i'?m sorry|i am sorry|apologies|unfortunately|sure\b|of course|certainly|leider|entschuldigung|es tut mir leid|tut mir leid|gerne?\b|klar\b|natürlich|kannst du|könntest du|können sie|könnten sie|(could|can|would) you|try again|let me know|feel free|i('d| would) be (happy|glad)|i('ll| will) (then |gladly |happily )?(transcribe|write)|once (you|it)|as soon as|sobald (du|sie|die|ich)|désolé|malheureusement|bien sûr|lo siento|lamentablemente|claro|mi dispiace|purtroppo|certo|desculpe|infelizmente|helaas|natuurlijk)/i;
 
-/** The sentences of an answer (marks ⟦…⟧ as their plain text), or none when it is too long to be only that. */
+/** The sentences of an answer, or none when it is too long to be only that. */
 function sentencesOf(answer: string): string[] {
-  let text = answer;
-  try { text = spansFromInline(answer).text; } catch { /* plain already */ }
-  text = text.trim();
+  const text = answer.trim();
   if (!text || text.split(/\s+/).length > MAX_WORDS) return [];
   const sentences = text.split(/(?<=[.!?…])\s+|\s*[\n;]+\s*/).map((part) => part.replace(/\s+/g, ' ').trim()).filter((part) => /\p{L}/u.test(part));
   return sentences.length > MAX_SENTENCES ? [] : sentences;

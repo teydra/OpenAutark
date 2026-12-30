@@ -60,7 +60,7 @@ test('the AudioWorklet tap is its own bundle next to index.html (the CSP allows 
 
 test('B-082: a take goes in with its marks hidden; unheard recordings stay as chips or toasts with "Transcribe again"', () => {
   const voice = read('src/ui/chat/composer/voice.ts');
-  assert.match(voice, /insertMarked\(draft\.text, draft\.marks, at, piece/, 'the text plain, its marks beside it');
+  assert.match(voice, /insertMarked\(draft\.text, draft\.marks, at, said, file\)/, 'the text plain, its marks beside it');
   assert.doesNotMatch(voice, /wrapDictation/, 'no inline ⟦Diktat⟧ tags in the draft');
   assert.match(voice, /export async function retryTake\(/);
   assert.match(read('src/ui/chat/Attachments.tsx'), /label="Transcribe again"/);

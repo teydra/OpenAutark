@@ -125,22 +125,48 @@ export function leanBody(call: Pick<LeanCall, 'system' | 'input' | 'schema' | 'e
 interface SseEvent {
   type?: string; delta?: string;
   item?: { type?: string; content?: Array<{ type?: string; text?: string }> };
-  response?: { usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } } };
+  response?: { usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } }; error?: { code?: string } };
+  code?: string; error?: { code?: string }; metadata?: Record<string, unknown>;
+}
+
+/** OpenAI's own filter stopped the answer. `filters`: which one said so ("generation.<name>"), the only thing known of it. */
+export class AnswerBlocked extends Error {
+  readonly filters: readonly string[];
+  constructor(filters: readonly string[]) {
+    super(`blocked by ${filters.join(', ')}`);
+    this.name = 'AnswerBlocked';
+    this.filters = filters;
+  }
+}
+
+/** The filters a `response.metadata` event names as having blocked ({part: {filter: {outputs: [{is_blocked}]}}}). */
+function blockedBy(metadata: SseEvent['metadata']): string[] {
+  const fields = (value: unknown) => (value && typeof value === 'object' ? Object.entries(value) : []);
+  return fields(metadata?.openai_chatgpt_moderation_metadata).flatMap(([part, filters]) => fields(filters).flatMap(([name, said]) => {
+    const outputs = (said as { outputs?: unknown } | null)?.outputs;
+    const filter = `${part}.${name}`;
+    return /^[\w.-]{1,60}$/.test(filter) && Array.isArray(outputs) && outputs.some((one) => (one as { is_blocked?: unknown } | null)?.is_blocked === true) ? [filter] : [];
+  }));
 }
 
 type Said = Pick<LeanAnswer, 'text' | 'usage'>;
 
-/** The answer of the event stream; throws when it failed or ended before `response.completed`. */
+/** The answer of the event stream; throws when it failed or ended before `response.completed` (AnswerBlocked: a filter stopped it). */
 export function leanRead(stream: string): Said {
   let deltas = '';
   let items = '';
+  const filters: string[] = [];
   for (const row of stream.split(/\r?\n/)) {
     if (!row.startsWith('data:')) continue;
     let event: SseEvent;
     try { event = JSON.parse(row.slice(5)) as SseEvent; } catch { continue; }
     if (event.type === 'response.output_text.delta') deltas += event.delta ?? '';
     else if (event.type === 'response.output_item.done' && event.item?.type === 'message') items += (event.item.content ?? []).map((part) => part.text ?? '').join('');
-    else if (event.type === 'response.failed' || event.type === 'response.incomplete' || event.type === 'error') throw new Error(event.type);
+    else if (event.type === 'response.metadata') filters.push(...blockedBy(event.metadata));
+    else if (event.type === 'response.failed' || event.type === 'response.incomplete' || event.type === 'error') {
+      const code = event.error?.code ?? event.code ?? event.response?.error?.code;
+      throw code === 'invalid_response' && filters.length ? new AnswerBlocked([...new Set(filters)]) : new Error(event.type); // the code alone is an ordinary failure
+    }
     else if (event.type === 'response.completed') {
       const text = deltas || items;
       if (!text.trim()) throw new Error('an answer without text');

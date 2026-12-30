@@ -20,19 +20,18 @@
 //   "off"             none.
 // A way that cannot run now (not set up, cannot read the format) is skipped, a way that fails moves on to the next. When
 // no way hears it the error says what is missing, in plain words; the recording stays where it is (the callers keep it).
-// A dictation (text for the person's field) asks a listening model to write what it is unsure about as the likeliest word
-// and the alternatives in brackets ("Kasse [oder: Tasse]", listen-transcribe.ts) and marks this device's model's weakest
-// words (shared/voice/marks.ts); a file read by an agent gets neither. A dictation the recognizer heard no words in is empty
+// Every way gives the words alone; what is unsure in them only the hearing again notes, beside them (retake.ts).
+// A dictation the recognizer heard no words in is empty
 // text ({ text: '' }), not a failure (SM9); a file with no words is the error "no usable text". The silence check
 // (shared/voice/voiced.ts: a WAV piece without voice – the pause before Stop, a tap, room noise – reaches no recognizer)
 // happens once, at the start of hearFile. A service or a listener gets no English hint on a device whose OS speaks another
 // language (local/service.ts serviceLanguage: it detects). A decode hears a recording's first 20 minutes: such a result is
 // `partial`, and a file's text then starts with partialNote's line. A heard dictation take (the caller's fresh upload only)
 // goes to the blob clean-up, due after a hold (files/cleanup.ts).
-// B-082: voice.transcribe answers plain text with the unsure places as spans beside it. `before` (text heard earlier in the
-// same take) goes along as the listener's context. `live` (a spoken conversation line) is never marked. F27 (16.11.2026):
+// B-082: voice.transcribe answers plain text. `before` (text heard earlier in the
+// same take) goes along as the listener's context. F27 (16.11.2026):
 // the answer names who heard it (`by`) and whether the plan was asked first and gave no text (`planMissed`), so the person
-// learns why a dictation came back marked (ui/lib/dictation.ts). The earlier extra text-model "correction" of a local
+// learns why a dictation came from the small model (ui/lib/dictation.ts). The earlier extra text-model "correction" of a local
 // dictation (16.11.2026) is gone: a model that hears transcribes by itself, the local model only when the person chose it
 // (or as the last way), never both against each other.
 // 30.11.2026 (feedback 3EF84743): while paid use is off a speech-to-text model on an account billed per use serves no
@@ -48,7 +47,6 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { vocabularyPrompt } from '../../shared/voice/vocabulary.ts';
 import { accountTerms, isOnlyAccountName, withoutAccounts } from '../../shared/voice/hint.ts';
-import { markUncertainWords } from '../../shared/voice/marks.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
 import { functionStatus } from '../models/functions.ts';
@@ -154,7 +152,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
   /**
    * The one job: the text of a stored recording. Answered from the text stored with the file when there is one (the chain
    * runs once per file); else one hearing – shared by everyone who asks for the same file meanwhile, files for agents one
-   * at a time – whose text is stored. A dictation is plain text with its unsure places as `marks`, '' when no words were
+   * at a time – whose text is stored. A dictation is plain text, '' when no words were
    * heard; a file is plain text, and rejects with "no usable text" when nothing was said. Rejects with a user-safe
    * WorkforceError that says what is missing when no way hears it.
    */
@@ -211,7 +209,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
     return job;
   }
 
-  /** One hearing: the silence check, the chain (`alone`: without another PC), the secret clean-up and the stored text. Its text still holds inline marks. */
+  /** One hearing: the silence check, the chain (`alone`: without another PC), the secret clean-up and the stored text. */
   private async hearOnce(fileId: string, options: HearOptions, alone = false): Promise<Hearing> {
     const s = this.deps.services();
     const known = storedHearing(s.db, fileId); // an earlier caller in the queue may have heard it already
@@ -253,7 +251,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
     const upload = { bytes: ref.size, format: audioExtension(ref.mime, ref.name) ?? 'other' };
     const hint = serviceLanguage(options.language, this.systemLocale()); // no 'en' for speech of another language
     /** What a hearing model gets along with a dictation (a file: nothing). */
-    const context = () => (dictation ? { ...this.dictationContext(s, options.chatId, options.before), alternatives: !options.live && !options.wordsOnly } : undefined);
+    const context = () => (dictation ? this.dictationContext(s, options.chatId, options.before) : undefined);
     /** No words heard: '' for a dictation, a failure for a file (the next way is asked). */
     const worded = (text: string): Heard => {
       if (!text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
@@ -356,9 +354,9 @@ export class Transcriber implements VoiceApi, SpeechToText {
     // No words heard is no failure to fall back after (silence must not go on to a paid service).
     if (!heard.text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
     if (!dictation || !heard.text || options.live) return by('local', heard);
-    // this device's model shows its weakest words; `fallback`: nobody chose it and a better way was there but left out or
+    // `fallback`: nobody chose it and a better way was there but left out or
     // failed (the page says so) – on a PC where nothing else is connected, the note would only be noise
-    return { ...by('local', { ...heard, text: markUncertainWords(heard.text, heard.words) }), ...(order[0] !== 'local' && won.misses.some(betterWayMissed) ? { fallback: true as const } : {}) };
+    return { ...by('local', heard), ...(order[0] !== 'local' && won.misses.some(betterWayMissed) ? { fallback: true as const } : {}) };
   }
 
   /** The take heard by the speech-to-text function model's transcription endpoint. */

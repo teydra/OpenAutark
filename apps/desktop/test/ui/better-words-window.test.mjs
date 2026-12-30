@@ -27,7 +27,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 const PLAIN = 'Wir senden es nach Verona.';
-const HEARD = 'Wir senden es nach ⟦?Freilassing|80%|Verlassing 20%|am Anfang undeutlich⟧.';
+const HEARD = '<words>Wir senden es nach Freilassing.</words><notes>"Freilassing" 80 %, maybe "Verlassing"; am Anfang undeutlich</notes>';
 const BETTER = 'Wir senden es nach Freilassing.';
 
 /** 16 kHz mono PCM16: a hum with harmonics that rises and falls four times a second, so a take holds sound. */
@@ -180,7 +180,7 @@ test('better words: they replace the first ones in the chat\'s field and the tas
   assert.match(speech.asked[0], /Das Paket:/, 'and what was typed around it');
   assert.doesNotMatch(speech.asked[0], /Verona/, 'the plain words are no hint');
 
-  // 2. Sent: the better words, the unsure place and the recording for the agents – and no second hearing
+  // 2. Sent: the better words, their note and the recording for the agents – and no second hearing
   await page.locator('.composer .send-button').click();
   const until = Date.now() + 30_000;
   let sent;
@@ -189,9 +189,7 @@ test('better words: they replace the first ones in the chat\'s field and the tas
     await page.waitForTimeout(150);
   }
   assert.equal(sent?.body, `Das große Paket: ${BETTER} Danke!`);
-  const [unsure] = sent.meta.marks.uncertain;
-  assert.equal(sent.body.slice(unsure.start, unsure.end), 'Freilassing');
-  assert.equal(unsure.pct, 80);
+  assert.match(sent.meta.marks.dictated[0].notes[0], /^"Freilassing" 80 %/);
   assert.equal(sent.meta.marks.dictated?.length, 1, 'the spoken part has its recording');
   assert.equal(speech.asked.length, 1, 'not heard again when sent');
 

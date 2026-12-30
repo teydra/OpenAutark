@@ -909,7 +909,7 @@ final class NativePort {
                 answer = message("heard", "id", id, "text", prompt == null ? link.hearing().hear(audio, mime, language) : link.hearing().best(audio, mime, prompt));
             } catch (PlanHearing.Missed missed) {
                 Log.i(TAG, (prompt == null ? "dictation goes over the PC: " : "no better words from the plan: ") + missed.getMessage()); // a reason, never a value
-                answer = message("heard", "id", id, "error", "missed");
+                answer = message("heard", "id", id, "error", missed instanceof PlanHearing.Blocked ? "blocked" : "missed");
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
                 answer = message("heard", "id", id, "error", "missed");

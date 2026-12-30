@@ -1,7 +1,7 @@
 // Einfach-Runde 29.11.2026: the one hearing job (voice/hear-file.ts + voice/transcribe.ts hearFile). The order of the ways
 // follows the person's choice (routing.stt) – "local" means this device's model and nothing else –, the extra text-model
 // correction of a local dictation is gone, a text stored with the file answers the next ask (the chain runs once per
-// file), a dictation's prompt asks for bracketed alternatives and a file's does not, and a failed job waits PACE.work.
+// file), a dictation and a file are both asked for the words alone, and a failed job waits PACE.work.
 // Owns: these assertions only. Never: the real addon, a model or the network.
 
 import { test } from 'node:test';
@@ -76,13 +76,13 @@ test('5.1.32: closing the recorder during the first attempt stops the chain, inc
     const t = rig(step === 'read' ? 'compatible:whisper-1' : 'auto', { listener: 'Second way.', service: 'Endpoint.' }, (at) => {
       if (step === at) stop.abort();
     });
-    await assert.rejects(t.transcriber.hearFile(FILE_ID, { ...DICTATION, wordsOnly: true, signal: stop.signal }),
+    await assert.rejects(t.transcriber.hearFile(FILE_ID, { ...DICTATION, signal: stop.signal }),
       (error: unknown) => stop.signal.aborted && error === stop.signal.reason, step);
     assert.deepEqual(t.asked, step === 'read' ? [] : ['plan'], step);
     assert.equal(t.stored.size, 0);
   }
   const normal = rig('auto', { listener: 'Second way.' });
-  const result = await normal.transcriber.hearFile(FILE_ID, { ...DICTATION, wordsOnly: true, signal: new AbortController().signal });
+  const result = await normal.transcriber.hearFile(FILE_ID, { ...DICTATION, signal: new AbortController().signal });
   assert.equal(result.text, 'Second way.');
   assert.deepEqual(normal.asked, ['plan', 'listener']);
 });
@@ -94,7 +94,7 @@ test('5.1.32: closing during the upload read sends nothing to the chosen service
     // First the WAV check in recognitionFile, then the service prepares the upload.
     if (at === 'read' && ++reads === 2) stop.abort();
   });
-  await assert.rejects(t.transcriber.hearFile(FILE_ID, { ...DICTATION, wordsOnly: true, signal: stop.signal }),
+  await assert.rejects(t.transcriber.hearFile(FILE_ID, { ...DICTATION, signal: stop.signal }),
     (error: unknown) => stop.signal.aborted && error === stop.signal.reason);
   assert.equal(reads, 2);
   assert.deepEqual(t.asked, []);
@@ -167,29 +167,21 @@ test('a stored transcript is reused: the chain runs once per file, for a dictati
   assert.equal(busy.asked.filter((way) => way === 'service').length, 1);
 });
 
-test('the text is stored with its unsure places; a dictation shows them, an agent reads the plain text', async () => {
+test('a way that still answers with the old marks inside: a dictation and a file both give the plain words', async () => {
   const t = rig('local', { local: 'Book ⟦?Teydra|60%|Tedra 30%⟧ for Friday.' });
   const dictated = await t.transcriber.hearFile(FILE_ID, DICTATION);
-  assert.deepEqual([dictated.text, dictated.marks], ['Book Teydra for Friday.', [{ start: 5, end: 11, pct: 60, alts: [{ t: 'Tedra', pct: 30 }] }]]);
+  assert.deepEqual([dictated.text, 'marks' in dictated], ['Book Teydra for Friday.', false]);
   const file = await t.transcriber.hearFile(FILE_ID, FILE);
-  assert.deepEqual(file, { text: 'Book Teydra for Friday.' }, 'no marks for an agent');
+  assert.deepEqual(file, { text: 'Book Teydra for Friday.' });
   assert.equal(t.asked.length, 1);
 });
 
-test('the dictation prompt asks for the likeliest word with bracketed alternatives; the file prompt does not', async () => {
-  const dictation = rig('auto', { listener: 'Kasse [oder: Tasse]' });
-  assert.equal((await dictation.transcriber.hearFile(FILE_ID, { ...DICTATION, language: 'de' })).text, 'Kasse [oder: Tasse]', 'the person sees the alternatives in the text');
-  assert.match(dictation.prompts[0].system, /Kasse \[oder: Tasse\]/);
-  assert.match(dictation.prompts[0].system, /likeliest word/);
-  const live = rig('auto', { listener: 'Hallo' });
-  await live.transcriber.hearFile(FILE_ID, { ...DICTATION, live: true });
-  assert.doesNotMatch(live.prompts[0].system, /\[oder: /, 'a spoken conversation line is never marked');
-  const meeting = rig('auto', { listener: 'Hallo' });
-  await meeting.transcriber.hearFile(FILE_ID, { ...DICTATION, wordsOnly: true });
-  assert.doesNotMatch(meeting.prompts[0].system, /\[oder: |⟦/, 'a meeting\'s transcript holds the words only');
+test('the first hearing asks for the words alone, of a dictation as of a file', async () => {
+  const dictation = rig('auto', { listener: 'Kasse' });
+  assert.equal((await dictation.transcriber.hearFile(FILE_ID, { ...DICTATION, language: 'de' })).text, 'Kasse');
   const file = rig('auto', { listener: 'Hallo' });
   await file.transcriber.hearFile(FILE_ID, FILE);
-  assert.doesNotMatch(file.prompts[0].system, /\[oder: |likeliest|square brackets/);
+  for (const { system } of [dictation.prompts[0], file.prompts[0]]) assert.doesNotMatch(system, /\[oder: |⟦|<notes>/);
   assert.equal(file.prompts[0].prompt, 'Transcribe this recording.');
 });
 

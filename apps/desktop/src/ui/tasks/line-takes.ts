@@ -1,14 +1,15 @@
 // The sound of the takes spoken into the Tasks page's line (2.1.114, owner 20.12.2026: "for tasks and so on that system applies
 // too"). Their words stand in the field at once; the hearing model's better ones (ui/lib/best-words.ts, the one path the chat's
 // composer takes too) replace them where they still stand exactly as they were heard – a word the person changed is theirs. The
-// line has no hidden marks, so an unsure place reads as its likeliest words; the recording goes with the new task instead, and
-// whoever works on it hears it, or reads the hearing model's text with its marks (runtime/context/attachments.ts).
+// line highlights nothing: what the model noted beside the words waits here and goes with the new task, as its recording does
+// (runtime/context/attachments.ts).
 // Owns: the takes of the one unsent line, in memory: after a reload the words are plain text. Never: records (use-dictation.ts),
 // touches a typed word, or changes the line while it is being given.
 
 import type { Attachment } from '../../shared/model/chat.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { choiceAfterEdit } from '../../shared/model/task-line.ts';
+import { notesOf } from '../../shared/voice/heard.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
 import { putSpan } from '../../shared/voice/span-text.ts';
 import { swapWords, whenComposed } from '../chat/composer/take-targets.ts';
@@ -19,8 +20,8 @@ import { localAuthor } from '../lib/draft-author.ts';
 import { spokenFrom } from '../lib/spoken-from.ts';
 import { micKey, type Line } from './page-state.ts';
 
-/** `words`: how the take reads in the line now; `heard`: told before other words stand for them; `best`: this phone asked the hearing model itself, no PC needs to. */
-interface LineTake extends TakeSound { author: string; words: string; best?: true; heard?: ((from: string, to: string) => void) | undefined }
+/** `words`: how the take reads in the line now; `heard`: told before other words stand for them; `best`: this phone asked the hearing model itself, no PC needs to; `notes`: the hearing model's. */
+interface LineTake extends TakeSound { author: string; words: string; best?: true; notes?: string[] | undefined; heard?: ((from: string, to: string) => void) | undefined }
 
 let takes: LineTake[] = [];
 
@@ -55,7 +56,7 @@ async function better(line: Line, take: LineTake): Promise<void> {
     const typed = [text.slice(0, at.start), text.slice(at.end)].map((part) => part.trim()).filter(Boolean).join(' … ').slice(0, 2000);
     return { fast: take.words, from, ...(typed ? { typed } : {}) };
   });
-  if (best) whenComposed(micKey('main'), () => whenComposed(micKey('pane'), () => { if (best.here) take.best = true; replace(line, take, best.text); }));
+  if (best) whenComposed(micKey('main'), () => whenComposed(micKey('pane'), () => { if (best.here) take.best = true; take.notes = notesOf(best); replace(line, take, best.text); }));
 }
 
 function replace(line: Line, take: LineTake, words: string): void {
@@ -97,7 +98,7 @@ async function sounds(own: LineTake[], text: string, send: boolean): Promise<{ f
   const standing = own.filter((take) => take.author === author).flatMap((take) => { const at = place(text, take); return at ? [{ take, at }] : []; });
   const heard = await Promise.all(standing.map(async ({ take, at }) => {
     const file = !send ? take.uploaded : await Promise.race([takeFile(take).catch(() => undefined), late]);
-    return file ? [{ file, span: { ...at, file: file.fileId, ...(take.best ? { best: true as const } : {}) } }] : [];
+    return file ? [{ file, span: { ...at, file: file.fileId, ...(take.best ? { best: true as const } : {}), ...(take.notes?.length ? { notes: take.notes } : {}) } }] : [];
   }));
   if (author !== localAuthor()) return { files: [] };
   const files = heard.flat().map((one) => one.file);
