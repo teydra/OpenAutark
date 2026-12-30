@@ -5,7 +5,7 @@
 // agreed): the pull opens the way to turn it on (UseDisclosure, which goes on to Android's Accessibility settings –
 // agreed before, straight there with a toast that says what to switch; never a silent jump); a
 // build without phone use offers its phone-use build (PhoneUseUpgrade), except where the bubble floats without it: the website's
-// Lite asks for "Display over other apps" instead (LiteBubble). The page hears the state – whether this build
+// Lite asks for "Display over other apps" instead (FloatBubble). The page hears the state – whether this build
 // has a bubble at all, whether the bubble is out – through the one listener (NativePort: 'bubble.state').
 // Also the header's moon (29.12.2026, moon): Moonwalk's live session starts from the app as from the dot's panel, whether the dot is out or
 // not, and the app steps back once it listens. Something still off: the one screen that turns it on (UseDisclosure, MOON), and then
@@ -58,7 +58,7 @@ public final class BubblePull {
     /** Settings → Moonwalk links to the existing switches; the page cannot change them. */
     public static void gear(Activity activity) {
         UseService service = UseService.current();
-        if (LiteBubble.button() == null && (service == null || !UseConsent.agreed(activity))) { enable(activity); return; }
+        if (FloatBubble.button() == null && (service == null || !UseConsent.agreed(activity))) { enable(activity); return; }
         TodoButton todo = BubbleHost.todo();
         if (todo != null) todo.openGear();
     }
@@ -107,7 +107,7 @@ public final class BubblePull {
     public static void pull(Activity activity, int x, int y) {
         pulling = false;
         UseService service = UseService.current();
-        if (LiteBubble.button() == null && (service == null || !UseConsent.agreed(activity))) { enable(activity); return; }
+        if (FloatBubble.button() == null && (service == null || !UseConsent.agreed(activity))) { enable(activity); return; }
         TodoButton todo = BubbleHost.todo();
         if (todo == null || todo.out()) return; // one bubble: the page shows that it is out
         todo.comeOut(x, y);
@@ -150,7 +150,7 @@ public final class BubblePull {
 
     /** The way to the bubble's service where it is off (also "Hey Autark", Hotword.asked): its disclosure, Lite's one question, or the full app. */
     static void enable(Activity activity) {
-        if (BubbleHost.floats(activity)) { LiteBubble.ask(activity); return; }
+        if (BubbleHost.floats(activity)) { FloatBubble.ask(activity); return; }
         if (!UseConsent.available(activity)) { PhoneUseUpgrade.prompt(activity); return; }
         try { activity.startActivity(new Intent(activity, UseDisclosure.class)); } catch (RuntimeException error) { EnablePrompt.show(activity); }
     }

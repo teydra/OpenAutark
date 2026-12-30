@@ -366,7 +366,7 @@ stubs = {
         public static void voiceChanged() { voices.add(com.teydralab.autark.android.KeepAlive.voiceLive()); }
     """,
     # Lite's bubble has no part in a share.
-    package + ".phoneuse.LiteBubble": "public static void look(android.app.Service carrier) {} public static void close() {} public static void screenTurned() {}",
+    package + ".phoneuse.FloatBubble": "public static void look(android.app.Service carrier) {} public static void close() {} public static void screenTurned() {}",
     package + ".phoneuse.PhoneAudio": release,
     # The question itself is Android's; the person's answer goes through the production code.
     package + ".phoneuse.PhoneAudioAsk extends android.app.Activity": """

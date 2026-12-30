@@ -17,7 +17,7 @@ final class ShotFail extends Exception {
 
     enum Why {
         OLD_ANDROID("Screenshots need Android 11 or newer.", PHOTO),
-        LITE("Autark Lite takes no screenshots.", PHOTO),
+        BLIND("Without phone control Autark can't take a picture of this page.", PHOTO),
         TYPED_BEFORE("After typing in the bubble, this Android gives no screenshots until you restart the phone.", PHOTO),
         TYPING("The keyboard is just opening.", "Try again in a moment."),
         LOCKED("The phone is locked.", "Unlock it and try again."),

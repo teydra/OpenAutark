@@ -1,8 +1,8 @@
-// Owns: the bubble in Autark Lite from the website, which has no phone use: it lives as long as the background service (KeepAlive)
+// Owns: the bubble by permission: it lives as long as the background service (KeepAlive)
 // and Android's "Display over other apps" both do, and the one question for that permission. The question comes only when the
 // person taps the bubble's icon in the app (BubblePull), never by itself at a start. An app installed from a browser may find the
 // switch greyed out (Android 15 and newer): back without the permission, the way around that is shown once.
-// Everywhere else (the whole version, Google Play's Lite) look() does nothing: BubbleHost.floats is false there.
+// Where phone use's service carries the bubble, look() does nothing: BubbleHost.floats is false there.
 // Main thread, like the bubble.
 // Never: asks for phone use, or keeps a bubble once the permission is gone.
 package com.teydralab.autark.android.phoneuse;
@@ -19,13 +19,13 @@ import android.widget.Toast;
 import com.teydralab.autark.android.KeepAlive;
 import java.lang.ref.WeakReference;
 
-public final class LiteBubble {
+public final class FloatBubble {
     /** Read from any thread (UseService's statics); made and closed on the main thread. */
     private static volatile TodoButton button;
     /** The app's screen that sent the person to Android's list; null: nobody is on the way there. */
     private static WeakReference<Activity> away;
 
-    private LiteBubble() {}
+    private FloatBubble() {}
 
     static TodoButton button() { return button; }
 
@@ -36,7 +36,7 @@ public final class LiteBubble {
         away = null;
         if (button != null) return;
         BubbleTyping.connect(carrier);
-        TodoButton created = new TodoButton(BubbleHost.lite(carrier));
+        TodoButton created = new TodoButton(BubbleHost.floating(carrier));
         button = created; // before start(): what it sets off may look here again
         created.start();
     }
