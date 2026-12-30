@@ -104,7 +104,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   const laidOut = async (label) => {
     const result = await page.evaluate(() => {
       const stage = document.querySelector('.meeting-stage').getBoundingClientRect();
-      const boxes = [...document.querySelectorAll('.meeting-grid > li, .meeting-strip > li, .meeting-screen > *')].map((node) => node.getBoundingClientRect());
+      const boxes = [...document.querySelectorAll('.meeting-grid > li:not([data-self]), .meeting-strip > li:not([data-self]), [data-self=grid], .meeting-screen > *')].map((node) => node.getBoundingClientRect());
       const outside = boxes.filter((box) => box.left < stage.left - 1 || box.right > stage.right + 1 || box.top < stage.top - 1 || box.bottom > stage.bottom + 1).length;
       let overlaps = 0;
       boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => { if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlaps += 1; }));
@@ -224,9 +224,18 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.global-call-panel').count(), 0, 'no docked call panel beside the meeting');
   assert.equal(await page.locator('.global-call-bar').count(), 0);
   await laidOut('joined, PC');
-  assert.deepEqual(await words(), ['Mute', 'Camera', 'Share', 'Chat'], 'a word under every round button');
+  assert.deepEqual(await words(), ['Mute', 'Camera', 'Share', 'Chat', 'More'], 'a word under every round button');
   assert.deepEqual(await speakingLook(), { ring: 'none', border: '3px' }, 'one speaking signal: the tile border, no ring');
   await shot('pc-joined');
+  const self = page.locator('[data-self]');
+  await self.click();
+  assert.equal(await self.getAttribute('data-self'), 'grid');
+  await self.dragTo(page.locator('.meeting-frame'), { targetPosition: { x: 8, y: 8 } });
+  assert.equal(await self.getAttribute('data-self'), 'top-left');
+  await self.press('ArrowRight');
+  assert.equal(await self.getAttribute('data-self'), 'top-right');
+  await self.dblclick();
+  assert.equal(await self.getAttribute('data-self'), 'grid');
   // the keyboard's place is visible on the dark stage
   await button('Mute').focus();
   await page.keyboard.press('Tab');
@@ -365,8 +374,11 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.tab-bar').count(), 0, 'a meeting is its own screen');
   assert.equal(await page.locator('.meeting-grid').getAttribute('data-columns'), '2');
   await laidOut('joined, phone');
-  assert.deepEqual(await words(), ['Mute', 'Camera', 'Share', 'Chat'], 'a phone has the camera and sharing in its bar');
+  assert.deepEqual(await words(), ['Mute', 'Camera', 'Chat', 'More'], 'phone shares from More');
   await shot('phone-joined');
+  await button('More').click();
+  await page.locator('.meeting-action').filter({ hasText: /Share screen|Screen sharing waiting/ }).waitFor();
+  await page.keyboard.press('Escape');
   await button('Chat').click();
   await page.locator('.mobile-main .composer').waitFor({ timeout: 15_000 });
   assert.equal(await page.evaluate(() => location.hash), `${meetingHash}/chat`);

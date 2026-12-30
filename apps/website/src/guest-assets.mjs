@@ -7,7 +7,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 
-const ICONS = ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x', 'caret-down'];
+const ICONS = ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'dots-three', 'x', 'caret-down'];
 
 /** A desktop module as the browser loads it from /meet/3/<module>.js. `version`: the desktop version these sources are,
  * put where they ask for __APP_VERSION__ (the app's own build does the same). JSON is a module there: not every browser imports it. */

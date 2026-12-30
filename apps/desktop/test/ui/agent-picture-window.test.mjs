@@ -271,6 +271,7 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   if (executablePath || channel) {
     browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel }), headless: true, args: ['--disable-gpu', '--mute-audio', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${quiet}`] });
     t.after(() => browser.close());
+    await page.locator('.meeting-controls').getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('button', { name: 'Invite guests' }).click();
     const field = page.getByLabel('Guest link', { exact: true });
     const address = await until('the guest link', () => field.inputValue(), (value) => value.startsWith('https://'));
