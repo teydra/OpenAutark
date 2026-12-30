@@ -49,21 +49,30 @@ namespace AutarkBroker
                 brokerUser = user.Value;
                 dpiAware = WorkforceHelper.Native.InitDpi();
                 Program.Log("worker " + System.Diagnostics.Process.GetCurrentProcess().Id + " listening");
-                while (true)
-                {
-                    NamedPipeServerStream pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 4, PipeTransmissionMode.Byte,
-                        PipeOptions.Asynchronous, 64 * 1024, 64 * 1024, Security(user)); // overlapped: the reader and the writer thread never block each other
-                    pipe.WaitForConnection();
-                    Thread serve = new Thread(() => Serve(pipe));
-                    serve.IsBackground = true;
-                    serve.Start();
-                }
+                Listen(PipeName, user);
+                return 0;
             }
             catch (Exception e)
             {
                 Program.Log("worker failed: " + e.GetType().Name + ": " + e.Message);
                 Console.Error.WriteLine(e.Message);
                 return 1;
+            }
+        }
+
+        /// Serves every client side by side, for as long as the worker lives. One waiting place is always open beside the
+        /// connected ones: a fixed number of places ended the worker for everyone (30.12.2026: 4 places, four companies on one PC).
+        public static void Listen(string name, SecurityIdentifier user)
+        {
+            while (true)
+            {
+                NamedPipeServerStream pipe = new NamedPipeServerStream(name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 64 * 1024, 64 * 1024, Security(user)); // overlapped: the reader and the writer thread never block each other
+                try { pipe.WaitForConnection(); }
+                catch (IOException) { pipe.Dispose(); continue; } // this client had left before it was served
+                Thread serve = new Thread(() => Serve(pipe));
+                serve.IsBackground = true;
+                serve.Start();
             }
         }
 
