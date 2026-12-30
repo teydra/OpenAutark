@@ -9,6 +9,8 @@ one after it names what came since its last beta, for who skips the betas reads 
 ## 0.3.77-beta.12
 
 - A connected mailbox now says why a mail was not taken: the mail server's code, the step it happened at and, when the server names one, the wait (“SMTP 451 at RCPT TO”). It says when the cause may be that one recipient or its domain alone, and when the server names a sending limit for the mailbox. Before, every temporary refusal read “could not take the message right now”. The server's own text is still not passed on. Check: a to-do or note of mine that holds back all mail from a mailbox because of one such refusal. Fix: with this version send the refused mail once more and read the code; if it is about the recipient, the other mail can go on. Checked by automatic tests against a mail server of our own.
+- Moonwalk opens the app you name while you are still speaking, on the PC and on Android. With one recorded order for the calculator the app was opened 1.4 seconds (PC) and 1.6 seconds (phone) before the last word; before, 0.8 and 0.9 seconds after it. A sentence that points at the screen (“this”, “here”) opens nothing early. If the app does not come up, the job goes on from what is on the screen. The phone was a simulated one; on a real phone it is not tried yet. Nothing to repair.
+- Moonwalk on the PC: a live line that hangs while it opens is dropped after 8 seconds and dialled again, as on the phone. After a refused login it now waits before the next try. Checked by automatic tests; neither case has been seen with the real service. Nothing to repair.
 
 ## 0.3.77-beta.11
 
