@@ -43,9 +43,14 @@ export function spellings(raw: string): string[] {
 export class MoonVeil {
   /** The spellings, longest first, so that no rest of a longer one stays behind. Up to 3 characters would hide ordinary words. */
   private hidden: string[] = [];
+  private readonly shown: readonly ((text: string) => string)[];
+
+  /** `shown`: how words are changed on their way to the model, so that a value is known after it too. */
+  constructor(shown: readonly ((text: string) => string)[] = []) { this.shown = shown; }
 
   conceal(value: string): void {
-    this.hidden = [...new Set([...this.hidden, ...spellings(value)])].filter((text) => text.length > 3).sort((a, b) => b.length - a.length);
+    const all = spellings(value);
+    this.hidden = [...new Set([...this.hidden, ...all, ...this.shown.flatMap((way) => all.map(way))])].filter((text) => text.length > 3).sort((a, b) => b.length - a.length);
   }
 
   safe(text: string | null | undefined): string {

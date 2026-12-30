@@ -107,7 +107,7 @@ export function screenOf(value: unknown): MoonScreen | null {
 
 export class MoonPhone {
   private readonly side: MoonPhoneSide;
-  private readonly veil = new MoonVeil();
+  private readonly veil = new MoonVeil([said, held]);
   private readonly looks = new MoonLooks(this.veil);
   /** The reading the numbers stand for. */
   private now: Now | null = null;

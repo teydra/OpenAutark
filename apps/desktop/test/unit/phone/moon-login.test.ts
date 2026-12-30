@@ -110,3 +110,42 @@ test('the host in an address field', () => {
   ] as const) assert.equal(hostInBar(text), host, text);
   assert.equal(siteOn({ nodes: rowsOf([ROOT]), pkg: '', title: '', window: 1, width: 1, height: 1 }), '');
 });
+
+/** The shop refuses the password and leaves it standing in its field. */
+const refused = (says: string): Row[] => web('shop.test/login').map((row) => {
+  if (row.text === 'Sign in to the shop') return { ...row, text: says };
+  return row.password ? { ...row, filled: true } : row;
+});
+
+test('a password the site refuses is sent twice at most, by the button or by Enter, and nobody is told it signed in', async () => {
+  const again: Record<string, Parameters<typeof work>[1]> = {
+    'the button': Array(6).fill((n: (name: string) => string) => `click ${n('Log in')}`),
+    'button and Enter': Array(6).fill('').map((_, i) => (n: (name: string) => string) => (i % 2 ? `click ${n('Log in')}` : `s ${n('User name')} "mara"`)),
+    'put in again, sent in the same answer': Array(6).fill((n: (name: string) => string) => `p ${n('Password')} @shop.password\nclick ${n('Log in')}`),
+  };
+  for (const [name, lines] of Object.entries(again)) {
+    const { secrets } = vault('https://shop.test');
+    let sent = 0;
+    const { result, phone } = await work(web('shop.test/login'), lines, { pkg: CHROME }, (now, act) => {
+      if (!(act === 'tap' && now.did.at(-1) === 'tap Log in') && !/enter|submit|go$/i.test(now.did.at(-1) ?? '')) return;
+      sent += 1;
+      now.show(refused(`Wrong password, attempt ${sent}`));
+    }, { secrets, job: 'How many orders are open in the shop?' });
+    assert.equal(sent, 2, `${name}: ${JSON.stringify(phone.did.map((did) => did.replaceAll(PASSWORD, '***')))}`);
+    assert.ok(!/signed in with/.test(JSON.stringify(result)), name);
+  }
+});
+
+test('a shown password stays hidden, also with signs this side writes in another way', async () => {
+  for (const value of ['ab"cd7!kX', 'ab[cd7!kX', 'a]b"c[d7k', '#geheim7kX', 'cafe\u0301!7kX', 'ab  cd7!kX', ' abcd7!kX ']) for (const where of ['field', 'text']) {
+    const phone = new PretendPhone(web('shop.test/login'), { pkg: CHROME });
+    const { page, n } = await hands(phone);
+    phone.onAct = () => phone.show(where === 'field'
+      ? web('shop.test/login').map((row) => (row.password ? { ...row, password: false, text: value } : row))
+      : [...web('shop.test/login'), { in: 2, cls: 'TextView', text: `You typed ${value} here`, bounds: [0, 900, 1000, 980] }]);
+    await page.do({ do: 'secret', n: n('Password'), text: value, host: 'shop.test' });
+    const seen = JSON.stringify(await page.look());
+    assert.ok(!/cd7|b.c.d7|eheim7|caf/.test(seen), `${where} ${value}: ${seen}`);
+    if (where === 'text') assert.match(seen, /You typed/);
+  }
+});

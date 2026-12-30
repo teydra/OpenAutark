@@ -33,7 +33,7 @@ export const WHY_CODES: readonly (readonly [code: string, sentence: RegExp])[] =
   ['permission', /asks here for a permission|asks for a permission or a password here/],
   ['other_app', /this job may only work in/],
   ['not_here', /this can't be done here|opens apps, not addresses/],
-  ['login', /takes no saved login|this saved login can't be typed|no logins were handed over|is no password field|this password went in here twice|asks for a login now|sign in with|signing in by itself/],
+  ['login', /takes no saved login|this saved login can't be typed|no logins were handed over|is no password field|this password went in here twice|this password was sent from here twice|asks for a login now|sign in with|signing in by itself/],
   // held back until somebody looked (ahead.ts)
   ['same_name', /several things here have this name/],
   ['no_such_name', /nothing here has this name|it names nothing/],

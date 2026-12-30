@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { callerOf } from '../../../src/runtime/computer/lease.ts';
+import { humanActive } from '../../../src/runtime/computer/presence.ts';
 import { pcSite, pcTakesLogin } from '../../../src/runtime/computer/moon-pc-login.ts';
 import { workPcMoon, type PcMoonComputer } from '../../../src/runtime/computer/moon-work.ts';
 import { MoonTabPage } from '../../../src/runtime/browser/moon-page.ts';
@@ -49,13 +50,17 @@ test('a login goes into the one page a browser shows, never into a frame in it',
   assert.equal(takes([top, bar('shop.test'), doc(), doc(), secret(3)], 4), false, 'two pages side by side');
   assert.equal(takes([top, bar('shop.test'), doc(0, { offscreen: true }), doc(), secret(3)], 4), true, 'another tab lies behind');
   assert.equal(takes([top, secret(0)], 1, 'Notes'), true);
-  assert.equal(takes([top, doc(), doc(1), secret(2)], 3, 'Notes'), false);
+  assert.equal(takes([top, doc(), secret(1)], 2, 'Notes'), false, 'a page in a program can be any site\'s');
+  for (const browser of ['chromium', 'librewolf', 'waterfox', 'zen', 'thorium']) assert.equal(pcSite({ nodes: nodesOf(web('shop.test/login')) }, browser), 'shop.test');
 });
 
 /** One window that takes values as Windows does: a password field tells only that something is in it. */
-function pc(first: Node[], options: { process?: string; refuses?: boolean; ignores?: boolean; untold?: boolean; noFocus?: boolean; onSet?: (show: (next: Node[]) => void) => void } = {}) {
+function pc(first: Node[], options: { process?: string; refuses?: boolean; ignores?: boolean; untold?: boolean; noFocus?: boolean; busy?: { at: 'key' | 'type'; leaves: boolean }; onSet?: (show: (next: Node[]) => void) => void } = {}) {
   let nodes = nodesOf(first);
   let now = 1000;
+  let busy = options.busy;
+  /** The person is at the mouse for a moment; the keys wait, and meanwhile they may click into another window. */
+  const person = (at: string) => { if (busy?.at !== at) return; if (busy.leaves) for (const one of nodes) one.focused = false; busy = undefined; throw humanActive(); };
   const did: string[] = [];
   const filled: string[] = [];
   const show = (next: Node[]) => { nodes = nodesOf(next); };
@@ -80,8 +85,8 @@ function pc(first: Node[], options: { process?: string; refuses?: boolean; ignor
       return { now: { ...node } };
     },
     click: async () => { did.push('click'); },
-    key: async ({ combo }: { combo: string }) => { did.push(combo); },
-    type: async ({ text }: { text: string }) => { did.push('type'); const at = nodes.find((node) => node.focused); if (at) put(at, text); },
+    key: async ({ combo }: { combo: string }) => { person('key'); did.push(combo); },
+    type: async ({ text }: { text: string }) => { person('type'); did.push('type'); const at = nodes.find((node) => node.focused); if (at) put(at, text); },
   } as unknown as PcMoonComputer;
   return { computer, did, filled, show, wait: async (ms: number) => { now += ms; }, now: () => now };
 }
@@ -160,4 +165,14 @@ test('a whole job signs in and goes on, and no model, report or event holds the 
   assert.match(heard, /Three orders/);
   assert.ok(!heard.includes(PASSWORD), 'the password went somewhere else');
   assert.ok(USER);
+});
+
+test('the keys waited for the person, who clicked somewhere else meanwhile: nothing is typed there', async () => {
+  for (const at of ['key', 'type'] as const) {
+    const left = await fill(web('shop.test/login'), { refuses: true, busy: { at, leaves: true } });
+    assert.match(left.why, /did not take the text/, at);
+    assert.deepEqual([left.filled, left.did.includes('type'), left.did.includes('ctrl+a')], [[], false, at === 'type'], at);
+    const stayed = await fill(web('shop.test/login'), { refuses: true, busy: { at, leaves: false } });
+    assert.deepEqual([stayed.why, stayed.filled], ['', [PASSWORD]], at);
+  }
 });

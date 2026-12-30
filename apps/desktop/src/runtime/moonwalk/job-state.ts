@@ -1,11 +1,13 @@
 // The lifetime of one Moonwalk job and what the worker and the hands share.
 // Owns: the current page view, history, sign-in, the person's words and the question to them. Never: calling the worker or parsing commands.
 
+import { nameOf } from './job-page.ts';
 import type { MoonNote, Read, Stand } from './job-page.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import type { Seen } from './job-shown.ts';
 import { signingInStep } from './job-steps.ts';
-import { asksLogin, siteOf, sitesIn, wordsOf } from './job-text.ts';
+import { asksLogin, isHidden, siteOf, sitesIn, wordsOf } from './job-text.ts';
+import { LoginTries } from './login-tries.ts';
 import { loginsFor, passwordField, signInForm } from './logins.ts';
 import type { LoginsOf } from './logins.ts';
 import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonPage, MoonQuick } from './types.ts';
@@ -97,7 +99,7 @@ export class JobState {
   /** An app the job names was just opened: the next one in front is it. */
   private expected = false;
   /** How often a password went into a site: twice at most, a third try may lock the account. */
-  readonly put = new Map<string, number>();
+  readonly tries = new LoginTries();
 
   // ---- this answer of the model ----
   /** Whose press it is, for the log. */
@@ -262,7 +264,7 @@ export class JobState {
   opened(name: string): void {
     const plain = (text: string): string => ` ${text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
     const app = plain(name);
-    this.expected = app.length > 3 && plain(this.job).includes(app);
+    this.expected = app.length > 4 && plain(this.job).includes(app);
   }
 
   async look(): Promise<Read> {
@@ -284,9 +286,10 @@ export class JobState {
 
   // ---- signing in ----
 
-  often(ref: string): void {
-    const key = `${this.place()} ${ref}`;
-    this.put.set(key, (this.put.get(key) ?? 0) + 1);
+  /** Does a password this job put in stand in a field here? Until the next look, one just written still reads as empty. */
+  loginStands(): boolean {
+    const { page } = this;
+    return this.tries.has(this.place()) && page.order.some((n) => isHidden(page, n) && (this.written.has(n) || (page.state[n] ?? '').startsWith('filled')));
   }
 
   /**
@@ -302,8 +305,10 @@ export class JobState {
     this.names = await this.wait(this.loginsHere());
     if (this.names.length !== 1) return;
     const [name] = this.names;
+    if (this.tries.fills(host, `@${name}.password`)) return; // the worker is at it already
     const form = signInForm(page, at.last, pass);
     if (!form) return;
+    const go = nameOf(page, form.go);
     const [user, password] = await this.wait(Promise.all([logins.value(`@${name}.user`, host), logins.value(`@${name}.password`, host)]));
     if ('why' in user || 'why' in password) return;
     this.tried.add(host);
@@ -330,11 +335,12 @@ export class JobState {
         this.failed.push(`signing in by itself: ${why}`);
         return;
       }
-      if (step.n === pass) this.often(`@${name}.password`);
+      if (step.n === pass) this.tries.fill(host, `@${name}.password`);
+      if (step.do === 'press') this.tries.send(host, go);
     }
     await this.settle();
     const now = await this.look();
-    if (now.login) {
+    if (now.login || page.order.some((n) => isHidden(page, n))) {
       const says = now.lines.filter((l) => !before.lines.includes(l)).slice(0, 3).join(' / ') || 'nothing';
       this.failed.push(`the program tried to sign in with @${name}, the page says: ${says}`);
       return;

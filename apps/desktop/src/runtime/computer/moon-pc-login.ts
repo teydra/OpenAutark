@@ -32,13 +32,14 @@ export function pcSite({ nodes }: Pick<WindowNodes, 'nodes'>, process: string): 
   return bars.length === 1 && !bars[0]!.focused ? bars[0]!.host : '';
 }
 
-/** Which elements may take a login: in a browser only those of the one page it shows, nowhere those of a frame in a page, which can be any site's. */
+/** Which elements may take a login: in a browser only those of the one page it shows, never those of a frame in it. A page in any
+ *  other program can be any site's, so it gets none. */
 export function pcTakesLogin({ nodes }: Pick<WindowNodes, 'nodes'>, process: string): (at: number) => boolean {
   const web = BROWSERS.has(plain(process));
   const shown = nodes.flatMap((node, i) => (node.role === 'document' && !node.offscreen && pagesOf(nodes, i).length === 1 ? [i] : []));
   return (at) => {
     const pages = pagesOf(nodes, at);
-    return web ? pages.length === 1 && shown.length === 1 && shown[0] === pages[0] : pages.length <= 1;
+    return web ? pages.length === 1 && shown.length === 1 && shown[0] === pages[0] : !pages.length;
   };
 }
 
@@ -51,8 +52,9 @@ export interface LoginHands {
   element: (row: PcRow, action: ElementAction, value?: string) => Promise<UiNode | undefined>;
   front: () => Promise<void>;
   cursor: (row: PcRow) => Promise<void>;
-  keys: (combo: string) => Promise<void>;
-  type: (text: string) => Promise<void>;
+  /** `sure` runs right before the keys go, each time they are tried, and throws where they must not. */
+  keys: (combo: string, sure: () => Promise<void>) => Promise<void>;
+  type: (text: string, sure: () => Promise<void>) => Promise<void>;
 }
 
 const keyOf = (hwnd: number, node: UiNode): string => `${hwnd} ${node.rid}`;
@@ -89,9 +91,13 @@ export async function fillPassword(row: PcRow, text: string, was: { site?: strin
   }
   await hands.front();
   await hands.cursor(row);
-  await hands.keys('ctrl+a');
-  if (!(await now()).focused) throw new Refused('text');
-  await hands.type(text);
+  /** The cursor stands in the field right now. A click may take a moment to put it there, so it looks more than once. */
+  const sure = async (): Promise<void> => {
+    for (let i = 0; i < 3; i += 1) if ((await now()).focused) return;
+    throw new Refused('text');
+  };
+  await hands.keys('ctrl+a', sure);
+  await hands.type(text, sure);
   const after = await now().catch((error: unknown) => { if (error instanceof Refused) return undefined; throw error; });
   if (after?.mute) hands.filled.add(keyOf(row.hwnd, after));
   else if (after && has(after, 'value') && !after.value) throw new Refused('text');

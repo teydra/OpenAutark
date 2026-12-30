@@ -120,3 +120,17 @@ test("a PC program never gets a site's login, and an unknown place gets none", a
   assert.equal(await logins.allow('till', 'pc:till'), true);
   assert.deepEqual(await logins.value('@till.password', 'pc:till'), { value: VALUE });
 });
+
+test('a subdomain can be somebody else\'s: only the very site it was saved for gets a login', async () => {
+  for (const [source, stranger] of [['https://pythonanywhere.com', 'mara.pythonanywhere.com'], ['substack.com', 'mara.substack.com'], ['https://shop.example/account', 'login.shop.example'], ['https://login.shop.example', 'shop.example']] as const) {
+    const { logins, used } = stage([{ id: 'a', label: 'Shop', source }]);
+    assert.deepEqual([logins.noted(stranger), logins.open(stranger)], [[], []], stranger);
+    assert.equal(await logins.allow('shop', stranger), false, stranger);
+    assert.ok('why' in await logins.value('@shop.password', stranger), stranger);
+    assert.deepEqual(used, [], stranger);
+  }
+  for (const [source, same] of [['https://www.shop.example', 'shop.example'], ['shop.example', 'www.shop.example']] as const) {
+    const { logins } = stage([{ id: 'a', label: 'Shop', source }]);
+    assert.deepEqual([logins.noted(same), await logins.value('@shop.password', same)], [['shop'], { value: VALUE }], same);
+  }
+});
