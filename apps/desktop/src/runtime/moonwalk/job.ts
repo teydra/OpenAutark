@@ -10,6 +10,7 @@
 // result: open calls are cancelled.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { isFinal } from './ahead.ts';
 import { isTrouble, nameOf } from './job-page.ts';
 import type { Read } from './job-page.ts';
 import { MoonRefused } from './job-refused.ts';
@@ -113,7 +114,9 @@ class Walk extends JobNext {
       this.drop(line, 'look at this page first');
       return;
     }
-    if (this.repeats && !MAY_REPEAT.test(c.do) && this.went.has(line.trim())) {
+    // Claude thinks aloud now and then and writes its press a second time: one order was saved twice (30.12.2026). It may well mean a "+" twice.
+    const final = c.do === 'press' && c.n !== undefined && isFinal(page, c.n) ? `final ${c.n}` : '';
+    if ((this.repeats && !MAY_REPEAT.test(c.do) && this.went.has(line.trim())) || this.went.has(final)) {
       if (!SAME_TWICE.test(c.do)) this.failed.push(`"${line.slice(0, 80)}" stands twice in this answer and went once. If a second one is meant, send it again now, with all that follows`);
       return;
     }
@@ -168,6 +171,7 @@ class Walk extends JobNext {
     }
     if (c.ahead !== undefined && !(await this.fits(c, line, old))) return;
     this.went.add(line.trim());
+    if (final) this.went.add(final);
     await act(this, c, line);
   }
 

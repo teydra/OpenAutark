@@ -63,7 +63,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
     const started = performance.now();
     // Only who works the page issues independent commands. A login choice needs its whole answer.
     const give = works(question.role) ? question.onLine : undefined;
-    question.onModel?.(seat.model.model, !/claude/i.test(seat.model.model)); // Claude alone was seen to write no line twice by mistake
+    question.onModel?.(seat.model.model, !/claude/i.test(seat.model.model)); // Claude was seen to do it only with a last press, and job.ts lets that go once
     const reader = lineReader(give);
     const used: MoonUsed = {};
     const stop = new AbortController();

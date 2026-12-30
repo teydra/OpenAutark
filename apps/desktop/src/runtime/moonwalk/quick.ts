@@ -15,6 +15,12 @@ const SURE = { confidence: 0.6, share: 0.85, ready: 0.9, several: 0.1 };
  *  as 0.81 to 1.00 on one and the same page, and one press takes it back. "Without vanilla" names it too; there the model itself is not
  *  sure (0.2 to 0.3, 30.12.2026). */
 const NAMED = { share: 0.7, ready: 0.75 };
+/** Every box and pick that is off is asked for by itself as well, yes or no. Which of 27 things comes next swung from 0.26 to 0.79 on one page with the
+ *  name of a browser tab, while yes or no stayed at 1.00 for the two the job wanted and 0.00 for the rest (30.12.2026). From `alone` on it is enough;
+ *  below `beside` no box goes, however sure the choice is. From `asks` or `back` on the job holds every box (HOLDS). */
+const WANTED = { alone: 0.9, beside: 0.5, asks: 0.3, back: 0.5 };
+/** So many boxes and picks are asked for one by one; what is left over is the worker's. */
+const MOST_WANTED = 24;
 /** From here on the next press counts as one that cannot be taken back. */
 const LAST_STEP = 0.5;
 /** A screen with more things than this is the worker's. */
@@ -36,6 +42,13 @@ const BESIDE = [
   { type: 'predicate', name: 'several', instructions: 'The JOB names a person or thing, and two or more different entries on this screen fit that name equally well, so one would have to guess which is meant.' },
   { type: 'predicate', name: 'ready', instructions: 'One press on a button or row of this screen, with nothing written first, is the right next step for the JOB, and it is clear which one.' },
 ];
+/** For the boxes: "is vibration on?" must not switch it on, and "card, no, cash" not choose the card. */
+const HOLDS = [
+  { type: 'predicate', name: 'asks', instructions: 'The JOB only asks a question, to be answered with words. It does not want anything on this screen set, chosen or filled in.' },
+  { type: 'predicate', name: 'back', instructions: 'The JOB corrects itself: it names one thing and then takes it back or puts another in its place, as in "the red one, no, the blue one".' },
+];
+const wanted = (name: string): string => `To get the JOB done, "${name}" on this screen has to be switched on, and the JOB says so.`;
+
 /** On a form several presses are right at once and text may come after them. Asked as above, the model is sure of none of them. */
 const FORM = {
   press: PRESS.replace('done? ', 'done? Where several presses are left, the one the JOB names first. '),
@@ -43,6 +56,10 @@ const FORM = {
 };
 
 const lineOf = (lines: readonly string[], n: number): string => lines.find((line) => new RegExp(`\\[(?:[a-z ]+ )?${n}\\b`).test(line)) ?? '';
+
+/** The boxes and picks that are off, in the order of the page: the ones asked for one by one. */
+const offOf = ({ order, kinds, names, state }: Pick<MoonPage, 'order' | 'kinds' | 'names' | 'state'>): number[] => order
+  .filter((n) => /^(?:box|pick)$/.test(kinds[n] ?? '') && state[n] === 'off' && names[n]).slice(0, MOST_WANTED);
 
 /** The request for this screen, or null where nothing on it can be chosen. `safe` takes secrets out of what goes to the model. */
 export function quickBody({ job, look, page, did }: Pick<MoonNow, 'job' | 'look' | 'page' | 'did'>, safe: (text: string) => string = String): Record<string, unknown> | null {
@@ -59,7 +76,8 @@ export function quickBody({ job, look, page, did }: Pick<MoonNow, 'job' | 'look'
     const line = lineOf(look.lines, n).replace(/\[(?:[a-z ]+ )?\d{3,4} ?/g, '[').slice(0, 90);
     return safe(line && line !== `[${own}]` ? `${own} – in the line: ${line}` : own);
   };
-  const form = page.order.some((n) => /^(?:box|pick)$/.test(page.kinds[n] ?? '') && page.state[n] === 'off');
+  const off = offOf(page);
+  const form = off.length > 0;
   return {
     model: QUICK_MODEL,
     input: safe(`An assistant works ${page.apps ? (page.pc ? 'a window on a Windows PC' : 'an Android phone') : 'a web page in a browser'} for a person, one press at a time.
@@ -72,6 +90,7 @@ ${look.lines.join('\n')}`),
     questions: [
       { type: 'choice', name: 'press', instructions: form ? FORM.press : PRESS, choices: [...things.map((n) => ({ value: String(n), description: describe(n) })), ...OTHER] },
       ...(form ? BESIDE.map((one) => (one.name === 'ready' ? { ...one, instructions: FORM.ready } : one)) : BESIDE),
+      ...(form ? [...HOLDS, ...off.map((n) => ({ type: 'predicate', name: `on_${n}`, instructions: safe(wanted(page.names[n]!)) }))] : []),
     ],
   };
 }
@@ -85,21 +104,45 @@ const rate = (value: unknown): number => (typeof value === 'number' && value >= 
 /** Reads the answers to `quickBody`. A shape it does not know, a refusal and every doubt are the worker's step. */
 export function quickSaid(answer: unknown, now: Pick<MoonNow, 'job' | 'look' | 'page'>): QuickSaid {
   const { answers } = record(answer);
-  if (!Array.isArray(answers) || answers.length !== 1 + BESIDE.length) return { why: 'unreadable' };
-  const [press, final, several, ready] = answers.map(record);
+  const off = offOf(now.page);
+  if (!Array.isArray(answers) || answers.length !== 1 + BESIDE.length + (off.length && HOLDS.length + off.length)) return { why: 'unreadable' };
+  const [press, final, several, ready, ...rest] = answers.map(record);
   if (answers.some((one) => record(one).type === 'refusal')) return { why: 'refused' };
   const sure = rate(press.confidence);
   const chances = (Array.isArray(press.probabilities) ? press.probabilities : []).map((one) => rate(record(one).probability)).sort((a, b) => b - a);
   const share = chances.length > 1 ? chances[0] / (chances[0] + chances[1]) : NaN;
   if (typeof press.choice !== 'string' || [sure, share, rate(final.probability), rate(several.probability), rate(ready.probability)].some(Number.isNaN)) return { why: 'unreadable' };
-  if (OTHER.some((one) => one.value === press.choice)) return { sure, why: press.choice };
+  const [asks, back, ...yes] = rest.map((one) => rate(one.probability));
+  const held = off.length > 0 && !(asks < WANTED.asks && back < WANTED.back); // an answer that is no number holds too
+  const want = (n: number): number => yes[off.indexOf(n)] ?? 0;
   const n = Number(press.choice);
+  if (!held && rate(several.probability) < SURE.several) {
+    const sureOf = off.filter((one) => want(one) >= WANTED.alone && !rival(now, one, off.filter((other) => want(other) >= WANTED.beside))
+      && (now.page.kinds[one] === 'pick' || rate(final.probability) < LAST_STEP) && !namesake(now, one));
+    const next = sureOf.includes(n) ? n : sureOf[0];
+    if (next !== undefined) return { n: next, sure: want(next) };
+  }
+  if (OTHER.some((one) => one.value === press.choice)) return { sure, why: press.choice };
   if (!now.page.order.includes(n) || now.page.kinds[n] === 'field') return { sure, why: 'unreadable' };
   if (rate(final.probability) >= LAST_STEP) return { sure, why: 'last step' };
   const least = /^(?:box|pick)$/.test(now.page.kinds[n] ?? '') && now.page.state[n] === 'off' && named(now, n) ? NAMED : SURE;
   if (sure < SURE.confidence || share < least.share || rate(ready.probability) < least.ready || rate(several.probability) >= SURE.several) return { sure, why: 'unsure' };
+  if (off.includes(n) && (held || want(n) < WANTED.beside || rival(now, n, []))) return { sure, why: held ? 'held' : 'unsure' };
   if (namesake(now, n)) return { sure, why: 'namesake' };
   return { n, sure };
+}
+
+/** Whether another pick of the same group could be the one meant: it stands in the job by its name too, or is wanted as well. A group is
+ *  the picks in lines that follow each other; a heading between them starts the next one. */
+function rival({ job, look, page }: { job: string; look: Pick<MoonNow['look'], 'lines'>; page: Pick<MoonPage, 'order' | 'kinds' | 'names'> }, n: number, also: readonly number[]): boolean {
+  if (page.kinds[n] !== 'pick') return false;
+  let group: number[] = [];
+  for (const line of look.lines) {
+    const picks = [...line.matchAll(/\[pick (\d+)/g)].map((one) => Number(one[1]));
+    if (!picks.length && group.includes(n)) break;
+    group = picks.length ? [...group, ...picks] : [];
+  }
+  return group.includes(n) && group.some((one) => one !== n && (also.includes(one) || named({ job, page }, one)));
 }
 
 /** The words of a text, "Anna's" and "Annas" as "anna". */
