@@ -222,8 +222,8 @@ function SecurityBody(props: { settings: Settings }) {
       {other ? <MemberPcBody key={other.id} device={other} company={company} /> : <>
         {(PLACE === 'pc' || security.mode === 'secure') && <Group title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}>
           {PLACE === 'pc' && <AgentsHere />}
-          {PLACE === 'pc' && <ClipboardHere />}
           {security.mode === 'secure' && <SwitchRow mode="secure" name="pcUse" settings={security} editable={editable} />}
+          {PLACE === 'pc' && <ClipboardHere />}
         </Group>}
         <Group title={`${company} on ${thePc}`} hint={memberPc ? MEMBER_PC_HINT : 'Each company keeps its own security mode and switches on each PC'}>
           <ModeRow mode={security.mode} editable={switches} lockNote={note} />

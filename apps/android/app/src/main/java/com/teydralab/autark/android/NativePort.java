@@ -105,6 +105,7 @@ import android.webkit.WebView;
 import java.io.ByteArrayOutputStream;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import com.teydralab.autark.android.clipboard.SharedClipboard;
 import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.BubblePull;
 import com.teydralab.autark.android.phoneuse.BubbleTasks;
@@ -772,6 +773,10 @@ final class NativePort {
                 if (in.has("on")) AgentsHere.set(activity, in.optBoolean("on"));
                 else if (in.has("screen")) AgentsHere.setScreen(activity, in.optBoolean("screen"));
                 sendAgents();
+                break;
+            case "clipboard":
+                if (in.has("on")) SharedClipboard.set(activity, in.optBoolean("on"));
+                try { send(new JSONObject().put("t", "clipboard").put("on", SharedClipboard.on(activity))); } catch (JSONException ignored) { /* never for a boolean */ }
                 break;
             case "phonePc":
                 if (AgentScreen.sign(activity) != null && !in.optBoolean("licences") && !in.optBoolean("on") && !phonePcHere()) { sendPhonePc(); break; }

@@ -35,6 +35,7 @@
 // HOTWORD 16.12.2026: page → app {t:'hotword', on?}, app → page {t:'hotword', on, available, title, text} (replayed) –
 // the phone's "Listen for 'Hey Autark'" switch and, as always? and locked? with their title and text, its two more (lib/hotword.ts); an older app never answers and the row stays hidden.
 // AGENTS ON THIS PHONE 22.12.2026: page → app {t:'agentsHere', on?, screen?}, app → page {t:'agentsHere', on, screen} (lib/agents-phone.ts; never from the Lite app)
+// SHARED CLIPBOARD 30.12.2026: page → app {t:'clipboard', on?}, app → page {t:'clipboard', on} (settings/clipboard-here.tsx); an older app never answers and the row stays hidden.
 // MOONWALK 29.12.2026: page → app {t:'moon'} – the moon was tapped: the app steps back and its small bubble listens ('status' says moon:true; workspace/moonwalk.ts).
 // PHONE PC 22.12.2026: page → app {t:'phonePc', on?, code?, remove?, licences?}, app → page {t:'phonePc', on, state, joined, …}
 // (replayed) – this phone as a PC of its company (lib/phone-pc.ts); an older app and the one from Google Play never answer.

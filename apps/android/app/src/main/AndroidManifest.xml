@@ -127,6 +127,15 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- Shared clipboard: "Autark" beside Cut/Copy/Select all on marked text, in any app. Switched off, this entry is disabled. -->
+        <activity android:name=".clipboard.SendActivity" android:exported="true" android:label="@string/app_label"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <service android:name=".KeepAlive" android:exported="false" android:foregroundServiceType="remoteMessaging|microphone|mediaProjection|phoneCall" />
         <service android:name=".LeaveJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The agent's ring as Android's own call (CallConnectionService/AutarkConnection): Telecom binds it; nothing else may. -->
