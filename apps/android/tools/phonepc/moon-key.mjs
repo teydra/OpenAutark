@@ -79,7 +79,9 @@ const LINE = `GET /models/${LUNA}`, PRESS = 'POST /decisions';
 
 // ---- the worker (Haiku's place) ---------------------------------------------------------------------------------------------
 
-const worker = { asked: 0, pressed: 0 };
+/** Luna and the worker are asked at the same moment, the first presses. The real worker takes about a second, so this one is no instant either. */
+const THINKS_MS = 2000;
+const worker = { asked: 0 };
 function say(body) {
   const system = [body.system ?? ''].flat().map((part) => part.text ?? part).join('');
   if (!system.startsWith('You work one Android phone')) return undefined;
@@ -88,8 +90,7 @@ function say(body) {
   worker.asked += 1;
   if (/Basket: [1-9]/.test(shown[0])) return '= "One thing is in the basket now." "Basket: 1"';
   if (!add) return 'u "Probe shop"';
-  worker.pressed += 1;
-  return add;
+  return sleep(THINKS_MS).then(() => add);
 }
 
 // ---- the company ------------------------------------------------------------------------------------------------------------
@@ -215,24 +216,27 @@ async function inEmulator(office, service, model) {
     const lines = (await look('logcat -d -v brief -s PROBE:I')).split('\n').map((line) => line.replace(/^.*?\): /, '').trim());
     const adds = lines.slice(lines.lastIndexOf(mark) + 1).filter((line) => /^shop add /.test(line));
     need(adds.join(', ') === 'shop add Tea', `the shop wrote down: ${adds.join(', ') || 'no additions'}`);
-    return { began, asked: worker.asked - before.asked, pressed: worker.pressed - before.pressed, luna: service.of(PRESS, began) };
+    // Whose press went stands in the phone's own log: an answer of the worker that Luna overtook presses nothing.
+    const ends = await until(async () => (await itsLog()).split('\n').filter((line) => line.includes('"moonwalk end"')), (all) => all.length >= marks, 'the end of the job in the phone’s log', 15_000);
+    const { presses } = JSON.parse(ends.at(-1)).data;
+    return { began, asked: worker.asked - before.asked, presses, byLuna: presses[LUNA] ?? 0, luna: service.of(PRESS, began) };
   };
   const itsLog = () => look(`cat ${PRIVATE}/home/.autark/logs/runtime.log 2>/dev/null`).catch(() => '');
   const shows = async (name, work) => { try { await work(); } catch (error) { await phone.failed(name).catch(() => undefined); throw error; } finally { await phone.keepLog(); writeFileSync(path.join(out, 'phone-runtime.log'), await itsLog()); } };
 
   await step('the PC off, a job in the bubble: Luna presses, with the company’s key', () => shows('luna presses', async () => {
-    const did = await job('luna'), presses = did.luna.filter((one) => /^\d+$/.test(one.choice));
-    fact(`the shop wrote down "add Tea" once; Luna’s stand-in was asked ${did.luna.length} times (${did.luna.map((one) => one.choice).join(', ')}), the worker ${did.asked} times and pressed Tea ${did.pressed} times`);
+    const did = await job('luna');
+    fact(`the shop wrote down "add Tea" once; Luna’s stand-in was asked ${did.luna.length} times (${did.luna.map((one) => one.choice).join(', ')}), the worker ${did.asked} times; who pressed: ${JSON.stringify(did.presses)}`);
     need(did.luna.length && did.luna.every((one) => one.right), 'Luna was not asked with the right key');
-    need(presses.length === 1 && did.pressed === 0, 'the press on Tea was not Luna’s');
+    need(did.byLuna === 1, 'the press on Tea was not Luna’s');
     const wrote = (await itsLog()).split('\n').filter((line) => line.includes('moonwalk quick'));
     fact(`the PC off, the key is right in every request; the phone’s own log: ${clip(wrote.join(' | ') || 'read it in runtime.log', 900)}`);
   }));
   await step('counter-check, the account off on the phone: the worker presses instead, the job ends right', () => shows('worker presses', async () => {
     await turn(mine, false);
     const did = await job('worker');
-    fact(`the account off: the shop wrote down "add Tea" once; Luna’s stand-in was asked ${did.luna.length} times, the worker ${did.asked} times and pressed Tea ${did.pressed} times`);
-    need(!did.luna.length && did.pressed === 1, 'the press on Tea was not the worker’s');
+    fact(`the account off: the shop wrote down "add Tea" once; Luna’s stand-in was asked ${did.luna.length} times, the worker ${did.asked} times; who pressed: ${JSON.stringify(did.presses)}`);
+    need(!did.luna.length && did.byLuna === 0, 'the press on Tea was not the worker’s');
   }));
 }
 

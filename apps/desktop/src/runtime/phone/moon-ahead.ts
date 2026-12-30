@@ -30,6 +30,9 @@ export function keepApps(s: RuntimeServices, device: string, names: readonly str
   phone.told = undefined;
 }
 
+/** The names under this phone's icons. Empty until its moon was opened once, and with an older app of ours on it. */
+export const appsOn = (s: RuntimeServices, device: string): readonly string[] => phoneOf(s, device).names;
+
 /** The app they surely want by what they said so far. Nothing while a job of theirs runs, or once one began meanwhile. */
 export async function appAhead(s: RuntimeServices, device: string, words: string, fetch?: FetchFn): Promise<string | undefined> {
   const phone = phoneOf(s, device);

@@ -86,10 +86,10 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
   assert.ok(info.ms >= 0);
   assert.equal(info.dollars, spend[0] ?? 0);
   // The person sees which agent works, where and at what step; the agent's order and answer stay out of that list.
-  assert.deepEqual(told, ['opening shop.test', 'reading shop.test']);
-  assert.deepEqual(header, ['opening shop.test', 'reading shop.test', undefined], 'the chat header says the same and lets go at the end');
+  assert.deepEqual(told, ['opening shop.test', 'choosing the next step']);
+  assert.deepEqual(header, ['opening shop.test', 'choosing the next step', undefined], 'the chat header says the same and lets go at the end');
   const [{ startedAt, id, ...seen }] = running[0]!;
-  assert.deepEqual(seen, { agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'reading shop.test' });
+  assert.deepEqual(seen, { agentId: 'ag_ada', agent: 'Ada', tab: 'web-1', step: 'choosing the next step' });
   assert.deepEqual(moonLiveOf(h.services).state().jobs, []);
   assert.doesNotMatch(JSON.stringify(h.events), /orders are open|Three orders/);
 });

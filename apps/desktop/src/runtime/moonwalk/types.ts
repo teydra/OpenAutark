@@ -6,7 +6,7 @@
 
 /** One command for the hands. The loop reads it from a line of the model (words.ts parse). */
 export interface MoonCommand {
-  do: 'press' | 'double' | 'right' | 'hover' | 'type' | 'add' | 'change' | 'secret' | 'write' | 'key' | 'scroll' | 'drag' | 'path' | 'upload' | 'back' | 'address';
+  do: 'press' | 'double' | 'right' | 'hover' | 'type' | 'add' | 'change' | 'secret' | 'write' | 'key' | 'scroll' | 'drag' | 'path' | 'upload' | 'back' | 'home' | 'address';
   /** The number of a thing on the last look. */
   n?: number;
   text?: string;
@@ -101,15 +101,28 @@ export interface MoonQuestion {
 export type MoonAsk = (question: MoonQuestion, bill: MoonBill[]) => Promise<string>;
 
 /** What a quick press is chosen from: the order, the screen as it stands, and what was done so far, in words. */
-export interface MoonNow { job: string; look: MoonLook; page: MoonPage; did: readonly string[]; signal: AbortSignal }
+export interface MoonNow {
+  job: string;
+  look: MoonLook;
+  page: MoonPage;
+  did: readonly string[];
+  signal: AbortSignal;
+  /** The person said more while the job runs: their newest words, everything they said before, and how many steps were done by then. */
+  last?: { words: string; before: string; did: number };
+  /** The worker is asked at the same moment, so a late answer costs the job nothing. */
+  beside?: boolean;
+}
+
+/** What a quick choice can be besides a press: one step back, the home screen, or the screen scrolled on or back. */
+export type MoonMove = 'back' | 'home' | 'down' | 'up';
 
 /**
- * A press found faster than the worker finds it: the number of one thing on this screen and the model that chose it, or null when
- * it is not sure. The loop asks it after the prepared steps and before the worker (job.ts `quickly`). It cannot do harm by being
+ * A step found faster than the worker finds it: the number of one thing on this screen, a move or an app to open, and the model that chose it, or
+ * null when it is not sure. The loop asks it after the prepared steps, at the same moment as the worker (job.ts `answer`). It cannot do harm by being
  * wrong about a last step: a press that could pay, send, delete or agree to something goes to the worker whatever it says.
  */
 /** `asked`: how long the answer took, `sure`: how sure it was, 0 to 1; both for the log. */
-export interface MoonFound { n: number; model: string; asked?: number; sure?: number }
+export interface MoonFound { n?: number; move?: MoonMove; app?: string; model: string; asked?: number; sure?: number }
 export type MoonQuick = (now: MoonNow) => Promise<MoonFound | null>;
 
 /** The logins the agent handed over. The loop and the model see names only; a value goes from here to the hands. */
