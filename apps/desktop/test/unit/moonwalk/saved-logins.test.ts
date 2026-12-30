@@ -134,7 +134,10 @@ test('a login saved for the main domain goes to its subdomains too, and the very
 });
 
 test('a parent, a sibling or a host that people share gets no login of the other one', async () => {
-  for (const [source, stranger] of [['https://login.shop.example', 'shop.example'], ['login.shop.example', 'pay.shop.example'], ['login.shop.example', 'a.login.shop.example'], ['github.io', 'mara.github.io'], ['ada.github.io', 'mara.github.io'], ['co.uk', 'shop.co.uk']] as const) {
+  for (const [source, stranger] of [['https://login.shop.example', 'shop.example'], ['login.shop.example', 'pay.shop.example'], ['login.shop.example', 'a.login.shop.example'], ['github.io', 'mara.github.io'], ['ada.github.io', 'mara.github.io'],
+    ['substack.com', 'mara.substack.com'],
+    ['pythonanywhere.com', 'mara.pythonanywhere.com'],
+    ['co.uk', 'shop.co.uk']] as const) {
     const { logins, used } = stage([{ id: 'a', label: 'Shop', source }]);
     assert.deepEqual([logins.noted(stranger), logins.open(stranger)], [[], []], stranger);
     assert.equal(await logins.allow('shop', stranger), false, stranger);
