@@ -42,7 +42,7 @@ test('retakeAvoid: pay-per-use keys always out, every plan in (a $20 plan too), 
 });
 
 test('2.1.84 retakePrompt: the task\'s title and the chat as context, never the plain text as a hint', () => {
-  const prompt = retakePrompt({ fast: 'dass wir es nach Modena senden können', lines: ['Tim: Das Paket geht nach Freilassing.'], people: ['Stanislaus Hees', 'Tim'], topic: 'AR-Brille für den Betrieb' });
+  const prompt = retakePrompt({ fast: 'dass wir es nach Modena senden können', lines: ['Tim: Das Paket geht nach Freilassing.'], people: ['Anna Berg', 'Tim'], topic: 'AR-Brille für den Betrieb' });
   assert.match(prompt, /The chat's topic: "AR-Brille für den Betrieb"/);
   assert.match(prompt, /Freilassing/);
   assert.doesNotMatch(prompt, /Modena/);
