@@ -41,7 +41,8 @@ function chats(): PretendPhone {
 type Worker = string | (() => string | Promise<string>);
 type Quick = (now: MoonNow) => Omit<MoonFound, 'model'> | null;
 
-/** One job: `worker` answers in turn, `quick` is the quick press, `say` speaks into the running job. */
+/** One job: `worker` answers in turn, `quick` is the quick press, `say` speaks into the running job. The worker thinks for a moment;
+ *  went a quick press meanwhile, its answer (`late` holds those questions) comes too late and would end the job if anybody heard it. */
 async function run(phone: PretendPhone, job: string, worker: readonly Worker[], quick: Quick = () => null, only?: { id: string; name: string }) {
   const keys: string[] = [];
   const driver = { ...driverOf(phone), key: async (_serial: string | undefined, key: string) => { keys.push(key); phone.did.push(key); phone.show([{ cls: 'FrameLayout' }, { in: 0, cls: 'TextView', text: 'Clock', clickable: true, bounds: [0, 0, 300, 300] }], { pkg: 'com.launcher', title: 'Home', window: 9 }); } };
@@ -50,8 +51,16 @@ async function run(phone: PretendPhone, job: string, worker: readonly Worker[], 
   const roles: MoonQuestion['role'][] = [];
   const notes: Record<string, unknown>[] = [];
   const steps: string[] = [];
+  const late: string[] = [];
   let k = 0;
   const ask: MoonAsk = async ({ role, messages, onLine }) => {
+    const did = phone.did.length;
+    await soon(20);
+    if (phone.did.length > did) {
+      late.push(String(messages.at(-1)?.content));
+      onLine?.('x "too late"');
+      return 'x "too late"';
+    }
     roles.push(role);
     questions.push(String(messages.at(-1)?.content));
     const next = worker[k++] ?? 'x "script over"';
@@ -70,7 +79,7 @@ async function run(phone: PretendPhone, job: string, worker: readonly Worker[], 
       return found && { ...found, model: 'gpt-6-luna' };
     },
   });
-  return { say: (words: string) => say(words), running, questions, roles, notes, steps, orders, keys };
+  return { say: (words: string) => say(words), running, questions, roles, notes, steps, orders, keys, late };
 }
 const named = (now: MoonNow, name: string): number => Number(Object.keys(now.page.names).find((n) => now.page.names[Number(n)] === name));
 const soon = (ms = 5): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
@@ -87,8 +96,21 @@ test('the next order goes to the quick press first: back and another chat, witho
   const r = await job.running;
   assert.equal(r.end, 'answer', r.answer);
   assert.deepEqual(phone.did, ['tap LinearLayout', 'back', 'tap LinearLayout']);
-  assert.match(job.questions.at(-1)!, /THE PERSON ADDS TO THE JOB: Now Ben\./);
-  assert.match(job.questions.at(-1)!, /PRESSED MEANWHILE/);
+  assert.match(job.late.at(-1)!, /THE PERSON ADDS TO THE JOB: Now Ben\./); // the words stand in its talk, once
+  assert.match(job.questions.at(-1)!, /NOTHING OF YOUR LAST ANSWER RAN[^]*PRESSED MEANWHILE/);
+});
+
+test('the worker is asked at the same moment: a sure quick press goes alone, an unsure one costs nothing', async () => {
+  const sure = chats();
+  const one = await run(sure, 'Open Anna.', ['= "Anna is open." "Chat with Anna"'], (now) => (now.did.length ? null : { n: named(now, 'Anna') }));
+  assert.equal((await one.running).end, 'answer');
+  assert.deepEqual(sure.did, ['tap LinearLayout'], 'one press for one screen');
+  assert.equal(one.late.length, 1, 'the worker was asked about the first screen too');
+  assert.match(one.questions[0]!, /NOTHING OF YOUR LAST ANSWER RAN[^]*PRESSED MEANWHILE/);
+
+  const unsure = await run(chats(), 'Who wrote?', ['= "Anna and Ben." "Anna"'], () => null);
+  assert.equal((await unsure.running).end, 'answer');
+  assert.deepEqual([unsure.late.length, unsure.questions.length, unsure.orders.length], [0, 1, 1]);
 });
 
 test('words that come while the worker answers: its later lines do not go, the quick press is asked at once, and the talk stays in order', async () => {

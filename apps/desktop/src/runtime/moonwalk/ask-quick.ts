@@ -22,6 +22,8 @@ import type { MoonQuick } from './types.ts';
 const WAIT_MS = 400;
 /** The first press of a job waits longer: its answer sometimes took just over 400 ms, and the next model needs two seconds for it. */
 const FIRST_MS = 700;
+/** The next model is asked at the same moment and goes as soon as its first word is there: this only ends the wait of a job that has neither. */
+const BESIDE_MS = 1500;
 /** A late request still ends by itself, so that its connection stays open and what it cost is booked. */
 const REQUEST_MS = 3000;
 /** So long after an answer its connection still counts as open: seen open after 110 s. */
@@ -117,19 +119,19 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
   let late = 0;
   let words: string | undefined;
 
-  return async ({ job, look, page, did, last, signal }) => {
+  return async ({ job, look, page, did, last, signal, beside }) => {
     if (words !== last?.words) late = 0; // a new order gets its own tries
     words = last?.words;
     if (late >= LATE_MOST || signal.aborted) return null;
     const account = quickAccount(s);
     const body = account && quickBody({ job, look, page, did, last }, options.safe);
     if (!account || !body) return null;
-    if (warming.has(s)) {
+    if (warming.has(s) && !beside) {
       log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: 0, why: 'opening' });
       return null;
     }
     const from = performance.now();
-    const most = waitMs ?? (first ? FIRST_MS : WAIT_MS);
+    const most = waitMs ?? (beside ? BESIDE_MS : first ? FIRST_MS : WAIT_MS);
     first = false;
     let timer: NodeJS.Timeout | undefined;
     const tooLate = new Promise<QuickSaid>((done) => { timer = setTimeout(() => done({ why: 'late' }), most); });
@@ -142,7 +144,7 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
     const screen = `${said.n ?? said.move}\n${last?.did ?? 0}\n${look.head}\n${look.lines.join('\n')}`;
     // The same press on the same screen a second time led nowhere the first time.
     const why = said.why ?? (pressed.has(screen) ? 'again' : undefined);
-    if (why === 'late' || why === 'failed') late += 1;
+    if (why === 'failed' || (why === 'late' && !beside)) late += 1;
     if ((said.n === undefined && !said.move) || why) {
       log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: ms, ...(said.sure === undefined ? {} : { sure: said.sure }), why });
       return null;

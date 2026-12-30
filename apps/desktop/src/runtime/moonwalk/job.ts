@@ -20,7 +20,7 @@ import { CHOOSING_STEP, HELP_STEP, LISTENING_STEP, openingStep } from './job-ste
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
 import { changes, inGerman, meant, parse, quotedOnly, repeatsName } from './words.ts';
-import type { MoonRole } from './types.ts';
+import type { MoonFound, MoonRole } from './types.ts';
 import type { MoonLine } from './words.ts';
 import { act } from './job-action.ts';
 import { handsOn, numberTexts, takesBack } from './display.ts';
@@ -249,19 +249,21 @@ class Walk extends JobNext {
     const files = Object.keys(page.files);
     let head = `JOB: ${this.job}\nTODAY: ${today}${inGerman(this.job) ? '\nTHE PERSON SPEAKS German: write what they hear, inside = and ?, in German' : ''}${files.length ? `\nFILES: ${files.join(', ')}` : ''}\n${this.parts ? PARTS : ''}`;
     while (!this.end) {
-      await this.quickly();
+      const both = await this.quickly();
       await this.wait(this.trailing);
       const content = await this.content(head);
       head = '';
       this.failed = [];
       this.extra = [];
-      if (this.bill.length >= limits.calls || this.spent() > limits.dollars || this.late()) {
-        this.end = this.gaveUp ?? { end: 'limit', code: this.bill.length >= limits.calls ? 'steps' : this.late() ? 'time' : 'money', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.`, plain: 'This took longer than one job may, so I stopped here. Tell me to go on, or do the rest yourself.' };
+      const steps = this.bill.length - this.overtaken;
+      if (steps >= limits.calls || this.spent() > limits.dollars || this.late()) {
+        this.end = this.gaveUp ?? { end: 'limit', code: steps >= limits.calls ? 'steps' : this.late() ? 'time' : 'money', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.`, plain: 'This took longer than one job may, so I stopped here. Tell me to go on, or do the rest yourself.' };
         return;
       }
       messages.push({ role: 'user', content });
       const before = at.last;
-      const text = await this.answer(content);
+      const text = await this.answer(content, both ? this.findQuick(true) : null);
+      if (text === null) continue; // the quick press went, and the page after it is read
       if (!text && !this.waiting) this.failed.push('no command came');
       if (this.hasEnded()) {
         if (!this.waiting || !/^(?:answer|stopped)$/.test(this.endKind())) return;
@@ -333,12 +335,15 @@ class Walk extends JobNext {
     const added = this.unread.splice(0).join('\n');
     this.fresh = !!added;
     const meanwhile = this.meanwhile.splice(0);
+    const unheard = this.unheard;
+    this.unheard = false;
     return page.safe([
       head,
       this.help && !this.help.asked ? `YOU TAKE OVER THIS SPOT from a quicker model that is stuck here (${this.help.why}). Find the way it did not see. Stop with x only when there is none.\n` : '',
       added ? `THE PERSON ADDS TO THE JOB: ${added}\n` : '',
       failed.length ? `NOT DONE: ${failed.join('; ')}\n` : '',
       did.length && !messages.length ? `DONE by the program: ${did.join(', ')}\n` : '',
+      unheard ? 'NOTHING OF YOUR LAST ANSWER RAN: the program was faster.\n' : '',
       meanwhile.length && messages.length ? `PRESSED MEANWHILE by the program for this JOB: ${meanwhile.join(', ')}. Go on from here.\n` : '',
       '\n',
       extra.length ? `${extra.join('\n')}\n` : '',
@@ -347,8 +352,9 @@ class Walk extends JobNext {
     ].join(''));
   }
 
-  /** One call to the model. Its lines run while the rest of the answer still comes. */
-  private async answer(content: string): Promise<string> {
+  /** One call to the model. Its lines run while the rest of the answer still comes. `quick`: the quick press, asked at the same moment.
+   *  Until it has answered no line runs, and nobody waits for it once the first line is there. Null: it went, and nothing of this answer. */
+  private async answer(content: string, quick: Promise<MoonFound | null> | null): Promise<string | null> {
     this.acted = 0;
     this.dirty = false;
     this.wrote = false;
@@ -365,20 +371,46 @@ class Walk extends JobNext {
     };
     this.step(this.help ? HELP_STEP : CHOOSING_STEP);
     const asked = this.help?.why;
-    const told = (text: string, failed: string[]): void => {
-      this.note({ call: this.bill.at(-1), user: content, answer: text, failed, ...(asked ? { help: asked } : {}) });
+    const told = (text: string, failed: string[], unheard = false): void => {
+      this.note({ call: this.bill.at(-1), user: content, answer: text, failed, ...(asked ? { help: asked } : {}), ...(unheard ? { unheard } : {}) });
       this.messages.push({ role: 'assistant', content: text || '(nothing)' });
     };
     const heed = { on: true };
-    const thinking = this.think((line) => { if (heed.on) onLine(line); }, heed);
+    let held: string[] | null = quick && [];
+    let began = (): void => {};
+    const first = new Promise<null>((done) => { began = () => done(null); });
+    const thinking = this.think((line) => {
+      if (!heed.on) return;
+      if (!held) return onLine(line);
+      held.push(line);
+      began();
+    }, heed);
+    /** Nothing further of this answer goes. It runs out by itself, since cutting it would cost the kept program. */
+    const overtake = (unheard = false): void => {
+      heed.on = false;
+      this.running = true;
+      this.trailing = thinking.then((late) => told(late, [], unheard)).finally(() => { this.running = false; });
+      this.trailing.catch(() => {}); // the loop meets it before its next question
+    };
     let text: string;
     try {
+      if (quick) {
+        const found = await this.wait(Promise.race([quick, first, thinking.then(() => null), this.spoken().then(() => null)]));
+        const step = this.waiting ? null : this.quickStep(found);
+        if (found && step) {
+          this.overtaken += 1;
+          this.unheard = true;
+          overtake(true);
+          await this.goQuick(found, step);
+          return null;
+        }
+        const lines = held ?? [];
+        held = null;
+        if (!this.waiting) lines.forEach(onLine);
+      }
       if (!asked && await Promise.race([thinking.then(() => false), this.spoken().then(() => true)])) {
-        // The person said more: nothing further of this answer goes. It runs out by itself, since cutting it would cost the kept program,
-        // and the quick press is looked for meanwhile. What ran already is finished first.
-        heed.on = false;
-        this.trailing = thinking.then((late) => told(late, []));
-        this.trailing.catch(() => {}); // the loop meets it before its next question
+        // The person said more. The quick press is looked for meanwhile. What ran already is finished first.
+        overtake();
         await chain;
         if (broke.length) throw broke[0];
         return '';
@@ -392,6 +424,7 @@ class Walk extends JobNext {
     await chain;
     if (broke.length) throw broke[0];
     if (this.end && this.end === this.gaveUp) return ''; // nobody stronger is there: the worker's stop holds
+    this.inRow = 0;
     told(text, this.idle() ? ['no command came'] : [...this.failed]);
     return text;
   }

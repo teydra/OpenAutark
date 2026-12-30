@@ -41,6 +41,10 @@ export function stepTimes(log: Pick<Logger, 'info'>, page: Pick<MoonPage, 'apps'
     const call = note.call as MoonBill | undefined;
     if (!call) return;
     for (const why of note.failed as string[] | undefined ?? []) refused.add(whyCode(why));
+    if (note.unheard) { // a quick press went before it was there; it ran out beside the next steps and took no time of its own
+      log.info('moonwalk answer not needed', { on, model: call.model, thinking: Math.round(call.ms) });
+      return;
+    }
     const whole = note.t - since;
     const thinking = Math.round(call.ms);
     log.info('moonwalk step', { on, step: ++steps.count, model: call.model, ...(call.by ? { by: call.by } : {}), ...(note.help && call.by ? { help: whyCode(String(note.help)) } : {}), whole, thinking, first: Math.round(call.first), doing, commands, ...(prepared ? { prepared } : {}), ...(person ? { person } : {}), rest: Math.max(0, whole - thinking - doing - person), ...(refused.size ? { refused: [...refused] } : {}) });

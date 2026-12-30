@@ -109,6 +109,8 @@ export interface MoonNow {
   signal: AbortSignal;
   /** The person said more while the job runs: their newest words, everything they said before, and how many steps were done by then. */
   last?: { words: string; before: string; did: number };
+  /** The worker is asked at the same moment, so a late answer costs the job nothing. */
+  beside?: boolean;
 }
 
 /** What a quick choice can be besides a press: one step back, the home screen, or the screen scrolled on or back. */
@@ -116,7 +118,7 @@ export type MoonMove = 'back' | 'home' | 'down' | 'up';
 
 /**
  * A step found faster than the worker finds it: the number of one thing on this screen or a move, and the model that chose it, or
- * null when it is not sure. The loop asks it after the prepared steps and before the worker (job.ts `quickly`). It cannot do harm by being
+ * null when it is not sure. The loop asks it after the prepared steps, at the same moment as the worker (job.ts `answer`). It cannot do harm by being
  * wrong about a last step: a press that could pay, send, delete or agree to something goes to the worker whatever it says.
  */
 /** `asked`: how long the answer took, `sure`: how sure it was, 0 to 1; both for the log. */
