@@ -233,11 +233,12 @@ export async function hedged<T>(start: (signal: AbortSignal) => Promise<T>, hedg
 /**
  * The decisions this way answers, each with its tier. The endpoint is undocumented, so a job joins only with the owner's
  * yes: the router's picks (07.12.2026) and the call gate's question who is spoken to (08.12.2026: a new kept thread took
- * 2.5–6.2 s, over the gate's limit). 'spoken' is the router's pick for words said after "Hey Autark" (22.12.2026,
- * calls/spoken-model.ts), 'spoken closing' the smartest model, which says whether such words end in an order (24.12.2026,
- * calls/spoken-closing.ts). The company picture's digest asks leanCodex itself (router/digest-model.ts).
+ * 2.5–6.2 s, over the gate's limit). 'spoken' reads the words said after "Hey Autark" (22.12.2026, strong since 30.12.2026),
+ * 'spoken check' answers the small questions around them (both calls/spoken-model.ts), 'spoken closing', the smartest model,
+ * says whether such words end in an order (24.12.2026, calls/spoken-closing.ts). The company picture's digest asks leanCodex
+ * itself (router/digest-model.ts).
  */
-export const LEAN_DECISIONS: ReadonlyMap<string, LeanTier> = new Map<string, LeanTier>([['route', 'strong'], ['call gate', 'small'], ['spoken', 'small'], ['spoken closing', 'frontier']]);
+export const LEAN_DECISIONS: ReadonlyMap<string, LeanTier> = new Map<string, LeanTier>([['route', 'strong'], ['call gate', 'small'], ['spoken', 'strong'], ['spoken check', 'small'], ['spoken closing', 'frontier']]);
 
 /**
  * Whether a decision of `purpose` goes this way now: a job of LEAN_DECISIONS, a plan login that can answer, and the

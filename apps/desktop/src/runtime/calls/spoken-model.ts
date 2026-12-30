@@ -1,11 +1,11 @@
-// Asks a small model what the words after "Hey Autark" want (spoken-reading.ts holds the question and reads the answer), with
+// Asks a model what the words after "Hey Autark" want (spoken-reading.ts holds the question and reads the answer), with
 // the chats and open tasks they may be for in front of it. A person stands there and waits, so the direct request on the
-// ChatGPT plan goes first (engines/lean-codex.ts, purpose 'spoken'; about 1.5 s); without one the decisions' model is asked,
+// ChatGPT plan goes first (engines/lean-codex.ts, purpose 'spoken'; about 2 s); without one the decisions' model is asked,
 // each time in a new conversation (spoken-stand-in.ts), with what is left of the time. The phone waits ten seconds for its
 // PC (WakeTalk.READ_MS): no answer by then is no answer. That is never an error here: the caller still has the exact names and keeps the words.
 // The time of a reminder, whether the person has said all of it, and whether a call was taken back are small questions of their own,
 // sent at the same moment (spoken-reading.ts TIME_SYSTEM says why). What a locked phone or a doubtful take needs besides stands in the reading itself.
-// The small model also says whether a take began with the name at all, when the phone's own check of its text cannot tell
+// A small model (purpose 'spoken check') also says whether a take began with the name at all, when the phone's own check of its text cannot tell
 // (nameModel; the question is spoken-name.ts), and whether words after the phone's own line are for Autark (afterModel;
 // spoken-after.ts). Only the one they were measured with: any other, or none, is no answer there; the stand-in then opens for
 // the reading that comes next.
@@ -42,7 +42,10 @@ export function readOnce(model: ReadSpoken): ReadSpoken {
   };
 }
 
+/** The reading, on a strong model; whoever picked the small one for decisions gets it from that one, just as directly. */
 const PURPOSE = 'spoken';
+/** Whether it was the name, whether the words go on, and what is for Moonwalk: measured with the small model, and asked of no other. */
+const CHECK = 'spoken check';
 /** All of one request, however often it reads (ReadingAsk.by), a second under what the phone waits. */
 export const TOTAL_MS = 9_000;
 const LEAN_MS = 6_000;
@@ -66,8 +69,9 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
     const input = readingInput(ask), system = readingSystem(ask), schema = readingSchema(ask);
     try {
       const soon = Math.min(LEAN_MS, by - s.clock.now());
-      if (soon >= LEAST_MS && leanDecides(s, PURPOSE)) {
-        const lean = (question: Pick<LeanCall, 'system' | 'input' | 'schema' | 'signal'>) => plan(s, { ...question, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: soon, hedgeMs: HEDGE_MS });
+      const purpose = (ask.moonwalk ? [CHECK] : [PURPOSE, CHECK]).find((one) => leanDecides(s, one));
+      if (soon >= LEAST_MS && purpose) {
+        const lean = (question: Pick<LeanCall, 'system' | 'input' | 'schema' | 'signal'>) => plan(s, { ...question, tier: LEAN_DECISIONS.get(purpose), effort: 'low', purpose, timeoutMs: soon, hedgeMs: HEDGE_MS });
         if (ask.moonwalk) {
           const answer = await lean({ system, input, schema });
           return answer && readingOf(answer.text, ask);
@@ -105,11 +109,11 @@ export const afterModel = (s: RuntimeServices): AskName => yesModel(s, AFTER_SYS
 
 function yesModel(s: RuntimeServices, system: string, schema: Record<string, unknown>, sureOf: (answer: string) => number | undefined, standIn: (s: RuntimeServices) => Pick<StandIn, 'warm'> = standInOf): AskName {
   return async (input) => {
-    if (!leanDecides(s, PURPOSE)) {
+    if (!leanDecides(s, CHECK)) {
       if (s.decisions?.available()) standIn(s).warm();
       return undefined;
     }
-    const answer = await leanCodex(s, { system, input, schema, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: NAME_MS, hedgeMs: HEDGE_MS });
+    const answer = await leanCodex(s, { system, input, schema, tier: LEAN_DECISIONS.get(CHECK), effort: 'low', purpose: CHECK, timeoutMs: NAME_MS, hedgeMs: HEDGE_MS });
     return answer && sureOf(answer.text);
   };
 }
