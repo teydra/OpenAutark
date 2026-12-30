@@ -156,8 +156,9 @@ export function madeAsAsk(task: Pick<Task, 'kind' | 'assigneeKind' | 'assigneeId
     && ownerOf(task) === person && task.createdBy !== person;
 }
 
-/** A block a list row answers in place (a few buttons); anything richer (a recording, files, a form …) opens at its line. */
-export const answersInPlace = (block: Pick<UiBlock, 'type'> | undefined): boolean => block !== undefined && ['choice', 'confirm', 'approve'].includes(block.type);
+/** A block a list row answers in place (buttons, one field); anything richer (a recording, a form of several fields …) opens in its chat. */
+export const answersInPlace = (block: UiBlock | undefined): boolean => block !== undefined
+  && (['choice', 'confirm', 'approve'].includes(block.type) || (block.type === 'form' && Array.isArray(block.fields) && block.fields.length === 1));
 
 /**
  * The block as a card draws it under its own question and context: without the title, question or confirm instructions

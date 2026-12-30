@@ -113,7 +113,7 @@ function mainView(current: Route): ZoneView {
     case 'dashboard': return { key: 'dashboard', body: h(DashboardView, null), header: () => ({ title: dashboardHeading(false) }) };
     case 'settings': return { key: 'settings', body: h(Settings, null) };
     case 'calls': return current.chat ? chatBody(current.chat) : { key: 'calls', body: h(MeetingsEmpty, null), header: EMPTY_CHATS }; // 3.1.91: the chat a call opened
-    default: return current.task ? taskBody(current.task) : tasksBody();
+    default: return current.task && chatRouteAllowed() ? { key: 'tasks', body: h(TasksPage, { task: current.task }) } : tasksBody(); // its chat beside the list
   }
 }
 
@@ -123,7 +123,7 @@ function tasksBody(): ZoneView {
   return firstRunActive() ? { key: 'first-run', body: h(FirstRun, null) } : { key: 'tasks', body: h(TasksPage, null) };
 }
 
-/** An open task: its room's chat, keyed by the room (peeked – the frame does not redraw on task changes); else the page. */
+/** An open task on a phone: its room's chat, keyed by the room (peeked – the frame does not redraw on task changes); else the page. */
 function taskBody(id: string): ZoneView {
   if (!chatRouteAllowed()) return tasksBody();
   const task = taskViews.peek().get(id);

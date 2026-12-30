@@ -3,13 +3,16 @@
 // hands the agent only `secret://<id>` handles (secrets/capture.ts, PM6) – on every device that
 // may answer, as long as the connection is secure. On plain LAN http the secret fields stay
 // disabled with one note, and a required one keeps the form from being sent.
-// Answer: {values: {name: value}}. Owns: field rendering, required checks, keeping secret values
+// A form of one text field is the one answer field instead (AnswerField.tsx: type, speak, attach).
+// Answer: {values: {name: value}}, with that field's files beside it. Owns: field rendering, required checks, keeping secret values
 // out of drafts. Never: persists secret values in drafts or local state after sending.
 
 import { useState } from 'preact/hooks';
+import { oneTextField } from '../../../shared/blocks/answer-text.ts';
 import { secure } from '../../lib/session.ts';
 import { Button } from '../../lib/ui.tsx';
 import { Inline } from '../markdown.tsx';
+import { AnswerField, useAnswering } from './AnswerField.tsx';
 import type { AskWidgetProps } from './ask-types.ts';
 import { useDraft } from './use-draft.ts';
 import { items, s, strings } from './util.ts';
@@ -80,7 +83,7 @@ function problemOf(field: Field, value: string | boolean): string | undefined {
   return undefined;
 }
 
-export function Form(props: AskWidgetProps) {
+function Fields(props: AskWidgetProps) {
   const { block } = props;
   const fields = fieldsOf(block.fields);
   const plain = fields.filter((field) => field.kind !== 'secret');
@@ -146,6 +149,22 @@ export function Form(props: AskWidgetProps) {
         </Button>
       </div>
     </form>
+  );
+}
+
+export function Form(props: AskWidgetProps) {
+  return oneTextField(props.block) ? <OneField {...props} /> : <Fields {...props} />;
+}
+
+function OneField(props: AskWidgetProps) {
+  const field = fieldsOf(props.block.fields)[0]!;
+  const answering = useAnswering(props.draftKey, String(initialValue(field)));
+  return (
+    <>
+      {field.placeholder && <span class="field-label"><Inline text={field.label} /></span>}
+      <AnswerField field={answering} label={field.label} placeholder={field.placeholder} busy={props.busy} sendLabel={s(props.block.submit)}
+        onSend={({ text, files }) => void props.submit({ values: { [field.name]: text }, ...files })} />
+    </>
   );
 }
 

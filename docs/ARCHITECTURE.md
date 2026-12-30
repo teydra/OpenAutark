@@ -888,11 +888,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
   "Tasks" (`ui/lib/vocab.ts`, `shell/Rail.tsx`, `shell/MobileShell.tsx`, `workspace/browser-model.ts` – a stored
   'activity', 'day' or 'work' tab reads as 'tasks'). Desktop: the quest column in the sidebar (`QuestNav.tsx`: "Quests" + `+`, with you
   · other · AI only, connected calendars on/off); the head ‹ › date · Day | Week · search (`task-search.ts`: a local stem
-  match plus `tasks.list search`); the list – the input line, then by state (tasks rebuild P5, `TaskLists.tsx`,
-  `page-model.ts pageLists`): **Needs you** (`WaitingOnYou.tsx` cards and the person's tasks that need them now),
-  **Yours** (rows `TodoRow.tsx`), **Working** and **Waiting** (everyone else's jobs, `WorkRow.tsx`), **Done today**;
-  on the right the calendar (the page is list and calendar only). An open task is the normal chat, not a page of its own (see
-  "The detail" below). One column (a phone, the side pane, a narrow window): List | Calendar, quests as chips.
+  match plus `tasks.list search`); the list – the input line, then the person's own tasks (`shared/model/person-lists.ts myLists`):
+  to do, **Later**, **Done today**. Every task is the same row (30.12.2026, `TodoRow.tsx`): title, a line or two of text, who
+  and when; a click opens its chat. Under it stands how it is answered: the question's buttons, one field to type, speak or
+  attach (`blocks/ui/AnswerField.tsx`), "Done" without a question, "Open" where the answer needs more room. On the right the
+  calendar; an open task's chat stands in its place, the list stays beside it (see "The detail" below). One column (a phone, the side pane, a narrow window): List | Calendar, quests as chips.
 * **Each task once in the window** (Einfach-Runde 2, `ui/lib/task-map.ts`): one map by id holds every task the window knows
   – the open work, the to-dos, the finished window of today, tasks a view opened, every `task.upserted` – and nothing else is
   stored: a quest's steps are its rows by `parentId`; `tasks`, `todos`, Done today, the page's index and every detail or chat
