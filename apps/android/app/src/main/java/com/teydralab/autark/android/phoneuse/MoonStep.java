@@ -195,14 +195,26 @@ final class MoonStep<E extends Exception> {
     /** A password from a saved login: it goes into a password field, as a whole, and nowhere else. */
     private boolean secret() { return Boolean.TRUE.equals(args.get("secret")) && "text".equals(args.get("act")) && "set".equals(args.get("mode")); }
 
-    /** The browser still shows the address the login was chosen for. Without `bar` there is none to compare. */
+    /** The page a browser shows, by its own number: the first WebView, or the one right in it (Android's view around the page). On the PC too (moon-site.ts pageOn). */
+    private static Object page(List<Map<String, Object>> rows) {
+        for (int i = 0; i < rows.size(); i++) {
+            if (!"WebView".equals(rows.get(i).get("cls"))) continue;
+            Map<String, Object> next = i + 1 < rows.size() ? rows.get(i + 1) : null;
+            boolean around = next != null && "WebView".equals(next.get("cls")) && MoonScreen.whole(next, "parent") == i;
+            return (around ? next : rows.get(i)).get("doc");
+        }
+        return null;
+    }
+
+    /** The browser still shows the address the login was chosen for, and the same page under it: the address can be ahead of the page.
+     *  Without `bar` there is none to compare. */
     private boolean there() {
         if (!args.containsKey("bar")) return true;
         int row = MoonScreen.whole(args, "bar");
         Object id = row < 0 || row >= last.rows.size() ? null : last.rows.get(row).get("id"), says = id == null ? null : last.rows.get(row).get("text");
         int same = 0;
         for (Map<String, Object> one : now.rows) if (id != null && id.equals(one.get("id"))) same += says != null && says.equals(one.get("text")) ? 1 : 2;
-        return same == 1 || no("changed");
+        return same == 1 && page(last.rows) != null && page(last.rows).equals(page(now.rows)) || no("changed");
     }
 
     /** The field of the reading where it stands now; -1 with the reason. */

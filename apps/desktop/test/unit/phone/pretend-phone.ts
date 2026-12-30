@@ -1,6 +1,7 @@
 // A pretend phone for Moonwalk's tests: it answers the step `moon` by the rules the Autark app follows on a real one
 // (apps/android MoonScreen.java and UseService.java): the thing named has to be the same and still there, right before the touch.
 import type { MoonPhoneStep } from '../../../src/runtime/phone/moon-run.ts';
+import { pageOn } from '../../../src/runtime/phone/moon-site.ts';
 import { coverAt, touched, type MoonNode, type MoonScreen } from '../../../src/runtime/phone/moon-touch.ts';
 
 export type Row = Partial<MoonNode> & { in?: number };
@@ -88,7 +89,7 @@ export class PretendPhone {
     if (!old || old.id !== step.seen || old.pkg !== now.pkg || old.window !== now.window) return { why: 'changed' };
     if (step.act === 'back') return null;
     if (step.act === 'text' && now.nodes[step.row ?? -1]?.password && (this.old || !step.secret || step.mode !== 'set')) return { why: 'text' };
-    if (step.bar !== undefined && now.nodes[step.bar]?.text !== old.nodes[step.bar]?.text) return { why: 'changed' };
+    if (step.bar !== undefined && (now.nodes[step.bar]?.text !== old.nodes[step.bar]?.text || pageOn(now.nodes) === undefined || pageOn(now.nodes) !== pageOn(old.nodes))) return { why: 'changed' };
     const same = (row: number, x?: number, y?: number): { why: string; over?: string } | null => {
       if (x !== undefined && y !== undefined) {
         const over = coverAt(now, x, y, row);

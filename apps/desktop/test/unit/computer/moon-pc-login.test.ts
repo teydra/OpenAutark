@@ -27,19 +27,38 @@ const user = (p: number): Node => ({ p, role: 'edit', name: 'User name', pattern
 const secret = (p: number, more: Partial<UiNode> = {}): Node => ({ p, role: 'edit', name: 'Password', password: true, patterns: ['value'], ...more });
 const button = (p: number): Node => ({ p, role: 'button', name: 'Log in', patterns: ['invoke'] });
 /** A browser's window: 0 window, 1 address, 2 page, 3 user name, 4 password, 5 button. */
-const web = (address: string): Node[] => [top, bar(address), doc(), user(2), secret(2), button(2)];
+const web = (address: string, page = address): Node[] => [top, bar(address), doc(0, at(page)), user(2), secret(2), button(2)];
+/** What a browser gives as the value of a page: its whole address. */
+const at = (page: string): Partial<UiNode> => ({ value: /^https?:/.test(page) ? page : `https://${page}` });
 
 test('the site is what the browser itself says, never a page', () => {
   const site = (nodes: Node[], process = 'chrome') => pcSite({ nodes: nodesOf(nodes) }, process);
   assert.equal(site(web('shop.test/login')), 'shop.test');
   assert.equal(site(web('https://shop.test/login'), 'msedge.exe'), 'shop.test');
   assert.equal(site(web('shoes for rain')), '');
-  assert.equal(site([top, bar('shop.test', { focused: true }), doc()]), '', 'being typed');
-  assert.equal(site([top, doc(), { ...bar('shop.test'), p: 1 }]), '', 'a field in the page');
-  assert.equal(site([top, bar('evil.test'), doc(), { ...bar('shop.test'), p: 2 }]), 'evil.test');
-  assert.equal(site([top, bar('evil.test'), bar('shop.test'), doc()]), '', 'two of them');
+  assert.equal(site([top, bar('shop.test', { focused: true }), doc(0, at('shop.test'))]), '', 'being typed');
+  assert.equal(site([top, doc(0, at('shop.test')), { ...bar('shop.test'), p: 1 }]), '', 'a field in the page');
+  assert.equal(site([top, bar('evil.test'), doc(0, at('evil.test')), { ...bar('shop.test'), p: 2 }]), 'evil.test');
+  assert.equal(site([top, bar('evil.test'), bar('shop.test'), doc(0, at('shop.test'))]), '', 'two of them');
   assert.equal(site([top], 'Notes'), 'pc:notes');
   assert.equal(site([top], ''), '');
+});
+
+test('the address can be ahead of the page: while the old one still stands, there is no site', async () => {
+  const site = (nodes: Node[]) => pcSite({ nodes: nodesOf(nodes) }, 'chrome');
+  assert.equal(site(web('bank.test/login', 'http://shop.test/login')), '', 'the bank has not answered yet');
+  assert.equal(site(web('bank.test/login')), 'bank.test', 'its page is there');
+  assert.equal(site([top, bar('bank.test')]), '', 'no page yet');
+  assert.equal(site([top, bar('bank.test'), doc()]), '', 'a page without an address');
+  assert.equal(site([top, bar('bank.test'), doc(0, { value: 'bank.test is where you sign in' })]), '', 'words, no address');
+  assert.equal(site([top, bar('bank.test'), doc(0, { ...at('shop.test'), offscreen: true }), doc(0, at('bank.test'))]), 'bank.test', 'another tab lies behind');
+  assert.equal(site(web('bank.test/login', 'https://www.bank.test/login')), 'bank.test', 'the bar leaves www out');
+  const early = await fill(web('bank.test/login', 'http://shop.test/login'), {}, { host: 'bank.test' });
+  assert.ok(early.why);
+  assert.deepEqual([early.filled, early.did], [[], []]);
+  const left = await fill(web('shop.test/login'), {}, { before: web('bank.test/login', 'https://shop.test/login') });
+  assert.ok(left.why);
+  assert.deepEqual([left.filled, left.did], [[], []], 'it was on its way to the bank already');
 });
 
 test('a login goes into the one page a browser shows, never into a frame in it', () => {
@@ -136,8 +155,8 @@ test('another site, another page since the look, a frame: nothing goes in', asyn
   for (const [name, first, step] of [
     ['a login of another site', web('shop.test/login'), { host: 'bank.test' }],
     ['the page changed', web('shop.test/login'), { before: web('evil.test/login') }],
-    ['the field shows its words now', web('shop.test/login'), { before: [top, bar('shop.test/login'), doc(), user(2), secret(2, { password: false }), button(2)] }],
-    ['a frame', [top, bar('shop.test/login'), doc(), doc(2), secret(3)], {}],
+    ['the field shows its words now', web('shop.test/login'), { before: [top, bar('shop.test/login'), doc(0, at('shop.test')), user(2), secret(2, { password: false }), button(2)] }],
+    ['a frame', [top, bar('shop.test/login'), doc(0, at('shop.test')), doc(2, at('shop.test')), secret(3)], {}],
   ] as [string, Node[], { host?: string; before?: Node[] }][]) {
     const { why, filled, did } = await fill(first, {}, step);
     assert.ok(why, name);

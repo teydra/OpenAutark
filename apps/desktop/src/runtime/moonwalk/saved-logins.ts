@@ -7,7 +7,7 @@
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { SecretGroup, SecretInfo } from '../../shared/model/security.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { secretWebHost } from '../secrets/hosts.ts';
+import { secretHostRank, secretWebHost } from '../secrets/hosts.ts';
 import { heldByApp } from '../secrets/units.ts';
 import { siteOwnsApp } from './app-links.ts';
 import type { MoonLogins } from './types.ts';
@@ -60,18 +60,20 @@ function readable(services: Services): Map<string, Saved> {
 const bareHost = (host: string): string => host.replace(/^www\./, '');
 
 /**
- * Was a login saved for this place? Only for the very same site: a subdomain can be somebody else's (mara.substack.com), and nobody
- * looks on when it is filled. An app's package never counts as a site, however much it looks like one.
+ * How well a saved login fits this place; 0: not at all. On the web by the store's own rule (secretHostRank): the very site first,
+ * then the main domain it was saved for, never a sibling or a host that different people share (github.io). An app's package never
+ * counts as a site, however much it looks like one.
  */
-function fits(place: string, source?: string): boolean {
-  if (!place || !source || place.startsWith('pc:')) return false;
+function fit(place: string, source?: string): number {
+  if (!place || !source || place.startsWith('pc:')) return 0;
   if (!place.startsWith('app:')) {
     const site = secretWebHost(source);
-    return !!site && bareHost(site) === bareHost(place);
+    return site ? secretHostRank(bareHost(place), bareHost(site)) : 0;
   }
   const pkg = place.slice(4);
-  // Only as password managers note an app: android://<signature>@<package>/. A bare name could be a site's, and an app can call itself like one.
-  return /^android:\/\/(?:[^@/\s]*@)?([\w.]+)\/?$/.exec(source.trim())?.[1] === pkg;
+  // Password managers note an app as android://<signature>@<package>/, and an import keeps that as "android app <package>" (import-parse.ts).
+  // A bare name could be a site's, and an app can call itself like one.
+  return /^android(?::\/\/(?:[^@/\s]*@)?| app )([\w.]+)\/?$/.exec(source.trim())?.[1] === pkg ? 2 : 0;
 }
 
 /** The saved logins for one job of this agent, read once in it. */
@@ -81,7 +83,11 @@ export function savedLogins(services: Services, agentId: string, owns = siteOwns
   /** A login that was picked goes to one place at most in a job, besides the site it was saved for. */
   const allowed = new Map<string, string>();
   return {
-    noted: (place) => [...logins().values()].filter(({ source }) => fits(place, source)).map(({ name }) => name),
+    noted(place) {
+      const fitting = [...logins().values()].map(({ name, source }) => ({ name, rank: fit(place, source) })).filter(({ rank }) => rank > 0);
+      const best = Math.max(0, ...fitting.map(({ rank }) => rank));
+      return fitting.filter(({ rank }) => rank === best).map(({ name }) => name);
+    },
     // An app is mostly one of a site, and its login was saved there: those can be picked too, and allow() asks the site.
     open: (place) => [...logins().values()].filter(({ source }) => !source || (place.startsWith('app:') && !!secretWebHost(source)))
       .map(({ name, about }) => ({ name, about })),
@@ -103,7 +109,7 @@ export function savedLogins(services: Services, agentId: string, owns = siteOwns
       const [, name = '', part] = REF.exec(ref) ?? [];
       const login = logins().get(name);
       if (!login) return { why: `there is no login ${ref}` };
-      if (!place || !(fits(place, login.source) || allowed.get(name) === place)) return { why: `@${name} does not belong to ${place.replace(/^(?:app|pc):/, '') || 'this place'}` };
+      if (!place || !(fit(place, login.source) > 0 || allowed.get(name) === place)) return { why: `@${name} does not belong to ${place.replace(/^(?:app|pc):/, '') || 'this place'}` };
       const id = part === 'user' ? login.user : login.password;
       if (!id) return { why: `@${name} has no user name saved` };
       try {

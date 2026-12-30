@@ -294,11 +294,21 @@ public final class MoonStepTest {
 
         MoonFake bar = MoonFake.field("Address", "shop.test/login", 0, 0, 1000, 100), user = MoonFake.field("User name", null, 0, 200, 1000, 300);
         bar.id = "com.android.chrome:id/url_bar";
-        Phone site = new Phone(bar, user);
-        Object[] login = { "act", "text", "row", 2, "mode", "set", "text", "mara", "bar", 1 };
+        MoonFake web = new MoonFake("WebView", null, 0, 100, 1000, 2000, user);
+        web.itself = -7;
+        Phone site = new Phone(bar, web);
+        Object[] login = { "act", "text", "row", 3, "mode", "set", "text", "mara", "bar", 1 };
         refused("changed", site, () -> bar.text = "evil.test/login", login);
-        refused("changed", site, () -> site.show(user), login);
-        site.show(bar, user);
+        bar.text = "shop.test/login";
+        refused("changed", site, () -> site.show(web), login);
+        site.show(bar, web);
+        refused("changed", site, () -> web.itself = 8, login); // another page with the same form came under the same address
+        MoonFake around = new MoonFake("WebView", null, 0, 100, 1000, 2000, web); // Android's own view around the page stays the same one
+        Object[] within = { "act", "text", "row", 4, "mode", "set", "text", "mara", "bar", 1 };
+        site.show(bar, around);
+        refused("changed", site, () -> web.itself = 9, within);
+        check(user.text == null);
+        site.show(bar, web);
         equal(true, site.after(() -> { }, login).get("done"));
         equal("mara", user.text);
 

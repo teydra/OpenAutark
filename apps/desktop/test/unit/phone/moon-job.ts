@@ -13,7 +13,7 @@ type Line = string | ((n: Aim) => string);
 const escaped = (text: string): string => text.normalize('NFC').replace(/\p{Cf}/gu, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Works one screen with these answers of the worker. */
-export async function work(rows: Row[], lines: Line[], more: Partial<MoonScreen> = {}, onAct?: (phone: PretendPhone, act: string) => void, own: { job?: string; secrets?: object } = {}) {
+export async function work(rows: Row[], lines: Line[], more: Partial<MoonScreen> = {}, onAct?: (phone: PretendPhone, act: string) => void, own: { job?: string; secrets?: object; app?: string } = {}) {
   const phone = new PretendPhone(rows, more);
   if (onAct) phone.onAct = (act) => onAct(phone, act);
   const h = await company([entered('acc_key', 'anthropic')]);
@@ -35,9 +35,9 @@ export async function work(rows: Row[], lines: Line[], more: Partial<MoonScreen>
       return all.at(-1)?.[1] ?? '999';
     }));
   });
-  const phoneOf = { moon: async (_serial: string | undefined, args: Record<string, unknown>) => phone.step(args), open: async () => {}, appFor: async () => ({ pkg: phone.now.pkg }) };
+  const phoneOf = { moon: async (_serial: string | undefined, args: Record<string, unknown>) => (args.act === 'open' ? { ...await phone.step({ still: true }) as object, done: true } : phone.step(args)), open: async () => {}, appFor: async () => ({ pkg: phone.now.pkg }) };
   const { result } = await workPhoneMoon(h.services, {
-    job: own.job ?? 'Look what is on this screen and go on.', phone: phoneOf as unknown as PhoneMoonWork['phone'], signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1',
+    job: own.job ?? 'Look what is on this screen and go on.', phone: phoneOf as unknown as PhoneMoonWork['phone'], signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1', ...(own.app ? { app: own.app } : {}),
   }, { fetch: mock.fetch, pause: noPause });
   assert.deepEqual(missed, [], `the test itself: not on the screen the worker was sent: ${seen[0]?.slice(-600)}`);
   return { phone, result, seen, sent: JSON.stringify(mock.sent.map((s) => s.body)), events: JSON.stringify(h.events) };

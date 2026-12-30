@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { savedLogins } from '../../../src/runtime/moonwalk/saved-logins.ts';
+import { safeUrl } from '../../../src/runtime/secrets/import-parse.ts';
 
 const VALUE = 'geheim!7k';
 
@@ -106,9 +107,12 @@ test('an app whose package looks like a site gets no login of that site', async 
 });
 
 test('a login saved for an app belongs to that app', () => {
-  const { logins } = stage([{ id: 'a', label: 'Bank', source: 'android://c2lnbmF0dXJl@com.bank.app/' }]);
-  assert.deepEqual(logins.noted('app:com.bank.app'), ['bank']);
-  assert.deepEqual(logins.noted('app:com.bank.app.fake'), []);
+  const noted = 'android://c2lnbmF0dXJl@com.bank.app/';
+  for (const source of [noted, safeUrl(noted)]) { // as a password manager writes it, and as our import keeps it
+    const { logins } = stage([{ id: 'a', label: 'Bank', source }]);
+    assert.deepEqual(logins.noted('app:com.bank.app'), ['bank'], source);
+    assert.deepEqual(logins.noted('app:com.bank.app.fake'), [], source);
+  }
 });
 
 test("a PC program never gets a site's login, and an unknown place gets none", async () => {
@@ -121,8 +125,16 @@ test("a PC program never gets a site's login, and an unknown place gets none", a
   assert.deepEqual(await logins.value('@till.password', 'pc:till'), { value: VALUE });
 });
 
-test('a subdomain can be somebody else\'s: only the very site it was saved for gets a login', async () => {
-  for (const [source, stranger] of [['https://pythonanywhere.com', 'mara.pythonanywhere.com'], ['substack.com', 'mara.substack.com'], ['https://shop.example/account', 'login.shop.example'], ['https://login.shop.example', 'shop.example']] as const) {
+test('a login saved for the main domain goes to its subdomains too, and the very site comes first', async () => {
+  const { logins } = stage([{ id: 'a', label: 'Shop', source: 'https://www.shop.example/account' }, { id: 'b', label: 'Till', source: 'till.shop.example' }]);
+  assert.deepEqual(logins.noted('login.shop.example'), ['shop']);
+  assert.deepEqual(await logins.value('@shop.password', 'login.shop.example'), { value: VALUE });
+  assert.deepEqual(logins.noted('till.shop.example'), ['till']);
+  assert.deepEqual(logins.noted('shop.example'), ['shop']);
+});
+
+test('a parent, a sibling or a host that people share gets no login of the other one', async () => {
+  for (const [source, stranger] of [['https://login.shop.example', 'shop.example'], ['login.shop.example', 'pay.shop.example'], ['login.shop.example', 'a.login.shop.example'], ['github.io', 'mara.github.io'], ['ada.github.io', 'mara.github.io'], ['co.uk', 'shop.co.uk']] as const) {
     const { logins, used } = stage([{ id: 'a', label: 'Shop', source }]);
     assert.deepEqual([logins.noted(stranger), logins.open(stranger)], [[], []], stranger);
     assert.equal(await logins.allow('shop', stranger), false, stranger);

@@ -11,7 +11,7 @@ import { APP } from '../browser/moon-page.ts';
 import { safeNode } from './app-driver.ts';
 import { BREAKS, held, said } from './moon-words.ts';
 import { readScreen, type ScreenRead } from './moon-screen.ts';
-import { barOn, siteOn, takesLogin } from './moon-site.ts';
+import { barOn, Pages, takesLogin } from './moon-site.ts';
 import { coverAt, listOf, middleOf, pointOf, type MoonNode, type MoonScreen } from './moon-touch.ts';
 
 /** One step `moon` for the app. `seen` and `row` name a reading the app still holds, so the thing itself never travels back. */
@@ -87,7 +87,7 @@ function nodeOf(value: unknown, index: number): MoonNode {
   const on = (['edit', 'lines', 'long', 'filled', 'heading', 'down', 'up', 'login', 'apart'] as const).filter((key) => raw[key] === true);
   const hint = words(raw.hint, 300);
   const long = raw.long === true && raw.edit === true ? words(raw.text, LONG_TEXT) : '';
-  return { ...safeNode(value, index), ...(long ? { text: long } : {}), ...(hint ? { hint } : {}), ...Object.fromEntries(on.map((key) => [key, true])) };
+  return { ...safeNode(value, index), ...(long ? { text: long } : {}), ...(hint ? { hint } : {}), ...(typeof raw.doc === 'number' ? { doc: raw.doc } : {}), ...Object.fromEntries(on.map((key) => [key, true])) };
 }
 
 /** The screen in an answer of the app, or null when it could not read one. */
@@ -109,6 +109,7 @@ export class MoonPhone {
   private readonly side: MoonPhoneSide;
   private readonly veil = new MoonVeil([said, held]);
   private readonly looks = new MoonLooks(this.veil);
+  private readonly pages = new Pages();
   /** The reading the numbers stand for. */
   private now: Now | null = null;
   /** The newest reading of the app. After a step it is not looked at yet. */
@@ -182,7 +183,7 @@ export class MoonPhone {
   /** Where a saved login would go on this screen; '' where that can't be told for sure, or where no job works. */
   private siteOf(screen: MoonScreen): string {
     if (screen.locked || this.side.closed?.(screen.pkg)) return '';
-    return this.side.pc ? screen.site ?? '' : siteOn(screen);
+    return this.side.pc ? screen.site ?? '' : this.pages.site(screen);
   }
 
   private async send(step: MoonPhoneStep): Promise<Reply> {
@@ -190,6 +191,7 @@ export class MoonPhone {
     const raw = object(await this.side.step(step));
     const reply = { done: raw.done === true, why: words(raw.why, 40), over: said(words(raw.over, 80)), changed: raw.changed === true || raw.why === 'gone' || raw.why === 'changed', screen: screenOf(raw.screen) };
     if (step.act && !reply.done && !reply.why) throw new Error(`The ${this.side.pc ? 'PC' : 'phone'} gave no readable answer; the step may have taken effect.`);
+    if (reply.screen && !this.side.pc) this.pages.seen(reply.screen);
     if (reply.screen) this.last = { screen: reply.screen, changed: reply.changed, looked: false };
     return reply;
   }

@@ -5,6 +5,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { hostInBar } from '../phone/moon-site.ts';
+import { hostOf } from '../secrets/hosts.ts';
 import type { ElementAction } from './element-act.ts';
 import type { PcRow } from './moon-pc-screen.ts';
 import { has, Refused } from './moon-pc-steps.ts';
@@ -29,14 +30,24 @@ export function pcSite({ nodes }: Pick<WindowNodes, 'nodes'>, process: string): 
     return host ? [{ host, focused: !!node.focused }] : [];
   });
   // While it is written in, it holds what is typed and not where the page is.
-  return bars.length === 1 && !bars[0]!.focused ? bars[0]!.host : '';
+  if (bars.length !== 1 || bars[0]!.focused) return '';
+  // After a typed address it names the new site at once, while the old page stands until the new one answers. The browser gives
+  // the page's own address as the value of its document, so both have to name the same site.
+  const pages = shownPages(nodes);
+  const address = pages.length === 1 ? String(nodes[pages[0]!]!.value ?? '') : '';
+  return /^https?:\/\//i.test(address) && hostOf(address) === hostOf(bars[0]!.host) ? bars[0]!.host : '';
+}
+
+/** The pages a browser's window shows right now: no other tab's, and no frame in a page. */
+function shownPages(nodes: readonly UiNode[]): number[] {
+  return nodes.flatMap((node, i) => (node.role === 'document' && !node.offscreen && pagesOf(nodes, i).length === 1 ? [i] : []));
 }
 
 /** Which elements may take a login: in a browser only those of the one page it shows, never those of a frame in it. A page in any
  *  other program can be any site's, so it gets none. */
 export function pcTakesLogin({ nodes }: Pick<WindowNodes, 'nodes'>, process: string): (at: number) => boolean {
   const web = BROWSERS.has(plain(process));
-  const shown = nodes.flatMap((node, i) => (node.role === 'document' && !node.offscreen && pagesOf(nodes, i).length === 1 ? [i] : []));
+  const shown = shownPages(nodes);
   return (at) => {
     const pages = pagesOf(nodes, at);
     return web ? pages.length === 1 && shown.length === 1 && shown[0] === pages[0] : !pages.length;

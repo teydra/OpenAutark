@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MoonTabPage } from '../../../src/runtime/browser/moon-page.ts';
 import { MoonPhone } from '../../../src/runtime/phone/moon-run.ts';
-import { hostInBar, siteOn } from '../../../src/runtime/phone/moon-site.ts';
+import { hostInBar, pageOn, siteOn } from '../../../src/runtime/phone/moon-site.ts';
 import { PASSWORD, USER, vault } from '../moonwalk/saved-shop.ts';
 import { ROOT, words, work } from './moon-job.ts';
 import { PretendPhone, rowsOf, type Row } from './pretend-phone.ts';
@@ -17,7 +17,9 @@ const form = (at: number): Row[] => [
   { in: at, cls: 'EditText', edit: true, clickable: true, password: true, hint: 'Password', bounds: [0, 500, 1000, 600] },
   { in: at, cls: 'Button', text: 'Log in', clickable: true, bounds: [0, 700, 1000, 800] },
 ];
-const web = (address: string, more: Row = {}): Row[] => [ROOT, bar(address, more), { in: 0, cls: 'WebView', bounds: [0, 100, 1000, 2000] }, ...form(2)];
+const view = (doc: number | undefined, more: Row = {}): Row => ({ in: 0, cls: 'WebView', bounds: [0, 100, 1000, 2000], ...(doc === undefined ? {} : { doc }), ...more });
+/** Page 1 under this address; another page has another number. */
+const web = (address: string, more: Row = {}, doc = 1): Row[] => [ROOT, bar(address, more), view(doc), ...form(2)];
 
 /** The job meets the form; what it does there, and everything others got to hear. */
 async function signIn(rows: Row[], pkg: string, source?: string, lines: Parameters<typeof work>[1] = ['x "needs a login"']) {
@@ -48,7 +50,7 @@ test('another site, a page that writes an address itself, an address being typed
     'the site only in the name of another': web('shop.test.evil.test/login'),
     'the site before an @': web('shop.test@evil.test/login'),
     'typed, not opened': web('shop.test/login', { focused: true }),
-    'an address field in the page': [ROOT, { in: 0, cls: 'WebView', bounds: [0, 100, 1000, 2000] }, ...form(1), bar('shop.test/login', { in: 1, bounds: [0, 900, 1000, 1000] })],
+    'an address field in the page': [ROOT, view(1), ...form(1), bar('shop.test/login', { in: 1, bounds: [0, 900, 1000, 1000] })],
   };
   for (const [name, rows] of Object.entries(pages)) {
     const { phone, used, heard } = await signIn(rows, CHROME, 'https://shop.test');
@@ -58,7 +60,7 @@ test('another site, a page that writes an address itself, an address being typed
 });
 
 test('a page an app shows inside itself gets nothing: it could be any site\'s', async () => {
-  const { phone } = await signIn([ROOT, { in: 0, cls: 'WebView', bounds: [0, 100, 1000, 2000] }, ...form(1)], 'com.shop', 'android://c2ln@com.shop/');
+  const { phone } = await signIn([ROOT, view(1), ...form(1)], 'com.shop', 'android://c2ln@com.shop/');
   assert.equal(phone.filled, '');
   assert.deepEqual(phone.did.filter((did) => did.startsWith('text')), []);
 });
@@ -86,6 +88,7 @@ test('the hands check once more: another place, another kind of field, a page th
     [/a secret field, no user name/, fill('Password', { open: true })],
     [/can't be typed/, fill('Password', { text: 'two\nlines' })],
     [/^the screen changed/, fill('Password', {}, (phone) => { phone.before = () => phone.show(web('evil.test/login')); })],
+    [/^the screen changed/, fill('Password', {}, (phone) => { phone.before = () => phone.show(web('shop.test/login', {}, 2)); })],
     [/too old to fill a login/, fill('Password', {}, (phone) => { phone.old = true; })],
   ];
   for (const [want, got] of refused) {
@@ -93,6 +96,45 @@ test('the hands check once more: another place, another kind of field, a page th
     assert.match(why, want);
     assert.deepEqual([did, filled], [[], '']);
   }
+});
+
+test('the address can be ahead of the page: while the old one still stands there, its form gets nothing', async () => {
+  const site = async (phone: PretendPhone, page: MoonTabPage, rows: Row[]) => { phone.show(rows); await page.look(); return page.site; };
+  const open = async (rows: Row[]) => {
+    const phone = new PretendPhone(rows, { pkg: CHROME });
+    const page = await new MoonTabPage(new MoonPhone({ step: phone.step }).run, { apps: true, now: () => 0 }).open();
+    await page.look();
+    return { phone, page, first: page.site };
+  };
+  const { phone, page, first } = await open(web('evil.test/login'));
+  assert.equal(first, 'evil.test');
+  assert.equal(await site(phone, page, web('shop.test/login', { focused: true })), '', 'the new address is being typed');
+  assert.equal(await site(phone, page, web('shop.test/login')), '', 'the shop has not answered yet');
+  const password = Number(Object.keys(page.names).find((n) => page.names[Number(n)] === 'Password'));
+  assert.match(await page.do({ do: 'secret', n: password, text: PASSWORD, host: 'shop.test' }) ?? '', /^the screen changed/);
+  assert.equal(phone.filled, '');
+  assert.equal(await site(phone, page, web('evil.test/login')), 'evil.test', 'given up, the old page is still the old one');
+  assert.equal(await site(phone, page, web('shop.test/login', {}, 2)), 'shop.test', 'the shop is there');
+  assert.equal(await site(phone, page, web('shop.test/orders', {}, 3)), 'shop.test', 'and its next page');
+
+  assert.equal((await open([ROOT, bar('shop.test/login'), view(undefined), ...form(2)])).first, '', 'an app that does not number its pages');
+  const typed = await open(web('shop.test/login', { focused: true }));
+  assert.equal(await site(typed.phone, typed.page, web('shop.test/login')), '', 'first seen while an address was typed: nobody knows whose page it is');
+});
+
+test('the page of a browser is the first WebView, or the one right in it', () => {
+  const page = (...rows: Row[]) => pageOn(rowsOf([ROOT, ...rows]));
+  assert.equal(page(view(1), view(2, { in: 1 }), ...form(2)), 2, 'Android\'s view around the page keeps its number');
+  assert.equal(page(view(1), { in: 1, cls: 'TextView', text: 'Shop' }, view(2, { in: 1 })), 1, 'a frame in the page is not the page');
+  assert.equal(page(view(1), view(2)), 1);
+  assert.equal(page(), undefined);
+});
+
+test('a login saved without a site may go into the app the job was opened with, also when the job does not name it', async () => {
+  const { secrets, used } = vault();
+  const { phone } = await work([ROOT, ...form(0)], ['shop', 'x "needs a login"'], { pkg: 'com.shop' }, undefined, { secrets, job: 'How many orders are open?', app: 'com.shop' });
+  assert.equal(phone.filled, PASSWORD);
+  assert.deepEqual(used.sort(), ['p1 app:com.shop', 'u1 app:com.shop']);
 });
 
 test('what a login put in stays hidden, also when the page shows the password as plain words', async () => {

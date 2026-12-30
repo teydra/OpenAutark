@@ -2089,5 +2089,6 @@ public final class UseService extends AccessibilityService {
         @Override public boolean goesOn() { return MoonHands.further(info, false) != 0; }
         @Override public boolean goesBack() { return MoonHands.further(info, true) != 0; }
         @Override public boolean refresh() { return info.refresh(); }
+        @Override public int itself() { return info.hashCode(); } // made of the ids of its window, its view and its place in the page
     }
 }

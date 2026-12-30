@@ -64,6 +64,34 @@ export function siteOn(screen: MoonScreen): string {
   return bar && !bar.focused ? hostInBar(bar.text ?? '') : '';
 }
 
+/** The number of the page a browser shows: of the first WebView, or of the one right in it (Android's view around the page). The app compares
+ *  the same one right before it fills (MoonStep.java page). */
+export function pageOn(nodes: readonly MoonNode[]): number | undefined {
+  const first = nodes.findIndex((node) => node.cls === 'WebView');
+  const next = nodes[first + 1];
+  return (first >= 0 && next?.cls === 'WebView' && next.parent === first ? next : nodes[first])?.doc;
+}
+
+/** The address can be ahead of the page: a browser may show the new one while the old page, with its form, still stands there until the
+ *  new site answers. So a page keeps the host it was first seen with, and only while the address says that one is the place known. */
+export class Pages {
+  private readonly hosts = new Map<number, string>();
+
+  /** Every reading of a job goes through here, or a page could first be seen under the address of the next. */
+  seen(screen: MoonScreen): void {
+    const page = pageOn(screen.nodes);
+    if (page !== undefined && BAR_OF.has(screen.pkg) && barOn(screen) >= 0 && !this.hosts.has(page)) this.hosts.set(page, siteOn(screen));
+  }
+
+  /** As siteOn; '' also for a page that came under another address, and from an app too old to number its pages. */
+  site(screen: MoonScreen): string {
+    const host = siteOn(screen);
+    if (!BAR_OF.has(screen.pkg)) return host;
+    const page = pageOn(screen.nodes);
+    return page !== undefined && this.hosts.get(page) === host ? host : '';
+  }
+}
+
 /** Whether a login may go into this row: in a browser only in the page, in an app never in a page it shows, which could be any site's. */
 export function takesLogin(screen: MoonScreen, row: number): boolean {
   return !!screen.nodes[row] && inPage(screen.nodes, row) === BAR_OF.has(screen.pkg);

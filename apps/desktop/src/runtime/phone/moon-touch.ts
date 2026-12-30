@@ -16,6 +16,8 @@ export interface MoonNode extends PhoneNode {
   hint?: string;
   /** A secret field that holds something; what it holds never leaves the phone. */
   filled?: boolean;
+  /** A phone's WebView: the number of the page in it. Another page has another one (moon-site.ts). */
+  doc?: number;
   /** A PC: a saved login may go in here (computer/moon-pc-login.ts). */
   login?: boolean;
   /** A PC: a secret field of the browser itself, not of the page it shows. */
