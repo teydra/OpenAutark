@@ -1,4 +1,4 @@
-// Real Electron: the browser per chat, in the chat's area above its messages. An agent in a group chat calls browser.open
+// Real Electron: the browser per chat, in the chat's area beside its messages. An agent in a group chat calls browser.open
 // where:chat; the person opens that chat's area (Chat tabs in the chat header) and sees the tab live while the global
 // pane beside it shows its own page – two native pages at once; another agent in the same chat lists and uses the same
 // tab; the global pane shows only global tabs and never changes by itself; an agent's tab in a closed area lights the
@@ -85,7 +85,7 @@ test('a browser per chat: shared tabs, global untouched, agents with the window 
     await writeFile(path.join(out, `${name}.png`), Buffer.from(data, 'base64'));
   };
   const file = async () => JSON.parse(await readFile(path.join(profile, 'side-tabs.json'), 'utf8'));
-  /** A surface: '.global-pane' (the person's own, global tabs) or '.chat-area' (the open chat's tabs above its messages). */
+  /** A surface: '.global-pane' (the person's own, global tabs) or '.chat-area' (the open chat's tabs beside its messages). */
   const PANE = '.global-pane';
   const AREA = '.chat-area';
   const stripTitles = (where) => page.locator(`${where} .browser-strip-title`).allTextContents();
@@ -165,18 +165,20 @@ test('a browser per chat: shared tabs, global untouched, agents with the window 
   assert.deepEqual((await file()).spaces.global, global.file, 'in the file too');
 
   // ---- the person opens that chat's area and sees the tab live on its native page, the global page beside it
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1700, 900)); // room for the page beside the messages
+  await page.waitForFunction(() => innerWidth === 1700);
   await goChat(group.id);
   assert.deepEqual(await stripTitles(PANE), global.titles, 'the global pane shows only global tabs');
-  await expectStable(page, [`${PANE} .browser-strip [aria-label="New tab"]`, `${PANE} .browser-bar`, '.chat-header [data-cell="call"]', '.chat-header [data-cell="browser"]', '.composer'],
+  await expectStable(page, [`${PANE} .browser-strip [aria-label="New tab"]`, `${PANE} .browser-bar`, '.chat-header [data-cell="call"]', '.chat-header [data-cell="browser"]'],
     () => areaCell().click());
   await waitShown(AREA, 'Shared page');
   assert.deepEqual(await stripTitles(AREA), ['Shared page']);
   assert.equal(await shownTitle(PANE), global.shown, 'the global pane keeps its tab');
   const both = await until('both native pages to show', async () => { const urls = await shownPages(); return urls.length === 2 && urls; });
   assert.ok(both.includes(`${address}/Shared%20page`), `the chat's page: ${both.join(', ')}`);
-  // the status line (lasting to-do toasts) lies over the top of the messages, under the open area – never on its tabs or page
-  const [hostTop, areaBottom] = await page.evaluate((area) => [document.querySelector('.main-slot > .status-host').getBoundingClientRect().top, document.querySelector(area).getBoundingClientRect().bottom], AREA);
-  assert.ok(hostTop >= areaBottom, `the status line starts under the chat's area (${hostTop} >= ${areaBottom})`);
+  // the status line (lasting to-do toasts) lies over the top of the messages, beside the open area – never on its tabs or page
+  const [host, areaLeft, listLeft] = await page.evaluate((area) => [document.querySelector('.main-slot > .status-host').getBoundingClientRect().toJSON(), document.querySelector(area).getBoundingClientRect().left, document.querySelector('.message-scroller').getBoundingClientRect().left], AREA);
+  assert.ok(host.right <= areaLeft && host.left >= listLeft, `the status line keeps to the messages (${host.left} to ${host.right}, messages ${listLeft} to ${areaLeft})`);
   await shot('02-chat-area');
 
   // ---- another agent in the same chat lists and uses the same tab; the person sees it happen

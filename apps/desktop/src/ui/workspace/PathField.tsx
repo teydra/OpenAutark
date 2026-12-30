@@ -1,4 +1,4 @@
-// The address slot of a file or folder tab: at rest the path (a right click offers the system's own app), on a click or
+// The address slot of a folder tab: at rest the path (a right click offers the system's own app), on a click or
 // Ctrl+L the editable field in the same box. Enter opens what the typed path holds in this tab; Escape puts the path back;
 // both leave the keyboard in the pane. A path of a linked PC (B-076, `device`) stays that PC's.
 // Owns: that field. Never: reads files (file-tabs.ts).

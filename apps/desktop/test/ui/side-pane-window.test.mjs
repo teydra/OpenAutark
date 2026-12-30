@@ -9,8 +9,8 @@
 // the agent's right-click menu has "Open in side panel"; full view covers the main zone, its strip stays where it was,
 // and comes back; the feedback cell
 // sits right before the caption controls and clear of them; a menu over a page hides its native view while it is open; a
-// chat's own way in (Chat details › Notes) opens in the chat's area above the messages and the global pane keeps its tabs;
-// full view per surface (the area takes its column above the composer); at 640×480 the area lies above the composer and
+// chat's own way in (Chat details › Notes) opens in the chat's area beside the messages and the global pane keeps its tabs;
+// full view per surface (the area takes its column above the composer); at 640×480 the area lies over the messages and
 // its address field offers no tab of the global pane, which this layout has not;
 // light and dark, 1280×800 and 640×480 (SCREENSHOTS names the folder). A temp profile, the demo engine, a local fixture
 // server, no real sites.
@@ -314,6 +314,7 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   // ---- a group's Notes opens in its chat area; the global pane keeps its tabs
   const observer = await rpc.call('agents.create', { name: 'Observer', role: 'Observe group details' });
   const group = await rpc.call('chats.create', { title: 'Notes group', agentIds: [agents[0].id, observer.id] });
+  await size(1900, 800); // room for a page beside the messages, the global pane and the details
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, group.id);
   await page.locator('textarea.composer-input').waitFor();
   const paneTabs = () => page.locator('.global-pane .browser-strip-tab').evaluateAll((tabs) => tabs.map((tab) => tab.dataset.tab));
@@ -328,6 +329,7 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   assert.equal(await areaCell.getAttribute('aria-pressed'), 'true', 'the chat\'s cell shows its area open');
   await page.locator('.chat-title-button').click();
   await page.locator('.chat-panel').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.chat-column.area-beside .message-scroller').isVisible(), true, 'the messages beside it');
   await shot('15b-chat-area-notes-light');
   await scheme('dark'); await shot('15c-chat-area-notes-dark'); await scheme('light');
 

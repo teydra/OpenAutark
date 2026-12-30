@@ -7,7 +7,7 @@
 // this phone can start Autark on that PC (connectionStart), else the chat's resting line (an agent's role, a group's members). Who
 // works and how far it is stands in the piece above the composer alone (WorkView.tsx, 29.12.2026: the header said the same twice).
 // Desktop: a segmented row – the title track has one fixed width and right after it sit Call (the chat's voice
-// mode, call/CallHeader.tsx) and Chat tabs (opens and closes the chat's area above the messages, ChatArea.tsx; pressed
+// mode, call/CallHeader.tsx) and Chat tabs (opens and closes the chat's area beside or over the messages, ChatArea.tsx; pressed
 // while open, a dot while an agent's new tab waits there – workspace/attention.ts), so nothing moves when the title, the
 // area or a panel changes; the open details panel's name and its X sit in the row above that panel (no
 // second header inside it). Phone: Back as the lead and the cells [call][chat tabs][feedback] at the row's end (the
@@ -20,14 +20,14 @@
 // Owns: the chat header's data and title markup. Never: shows provider logos or invented titles.
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
-import { Icon } from '../lib/ui.tsx';
+import { Icon, IconButton } from '../lib/ui.tsx';
 import { ChatFace, chatPartner, chatSubtitle, chatTitle, partnerPage } from '../lib/chat-face.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import type { HeaderCell, HeaderProps } from '../lib/header.tsx';
 import { isMobile, route } from '../lib/store.ts';
 import { openMemberPage } from '../lib/member-page.ts';
 import { back } from '../lib/router.ts';
-import { type ChatPanel, chatAreaOpen, chatPanel, setChatPanel, showsGroupInfo, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
+import { type ChatPanel, areaCovers, chatAreaOpen, chatPanel, setChatArea, setChatPanel, showsGroupInfo, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { askFor } from '../tasks/asks.ts';
 import { AskLine } from '../tasks/AskLine.tsx';
@@ -69,8 +69,9 @@ export function chatLead(chat?: Pick<ConversationSummary, 'task'>): HeaderCell |
   return isMobile.value ? backCell(back) : undefined;
 }
 
-function ChatTitle(props: { chat: ConversationSummary }) {
-  const { chat } = props;
+/** `leave`: a page lies over the messages of a narrow chat on a computer; Back stands in the avatar's place, so the name stays put. */
+function ChatTitle(props: { chat: ConversationSummary; leave?: () => void }) {
+  const { chat, leave } = props;
   const partner = chatPartner(chat);
   const asking = chat.task && askFor(chat.id) !== undefined; // its agent's step waits for the person's click: said here, one tap to the card
   const resting = chatSubtitle(chat);
@@ -83,7 +84,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
   return (
     <div class={`chat-head${page ? ' has-page' : ''}`}>
       <span class="chat-head-avatar">
-        <ChatFace chat={chat} size={28} onClick={onAvatar} />
+        {leave ? <IconButton icon="arrow-left" label="Back" onClick={leave} /> : <ChatFace chat={chat} size={28} onClick={onAvatar} />}
       </span>
       <div class="chat-head-text">
         <button type="button" class="chat-title-button" aria-expanded={open} onClick={toggle}>
@@ -106,14 +107,16 @@ function ChatTitle(props: { chat: ConversationSummary }) {
 function useChatHeader(chat: ConversationSummary): HeaderProps {
   const panel = chatPanel.value;
   const call = useCallCell(chat);
-  const title = <ChatTitle chat={chat} />;
   const open = chatAreaOpen.value;
+  const leave = open && !isMobile.value && areaCovers.value ? () => setChatArea(chat.id, false) : undefined;
+  const title = <ChatTitle chat={chat} leave={chat.task ? undefined : leave} />;
   const tabs = (id: string): HeaderCell => ({
     id, icon: 'globe', label: 'Chat tabs', pressed: open, expanded: open, badge: !open && chatAttention.value === chat.id ? 'dot' : undefined, onClick: () => toggleChatArea(chat.id),
   });
   if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), ...(chat.task ? [taskCell(chat)] : feedbackCells())] };
   return {
-    zone: 'main', class: 'chat-header', lead: chatLead(chat), title, near: [call, tabs('browser'), ...(chat.task ? [taskCell(chat)] : [])], cells: [],
+    // a task's room has Back anyway: it closes the page first, as on the phone
+    zone: 'main', class: 'chat-header', lead: leave && chat.task ? backCell(leave) : chatLead(chat), title, near: [call, tabs('browser'), ...(chat.task ? [taskCell(chat)] : [])], cells: [],
     panel: panel ? { title: panelTitle(chat, panel), onClose: () => setChatPanel(chat.id, null) } : undefined,
   };
 }

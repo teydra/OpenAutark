@@ -136,18 +136,18 @@ test('no column or side panel rounds its own corner; the frame draws the sheet e
   assert.match(rule(css('tasks-page.css'), '.tasks-side'), /border-left:\s*1px solid var\(--line\)/);
 });
 
-test('a chat\'s area opens below the chat header row in one fixed height, attached to the chat; the global pane keeps its Chrome look', () => {
+test('a chat\'s area stands beside its messages, or takes their place; the global pane keeps its Chrome look', () => {
   const sheet = css('chat-area.css');
   const area = rule(sheet, '.chat-area');
-  assert.match(area, /flex:\s*none/, 'it never grows or shrinks with what it shows');
-  assert.match(area, /height:\s*clamp\(\d+px,\s*\d+%,\s*100% - \d+px\)/, 'a share of the chat column that leaves the messages and the composer their room');
+  const beside = rule(sheet, '.chat-column.area-beside');
+  assert.match(beside, /--area-w:\s*clamp\(\d+px,\s*\d+cqi,\s*100cqi - \d+px\)/, 'a share of the chat column that leaves the messages and the composer their room');
+  assert.match(beside, /padding-right:\s*var\(--area-w\)/, 'messages and composer keep the rest');
+  assert.match(rule(sheet, '.chat-column.area-beside > .chat-area'), /position:\s*absolute;[^]*border-left:\s*1px solid var\(--line\)/, 'one line to the messages');
   assert.doesNotMatch(area, /radius/, 'no corner of its own');
-  assert.match(area, /border-bottom:\s*1px solid var\(--line\)/, 'one line to the messages');
-  assert.doesNotMatch(sheet, /border-left|::before/, 'no divider at its side');
-  assert.match(rule(sheet, '.chat-column.area-full > .chat-area'), /height:\s*auto/, 'full view: the column above the composer');
+  assert.doesNotMatch(sheet, /\d%|border-(top|bottom)/, 'never a share above the messages');
   assert.match(rule(sheet, '.chat-area .browser-strip'), /background:\s*var\(--surface\)/, 'the chat\'s colour');
   assert.match(rule(css('workspace-browser.css'), '.browser-strip'), /background:\s*var\(--chrome\)/, 'the global pane\'s strip stays chrome-coloured');
-  // 30.12.2026 (the owner): on the phone the open area is the whole chat, never a share above the messages
+  // 30.12.2026 (the owner): on the phone the open area is the whole chat
   assert.doesNotMatch(css('mobile.css'), /\.chat-area/, 'no size of its own on the phone');
 });
 

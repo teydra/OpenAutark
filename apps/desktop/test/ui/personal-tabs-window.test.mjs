@@ -2,7 +2,7 @@
 // address, the menu with All tabs): the person's website tabs survive an app restart – same order, the chosen
 // tab selected again, the page loading only when shown; a blank tab keeps Back / Forward / Reload in place (disabled);
 // an agent's browser.show into the chat (where: 'chat'; without it the page goes to the pane of the person the agent works
-// for, owner 21.11.2026 – runtime/browser/show-tool.ts; the demo engine's scripted tool call) opens its page as a tab of that chat's area above the
+// for, owner 21.11.2026 – runtime/browser/show-tool.ts; the demo engine's scripted tool call) opens its page as a tab of that chat's area beside the
 // messages, opens the area and shows it at once; the global pane stays as it was, both pages on their slots. That tab is
 // the agent's preview (title in italics): its next page takes it over, a double-click keeps it, and the page after that
 // opens a new preview tab. Runs centrally with the other window tests (npm run test:ui); a local fixture server, a temp

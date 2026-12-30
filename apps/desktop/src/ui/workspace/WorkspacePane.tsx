@@ -1,10 +1,10 @@
 // One surface of the workspace, built like a browser, showing one space: the person's pane at the frame's right (global;
-// on a wide window its tab strip is the window's title row), a chat's area above its messages (chat/ChatArea.tsx) or an
+// on a wide window its tab strip is the window's title row), a chat's area beside or over its messages (chat/ChatArea.tsx) or an
 // agent's own area on its agent page (team/AgentBrowser.tsx). The
 // tab strip on top (TabStrip.tsx), under it the address row (BrowserHeader.tsx) and the shown tab – a website (BrowserPage.tsx, a blank tab
 // there is the new-tab page) or one of the app's own panels: the Tasks page, Activity, a chat's Notes, a Media item or the
 // library, a chat's Video work, this PC's Screen, an agent's own browser (which brings its own toolbar in the address row's
-// place), a file or folder by its path, a view from <data>/pages, a website running on another PC (RemoteWebTab.tsx,
+// place), a file (30.12.2026: no address row; its menu stands in the line under it, FileView.tsx, MediaView.tsx) or folder by its path, a view from <data>/pages, a website running on another PC (RemoteWebTab.tsx,
 // B-076: its live picture, with its own toolbar in the address row's place). Under the page stands Moonwalk's line
 // while an agent's job works in the tab (MoonBar.tsx). Its parts read the space from SpaceContext (space.ts); only the shown tab exists: a panel mounts when shown and a website's native page lives by main's rules.
 // The phone shows its PC's spaces (phone-tabs.ts); a PWA without them has no browser: app tabs still show, and an
@@ -85,7 +85,8 @@ export function WorkspacePane(props: { space: string }) {
   }
   const id = shownId(ids, shownOf(space));
   const entry = entries.find((page) => page.id === id);
-  const own = entry?.kind === 'agent' || entry?.kind === 'remote'; // brings its own toolbar
+  // an agent's browser and another PC's website bring their own toolbar; an opened file has nothing to go back to or type
+  const own = entry?.kind === 'agent' || entry?.kind === 'remote' || entry?.kind === 'file' || (entry?.kind === 'media' && Boolean(entry.fileId || entry.path));
   return (
     <SpaceContext.Provider value={space}>
       <div class="workspace-pane" data-space={space}>

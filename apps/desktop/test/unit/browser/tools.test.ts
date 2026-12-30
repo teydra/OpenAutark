@@ -106,7 +106,7 @@ test("browser.show where: 'agent' puts the page in the agent's own area on its a
 
 test("the where line and the descriptions name each place and its logins: the ones made in those tabs, not the person's other browsers'", () => {
   const { browser } = scriptBrowser();
-  assert.match(WHERE_HINT, /^chat: this chat's area above its messages – I put this chat's work there, so everyone here finds it and works along; global: the person's own pane, theirs across all chats; a login the person makes in one of these tabs holds in both; own: my own browser, with the logins I made in it; chrome \(browser\.open\): the person's own Chrome \(or Edge\) on this PC – their profile and logins; I work in that window with computer\.\*\.$/);
+  assert.match(WHERE_HINT, /^chat: this chat's area beside its messages – I put this chat's work there, so everyone here finds it and works along; global: the person's own pane, theirs across all chats; a login the person makes in one of these tabs holds in both; own: my own browser, with the logins I made in it; chrome \(browser\.open\): the person's own Chrome \(or Edge\) on this PC – their profile and logins; I work in that window with computer\.\*\.$/);
   assert.doesNotMatch(WHERE_HINT, /where they work|the person's logins/, "B-081: global is the person's own across chats; a login made in these tabs holds in every area");
   // browser.show's places are in the person's browser, so it has its own where text
   const showWhere = (browserShowTools[0]!.inputSchema.properties as Record<string, { description: string }>).where!.description;
@@ -116,7 +116,7 @@ test("the where line and the descriptions name each place and its logins: the on
   // B-080: the person's own Chrome is its own place (where: 'chrome'); the app's tabs never claim its logins
   const [sideHint, chromeHint] = WHERE_HINT.split('; chrome (browser.open): ');
   assert.match(chromeHint!, /^the person's own Chrome \(or Edge\) on this PC – their profile and logins/);
-  assert.match(openText, /own is mine, with the logins I made in it\. chat is this chat's area above its messages.* global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both\. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer\.act\.$/);
+  assert.match(openText, /own is mine, with the logins I made in it\. chat is this chat's area beside its messages.* global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both\. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer\.act\.$/);
   assert.match(browserShowTools[0]!.description, /^Puts a page in front of a person as a tab in their side pane\./);
   assert.match((browserShowTools[0]!.inputSchema.properties as Record<string, { description: string }>).person!.description, /default the person I work for/);
   for (const line of [sideHint!, browserShowTools[0]!.description, showWhere]) assert.doesNotMatch(line, /Chrome|saved sign-ins|their logins work|beside the chat/, line);

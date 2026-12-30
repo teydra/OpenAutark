@@ -16,7 +16,7 @@
 @import "./meeting.css"; /* 3.1.184: a room's meeting screen, its bar in the chat, the meeting cards */
 @import "./camera.css"; /* the own camera's picture: turn, mirror, zoom */
 @import "./chat-tree.css"; /* B-078: sub-chats under their parent */
-@import "./chat-area.css"; /* B-072: a chat's area – its tabs above the messages */
+@import "./chat-area.css"; /* B-072: a chat's area – its tabs beside the messages */
 @import "./work-view.css"; /* above the composer: what is being done for the chat, what needs the person, the one Stop */
 @import "./composer.css";
 @import "./held-step.css"; /* the held step card above the composer */

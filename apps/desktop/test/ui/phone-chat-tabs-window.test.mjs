@@ -4,7 +4,7 @@
 //     was and sends; Full view is not in its menu, as it always is;
 //   * with little height (a keyboard up) the composer is whole; Back brings the messages back with all their room;
 //   * a chat opens on its messages, also when its tab was open when the person left;
-//   * the desktop layout keeps its own share.
+//   * on a computer the tab stands beside the messages; where the chat's column is too narrow for both it covers them, with Back.
 // Run: npm run build && node --test test/ui/phone-chat-tabs-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 // Owns: that path. Never: the person's profile or external websites.
 
@@ -135,18 +135,29 @@ test('phone: the browser tab of a chat is the whole chat, the composer works bes
   await list.waitFor();
   assert.equal(await area.count(), 0, 'the messages first');
 
-  // ---- the desktop layout keeps its own share of the column
+  // ---- on a computer: beside the messages; a narrow window puts it over them, and Back takes it away
   await size(1280, 800);
+  await page.waitForSelector('.shell .chat-header');
+  const paneCell = page.locator('.frame-workspace-cell button');
+  if ((await paneCell.getAttribute('aria-expanded')) === 'true') await paneCell.click();
   await page.locator('.shell .chat-header [data-cell="browser"] button').click();
-  await page.waitForSelector('.shell .chat-column > .chat-area');
+  await page.waitForSelector('.shell .chat-column.area-beside > .chat-area');
   await page.waitForTimeout(400);
   const wide = await page.evaluate(() => {
-    const height = (selector) => document.querySelector(selector).getBoundingClientRect().height;
-    return { column: height('.chat-column'), area: height('.chat-column > .chat-area'), list: height('.chat-column > .message-scroller') };
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect().toJSON();
+    return { column: box('.chat-column'), area: box('.chat-column > .chat-area'), list: box('.chat-column > .message-scroller') };
   });
-  assert.ok(Math.abs(wide.area - Math.max(220, Math.min(wide.column * 0.48, wide.column - 240))) <= 1, `48 % of the column (${wide.area} of ${wide.column} px)`);
-  assert.ok(wide.list >= 100, `the messages under it (${wide.list} px)`);
+  assert.ok(Math.abs(wide.area.height - wide.column.height) <= 1, `the column's whole height (${wide.area.height} of ${wide.column.height} px)`);
+  assert.ok(wide.area.width >= 480 && wide.list.width >= 370, `both have a readable width (${wide.area.width} and ${wide.list.width} px)`);
+  assert.ok(wide.list.right <= wide.area.left + 1, 'side by side');
   await shot('07-desktop-1280x800');
+  await size(1000, 800);
+  await page.waitForSelector('.shell .chat-column.area-full > .chat-area');
+  assert.equal(await page.locator('.shell .message-scroller').isVisible(), false, 'over the messages');
+  await shot('08-desktop-1000x800');
+  await page.locator('.shell .chat-header').getByRole('button', { name: 'Back', exact: true }).click();
+  await page.locator('.chat-area').waitFor({ state: 'detached' });
+  await page.locator('.shell .message-scroller').waitFor();
   assert.deepEqual(errors, [], 'no renderer errors');
   t.diagnostic(`screenshots: ${out}`);
 });
