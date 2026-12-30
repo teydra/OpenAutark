@@ -1,7 +1,9 @@
 // The app window starts maximized behind another program's maximized window (an update restarts Autark while a browser is
 // in front) and then comes to the front: its page must be painted. Seen white on 30.12.2026 (0.3.77-beta.10): maximize()
 // showed the window before its page loaded, Windows' occlusion made the page hidden from the start, and coming to the
-// front did not wake it (src/main/window.ts). The real MainWindow in the real Electron, with a page and a cover of its own.
+// front did not wake it (src/main/window.ts). A second show() before the page has painted (index.ts, the tray, a notice) and a
+// window loaded in the background and shown right after must not bring
+// that back. The real MainWindow in the real Electron, with a page and a cover of its own.
 // Runs in build.yml's Windows job: node --test test/native/window/start-behind.test.mjs
 // Owns: these assertions only. Never: the runtime or the app's own page.
 
@@ -44,7 +46,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const order = process.env.COVER_ORDER;
 const none = () => {};
 app.whenReady().then(async () => {
-  protocol.handle('app', () => new Response('<!doctype html><body style="background:#00c000">page', { headers: { 'content-type': 'text/html' } }));
+  protocol.handle('app', async () => { await wait(3000); return new Response('<!doctype html><body style="background:#00c000">page', { headers: { 'content-type': 'text/html' } }); });
   const saved = [];
   const main = new MainWindow({
     paths: { preload: process.env.EMPTY_PRELOAD, icon: '' }, title: 'start behind', platform: process.platform, devTools: false,
@@ -52,8 +54,14 @@ app.whenReady().then(async () => {
     state: { bounds: { x: 40, y: 40, width: 900, height: 650 }, maximized: true, theme: 'light' }, saveState: state => saved.push(state),
     closing: () => false, ending: () => false, onClosed: none, onFocus: none, log: line => console.error(line),
   });
-  main.show();
+  if (process.env.START === 'background') main.load(); else main.show();
   const window = main.browserWindow;
+  await wait(100);
+  if (!window.isVisible()) window.setPosition(60, 60); // moved meanwhile: saved, and still as maximized
+  main.show(); // asked for once more before its page has painted
+  await wait(1600); // the move is saved after a second, the page answers after three
+  const early = window.isVisible();
+  const savedEarly = saved.length;
   const look = () => window.webContents.executeJavaScript(\`new Promise(resolve => {
     let frames = 0; const count = () => { frames++; requestAnimationFrame(count); }; requestAnimationFrame(count);
     setTimeout(() => resolve({ url: location.href, page: document.visibilityState, frames, painted: performance.getEntriesByType('paint').length > 0 }), 1000);
@@ -66,12 +74,12 @@ app.whenReady().then(async () => {
   main.show(); // the person comes to it: tray, taskbar, a second start
   await wait(2000);
   const front = await state();
-  fs.writeFileSync(process.env.RESULT, JSON.stringify({ url: APP_URL, behind, front, saved }));
+  fs.writeFileSync(process.env.RESULT, JSON.stringify({ url: APP_URL, early, savedEarly, behind, front, saved }));
   app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });
 `;
 
-test('a window that starts maximized behind another one is painted when it comes to the front', { skip: process.platform !== 'win32', timeout: 120_000 }, async t => {
+for (const kind of ['shown', 'background']) test(`a window that starts maximized behind another one is painted when it comes to the front (${kind}, and asked for again before it painted)`, { skip: process.platform !== 'win32', timeout: 120_000 }, async t => {
   assert.ok(existsSync(electron), 'the Electron binary is installed (node node_modules/electron/install.js)');
   const { build } = await import('esbuild');
   const base = mkdtempSync(path.join(os.tmpdir(), 'autark-behind-'));
@@ -82,7 +90,7 @@ test('a window that starts maximized behind another one is painted when it comes
   });
   const at = name => path.join(base, name);
   const { ELECTRON_RUN_AS_NODE: _node, ...rest } = process.env;
-  const env = { ...rest, COVER_ORDER: at('order.txt'), RESULT: at('result.json'), EMPTY_PRELOAD: at('preload.cjs') };
+  const env = { ...rest, COVER_ORDER: at('order.txt'), RESULT: at('result.json'), EMPTY_PRELOAD: at('preload.cjs'), START: kind };
   const start = (script, profile) => {
     const child = spawn(electron, [`--user-data-dir=${at(profile)}`, script], { env, stdio: ['ignore', 'inherit', 'inherit'] });
     running.push(child);
@@ -100,12 +108,13 @@ test('a window that starts maximized behind another one is painted when it comes
   const app = start(at('app.cjs'), 'app');
   const code = await new Promise(resolve => app.once('exit', resolve));
   assert.equal(code, 0, 'the app under test ended by itself');
-  const { url, behind, front, saved } = JSON.parse(readFileSync(at('result.json'), 'utf8'));
-  t.diagnostic(JSON.stringify({ behind, front, saved }));
+  const { url, early, savedEarly, behind, front, saved } = JSON.parse(readFileSync(at('result.json'), 'utf8'));
+  t.diagnostic(JSON.stringify({ early, savedEarly, behind, front, saved }));
   assert.equal(front.url, url);
   assert.equal(front.page, 'visible', 'the page knows that it is seen');
   assert.ok(front.painted, 'it has painted');
   assert.ok(front.frames > 5, `it paints on (${front.frames} frames in a second)`);
   assert.ok(front.shown && front.maximized, 'shown, and maximized as it was left');
-  assert.ok(saved.every(state => state.maximized), 'and saved as maximized all along');
+  assert.equal(early, false, 'not shown before its page has painted');
+  assert.ok(savedEarly > 0 && saved.every(state => state.maximized), 'saved as maximized all along, also before the first show');
 });

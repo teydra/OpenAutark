@@ -8,8 +8,8 @@
 // onPageGone tells the bubble that a call held by the page ended with it (window closed, renderer gone). Closing the
 // window while voice is live only hides it, and the close happens once the voice ends (window-voice.ts), unless the app is quitting.
 // 08.12.2026: without a bubble (noBubble: Wayland) that close minimizes, and coming back to the window drops it.
-// 30.12.2026: a window maximizes only at its first show. maximize() shows it, and on Windows a page that starts in a shown
-// window behind another program's counts as hidden: it never painted, ready-to-show never came, and it stayed white in front.
+// 30.12.2026: a window is shown and maximized (maximize() shows it) only once its page has painted. On Windows a page that starts
+// in a shown window behind another program's counts as hidden: it never painted, ready-to-show never came, and it stayed white in front.
 // Owns: one BrowserWindow at a time and its event wiring. Never: decides whether closing quits
 // the app (desktop.ts does), grants permissions (session-guards.ts), talks RPC.
 
@@ -56,8 +56,11 @@ export class MainWindow {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   /** The UI's layout (IPC titleBarLayout); a new window starts in columns until its page reports. */
   private captionLayout: TitleBarLayout = 'columns';
-  /** Maximizes at the first show: maximize() would show the window at once, before its page has painted (window behind). */
+  /** Maximizes at the first show; until then it counts as maximized. */
   private maximizeOnShow = false;
+  /** The page has not painted yet; a show asked for meanwhile waits for it. */
+  private unpainted = false;
+  private showWhenPainted = false;
   private readonly pageGone = new Set<() => void>();
   private readonly voice: VoiceHold;
 
@@ -92,6 +95,7 @@ export class MainWindow {
     // A renderer that crashed too often (or was killed) stays blank until the user asks again.
     if (window.webContents.isCrashed()) this.reload.run({ fresh: true });
     this.voice.shown(); // brought back: a close that waited for the voice is off
+    if (this.unpainted) { this.showWhenPainted = true; return; }
     this.maximizeOnce(window);
     if (window.isMinimized()) window.restore();
     if (!window.isVisible()) window.show();
@@ -221,7 +225,14 @@ export class MainWindow {
       });
     }
 
-    if (visible) revealWhenReady(window, deps.platform, () => { this.maximizeOnce(window); window.show(); }); // Linux: not on 'ready-to-show' alone (window-reveal.ts)
+    this.unpainted = true;
+    this.showWhenPainted = visible;
+    revealWhenReady(window, deps.platform, () => { // not on 'ready-to-show' alone (window-reveal.ts)
+      this.unpainted = false;
+      if (!this.showWhenPainted) return;
+      this.maximizeOnce(window);
+      window.show();
+    });
     window.on('focus', () => deps.onFocus());
     window.on('resize', () => this.scheduleSave());
     window.on('move', () => this.scheduleSave());
