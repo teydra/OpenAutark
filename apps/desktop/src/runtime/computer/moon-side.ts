@@ -12,7 +12,7 @@ import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
 import { OBJECT, pcMark, pcNothing, pcScreen, wordsOf, type PcReading, type PcRow } from './moon-pc-screen.ts';
 import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf } from './moon-pc-steps.ts';
-import { plain, windowNamed, worked } from './moon-windows.ts';
+import { plain, windowNamed, worked, type PcAhead, type PcGlance } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 import type { UiNode } from './tree.ts';
@@ -36,12 +36,11 @@ export interface PcSideDeps {
   mark?: (box: { x: number; y: number; width: number; height: number }) => void;
   /** The window in front as it was read while the person still spoke (moon-early.ts), for the first look of a job. */
   early?: () => Promise<PcGlance | undefined>;
+  /** The program that was opened while the person still spoke (moon-ahead.ts): it is not started a second time. */
+  ahead?: PcAhead;
   wait?: (ms: number) => Promise<void>;
   now?: () => number;
 }
-
-/** The window in front, read before a job began: `at` is when it stood still. */
-export interface PcGlance { window?: WindowInfo; known: Set<number>; reading: PcReading; at: number }
 
 /** The reading's program name for Autark's own windows and for Windows' questions: no job works there. */
 const OWN = 'autark (its own window)';
@@ -84,8 +83,10 @@ export class MoonPcSide implements MoonPhoneSide {
   private calm = -Infinity;
   /** The field in which the step before this one marked everything: what is written there now takes its place. */
   private marked: string | undefined;
+  /** For the first `open` only: a program that never came or was closed again is started like any other. */
+  private ahead: PcAhead | undefined;
 
-  constructor(deps: PcSideDeps) { this.deps = deps; this.wanted = deps.window; }
+  constructor(deps: PcSideDeps) { this.deps = deps; this.wanted = deps.window; this.ahead = deps.ahead; }
 
   closed(pkg: string): string | undefined {
     if (pkg === OWN) return 'this is Autark\'s own window, no job works there: open the program with u "Name"';
@@ -161,16 +162,20 @@ export class MoonPcSide implements MoonPhoneSide {
 
   private async open(name: string): Promise<Answer> {
     const { computer, signal, caller } = this.deps;
-    const windows = await computer.windows(signal);
+    const ahead = this.ahead?.name === name ? this.ahead : undefined;
+    this.ahead = undefined;
+    const now = await computer.windows(signal);
+    const windows = ahead?.windows ?? now;
     const had = new Set(windows.map((w) => w.hwnd));
-    let found = windowNamed(windows, name);
+    let found = windowNamed(now, name);
     if (found) {
       // Read and pressed by itself, a window works in the background too; only a minimized one shows nothing.
       if (found.minimized) await this.politely(() => computer.focusWindow(found!.hwnd, signal, caller));
     } else {
-      if (!(await this.deps.launch(name, signal))) throw new WorkforceError('not_found', `This PC has no program "${name}". Use the name in its start menu, or words of an open window's title.`);
-      for (const until = this.time() + OPEN_MS; !found && this.time() < until;) {
-        await this.pause(STEP_MS * 2);
+      if (!(await (ahead?.opened ?? this.deps.launch(name, signal)))) throw new WorkforceError('not_found', `This PC has no program "${name}". Use the name in its start menu, or words of an open window's title.`);
+      let up = !!ahead; // opened earlier, it may stand there already
+      for (const until = this.time() + OPEN_MS; !found && this.time() < until; up = false) {
+        if (!up) await this.pause(STEP_MS * 2);
         const now = await computer.windows(signal);
         // A program that runs already brings its old window to the front instead of a new one.
         found = now.find((w) => worked(w) && !had.has(w.hwnd)) ?? windowNamed(now, name) ?? now.find((w) => worked(w) && w.foreground && !windows.find((o) => o.hwnd === w.hwnd)?.foreground);

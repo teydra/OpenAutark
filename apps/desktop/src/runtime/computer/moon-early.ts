@@ -8,7 +8,8 @@ import { moonLiveOf } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { callerOf, type ComputerCaller } from './lease.ts';
 import { computerFor } from './moon-place.ts';
-import { MoonPcSide, type PcGlance, type PcHands } from './moon-side.ts';
+import { MoonPcSide, type PcHands } from './moon-side.ts';
+import type { PcGlance } from './moon-windows.ts';
 
 const LOOK_MS = 2000; // their words are read in 0.6 s, and the job waits for the rest of it
 const KEEP_MS = 5000; // what stood on their screen is not kept for a job that never came

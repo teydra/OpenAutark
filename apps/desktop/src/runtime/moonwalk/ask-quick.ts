@@ -47,7 +47,7 @@ const opens = (account: Account, entries: ProviderEntries | undefined): boolean 
   || servesAuto(account, entries, 'work', QUICK_MODEL) || entryModels(entries?.[account.id]).some(({ id, uses }) => id === QUICK_MODEL && !uses?.length);
 
 /** The key a press may go to now, asked again for every one: a setting can change while a job runs. */
-function quickAccount(s: RuntimeServices): Account | undefined {
+export function quickAccount(s: RuntimeServices): Account | undefined {
   try {
     if (excludes(defaultPolicy(s)?.avoid ?? [], MODEL)) return undefined;
     const now = s.clock.now();
@@ -81,6 +81,23 @@ export function warmQuick(s: RuntimeServices, fetch: FetchFn = open): void {
   })().catch(() => {}).finally(() => { warming.delete(s); }); // what is wrong with the key, the first press shows
 }
 
+/** One request to its end, whoever still waits for it: its cost is told, and a refusal lets the key rest. */
+export async function decide(s: RuntimeServices, account: Account, body: Record<string, unknown>, signal: AbortSignal, { onUsage, fetch = open }: Pick<QuickOptions, 'onUsage' | 'fetch'> = {}): Promise<unknown> {
+  try {
+    const headers = { Authorization: `Bearer ${await keyOf(s, account)}` };
+    const response = await postJson(fetch, `${endpointFor(account)}/decisions`, headers, body, AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]));
+    const answer = await response.json() as { usage?: { input_tokens?: unknown } } | null;
+    answeredAt.set(s, performance.now());
+    const tokens = answer?.usage?.input_tokens;
+    if (typeof tokens === 'number' && tokens > 0) onUsage?.({ account, route: routeOf(account), usage: { inputTokens: tokens, outputTokens: 0, costUsd: tokens * TOKEN_USD } });
+    resting.get(s)?.delete(account.id);
+    return answer;
+  } catch (error) {
+    rest(s, account, error);
+    throw error;
+  }
+}
+
 export interface QuickOptions {
   onUsage?: MoonLineOptions['onUsage'];
   /** Takes stored secrets out of what goes to the model. */
@@ -94,29 +111,10 @@ export interface QuickOptions {
 
 /** The quick presses of one job, on a phone, a PC or a web page. */
 export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): MoonQuick {
-  const { fetch = open, waitMs, log = s.log } = options;
+  const { waitMs, log = s.log } = options;
   const pressed = new Set<string>();
   let first = true;
   let late = 0;
-
-  /** One request to its end, whoever still waits for it. */
-  const send = async (account: Account, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> => {
-    try {
-      const headers = { Authorization: `Bearer ${await keyOf(s, account)}` };
-      const response = await postJson(fetch, `${endpointFor(account)}/decisions`, headers, body, AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]));
-      const answer = await response.json() as { usage?: { input_tokens?: unknown } } | null;
-      answeredAt.set(s, performance.now());
-      const tokens = answer?.usage?.input_tokens;
-      if (typeof tokens === 'number' && tokens > 0) {
-        options.onUsage?.({ account, route: routeOf(account), usage: { inputTokens: tokens, outputTokens: 0, costUsd: tokens * TOKEN_USD } });
-      }
-      resting.get(s)?.delete(account.id);
-      return answer;
-    } catch (error) {
-      rest(s, account, error);
-      throw error;
-    }
-  };
 
   return async ({ job, look, page, did, signal }) => {
     if (late >= LATE_MOST || signal.aborted) return null;
@@ -133,7 +131,7 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
     let timer: NodeJS.Timeout | undefined;
     const tooLate = new Promise<QuickSaid>((done) => { timer = setTimeout(() => done({ why: 'late' }), most); });
     const said = await Promise.race([
-      send(account, body, signal).then((answer) => quickSaid(answer, { job, look, page }), (): QuickSaid => ({ why: 'failed' })),
+      decide(s, account, body, signal, options).then((answer) => quickSaid(answer, { job, look, page }), (): QuickSaid => ({ why: 'failed' })),
       tooLate,
     ]);
     clearTimeout(timer);

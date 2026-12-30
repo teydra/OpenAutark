@@ -134,7 +134,11 @@ const newEar = () => moonEar({
     for (let i=0;i<bytes.length;i+=8192) bin += String.fromCharCode(...bytes.subarray(i,i+8192));
     return (await post({act:'hear',wav:btoa(bin),before,live})).words;
   },
-  live(words) { wordAt = Date.now(); live = words; now(); },
+  live(words) {
+    wordAt = Date.now();
+    if (words && words !== live) post({act:'partly',words:[sent,words].filter(Boolean).join(' ')}).catch(() => {});
+    live = words; now();
+  },
   part(words, how) {
     words = words.replace(/\\s+/g,' ').trim();
     sent = [sent,words].filter(Boolean).join(' '); live = ''; now();
