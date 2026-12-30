@@ -85,7 +85,7 @@ export default (autark) => {
   await until('both connections', () => w.account() !== undefined && w.account('plugin-corp--open') !== undefined);
   assert.equal(await w.key(), `${FIRST}-1`);
   assert.deepEqual([w.entry('plugin-corp--open')?.key, w.account('plugin-corp--open')?.auth], [undefined, 'none']);
-  await w.pass(116 * MINUTE);
+  await w.pass(115 * MINUTE); // to the renewal and no further: the retry is due 30 s later, however fast the process refuses
   await until('the failure is noted', () => w.heard.some((text) => text.includes('a plugin gave no key')));
   assert.equal(await w.key(), `${FIRST}-1`);
   await w.pass(MINUTE);
