@@ -197,8 +197,8 @@ jobs:
       - run: npm ci --no-fund --no-audit
       - name: A backup opens as a new company, and the copy before an update (real files, folders and locks on Windows)
         run: node --test test/unit/portability/new-company.test.ts test/unit/db/replacement-durability.test.ts test/unit/db/held-copy.test.ts
-      - name: Restart sign-in unit tests (no real login)
-        run: node --test test/unit/computer/signin.test.ts
+      - name: Restart sign-in and the broker worker's connections (no real login, a pipe of its own)
+        run: node --test test/unit/computer/signin.test.ts test/unit/computer/broker-worker.test.ts
       - name: Ending a sign-in spares the browser (real processes under the name chrome.exe)
         run: node --test test/unit/accounts/sign-in-browser.test.ts
       - name: A hung adb server is found and ended, and nothing else (real processes under the name adb.exe, on ports of their own)
