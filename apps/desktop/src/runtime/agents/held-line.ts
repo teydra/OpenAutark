@@ -8,6 +8,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { HeldWork } from '../../shared/api/events.ts';
 import { keyWaits } from '../../shared/model/charge.ts';
+import { HEARING_ONLY_PROVIDERS } from '../../shared/model/providers.ts';
 import { OVERLOAD_COOLDOWN_MS } from '../accounts/failure.ts';
 
 /** How far back a chat is read for the person's open line and an earlier note. */
@@ -35,7 +36,7 @@ function untold(s: RuntimeServices, agentId: string, now: number): string[] {
 /** Says it in every chat where a person waits for one of these agents and was not told yet. Never throws. */
 export function sayHeld(s: RuntimeServices, held: ReadonlyArray<{ agentId: string; held: HeldWork }>): void {
   const now = s.clock.now();
-  const key = held.some((one) => one.held.paid) && s.accounts.list().some(keyWaits);
+  const key = held.some((one) => one.held.paid) && s.accounts.list().some((account) => keyWaits(account) && !HEARING_ONLY_PROVIDERS.includes(account.provider));
   const notes = new Map<string, { chat: string; reason: string; agents: string[] }>();
   for (const { agentId, held: work } of held) {
     if (work.until !== undefined && work.until - now <= OVERLOAD_COOLDOWN_MS) continue;

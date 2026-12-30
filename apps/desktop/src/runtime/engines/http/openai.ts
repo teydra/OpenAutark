@@ -80,6 +80,7 @@ export class OpenAiEngine extends HttpEngine {
       store: false, stream: true,
       include: ['reasoning.encrypted_content'],
     };
+    if (input.serviceTier && new URL(base).hostname === 'api.openai.com') body.service_tier = input.serviceTier;
     if (tools.length) body.tools = tools;
     const reasoning = reasoningFor(input.model, input.effort);
     if (reasoning) body.reasoning = reasoning;

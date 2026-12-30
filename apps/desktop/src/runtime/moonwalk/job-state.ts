@@ -51,6 +51,8 @@ export interface MoonJob {
   onTrouble?: () => void;
 }
 
+/** Words that end like a sentence. Three dots are half of one. */
+const WHOLE = /[^.][.!?]\s*$/;
 /** The agent stopped the job. */
 export class Stopped extends Error {}
 
@@ -215,11 +217,14 @@ export class JobState {
     }
   }
 
-  /** Makes them part of the job: what the person adds is as much their order as the first words. Until something was done for an order, more words are the rest of it. */
+  /** Makes them part of the job: what the person adds is as much their order as the first words. Until something was done for an order, more words are the rest of it.
+   *  So are words after half a sentence: "Tell Anna I'll be", her chat opened, then "back home." To a quick press that reads like an order to go home, so the worker takes it. */
   protected takeHeard(): string {
     const words = this.heard.splice(0).join('\n');
     if (!words) return '';
-    const same = this.goesOn || (!this.finished && this.did.length === (this.last?.did ?? 0));
+    const rest = !this.finished && this.did.length > (this.last?.did ?? 0) && !WHOLE.test(this.last?.words ?? this.job);
+    if (rest) this.forWorker = true;
+    const same = this.goesOn || rest || (!this.finished && this.did.length === (this.last?.did ?? 0));
     if (!same) this.last = { words, before: this.job, did: this.did.length };
     else if (this.last) this.last = { ...this.last, words: `${this.last.words}\n${words}` };
     this.goesOn = this.finished = false;

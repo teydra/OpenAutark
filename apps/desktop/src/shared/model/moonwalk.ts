@@ -16,21 +16,31 @@ export interface MoonwalkSettings {
   pointer?: 'own' | 'mine';
   /** Where its panel opens on the PC. */
   panel?: 'left' | 'center' | 'right';
+  /** Which model presses. auto: the quickest that costs least here. Any other goes first while an account can run it, and auto stands behind it. */
+  model?: MoonwalkModel;
 }
 
 export const MOONWALK_SPEEDS = ['deliberate', 'balanced', 'fast'] as const;
 export type MoonwalkSpeed = (typeof MOONWALK_SPEEDS)[number];
+export const MOONWALK_MODELS = ['auto', 'sonnet', 'sol', 'astra'] as const;
+export type MoonwalkModel = (typeof MOONWALK_MODELS)[number];
 export const MOONWALK_INSTRUCTIONS_MAX = 2000;
 
 export const moonwalkSpeed = (settings: MoonwalkSettings | undefined): MoonwalkSpeed => settings?.speed ?? (settings?.slow ? 'deliberate' : 'balanced');
 
 export const MOONWALK_MINUTES = { min: 1, max: 30, default: 4 } as const;
 
+/** Dollars for the default length of a job. A dearer model needs more for the same steps, or its price would end the job before its time. */
+const DOLLARS: Record<MoonwalkModel, number> = { auto: 0.25, sonnet: 0.25, sol: 0.75, astra: 1 };
+
+/** How many times its list price OpenAI charges for a model at Ultrafast speed: three until the end of February 2027, then six. */
+export const ultrafastTimes = (now: number): 3 | 6 => (now < Date.UTC(2027, 2, 1) ? 3 : 6);
+
 /** What a job may use up. The steps and the money grow with the time, so that the time is what ends a long job. */
 export function moonwalkLimits(settings: MoonwalkSettings | undefined): { calls: number; dollars: number; seconds: number } {
   const minutes = settings?.minutes ?? MOONWALK_MINUTES.default;
   const share = Math.max(1, minutes / MOONWALK_MINUTES.default);
-  return { calls: Math.round(30 * share), dollars: 0.25 * share, seconds: minutes * 60 };
+  return { calls: Math.round(30 * share), dollars: DOLLARS[settings?.model ?? 'auto'] * share, seconds: minutes * 60 };
 }
 
 export type MoonwalkEndKind =

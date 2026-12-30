@@ -11,6 +11,8 @@ import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { canOpenMoonwalk, openMoonwalk } from '../workspace/moonwalk.ts';
 import { settingsSearch } from './SettingsNav.tsx';
 import { MOONWALK_INSTRUCTIONS_MAX, MOONWALK_MINUTES, moonwalkSpeed, type MoonwalkSettings as Own, type MoonwalkSpeed } from '../../shared/model/moonwalk.ts';
+import { MoonwalkFasterRow } from './MoonwalkFaster.tsx';
+import { moonwalkModelHint, moonwalkModelOptions } from './moonwalk-models.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { Group, Row, Segmented, Select, act } from './controls.tsx';
 
@@ -78,11 +80,17 @@ export function MoonwalkSettings() {
   const own = settings.value?.moonwalk;
   const minutes = own?.minutes ?? MOONWALK_MINUTES.default;
   const offered = OFFERED.includes(minutes) ? OFFERED : [...OFFERED, minutes].sort((a, b) => a - b); // set by hand in the file
+  const model = own?.model ?? 'auto';
+  const now = Date.now();
   const options = offered.map((n) => ({ value: String(n), label: n === 1 ? '1 minute' : `${n} minutes` }));
   return (
     <>
     <WaysIn />
     <Group title="Your jobs" id="settings-moonwalk">
+      <Row label="Model" hint={moonwalkModelHint(model, now)}>
+        <Select label="Model Moonwalk works with" value={model} options={moonwalkModelOptions(now)} onChange={(model) => save({ model })} />
+      </Row>
+      <MoonwalkFasterRow />
       <Row label="Time limit per job" hint="When time runs out, Moonwalk stops and says how far it got">
         <Select label="Time limit per job" value={String(minutes)} options={options}
           onChange={(value) => void act(() => updateSettings({ moonwalk: { minutes: Number(value) } }), 'Could not save')} />

@@ -221,7 +221,7 @@ public final class PlanHearingTest {
     private static void proof() {
         byte[] seed = new byte[32];
         java.util.Arrays.fill(seed, (byte) 7);
-        check("autark-plan-login\ndev_phone\n1800000000000".equals(PlanHearing.proofText("dev_phone", NOW)), "the signed text, as the PC's planProofText");
+        check("autark-plan-login\ndev_phone\n1800000000000".equals(PlanHearing.proofText("plan", "dev_phone", NOW)), "the signed text, as the PC's planProofText");
         Map<String, Object> params = PlanHearing.loginParams(seed, "dev_phone", NOW, "de", true);
         check("NHAmZpVGM9Iux17oMpmZVQhS8b6IzPZsrkIYi8qbOabNoAil2qgYaAbPepQM0xaOvJWGZBdlI9nJEHsyUQcjAg".equals(params.get("proof")), "the device key's signature: the PC test's vector");
         check(Long.valueOf(NOW).equals(params.get("at")) && "de".equals(params.get("language")) && Boolean.TRUE.equals(params.get("fresh")), "at, language and fresh go along");

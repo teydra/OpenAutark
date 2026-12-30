@@ -11,6 +11,12 @@ declare module '../api/methods.ts' {
      * phone's device key's Ed25519 signature (base64url) of the lines autark-plan-login, <deviceId> and <at> (handlers/voice-plan.ts planProofText), `at` its clock in ms.
      */
     'voice.planLogin': { params: { language?: string; fresh?: true; at: number; proof: string }; result: { token: string; accountId?: string; expiresAt: number; names: string[]; language?: string; hearing?: { model: string; system: string } } };
+    /**
+     * 18.1.15: my paired Android phone's pass for the live line at Deepgram, which it opens itself: the address (with this PC's language
+     * hint), a token of ten minutes and when it ends (ms). The Deepgram key stays on the PC. `proof`: as for voice.planLogin, over the
+     * lines autark-live-login, <deviceId> and <at>. unavailable: no Deepgram key hears here now, or its role gives no passes.
+     */
+    'voice.liveLogin': { params: { language?: string; at: number; proof: string }; result: { url: string; token: string; expiresAt: number } };
   }
 }
 

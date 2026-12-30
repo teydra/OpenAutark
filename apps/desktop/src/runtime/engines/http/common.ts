@@ -34,6 +34,7 @@ export const DEFAULT_BASE: Record<string, string> = {
   groq: 'https://api.groq.com/openai/v1', // B-058: OpenAI-compatible (chat, /audio/transcriptions, /models)
   elevenlabs: 'https://api.elevenlabs.io/v1', // B-058: media only (runtime/media/providers/elevenlabs.ts)
   fal: 'https://queue.fal.run', // B-058: media only, queue API (runtime/media/providers/fal.ts)
+  deepgram: 'https://api.eu.deepgram.com/v1', // hearing only (runtime/voice/live-deepgram.ts); its address in Europe, an own base URL on the account wins
   ollama: 'http://127.0.0.1:11434/v1',
   lmstudio: 'http://127.0.0.1:1234/v1',
   llamacpp: 'http://127.0.0.1:8080/v1',
