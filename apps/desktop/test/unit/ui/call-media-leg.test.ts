@@ -960,12 +960,12 @@ test('playback: a player that failed or was paused plays the voice again at the 
     const audio = s.audios[0];
     const play = audio.play.bind(audio);
     audio.play = () => { audio.error = null; return play(); }; // as a browser's does with a stream set anew
-    for (let i = 0; i < 3; i++) { // Android takes the output away more than once while the sound mode changes
+    for (let i = 0; i < 3; i++) {
       Object.assign(audio, broken);
-      await s.look(false, 500);
+      await s.look(false, 50);
       assert.deepEqual([audio.played, audio.paused, audio.error, audio.srcObject], [2 + i, false, null, s.voice]);
+      await s.look(true);
     }
-    await s.look(true);
     await s.look(true);
     assert.deepEqual(s.told(), []);
     assert.equal(s.audios.length, 1);
@@ -986,6 +986,20 @@ test('playback: a player that does not play again is silence at the next look, a
   for (let ms = 0; ms < 60_000; ms += 50) await s.look(false, 50);
   assert.ok(tries() <= 13, String(tries()));
   assert.equal(s.told().length, 1);
+  s.leg.stop();
+});
+
+test('playback: a player that breaks again right after each restart is silence at the next look, and a fresh one takes over', async () => {
+  const s = await withSound();
+  const [audio] = s.audios;
+  audio.paused = true; // at a look: the restart there must not hide what follows
+  await s.look(true);
+  for (let ms = 0; ms < 3 * LOOK_MS; ms += 50) {
+    audio.paused = true;
+    await s.look(true, 50); // a few samples come through each time
+  }
+  assert.equal(s.told()[0]?.still, true);
+  assert.equal(s.audios.length, 2);
   s.leg.stop();
 });
 

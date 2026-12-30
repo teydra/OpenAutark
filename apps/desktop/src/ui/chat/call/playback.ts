@@ -2,7 +2,7 @@
 // page can see more: the output takes samples from the connection all the time, also while the voice is silent or no packet
 // comes, so a count that stands still means nothing plays the voice – as does an audio element that failed or was paused.
 // A player that failed or was paused is first played again at once, untold: Android drops one whose output it takes away (a call's
-// new sound mode), and nobody else brings it back (10.1.56). Only what that does not bring back is still.
+// new sound mode), and nobody else brings it back (10.1.56). Once between two looks: one that breaks again is still at the look.
 // It does not see a phone that swallows the sound further down (another speaker, volume 0): the phone says that itself.
 // It also keeps when there was sound last, for the runtime, which alone knows that the voice spoke (ARRIVAL): a player that
 // gives none, or silence from the provider, leaves the samples running and only their energy stands still.
@@ -13,8 +13,6 @@ import type { LegAudio, LegPeer } from './leg-peer.ts';
 
 /** How often it looks. */
 export const LOOK_MS = 2_000;
-/** So long between two tries to play a failed or paused player again at once. */
-const RESUME_MS = 500;
 /** Looks in a row without a new sample before the sound counts as still. Looks, not time: a page that slept has not looked. */
 const STILL_LOOKS = 2;
 /** A repair gets this many looks to show, then the next one comes; every second repair doubles it, up to MAX_LOOKS. */
@@ -56,7 +54,8 @@ async function taken(pc: LegPeer): Promise<Counted> {
 export class PlaybackWatch {
   private readonly deps: PlaybackDeps;
   private lookedAt = 0;
-  private resumedAt = 0;
+  /** A dead player was played again at once since the last look. */
+  private resumed = false;
   private movedAt = 0;
   private samples: number | undefined;
   private looks = 0;
@@ -74,8 +73,8 @@ export class PlaybackWatch {
   /** At every meter tick while the voice should be heard: a dead player is seen at once, the samples are looked at once per LOOK_MS. */
   tick(pc: LegPeer, audio: LegAudio): void {
     const now = this.deps.now();
-    if (!this.still && dead(audio) && now - this.resumedAt >= RESUME_MS) {
-      this.resumedAt = now;
+    if (!this.still && !this.resumed && dead(audio)) {
+      this.resumed = true;
       this.deps.repair('play');
     }
     if (now - this.lookedAt < LOOK_MS) return;
@@ -84,6 +83,7 @@ export class PlaybackWatch {
     void taken(pc).then((counted) => {
       this.sound(counted.energy, audio, now);
       this.judge(counted.samples, dead(audio), now);
+      this.resumed = false;
     });
   }
 
