@@ -120,7 +120,7 @@ export function browserMedia(): GuestMedia {
       if (player.srcObject !== stream) player.srcObject = stream;
       if (stream) void player.play().catch(() => undefined); else players.delete(key);
     },
-    meter: (stream) => analyserMeter(context ?? null, stream),
+    meter: (stream) => analyserMeter(context ?? null, stream, [...players.values()].find((player) => player.srcObject === stream)),
     close() {
       for (const track of mic?.getTracks() ?? []) track.stop();
       for (const player of players.values()) player.srcObject = null;

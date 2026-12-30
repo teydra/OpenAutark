@@ -45,7 +45,7 @@ export class Players {
   }
 
   /** Plays `stream` as `id` from now (null: no longer). */
-  play(id: string, stream: MediaStream | null): void {
+  play(id: string, stream: MediaStream | null): HTMLAudioElement | undefined {
     const had = this.all.get(id);
     if (!stream) {
       if (had) had.player.srcObject = null;
@@ -64,6 +64,7 @@ export class Players {
     };
     const moving = route(out);
     if (moving) void moving.then(start); else start();
+    return out.player;
   }
 
   stop(): void {
