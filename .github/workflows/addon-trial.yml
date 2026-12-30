@@ -1,0 +1,38 @@
+# Owns: a trial on its own branch, not for main: can the phone's hands live in a small app of their own (apps/android/tools/addon-trial)?
+# Never: a secret, a release.
+name: addon-trial
+on:
+  push:
+    branches: [sara/addon-trial]
+permissions:
+  contents: read
+concurrency:
+  group: addon-trial
+  cancel-in-progress: true
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [session, chrome]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+      - run: bash apps/android/tools/addon-trial/build.sh "$RUNNER_TEMP/apks"
+      - run: bash apps/android/tools/first-scan/start-phone.sh
+      - run: node apps/android/tools/addon-trial/trial.mjs --way ${{ matrix.way }} --apks "$RUNNER_TEMP/apks" --out "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: trial-${{ matrix.way }}
+          path: |
+            ${{ runner.temp }}/out
+            ${{ runner.temp }}/apks
+          if-no-files-found: ignore
+          retention-days: 7
