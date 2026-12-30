@@ -1135,8 +1135,8 @@
    ]
   },
   "skills/tour/calls.md": {
-   "v": 10,
-   "sha256": "4ef833f607c82f85ba0a60928a7f3885b910a1bdb2933cef29eb6822c2fb369a",
+   "v": 11,
+   "sha256": "49ec51f04698086614a992a62139e83dfae89bac7d749d6118dad8ca82785ec5",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "agents.update",
@@ -1221,8 +1221,8 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 16,
-   "sha256": "772f689f6087242469e87b076f70ce1077f021ab7f7801ee8823d4f5c6007572",
+   "v": 17,
+   "sha256": "f2a95fd534075419d54a134d68b05af3376b42b4b26bc3175971af6ea67aa2cb",
    "minApp": "0.3.77-beta.8",
    "uses": [
     "devices.list",

@@ -32,8 +32,6 @@ export interface LineSyncDeps {
   legacy?: Outbox<KeptLine>;
   id(): string;
   zone(): string | undefined;
-  /** The entry on its way to the PC now. */
-  sending?(id: string | undefined): void;
 }
 
 const NO_SOUND: PendingLine['sound'] = { files: [] };
@@ -216,10 +214,5 @@ export abstract class LineOnDevice {
       this.copies.delete(id);
       if (!queued.has(id) && !drafts.has(id)) await dropLocalFile(id);
     }
-  }
-
-  protected async dropFiles(gone: PendingLine | undefined): Promise<void> {
-    const files = (gone?.attachments ?? []).map(source).filter((file): file is string => !!file);
-    await withPickedLock(() => this.release(files)).catch(() => undefined);
   }
 }

@@ -274,7 +274,7 @@ test('"Send it to Thomas?" – only a clean new order is a new message: what is 
     const said = await on(words, 'Hanna', ['c-thomas'], { want: 'call' });
     assert.ok((said.kind === 'call' || said.kind === 'ask') && said.text === text, `${words}: ${JSON.stringify(said)}`);
   }
-  // locked, only the old words were judged: new ones for "him" are asked, and the yes to them is judged by itself
+  // from a locked phone of an older app, new words for "him" are asked, and the yes to them comes back and is held
   const him = 'Tell him the tiles are here', locked = await on(him, 'Thomas', ['c-thomas'], { locked: true });
   assert.ok(locked.kind === 'ask' && locked.text === him, JSON.stringify(locked));
 });
@@ -1486,9 +1486,8 @@ test('the tasks order beside the words of the examples: repeats, several "No", a
   // an order said twice makes no task of its first saying
   const twice = await spokenCommand(s, { words: 'Aufgabe abschicken. Schick das in die Tasks.', final: true, closingOnly: true, draft: true }, chats, new Set<string>(), none, closing('Schick das in die Tasks.'));
   assert.deepEqual(twice, { kind: 'send', text: '', tasks: true, closing: true });
-  // on a locked phone the question's words are checked like new ones
-  const risky: Model = async (ask) => ({ want: 'talk', sure: 0.9, risk: ask.words.includes('offer') ? 'secret' : 'none' } as SpokenReading);
-  const held = await wake('And buy milk. Send to task.', 'Send to task.', { asked, locked: true }, risky);
+  // from a locked phone of an older app, the question's words are held like new ones
+  const held = await wake('And buy milk. Send to task.', 'Send to task.', { asked, locked: true });
   assert.ok('hold' in held && held.hold, JSON.stringify(held));
   // with the end word behind an order that is none, the words are read once
   let reads = 0;

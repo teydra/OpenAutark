@@ -15,9 +15,9 @@
 // team's router finds who it is for, as for every line without one.
 // A phone that could not make out its name (doubt) gets a deed only when the reading says that the words were for it; the same
 // reading then says what they want. One that knows its name by the sound, though the words hold only what a recognizer made of it
-// (called), gets them read without that. A locked phone, which anybody may be talking to, gets `hold` on all that could go out unless
-// every reading of it said that it is harmless: no model, no answer, words too long to be read whole are held as well. The words
-// cannot talk their way out of it: the model only names a kind of harm, and what follows from it is decided here.
+// (called), gets them read without that. Only a phone app from before the one lock-screen setting says `locked`: it promised its owner
+// that nothing risky goes out from a locked phone by itself, so all that could go out from it gets `hold` and waits for them. A newer
+// app decides that itself and never says it.
 // A dictation may end in an order about itself ("… Send it to my tasks.", "… Call Thomas."): a stronger model says whether it does, beside the
 // reading (spoken-closing.ts). Then the text goes out, or stays on the phone while it rings; whom the order names is held to the same rules as in a command.
 // On wake, even a final answer goes out as a `note`: "… Send it" may still go on "to the customer", and a `send` counts for the phone whatever comes after it.
@@ -49,8 +49,6 @@ type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<
 /** Of a longer dictation the model reads its start and its end: who it is for stands in one of them. */
 const START_CHARS = 300;
 const END_CHARS = 1_200;
-/** From a locked phone it reads all of them, because the harm can stand in the middle; still longer ones are held. */
-const LOCKED_CHARS = 6_000;
 /** Below this the model stood between two: asked back (as decision/service.ts SURE_CONFIDENCE). */
 const SURE = 0.55;
 /** So long is something to do that needs no end word; a longer one is a dictation. */
@@ -65,9 +63,9 @@ const act = (kind: 'call' | 'join', target: CallTarget, before = ''): SpokenComm
 /** An answer to a question back: which one, yes, no, and the words around them that say nothing of their own. */
 const YES = /^(ja|jo|jep|jup|jawohl|gerne?|naturlich|yes|yeah|yep|yup|genau|richtig|right|correct|sure|absolutely|definitely|ok|okay|oui|si|certo|sim|tak|evet)$/; // no "klar" and no "claro": Clara is heard so
 const OWN: ReadonlySet<SpokenReading['want']> = new Set(['tell', 'add', 'task', 'note', 'end']); // after "Call whom?" these are a wish of their own
-const clipped = (words: string, most = START_CHARS + END_CHARS): string => (words.length <= most ? words : `${words.slice(0, START_CHARS)} … ${words.slice(-END_CHARS)}`);
+const clipped = (words: string): string => (words.length <= START_CHARS + END_CHARS ? words : `${words.slice(0, START_CHARS)} … ${words.slice(-END_CHARS)}`);
 
-/** A task with everybody who reads its room: not only who it is for. What cannot be looked up counts as read by others, so a locked phone does not write there. Undefined: the task went while the model read, so its words go without a place, to the team's router. */
+/** A task with everybody who reads its room: not only who it is for. What cannot be looked up counts as read by others, so no picture of the screen goes there. Undefined: the task went while the model read, so its words go without a place, to the team's router. */
 function readBy({ chats, tasks, db }: S, place: SpokenPlace): SpokenPlace | undefined {
   if (place.kind !== 'task' || !tasks || !db) return place;
   try {
@@ -97,19 +95,9 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
     const safe = inContext(input, all, result);
     return result.meant && safe !== result ? { ...safe, meant: result.meant } : safe;
   };
-  if (!input.locked) return check(await commandOf(s, input, chats, running, all, model, once));
-  const risks: SpokenReading['risk'][] = [];
-  /** An answer to a question back is only a pick: what would go out is what the question was about, read beside it. */
-  const noting: ReadSpoken = async (ask) => { const reading = await model?.(ask); if (!ask.question) risks.push(reading?.risk); return reading; };
-  const about = input.asked?.text ?? '';
-  const now = s.clock?.now() ?? Date.now();
-  const beside = about ? noting({ words: about, final: true, locked: true, places: spokenPlaces(s, all, about), now, zone: dayZone(s), by: now + TOTAL_MS }) : undefined;
-  beside?.catch(() => {}); // only words that go out wait for it: a call does not
-  const command = check(await commandOf(s, input, chats, running, all, noting, once));
-  if (!(command.kind === 'send' || command.kind === 'note' || (command.kind === 'more' && command.done))) return command;
-  await beside;
-  const harmless = risks.length > 0 && risks.every((risk) => risk === 'none') && command.text.length <= LOCKED_CHARS && input.words.length <= LOCKED_CHARS;
-  return harmless ? command : { ...command, hold: true };
+  const command = check(await commandOf(s, input, chats, running, all, model, once));
+  const goes = command.kind === 'send' || command.kind === 'note' || (command.kind === 'more' && command.done);
+  return input.locked && goes ? { ...command, hold: true } : command;
 }
 
 async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationSummary[], running: ReadonlySet<string>, all: readonly CallTarget[], model?: ReadSpoken, closing?: AskClosing, deadline?: number): Promise<SpokenJudged> {
@@ -123,7 +111,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const clock = () => s.clock?.now() ?? Date.now();
   const by = deadline ?? clock() + TOTAL_MS; // the phone waits once, also when the words are read a second time
   const read: Reads = async (said, final, question) =>
-    model?.({ words: input.locked ? clipped(said, LOCKED_CHARS) : clipped(said), final, question, ...(input.locked && !question ? { locked: true } : {}), ...(input.doubt ? { doubt: true } : input.called && !question ? { called: true } : {}), ...(input.amid && !final && !question ? { amid: true } : {}), places: spokenPlaces(s, all, said, roleOf), now: clock(), zone: dayZone(s), by });
+    model?.({ words: clipped(said), final, question, ...(input.doubt ? { doubt: true } : input.called && !question ? { called: true } : {}), ...(input.amid && !final && !question ? { amid: true } : {}), places: spokenPlaces(s, all, said, roleOf), now: clock(), zone: dayZone(s), by });
   const draft = !!(input.closingOnly && input.draft), unsent = input.asked?.text ?? ''; // unsent: a question's words, which go to the tasks with the order; a PC takes them out again, its field has them
   const checkEnd = () => closing && closes(words, draft) ? closing({ words, draft, chats: spokenPlaces(s, all, '', roleOf).filter((place) => place.kind === 'chat'), by }) : undefined;
   if (input.closingOnly) {
@@ -281,8 +269,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (end.order === 'send' || end.order === 'task') {
       // Older wake clients would ignore tasks:true and write the text into the selected chat instead.
       if (end.order === 'task' && !input.closingOnly && !input.tasksDestination) return undefined;
-      const prior = input.locked ? await read(text, true) : reading;
-      const at = input.places && prior && prior.sure >= SURE && (prior.want === 'task' || prior.want === 'note') ? prior.at : undefined;
+      const at = input.places && reading && reading.sure >= SURE && (reading.want === 'task' || reading.want === 'note') ? reading.at : undefined;
       return going({ kind: 'send', ...(end.order === 'task' ? { text: `${unsent} ${text}`.trim(), tasks: true } : { text }), ...(at !== undefined ? { at } : {}) });
     }
     const { order: want, place, sure } = end;

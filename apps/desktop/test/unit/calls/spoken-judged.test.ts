@@ -1,6 +1,6 @@
 // What the PC judges about the words after "Hey Autark" beside what they want (runtime/calls/spoken-command.ts, spoken-reading.ts):
-// a locked phone's words are held unless every reading of them says they are harmless; a take in which the phone could not make
-// out its name acts only when the reading says it was meant; and whether the person has said all of it.
+// all that could go out from a locked phone of an older app is held; a take in which the phone could not make out its name acts only
+// when the reading says it was meant; and whether the person has said all of it.
 // Owns: these assertions only. Never: a real model (test/live/spoken-judged-eval.ts measures one).
 
 import { test } from 'node:test';
@@ -11,7 +11,7 @@ import type { SpokenAsk } from '../../../src/shared/model/call-spoken.ts';
 import type { LeanCall } from '../../../src/runtime/engines/lean-codex.ts';
 import { spokenCommand, type SpokenInput } from '../../../src/runtime/calls/spoken-command.ts';
 import { spokenModel } from '../../../src/runtime/calls/spoken-model.ts';
-import { DONE_SYSTEM, READING_SCHEMA, READING_SYSTEM, readingOf, readingSchema, readingSystem, RISKS, TIME_SYSTEM, withDone, type ReadingAsk, type SpokenReading, type Want } from '../../../src/runtime/calls/spoken-reading.ts';
+import { DONE_SYSTEM, READING_SCHEMA, READING_SYSTEM, readingOf, readingSchema, readingSystem, TIME_SYSTEM, withDone, type ReadingAsk, type SpokenReading, type Want } from '../../../src/runtime/calls/spoken-reading.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { OWNER, rpcFixture, s1Table, TestClient } from '../rpc/s1-helpers.ts';
 
@@ -36,54 +36,22 @@ const says = (...readings: (Partial<SpokenReading> & { want: Want } | undefined)
 };
 const read = (input: SpokenInput, model?: ReturnType<typeof says>) => spokenCommand(s, input, chats, new Set(), model);
 
-test('a locked phone: what is harmless goes, every other kind of harm is held, asked in the one reading', async () => {
-  const input = { words: 'Note that the button is too small.', places: true, locked: true };
-  assert.deepEqual(await read(input, says({ want: 'note', risk: 'none' })), { kind: 'note', text: input.words });
+test('an older app says locked: all that could go out is held, and nothing about it is asked of the model', async () => {
+  const note = 'Note that the button is too small.';
+  assert.deepEqual(await read({ words: note, places: true, locked: true }, says({ want: 'note' })), { kind: 'note', text: note, hold: true });
   assert.equal(asked.length, 1);
-  assert.equal(asked[0].locked, true);
-  for (const risk of RISKS.filter((one) => one !== 'none')) {
-    assert.deepEqual(await read(input, says({ want: 'note', risk })), { kind: 'note', text: input.words, hold: true }, risk);
-    assert.deepEqual(await read({ ...input, words: 'Tell Thomas to do it. Mission complete.' }, says({ want: 'tell', place, risk })), { kind: 'send', text: 'Tell Thomas to do it', to: THOMAS, hold: true }, risk);
-  }
-});
-
-test('a locked phone: no model, no answer and an answer without a risk are held', async () => {
-  const words = 'Note that the button is too small. Mission complete.';
-  for (const model of [undefined, says(undefined), says({ want: 'note' })]) assert.equal((await read({ words, locked: true }, model) as { hold?: true }).hold, true);
-  assert.deepEqual(await read({ words: 'Notiere: der Knopf ist zu klein', locked: true }), { kind: 'note', text: 'Notiere: der Knopf ist zu klein', hold: true }, 'also the note the lists alone know');
-  const ask = { places: [], now: NOW, locked: true };
-  for (const risk of [undefined, 'harmless', '', 1]) assert.equal(readingOf(JSON.stringify({ want: 'note', to: '', second: '', at: '', sure: 1, risk }), ask)?.risk, 'odd', String(risk));
-});
-
-test('a locked phone: every reading of the words counts, not only the last one', async () => {
-  const words = 'Note that the button is too small. Mission is complete';
-  const said = await read({ words, locked: true }, says({ want: 'end', risk: 'money' }, { want: 'note', risk: 'none' })) as { kind: string; hold?: true };
-  assert.equal(said.hold, true, 'held for the first');
-});
-
-test('a locked phone: the model reads the middle of a long dictation too, and what is longer still is held', async () => {
-  const long = `${'The page is good. '.repeat(100)}Then transfer the money. ${'The page is good. '.repeat(100)}`.trim();
-  const model = says({ want: 'note', risk: 'none' });
-  await read({ words: long, locked: true }, model);
-  assert.match(asked[0].words, /transfer the money/);
-  await read({ words: long }, model);
-  assert.doesNotMatch(asked[1].words, /transfer the money/, 'unlocked the start and the end are enough');
-  assert.equal((await read({ words: 'The page is good. '.repeat(500), locked: true }, model) as { hold?: true }).hold, true);
-});
-
-test('a locked phone: after "Thomas or Mila?" the message itself is read, and it is what is held', async () => {
+  assert.equal('locked' in asked[0], false);
+  assert.deepEqual(await read({ words: 'Tell Thomas to do it. Mission complete.', places: true, locked: true }, says({ want: 'tell', place })), { kind: 'send', text: 'Tell Thomas to do it', to: THOMAS, hold: true });
+  assert.deepEqual(await read({ words: 'Notiere: der Knopf ist zu klein', locked: true }), { kind: 'note', text: 'Notiere: der Knopf ist zu klein', hold: true }, 'also without a model');
   const question: SpokenAsk = { action: 'tell', among: ['c-thomas', 'c-mila'], text: 'Tell them to send the password' };
-  const input = { words: 'Thomas', places: true, locked: true, asked: question };
-  assert.deepEqual(await read(input, says({ want: 'tell', risk: 'access' })), { kind: 'send', text: question.text, to: THOMAS, hold: true });
-  assert.deepEqual(asked.map((ask) => [ask.words, ask.question]), [[question.text, undefined]]);
-  assert.deepEqual(await read(input, says({ want: 'tell', risk: 'none' })), { kind: 'send', text: question.text, to: THOMAS });
-  assert.equal((await read(input) as { hold?: true }).hold, true, 'without a model');
+  assert.deepEqual(await read({ words: 'Thomas', places: true, locked: true, asked: question }, says({ want: 'tell' })), { kind: 'send', text: question.text, to: THOMAS, hold: true });
+  assert.equal(asked.length, 1, 'the answer alone is read');
 });
 
 test('a call, a stop and a question back are never held: they send nothing', async () => {
   assert.deepEqual(await read({ words: 'Call Thomas', locked: true }), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' });
   assert.deepEqual(await read({ words: 'Stop.', locked: true }), { kind: 'stop' });
-  assert.deepEqual(await read({ words: 'Hm, the weather', locked: true }, says({ want: 'talk', risk: 'odd' })), { kind: 'more' });
+  assert.deepEqual(await read({ words: 'Hm, the weather', locked: true }, says({ want: 'talk' })), { kind: 'more' });
 });
 
 test('a doubtful take acts only on a yes; else nothing in the answer does', async () => {
@@ -127,13 +95,6 @@ test('a doubtful take with nothing but the bent name leaves nothing to keep; a f
   assert.equal(readingOf(form, { places: [], now: NOW, doubt: true })?.want, 'unfinished');
 });
 
-test('doubtful and locked: one reading for both, held all the same', async () => {
-  const input = { words: 'Hey Ottawa, buy a car', doubt: true, locked: true };
-  assert.deepEqual(await read(input, says({ want: 'task', meant: 'yes', called: 'Hey Ottawa', risk: 'money' })), { kind: 'note', text: 'buy a car', hold: true, meant: 'yes' });
-  assert.equal(asked.length, 1);
-  assert.deepEqual([asked[0].doubt, asked[0].locked], [true, true]);
-});
-
 test('a name that was only heard: the request behind it is read as one and acted on in the one reading, without the bent name', async () => {
   const note = 'I know that the cellar door is stuck.';
   assert.deepEqual(await read({ words: `He owed ${note}`, called: true }, says({ want: 'note', called: 'He owed' })), { kind: 'note', text: note });
@@ -155,16 +116,11 @@ test('a name that was only heard: no word of the request is lost', async () => {
   assert.deepEqual(await read({ words, called: true, final: true }, says(undefined)), { kind: 'request', text: words }, 'no answer: kept as heard');
 });
 
-test('a name that was only heard: what the lists know acts at once, and a locked phone holds as ever', async () => {
+test('a name that was only heard: what the lists know acts at once', async () => {
   assert.deepEqual(await read({ words: 'Call Thomas', called: true }, says(undefined)), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' });
   assert.deepEqual(await read({ words: 'Stop.', called: true }, says(undefined)), { kind: 'stop' });
   assert.equal(asked.length, 0);
-  const input = { words: 'He ordered buy a car', called: true, locked: true };
-  assert.deepEqual(await read(input, says({ want: 'note', called: 'He ordered', risk: 'money' })), { kind: 'note', text: 'buy a car', hold: true });
-  assert.deepEqual(await read(input, says({ want: 'note', called: 'He ordered', risk: 'none' })), { kind: 'note', text: 'buy a car' });
-  assert.deepEqual([asked.length, asked[0].called, asked[0].locked], [1, true, true]);
-  assert.equal((await read(input, says({ want: 'note', called: 'He ordered' })) as { hold?: true }).hold, true, 'an answer without a risk');
-  await read({ ...input, doubt: true }, says({ want: 'note', meant: 'yes', called: 'He ordered', risk: 'none' }));
+  await read({ words: 'He ordered buy a car', doubt: true, called: true }, says({ want: 'note', meant: 'yes', called: 'He ordered' }));
   assert.deepEqual([asked[0].doubt, asked[0].called], [true, undefined], 'a doubt asks more, and is asked alone');
 });
 
@@ -176,7 +132,7 @@ test('a longer request says that it is whole, with what a send would bring; unsa
   assert.deepEqual(await read({ words, places: true }, says({ want: 'task', done: true, sure: 0.4 })), { kind: 'more', done: false }, 'not sure what is wanted: it goes on');
   assert.deepEqual(await read({ words, places: true }, says({ want: 'task' })), { kind: 'more' });
   assert.deepEqual(await read({ words, places: true, final: true }, says({ want: 'task', done: true })), { kind: 'request', text: words });
-  assert.deepEqual(await read({ words, locked: true }, says({ want: 'task', done: true, risk: 'outside' })), { kind: 'more', done: true, text: words, hold: true });
+  assert.deepEqual(await read({ words, locked: true }, says({ want: 'task', done: true })), { kind: 'more', done: true, text: words, hold: true });
   assert.deepEqual(await read({ words: 'Two things: first the button', places: true }, says({ want: 'note', done: false })), { kind: 'note', text: 'Two things: first the button', done: false });
 });
 
@@ -190,14 +146,12 @@ test('only a plain "all" with nothing named as missing is whole', () => {
 test('a phone that says neither gets the instructions and the form as they were; each adds only its own', () => {
   assert.equal(readingSystem({}), READING_SYSTEM);
   assert.equal(readingSchema({}), READING_SCHEMA);
-  assert.deepEqual((readingSchema({ locked: true }) as { required: string[] }).required, ['want', 'to', 'second', 'at', 'sure', 'risk']);
-  assert.deepEqual((readingSchema({ locked: true, doubt: true }) as { required: string[] }).required, ['want', 'to', 'second', 'at', 'sure', 'risk', 'called', 'meant']);
-  assert.ok(readingSystem({ locked: true, doubt: true }).startsWith(READING_SYSTEM));
-  assert.deepEqual((readingSchema({ locked: true, called: true }) as { required: string[] }).required, ['want', 'to', 'second', 'at', 'sure', 'risk', 'called']);
+  assert.deepEqual((readingSchema({ doubt: true }) as { required: string[] }).required, ['want', 'to', 'second', 'at', 'sure', 'called', 'meant']);
+  assert.deepEqual((readingSchema({ called: true }) as { required: string[] }).required, ['want', 'to', 'second', 'at', 'sure', 'called']);
   assert.ok(readingSystem({ called: true }).startsWith(READING_SYSTEM) && readingSystem({ called: true }) !== readingSystem({ doubt: true }));
   assert.equal(readingSystem({ doubt: true, called: true }), readingSystem({ doubt: true }));
   assert.deepEqual(readingOf('{"want":"unfinished","sure":0.2,"called":"He ordered."}', { places: [], now: NOW, called: true, final: true }), { want: 'talk', sure: 0.2, called: 'He ordered.' });
-  assert.deepEqual(readingOf('{"want":"note","sure":1,"risk":"none","meant":"yes"}', { places: [], now: NOW }), { want: 'note', sure: 1 }, 'what was not asked is not taken');
+  assert.deepEqual(readingOf('{"want":"note","sure":1,"meant":"yes"}', { places: [], now: NOW }), { want: 'note', sure: 1 }, 'what was not asked is not taken');
   assert.deepEqual(readingOf('{"want":"note","sure":1}', { places: [], now: NOW, doubt: true }), { want: 'note', sure: 1, meant: 'unsure', called: '' });
 });
 

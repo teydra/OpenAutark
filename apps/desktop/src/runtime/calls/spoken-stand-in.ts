@@ -1,11 +1,11 @@
 // Reads the words after "Hey Autark" while the ChatGPT plan cannot (spoken-model.ts asks it then): the helper lane's model.
 // 25.12.2026: with the plan at its limit every question started a process of its own, and on a loaded PC the nine seconds of a
 // reading were over before its answer came. So one conversation always waits, open and with nothing said in it: a question
-// takes it, and the next one opens. It holds one question only. What anybody said near a locked phone must not stand beside
+// takes it, and the next one opens. It holds one question only. What anybody said near the phone must not stand beside
 // the next command, and the keys of the places (c1, t1 …) mean others in every question.
 // The first question after a quiet time finds none waiting, unless the phone asked for its name before it (warm). The one that
 // waits ends STAND_IN_IDLE_MS after the last question: a process costs memory.
-// Its instructions and its form are there before the question is known. So what a locked phone or a doubtful take needs besides
+// Its instructions and its form are there before the question is known. So what a doubtful take needs besides
 // comes with the question, and the form has room for all of it; a field left empty that was asked for is read as the careful
 // answer (spoken-reading.ts readingOf). It never costs money (allowPaid false).
 // Owns: that conversation, one per runtime. Never: what is asked and what an answer means (spoken-reading.ts), or when (spoken-model.ts).
@@ -14,7 +14,7 @@ import { idleStop, type IdleTimers } from '../../shared/flow/lazy.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { createChatOpener, type ChatOpener, type KeptChat } from '../decision/engine-runner.ts';
 import { realTimers } from '../flow/timers.ts';
-import { MEANT, READING_SCHEMA, READING_SYSTEM, readingInput, readingRules, RISKS, type ReadingAsk } from './spoken-reading.ts';
+import { MEANT, READING_SCHEMA, READING_SYSTEM, readingInput, readingRules, type ReadingAsk } from './spoken-reading.ts';
 
 /** Below the ten minutes after which the engine ends a quiet process by itself (engines/claude/kept.ts IDLE_MS). */
 export const STAND_IN_IDLE_MS = 5 * 60_000;
@@ -23,13 +23,13 @@ export const STARTS_MS = 5_000;
 
 export const STAND_IN_SYSTEM = `${READING_SYSTEM}
 
-The message may begin with further rules. They say what belongs in risk, called and meant, or how a name in the words is read. A field that no rule in the message speaks of is "".`;
+The message may begin with further rules. They say what belongs in called and meant, or how a name in the words is read. A field that no rule in the message speaks of is "".`;
 
 /** The reading's form with room for what every question may need besides. All of it is required, for some models take no other form; "" says that it was not asked for. */
 export const STAND_IN_SCHEMA: Record<string, unknown> = {
   ...READING_SCHEMA,
-  properties: { ...READING_SCHEMA.properties as object, risk: { type: 'string', enum: [...RISKS, ''] }, called: { type: 'string' }, meant: { type: 'string', enum: [...MEANT, ''] } },
-  required: [...READING_SCHEMA.required as string[], 'risk', 'called', 'meant'],
+  properties: { ...READING_SCHEMA.properties as object, called: { type: 'string' }, meant: { type: 'string', enum: [...MEANT, ''] } },
+  required: [...READING_SCHEMA.required as string[], 'called', 'meant'],
 };
 
 /** One question as the conversation gets it. */

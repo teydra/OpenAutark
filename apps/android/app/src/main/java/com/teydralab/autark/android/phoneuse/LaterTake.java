@@ -1,12 +1,12 @@
 // Owns: what was said after "Hey Autark" to the locked phone while no PC could read it (task 8.1.28, the owner on 24.12.2026: with
 // the display off and no internet it must work, too). Such a take stays on the phone's disk with the company it is for
-// (HeldAudio.later), over restarts as well; once that company's PC is there it is heard, oldest first, and stands as an entry of its
-// own that waits (Outbox.WAIT, 2.1.263: before, it went into the draft), where the person reads it and sends or deletes it by hand
-// (TodoButton.hearLater). Its words stand there also when the name is not among them: a hearing often writes it down wrong or leaves it out (WakeCheck), nobody could ask in time, and a sentence
+// (HeldAudio.later), over restarts as well; once that company's PC is there it is heard, oldest first, and stands in the draft (or,
+// where the field is not that company's, as a held entry that comes back there: TodoButton.waitAlone), where the person reads it
+// and sends or deletes it by hand (TodoButton.hearLater). Its words stand there also when the name is not among them: a hearing often writes it down wrong or leaves it out (WakeCheck), nobody could ask in time, and a sentence
 // of the room is deleted sooner than one of his is said again. What nobody hears although the PC is there waits as a
 // recording after TRIES. Pure Java, pinned by test/phoneuse/LaterTakeTest.java.
-// Never: reads what the words ask for – a call, a meeting, a message or a "Stop" of hours ago must not begin by itself –, touches the
-// draft, or gives a take to another company.
+// Never: reads what the words ask for – a call, a meeting, a message or a "Stop" of hours ago must not begin by itself –, sends
+// anything by itself, or gives a take to another company.
 package com.teydralab.autark.android.phoneuse;
 
 import java.io.File;

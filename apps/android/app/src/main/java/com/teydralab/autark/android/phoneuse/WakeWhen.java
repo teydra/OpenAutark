@@ -16,7 +16,7 @@ enum WakeWhen {
     UNLINKED("no company is open on this phone", "“Hey Autark” waits · tap to open Autark"),
     /** Dropped on the red x or pushed back into the app's icon by the person; a bubble that only is not drawn just now is there. */
     HIDDEN("the bubble is put away", "“Hey Autark” rests while the bubble is put away"),
-    LOCKED("the phone is locked and its switch for that is off", "“Hey Autark” rests until you unlock the phone"),
+    LOCKED("the phone is locked and an earlier app's Off for that holds", "“Hey Autark” rests until you unlock the phone"),
     /** Dark, and nobody was there for a while (WakeRest, which decides it: TodoButton.followWake sets this one over a state that may listen). */
     RESTS("nobody is there, it rests", "“Hey Autark” paused · turn the screen on to resume"),
     /** Locked and no PC: it listens all the same, and what is said waits on the phone until a PC can read it. */
