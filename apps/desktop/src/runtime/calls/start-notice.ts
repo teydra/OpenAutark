@@ -39,10 +39,10 @@ function invitedTo(s: RuntimeServices, id: string): Invited | undefined {
 }
 
 /** This PC's person in member lists; on a linked PC 'human' is its own person. */
-const me = (s: RuntimeServices): string => ownChats(s)?.me ?? HUMAN_ID;
+export const me = (s: RuntimeServices): string => ownChats(s)?.me ?? HUMAN_ID;
 
 /** Whether `person` is one of `present` (CallRecord.personId: the person on a PC, `user:<n>`). */
-function isAmong(s: RuntimeServices, person: string, present: ReadonlySet<string>): boolean {
+export function isAmong(s: RuntimeServices, person: string, present: ReadonlySet<string>): boolean {
   // On a linked PC the company's numbers still call the first CEO "human": this PC's own person is told by its own id alone.
   if (person === me(s)) return present.has(ownerPersonId(s));
   const n = s.numbers?.userOf(person)?.n;
@@ -55,7 +55,7 @@ function noticeFor(conversationId: string, callId: string, title: string): Notif
 }
 
 /** Who started the call or is in it. */
-const presentIn = (call: CallRecord): Set<string> =>
+export const presentIn = (call: CallRecord): Set<string> =>
   new Set([call.personId, ...callDevices(call).map((leg) => leg.personId)].filter((id): id is string => !!id));
 
 /** A row can stand before anyone is in (a linked PC's Join reserves it on the company PC): that is no start yet. */

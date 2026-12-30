@@ -55,7 +55,7 @@ import { RoomEnd } from './RoomEnd.tsx';
 import { RoomJoin, RoomResponses } from './RoomResponses.tsx';
 import { RoomSpeechControl } from './RoomSpeechControl.tsx';
 import { Control, Controls } from './MeetingControls.tsx';
-import { guestRoom, hasGuest, removeGuest } from './guest-host.ts';
+import { guestRoom, guestsAsking, hasGuest, removeGuest } from './guest-host.ts';
 import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
 import { RecordControl, RecordingSign, RecordSheet } from './MeetingRecording.tsx';
 import { OutsideJoin, OutsideLink } from './OutsideLink.tsx';
@@ -220,7 +220,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
           {(scene.count > 0 || scene.stage) && joinRow}
 
-          {(guests.asking.length > 0 || joined) && (
+          {(guestsAsking.value.some((guest) => guest.conversationId === conversationId) || joined) && (
             <div class="meeting-asks">
               {joined && callId && <RoomResponses key={callId} conversationId={conversationId} callId={callId} />}
               <GuestAsks conversationId={conversationId} />
