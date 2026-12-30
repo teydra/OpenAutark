@@ -95,3 +95,20 @@ test("Groq's default address; media-only providers offer no transcription endpoi
   }
   assert.equal(urls.length, 1);
 });
+
+test("Deepgram's own request: the sound as the body, model and language in the address, nothing kept for training", async () => {
+  const asked: Array<{ url: URL; auth: string; type: string; size: number }> = [];
+  const fetch: FetchFn = async (url, init) => {
+    const body = init.body as Blob;
+    asked.push({ url: new URL(url), auth: (init.headers as Record<string, string>).Authorization!, type: body.type, size: body.size });
+    return new Response(JSON.stringify({ results: { channels: [{ alternatives: [{ transcript: ' Guten Morgen. ', words: [] }] }] } }));
+  };
+  const transcriber = new Transcriber({ services: () => services(account('deepgram'), 'nova-3'), fetch });
+  assert.deepEqual(await transcriber.transcribe({ fileId: FILE_ID, language: 'de-AT' }), { text: 'Guten Morgen.', by: 'service' });
+  const [one] = asked;
+  assert.equal(one.url.origin + one.url.pathname, 'https://api.eu.deepgram.com/v1/listen');
+  assert.deepEqual([one.url.searchParams.get('model'), one.url.searchParams.get('language'), one.url.searchParams.get('mip_opt_out')], ['nova-3', 'de', 'true']);
+  assert.deepEqual([one.auth, one.type, one.size], ['Token gsk_test', 'audio/webm', 4]);
+  await new Transcriber({ services: () => services(account('deepgram'), 'nova-3'), fetch }).transcribe({ fileId: FILE_ID, language: undefined, again: true } as never);
+  assert.equal(asked.at(-1)!.url.searchParams.get('language'), 'multi', 'no language given: it finds out');
+});

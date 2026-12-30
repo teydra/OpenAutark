@@ -36,6 +36,7 @@ export const API_SERVICES: readonly ConnectService[] = [
   { id: 'qwen', name: 'Qwen (DashScope)', provider: 'compatible', base: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', kind: 'api', note: 'Qwen models' },
   { id: 'elevenlabs', name: 'ElevenLabs', provider: 'elevenlabs', base: 'https://api.elevenlabs.io/v1', kind: 'media', keyPage: 'https://elevenlabs.io/app/settings/api-keys', note: 'Speech, music and sound effects (no chat)' },
   { id: 'fal', name: 'fal.ai', provider: 'fal', base: 'https://queue.fal.run', kind: 'media', keyPage: 'https://fal.ai/dashboard/keys', note: 'Video, music, sound effects and images (no chat)' },
+  { id: 'deepgram', name: 'Deepgram', provider: 'deepgram', base: 'https://api.eu.deepgram.com/v1', kind: 'media', keyPage: 'https://console.deepgram.com', note: 'Hears what you say, live and very fast, for Transcribe and Moonwalk (no chat)' },
   { id: 'other', name: 'Other', provider: 'compatible', base: '', kind: 'api', note: 'Any server: its URL and the protocol it speaks' },
 ];
 
