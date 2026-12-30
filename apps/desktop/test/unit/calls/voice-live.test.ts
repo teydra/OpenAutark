@@ -763,12 +763,12 @@ test('VoiceCalls: a cut and the device\'s words about its sound are in the log, 
   await voice.connect(callId, device.key, OFFER);
   logged.length = 0;
   voice.cut(callId, true);
-  const still = { type: PLAYBACK, still: true, ms: 4000, why: `error 3 ${'x'.repeat(200)}`, by: 'samples', words: 'never logged' };
+  const still = { type: PLAYBACK, still: true, ms: 4000, by: 'samples', words: 'never logged' };
   const phone = { type: PHONE_SOUND, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(200), call: '3/7', media: '0/15', owner: 'telecom', routes: 'earpiece speaker', echo: 'no', mends: 4, words: 'never logged' };
   voice.relayed(callId, device.key, [still, null, 'x', phone, { type: MIC_LOUD }, { type: CALL_FROM, by: 'bubble', words: 'never logged' }]);
   assert.deepEqual(logged, [
     ['info', 'call voice cut', { callId, on: true }],
-    ['warn', 'call voice playback', { callId, still: true, ms: 4000, why: `error 3 ${'x'.repeat(72)}`, by: 'samples' }],
+    ['warn', 'call voice playback', { callId, still: true, ms: 4000, by: 'samples' }],
     ['info', 'call phone sound', { callId, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(60), call: '3/7', media: '0/15', playing: '', owner: 'telecom', routes: 'earpiece speaker', echo: 'no', view: '', mends: '4' }],
     ['info', 'call started from', { callId, by: 'bubble' }],
   ]);
