@@ -178,6 +178,7 @@ class Walk extends JobNext {
       this.failed.push(off);
       return;
     }
+    if (await this.spokeOn(c)) return; // the worker reads that first
     this.went.add(line.trim());
     if (c.do === 'pad') return this.pad(c.text ?? '', line);
     if (final) this.went.add(final);

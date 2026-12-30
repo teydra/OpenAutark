@@ -4,7 +4,7 @@
 
 import { heldBack, thingFor } from './ahead.ts';
 import { act, SCROLLED, WENT_BACK, WENT_HOME } from './job-action.ts';
-import { handsOn, numberTexts } from './display.ts';
+import { handsOn, numberTexts, takesBack } from './display.ts';
 import { JobEnds } from './job-ends.ts';
 import type { Read } from './job-page.ts';
 import type { MoonEnd } from './job-result.ts';
@@ -49,6 +49,16 @@ export class JobNext extends JobEnds {
   /** The end the worker gave when it wanted to stop. The stronger model looks first, once in a job. */
   protected gaveUp: MoonEnd | null = null;
   protected handed = false;
+
+  /** Before a step that nothing takes back, or whose name does not tell (a key too), the person has fallen silent. True: they said more. */
+  protected async spokeOn(c: MoonLine): Promise<boolean> {
+    const { page } = this;
+    const lasts = c.enter || c.do === 'key'
+      || (c.do === 'press' && c.n !== undefined && !takesBack(page, c.n) && heldBack(page, c, c.n, this.written, true) !== null);
+    if (!this.silence || !lasts) return false;
+    await this.wait(this.silence());
+    return this.waiting;
+  }
 
   /**
    * A prepared step gets the number of the one thing it means here. `old`: the page as it stood before the last press; while it

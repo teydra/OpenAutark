@@ -46,6 +46,7 @@ export interface MoonWork {
   onAsk?: MoonJob['onAsk'];
   listen?: MoonJob['listen'];
   parts?: MoonJob['parts'];
+  silence?: MoonJob['silence'];
   /** Finds a press faster than the worker, where it is sure (types.ts). Without it: the company's own (ask-quick.ts). */
   quick?: MoonJob['quick'];
   /** Phone only: the apps on it, by the names under their icons. One an order names can then be opened by the quick press. */
@@ -81,7 +82,7 @@ export function moonActive(signal: AbortSignal): void {
 }
 
 export async function workJob(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
-  const { job, url, page, signal, rules, limits, onStep, onAsk, listen, parts, story, logins } = work;
+  const { job, url, page, signal, rules, limits, onStep, onAsk, listen, parts, silence, story, logins } = work;
   moonActive(signal);
   moonWords(services, job);
   const log = story?.log ?? services.log;
@@ -107,7 +108,7 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     const times = stepTimes(log, page, story?.steps);
     const result = await moonwalk({
       job, url, page, signal, log: (note) => { times(note); story?.note(note); },
-      ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(logins ? { logins } : {}), ...(listen ? { listen, parts } : {}),
+      ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(logins ? { logins } : {}), ...(listen ? { listen, parts, silence } : {}),
       quick, onTrouble: () => void line.warm('help', rules ?? RULES),
       ...(onAsk ? { onAsk: (text: string | null) => onAsk(text === null ? null : moonSafe(services, text)) } : {}),
       ...(onStep ? { onStep: (step: string) => onStep(moonSafe(services, step)) } : {}),
