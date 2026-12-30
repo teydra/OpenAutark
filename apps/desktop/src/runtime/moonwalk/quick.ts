@@ -113,8 +113,8 @@ ${look.lines.join('\n')}`),
   };
 }
 
-/** What the answers say. `n` or `move` only where the step may go; `why` in a word where it may not, for the log. `sure`: 0 to 1. */
-export interface QuickSaid { n?: number; move?: MoonMove; sure?: number; why?: string }
+/** What the answers say. `n`, `move` or `app` (quick-app.ts) only where the step may go; `why` in a word where it may not, for the log. `sure`: 0 to 1. */
+export interface QuickSaid { n?: number; move?: MoonMove; app?: string; sure?: number; why?: string }
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {});
 const rate = (value: unknown): number => (typeof value === 'number' && value >= 0 && value <= 1 ? value : NaN);

@@ -146,7 +146,7 @@ export class JobNext extends JobEnds {
 
   /** What was found as a step, null when it is the worker's. */
   protected quickStep(found: MoonFound | null): MoonLine | null {
-    const step = found && (found.move ? this.moveOf(found.move) : this.pressOf(found.n));
+    const step = found && (found.app ? { do: 'address', text: found.app } as MoonLine : found.move ? this.moveOf(found.move) : this.pressOf(found.n));
     if (typeof step !== 'string') return step;
     this.note({ quickly: step, ...found });
     return null;
@@ -159,7 +159,7 @@ export class JobNext extends JobEnds {
     this.acted = 0;
     this.inRow += 1;
     this.by = { model: found.model, quick: true, asked: found.asked, sure: found.sure };
-    await act(this, step, String(found.n ?? found.move));
+    await act(this, step, String(found.n ?? found.move ?? found.app));
     if (this.failed.length) return;
     this.meanwhile.push(...this.did.slice(from));
     await this.settle();

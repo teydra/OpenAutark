@@ -117,12 +117,12 @@ export interface MoonNow {
 export type MoonMove = 'back' | 'home' | 'down' | 'up';
 
 /**
- * A step found faster than the worker finds it: the number of one thing on this screen or a move, and the model that chose it, or
+ * A step found faster than the worker finds it: the number of one thing on this screen, a move or an app to open, and the model that chose it, or
  * null when it is not sure. The loop asks it after the prepared steps, at the same moment as the worker (job.ts `answer`). It cannot do harm by being
  * wrong about a last step: a press that could pay, send, delete or agree to something goes to the worker whatever it says.
  */
 /** `asked`: how long the answer took, `sure`: how sure it was, 0 to 1; both for the log. */
-export interface MoonFound { n?: number; move?: MoonMove; model: string; asked?: number; sure?: number }
+export interface MoonFound { n?: number; move?: MoonMove; app?: string; model: string; asked?: number; sure?: number }
 export type MoonQuick = (now: MoonNow) => Promise<MoonFound | null>;
 
 /** The logins the agent handed over. The loop and the model see names only; a value goes from here to the hands. */

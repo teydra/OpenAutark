@@ -16,6 +16,7 @@ import { endpointFor, HttpEngineError, postJson, type FetchFn } from '../engines
 import { defaultPolicy, excludes } from '../routing/policies.ts';
 import type { MoonLineOptions } from './ask.ts';
 import { QUICK_MODEL, quickBody, quickSaid, type QuickSaid } from './quick.ts';
+import { appQuestions, appSure, openable } from './quick-app.ts';
 import type { MoonQuick } from './types.ts';
 
 /** So long a press waits for this answer before the next model is asked. The usual answer takes 110 to 340 ms. */
@@ -102,6 +103,8 @@ export async function decide(s: RuntimeServices, account: Account, body: Record<
 
 export interface QuickOptions {
   onUsage?: MoonLineOptions['onUsage'];
+  /** The apps on the phone it works on, by the names under their icons. */
+  apps?: () => readonly string[];
   /** Takes stored secrets out of what goes to the model. */
   safe?: (text: string) => string;
   /** The log of the job it presses for. */
@@ -126,6 +129,8 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
     const account = quickAccount(s);
     const body = account && quickBody({ job, look, page, did, last }, options.safe);
     if (!account || !body) return null;
+    const apps = openable({ job, look, page, did, last }, options.apps?.() ?? []);
+    const questions = [...body.questions as unknown[], ...appQuestions(apps)];
     if (warming.has(s) && !beside) {
       log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: 0, why: 'opening' });
       return null;
@@ -136,21 +141,27 @@ export function quickAsker(s: RuntimeServices, options: QuickOptions = {}): Moon
     let timer: NodeJS.Timeout | undefined;
     const tooLate = new Promise<QuickSaid>((done) => { timer = setTimeout(() => done({ why: 'late' }), most); });
     const said = await Promise.race([
-      decide(s, account, body, signal, options).then((answer) => quickSaid(answer, { job, look, page, last }), (): QuickSaid => ({ why: 'failed' })),
+      decide(s, account, { ...body, questions }, signal, options).then((answer) => {
+        const { answers } = (answer ?? {}) as { answers?: unknown };
+        if (!apps.length || !Array.isArray(answers) || answers.length !== questions.length) return quickSaid(answer, { job, look, page, last });
+        const own = questions.length - apps.length - 1;
+        const said = quickSaid({ answers: answers.slice(0, own) }, { job, look, page, last });
+        return said.n === undefined && said.why !== 'refused' ? appSure(answers.slice(own), apps) ?? said : said;
+      }, (): QuickSaid => ({ why: 'failed' })),
       tooLate,
     ]);
     clearTimeout(timer);
     const ms = Math.round(performance.now() - from);
-    const screen = `${said.n ?? said.move}\n${last?.did ?? 0}\n${look.head}\n${look.lines.join('\n')}`;
+    const screen = `${said.n ?? said.move ?? said.app}\n${last?.did ?? 0}\n${look.head}\n${look.lines.join('\n')}`;
     // The same press on the same screen a second time led nowhere the first time.
     const why = said.why ?? (pressed.has(screen) ? 'again' : undefined);
     if (why === 'failed' || (why === 'late' && !beside)) late += 1;
-    if ((said.n === undefined && !said.move) || why) {
+    if ((said.n === undefined && !said.move && !said.app) || why) {
       log.info('moonwalk quick passed on', { model: QUICK_MODEL, asked: ms, ...(said.sure === undefined ? {} : { sure: said.sure }), why });
       return null;
     }
     pressed.add(screen);
-    return { ...(said.move ? { move: said.move } : { n: said.n }), model: QUICK_MODEL, asked: ms, sure: said.sure };
+    return { ...(said.app ? { app: said.app } : said.move ? { move: said.move } : { n: said.n }), model: QUICK_MODEL, asked: ms, sure: said.sure };
   };
 }
 
