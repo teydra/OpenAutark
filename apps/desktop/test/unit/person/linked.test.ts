@@ -112,7 +112,9 @@ test('an old PC that only stands in a company with other people holds back no PC
   const own = open(t, at, { seed: seed(first), server, start: { timers: quick, mesh: lines().mesh(first) } });
   assert.equal((await isIn(own)).devices.length, 1);
   await until('its number stands at the server', () => server.records.size === 1 || undefined);
-  assert.equal((await shared.get()).number, (await own.get()).number, 'one PC, one My ID');
+  const { number } = await own.get();
+  // The other company of this PC reads it from the shared notes file, at its next look.
+  await until('one PC, one My ID', async () => (await shared.get()).number === number);
 });
 
 test('an older Autark beside it holds nothing up and is left alone', { timeout: 120_000 }, async (t) => {
