@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.13
+- In a company with several CEOs, any CEO's device can now decline a request to join with the Company ID, also one that names another CEO; before, such a request stayed until it ran out. Accepting it stays with that CEO's own devices. In a browser at the plain address, a person's page now says that their settings open at the HTTPS address. Nothing to repair.
+
 ## 0.3.77-beta.12
 
 - Moonwalk types on key pads by the signs on the keys, and looks at the number before it goes out. In 0.3.77-beta.11 and earlier it named every digit by a row number and could mix them up: on our pretend phone 4 of 24 calls went to a wrong number and 6 of 24 amounts were sent wrong, and in 5 of those 6 its answer still named the amount from the order. Pads in web pages and Windows programs had the same fault less often. Now the program finds each key itself. Before Call, Send, Pay or Next it compares the display with what was typed and with the number in the order; if they differ, it does not press. The answer names the number the screen showed. Check: calls and payments Moonwalk made on a key pad with an earlier version, the number or amount in the other app against the order. Fix: show the person each one that differs; only they decide about calling again or asking for money back. Counted with the real models on pretend phones, windows and web pages; not tried yet with a real phone, payment app or web pad.
