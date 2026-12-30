@@ -182,6 +182,7 @@ export class SettingsStore implements SettingsService {
 
   /** While `when` holds, a save that cannot take the file's place fails and leaves the file as it is, as with update's `whole`. */
   keepWhole(when: () => boolean): void { this.wholeWhile = when; }
+  trySave(): void { if (this.doc) { this.fromDisk(); this.write(this.get(), true, this.rejected, true); } } // throws like a save with `whole`, changes nothing
 
   update(patch: SettingsPatch, how: { synced?: boolean; whole?: boolean } = {}): Settings {
     checkPatchShape(patch);
@@ -388,7 +389,6 @@ export class SettingsStore implements SettingsService {
     problems.push({ section: 'security', detail: 'the security settings change only in Settings › Security; the edit is kept in settings.rejected.json' });
   }
 
-
   /** Writes `settings` (sections not applied stay as written); `strict` throws when it fails, else it is logged. */
   private write(settings: Settings, strict: boolean, rejected = this.rejected, whole = false): void {
     const doc = this.doc!;
@@ -396,7 +396,7 @@ export class SettingsStore implements SettingsService {
     const why = Object.fromEntries([...this.problems].reverse().map((problem) => [problem.section, problem.detail]));
     const text = settingsText(settings, this.pc, rejected, why);
     const read = doc.safeCheck();
-    if (read.kind === 'ok' && read.text === canonical(text)) { this.seen = readKey(read); this.guessedDays = false; return; } // it already says this
+    if (!whole && read.kind === 'ok' && read.text === canonical(text)) { this.seen = readKey(read); this.guessedDays = false; return; } // it already says this; `whole` also finds out whether it can be saved
     const refusal = this.refusal(text, read);
     if (refusal) { // the file stays as it is: an explicit save says why, an automatic write waits
       this.deps.log?.warn('settings.json not written', { reason: refusal });
