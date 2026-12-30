@@ -22,6 +22,7 @@ import { incomingCall } from '../../../src/runtime/tools/builtin/app-call.ts';
 import { callSay } from '../../../src/runtime/tools/builtin/call-say.ts';
 import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { MemoryLogger } from '../fakes.ts';
 import { peopleRig, settle } from '../people/rig.ts';
 import { TestClient } from '../rpc/s1-helpers.ts';
 import { FakeNumbers, OWNER as FIRST_CEO } from '../devices/sync-net.ts';
@@ -169,6 +170,7 @@ test('the owner taps: the voice joins the meeting, then the helper; sound goes b
   assert.equal(r.talk(id), 'talking');
   assert.equal(r.log.running()[0]!.conversationId, id);
   assert.match(r.lines(id), /Your AI is talking on this call\..*voice provider/);
+  assert.match(r.lines(id), /^Call from Caller One$/m);
   assert.match(r.told.join('\n'), /AI assistant/);
   assert.match(r.configs[0]!, /I am .{0,60}AI assistant/);
   assert.match(r.configs[0]!, /I cannot end this call/);
@@ -221,6 +223,7 @@ test('the chosen agent does the same through call.incoming', async (t) => {
 test('it ends by itself while the call goes on: the meeting and the phone say so', async (t) => {
   const r = await rig(t);
   const id = await r.answered();
+  const logged = r.services.log = new MemoryLogger();
   const left = () => r.notified.filter((note) => note.conversationId === id && /Your AI left the call\. The caller hears you now\./.test(JSON.stringify(note))).length;
   await r.act(id, 'talk');
   r.adb.helpers[0]!.exit(); // a crash, or the link is gone
@@ -228,6 +231,7 @@ test('it ends by itself while the call goes on: the meeting and the phone say so
   assert.match(r.lines(id), /Your AI left the call\. The caller hears you now\./);
   assert.equal(r.talk(id), 'ready');
   await until(() => r.log.running().length === 0, 'the voice is gone too');
+  assert.match(JSON.stringify(logged.entries), /the helper on the phone ended.{0,200}the connection.*the voice left.{0,300}the helper on the phone stopped/, 'the log says who ended it');
 
   await r.act(id, 'talk');
   r.log.end(r.log.running()[0]!.callId); // the voice's side closes

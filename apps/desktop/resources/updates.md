@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.77-beta.13
+- A call in another app on the phone (Signal, for example) that an agent answers no longer drops off about a second after the greeting begins. On a Windows PC the sound went to the phone through the adb program, which takes one certain byte for the end of everything: silence passed, the first spoken words ended the call. It also changed the caller's sound a little on the way back. Now Autark hands the sound to adb's server itself, unchanged both ways. The meeting is named after the caller as the phone knows them, no longer "Call from Audio Port", and the log says who ended such a call and why. Check: calls an agent answered in another app that ended within seconds. Fix: nothing to repair; try one call again with this version on the PC. Tested with the real adb program and a pretend phone; not yet with a real call.
 - In a company with several CEOs, any CEO's device can now decline a request to join with the Company ID, also one that names another CEO; before, such a request stayed until it ran out. Accepting it stays with that CEO's own devices. In a browser at the plain address, a person's page now says that their settings open at the HTTPS address. Nothing to repair.
 
 ## 0.3.77-beta.12
