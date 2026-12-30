@@ -44,7 +44,7 @@ const UNHEARD_MS = 20_000;
 const CANNOT = 'Your AI cannot talk on this call';
 const NO_VOICE = `${CANNOT}: it needs ChatGPT Live or GPT-Live, and neither is free now.`;
 const DEAF = `${CANNOT}: this phone kept the sound of an ordinary call to itself. To let it try again, choose the agent for them again in the settings, under Calls from your phone.`;
-const NO_ACCESS = `${CANNOT}: switch on Full access for this phone (Settings, Devices).`;
+const NO_ACCESS = `${CANNOT}: turn on Full access in Autark on the phone (Settings, Meetings).`;
 
 /** The client end of a link that lives in this process. */
 class Loop implements PortSocket {
@@ -92,8 +92,6 @@ export class AppCallTalk {
     if (!voice || !voice.candidates().some(({ offer }) => offer.available && TRANSPORT[offer.id] === 'webrtc')) return { why: NO_VOICE };
     const pipe = s.phones?.fullAccessPipe;
     if (!pipe) return { why: NO_ACCESS };
-    // ADB through the relay is capped per day (phone/app-shell.ts): a call's sound would soon run into it
-    if (s.phones?.relayed?.(target.deviceId)) return { why: `${CANNOT}: your phone needs to be on the same network as this PC.` };
 
     const { sim } = target;
     const told: Told = {};

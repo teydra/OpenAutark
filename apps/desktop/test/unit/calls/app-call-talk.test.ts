@@ -288,7 +288,6 @@ test('what is missing is one sentence in the meeting, and nothing stays open', a
     ['no Full access', (r) => { r.adb.noAccess = 'switch on Full access for this phone.'; }, /Your AI cannot talk on this call: switch on Full access/],
     ['no voice', (r) => { r.accounts.length = 0; }, /Your AI cannot talk on this call: it needs ChatGPT Live or GPT-Live/],
     ['the helper says error', (r) => { r.adb.says = 'error: needs Android 13\n'; }, /Your AI cannot talk on this call: needs Android 13\./],
-    ['the phone is reached through the relay', (r) => { r.services.phones = { ...r.services.phones!, relayed: () => true }; }, /Your AI cannot talk on this call: your phone needs to be on the same network as this PC\./],
   ];
   for (const [name, arrange, sentence] of cases) {
     await t.test(name, async (sub) => {
