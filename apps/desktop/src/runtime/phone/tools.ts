@@ -46,7 +46,8 @@ import type { ScriptPhone } from './script.ts';
 import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen, phoneNames } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
 import { phoneShortcuts } from './shortcuts.ts';
-import { DUMP_FORMAT } from './uiautomator.ts';
+import { fullList } from './fuller.ts';
+import { DUMP_FORMAT, renderDump } from './uiautomator.ts';
 import { AWAY, AWAY_PAGE, AWAY_UNSURE } from './iphone-entries.ts';
 import { askUseTool } from './ask-use.ts';
 import { BEHIND, BLACK, howItIs, pressedLine, WOKE } from './lock-words.ts';
@@ -140,12 +141,13 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  const uiTree = defineTool<{ serial?: string; bubble?: boolean }>({
+  const uiTree = defineTool<{ serial?: string; bubble?: boolean; full?: boolean }>({
     name: 'phone.ui_tree',
     description: "Reads the phone's screen: every element with its text and its point @x,y for phone.act.",
-    inputSchema: { type: 'object', properties: { bubble: BUBBLE }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { bubble: BUBBLE, full: { type: 'boolean', description: 'true: also pictures and areas without words, every line with its size and rough colour.' } }, additionalProperties: false },
     category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone', job: 'look' },
+    wire: (call) => ({ name: 'phone.ui_tree', args: { ...call }, ...(call.full ? { since: '0.3.78-beta.1' } : {}) }),
     describe: (_args, ctx) => phone('Read the phone screen', ctx, true),
     async run(args, ctx) {
       ctx.status('reading the phone screen');
@@ -154,8 +156,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const prompt = sample?.biometric && !sample.locked ? PROMPT_LINE : undefined;
       const tree = await adb.uiTree(sample?.serial ?? args.serial, withBubble(ctx, args.bubble)).catch((error) => { if (prompt) return undefined; throw error; });
       if (!tree) return text(`${prompt} Its elements cannot be read.`);
-      const head = `Phone ${tree.serial}${tree.where ? ` (${tree.where})` : howItIs(sample)}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. ${DUMP_FORMAT}`;
-      return text(`${prompt ? `${prompt}\n` : ''}${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
+      const shown = args.full ? renderDump(tree.nodes, 500, await fullList(adb, ctx, tree.serial, withBubble(ctx, args.bubble), sample?.interactive === true)) : tree;
+      const head = `Phone ${tree.serial}${tree.where ? ` (${tree.where})` : howItIs(sample)}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${shown.count} elements${tree.truncated || shown.truncated ? ' (truncated)' : ''}. ${DUMP_FORMAT}${args.full ? ' width×height ~colour' : ''}`;
+      return text(`${prompt ? `${prompt}\n` : ''}${head}\n${shown.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
     },
   });
 
