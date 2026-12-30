@@ -4,7 +4,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { agentsHint, letAgentsUseScreen, letAgentsWork, phoneSwitchHint, readPhoneAgents, screenHint, switchedOnPhone } from '../../../src/ui/lib/agents-phone.ts';
+import { agentsHint, letAgentsUseScreen, letAgentsWork, phoneSwitchHint, readPhoneAgents, switchedOnPhone } from '../../../src/ui/lib/agents-phone.ts';
 import { adoptPort, onNative, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { SECTIONS } from '../../../src/ui/settings/sections.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -18,29 +18,25 @@ test('the page takes the app\'s message and nothing malformed', () => {
   assert.deepEqual(readPhoneAgents({ t: 'agentsHere', on: true, screen: 'step' }), { on: true, asks: false, screen: 'step' });
   assert.deepEqual(readPhoneAgents({ t: 'agentsHere', on: false, asks: true, screen: 'off' }), { on: false, asks: true, screen: 'off' });
   assert.equal(readPhoneAgents({ t: 'agentsHere', on: true, asks: true, screen: 'on' })?.asks, false, 'on asks for nothing');
-  assert.deepEqual(readPhoneAgents({ t: 'agentsHere', on: true, screen: 'off', screenAsks: true }), { on: true, asks: false, screen: 'off', screenAsks: true });
-  for (const state of [{ on: false, screen: 'off' }, { on: true, screen: 'step' }]) assert.equal('screenAsks' in readPhoneAgents({ t: 'agentsHere', ...state, screenAsks: true })!, false, 'only where the row shows off for that');
   assert.equal(readPhoneAgents({ t: 'agentsHere', screen: 'on' }), null);
   assert.equal(readPhoneAgents({ t: 'agentsHere', on: true, screen: 'maybe' }), null);
 });
 
 test('the names match the app\'s: message, fields and what its screen can be', () => {
-  assert.match(app('AgentsHere.java'), /Json\.map\("t", "agentsHere", "on", [^;]*"asks", [^;]*"screen", screen\.name\(\)\.toLowerCase[^;]*"screenAsks", /);
+  assert.match(app('AgentsHere.java'), /Json\.map\("t", "agentsHere", "on", [^;]*"asks", [^;]*"screen", screen\.name\(\)\.toLowerCase/);
   assert.match(app('AgentsRule.java'), /enum Screen \{ ?ON, OFF, STEP ?\}/);
   assert.match(app('NativePort.java'), /case "agentsHere":\s+if \(in\.has\("on"\)\)/);
   assert.match(app('phoneuse/UseLink.java'), /call\("phoneUse\.agents", Json\.map\("on", word\.on, "news", word\.news\)/);
-  // the words an agent is told name the rows as they stand in Settings
+  // the words an agent is told name the switch as it stands in Settings
   const rows = readFileSync(new URL('../../../src/ui/settings/PhoneAgentsGroup.tsx', import.meta.url), 'utf8');
-  for (const title of ['Agents may work on this phone', 'Use its screen and apps']) {
-    assert.ok(rows.includes(`'${title}'`), title);
-    assert.ok(app('AgentsRule.java').includes(`\\"${title}\\"`), title);
-  }
+  const title = 'Agents may work on this phone';
+  assert.ok(rows.includes(`'${title}'`));
+  assert.equal(app('AgentsRule.java').split(`\\"${title}\\"`).length - 1, 2, 'both refusals name it');
 });
 
 test('"Code from agents" is a row beneath the switch, opens the app\'s own page, and an agent told that it is off can name it', () => {
   const rows = readFileSync(new URL('../../../src/ui/settings/PhoneAgentsGroup.tsx', import.meta.url), 'utf8');
-  assert.match(rows, /AutarkAgentCode\\\/1\\b[\s\S]{0,80}<Row label="Code from agents">[\s\S]{0,120}'autark-app:agent-code'/);
-  assert.match(rows, /\{state\.on && <AgentCodeRow \/>\}/, 'only while agents may work here at all');
+  assert.match(rows, /\{state\.on && <>[\s\S]*<AppPage mark="AutarkAgentCode" label="Code from agents" to="agent-code" [\s\S]*<\/>\}/, 'only while agents may work here at all');
   assert.match(app('PhoneWeb.java'), / AutarkAgentCode\/1/);
   assert.match(app('PhoneNavigation.java'), /autark-app:agent-code/);
   const site = (file: string) => readFileSync(new URL(`../../../../android/app/src/site/java/com/teydralab/autark/android/code/${file}`, import.meta.url), 'utf8');
@@ -52,15 +48,12 @@ test('"Code from agents" is a row beneath the switch, opens the app\'s own page,
 
 test('one sentence each: off says that it holds, or that an agent has to ask; on says for what', () => {
   const asks = false;
-  assert.match(agentsHint({ on: false, asks: true, screen: 'off' }, false), /^Off\. An agent that wants to use this phone has to ask you here first/);
-  assert.match(agentsHint({ on: false, asks, screen: 'on' }, true), /^Off\. No agent can see, tap or run anything on this phone/);
-  assert.match(agentsHint({ on: false, asks, screen: 'off' }, true, true), /^Off\. No agent can see or tap anything on this phone\. This company lives here, so its agents still work/, 'its own company runs either way');
-  assert.match(agentsHint({ on: true, asks, screen: 'off' }, false), /nothing below is on yet/);
-  assert.match(agentsHint({ on: true, asks, screen: 'off' }, true), /^On for what is on below/);
-  assert.match(agentsHint({ on: true, asks, screen: 'on' }, false), /^On for what is on below/);
-  assert.match(screenHint({ on: true, asks, screen: 'step' }), /One step is left.*Accessibility/);
-  assert.match(screenHint({ on: true, asks, screen: 'off', screenAsks: true }), /^Off\. An agent that wants to see the screen, tap and type has to ask you here first/);
-  assert.match(screenHint({ on: true, asks, screen: 'off' }), /^Agents can see the screen/, 'said no to: what the switch would allow');
+  assert.match(agentsHint({ on: false, asks: true, screen: 'off' }), /^Off\. An agent that wants to use this phone has to ask you here first/);
+  assert.match(agentsHint({ on: false, asks, screen: 'on' }), /^Off\. No agent can see, tap or run anything on this phone/);
+  assert.match(agentsHint({ on: false, asks, screen: 'off' }, true), /^Off\. No agent can see or tap anything on this phone\. This company lives here, so its agents still work/, 'its own company runs either way');
+  assert.match(agentsHint({ on: true, asks, screen: 'step' }), /^On, one step is left.*Accessibility/);
+  assert.match(agentsHint({ on: true, asks, screen: 'off' }), /^On, but not for its screen and apps/, 'never agreed, or an earlier no to the screen alone');
+  assert.match(agentsHint({ on: true, asks, screen: 'on' }), /^On, .*Agents can see the screen, tap and type/);
 });
 
 test('the taps go to the app as they are; without the app nothing is sent', async () => {
@@ -70,7 +63,7 @@ test('the taps go to the app as they are; without the app nothing is sent', asyn
   const got: unknown[] = [];
   const all = new Promise<void>((resolve) => { channel.port2.onmessage = (event: MessageEvent) => { got.push(JSON.parse(event.data as string)); if (got.length === 2) resolve(); }; });
   adoptPort(channel.port1);
-  letAgentsWork(false); letAgentsUseScreen(true);
+  letAgentsWork(false); letAgentsUseScreen();
   await all;
   assert.deepEqual(got, [{ t: 'agentsHere', on: false }, { t: 'agentsHere', screen: true }]);
 });
@@ -101,5 +94,5 @@ test('the devices list: a phone with its own switch, and the PC inside one, is c
 
 test('Settings search finds it under Devices', () => {
   const words = SECTIONS.find((section) => section.id === 'devices')!.keywords;
-  for (const word of ['agents may work on this phone', 'phone use', 'code from agents', 'run agents on this phone']) assert.ok(words.includes(word), word);
+  for (const word of ['agents may work on this phone', 'phone use', 'code from agents', 'run agents on this phone', 'use this phone as a pc']) assert.ok(words.includes(word), word);
 });

@@ -36,8 +36,8 @@
 // more, and a page that never hears it shows no row for it (ui/lib/hotword.ts).
 // 29.12.2026: the page's 'moon' {} is a tap on its header's moon (BubblePull.moon); 'status' says moon:true.
 // 22.12.2026 (AgentsHere, the website's whole version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
-// phone" or "Use its screen and apps"; {t:'agentsHere', on, asks, screen:'on'|'off'|'step', screenAsks} goes to every new page and whenever it changes.
-// 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
+// phone" or on what its screen still needs; {t:'agentsHere', on, asks, screen:'on'|'off'|'step'} goes to every new page and whenever it changes.
+// 22.12.2026 (this phone as a PC, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
 // {on:false}, {remove:true}, {get:'claude'} (a plan's program) or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
 // answer and on every change (Settings › Devices). The code is only handed on: never kept, never logged. On an agents' screen
 // (AgentScreen) a runtime that is another company's stays as it is.
@@ -371,7 +371,7 @@ final class NativePort {
         return now != null && Boolean.TRUE.equals(now.get("here"));
     }
 
-    /** 22.12.2026: "Run agents on this phone" as it stands, for its row in Settings › Devices; the Play version has none and says nothing. */
+    /** 22.12.2026: "Use this phone as a PC" as it stands, for its row in Settings › Devices; the Play version has none and says nothing. */
     private void sendPhonePc() {
         java.util.Map<String, Object> pc = PhonePc.state(activity, listener.company());
         if (pc != null) send(new JSONObject(pc));
