@@ -5,6 +5,7 @@
 // Owns: which thing a prepared step means, and whether it may run by itself. Never: looks, waits or presses (job.ts).
 
 import { classifyBrowserCommit } from '../browser/commit-classify.ts';
+import { digitOn } from './pad.ts';
 import type { MoonPage } from './types.ts';
 import { bare } from './words.ts';
 import type { MoonLine } from './words.ts';
@@ -66,6 +67,7 @@ export function heldBack(page: MoonPage, step: MoonLine, n: number, written: Rea
   }
   const own = plain(page.names[n] ?? '');
   if (isField(page, n)) return null; // only puts the cursor there
+  if (digitOn(page, n) !== null) return 'the keys of a pad go together, with n';
   const kindOf = page.kinds[n] ?? '';
   const sets = seen && /^(?:box|pick)$/.test(kindOf) && page.state[n] === 'off';
   if (!sets && /^(?:box|pick|choice|upload|item|drawing field)$/.test(kindOf)) return 'you have to see how it is set now';

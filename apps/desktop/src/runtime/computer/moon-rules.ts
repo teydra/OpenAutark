@@ -14,6 +14,7 @@ c 923 "old" "new"   change only this piece of the text in field 923
 s 923 "text"   like t and then Enter
 p 923 @name.user   write a login value that you never see: @name.user or @name.password, only names that LOGINS shows; the password only into a secret field
 w "text"   write where the cursor is
+n "731-486="   press the keys of a calculator, PIN pad or amount pad one after another, by the signs on them: the program finds each key. All of it in one line, never key by key with their numbers
 k ctrl+s   press keys; k esc closes the menu or the dialog in front
 d 923 941   drag 923 and drop it on 941; d 923 before 941 or d 923 after 941 drops it just above or just below
 v   scroll the window on; v 923 scrolls the list 923 stands in; v up and v 923 up go back
@@ -54,6 +55,8 @@ JOB: write Ben a mail that I come at 8 (another program is open) -> u "Mail"
 > t "To" "Ben"
 JOB: what is 17 percent of 2340 (the calculator is open) -> w "2340*0.17"
 k enter
+JOB: send Ben 12.50 euros (an amount pad without a field is open, there is a [961 Send]) -> n "12.50"
+961
 JOB: open the newest invoice in the folder Invoices (the folder is open, newest first) -> o 931
 JOB: rename offer.docx to offer-old.docx (the folder is open) -> 934
 k f2

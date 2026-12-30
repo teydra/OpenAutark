@@ -11,7 +11,7 @@ const unmark = (text: string): string => text.replace(/\[/g, '(').replace(/\]/g,
 /** Words of an app as they are shown: one line, nothing invisible, and nothing in them reads as a thing, a heading or an end. */
 export function said(text: string | undefined): string {
   if (!text) return '';
-  return unmark(text.replace(/[\p{Cc}\u2800]/gu, ' ').replace(HIDDEN, '').normalize('NFC')).replace(/\s+/g, ' ').trim().replace(/^(?:#+(?: |$))+/, '');
+  return unmark(text.replace(/[\p{Cc}\u2800]/gu, ' ').replace(HIDDEN, '').normalize('NFC')).replace(/\s+/g, ' ').trim().replace(/^(?!#$)(?:#+(?: |$))+/, ''); // the # of a dial pad stays
 }
 
 /** What stands in a field, one character for one: `change` finds its words again in what the field really holds. */

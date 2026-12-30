@@ -108,6 +108,10 @@ function keep(walk: JobState, c: MoonLine, label: string): void {
   if (c.do === 'secret' && !isUser(c.ref ?? '')) walk.tries.fill(walk.place(), c.ref ?? '');
   const writes = /^(?:type|add|change|secret)$/.test(c.do);
   const kind = n === undefined || c.submit ? '' : page.kinds[n] ?? '';
+  if (writes) walk.typed.clear();
+  else walk.typed.other();
+  if (walk.going) walk.out.push(walk.going);
+  walk.going = null;
   walk.dirty = !writes || !!c.enter;
   if (c.do === 'address' && page.apps) walk.opened(c.text ?? '');
   if (writes && n !== undefined) walk.written.add(n);

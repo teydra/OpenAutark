@@ -27,6 +27,8 @@ export interface MoonEnd {
   /** The piece of the page that shows the answer, and the address it stands on. */
   shown?: string | null;
   shownAt?: string | null;
+  /** What the display of a pad showed when its number was handed on: the program saw it, whatever the worker says. */
+  handed?: string[];
   /** What the page said after the last press. */
   said?: string[];
 }
@@ -57,6 +59,7 @@ export function report(r: MoonResult, on: 'tab' | 'phone' | 'PC' = 'tab', below 
   const claim = r.end === 'answer' ? r.answer : r.claim;
   return [
     r.end === 'answer' ? `${TITLE.answer}: check the ${below ? 'screen below' : on} before acting on any claim of success.` : `${TITLE[r.end]}: ${r.answer}`,
+    r.handed?.length ? `Seen by the program: ${r.handed.join(' ')}` : '',
     claim || r.end === 'answer' ? `Worker said: ${JSON.stringify(claim)}` : '',
     r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${quote(r.shown)}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
     r.said?.length ? `The ${page} then said: ${r.said.map(quote).join(' / ')}` : '',

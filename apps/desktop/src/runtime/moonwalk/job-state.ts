@@ -3,6 +3,8 @@
 
 import { nameOf } from './job-page.ts';
 import type { MoonNote, Read, Stand } from './job-page.ts';
+import { Typed } from './display.ts';
+import type { Out } from './display.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import type { Seen } from './job-shown.ts';
 import { signingInStep } from './job-steps.ts';
@@ -112,6 +114,10 @@ export class JobState {
   wrote = false;
   /** The fields this job wrote into: a button beside one of them may send it off (ahead.ts). */
   readonly written = new Set<number>();
+  /** What went in on a pad, the press that hands it on now, and those that did (display.ts). */
+  readonly typed = new Typed();
+  going: Out | null = null;
+  readonly out: Out[] = [];
   /** Steps prepared for a page not seen before went in this answer. */
   protected blind = false;
   /** A prepared step did not fit: nothing more of this answer goes, and the page was just read. */

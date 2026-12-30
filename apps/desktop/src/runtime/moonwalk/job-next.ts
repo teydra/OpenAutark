@@ -4,6 +4,7 @@
 
 import { heldBack, thingFor } from './ahead.ts';
 import { act } from './job-action.ts';
+import { handsOn, numberTexts } from './display.ts';
 import { JobEnds } from './job-ends.ts';
 import type { Read } from './job-page.ts';
 import type { MoonEnd } from './job-result.ts';
@@ -63,6 +64,25 @@ export class JobNext extends JobEnds {
     return true;
   }
 
+  /** What a display was asked about already: it can't be read, and one look has to be enough. */
+  private readonly looked = new Set<string>();
+
+  /** Why a Call, Send or Next beside a pad does not go: its display shows another number than the one typed. Null: it goes. */
+  protected offDisplay(n: number | undefined): string | null {
+    const { page, at } = this;
+    this.going = null;
+    if (n === undefined || !handsOn(page, n)) return null;
+    const button = page.names[n] ?? '';
+    const may = this.typed.verdict(numberTexts(page, at.last.lines), button, this.job);
+    if ('no' in may) return `"${button}" was not pressed: ${may.no}`;
+    if ('look' in may && !this.looked.has(may.look)) {
+      this.looked.add(may.look);
+      return `"${button}" was not pressed: ${may.look}. Look at the screen; if the right number stands there, press again`;
+    }
+    this.going = { button, shown: may.shown ?? null };
+    return null;
+  }
+
   protected drop(line: string, why: string): void {
     this.dropped = true;
     this.extra.push(`NOT RUN, nor anything after it: ${line.slice(0, 120)} (${why}). All before it went. Go on from this page.`);
@@ -92,6 +112,7 @@ export class JobNext extends JobEnds {
         this.note({ quickly: why, ...found });
         return;
       }
+      if (this.offDisplay(found.n) !== null) return; // the worker looks at it
       const before = at.last;
       const from = this.did.length;
       this.acted = 0;
