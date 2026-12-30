@@ -19,7 +19,7 @@ import { NO_MOON, OWN_APP } from './old-app.ts';
 import { DUMP_FORMAT, renderDump } from './uiautomator.ts';
 
 /** `say` puts the job's step into the phone's bubble; a phone without one does the job just the same. */
-export type MoonDriver = Pick<PhoneDriver, 'moon'> & Partial<Pick<PhoneDriver, 'say'>>;
+export type MoonDriver = Pick<PhoneDriver, 'moon'> & Partial<Pick<PhoneDriver, 'say' | 'key'>>;
 
 export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'startApp'> {
   phone: MoonDriver;
@@ -54,6 +54,7 @@ export function phoneSide(work: Pick<PhoneMoonWork, 'phone' | 'serial' | 'only' 
     throw error;
   };
   return {
+    ...(phone.key && !only ? { home: () => phone.key!(serial, 'home', step).catch(heard) } : {}),
     async step(args) {
       if (!phone.moon) throw new WorkforceError('unavailable', NO_MOON);
       if (args.act === 'open' && only && args.app?.toLowerCase() !== only.name.toLowerCase()) throw new WorkforceError('forbidden', `this job may only work in ${only.name}`);
