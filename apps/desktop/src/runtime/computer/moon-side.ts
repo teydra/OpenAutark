@@ -12,7 +12,7 @@ import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
 import { OBJECT, pcMark, pcNothing, pcScreen, wordsOf, type PcReading, type PcRow } from './moon-pc-screen.ts';
 import { breaks, has, held, isOff, keysOf, need, quietPress, Refused, whyOf } from './moon-pc-steps.ts';
-import { plain, windowNamed, worked } from './moon-windows.ts';
+import { plain, windowNamed, worked, type PcAhead, type PcGlance } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 import type { UiNode } from './tree.ts';
@@ -41,12 +41,6 @@ export interface PcSideDeps {
   wait?: (ms: number) => Promise<void>;
   now?: () => number;
 }
-
-/** A program opened before a job began: the windows that stood there before it, and whether this PC has it. */
-export interface PcAhead { name: string; windows: readonly WindowInfo[]; opened: Promise<boolean> }
-
-/** The window in front, read before a job began: `at` is when it stood still. */
-export interface PcGlance { window?: WindowInfo; known: Set<number>; reading: PcReading; at: number }
 
 /** The reading's program name for Autark's own windows and for Windows' questions: no job works there. */
 const OWN = 'autark (its own window)';

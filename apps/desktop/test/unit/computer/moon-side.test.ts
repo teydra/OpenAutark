@@ -2,7 +2,8 @@
 // Owns: how often a window is read around a step. Never: retests the loop, the rows of a reading, or a real window.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MoonPcSide, type PcGlance, type PcHands } from '../../../src/runtime/computer/moon-side.ts';
+import { MoonPcSide, type PcHands } from '../../../src/runtime/computer/moon-side.ts';
+import type { PcGlance } from '../../../src/runtime/computer/moon-windows.ts';
 
 /** One window with a button; the press shows its words after `late` ms. A reading takes `slow` ms. */
 function rig({ late = 0, slow = 0, early, title = () => 'Notes', node = {} }: { node?: object; late?: number; slow?: number; early?: () => Promise<PcGlance>; title?: () => string } = {}) {

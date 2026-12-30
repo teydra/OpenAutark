@@ -1,7 +1,14 @@
 // Which of the open windows a Moonwalk job can be in, and which one a name means.
-// Owns: the comparison of names and the windows no job works in. Never: lists the windows, or decides where a job is (moon-side.ts).
+// Owns: the comparison of names, the windows no job works in, and what was seen or opened before a job began. Never: lists the windows, or decides where a job is (moon-side.ts).
 
+import type { PcReading } from './moon-pc-screen.ts';
 import type { WindowInfo } from './service.ts';
+
+/** A program opened before a job began: the windows that stood there before it, and whether this PC has it. */
+export interface PcAhead { name: string; windows: readonly WindowInfo[]; opened: Promise<boolean> }
+
+/** The window in front, read before a job began: `at` is when it stood still. */
+export interface PcGlance { window?: WindowInfo; known: Set<number>; reading: PcReading; at: number }
 
 /** Windows that are always there and are no program anybody works in. */
 const SCENERY = new Set(['textinputhost', 'shellexperiencehost', 'startmenuexperiencehost', 'searchhost']);

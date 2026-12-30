@@ -14,8 +14,7 @@ import { decide, quickAccount } from '../moonwalk/ask-quick.ts';
 import { moonSafe } from '../moonwalk/work.ts';
 import { personCaller } from './moon-early.ts';
 import { computerFor } from './moon-place.ts';
-import type { PcAhead } from './moon-side.ts';
-import { windowNamed } from './moon-windows.ts';
+import { windowNamed, type PcAhead } from './moon-windows.ts';
 import type { ComputerService } from './service.ts';
 
 export type AheadComputer = Pick<ComputerService, 'canControl' | 'windows' | 'focusWindow' | 'launch' | 'programNames'>;
